@@ -33,6 +33,8 @@ ScriptTypeSmaSelector now takes an explicit adapter participant. A closed delega
 
 DiscoveryMechanisms uses explicit typed record creation for clean references, predictive scalars and when clauses. InquiryCase.Find(case, axis) retains reference-identity lookup and first matching reading selection. Rebuild callers of the previous constructors and Find instance signature.
 
+NativeEncoding uses explicit typed record creation for PscNativeInstruction, HexagonForm, HexagonDecoded and HexagonPatternEncoder. HexagonFields.Set(fields, name, value), HexagonFields.Get(fields, name), HexagonPatternEncoder.Word(encoder, name, fields) and HexagonPatternEncoder.Read(encoder, word) take explicit typed participants. HexagonFields retains independent per-instance arrays. The canonical NativeEncoding faculty contains no implicit receiver references. Rebuild callers of the previous constructor and instance signatures. The A32, A64 and x64 decoders and x64 IR emitter consume the same instruction representation; the native execution profile is otherwise unchanged.
+
 ## Advisory redundancy analysis
 
 Use the existing graph to compare authored function and method bodies, including their source identities and locations:

@@ -5549,7 +5549,7 @@ class PscNativeInstruction {
     [long] $Offset
     [long] $Distance
     [int] $Length
-    PscNativeInstruction([string]$Op) { $this.Op=$Op }
+    static [PscNativeInstruction] Create([string]$Op) { [PscNativeInstruction]$instruction=[PscNativeInstruction]::new();$instruction.Op=$Op;return $instruction }
 }
 class PscNativeEncoding {
     static [void] Range([long]$Value,[long]$Minimum,[long]$Maximum) {
@@ -5628,7 +5628,7 @@ class PscNativeEncoding {
     }
     # Independent classification and field extraction, using donor decoder masks.
     static [PscNativeInstruction] ReadA64([uint]$Word){
-        [PscNativeInstruction]$s=[PscNativeInstruction]::new('')
+        [PscNativeInstruction]$s=[PscNativeInstruction]::Create('')
         $s.Length=4;$s.Rd=[int]($Word -band 31u);$s.Rt=$s.Rd;$s.Rn=[int](($Word -shr 5) -band 31u);$s.Rm=[int](($Word -shr 16) -band 31u);$s.Is64=($Word -shr 31) -ne 0
         [uint]$mask=$Word -band 0x7F800000u
         if($mask -eq 0x52800000u -or $mask -eq 0x12800000u){$s.Op='movz';if($mask -eq 0x12800000u){$s.Op='movn'};$s.Hw=[int](($Word -shr 21) -band 3u);$s.Imm=[long](($Word -shr 5) -band 65535u);return $s}
@@ -5684,7 +5684,7 @@ class PscNativeEncoding {
     }
     static [PscNativeInstruction] ReadA32([uint]$Word){
         if(($Word -shr 28) -ne 14u){throw [NotSupportedException]::new('A32 condition must be AL')}
-        [PscNativeInstruction]$s=[PscNativeInstruction]::new('');$s.Length=4;$s.Rd=[int](($Word -shr 12) -band 15u);$s.Rm=[int]($Word -band 15u);$s.Rn=[int](($Word -shr 16) -band 15u);$s.Rt=$s.Rd
+        [PscNativeInstruction]$s=[PscNativeInstruction]::Create('');$s.Length=4;$s.Rd=[int](($Word -shr 12) -band 15u);$s.Rm=[int]($Word -band 15u);$s.Rn=[int](($Word -shr 16) -band 15u);$s.Rt=$s.Rd
         if(($Word -band 0x0FFF0FF0u) -eq 0x01A00000u){$s.Op='mov';return $s}
         [uint]$mask=$Word -band 0x0FFF0000u
         if($mask -eq 0x03A00000u -or $mask -eq 0x03E00000u){$s.Op='movimm';if($mask -eq 0x03E00000u){$s.Op='mvnimm'};$s.Imm=[long][PscNativeEncoding]::A32ImmediateValue($Word -band 4095u);return $s}
@@ -5777,7 +5777,7 @@ class PscNativeEncoding {
         [PscNativeEncoding]::RequireBytes($Image,$At,1)
         [int]$p=$At;[int]$w=0;[int]$r=0;[int]$b=0;[bool]$single=$Image[$p] -eq 0xF3;[bool]$fp=$single -or $Image[$p] -eq 0xF2;if($fp){$p++;[PscNativeEncoding]::RequireBytes($Image,$p,1)}
         if(($Image[$p] -band 0xF0) -eq 0x40){[int]$rex=$Image[$p];if(($rex -band 2) -ne 0){throw [NotSupportedException]::new('REX.X not admitted')};$w=($rex -shr 3) -band 1;$r=(($rex -shr 2) -band 1)*8;$b=($rex -band 1)*8;$p++;[PscNativeEncoding]::RequireBytes($Image,$p,1)}
-        [int]$op=$Image[$p];[PscNativeInstruction]$s=[PscNativeInstruction]::new('');$s.Is64=$w -ne 0;[int]$end=$p+1
+        [int]$op=$Image[$p];[PscNativeInstruction]$s=[PscNativeInstruction]::Create('');$s.Is64=$w -ne 0;[int]$end=$p+1
         if($fp){
             [PscNativeEncoding]::RequireBytes($Image,$p,3);if($op -ne 0x0F -or $w -ne 0){throw [NotSupportedException]::new('Invalid SSE2 prefix')}
             [int]$second=$Image[$p+1];[int]$m=$Image[$p+2];[int]$reg=(($m -shr 3) -band 7)+$r;[int]$rm=($m -band 7)+$b
@@ -5837,57 +5837,60 @@ class HexagonForm {
     [long]$Mask
     [long]$Bits
     [int]$Fixed
-    HexagonForm([string]$Name,[string]$Pattern){
-        $this.Name=$Name
+    static [HexagonForm] Create([string]$Name,[string]$Pattern){
+        [HexagonForm]$form=[HexagonForm]::new()
+        $form.Name=$Name
         if([string]::IsNullOrEmpty($Name) -or $null -eq $Pattern -or $Pattern.Length -ne 32){throw [ArgumentException]::new('Invalid instruction form')}
-        $this.Pattern=[int[]]::new(32);$this.Counts=[int[]]::new(128)
+        $form.Pattern=[int[]]::new(32);$form.Counts=[int[]]::new(128)
         for([int]$at=0;$at -lt 32;$at++){
-            [int]$key=[int]$Pattern.get_Chars($at);$this.Pattern[$at]=$key
-            if($key -eq 48 -or $key -eq 49 -or $key -eq 45){$this.Mask=$this.Mask -bor (1L -shl (31-$at));$this.Fixed=$this.Fixed+1;if($key -eq 49){$this.Bits=$this.Bits -bor (1L -shl (31-$at))}}
-            else{if($key -ne 80 -and ($key -lt 97 -or $key -gt 122)){throw [ArgumentException]::new('Invalid instruction field')};$this.Counts[$key]=$this.Counts[$key]+1}
+            [int]$key=[int]$Pattern.get_Chars($at);$form.Pattern[$at]=$key
+            if($key -eq 48 -or $key -eq 49 -or $key -eq 45){$form.Mask=$form.Mask -bor (1L -shl (31-$at));$form.Fixed=$form.Fixed+1;if($key -eq 49){$form.Bits=$form.Bits -bor (1L -shl (31-$at))}}
+            else{if($key -ne 80 -and ($key -lt 97 -or $key -gt 122)){throw [ArgumentException]::new('Invalid instruction field')};$form.Counts[$key]=$form.Counts[$key]+1}
         }
+        return $form
     }
 }
 class HexagonFields {
-    [long[]]$Values
-    [bool[]]$Present
-    HexagonFields(){$this.Values=[long[]]::new(128);$this.Present=[bool[]]::new(128)}
-    [void] Set([string]$Name,[long]$Value){
+    [long[]]$Values = [long[]]::new(128)
+    [bool[]]$Present = [bool[]]::new(128)
+    static [void] Set([HexagonFields]$fields,[string]$Name,[long]$Value){
         if($null -eq $Name -or $Name.Length -ne 1){throw [ArgumentException]::new('One-letter field required')}
         [int]$key=[int]$Name.get_Chars(0);if($key -ne 80 -and ($key -lt 97 -or $key -gt 122)){throw [ArgumentException]::new('Invalid instruction field')}
-        $this.Values[$key]=$Value;$this.Present[$key]=$true
+        $fields.Values[$key]=$Value;$fields.Present[$key]=$true
     }
-    [long] Get([string]$Name){
+    static [long] Get([HexagonFields]$fields,[string]$Name){
         if($null -eq $Name -or $Name.Length -ne 1){throw [ArgumentException]::new('One-letter field required')}
         [int]$key=[int]$Name.get_Chars(0);if($key -ne 80 -and ($key -lt 97 -or $key -gt 122)){throw [ArgumentException]::new('Invalid instruction field')}
-        return $this.Values[$key]
+        return $fields.Values[$key]
     }
 }
 class HexagonDecoded {
     [string]$Op
     [HexagonFields]$Fields
-    HexagonDecoded([string]$Op,[HexagonFields]$Fields){$this.Op=$Op;$this.Fields=$Fields}
+    static [HexagonDecoded] Create([string]$Op,[HexagonFields]$Fields){[HexagonDecoded]$decoded=[HexagonDecoded]::new();$decoded.Op=$Op;$decoded.Fields=$Fields;return $decoded}
 }
 class HexagonPatternEncoder {
     [HexagonForm[]]$Forms
     [Collections.Generic.Dictionary[string,HexagonForm]]$ByName
-    HexagonPatternEncoder([string[]]$Names,[string[]]$Patterns){
+    static [HexagonPatternEncoder] Create([string[]]$Names,[string[]]$Patterns){
+        [HexagonPatternEncoder]$encoder=[HexagonPatternEncoder]::new()
         if($null -eq $Names -or $null -eq $Patterns -or $Names.Length -ne $Patterns.Length -or $Names.Length -eq 0){throw [ArgumentException]::new('Equal nonempty form arrays required')}
         [HexagonForm[]]$unsorted=[HexagonForm[]]::new($Names.Length)
-        $this.ByName=[Collections.Generic.Dictionary[string,HexagonForm]]::new([StringComparer]::InvariantCultureIgnoreCase)
+        $encoder.ByName=[Collections.Generic.Dictionary[string,HexagonForm]]::new([StringComparer]::InvariantCultureIgnoreCase)
         for([int]$n=0;$n -lt $Names.Length;$n++){
-            [HexagonForm]$form=[HexagonForm]::new($Names[$n],$Patterns[$n]);$unsorted[$n]=$form;$this.ByName.Add($Names[$n],$form)
+            [HexagonForm]$form=[HexagonForm]::Create($Names[$n],$Patterns[$n]);$unsorted[$n]=$form;$encoder.ByName.Add($Names[$n],$form)
         }
-        $this.Forms=[HexagonForm[]]::new($Names.Length);[bool[]]$taken=[bool[]]::new($Names.Length)
+        $encoder.Forms=[HexagonForm[]]::new($Names.Length);[bool[]]$taken=[bool[]]::new($Names.Length)
         for([int]$slot=0;$slot -lt $Names.Length;$slot++){
             [int]$best=-1
             for([int]$n=0;$n -lt $Names.Length;$n++){if($taken[$n]){continue};if($best -lt 0 -or $unsorted[$n].Fixed -gt $unsorted[$best].Fixed){$best=$n}}
-            $taken[$best]=$true;$this.Forms[$slot]=$unsorted[$best]
+            $taken[$best]=$true;$encoder.Forms[$slot]=$unsorted[$best]
         }
+        return $encoder
     }
-    [uint] Word([string]$Name,[HexagonFields]$Fields){
-        if(!$this.ByName.ContainsKey($Name)){throw [ArgumentException]::new('Invalid instruction form: '+$Name)}
-        [HexagonForm]$form=$this.ByName.get_Item($Name);[long[]]$values=[long[]]::new(128)
+    static [uint] Word([HexagonPatternEncoder]$encoder,[string]$Name,[HexagonFields]$Fields){
+        if(!$encoder.ByName.ContainsKey($Name)){throw [ArgumentException]::new('Invalid instruction form: '+$Name)}
+        [HexagonForm]$form=$encoder.ByName.get_Item($Name);[long[]]$values=[long[]]::new(128)
         for([int]$key=0;$key -lt 128;$key++){
             if($form.Counts[$key] -eq 0){continue}
             [string]$fieldName=[Convert]::ToString([char]$key)
@@ -5904,9 +5907,9 @@ class HexagonPatternEncoder {
         }
         return [uint]$word
     }
-    [HexagonDecoded] Read([uint]$Word){
+    static [HexagonDecoded] Read([HexagonPatternEncoder]$encoder,[uint]$Word){
         [long]$bits=[long]$Word
-        foreach($form in $this.Forms){
+        foreach($form in $encoder.Forms){
             if(($bits -band $form.Mask) -ne $form.Bits){continue}
             [HexagonFields]$fields=[HexagonFields]::new()
             for([int]$at=0;$at -lt 32;$at++){
@@ -5914,7 +5917,7 @@ class HexagonPatternEncoder {
                 if($key -eq 48 -or $key -eq 49 -or $key -eq 45){continue}
                 $fields.Present[$key]=$true;$fields.Values[$key]=($fields.Values[$key] -shl 1) -bor (($bits -shr (31-$at)) -band 1L)
             }
-            return [HexagonDecoded]::new($form.Name,$fields)
+            return [HexagonDecoded]::Create($form.Name,$fields)
         }
         throw [NotSupportedException]::new('Unknown Hexagon instruction')
     }
@@ -19193,6 +19196,8 @@ ScriptTypeSmaSelector now takes an explicit adapter participant. A closed delega
 
 DiscoveryMechanisms uses explicit typed record creation for clean references, predictive scalars and when clauses. InquiryCase.Find(case, axis) retains reference-identity lookup and first matching reading selection. Rebuild callers of the previous constructors and Find instance signature.
 
+NativeEncoding uses explicit typed record creation for PscNativeInstruction, HexagonForm, HexagonDecoded and HexagonPatternEncoder. HexagonFields.Set(fields, name, value), HexagonFields.Get(fields, name), HexagonPatternEncoder.Word(encoder, name, fields) and HexagonPatternEncoder.Read(encoder, word) take explicit typed participants. HexagonFields retains independent per-instance arrays. The canonical NativeEncoding faculty contains no implicit receiver references. Rebuild callers of the previous constructor and instance signatures. The A32, A64 and x64 decoders and x64 IR emitter consume the same instruction representation; the native execution profile is otherwise unchanged.
+
 ## Advisory redundancy analysis
 
 Use the existing graph to compare authored function and method bodies, including their source identities and locations:
@@ -21476,7 +21481,7 @@ class PscX64IrPlan {
     [int]$EdgeSlots
 }
 function Add-PscX64IrStep([PscX64IrPlan]$Plan,[string]$Op,[int]$Dst=0,[int]$Src=0,[long]$Immediate=0,[int]$Target=-1){
-    $s=[PscX64IrStep]::new();$n=[PscNativeInstruction]::new($Op);$n.Dst=$Dst;$n.Src=$Src;$n.Reg=$Dst;$n.Imm=$Immediate;$n.Disp=$Immediate;$s.Instruction=$n;$s.Target=$Target;$Plan.Steps.Add($s)
+    $s=[PscX64IrStep]::new();$n=[PscNativeInstruction]::Create($Op);$n.Dst=$Dst;$n.Src=$Src;$n.Reg=$Dst;$n.Imm=$Immediate;$n.Disp=$Immediate;$s.Instruction=$n;$s.Target=$Target;$Plan.Steps.Add($s)
 }
 function Add-PscX64IrLabel([PscX64IrPlan]$Plan,[int]$Label){$s=[PscX64IrStep]::new();$s.Label=$Label;$Plan.Steps.Add($s)}
 function Add-PscX64IrLoad([PscX64IrPlan]$Plan,[type]$Type,[int]$Reg,[int]$Slot){
