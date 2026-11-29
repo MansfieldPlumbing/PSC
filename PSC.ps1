@@ -924,6 +924,128 @@ class DelegateCases {
 
 [Console]::WriteLine([DelegateCases]::Run())
 '@)
+    [PscSourceResource]::new('SM/ReflectiveLexer.sm1', @'
+class LexerA {
+    [int] Scan([string]$text,[int]$state) { return $state + $text.Length }
+    static [object] Call([object]$receiver,[object[]]$argsIn) { return ([LexerA]$receiver).Scan([string]$argsIn[0],[int]$argsIn[1]) }
+}
+class LexerB {
+    [int] Scan([string]$text,[int]$state) { return $state + $text.Length * 2 }
+    static [object] Call([object]$receiver,[object[]]$argsIn) { return ([LexerB]$receiver).Scan([string]$argsIn[0],[int]$argsIn[1]) }
+}
+class LexerSetup {
+    static [uint64] Admit([HandleTable]$space,[uint64]$owner,[uint64]$contractHandle,[ScriptTypeMember]$member,[object]$receiver,[Func[object,object[],object]]$target) {
+        [ScriptTypeRealization]$realization=[ScriptTypeRealization]::new()
+        $realization.ContractHandle=$contractHandle
+        $realization.ReceiverHandle=[HandleTable]::Register($space,$owner,$receiver,[object],$null)
+        $realization.Calls=[ScriptTypeCall[]]@([ScriptTypeCall]::Create($member,[type[]]@([string],[int]),$target))
+        return [HandleTable]::Register($space,$owner,$realization,[ScriptTypeRealization],$null)
+    }
+}
+[ScriptTypeContract]$contract=[ScriptTypeCatalog]::Find('LexerContract')
+[ScriptTypeMember]$member=[ScriptTypeContract]::FindResolved($contract,'Scan',[type[]]@([string],[int]))
+[ScriptTypeBinding]$binding=[ScriptTypeBinding]::Create($contract,$member,$member.ParameterReferences)
+[HandleTable]$space=[HandleTable]::new()
+[uint64]$owner=[HandleTable]::Register($space,0,[object]::new(),[object],$null)
+[uint64]$contractHandle=[HandleTable]::Register($space,$owner,$contract,[ScriptTypeContract],$null)
+[Func[object,object[],object]]$first=([Func[object,object[],object]][LexerA]::Call)
+[Func[object,object[],object]]$second=([Func[object,object[],object]][LexerB]::Call)
+[uint64]$a=[LexerSetup]::Admit($space,$owner,$contractHandle,$member,[LexerA]::new(),$first)
+[uint64]$b=[LexerSetup]::Admit($space,$owner,$contractHandle,$member,[LexerB]::new(),$second)
+[HandleTable]::Rebind($space,$owner,'lexer',0,$a)
+[ScriptTypeRole]$role=[ScriptTypeRole]::Create($space,$owner,'lexer')
+[int]$state=[int][ScriptTypeReflection]::InvokeBound($role,$binding,[object[]]@('abc',4))
+if($state -ne 7){throw [InvalidOperationException]::new('First provider')}
+[HandleTable]::Rebind($space,$owner,'lexer',$a,$b)
+$state=[int][ScriptTypeReflection]::InvokeBound($role,$binding,[object[]]@('abc',$state))
+if($state -ne 13){throw [InvalidOperationException]::new('Replacement provider')}
+[void][HandleTable]::Revoke($space,$b)
+[bool]$refused=$false
+try{[void][ScriptTypeReflection]::InvokeBound($role,$binding,[object[]]@('abc',$state))}catch{$refused=$true}
+if(!$refused){throw [InvalidOperationException]::new('Withdrawal')}
+[void][HandleTable]::Revoke($space,$owner)
+[Console]::WriteLine('PASS discovery, exact binding, sequential state, replacement, withdrawal')
+'@)
+    [PscSourceResource]::new('SM/ReflectiveLexer.srm1', @'
+class LexerContract {
+    [int] Scan([string]$text,[int]$state) { throw [NotSupportedException]::new('Provider required') }
+}
+'@)
+    [PscSourceResource]::new('Tests/Test-ApplicationReferences.ps1', @'
+#requires -Version 7.7
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Compiler,[Parameter(Mandatory)][string]$RuntimeDirectory,[switch]$Native)
+$ErrorActionPreference='Stop'
+$Compiler=[IO.Path]::GetFullPath($Compiler)
+$RuntimeDirectory=[IO.Path]::GetFullPath($RuntimeDirectory)
+$hostPath=[Environment]::ProcessPath
+$sm=Join-Path (Split-Path -Parent $PSScriptRoot) 'SM'
+$work=Join-Path ([IO.Path]::GetTempPath()) ('psc-apprefs-'+[Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+function Assert-Application([bool]$Condition,[string]$Description){if(!$Condition){throw $Description};[Console]::WriteLine('PASS '+$Description)}
+try{
+    $appRuntime=Join-Path $work 'runtime';[void][IO.Directory]::CreateDirectory($appRuntime)
+    foreach($name in 'HandleTable','DiscoveryMechanisms'){
+        [IO.File]::Copy((Join-Path $RuntimeDirectory ($name+'.dll')),(Join-Path $appRuntime ($name+'.dll')))
+    }
+    & $hostPath -NoProfile -File $Compiler -Mode BuildFaculty -Faculty ScriptType -RuntimeDirectory $appRuntime -ContractPaths (Join-Path $sm 'ReflectiveLexer.srm1') | Out-Null
+    Assert-Application ($LASTEXITCODE -eq 0) 'contract-specific application ScriptType built'
+    $source=Join-Path $work 'ReflectiveLexer.sm1'
+    $declarations="using assembly './runtime/HandleTable.dll'`nusing assembly './runtime/DiscoveryMechanisms.dll'`nusing assembly './runtime/ScriptType.dll'`n"
+    [IO.File]::WriteAllText($source,$declarations+[IO.File]::ReadAllText((Join-Path $sm 'ReflectiveLexer.sm1')))
+    $authoring=Join-Path $work 'authoring';$resident=Join-Path $work 'resident';[void][IO.Directory]::CreateDirectory($authoring);[void][IO.Directory]::CreateDirectory($resident)
+    $a=Join-Path $authoring 'ReflectiveLexer.dll';$b=Join-Path $resident 'ReflectiveLexer.dll'
+    & $hostPath -NoProfile -File $Compiler -SourcePath $source -Program -OutputPath $a -Deterministic | Out-Null
+    Assert-Application ($LASTEXITCODE -eq 0 -and [IO.File]::Exists($a)) 'fresh authoring compiler admits explicit application declarations'
+    & $hostPath -NoProfile -File $Compiler -SourcePath $source -Program -OutputPath $b -RuntimeDirectory $RuntimeDirectory -Deterministic | Out-Null
+    Assert-Application ($LASTEXITCODE -eq 0 -and [IO.File]::Exists($b)) 'fresh resident compiler admits distinct application realization'
+    Assert-Application ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($a))) -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($b)))) 'authoring and resident application images are byte-identical'
+    # Inquiry/admission remain separate. The ordinary parse has no application
+    # loading authority; the trusted program acquisition does.
+    $api=. $Compiler -Mode Api
+    $root=Read-PscApplicationSource -SourceFile $source
+    Assert-Application ($root.References.Length -eq 3) 'explicit reference inventory retains all three declarations'
+    $assembly=[Reflection.Assembly]::LoadFrom($b)
+    $out=[Console]::Out;$capture=[IO.StringWriter]::new()
+    try{[Console]::SetOut($capture);[void]$assembly.EntryPoint.Invoke($null,[object[]]@(,[string[]]@()))}finally{[Console]::SetOut($out)}
+    Assert-Application ($capture.ToString().Trim() -ceq 'PASS discovery, exact binding, sequential state, replacement, withdrawal') 'compiled reflection, replacement and withdrawal execute against application catalog'
+    $capture.Dispose()
+    Assert-Application ('System.Management.Automation' -notin $assembly.GetReferencedAssemblies().Name -and 'CompilerDeclarations' -notin $assembly.GetReferencedAssemblies().Name) 'no SMA or private compiler dependency in application'
+    # The host framework directory is a metadata oracle for the portable
+    # closure test; it is not the pinned Windows NativeAOT runtime.
+    $closure=Get-NativeReferenceClosure -AssemblyPath $b -Directory $PSHOME -ApplicationReferences $root.References
+    Assert-Application ((Join-Path $appRuntime 'HandleTable.dll') -in $closure -and (Join-Path $appRuntime 'ScriptType.dll') -in $closure -and (Join-Path $appRuntime 'DiscoveryMechanisms.dll') -notin $closure) 'reachable application faculty closure excludes unused input'
+    $rejected=$false;try{$null=Get-NativeReferenceClosure -AssemblyPath $b -Directory @($PSHOME,$appRuntime) -ApplicationReferences $root.References}catch{$rejected=$_.Exception.Message.Contains('collides')}
+    Assert-Application $rejected 'framework/application name collision refused'
+    $saved=$root.References[0].Digest;$root.References[0].Digest='0';$rejected=$false
+    try{$null=Get-NativeReferenceClosure -AssemblyPath $b -Directory $PSHOME -ApplicationReferences $root.References}catch{$rejected=$_.Exception.Message.Contains('changed before native realization')}finally{$root.References[0].Digest=$saved}
+    Assert-Application $rejected 'changed retained application digest refused'
+    $missing=[PscApplicationReference[]]@($root.References|Where-Object Name -cne 'HandleTable');$rejected=$false
+    try{$null=Get-NativeReferenceClosure -AssemblyPath $b -Directory $PSHOME -ApplicationReferences $missing}catch{$rejected=$_.Exception.Message.Contains('Unresolved application native reference: HandleTable')}
+    Assert-Application $rejected 'missing application dependency refused before native compilation'
+    # Independently emitted wrong-version witness tests metadata edge identity,
+    # rather than merely changing a receipt string.
+    $fake=Join-Path $work 'DifferentHandleTable.dll';$identity=[Reflection.AssemblyName]::new('HandleTable, Version=1.0.0.0')
+    $builder=[Reflection.Emit.PersistedAssemblyBuilder]::new($identity,[object].Assembly);$module=$builder.DefineDynamicModule('Control');$type=$module.DefineType('NegativeVersionControl',[Reflection.TypeAttributes]::Public);[void]$type.CreateType();$builder.Save($fake)
+    $replacement=[PscApplicationReference]::new();$replacement.Path=$fake;$replacement.Name=$identity.Name;$replacement.Identity=[Reflection.AssemblyName]::GetAssemblyName($fake).FullName;$replacement.Digest=[PscRuntimeInventory]::FileDigest($fake)
+    $wrong=[PscApplicationReference[]]@($missing)+@($replacement);$rejected=$false
+    try{$null=Get-NativeReferenceClosure -AssemblyPath $b -Directory $PSHOME -ApplicationReferences $wrong}catch{$rejected=$_.Exception.Message.Contains('Application native reference identity differs: HandleTable')}
+    Assert-Application $rejected 'independent same-name wrong-version assembly refused'
+    $duplicate=Join-Path $work 'Duplicate.sm1';[IO.File]::WriteAllText($duplicate,"using assembly './runtime/HandleTable.dll'`nusing assembly './runtime/HandleTable.dll'`n")
+    $rejected=$false;try{$null=Read-PscApplicationSource -SourceFile $duplicate}catch{$rejected=$_.Exception.Message.Contains('Duplicate application assembly name')}
+    Assert-Application $rejected 'duplicate explicit assembly name refused'
+    if($Native){
+        if(!$IsWindows){throw 'Native application qualification requires Windows x64 and pinned NativeAOT tools.'}
+        $nativeDir=Join-Path $work 'native';[void][IO.Directory]::CreateDirectory($nativeDir);$exe=Join-Path $nativeDir 'ReflectiveLexer.exe'
+        & $hostPath -NoProfile -File $Compiler -SourcePath $source -Program -Native -OutputPath $exe -Deterministic | Out-Null
+        Assert-Application ($LASTEXITCODE -eq 0 -and [IO.File]::Exists($exe)) 'native program built with explicit application closure'
+        $standalone=Join-Path $work 'standalone';[void][IO.Directory]::CreateDirectory($standalone);$standaloneExe=Join-Path $standalone 'ReflectiveLexer.exe';[IO.File]::Copy($exe,$standaloneExe)
+        $result=& $standaloneExe
+        Assert-Application ($LASTEXITCODE -eq 0 -and $result -ceq 'PASS discovery, exact binding, sequential state, replacement, withdrawal') 'standalone native program executes reflection and withdrawal without adjacent DLLs'
+        [Console]::WriteLine('NATIVE bytes '+[IO.FileInfo]::new($standaloneExe).Length)
+    }else{[Console]::WriteLine('SKIP native application execution requires explicit -Native and Windows x64')}
+}finally{[IO.Directory]::Delete($work,$true)}
+'@)
     [PscSourceResource]::new('SM/Calibration.srm1', @'
 # A structural contract, not a provider implementation.
 # PSC materializes its semantic descriptor in the compiled ScriptType catalog.
@@ -6453,7 +6575,27 @@ class PscResidentDeclarationGraph {
     hidden static [type] ResolveName([string]$Name,[Collections.Generic.Dictionary[string,type]]$NamedTypes){
         if($NamedTypes.ContainsKey($Name)){return [PscResidentDeclarationGraph]::ExternalType($NamedTypes[$Name])}
         [type]$resolved=[type]::GetType($Name,$false,$true)
-        if($null -ne $resolved){return [PscResidentDeclarationGraph]::ExternalType($resolved)}
+        if($null -ne $resolved){
+            if(![PscResidentDeclarationGraph]::PrivateAssembly($resolved.Assembly)){return [PscResidentDeclarationGraph]::ExternalType($resolved)}
+            # A qualified CTS reference can resolve in the compiler's own load
+            # context first. Its retained identity, not that private witness,
+            # selects an exact externally loaded realization.
+            [int]$separator=$Name.IndexOf(',')
+            if($separator -ge 0){
+                [string]$typeName=$Name.Substring(0,$separator).Trim()
+                [string]$assemblyName=$Name.Substring($separator+1).Trim()
+                [type]$external=$null
+                foreach($assembly in [AppDomain]::CurrentDomain.GetAssemblies()){
+                    if([PscResidentDeclarationGraph]::PrivateAssembly($assembly) -or $assembly.FullName -cne $assemblyName){continue}
+                    [type]$candidate=$assembly.GetType($typeName,$false,$false)
+                    if($null -eq $candidate -or $candidate.AssemblyQualifiedName -cne $Name){continue}
+                    if($null -ne $external -and $external -ne $candidate){throw [TypeLoadException]::new('Ambiguous external CTS realization: '+$Name)}
+                    $external=$candidate
+                }
+                if($null -eq $external){throw [TypeLoadException]::new('Missing external CTS realization: '+$Name)}
+                return [PscResidentDeclarationGraph]::ExternalType($external)
+            }
+        }
         foreach($assembly in [AppDomain]::CurrentDomain.GetAssemblies()){
             if([PscResidentDeclarationGraph]::PrivateAssembly($assembly)){continue}
             $resolved=$assembly.GetType($Name,$false,$true)
@@ -12951,6 +13093,48 @@ function New-MemberAccess {
     [Linq.Expressions.Expression]::Field($Target, $member)
 }
 
+class PscApplicationReference {
+    [string] $Path
+    [string] $Name
+    [string] $Identity
+    [string] $Digest
+}
+class PscApplicationSource {
+    [System.Management.Automation.Language.Ast] $Root
+    [PscApplicationReference[]] $References
+}
+# Only explicitly declared trusted compilation inputs are admitted. Ordinary
+# source inspection continues to parse without loading application assemblies.
+function Open-PscApplicationReferences {
+    [OutputType([PscApplicationReference[]])]
+    param([System.Management.Automation.Language.UsingStatementAst[]]$Declarations)
+    [Collections.Generic.List[PscApplicationReference]]$references=[Collections.Generic.List[PscApplicationReference]]::new()
+    [Collections.Generic.HashSet[string]]$names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($using in $Declarations){
+        if($using.UsingStatementKind -ne [System.Management.Automation.Language.UsingStatementKind]::Assembly){continue}
+        if($using.Name -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or ![IO.Path]::IsPathFullyQualified($using.Name.Value)){throw 'Application assembly requires an explicit resolved file path.'}
+        [PscApplicationReference]$reference=[PscApplicationReference]::new()
+        $reference.Path=[IO.Path]::GetFullPath($using.Name.Value)
+        [Reflection.AssemblyName]$identity=[Reflection.AssemblyName]::GetAssemblyName($reference.Path)
+        $reference.Name=$identity.Name;$reference.Identity=$identity.FullName
+        if(!$names.Add($reference.Name)){throw 'Duplicate application assembly name: '+$reference.Name}
+        $reference.Digest=[PscRuntimeInventory]::FileDigest($reference.Path)
+        $references.Add($reference)
+    }
+    # Check the full declaration set before loading any of its images.
+    foreach($reference in $references){
+        [Reflection.Assembly]$assembly=[Reflection.Assembly]::LoadFrom($reference.Path)
+        if($assembly.FullName -cne $reference.Identity -or [string]::IsNullOrEmpty($assembly.Location) -or [PscRuntimeInventory]::FileDigest($assembly.Location) -cne $reference.Digest -or [PscRuntimeInventory]::FileDigest($reference.Path) -cne $reference.Digest){throw 'Application assembly realization differs: '+$reference.Name}
+    }
+    return ,$references.ToArray()
+}
+function Read-PscApplicationSource {
+    [OutputType([PscApplicationSource])]
+    param([string]$SourceFile)
+    [PscApplicationSource]$application=[PscApplicationSource]::new()
+    $application.Root=Read-PowerShellSource -Source ([IO.File]::ReadAllText($SourceFile)) -SourceFile $SourceFile -Application $application
+    return $application
+}
 function Read-PowerShellSource {
     <#
     .SYNOPSIS
@@ -12958,11 +13142,16 @@ function Read-PowerShellSource {
     #>
     param(
         [Parameter(Mandatory)][string] $Source,
-        [Parameter()][string] $SourceFile = ''
+        [Parameter()][string] $SourceFile = '',
+        [PscApplicationSource] $Application
     )
     $tokens = $null
     $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($Source, $SourceFile, [ref]$tokens, [ref]$errors)
+    if($null -ne $Application){
+        $Application.References=Open-PscApplicationReferences -Declarations $ast.UsingStatements
+        if($Application.References.Length){$ast=[System.Management.Automation.Language.Parser]::ParseInput($Source,$SourceFile,[ref]$tokens,[ref]$errors)}
+    }
     # Keywords the source declares are taught to SMA's parser, and the source is parsed again with them.
     $keywords = @(Get-LoweringKeywords $ast)
     if ($keywords.Count) {
@@ -19295,7 +19484,7 @@ ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscE
 
 CIL acquisition retains PscCilMethodShape (name, module MVID, metadata token, ordered parameter and local types, return type, initlocals, source extent and admitted finally regions) separately from decoded instructions. AnalyzeCilIr returns PscIrMethod.Source as that shape rather than the original reflection-backed body; rebuild callers and use Source.ParameterTypes, Source.ReturnType and Source.LocalTypes. Native and managed scalar realization consume the same acquired shape. Source coordinates are provenance, not STS identity; CLR type and referenced-member witnesses remain at the CTS boundary, and the acquisition path still loads trusted CLR assemblies. No new native instruction, exception execution or type admission is claimed.
 
-Static source method groups convert to explicitly typed managed delegates, for example `[Func[int,int]]$target = [Provider]::Apply` or `[Func[int,int]][Provider]::Apply`. The selected operation comes from the existing STS source binder; parameter and result types must match exactly, and the method must be a declared nongeneric static managed operation. The IL emitter writes ldnull, ldftn and the CTS delegate constructor. Selected-method compilation retains the directly referenced operation. The existing CLR reflection adapter is a build-time witness; no runtime method-name lookup is emitted for this conversion. Instance, variant, generic and by-reference method-group conversions are not admitted by this path. Application-native faculty reference acquisition and standalone reflective execution remain separate qualification work.
+Static source method groups convert to explicitly typed managed delegates, for example `[Func[int,int]]$target = [Provider]::Apply` or `[Func[int,int]][Provider]::Apply`. The selected operation comes from the existing STS source binder; parameter and result types must match exactly, and the method must be a declared nongeneric static managed operation. The IL emitter writes ldnull, ldftn and the CTS delegate constructor. Selected-method compilation retains the directly referenced operation. The existing CLR reflection adapter is a build-time witness; no runtime method-name lookup is emitted for this conversion. Instance, variant, generic and by-reference method-group conversions are not admitted by this path. Program compilation from a source path admits literal SMA using assembly declarations as trusted, explicit application inputs. Retain each resolved file path, exact assembly identity and digest; refuse duplicate names, conflicting realizations and changed bytes. Native reference closure includes reachable admitted application assemblies and validates their metadata edges by exact assembly identity; unresolved actual dependency edges refuse when application inputs are present. No implicit compiler-runtime selection or directory discovery of application DLLs. Resident CTS projection excludes the private compiler load context even when a qualified identity resolves there first; an exact external witness is required. The supplemental Tests/Test-ApplicationReferences.ps1 exercises application-specific catalogs, authoring/resident parity, reflection, replacement, withdrawal and metadata closure, with opt-in Windows NativeAOT qualification. SourceAst inputs and general dynamic assembly acquisition remain separate work.
 
 ## Advisory redundancy analysis
 
@@ -20586,13 +20775,14 @@ $script:NativeFeatureSwitches = [ordered]@{
 $script:NativeInitialAssemblies = [string[]]@('System.Private.CoreLib', 'System.Private.StackTraceMetadata', 'System.Private.TypeLoader', 'System.Private.Reflection.Execution')
 
 # The simple names of the assemblies an assembly references, read from its metadata.
-function Get-AssemblyReferenceName {
+function Get-AssemblyReferenceIdentity {
+    [OutputType([Reflection.AssemblyName])]
     param([Parameter(Mandatory)][string] $Path)
     $stream = [IO.File]::OpenRead($Path)
     $reader = [Reflection.PortableExecutable.PEReader]::new($stream)
     try {
         $metadata = [Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
-        foreach ($handle in $metadata.AssemblyReferences) { $metadata.GetString($metadata.GetAssemblyReference($handle).Name) }
+        foreach ($handle in $metadata.AssemblyReferences) { $metadata.GetAssemblyReference($handle).GetAssemblyName() }
     } finally { $reader.Dispose(); $stream.Dispose() }
 }
 
@@ -20603,16 +20793,35 @@ function Get-AssemblyReferenceName {
 function Get-NativeReferenceClosure {
     param(
         [Parameter(Mandatory)][string] $AssemblyPath,
-        [Parameter(Mandatory)][string[]] $Directory
+        [Parameter(Mandatory)][string[]] $Directory,
+        [PscApplicationReference[]] $ApplicationReferences
     )
     $available = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($file in Get-ChildItem -LiteralPath $Directory -File -Filter *.dll) { $available[$file.BaseName] = $file.FullName }
+    [Collections.Generic.Dictionary[string,PscApplicationReference]]$admitted=[Collections.Generic.Dictionary[string,PscApplicationReference]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($reference in $ApplicationReferences){
+        if($null -eq $reference -or $available.ContainsKey($reference.Name)){throw 'Application reference collides with an existing assembly name.'}
+        [Reflection.AssemblyName]$identity=[Reflection.AssemblyName]::GetAssemblyName($reference.Path)
+        if($identity.Name -cne $reference.Name -or $identity.FullName -cne $reference.Identity -or [PscRuntimeInventory]::FileDigest($reference.Path) -cne $reference.Digest){throw 'Application reference changed before native realization: '+$reference.Name}
+        $available.Add($reference.Name,$reference.Path)
+        $admitted.Add($reference.Name,$reference)
+    }
     $closure = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $pending = [Collections.Generic.Queue[string]]::new([string[]]@(@(Get-AssemblyReferenceName -Path $AssemblyPath) + $script:NativeInitialAssemblies))
-    while ($pending.Count) {
-        $name = $pending.Dequeue()
-        if (-not $available.ContainsKey($name) -or -not $closure.Add($available[$name])) { continue }
-        foreach ($reference in Get-AssemblyReferenceName -Path $available[$name]) { $pending.Enqueue($reference) }
+    [Collections.Generic.Queue[Reflection.AssemblyName]]$pending=[Collections.Generic.Queue[Reflection.AssemblyName]]::new()
+    foreach($identity in Get-AssemblyReferenceIdentity -Path $AssemblyPath){$pending.Enqueue($identity)}
+    foreach($name in $script:NativeInitialAssemblies){$pending.Enqueue([Reflection.AssemblyName]::new($name))}
+    while($pending.Count){
+        [Reflection.AssemblyName]$identity=$pending.Dequeue()
+        [string]$name=$identity.Name
+        if(!$available.ContainsKey($name)){
+            # Preserve legacy framework-only behavior. Explicit application
+            # admission requires every actual dependency edge to resolve.
+            if($admitted.Count -gt 0 -and $null -ne $identity.Version){throw 'Unresolved application native reference: '+$identity.FullName}
+            continue
+        }
+        if($admitted.ContainsKey($name) -and $identity.FullName -cne $admitted[$name].Identity){throw 'Application native reference identity differs: '+$identity.FullName}
+        if(!$closure.Add($available[$name])){continue}
+        foreach($dependency in Get-AssemblyReferenceIdentity -Path $available[$name]){$pending.Enqueue($dependency)}
     }
     [string[]]@($closure | Sort-Object)
 }
@@ -20622,7 +20831,8 @@ function Export-NativeImage {
         [Parameter(Mandatory)][string] $AssemblyPath,
         [Parameter(Mandatory)][string] $OutputPath,
         [ValidateSet('Console', 'Windows')][string] $Subsystem = 'Console',
-        [PscIcon] $ApplicationIcon
+        [PscIcon] $ApplicationIcon,
+        [PscApplicationReference[]] $ApplicationReferences
     )
     $toolset = Get-NativeToolset
     $managed = Join-Path $toolset.Runtime 'runtimes\win-x64\lib\net11.0'
@@ -20634,7 +20844,7 @@ function Export-NativeImage {
     $arguments = [System.Collections.Generic.List[string]]::new()
     $arguments.Add($AssemblyPath)
     $arguments.Add('-o:' + $object)
-    foreach ($reference in Get-NativeReferenceClosure -AssemblyPath $AssemblyPath -Directory $managed, $native) { $arguments.Add('-r:' + $reference) }
+    foreach ($reference in Get-NativeReferenceClosure -AssemblyPath $AssemblyPath -Directory $managed, $native -ApplicationReferences $ApplicationReferences) { $arguments.Add('-r:' + $reference) }
     foreach ($assembly in $script:NativeInitialAssemblies) { $arguments.Add('--initassembly:' + $assembly) }
     foreach ($option in '--targetos:win', '--targetarch:x64', '-O',
         '--export-dynamic-symbol:DotNetRuntimeDebugHeader,DATA', '--export-dynamic-symbol:DotNetRuntimeContractDescriptor,DATA',
@@ -24260,7 +24470,7 @@ Full command help and live mode inventory follow.
                 $programAst = $SourceAst
                 if ($null -eq $programAst) {
                     $programPath = [PscTreeText]::FullPath($SourcePath)
-                    $programAst = Read-PowerShellSource -Source ([IO.File]::ReadAllText($programPath)) -SourceFile $programPath
+                    $programAst = ($applicationSource = Read-PscApplicationSource -SourceFile $programPath).Root
                 }
                 if ($null -ne $FixedParameters -and $FixedParameters.Count) { $programAst = [PscReachability]::Prune([PscFixedParameters]::new($FixedParameters).Fix($programAst)) }
                 $null = $compileParameters.Remove('SourcePath')
@@ -24275,7 +24485,7 @@ Full command help and live mode inventory follow.
             }
             $lowered = Invoke-PscCompile @compileParameters -StructuralBindings $StructuralBindings -SelectionDirectory $(if($PSBoundParameters.ContainsKey('RuntimeDirectory')){$RuntimeDirectory}else{''})
             if (-not $Native) { return $lowered }
-            $image = Export-NativeImage -AssemblyPath $lowered.OutputPath -OutputPath $OutputPath -Subsystem $Subsystem -ApplicationIcon $lowered.ApplicationIcon
+            $image = Export-NativeImage -AssemblyPath $lowered.OutputPath -OutputPath $OutputPath -Subsystem $Subsystem -ApplicationIcon $lowered.ApplicationIcon -ApplicationReferences $(if($Program -and $PSBoundParameters.ContainsKey('SourcePath') -and $null -eq $SourceAst){$applicationSource.References})
             [pscustomobject]@{ Assembly = $lowered; Native = $image }
         }
         'Expression' {
