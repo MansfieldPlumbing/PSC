@@ -35,6 +35,8 @@ DiscoveryMechanisms uses explicit typed record creation for clean references, pr
 
 NativeEncoding uses explicit typed record creation for PscNativeInstruction, HexagonForm, HexagonDecoded and HexagonPatternEncoder. HexagonFields.Set(fields, name, value), HexagonFields.Get(fields, name), HexagonPatternEncoder.Word(encoder, name, fields) and HexagonPatternEncoder.Read(encoder, word) take explicit typed participants. HexagonFields retains independent per-instance arrays. The canonical NativeEncoding faculty contains no implicit receiver references. Rebuild callers of the previous constructor and instance signatures. The A32, A64 and x64 decoders and x64 IR emitter consume the same instruction representation; the native execution profile is otherwise unchanged.
 
+ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscElfStringTable.Create(strings) and PscElfExport.Create(name, code). The bounded import-free ELF writer, byte-driven reader and NativeCil export producer consume these records. Rebuild callers of the previous constructors. The serialized layout, export code ownership and supported target profile are unchanged.
+
 ## Advisory redundancy analysis
 
 Use the existing graph to compare authored function and method bodies, including their source identities and locations:

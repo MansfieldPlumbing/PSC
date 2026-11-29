@@ -5937,26 +5937,30 @@ class PscElfLayout {
     [int]$Dynamic
     [int]$Rel
     [int]$Rela
-    PscElfLayout([int]$Class){
-        $this.Class=$Class
-        if($Class -eq 64){$this.Word=8;$this.Header=64;$this.ProgramHeader=56;$this.SectionHeader=64;$this.Symbol=24;$this.Dynamic=16;$this.Rel=16;$this.Rela=24}
-        elseif($Class -eq 32){$this.Word=4;$this.Header=52;$this.ProgramHeader=32;$this.SectionHeader=40;$this.Symbol=16;$this.Dynamic=8;$this.Rel=8;$this.Rela=12}
+    static [PscElfLayout] Create([int]$Class){
+        [PscElfLayout]$layout=[PscElfLayout]::new()
+        $layout.Class=$Class
+        if($Class -eq 64){$layout.Word=8;$layout.Header=64;$layout.ProgramHeader=56;$layout.SectionHeader=64;$layout.Symbol=24;$layout.Dynamic=16;$layout.Rel=16;$layout.Rela=24}
+        elseif($Class -eq 32){$layout.Word=4;$layout.Header=52;$layout.ProgramHeader=32;$layout.SectionHeader=40;$layout.Symbol=16;$layout.Dynamic=8;$layout.Rel=8;$layout.Rela=12}
         else{throw [ArgumentOutOfRangeException]::new('Class')}
+        return $layout
     }
 }
 class PscElfStringTable {
     [byte[]]$Bytes
     [Collections.Generic.Dictionary[string,uint]]$Offset
-    PscElfStringTable([string[]]$Strings){
-        $this.Offset=[Collections.Generic.Dictionary[string,uint]]::new([StringComparer]::Ordinal)
-        [Collections.Generic.List[byte]]$buffer=[Collections.Generic.List[byte]]::new();$buffer.Add(0);$this.Offset.Add('',0)
+    static [PscElfStringTable] Create([string[]]$Strings){
+        [PscElfStringTable]$table=[PscElfStringTable]::new()
+        $table.Offset=[Collections.Generic.Dictionary[string,uint]]::new([StringComparer]::Ordinal)
+        [Collections.Generic.List[byte]]$buffer=[Collections.Generic.List[byte]]::new();$buffer.Add(0);$table.Offset.Add('',0)
         foreach($text in $Strings){
             if($null -eq $text -or $text.IndexOf([char]0) -ge 0){throw [ArgumentException]::new('Invalid ELF string')}
-            if($this.Offset.ContainsKey($text)){continue}
+            if($table.Offset.ContainsKey($text)){continue}
             for([int]$i=0;$i -lt $text.Length;$i++){if([int]$text[$i] -gt 127){throw [ArgumentException]::new('ASCII ELF name required')}}
-            $this.Offset.Add($text,[uint]$buffer.Count);$buffer.AddRange([Text.Encoding]::ASCII.GetBytes($text));$buffer.Add(0)
+            $table.Offset.Add($text,[uint]$buffer.Count);$buffer.AddRange([Text.Encoding]::ASCII.GetBytes($text));$buffer.Add(0)
         }
-        $this.Bytes=$buffer.ToArray()
+        $table.Bytes=$buffer.ToArray()
+        return $table
     }
 }
 class PscElfEncoding {
@@ -6033,7 +6037,7 @@ class PscElfEncoding {
 class PscElfExport {
     [string]$Name
     [byte[]]$Code
-    PscElfExport([string]$Name,[byte[]]$Code){$this.Name=$Name;$this.Code=$Code}
+    static [PscElfExport] Create([string]$Name,[byte[]]$Code){[PscElfExport]$export=[PscElfExport]::new();$export.Name=$Name;$export.Code=$Code;return $export}
 }
 class PscElfCodeLibrary {
     static [byte[]] HashTable([int]$SymbolCount){
@@ -6050,7 +6054,7 @@ class PscElfCodeLibrary {
         if(($Bits -eq 64 -and $Machine -ne 62 -and $Machine -ne 183) -or ($Bits -eq 32 -and $Machine -ne 40) -or ($Bits -ne 32 -and $Bits -ne 64)){throw [NotSupportedException]::new('Only x64/A64/A32 admitted')}
         if([string]::IsNullOrEmpty($Soname) -or $null -eq $Exports -or $Exports.Length -lt 1 -or $Exports.Length -gt 65535){throw [ArgumentException]::new('Soname and exports required')}
         if($PageSize -lt 4096 -or $PageSize -gt 65536 -or ($PageSize -band ($PageSize-1)) -ne 0){throw [ArgumentOutOfRangeException]::new('PageSize')}
-        [PscElfLayout]$l=[PscElfLayout]::new($Bits);[int]$w=$l.Word;[int]$phcount=6
+        [PscElfLayout]$l=[PscElfLayout]::Create($Bits);[int]$w=$l.Word;[int]$phcount=6
         [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new();$names.Add($Soname)
         [Collections.Generic.HashSet[string]]$unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         for([int]$i=0;$i -lt $Exports.Length;$i++){
@@ -6060,8 +6064,8 @@ class PscElfCodeLibrary {
             if($Machine -ne 62 -and ($e.Code.Length%4) -ne 0){throw [ArgumentException]::new('Unaligned ARM code')}
             $names.Add($e.Name)
         }
-        [PscElfStringTable]$strings=[PscElfStringTable]::new($names.ToArray());[byte[]]$hash=[PscElfCodeLibrary]::HashTable($Exports.Length)
-        [PscElfStringTable]$shnames=[PscElfStringTable]::new([string[]]@('.text','.dynstr','.dynsym','.hash','.dynamic','.shstrtab'))
+        [PscElfStringTable]$strings=[PscElfStringTable]::Create($names.ToArray());[byte[]]$hash=[PscElfCodeLibrary]::HashTable($Exports.Length)
+        [PscElfStringTable]$shnames=[PscElfStringTable]::Create([string[]]@('.text','.dynstr','.dynsym','.hash','.dynamic','.shstrtab'))
         [long]$dynstr=$l.Header+$l.ProgramHeader*$phcount;[long]$dynsym=[PscElfEncoding]::AlignedOffset($dynstr+$strings.Bytes.Length,$w)
         [long]$symsize=[long]$l.Symbol*($Exports.Length+1);[long]$hashAt=[PscElfEncoding]::AlignedOffset($dynsym+$symsize,$w)
         [long]$dynamicAt=[PscElfEncoding]::AlignedOffset($hashAt+$hash.Length,$w);[long]$dynsize=8*$l.Dynamic;[long]$metaEnd=$dynamicAt+$dynsize
@@ -6180,7 +6184,7 @@ class PscElfImageReader {
     static [PscElfImageRecord] Read([byte[]]$Image){
         if($Image.Length -lt 52 -or $Image[0] -ne 127 -or $Image[1] -ne 69 -or $Image[2] -ne 76 -or $Image[3] -ne 70 -or $Image[5] -ne 1 -or $Image[6] -ne 1 -or ![BitConverter]::IsLittleEndian){throw [ArgumentException]::new('Little-endian ELF required')}
         [int]$bits=32;if($Image[4] -eq 2){$bits=64}elseif($Image[4] -ne 1){throw [ArgumentException]::new('Invalid ELF class')}
-        [PscElfLayout]$l=[PscElfLayout]::new($bits);[int]$w=$l.Word;[long]$f=[long](24+3*$w)
+        [PscElfLayout]$l=[PscElfLayout]::Create($bits);[int]$w=$l.Word;[long]$f=[long](24+3*$w)
         if([PscElfImageReader]::U($Image,16,2) -ne 3L -or [PscElfImageReader]::U($Image,20,4) -ne 1L -or [PscElfImageReader]::U($Image,24,$w) -ne 0L){throw [ArgumentException]::new('Import-free shared image required')}
         [PscElfImageRecord]$r=[PscElfImageRecord]::new();$r.Bits=$bits;$r.Machine=[ushort][PscElfImageReader]::U($Image,18,2);$r.Flags=[uint][PscElfImageReader]::U($Image,$f,4)
         if(($bits -eq 64 -and $r.Machine -ne 62 -and $r.Machine -ne 183) -or ($bits -eq 32 -and $r.Machine -ne 40)){throw [ArgumentException]::new('Unsupported ELF machine')}
@@ -19198,6 +19202,8 @@ DiscoveryMechanisms uses explicit typed record creation for clean references, pr
 
 NativeEncoding uses explicit typed record creation for PscNativeInstruction, HexagonForm, HexagonDecoded and HexagonPatternEncoder. HexagonFields.Set(fields, name, value), HexagonFields.Get(fields, name), HexagonPatternEncoder.Word(encoder, name, fields) and HexagonPatternEncoder.Read(encoder, word) take explicit typed participants. HexagonFields retains independent per-instance arrays. The canonical NativeEncoding faculty contains no implicit receiver references. Rebuild callers of the previous constructor and instance signatures. The A32, A64 and x64 decoders and x64 IR emitter consume the same instruction representation; the native execution profile is otherwise unchanged.
 
+ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscElfStringTable.Create(strings) and PscElfExport.Create(name, code). The bounded import-free ELF writer, byte-driven reader and NativeCil export producer consume these records. Rebuild callers of the previous constructors. The serialized layout, export code ownership and supported target profile are unchanged.
+
 ## Advisory redundancy analysis
 
 Use the existing graph to compare authored function and method bodies, including their source identities and locations:
@@ -21724,7 +21730,7 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
     if($NativeLeaf){
         foreach($name in 'NativeEncoding','ElfEncoding'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
         $exports=[Collections.Generic.List[PscElfExport]]::new()
-        foreach($g in $graphs){$plan=ConvertTo-PscX64IrPlan $g -BorrowedCell:$BorrowedCell;$bytes=ConvertTo-PscX64IrBytes $plan;$integerArgs=0;$floatArgs=0;foreach($paramInfo in $g.Source.Method.GetParameters()){if($paramInfo.ParameterType -in [float],[double]){$floatArgs++}else{$integerArgs++}};$kind='I32';if($g.Source.Method.ReturnType -eq [double]){$kind='F64'}elseif($g.Source.Method.ReturnType -eq [float]){$kind='F32'}elseif($g.Source.Method.ReturnType -eq [void]){$kind='Void'};$decoded=Test-PscX64LeafAbi $bytes $plan.FrameBytes $integerArgs $floatArgs $kind -BorrowedCell:$BorrowedCell;$exports.Add([PscElfExport]::new($g.Source.Method.Name,$bytes));[Console]::WriteLine("Native $($g.Source.Method.Name): frame=$($plan.FrameBytes) code=$($bytes.Length) decoded=$decoded value_slots=$($plan.ValueSlots) edge_slots=$($plan.EdgeSlots)")}
+        foreach($g in $graphs){$plan=ConvertTo-PscX64IrPlan $g -BorrowedCell:$BorrowedCell;$bytes=ConvertTo-PscX64IrBytes $plan;$integerArgs=0;$floatArgs=0;foreach($paramInfo in $g.Source.Method.GetParameters()){if($paramInfo.ParameterType -in [float],[double]){$floatArgs++}else{$integerArgs++}};$kind='I32';if($g.Source.Method.ReturnType -eq [double]){$kind='F64'}elseif($g.Source.Method.ReturnType -eq [float]){$kind='F32'}elseif($g.Source.Method.ReturnType -eq [void]){$kind='Void'};$decoded=Test-PscX64LeafAbi $bytes $plan.FrameBytes $integerArgs $floatArgs $kind -BorrowedCell:$BorrowedCell;$exports.Add([PscElfExport]::Create($g.Source.Method.Name,$bytes));[Console]::WriteLine("Native $($g.Source.Method.Name): frame=$($plan.FrameBytes) code=$($bytes.Length) decoded=$decoded value_slots=$($plan.ValueSlots) edge_slots=$($plan.EdgeSlots)")}
         $image=[PscElfCodeLibrary]::Build(64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray(),4096)
         [void][PscElfImageReader]::Validate($image,64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray())
         [IO.File]::WriteAllBytes($output,$image)
