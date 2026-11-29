@@ -689,12 +689,12 @@ function Add-PscTreeDeclarations {
     $at=$Start;$ordinal=0
     foreach($node in $Statements){
         $limit=$node.Extent.EndOffset
-        if($node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -cin 'Get-PscFacultyDeclarations','Get-PscOtherFacultyDeclarations'){
+        if($Scope -cne 'Application' -and $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -cin 'Get-PscFacultyDeclarations','Get-PscOtherFacultyDeclarations'){
             $children=$node.Body.EndBlock.Statements
             $inner=$children[0].Extent.StartOffset
             Add-PscTreeUnit $Units 'Fragment' ('Layout/'+$node.Name+'-open.ps1part') $at $inner
             Add-PscTreeDeclarations $Units $children $inner $limit $node.Name $Faculties
-        } elseif($node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-PscEmbeddedSources'){
+        } elseif($Scope -cne 'Application' -and $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-PscEmbeddedSources'){
             $cursor=$at;$i=0
             foreach($resource in Get-PscResourceUnits $node){
                 Add-PscTreeUnit $Units 'Fragment' ('Layout/SM-'+$i+'.ps1part') $cursor $resource.Start
@@ -704,12 +704,14 @@ function Add-PscTreeDeclarations {
             Add-PscTreeUnit $Units 'Fragment' 'Layout/SM-close.ps1part' $cursor $limit
         } elseif($node -is [System.Management.Automation.Language.TypeDefinitionAst]){
             $path='Compiler/Types/'+$node.Name+'.ps1'
-            if($Faculties.ContainsKey($node.Name) -and $Scope -cne 'Compiler'){$path='Faculties/'+$Faculties[$node.Name]+'/'+$node.Name+'.ps1'}
+            if($Scope -ceq 'Application'){$path='Source/Types/'+$node.Name+'.ps1'}
+            elseif($Faculties.ContainsKey($node.Name) -and $Scope -cne 'Compiler'){$path='Faculties/'+$Faculties[$node.Name]+'/'+$node.Name+'.ps1'}
             Add-PscTreeUnit $Units 'Fragment' $path $at $limit
             $Units[$Units.Count-1].DeclarationStart=$node.Extent.StartOffset
         } elseif($node -is [System.Management.Automation.Language.FunctionDefinitionAst]){
             $path='Compiler/Functions/'+$node.Name+'.ps1'
-            if($Scope -cne 'Compiler'){$path='Faculties/Authoring/'+$node.Name+'.ps1'}
+            if($Scope -ceq 'Application'){$path='Source/Functions/'+$node.Name+'.ps1'}
+            elseif($Scope -cne 'Compiler'){$path='Faculties/Authoring/'+$node.Name+'.ps1'}
             Add-PscTreeUnit $Units 'Fragment' $path $at $limit
             $Units[$Units.Count-1].DeclarationStart=$node.Extent.StartOffset
         } else {
@@ -724,13 +726,17 @@ function Get-PscTreeProjection {
     param([string]$SourceFile,[AllowEmptyString()][string]$Text)
     if(!$PSBoundParameters.ContainsKey('Text')){$SourceFile=[PscTreeText]::FullPath($SourceFile);$Text=[PscTreeText]::Read($SourceFile)}
     $ast=Read-PscTreeAst $Text $SourceFile
-    if(!$ast.BeginBlock -or !$ast.BeginBlock.Statements.Count){throw 'Worktree projection requires PSC begin/process source.'}
     $units=[Collections.Generic.List[PscTreeUnit]]::new()
     $faculties=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach($faculty in Get-PscFacultyUnits){foreach($name in $faculty.Declarations){$faculties.Add($name,$faculty.Name)}}
-    $first=$ast.BeginBlock.Statements[0].Extent.StartOffset
+    if($ast.BeginBlock -and $ast.BeginBlock.Statements.Count){
+        foreach($faculty in Get-PscFacultyUnits){foreach($name in $faculty.Declarations){$faculties.Add($name,$faculty.Name)}}
+        $statements=$ast.BeginBlock.Statements;$scope='Compiler'
+    }elseif(!$ast.BeginBlock -and !$ast.ProcessBlock -and !$ast.DynamicParamBlock -and !$ast.CleanBlock -and $ast.EndBlock -and $ast.EndBlock.Unnamed -and $ast.EndBlock.Statements.Count){
+        $statements=$ast.EndBlock.Statements;$scope='Application'
+    }else{throw 'Worktree projection requires populated PSC begin source or ordinary application statements.'}
+    $first=$statements[0].Extent.StartOffset
     Add-PscTreeUnit $units 'Fragment' 'Layout/Header.ps1part' 0 $first
-    Add-PscTreeDeclarations $units $ast.BeginBlock.Statements $first $Text.Length 'Compiler' $faculties
+    Add-PscTreeDeclarations $units $statements $first $Text.Length $scope $faculties
     $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $at=0
     foreach($unit in $units){
@@ -908,6 +914,107 @@ class SmCalibrationProvider {
 [Console]::WriteLine([SmCalibrationProvider]::new().Apply($Value))
 
 '@)
+    [PscSourceResource]::new('SM/DelegateInferenceInt.sm1', @'
+class SpanProbe { [int]$Length }
+class ScannerProbe {
+    static [int] Scan([System.Collections.Generic.List[SpanProbe]]$spans) {
+        $spans.Add([SpanProbe]::new()); return $spans.Count
+    }
+}
+[System.Collections.Generic.List[SpanProbe]]$spans=[System.Collections.Generic.List[SpanProbe]]::new()
+[Func[System.Collections.Generic.List[SpanProbe],int]]$target=[ScannerProbe]::Scan
+$result=$target.Invoke($spans)
+if($result -ne 1){throw 'Incorrect result'}
+'PASS delegate result'
+'@)
+    [PscSourceResource]::new('SM/DelegateInferenceSpan.sm1', @'
+class SpanProbe { [int]$Length }
+class ScannerProbe {
+    static [SpanProbe] Scan([System.Collections.Generic.List[SpanProbe]]$spans) {
+        $s=[SpanProbe]::new(); $s.Length=12; $spans.Add($s); return $s
+    }
+}
+[System.Collections.Generic.List[SpanProbe]]$spans=[System.Collections.Generic.List[SpanProbe]]::new()
+[Func[System.Collections.Generic.List[SpanProbe],SpanProbe]]$target=[ScannerProbe]::Scan
+$result=$target.Invoke($spans)
+if($result.Length -ne 12 -or ![object]::ReferenceEquals($result,$spans[0])){throw 'Incorrect result'}
+'@)
+    [PscSourceResource]::new('SM/DelegateInferenceMixed.sm1', @'
+class SpanProbe { [int]$Length }
+class ScannerProbe {
+    static [int] Scan([System.Collections.Generic.List[SpanProbe]]$spans) { return 1 }
+}
+[System.Collections.Generic.List[SpanProbe]]$spans=[System.Collections.Generic.List[SpanProbe]]::new()
+[Func[System.Collections.Generic.List[SpanProbe],int]]$target=[ScannerProbe]::Scan
+$result=$target.Invoke($spans)
+$result='other'
+'@)
+    [PscSourceResource]::new('Tests/Test-DelegateInference.ps1', @'
+#requires -Version 7.7
+param([Parameter(Mandatory)][string]$Compiler,[Parameter(Mandatory)][string]$RuntimeDirectory)
+$ErrorActionPreference='Stop'
+$Compiler=[IO.Path]::GetFullPath($Compiler);$RuntimeDirectory=[IO.Path]::GetFullPath($RuntimeDirectory)
+$hostPath=[Environment]::ProcessPath
+$sm=Join-Path (Split-Path -Parent $PSScriptRoot) 'SM'
+$work=Join-Path ([IO.Path]::GetTempPath()) ('psc-delegate-inference-'+[Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+function Assert-Delegate([bool]$Condition,[string]$Description){if(!$Condition){throw $Description};[Console]::WriteLine('PASS '+$Description)}
+try{
+    $author=Join-Path $work 'author';$resident=Join-Path $work 'resident'
+    [void][IO.Directory]::CreateDirectory($author);[void][IO.Directory]::CreateDirectory($resident)
+    $names=[string[]]@('DelegateInferenceInt','DelegateInferenceSpan','DelegateInferenceMixed')
+    $types=[string[]]@('System.Int32','SpanProbe','System.Object')
+    for($i=0;$i -lt $names.Length;$i++){
+        $name=$names[$i];$source=Join-Path $work ($name+'.ps1');[IO.File]::Copy((Join-Path $sm ($name+'.sm1')),$source)
+        & $hostPath -NoProfile -File $source | Out-Null
+        Assert-Delegate ($LASTEXITCODE -eq 0) ($name+' SMA execution')
+        $a=Join-Path $author ($name+'.dll');$b=Join-Path $resident ($name+'.dll')
+        & $hostPath -NoProfile -File $Compiler -SourcePath $source -Program -OutputPath $a -Deterministic | Out-Null
+        Assert-Delegate ($LASTEXITCODE -eq 0 -and [IO.File]::Exists($a)) ($name+' authoring compilation')
+        & $hostPath -NoProfile -File $Compiler -SourcePath $source -Program -OutputPath $b -RuntimeDirectory $RuntimeDirectory -Deterministic | Out-Null
+        Assert-Delegate ($LASTEXITCODE -eq 0 -and [IO.File]::Exists($b)) ($name+' resident compilation')
+        Assert-Delegate ((Get-FileHash $a).Hash -ceq (Get-FileHash $b).Hash) ($name+' authoring/resident byte parity')
+        $context=[Runtime.Loader.AssemblyLoadContext]::new($name,$true)
+        try{
+            $assembly=$context.LoadFromAssemblyPath($b);$entry=$assembly.EntryPoint
+            [void]$entry.Invoke($null,[object[]]@(,[string[]]@()))
+            $field=$entry.DeclaringType.GetField('result')
+            Assert-Delegate ($field.FieldType.FullName -ceq $types[$i]) ($name+' inferred storage type and execution')
+            if($i -eq 2){Assert-Delegate ([string]$field.GetValue($null) -ceq 'other') 'mixed assignments preserve actual final value'}
+        }finally{$context.Unload()}
+    }
+}finally{[IO.Directory]::Delete($work,$true)}
+'@)
+    [PscSourceResource]::new('Tests/Test-ApplicationProjection.ps1', @'
+#requires -Version 7.7
+param([Parameter(Mandatory)][string]$Compiler)
+$ErrorActionPreference='Stop'
+$api=& $Compiler -Mode Api
+$work=Join-Path ([IO.Path]::GetTempPath()) ('psc-application-projection-'+[Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+function Assert-Projection([bool]$Condition,[string]$Description){if(!$Condition){throw $Description};[Console]::WriteLine('PASS '+$Description)}
+try{
+    $source=Join-Path $work 'Application.ps1'
+    $original='param([int]$Value=2)' + "`r`n" + '# retained comment' + "`r`n" + 'class Sample { static [int] Read(){return 3} }' + "`r`n" + 'function Get-PscEmbeddedSources { 42 }' + "`r`n" + 'function Apply([int]$n){return $n+1}' + "`r`n" + 'Apply $Value' + "`r`n"
+    [IO.File]::WriteAllText($source,$original)
+    $tree=Join-Path $work 'tree';$snapshot=$api.UnCollate($source,$tree)
+    Assert-Projection ($snapshot.UnitCount -eq 6 -and [IO.File]::Exists((Join-Path $tree 'Source/Types/Sample.ps1')) -and [IO.File]::Exists((Join-Path $tree 'Source/Functions/Get-PscEmbeddedSources.ps1'))) 'ordinary application declarations retain order without PSC resource interpretation'
+    $output=Join-Path $work 'Recomposed.ps1';$null=$api.Collate($tree,$output)
+    Assert-Projection ((Get-FileHash $source).Hash -ceq (Get-FileHash $output).Hash) 'application CRLF, comments, header and execution round trip exactly'
+    $fragment=Join-Path $tree 'Source/Functions/Apply.ps1';$doc=$api.OpenDocument($fragment)
+    $hit=$doc.Find('Declaration','Apply','',1)[0];$old=$hit.Target.Extent.Text;$new=$old.Replace('$n+1','$n+2')
+    $doc.Replace($hit,$new);$doc.Save()
+    $delta=@($api.Diff($source,$tree))
+    Assert-Projection ($delta.Count -eq 1 -and $delta[0].Path -ceq 'Source/Functions/Apply.ps1') 'application declaration edit remains localized'
+    $null=$api.Collate($tree,$output)
+    Assert-Projection ([IO.File]::ReadAllText($output) -ceq $original.Replace($old,$new)) 'application edit preserves every unrelated source byte'
+    $again=Join-Path $work 'again';$null=$api.UnCollate($output,$again)
+    Assert-Projection ((Get-FileHash $fragment).Hash -ceq (Get-FileHash (Join-Path $again 'Source/Functions/Apply.ps1')).Hash) 'edited declaration survives reprojection'
+    $untracked=Join-Path $tree 'unexpected.ps1';[IO.File]::WriteAllText($untracked,'42');$refused=$false
+    try{$null=$api.Collate($tree,$output)}catch{$refused=$_.Exception.Message.Contains('Untracked')}
+    Assert-Projection $refused 'untracked application source refused'
+}finally{[IO.Directory]::Delete($work,$true)}
+'@)
     [PscSourceResource]::new('SM/StaticDelegate.sm1', @'
 class DelegateCases {
     static [int] Pick([int]$value){return $value+1}
@@ -974,7 +1081,7 @@ class LexerContract {
     [PscSourceResource]::new('Tests/Test-ApplicationReferences.ps1', @'
 #requires -Version 7.7
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Compiler,[Parameter(Mandatory)][string]$RuntimeDirectory,[switch]$Native)
+param([Parameter(Mandatory)][string]$Compiler,[Parameter(Mandatory)][string]$RuntimeDirectory,[Alias('Native')][switch]$NativeQualification)
 $ErrorActionPreference='Stop'
 $Compiler=[IO.Path]::GetFullPath($Compiler)
 $RuntimeDirectory=[IO.Path]::GetFullPath($RuntimeDirectory)
@@ -1034,7 +1141,8 @@ try{
     $duplicate=Join-Path $work 'Duplicate.sm1';[IO.File]::WriteAllText($duplicate,"using assembly './runtime/HandleTable.dll'`nusing assembly './runtime/HandleTable.dll'`n")
     $rejected=$false;try{$null=Read-PscApplicationSource -SourceFile $duplicate}catch{$rejected=$_.Exception.Message.Contains('Duplicate application assembly name')}
     Assert-Application $rejected 'duplicate explicit assembly name refused'
-    if($Native){
+    # Dot-sourcing the compiler API binds its own Native parameter in this scope.
+    if($NativeQualification){
         if(!$IsWindows){throw 'Native application qualification requires Windows x64 and pinned NativeAOT tools.'}
         $nativeDir=Join-Path $work 'native';[void][IO.Directory]::CreateDirectory($nativeDir);$exe=Join-Path $nativeDir 'ReflectiveLexer.exe'
         & $hostPath -NoProfile -File $Compiler -SourcePath $source -Program -Native -OutputPath $exe -Deterministic | Out-Null
@@ -12067,7 +12175,8 @@ $script:PscInferTypeOf = $null
 function Get-PscInferredTypeName {
     param(
         [Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst] $Root,
-        [Parameter(Mandatory)][AllowEmptyCollection()][System.Management.Automation.Language.Ast[]] $AssignedValues
+        [Parameter(Mandatory)][AllowEmptyCollection()][System.Management.Automation.Language.Ast[]] $AssignedValues,
+        [Collections.Generic.Dictionary[string,System.Management.Automation.Language.ITypeName]]$DeclaredStorage
     )
     if ($AssignedValues.Count -eq 0) { return $null }
     if ($null -eq $script:PscInferTypeOf) {
@@ -12075,6 +12184,37 @@ function Get-PscInferredTypeName {
     }
     $classes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($definition in $Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] }, $true)) { $null = $classes.Add($definition.Name) }
+    [System.Management.Automation.Language.ITypeName]$delegateResult=$null
+    foreach($value in $AssignedValues){
+        # The source argument of a declared closed CTS delegate can be an
+        # unrealized source class. Acquire the open delegate's result coordinate
+        # without constructing that class or using ambient loaded definitions.
+        [System.Management.Automation.Language.ITypeName]$result=$null
+        if($null -ne $DeclaredStorage -and $value -is [System.Management.Automation.Language.CommandExpressionAst] -and !$value.Redirections.Count -and $value.Expression -is [System.Management.Automation.Language.InvokeMemberExpressionAst]){
+            $call=$value.Expression
+            if(!$call.Static -and !$call.NullConditional -and $call.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $call.Member.Value -ieq 'Invoke' -and $call.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and $call.Expression.VariablePath.IsUnqualified){
+                [bool]$top=$true
+                for($p=$call.Parent;$null -ne $p -and ![object]::ReferenceEquals($p,$Root);$p=$p.Parent){
+                    if($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TypeDefinitionAst] -or $p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]){$top=$false;break}
+                }
+                [System.Management.Automation.Language.ITypeName]$receiver=$null
+                if($top -and $DeclaredStorage.TryGetValue((Get-VariableName $call.Expression.VariablePath),[ref]$receiver) -and $receiver -is [System.Management.Automation.Language.GenericTypeName]){
+                    $openName=[System.Management.Automation.Language.TypeName]::new($receiver.Extent,('{0}`{1}' -f $receiver.TypeName.FullName,$receiver.GenericArguments.Count))
+                    $definition=$openName.GetReflectionType()
+                    if($null -ne $definition -and $definition.IsGenericTypeDefinition -and $definition.BaseType -eq [MulticastDelegate]){
+                        $signature=$definition.GetMethod('Invoke')
+                        if($null -ne $signature -and $signature.ReturnType.IsGenericParameter -and $null -eq $signature.ReturnType.DeclaringMethod -and $signature.GetParameters().Count -eq $call.Arguments.Count){
+                            $result=$receiver.GenericArguments[$signature.ReturnType.GenericParameterPosition]
+                        }
+                    }
+                }
+            }
+        }
+        if($null -eq $result){$delegateResult=$null;break}
+        if($null -eq $delegateResult){$delegateResult=$result}
+        elseif(![string]::Equals($delegateResult.FullName,$result.FullName,[StringComparison]::OrdinalIgnoreCase)){$delegateResult=$null;break}
+    }
+    if($null -ne $delegateResult){return $delegateResult}
     [System.Management.Automation.PSTypeName] $found = $null
     foreach ($value in $AssignedValues) {
         $names = [System.Collections.Generic.Dictionary[string, System.Management.Automation.PSTypeName]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -12126,6 +12266,15 @@ function Get-ScriptVariable {
             $assignments[$name].Add([pscustomobject]@{ Declared = $typeName; Value = $null })
         }
     }
+    $storage=[Collections.Generic.Dictionary[string,System.Management.Automation.Language.ITypeName]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($name in $assignments.Keys){
+        [System.Management.Automation.Language.ITypeName]$declaredType=$null
+        [int]$declarationCount=0
+        foreach($assignment in $assignments[$name]){
+            if($null -ne $assignment.Declared){$declaredType=$assignment.Declared;$declarationCount++}
+        }
+        if($declarationCount -eq 1){$storage.Add($name,$declaredType)}
+    }
     foreach ($name in $assignments.Keys) {
         $all = $assignments[$name]
         $declared = @($all | Where-Object { $null -ne $_.Declared } | Select-Object -First 1)
@@ -12135,7 +12284,7 @@ function Get-ScriptVariable {
             else {
                 $inferred = $null
                 if (@($all | Where-Object { $_.Value.Parent.Operator -ne [System.Management.Automation.Language.TokenKind]::Equals }).Count -eq 0) {
-                    $inferred = Get-PscInferredTypeName -Root $Root -AssignedValues ([System.Management.Automation.Language.Ast[]]@($all | ForEach-Object { $_.Value }))
+                    $inferred = Get-PscInferredTypeName -Root $Root -DeclaredStorage $storage -AssignedValues ([System.Management.Automation.Language.Ast[]]@($all | ForEach-Object { $_.Value }))
                 }
                 if ($null -ne $inferred) { $inferred } else { [System.Management.Automation.Language.ReflectionTypeName]::new([object]) }
             }
@@ -19484,7 +19633,7 @@ ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscE
 
 CIL acquisition retains PscCilMethodShape (name, module MVID, metadata token, ordered parameter and local types, return type, initlocals, source extent and admitted finally regions) separately from decoded instructions. AnalyzeCilIr returns PscIrMethod.Source as that shape rather than the original reflection-backed body; rebuild callers and use Source.ParameterTypes, Source.ReturnType and Source.LocalTypes. Native and managed scalar realization consume the same acquired shape. Source coordinates are provenance, not STS identity; CLR type and referenced-member witnesses remain at the CTS boundary, and the acquisition path still loads trusted CLR assemblies. No new native instruction, exception execution or type admission is claimed.
 
-Static source method groups convert to explicitly typed managed delegates, for example `[Func[int,int]]$target = [Provider]::Apply` or `[Func[int,int]][Provider]::Apply`. The selected operation comes from the existing STS source binder; parameter and result types must match exactly, and the method must be a declared nongeneric static managed operation. The IL emitter writes ldnull, ldftn and the CTS delegate constructor. Selected-method compilation retains the directly referenced operation. The existing CLR reflection adapter is a build-time witness; no runtime method-name lookup is emitted for this conversion. Instance, variant, generic and by-reference method-group conversions are not admitted by this path. Program compilation from a source path admits literal SMA using assembly declarations as trusted, explicit application inputs. Retain each resolved file path, exact assembly identity and digest; refuse duplicate names, conflicting realizations and changed bytes. Native reference closure includes reachable admitted application assemblies and validates their metadata edges by exact assembly identity; unresolved actual dependency edges refuse when application inputs are present. No implicit compiler-runtime selection or directory discovery of application DLLs. Resident CTS projection excludes the private compiler load context even when a qualified identity resolves there first; an exact external witness is required. The supplemental Tests/Test-ApplicationReferences.ps1 exercises application-specific catalogs, authoring/resident parity, reflection, replacement, withdrawal and metadata closure, with opt-in Windows NativeAOT qualification. SourceAst inputs and general dynamic assembly acquisition remain separate work.
+Static source method groups convert to explicitly typed managed delegates, for example `[Func[int,int]]$target = [Provider]::Apply` or `[Func[int,int]][Provider]::Apply`. The selected operation comes from the existing STS source binder; parameter and result types must match exactly, and the method must be a declared nongeneric static managed operation. The IL emitter writes ldnull, ldftn and the CTS delegate constructor. Selected-method compilation retains the directly referenced operation. The existing CLR reflection adapter is a build-time witness; no runtime method-name lookup is emitted for this conversion. Instance, variant, generic and by-reference method-group conversions are not admitted by this path. Program compilation from a source path admits literal SMA using assembly declarations as trusted, explicit application inputs. Retain each resolved file path, exact assembly identity and digest; refuse duplicate names, conflicting realizations and changed bytes. Native reference closure includes reachable admitted application assemblies and validates their metadata edges by exact assembly identity; unresolved actual dependency edges refuse when application inputs are present. No implicit compiler-runtime selection or directory discovery of application DLLs. Resident CTS projection excludes the private compiler load context even when a qualified identity resolves there first; an exact external witness is required. The supplemental Tests/Test-ApplicationReferences.ps1 exercises application-specific catalogs, authoring/resident parity, reflection, replacement, withdrawal and metadata closure, with opt-in Windows NativeAOT qualification. SourceAst inputs and general dynamic assembly acquisition remain separate work. Ordinary populated unnamed application end-blocks can be projected into Source/Types and Source/Functions plus ordered layout fragments, preserving canonical source bytes, comments and execution. PSC-specific declaration and embedded-resource conventions remain limited to the compiler projection. This is not reusable module acquisition. Tests/Test-ApplicationProjection.ps1 verifies localized edits, exact recomposition and refusal of untracked units. Script-level inferred storage may consume the return coordinate of an explicitly declared closed generic CTS delegate whose source-owned type arguments have not yet been realized. Only consistent direct top-level Invoke assignments with a declared receiver are admitted by this inference path; mixed writes retain the existing inference behavior. Tests/Test-DelegateInference.ps1 exercises source, authoring and resident primitive/source-owned result signatures and mixed writes. The Native application test alias preserves the request across API dot-sourcing.
 
 ## Advisory redundancy analysis
 
