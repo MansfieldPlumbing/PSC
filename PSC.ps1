@@ -908,6 +908,22 @@ class SmCalibrationProvider {
 [Console]::WriteLine([SmCalibrationProvider]::new().Apply($Value))
 
 '@)
+    [PscSourceResource]::new('SM/StaticDelegate.sm1', @'
+class DelegateCases {
+    static [int] Pick([int]$value){return $value+1}
+    static [int] Pick([string]$value){return $value.Length+20}
+    static [Func[int,int]] $Saved
+    static [int] Run(){
+        [Func[int,int]]$a=[DelegateCases]::Pick
+        [Func[string,int]]$b=[Func[string,int]][DelegateCases]::Pick
+        [DelegateCases]::Saved=$a
+        [Func[int,int]]$c=[DelegateCases]::Saved
+        return $a.Invoke(10)+$b.Invoke('abc')+$c.Invoke(4)
+    }
+}
+
+[Console]::WriteLine([DelegateCases]::Run())
+'@)
     [PscSourceResource]::new('SM/Calibration.srm1', @'
 # A structural contract, not a provider implementation.
 # PSC materializes its semantic descriptor in the compiled ScriptType catalog.
@@ -1140,6 +1156,24 @@ try {
         Assert-Pass $denied 'withdrawn role denies the same compiled SM client'
     } finally { [void][HandleTable]::Revoke($space, $owner) }
     Assert-Pass ('System.Management.Automation' -notin $client.Assembly.GetReferencedAssemblies().Name -and 'System.Management.Automation' -notin [ScriptTypeCatalog].Assembly.GetReferencedAssemblies().Name) 'PSC-dependent SM client and catalog have no SMA reference'
+
+    $delegateSource = Join-Path $PSScriptRoot 'StaticDelegate.sm1'
+    $delegatePath = Join-Path $work 'StaticDelegate.dll'
+    $reference = & $pwsh -NoProfile -File $delegateSource
+    Assert-Pass ($LASTEXITCODE -eq 0 -and $reference -eq '39') 'typed static delegate method groups execute in stock Pwsh'
+    & $Compiler -SourcePath $delegateSource -ClassName DelegateCases -MethodNames Run -OutputPath $delegatePath -Deterministic | Out-Null
+    $delegateType = [Reflection.Assembly]::LoadFrom($delegatePath).GetType('DelegateCases', $true)
+    Assert-Pass ($delegateType.GetMethod('Run').Invoke($null,$null) -eq [int]$reference -and $delegateType.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly').Length -eq 3) 'exact overloaded method groups, delegate-valued field and selected-method closure agree with source'
+    $q = & $Compiler -Mode Query -QueryPath $delegatePath -QueryKind CilOp -QueryName ldftn
+    try { Assert-Pass ($q.Pull(64).Length -eq 2) 'static method groups retain two direct executable method tokens' } finally { $q.Dispose() }
+    $stream=[IO.File]::OpenRead($delegatePath)
+    $reader=[Reflection.PortableExecutable.PEReader]::new($stream)
+    try {
+        $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
+        $lookup=$false
+        foreach($handle in $metadata.MemberReferences){if($metadata.GetString($metadata.GetMemberReference($handle).Name) -cin 'GetMethod','CreateDelegate'){$lookup=$true}}
+        Assert-Pass (!$lookup) 'static delegate realization emits no runtime method-name lookup or reflection delegate acquisition'
+    }finally{$reader.Dispose();$stream.Dispose()}
 
     $kernelMethod = $application.GetType('SmApplianceKernel', $true).GetMethod('Apply')
     $kernelGraph = & $Compiler -Mode AnalyzeCilIr -AssemblyPath $applicationPath -ClassName SmApplianceKernel -MethodNames Apply
@@ -12693,6 +12727,44 @@ function Get-IntIndexer([Type] $Type) {
     $null
 }
 
+# A method group retains the selected source operation and the CTS delegate
+# construction witness. The executable carries a direct method token.
+class PscManagedDelegatePlan {
+    [string] $Kind = 'ManagedDelegate'
+    [Reflection.MethodInfo] $Method
+    [Reflection.ConstructorInfo] $Constructor
+}
+function Convert-PscStaticDelegate {
+    param([System.Management.Automation.Language.Ast]$Node,[type]$Type,[hashtable]$Scope)
+    if ($null -eq $Type -or !$Type.IsSubclassOf([MulticastDelegate])) { return }
+    if ($Node -isnot [System.Management.Automation.Language.MemberExpressionAst] -or
+        $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -or !$Node.Static -or
+        $Node.NullConditional -or $Node.Expression -isnot [System.Management.Automation.Language.TypeExpressionAst] -or
+        $Node.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { return }
+    $owner=Resolve-AstType $Node.Expression.TypeName
+    # Ordinary fields, including delegate-valued fields, keep storage semantics.
+    if($null -ne $owner.GetField($Node.Member.Value,[Reflection.BindingFlags]'Public,Static,FlattenHierarchy')){return}
+    if($owner -notin $script:LoweringClassTypes.Values){return}
+    $invoke=$Type.GetMethod('Invoke',[Reflection.BindingFlags]'Public,Instance,DeclaredOnly')
+    $parameters=$invoke.GetParameters(); [type[]]$signature=[type[]]::new($parameters.Length)
+    for($i=0;$i -lt $parameters.Length;$i++){$signature[$i]=$parameters[$i].ParameterType}
+    $method=Resolve-PscSourceOperation -SourceAst $Node -TargetType $owner -Name $Node.Member.Value -ArgumentTypes $signature -Static $true -Constructor $false -RuntimeSelection $Scope['RuntimeSelection']
+    if($null -eq $method -or $method -isnot [Reflection.MethodInfo] -or $method.DeclaringType -ne $owner -or !$method.IsStatic -or $method.IsGenericMethod -or $method.ReturnType -ne $invoke.ReturnType -or $method.IsDefined([Runtime.InteropServices.UnmanagedCallersOnlyAttribute],$false)){
+        throw 'Static delegate requires one exact admitted source operation.'
+    }
+    $actual=$method.GetParameters()
+    if($actual.Length -ne $signature.Length){throw 'Static delegate arity differs.'}
+    for($i=0;$i -lt $actual.Length;$i++){if($actual[$i].ParameterType -ne $signature[$i] -or $signature[$i].IsByRef){throw 'Static delegate requires exact non-byref parameter types.'}}
+    $plan=[PscManagedDelegatePlan]::new();$plan.Method=$method;$plan.Constructor=$Type.GetConstructor([type[]]@([object],[IntPtr]))
+    if($null -eq $plan.Constructor){throw 'Missing CTS delegate constructor.'}
+    # Expression mode can use the ordinary compatibility projection. The IL
+    # emitter consumes the selected token and does not emit this reflection call.
+    $call=[Linq.Expressions.Expression]::Call([Linq.Expressions.Expression]::Constant($method,[Reflection.MethodInfo]),[Reflection.MethodInfo].GetMethod('CreateDelegate',[type[]]@([type])),[Linq.Expressions.Expression[]]@([Linq.Expressions.Expression]::Constant($Type,[type])))
+    $expr=[Linq.Expressions.Expression]::Convert($call,$Type)
+    $script:NativeExpressions.Add($expr,$plan)
+    return $expr
+}
+
 function Convert-AstExpressionAs {
     param(
         [Parameter(Mandatory)][System.Management.Automation.Language.Ast] $Node,
@@ -12706,6 +12778,8 @@ function Convert-AstExpressionAs {
     }
     # An assignment's right side is a command expression with no pipeline around it ([T[]] $x = @(@{...})).
     if ($inner -is [System.Management.Automation.Language.CommandExpressionAst] -and $inner.Redirections.Count -eq 0) { $inner = $inner.Expression }
+    $delegate = Convert-PscStaticDelegate -Node $inner -Type $Type -Scope $Scope
+    if ($null -ne $delegate) { return $delegate }
     if ($Type.IsArray -and $Type.GetArrayRank() -eq 1) {
         $built = New-TypedArrayLiteral -Node $inner -ElementType $Type.GetElementType() -Scope $Scope
         if ($null -ne $built) { return $built }
@@ -14403,6 +14477,8 @@ function Convert-AstExpression {
     # 6. Type casts: [int]$x or [int[]]@(...)
     if ($Node -is [System.Management.Automation.Language.ConvertExpressionAst]) {
         $targetType = Resolve-AstType $Node.Type.TypeName
+        $delegate = Convert-PscStaticDelegate -Node $Node.Child -Type $targetType -Scope $Scope
+        if ($null -ne $delegate) { return $delegate }
         # [pscustomobject]@{ ... }: a PowerShell custom object, built through SMA's PSObject.
         if ($targetType -eq [System.Management.Automation.PSObject] -and $Node.Child -is [System.Management.Automation.Language.HashtableAst]) {
             return New-PowerShellCustomObject -Table $Node.Child -Scope $Scope
@@ -17231,6 +17307,12 @@ function Write-IlExpression {
 
     $native = $null
     if ($script:NativeExpressions.TryGetValue($Expr,[ref]$native)) {
+        if ($native.Kind -eq 'ManagedDelegate') {
+            $IL.Emit([Reflection.Emit.OpCodes]::Ldnull)
+            $IL.Emit([Reflection.Emit.OpCodes]::Ldftn,(Get-IlMember $native.Method))
+            $IL.Emit([Reflection.Emit.OpCodes]::Newobj,(Get-IlMember $native.Constructor))
+            return
+        }
         if ($native.Kind -eq 'Address') {
             $IL.Emit([Reflection.Emit.OpCodes]::Ldftn,(Get-IlMember $native.Method))
             return
@@ -19213,6 +19295,8 @@ ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscE
 
 CIL acquisition retains PscCilMethodShape (name, module MVID, metadata token, ordered parameter and local types, return type, initlocals, source extent and admitted finally regions) separately from decoded instructions. AnalyzeCilIr returns PscIrMethod.Source as that shape rather than the original reflection-backed body; rebuild callers and use Source.ParameterTypes, Source.ReturnType and Source.LocalTypes. Native and managed scalar realization consume the same acquired shape. Source coordinates are provenance, not STS identity; CLR type and referenced-member witnesses remain at the CTS boundary, and the acquisition path still loads trusted CLR assemblies. No new native instruction, exception execution or type admission is claimed.
 
+Static source method groups convert to explicitly typed managed delegates, for example `[Func[int,int]]$target = [Provider]::Apply` or `[Func[int,int]][Provider]::Apply`. The selected operation comes from the existing STS source binder; parameter and result types must match exactly, and the method must be a declared nongeneric static managed operation. The IL emitter writes ldnull, ldftn and the CTS delegate constructor. Selected-method compilation retains the directly referenced operation. The existing CLR reflection adapter is a build-time witness; no runtime method-name lookup is emitted for this conversion. Instance, variant, generic and by-reference method-group conversions are not admitted by this path. Application-native faculty reference acquisition and standalone reflective execution remain separate qualification work.
+
 ## Advisory redundancy analysis
 
 Use the existing graph to compare authored function and method bodies, including their source identities and locations:
@@ -19875,7 +19959,9 @@ class PscMethodClosure : System.Linq.Expressions.ExpressionVisitor {
     }
 
     [System.Linq.Expressions.Expression] VisitMethodCall([System.Linq.Expressions.MethodCallExpression] $node) {
-        if ($this.Bindings.ContainsKey($node.Method)) { $this.Require($this.Bindings[$node.Method]) }
+        [Reflection.MethodInfo]$requiredMethod=$node.Method
+        if($node.Method.Name -ceq 'CreateDelegate' -and $node.Object -is [Linq.Expressions.ConstantExpression] -and $node.Object.Value -is [Reflection.MethodInfo]){$requiredMethod=$node.Object.Value}
+        if ($this.Bindings.ContainsKey($requiredMethod)) { $this.Require($this.Bindings[$requiredMethod]) }
         return ([System.Linq.Expressions.ExpressionVisitor]$this).VisitMethodCall($node)
     }
 }
