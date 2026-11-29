@@ -37,6 +37,8 @@ NativeEncoding uses explicit typed record creation for PscNativeInstruction, Hex
 
 ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscElfStringTable.Create(strings) and PscElfExport.Create(name, code). The bounded import-free ELF writer, byte-driven reader and NativeCil export producer consume these records. Rebuild callers of the previous constructors. The serialized layout, export code ownership and supported target profile are unchanged.
 
+CIL acquisition retains PscCilMethodShape (name, module MVID, metadata token, ordered parameter and local types, return type, initlocals, source extent and admitted finally regions) separately from decoded instructions. AnalyzeCilIr returns PscIrMethod.Source as that shape rather than the original reflection-backed body; rebuild callers and use Source.ParameterTypes, Source.ReturnType and Source.LocalTypes. Native and managed scalar realization consume the same acquired shape. Source coordinates are provenance, not STS identity; CLR type and referenced-member witnesses remain at the CTS boundary, and the acquisition path still loads trusted CLR assemblies. No new native instruction, exception execution or type admission is claimed.
+
 ## Advisory redundancy analysis
 
 Use the existing graph to compare authored function and method bodies, including their source identities and locations:

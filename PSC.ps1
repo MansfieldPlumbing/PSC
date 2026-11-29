@@ -1141,6 +1141,13 @@ try {
     } finally { [void][HandleTable]::Revoke($space, $owner) }
     Assert-Pass ('System.Management.Automation' -notin $client.Assembly.GetReferencedAssemblies().Name -and 'System.Management.Automation' -notin [ScriptTypeCatalog].Assembly.GetReferencedAssemblies().Name) 'PSC-dependent SM client and catalog have no SMA reference'
 
+    $kernelMethod = $application.GetType('SmApplianceKernel', $true).GetMethod('Apply')
+    $kernelGraph = & $Compiler -Mode AnalyzeCilIr -AssemblyPath $applicationPath -ClassName SmApplianceKernel -MethodNames Apply
+    $kernelShape = $kernelGraph.Source
+    Assert-Pass ($kernelShape.GetType().Name -ceq 'PscCilMethodShape' -and $null -eq $kernelShape.PSObject.Properties['Method'] -and $null -eq $kernelShape.PSObject.Properties['Instructions']) 'IR retains an acquired shape without a reflection method or original instruction body'
+    Assert-Pass ($kernelShape.ModuleVersionId -eq $kernelMethod.Module.ModuleVersionId -and $kernelShape.MetadataToken -eq $kernelMethod.MetadataToken -and $kernelShape.Name -ceq $kernelMethod.Name) 'IR source coordinates match independent CLR metadata'
+    Assert-Pass ($kernelShape.ParameterTypes.Length -eq 1 -and $kernelShape.ParameterTypes[0] -eq $kernelMethod.GetParameters()[0].ParameterType -and $kernelShape.ReturnType -eq $kernelMethod.ReturnType) 'IR signature retains ordered acquired types'
+
     if ($IsLinux -and [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64) {
         $library = Join-Path $work 'ApplianceKernel.so'
         & $Compiler -Mode NativeCil -AssemblyPath $applicationPath -ClassName SmApplianceKernel -MethodNames Apply -RuntimeDirectory $runtime -OutputPath $library | Out-Null
@@ -19204,6 +19211,8 @@ NativeEncoding uses explicit typed record creation for PscNativeInstruction, Hex
 
 ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscElfStringTable.Create(strings) and PscElfExport.Create(name, code). The bounded import-free ELF writer, byte-driven reader and NativeCil export producer consume these records. Rebuild callers of the previous constructors. The serialized layout, export code ownership and supported target profile are unchanged.
 
+CIL acquisition retains PscCilMethodShape (name, module MVID, metadata token, ordered parameter and local types, return type, initlocals, source extent and admitted finally regions) separately from decoded instructions. AnalyzeCilIr returns PscIrMethod.Source as that shape rather than the original reflection-backed body; rebuild callers and use Source.ParameterTypes, Source.ReturnType and Source.LocalTypes. Native and managed scalar realization consume the same acquired shape. Source coordinates are provenance, not STS identity; CLR type and referenced-member witnesses remain at the CTS boundary, and the acquisition path still loads trusted CLR assemblies. No new native instruction, exception execution or type admission is claimed.
+
 ## Advisory redundancy analysis
 
 Use the existing graph to compare authored function and method bodies, including their source identities and locations:
@@ -21186,13 +21195,28 @@ class PscQueryLease : IDisposable {
     hidden static [void] Release([PscQueryLease]$Query){if(!$Query.Disposed){$Query.Disposed=$true;$null=$Query.RevokeOperation.Invoke($null,[object[]]@($Query.Space,$Query.Handle))}}
     [void] Dispose(){[PscQueryLease]::Release($this)}
 }
-class PscCilMethod {
-    [Reflection.MethodInfo] $Method
-    [PscCilInstruction[]] $Instructions
-    [Reflection.LocalVariableInfo[]] $Locals
-    [Reflection.ExceptionHandlingClause[]] $Handlers
+# Retained CIL source coordinates and admitted method shape. CLR types are
+# explicit CTS acquisition witnesses, not a second STS definition authority.
+class PscCilFinallyRegion {
+    [int] $TryOffset
+    [int] $TryLength
+    [int] $HandlerOffset
+    [int] $HandlerLength
+}
+class PscCilMethodShape {
+    [string] $Name
+    [guid] $ModuleVersionId
+    [int] $MetadataToken
+    [type[]] $ParameterTypes
+    [type] $ReturnType
+    [type[]] $LocalTypes
+    [PscCilFinallyRegion[]] $Handlers
     [bool] $InitLocals
     [int] $Length
+}
+class PscCilMethod {
+    [PscCilMethodShape] $Shape
+    [PscCilInstruction[]] $Instructions
 }
 
 function Assert-PscCilType([type] $Type,[Reflection.Assembly] $Source) {
@@ -21202,22 +21226,35 @@ function Assert-PscCilType([type] $Type,[Reflection.Assembly] $Source) {
 }
 function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell) {
     if (!$Method.IsStatic -or !$Method.IsPublic -or $Method.IsGenericMethod -or $Method.ContainsGenericParameters) { throw 'CIL import requires a public nongeneric static method.' }
+    [PscCilMethodShape]$shape=[PscCilMethodShape]::new()
+    $shape.Name=$Method.Name; $shape.ModuleVersionId=$Method.Module.ModuleVersionId; $shape.MetadataToken=$Method.MetadataToken
     Assert-PscCilType $Method.ReturnType $Method.Module.Assembly
-    foreach ($p in $Method.GetParameters()) {
-        if($BorrowedCell -and $p.Position -eq 0 -and $p.ParameterType -eq [float].MakeByRefType()){continue}
-        Assert-PscCilType $p.ParameterType $Method.Module.Assembly
+    $shape.ReturnType=$Method.ReturnType
+    $parameters=$Method.GetParameters(); $shape.ParameterTypes=[type[]]::new($parameters.Length)
+    foreach ($p in $parameters) {
+        if(!($BorrowedCell -and $p.Position -eq 0 -and $p.ParameterType -eq [float].MakeByRefType())){Assert-PscCilType $p.ParameterType $Method.Module.Assembly}
+        $shape.ParameterTypes[$p.Position]=$p.ParameterType
     }
     $body = $Method.GetMethodBody()
     if ($null -eq $body) { throw 'No managed CIL body.' }
     $bytes = $body.GetILAsByteArray()
-    $result = [PscCilMethod]::new(); $result.Method=$Method; $result.Length=$bytes.Length
-    $result.InitLocals=$body.InitLocals; $result.Locals=[Reflection.LocalVariableInfo[]]@($body.LocalVariables); $result.Handlers=[Reflection.ExceptionHandlingClause[]]@($body.ExceptionHandlingClauses)
-    if ($result.Handlers.Length -gt 1) { throw 'Multiple or nested exception regions not yet admitted.' }
-    if ($result.Handlers.Length -eq 1) {
-        $h=$result.Handlers[0]
+    $result = [PscCilMethod]::new(); $result.Shape=$shape; $shape.Length=$bytes.Length
+    $shape.InitLocals=$body.InitLocals
+    $shape.Handlers=[PscCilFinallyRegion[]]::new($body.ExceptionHandlingClauses.Count)
+    if ($shape.Handlers.Length -gt 1) { throw 'Multiple or nested exception regions not yet admitted.' }
+    if ($shape.Handlers.Length -eq 1) {
+        $h=$body.ExceptionHandlingClauses[0]
         if ($h.Flags -ne [Reflection.ExceptionHandlingClauseOptions]::Finally -or $h.TryOffset+$h.TryLength -ne $h.HandlerOffset) { throw 'Only one contiguous try/finally is admitted.' }
+        [PscCilFinallyRegion]$region=[PscCilFinallyRegion]::new()
+        $region.TryOffset=$h.TryOffset; $region.TryLength=$h.TryLength; $region.HandlerOffset=$h.HandlerOffset; $region.HandlerLength=$h.HandlerLength
+        $shape.Handlers[0]=$region
     }
-    foreach ($local in $result.Locals) { if ($local.IsPinned) { throw 'Pinned CIL local not yet admitted.' }; Assert-PscCilType $local.LocalType $Method.Module.Assembly }
+    $shape.LocalTypes=[type[]]::new($body.LocalVariables.Count)
+    foreach ($local in $body.LocalVariables) {
+        if ($local.IsPinned) { throw 'Pinned CIL local not yet admitted.' }
+        Assert-PscCilType $local.LocalType $Method.Module.Assembly
+        $shape.LocalTypes[$local.LocalIndex]=$local.LocalType
+    }
     # Admit the concrete projection instruction family; extend only with tests.
     $allowed=[Collections.Generic.HashSet[string]]::new([string[]]('add add.ovf br br.s brfalse brfalse.s brtrue brtrue.s call callvirt castclass ceq cgt cgt.un clt conv.i4 conv.r4 conv.r8 div dup endfinally isinst ldarg.0 ldarg.1 ldarg.2 ldarg.3 ldarg ldarg.s ldc.i4 ldc.i4.m1 ldc.i4.0 ldc.i4.1 ldc.i4.2 ldc.i4.3 ldc.i4.4 ldc.i4.5 ldc.i4.6 ldc.i4.7 ldc.i4.8 ldc.i4.s ldc.r8 ldc.r4 ldc.i8 ldelem.r4 ldelem.ref ldfld ldlen ldloc.0 ldloc.1 ldloc.2 ldloc.3 ldloc.s ldloc ldnull leave leave.s mul mul.ovf neg newarr nop pop ret stelem.r4 stloc.0 stloc.1 stloc.2 stloc.3 stloc.s stloc sub sub.ovf'.Split(' ')),[StringComparer]::Ordinal)
     if($BorrowedCell){[void]$allowed.Add('ldind.r4');[void]$allowed.Add('stind.r4')}
@@ -21254,7 +21291,7 @@ function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell
     $result.Instructions=$list.ToArray()
     $offsets=[Collections.Generic.HashSet[int]]::new(); foreach ($r in $result.Instructions) { [void]$offsets.Add($r.Offset) }
     foreach ($r in $result.Instructions) { if ($r.Opcode.OperandType -in [Reflection.Emit.OperandType]::InlineBrTarget,[Reflection.Emit.OperandType]::ShortInlineBrTarget -and !$offsets.Contains([int]$r.Operand)) { throw "Invalid branch target at $($r.Offset)." } }
-    foreach ($h in $result.Handlers) {
+    foreach ($h in $shape.Handlers) {
         if (!$offsets.Contains($h.TryOffset) -or !$offsets.Contains($h.HandlerOffset) -or !$offsets.Contains($h.HandlerOffset+$h.HandlerLength)) { throw 'Invalid exception region boundaries.' }
         $last=$result.Instructions | Where-Object EndOffset -eq ($h.HandlerOffset+$h.HandlerLength)
         if ($last.Opcode.Name -ne 'endfinally') { throw 'Finally region must end with endfinally.' }
@@ -21285,10 +21322,10 @@ class PscIrBlock {
     [bool]$Visited
 }
 class PscIrMethod {
-    [PscCilMethod]$Source
+    [PscCilMethodShape]$Source
     [PscIrBlock[]]$Blocks
     [Collections.Generic.List[type]]$Types = [Collections.Generic.List[type]]::new()
-    [int] NewValue([type]$Type) { $id=$this.Types.Count; $this.Types.Add($Type); return $id }
+    static [int] NewValue([PscIrMethod]$Ir,[type]$Type) { $id=$Ir.Types.Count; $Ir.Types.Add($Type); return $id }
 }
 function Get-PscIrStorageType([type]$Type) {
     if($Type.IsEnum){$Type=[Enum]::GetUnderlyingType($Type)}
@@ -21322,24 +21359,24 @@ function Assert-PscIrAssignment([type]$Actual,[type]$Expected,[int]$Offset) {
     throw "CIL stack type $Actual cannot assign to $Expected at $Offset"
 }
 function ConvertTo-PscIr([PscCilMethod]$Body) {
-    $ir=[PscIrMethod]::new();$ir.Source=$Body
+    $ir=[PscIrMethod]::new();$ir.Source=$Body.Shape
     $leaders=[Collections.Generic.HashSet[int]]::new();[void]$leaders.Add(0)
     foreach($c in $Body.Instructions){
         $n=$c.Opcode.Name
-        if($c.Opcode.OperandType -in [Reflection.Emit.OperandType]::InlineBrTarget,[Reflection.Emit.OperandType]::ShortInlineBrTarget){[void]$leaders.Add([int]$c.Operand);if($c.EndOffset -lt $Body.Length){[void]$leaders.Add($c.EndOffset)}}
-        elseif($n -in 'ret','endfinally'){if($c.EndOffset -lt $Body.Length){[void]$leaders.Add($c.EndOffset)}}
+        if($c.Opcode.OperandType -in [Reflection.Emit.OperandType]::InlineBrTarget,[Reflection.Emit.OperandType]::ShortInlineBrTarget){[void]$leaders.Add([int]$c.Operand);if($c.EndOffset -lt $Body.Shape.Length){[void]$leaders.Add($c.EndOffset)}}
+        elseif($n -in 'ret','endfinally'){if($c.EndOffset -lt $Body.Shape.Length){[void]$leaders.Add($c.EndOffset)}}
     }
-    foreach($h in $Body.Handlers){[void]$leaders.Add($h.TryOffset);[void]$leaders.Add($h.HandlerOffset);[void]$leaders.Add($h.HandlerOffset+$h.HandlerLength)}
+    foreach($h in $Body.Shape.Handlers){[void]$leaders.Add($h.TryOffset);[void]$leaders.Add($h.HandlerOffset);[void]$leaders.Add($h.HandlerOffset+$h.HandlerLength)}
     $starts=[int[]]@($leaders | Sort-Object);$byOffset=[Collections.Generic.Dictionary[int,PscIrBlock]]::new()
     $raw=[Collections.Generic.Dictionary[int,PscCilInstruction[]]]::new()
     for($i=0;$i -lt $starts.Length;$i++){
         $b=[PscIrBlock]::new();$b.Offset=$starts[$i];$byOffset.Add($b.Offset,$b)
-        $end=$Body.Length;if($i+1 -lt $starts.Length){$end=$starts[$i+1]}
+        $end=$Body.Shape.Length;if($i+1 -lt $starts.Length){$end=$starts[$i+1]}
         $raw.Add($b.Offset,[PscCilInstruction[]]@($Body.Instructions | Where-Object { $_.Offset -ge $b.Offset -and $_.Offset -lt $end }))
     }
     $q=[Collections.Generic.Queue[PscIrBlock]]::new();$entry=$byOffset[0];$entry.Parameters=[int[]]::new(0);$q.Enqueue($entry)
-    foreach($h in $Body.Handlers){$b=$byOffset[$h.HandlerOffset];if($null -eq $b.Parameters){$b.Parameters=[int[]]::new(0);$q.Enqueue($b)}}
-    $argsTypes=[type[]]@($Body.Method.GetParameters() | ForEach-Object ParameterType)
+    foreach($h in $Body.Shape.Handlers){$b=$byOffset[$h.HandlerOffset];if($null -eq $b.Parameters){$b.Parameters=[int[]]::new(0);$q.Enqueue($b)}}
+    $argsTypes=[type[]]@($Body.Shape.ParameterTypes)
     while($q.Count){
         $b=$q.Dequeue();$b.Visited=$true
         $stack=[Collections.Generic.List[int]]::new();$stack.AddRange($b.Parameters)
@@ -21347,8 +21384,8 @@ function ConvertTo-PscIr([PscCilMethod]$Body) {
         foreach($c in $raw[$b.Offset]){
             $n=$c.Opcode.Name;$node=[PscIrInstruction]::new();$node.Offset=$c.Offset;$node.Opcode=$c.Opcode;$node.Operation=$n;$node.Operand=$c.Operand;$node.Inputs=[int[]]::new(0);$type=$null
             if($n.StartsWith('ldarg')){$idx=Get-PscIrIndex $c;$node.Operation='arg';$node.Operand=$idx;$type=Get-PscIrStorageType $argsTypes[$idx]}
-            elseif($n.StartsWith('ldloc')){$idx=Get-PscIrIndex $c;$node.Operation='local.read';$node.Operand=$idx;$type=Get-PscIrStorageType $Body.Locals[$idx].LocalType}
-            elseif($n.StartsWith('stloc')){$idx=Get-PscIrIndex $c;$node.Operation='local.write';$node.Operand=$idx;$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $Body.Locals[$idx].LocalType $c.Offset}
+            elseif($n.StartsWith('ldloc')){$idx=Get-PscIrIndex $c;$node.Operation='local.read';$node.Operand=$idx;$type=Get-PscIrStorageType $Body.Shape.LocalTypes[$idx]}
+            elseif($n.StartsWith('stloc')){$idx=Get-PscIrIndex $c;$node.Operation='local.write';$node.Operand=$idx;$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $Body.Shape.LocalTypes[$idx] $c.Offset}
             elseif($n.StartsWith('ldc.i4')){$node.Operation='constant';$node.Operand=[int](Get-PscIrConstant $c);$type=[int]}
             elseif($n -in 'ldc.i8','ldc.r4','ldc.r8'){$node.Operation='constant';$type=$c.Operand.GetType()}
             elseif($n -eq 'ldnull'){$node.Operation='null';$type=[void]}
@@ -21388,18 +21425,18 @@ function ConvertTo-PscIr([PscCilMethod]$Body) {
             }
             elseif($n -in 'br','br.s','leave','leave.s'){$node.Operation='jump';if($n.StartsWith('leave')){$node.Operation='leave';if($stack.Count){throw 'Nonempty leave stack'}};$targets.Add([int]$c.Operand)}
             elseif($n -in 'brtrue','brtrue.s','brfalse','brfalse.s'){$node.Operation='branch';$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;$targets.Add([int]$c.Operand);$targets.Add($c.EndOffset)}
-            elseif($n -eq 'ret'){$node.Operation='return';if($Body.Method.ReturnType -ne [void]){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $Body.Method.ReturnType $c.Offset};if($stack.Count){throw 'Nonempty ret stack'}}
+            elseif($n -eq 'ret'){$node.Operation='return';if($Body.Shape.ReturnType -ne [void]){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $Body.Shape.ReturnType $c.Offset};if($stack.Count){throw 'Nonempty ret stack'}}
             elseif($n -eq 'endfinally'){if($stack.Count){throw 'Nonempty finally stack'}}
             elseif($n -ne 'nop'){throw "Unsupported IR opcode $n"}
-            if($null -ne $type){$node.Result=$ir.NewValue($type);$stack.Add($node.Result)}
+            if($null -ne $type){$node.Result=[PscIrMethod]::NewValue($ir,$type);$stack.Add($node.Result)}
             $nodes.Add($node)
         }
         $b.Instructions=$nodes.ToArray();$last=$raw[$b.Offset][-1]
-        if(!$targets.Count -and $last.Opcode.Name -notin 'ret','endfinally'){if($last.EndOffset -ge $Body.Length){throw 'CIL fallthrough beyond method'};$targets.Add($last.EndOffset)}
+        if(!$targets.Count -and $last.Opcode.Name -notin 'ret','endfinally'){if($last.EndOffset -ge $Body.Shape.Length){throw 'CIL fallthrough beyond method'};$targets.Add($last.EndOffset)}
         $edges=[Collections.Generic.List[PscIrEdge]]::new()
         foreach($target in $targets){
             if(!$byOffset.ContainsKey($target)){throw "Invalid IR edge $target"};$dest=$byOffset[$target]
-            if($null -eq $dest.Parameters){$dest.Parameters=[int[]]::new($stack.Count);for($i=0;$i -lt $stack.Count;$i++){$dest.Parameters[$i]=$ir.NewValue($ir.Types[$stack[$i]])};$q.Enqueue($dest)}
+            if($null -eq $dest.Parameters){$dest.Parameters=[int[]]::new($stack.Count);for($i=0;$i -lt $stack.Count;$i++){$dest.Parameters[$i]=[PscIrMethod]::NewValue($ir,$ir.Types[$stack[$i]])};$q.Enqueue($dest)}
             if($dest.Parameters.Length -ne $stack.Count){throw "Incompatible stack height at merge $target"}
             for($i=0;$i -lt $stack.Count;$i++){$want=$ir.Types[$dest.Parameters[$i]];$got=$ir.Types[$stack[$i]]
                 if($want -eq $got){continue}
@@ -21429,7 +21466,7 @@ function ConvertTo-PscIr([PscCilMethod]$Body) {
 }
 function Assert-PscScalarIr([PscIrMethod]$Ir,[switch]$BorrowedCell) {
     if($Ir.Source.Handlers.Length){throw 'Scalar lowering does not support exception regions'}
-    foreach($t in @($Ir.Types)+@($Ir.Source.Method.GetParameters() | ForEach-Object ParameterType)+@($Ir.Source.Locals | ForEach-Object LocalType)+@($Ir.Source.Method.ReturnType)){
+    foreach($t in @($Ir.Types)+@($Ir.Source.ParameterTypes)+@($Ir.Source.LocalTypes)+@($Ir.Source.ReturnType)){
         if($BorrowedCell -and $t -eq [float].MakeByRefType()){continue}
         if($t -notin [int],[long],[float],[double],[void]){throw "Scalar lowering does not admit $t"}
     }
@@ -21443,7 +21480,7 @@ function Write-PscIrEdge($IL,[PscIrEdge]$Edge,$Blocks,$Values,$Labels){
 function Write-PscScalarIr([PscIrMethod]$Ir,[Reflection.Emit.MethodBuilder]$Builder) {
     Assert-PscScalarIr $Ir
     $Builder.InitLocals=$Ir.Source.InitLocals;$il=$Builder.GetILGenerator();$locals=[Collections.Generic.List[Reflection.Emit.LocalBuilder]]::new();$values=[Collections.Generic.List[Reflection.Emit.LocalBuilder]]::new()
-    foreach($l in $Ir.Source.Locals){$locals.Add($il.DeclareLocal($l.LocalType))}
+    foreach($localType in $Ir.Source.LocalTypes){$locals.Add($il.DeclareLocal($localType))}
     foreach($t in $Ir.Types){$values.Add($il.DeclareLocal($t))}
     $labels=[Collections.Generic.Dictionary[int,Reflection.Emit.Label]]::new();$blocks=[Collections.Generic.Dictionary[int,PscIrBlock]]::new()
     foreach($b in $Ir.Blocks){$labels.Add($b.Offset,$il.DefineLabel());$blocks.Add($b.Offset,$b)}
@@ -21506,15 +21543,15 @@ function Add-PscX64IrEdge([PscX64IrPlan]$Plan,[PscIrMethod]$Ir,[PscIrEdge]$Edge,
 }
 function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell){
     Assert-PscScalarIr $Ir -BorrowedCell:$BorrowedCell
-    $signature=[type[]]@($Ir.Source.Method.GetParameters() | ForEach-Object ParameterType);$returnType=$Ir.Source.Method.ReturnType
+    $signature=[type[]]@($Ir.Source.ParameterTypes);$returnType=$Ir.Source.ReturnType
     $cellType=[float].MakeByRefType()
     if($BorrowedCell){
         if(!$signature.Length -or $signature[0] -ne $cellType){throw 'Borrowed-cell leaf requires a first float& parameter'}
         for($i=1;$i -lt $signature.Length;$i++){if($signature[$i].IsByRef){throw 'Only one borrowed cell is admitted'}}
-        foreach($l in $Ir.Source.Locals){if($l.LocalType.IsByRef){throw 'Borrowed cell cannot be stored in locals'}}
+        foreach($localType in $Ir.Source.LocalTypes){if($localType.IsByRef){throw 'Borrowed cell cannot be stored in locals'}}
         if($returnType.IsByRef){throw 'Borrowed cell cannot escape as return value'}
     }
-    foreach($t in @($signature)+@($Ir.Source.Locals | ForEach-Object LocalType)+@($Ir.Types)+@($returnType)){
+    foreach($t in @($signature)+@($Ir.Source.LocalTypes)+@($Ir.Types)+@($returnType)){
         if($BorrowedCell -and $t -eq $cellType){continue};if($t -notin [int],[float],[double],[void]){throw "SysV leaf does not admit $t"}
     }
     # The cell is never materialized into a virtual-value slot. Each indirect
@@ -21524,7 +21561,7 @@ function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell){
         foreach($id in $b.Parameters){if($Ir.Types[$id].IsByRef){throw 'Borrowed cell cannot cross an IR edge'}}
         foreach($n in $b.Instructions){if($n.Result -ge 0 -and $Ir.Types[$n.Result].IsByRef){if(!$BorrowedCell -or $n.Operation -ne 'arg' -or [int]$n.Operand -ne 0){throw 'Borrowed cell origin not admitted'};[void]$cellValues.Add($n.Result)}}
     }
-    if(!$Ir.Source.InitLocals -and $Ir.Source.Locals.Length){throw 'Uninitialized local storage not admitted by native leaf'}
+    if(!$Ir.Source.InitLocals -and $Ir.Source.LocalTypes.Length){throw 'Uninitialized local storage not admitted by native leaf'}
     foreach($b in $Ir.Blocks){foreach($n in $b.Instructions){
         for($i=0;$i -lt $n.Inputs.Length;$i++){if($Ir.Types[$n.Inputs[$i]].IsByRef -and (!$BorrowedCell -or $i -ne 0 -or $n.Operation -notin 'ldind.r4','stind.r4' -or !$cellValues.Contains($n.Inputs[$i]))){throw 'Borrowed cell use would escape the admitted indirect operation'}}
         if($BorrowedCell -and $n.Operation -in 'ldind.r4','stind.r4'){continue}
@@ -21532,10 +21569,10 @@ function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell){
         if($n.Operation -in 'ceq','clt','cgt','branch' -and $Ir.Types[$n.Inputs[0]] -ne [int]){throw 'Native floating comparison not yet admitted'}
         if($n.Operation -eq 'div' -and $Ir.Types[$n.Result] -notin [float],[double]){throw 'Native integer division needs exception realization'}
         if($n.Operation -in 'add','sub','mul','div' -and $Ir.Types[$n.Inputs[0]] -ne $Ir.Types[$n.Inputs[1]]){throw 'Mixed precision arithmetic requires explicit conversion'}
-        if($n.Operation -eq 'local.write' -and $Ir.Types[$n.Inputs[0]] -ne $Ir.Source.Locals[[int]$n.Operand].LocalType){throw 'Mixed precision local write requires explicit conversion'}
+        if($n.Operation -eq 'local.write' -and $Ir.Types[$n.Inputs[0]] -ne $Ir.Source.LocalTypes[[int]$n.Operand]){throw 'Mixed precision local write requires explicit conversion'}
         if($n.Operation -eq 'return' -and $n.Inputs.Length -and $Ir.Types[$n.Inputs[0]] -ne $returnType){throw 'Mixed precision return requires explicit conversion'}
     }}
-    $plan=[PscX64IrPlan]::new();$argCount=$signature.Length;$localBase=$argCount;$valueBase=$localBase+$Ir.Source.Locals.Length;$edgeBase=$valueBase+$Ir.Types.Count;$plan.ValueSlots=$Ir.Types.Count
+    $plan=[PscX64IrPlan]::new();$argCount=$signature.Length;$localBase=$argCount;$valueBase=$localBase+$Ir.Source.LocalTypes.Length;$edgeBase=$valueBase+$Ir.Types.Count;$plan.ValueSlots=$Ir.Types.Count
     $maxEdge=0;$blocks=[Collections.Generic.Dictionary[int,PscIrBlock]]::new()
     foreach($b in $Ir.Blocks){$blocks.Add($b.Offset,$b);$maxEdge=[Math]::Max($maxEdge,$b.Parameters.Length)}
     $plan.EdgeSlots=$maxEdge;$plan.FrameBytes=(8*($edgeBase+$maxEdge)+15) -band (-bnot 15)
@@ -21547,7 +21584,7 @@ function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell){
         if($signature[$i] -eq [int]){if($integerAt -ge $integerRegisters.Length){throw 'Stack-passed integer arguments not yet admitted'};Add-PscX64IrStore $plan ([int]) $integerRegisters[$integerAt] $i;$integerAt++}
         else{if($fpAt -ge 8){throw 'Stack-passed floating arguments not yet admitted'};Add-PscX64IrStore $plan $signature[$i] $fpAt $i;$fpAt++}
     }
-    if($Ir.Source.Locals.Length){Add-PscX64IrStep $plan 'xor32' 0;for($i=0;$i -lt $Ir.Source.Locals.Length;$i++){Add-PscX64IrStore $plan ([int]) 0 ($localBase+$i);if($Ir.Source.Locals[$i].LocalType -eq [double]){Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate (8*($localBase+$i)+4)}}}
+    if($Ir.Source.LocalTypes.Length){Add-PscX64IrStep $plan 'xor32' 0;for($i=0;$i -lt $Ir.Source.LocalTypes.Length;$i++){Add-PscX64IrStore $plan ([int]) 0 ($localBase+$i);if($Ir.Source.LocalTypes[$i] -eq [double]){Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate (8*($localBase+$i)+4)}}}
     $nextLabel=$Ir.Source.Length+1
     foreach($b in $Ir.Blocks){
         Add-PscX64IrLabel $plan $b.Offset;$terminated=$false
@@ -21671,11 +21708,11 @@ function Test-PscX64LeafAbi([byte[]]$Code,[int]$FrameBytes,[int]$IntegerArgument
 }
 
 function Write-PscAcquiredCil([PscCilMethod] $Body,[Reflection.Emit.MethodBuilder] $Builder) {
-    $Builder.InitLocals=$Body.InitLocals; $il=$Builder.GetILGenerator()
-    foreach ($local in $Body.Locals) { [void]$il.DeclareLocal($local.LocalType,$local.IsPinned) }
+    $Builder.InitLocals=$Body.Shape.InitLocals; $il=$Builder.GetILGenerator()
+    foreach ($localType in $Body.Shape.LocalTypes) { [void]$il.DeclareLocal($localType) }
     $labels=[Collections.Generic.Dictionary[int,Reflection.Emit.Label]]::new()
     foreach ($r in $Body.Instructions) { $labels.Add($r.Offset,$il.DefineLabel()) }
-    $h=$null;if($Body.Handlers.Length){$h=$Body.Handlers[0]}
+    $h=$null;if($Body.Shape.Handlers.Length){$h=$Body.Shape.Handlers[0]}
     foreach ($r in $Body.Instructions) {
         if ($null -ne $h) {
             if ($r.Offset -eq $h.HandlerOffset) { $il.BeginFinallyBlock() }
@@ -21725,12 +21762,12 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
         $bodies.Add((Read-PscCilMethod $members[0] -BorrowedCell:$BorrowedCell))
     }
     $graphs=[Collections.Generic.List[PscIrMethod]]::new()
-    if($Ir -or $Analyze -or $NativeLeaf){foreach($b in $bodies){$g=ConvertTo-PscIr $b;$graphs.Add($g);$edgeCount=0;foreach($block in $g.Blocks){$edgeCount+=$block.Edges.Length};[Console]::WriteLine("IR $($b.Method.Name): blocks=$($g.Blocks.Length) values=$($g.Types.Count) edges=$edgeCount exception_regions=$($b.Handlers.Length)")}}
+    if($Ir -or $Analyze -or $NativeLeaf){foreach($b in $bodies){$g=ConvertTo-PscIr $b;$graphs.Add($g);$edgeCount=0;foreach($block in $g.Blocks){$edgeCount+=$block.Edges.Length};[Console]::WriteLine("IR $($b.Shape.Name): blocks=$($g.Blocks.Length) values=$($g.Types.Count) edges=$edgeCount exception_regions=$($b.Shape.Handlers.Length)")}}
     if($Analyze){return $graphs.ToArray()}
     if($NativeLeaf){
         foreach($name in 'NativeEncoding','ElfEncoding'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
         $exports=[Collections.Generic.List[PscElfExport]]::new()
-        foreach($g in $graphs){$plan=ConvertTo-PscX64IrPlan $g -BorrowedCell:$BorrowedCell;$bytes=ConvertTo-PscX64IrBytes $plan;$integerArgs=0;$floatArgs=0;foreach($paramInfo in $g.Source.Method.GetParameters()){if($paramInfo.ParameterType -in [float],[double]){$floatArgs++}else{$integerArgs++}};$kind='I32';if($g.Source.Method.ReturnType -eq [double]){$kind='F64'}elseif($g.Source.Method.ReturnType -eq [float]){$kind='F32'}elseif($g.Source.Method.ReturnType -eq [void]){$kind='Void'};$decoded=Test-PscX64LeafAbi $bytes $plan.FrameBytes $integerArgs $floatArgs $kind -BorrowedCell:$BorrowedCell;$exports.Add([PscElfExport]::Create($g.Source.Method.Name,$bytes));[Console]::WriteLine("Native $($g.Source.Method.Name): frame=$($plan.FrameBytes) code=$($bytes.Length) decoded=$decoded value_slots=$($plan.ValueSlots) edge_slots=$($plan.EdgeSlots)")}
+        foreach($g in $graphs){$plan=ConvertTo-PscX64IrPlan $g -BorrowedCell:$BorrowedCell;$bytes=ConvertTo-PscX64IrBytes $plan;$integerArgs=0;$floatArgs=0;foreach($parameterType in $g.Source.ParameterTypes){if($parameterType -in [float],[double]){$floatArgs++}else{$integerArgs++}};$kind='I32';if($g.Source.ReturnType -eq [double]){$kind='F64'}elseif($g.Source.ReturnType -eq [float]){$kind='F32'}elseif($g.Source.ReturnType -eq [void]){$kind='Void'};$decoded=Test-PscX64LeafAbi $bytes $plan.FrameBytes $integerArgs $floatArgs $kind -BorrowedCell:$BorrowedCell;$exports.Add([PscElfExport]::Create($g.Source.Name,$bytes));[Console]::WriteLine("Native $($g.Source.Name): frame=$($plan.FrameBytes) code=$($bytes.Length) decoded=$decoded value_slots=$($plan.ValueSlots) edge_slots=$($plan.EdgeSlots)")}
         $image=[PscElfCodeLibrary]::Build(64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray(),4096)
         [void][PscElfImageReader]::Validate($image,64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray())
         [IO.File]::WriteAllBytes($output,$image)
@@ -21741,13 +21778,13 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
     $destName=$type.Name+'Imported';$tb=$session.Module.DefineType($destName,[Reflection.TypeAttributes]'Public,Abstract,Sealed');$session.Types.Add($destName,$tb)
     $graphIndex=0
     foreach ($b in $bodies) {
-        $signature=[type[]]@($b.Method.GetParameters() | ForEach-Object ParameterType)
-        $mb=$tb.DefineMethod($b.Method.Name,[Reflection.MethodAttributes]'Public,Static,HideBySig',$b.Method.ReturnType,$signature)
+        $signature=[type[]]@($b.Shape.ParameterTypes)
+        $mb=$tb.DefineMethod($b.Shape.Name,[Reflection.MethodAttributes]'Public,Static,HideBySig',$b.Shape.ReturnType,$signature)
         if($Ir){Write-PscScalarIr $graphs[$graphIndex] $mb;$graphIndex++}else{Write-PscAcquiredCil $b $mb}
     }
     $result=Save-PersistedAssemblySession -Session $session -OutputPath $output -Deterministic:$Deterministic
     [Console]::WriteLine("Acquired $($bodies.Count) method bodies into $destName; source SHA256=$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($inputPath))))")
-    foreach ($b in $bodies) { [Console]::WriteLine("CIL $($b.Method.Name): instructions=$($b.Instructions.Length) source_bytes=$($b.Length) locals=$($b.Locals.Length) handlers=$($b.Handlers.Length)") }
+    foreach ($b in $bodies) { [Console]::WriteLine("CIL $($b.Shape.Name): instructions=$($b.Instructions.Length) source_bytes=$($b.Shape.Length) locals=$($b.Shape.LocalTypes.Length) handlers=$($b.Shape.Handlers.Length)") }
     return $result
 }
 
