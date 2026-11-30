@@ -1015,6 +1015,153 @@ try{
     Assert-Projection $refused 'untracked application source refused'
 }finally{[IO.Directory]::Delete($work,$true)}
 '@)
+    [PscSourceResource]::new('Tests/Test-Win64Stack.ps1', @'
+#requires -Version 7.7
+# Independent, supplemental Linux x64 execution control. The assembler is used
+# only to build the verification adapter, not the PSC native backend.
+param([Parameter(Mandatory)][string]$Compiler,[Parameter(Mandatory)][string]$Runtime,[Parameter(Mandatory)][string]$Directory)
+$ErrorActionPreference='Stop'
+if(!$IsLinux -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne [Runtime.InteropServices.Architecture]::X64){throw 'This independent ABI adapter requires Linux x64'}
+$Compiler=[IO.Path]::GetFullPath($Compiler);$Runtime=[IO.Path]::GetFullPath($Runtime);$Directory=[IO.Path]::GetFullPath($Directory)
+if([IO.Directory]::Exists($Directory)){throw 'A fresh evidence directory is required'}
+[void][IO.Directory]::CreateDirectory($Directory)
+$source=Join-Path $PSScriptRoot 'Win64StackCases.ps1';$image=Join-Path $Directory 'StackCases.dll'
+$hostPath=[Environment]::ProcessPath
+& $hostPath -NoProfile -File $Compiler -Mode Compile -SourcePath $source -OutputPath $image -Deterministic | Out-Null
+if($LASTEXITCODE -ne 0 -or ![IO.File]::Exists($image)){throw 'Managed comparison compilation failed'}
+$api=. $Compiler -Mode Api -RuntimeDirectory $Runtime
+[void][Reflection.Assembly]::LoadFrom([IO.Path]::Combine($Runtime,'NativeEncoding.dll'))
+$type=[Reflection.Assembly]::LoadFrom($image).GetType('StackCases',$true)
+[int]$emitted=0
+foreach($method in $type.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly')){
+    $ir=ConvertTo-PscIr (Read-PscCilMethod $method)
+    if($method.Name -ceq 'Unsupported'){
+        [bool]$refused=$false
+        try{$null=ConvertTo-PscX64IrPlan $ir -WindowsX64}catch{$refused=$_.Exception.Message.Contains('leaf does not admit')}
+        if(!$refused){throw 'Unsupported I64 signature was admitted'}
+        'PASS unsupported I64 signature refused';continue
+    }
+    $plan=ConvertTo-PscX64IrPlan $ir -WindowsX64
+    if(($plan.FrameBytes -band 15) -ne 8){throw 'Stack frame alignment mismatch'}
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($Directory,$method.Name+'.bin'),(ConvertTo-PscX64IrBytes $plan))
+    $emitted++
+}
+if($emitted -ne 4){throw 'Expected four admitted stack signatures'}
+$assembler=(Get-Command cc -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+$library=Join-Path $Directory 'libstackoracle.so'
+Push-Location $Directory
+try{& $assembler -nostdlib -shared '-Wl,--build-id=none' -o $library (Join-Path $PSScriptRoot 'Win64StackOracle.S');if($LASTEXITCODE -ne 0){throw 'Independent adapter assembly failed'}}finally{Pop-Location}
+function Get-StackOracleDelegate {
+    [OutputType([Delegate])]
+    param([Reflection.Emit.ModuleBuilder]$Module,[IntPtr]$Library,[Reflection.MethodInfo]$Method,[string]$Export)
+    [Collections.Generic.List[type]]$types=[Collections.Generic.List[type]]::new()
+    foreach($p in $Method.GetParameters()){$types.Add($p.ParameterType)}
+    $tb=$Module.DefineType('Oracle'+$Export,[Reflection.TypeAttributes]'Public,Sealed',[MulticastDelegate])
+    $ctor=$tb.DefineConstructor([Reflection.MethodAttributes]'Public,HideBySig,RTSpecialName',[Reflection.CallingConventions]::Standard,[type[]]@([object],[IntPtr]));$ctor.SetImplementationFlags([Reflection.MethodImplAttributes]::Runtime)
+    $invoke=$tb.DefineMethod('Invoke',[Reflection.MethodAttributes]'Public,HideBySig,NewSlot,Virtual',$Method.ReturnType,$types.ToArray());$invoke.SetImplementationFlags([Reflection.MethodImplAttributes]::Runtime)
+    return [Runtime.InteropServices.Marshal]::GetDelegateForFunctionPointer([Runtime.InteropServices.NativeLibrary]::GetExport($Library,$Export),$tb.CreateType())
+}
+$oracleHandle=[Runtime.InteropServices.NativeLibrary]::Load($library)
+try{
+    $assembly=[Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly([Reflection.AssemblyName]::new('Win64StackOracle'),[Reflection.Emit.AssemblyBuilderAccess]::Run)
+    $module=$assembly.DefineDynamicModule('Oracle')
+    $rand=[Random]::new(23425);[int]$total=0
+    foreach($method in $type.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly')){
+        if($method.Name -ceq 'Unsupported'){continue}
+        $fn=Get-StackOracleDelegate $module $oracleHandle $method ('Test'+$method.Name)
+        $parameters=$method.GetParameters()
+        for($i=0;$i -lt 256;$i++){
+            [object[]]$arguments=[object[]]::new($parameters.Length)
+            for($j=0;$j -lt $parameters.Length;$j++){
+                $n=$rand.Next(-1000,1001)
+                if($parameters[$j].ParameterType -eq [int]){$arguments[$j]=[int]$n}
+                elseif($parameters[$j].ParameterType -eq [single]){$arguments[$j]=[single]($n/8.0)}
+                else{$arguments[$j]=[double]($n/8.0)}
+            }
+            $expected=$method.Invoke($null,$arguments);$actual=$fn.DynamicInvoke($arguments)
+            if($method.ReturnType -eq [double]){$equal=[BitConverter]::DoubleToInt64Bits($expected) -eq [BitConverter]::DoubleToInt64Bits($actual)}
+            elseif($method.ReturnType -eq [single]){$equal=[BitConverter]::SingleToInt32Bits($expected) -eq [BitConverter]::SingleToInt32Bits($actual)}
+            else{$equal=$expected -ceq $actual}
+            if(!$equal){throw ('Native parity failure '+$method.Name)}
+            $total++
+        }
+        'PASS '+$method.Name+' 256 bit-exact comparisons'
+    }
+    $five=$type.GetMethod('Five');$wrong=Get-StackOracleDelegate $module $oracleHandle $five 'WrongFive'
+    [object[]]$arguments=@([int]2,[int]3,[int]5,[int]7,[int]11)
+    if($five.Invoke($null,$arguments) -ne 11 -or $wrong.DynamicInvoke($arguments) -ne 7){throw 'Wrong-slot negative control did not discriminate'}
+    'PASS wrong-slot negative control'
+    if($total -ne 1024){throw 'Incomplete executable coverage'}
+    'PASS total='+$total
+}finally{[Runtime.InteropServices.NativeLibrary]::Free($oracleHandle)}
+'@)
+    [PscSourceResource]::new('Tests/Win64StackCases.ps1', @'
+class StackCases {
+    static [int] Five([int]$a,[int]$b,[int]$c,[int]$d,[int]$e) { if($a -lt $b){return $e};return $d }
+    static [double] SixMixed([int]$a,[double]$b,[int]$c,[single]$d,[int]$e,[double]$f) { return ([double]$a)*$b + ([double]$c)*([double]$d) + ([double]$e)*$f }
+    static [single] EightSingles([single]$a,[single]$b,[single]$c,[single]$d,[single]$e,[single]$f,[single]$g,[single]$h) { return $a-$b+$c-$d+$e-$f+$g-$h }
+    static [int] SevenInts([int]$a,[int]$b,[int]$c,[int]$d,[int]$e,[int]$f,[int]$g) { if($a -lt $b){return $g};if($c -lt $d){return $f};return $e }
+    static [long] Unsupported([long]$a,[long]$b,[long]$c,[long]$d,[long]$e) { return $e }
+}
+'@)
+    [PscSourceResource]::new('Tests/Win64StackOracle.S', @'
+/* Independent SysV -> Microsoft x64 adapters; test only. */
+.text
+.macro begin name, frame
+.globl \name
+.type \name,@function
+\name:
+    sub $\frame,%rsp
+.endm
+.macro end name, frame, body
+    call 1f
+    add $\frame,%rsp
+    ret
+.size \name,.-\name
+.p2align 4
+1: .incbin "\body"
+.endm
+begin TestFive,40
+    mov %r8d,32(%rsp)
+    mov %ecx,%r9d
+    mov %edx,%r8d
+    mov %esi,%edx
+    mov %edi,%ecx
+end TestFive,40,Five.bin
+begin TestSixMixed,56
+    mov %edx,32(%rsp)
+    movsd %xmm2,40(%rsp)
+    movaps %xmm1,%xmm3
+    movapd %xmm0,%xmm1
+    mov %esi,%r8d
+    mov %edi,%ecx
+end TestSixMixed,56,SixMixed.bin
+begin TestEightSingles,72
+    movss %xmm4,32(%rsp)
+    movss %xmm5,40(%rsp)
+    movss %xmm6,48(%rsp)
+    movss %xmm7,56(%rsp)
+end TestEightSingles,72,EightSingles.bin
+begin TestSevenInts,56
+    mov 64(%rsp),%eax
+    mov %r8d,32(%rsp)
+    mov %r9d,40(%rsp)
+    mov %eax,48(%rsp)
+    mov %ecx,%r9d
+    mov %edx,%r8d
+    mov %esi,%edx
+    mov %edi,%ecx
+end TestSevenInts,56,SevenInts.bin
+/* Wrong stack slot: independent negative, does not mutate PSC code. */
+begin WrongFive,40
+    mov %ecx,32(%rsp)
+    mov %ecx,%r9d
+    mov %edx,%r8d
+    mov %esi,%edx
+    mov %edi,%ecx
+end WrongFive,40,Five.bin
+.section .note.GNU-stack,"",@progbits
+'@)
     [PscSourceResource]::new('SM/StaticDelegate.sm1', @'
 class DelegateCases {
     static [int] Pick([int]$value){return $value+1}
@@ -19633,6 +19780,8 @@ ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscE
 
 CIL acquisition retains PscCilMethodShape (name, module MVID, metadata token, ordered parameter and local types, return type, initlocals, source extent and admitted finally regions) separately from decoded instructions. AnalyzeCilIr returns PscIrMethod.Source as that shape rather than the original reflection-backed body; rebuild callers and use Source.ParameterTypes, Source.ReturnType and Source.LocalTypes. Native and managed scalar realization consume the same acquired shape. Source coordinates are provenance, not STS identity; CLR type and referenced-member witnesses remain at the CTS boundary, and the acquisition path still loads trusted CLR assemblies. No new native instruction, exception execution or type admission is claimed.
 
+The private ConvertTo-PscX64IrPlan WindowsX64 profile reuses the scalar IR and native instruction encoder for Microsoft x64 integer and floating-point register positions, aligned frames, and incoming scalar stack arguments beyond position four. The existing NativeCil/VerifyNativeLeaf CLI remains SysV-only. The Win64 profile is limited to admitted I32/F32/F64 scalar leaf operations; no general calls, borrowed cells, I64, exceptions, PE unwind realization for these methods or Windows execution are admitted. Tests/Test-Win64Stack.ps1 is a supplemental Linux x64 control using an independently assembled SysV-to-Win64 adapter, not a production assembler dependency. The managed oracle shares CIL acquisition; the negative adapter deliberately changes one stack argument. The private Export-PscWin64ImportControl binds an original source-declared static I32 import, zero to four exact I32 arguments, and explicit process exit, then uses typed in-memory COFF inputs and the existing PE writer. It does not lower arbitrary source bodies. Windows execution and general independent application compilation remain unqualified; the NativeAOT path is unchanged.
+
 Static source method groups convert to explicitly typed managed delegates, for example `[Func[int,int]]$target = [Provider]::Apply` or `[Func[int,int]][Provider]::Apply`. The selected operation comes from the existing STS source binder; parameter and result types must match exactly, and the method must be a declared nongeneric static managed operation. The IL emitter writes ldnull, ldftn and the CTS delegate constructor. Selected-method compilation retains the directly referenced operation. The existing CLR reflection adapter is a build-time witness; no runtime method-name lookup is emitted for this conversion. Instance, variant, generic and by-reference method-group conversions are not admitted by this path. Program compilation from a source path admits literal SMA using assembly declarations as trusted, explicit application inputs. Retain each resolved file path, exact assembly identity and digest; refuse duplicate names, conflicting realizations and changed bytes. Native reference closure includes reachable admitted application assemblies and validates their metadata edges by exact assembly identity; unresolved actual dependency edges refuse when application inputs are present. No implicit compiler-runtime selection or directory discovery of application DLLs. Resident CTS projection excludes the private compiler load context even when a qualified identity resolves there first; an exact external witness is required. The supplemental Tests/Test-ApplicationReferences.ps1 exercises application-specific catalogs, authoring/resident parity, reflection, replacement, withdrawal and metadata closure, with opt-in Windows NativeAOT qualification. SourceAst inputs and general dynamic assembly acquisition remain separate work. Ordinary populated unnamed application end-blocks can be projected into Source/Types and Source/Functions plus ordered layout fragments, preserving canonical source bytes, comments and execution. PSC-specific declaration and embedded-resource conventions remain limited to the compiler projection. This is not reusable module acquisition. Tests/Test-ApplicationProjection.ps1 verifies localized edits, exact recomposition and refusal of untracked units. Script-level inferred storage may consume the return coordinate of an explicitly declared closed generic CTS delegate whose source-owned type arguments have not yet been realized. Only consistent direct top-level Invoke assignments with a declared receiver are admitted by this inference path; mixed writes retain the existing inference behavior. Tests/Test-DelegateInference.ps1 exercises source, authoring and resident primitive/source-owned result signatures and mixed writes. The Native application test alias preserves the request across API dot-sourcing.
 
 ## Advisory redundancy analysis
@@ -21986,7 +22135,11 @@ function Add-PscX64IrEdge([PscX64IrPlan]$Plan,[PscIrMethod]$Ir,[PscIrEdge]$Edge,
     for($i=0;$i -lt $dest.Parameters.Length;$i++){$id=$dest.Parameters[$i];Add-PscX64IrLoad $Plan $Ir.Types[$id] 0 ($EdgeBase+$i);Add-PscX64IrStore $Plan $Ir.Types[$id] 0 ($ValueBase+$id)}
     Add-PscX64IrStep $Plan 'jmp' -Target $Edge.Target
 }
-function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell){
+function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell,[switch]$WindowsX64){
+    # Windows uses ordinal argument slots, unlike SysV's independent banks.
+    # This profile is deliberately leaf-only: no calls or borrowed
+    # cell (the existing indirect encoder uses the SysV RDI convention).
+    if($WindowsX64 -and $BorrowedCell){throw 'Win64 borrowed cell is not admitted'}
     Assert-PscScalarIr $Ir -BorrowedCell:$BorrowedCell
     $signature=[type[]]@($Ir.Source.ParameterTypes);$returnType=$Ir.Source.ReturnType
     $cellType=[float].MakeByRefType()
@@ -22021,10 +22174,28 @@ function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell){
     $maxEdge=0;$blocks=[Collections.Generic.Dictionary[int,PscIrBlock]]::new()
     foreach($b in $Ir.Blocks){$blocks.Add($b.Offset,$b);$maxEdge=[Math]::Max($maxEdge,$b.Parameters.Length)}
     $plan.EdgeSlots=$maxEdge;$plan.FrameBytes=(8*($edgeBase+$maxEdge)+15) -band (-bnot 15)
+    # Win64 arrives with RSP mod 16 = 8. A frame-bearing function must
+    # align the body and requires unwind metadata when linked into a PE.
+    if($WindowsX64){$plan.FrameBytes+=8}
     if($plan.FrameBytes -gt 4096){throw 'Native leaf frame exceeds 4096-byte admission limit'}
     $integerRegisters=[int[]]@(7,6,2,1,8,9);$integerAt=0;$fpAt=0
     Add-PscX64IrStep $plan 'sub-rsp32' -Immediate $plan.FrameBytes
     for($i=0;$i -lt $argCount;$i++){
+        if($WindowsX64){
+            if($i -lt 4){
+                [int[]]$winRegisters=@(1,2,8,9)
+                if($signature[$i] -eq [int]){Add-PscX64IrStore $plan ([int]) $winRegisters[$i] $i}
+                else{Add-PscX64IrStore $plan $signature[$i] $i $i}
+            }else{
+                # After saving the first four register arguments, copy each
+                # incoming stack slot into owned storage. At entry, the first
+                # overflow slot follows the return address and 32-byte home area.
+                [int]$incomingSlot=($plan.FrameBytes -shr 3)+5+$i-4
+                Add-PscX64IrLoad $plan $signature[$i] 0 $incomingSlot
+                Add-PscX64IrStore $plan $signature[$i] 0 $i
+            }
+            continue
+        }
         if($BorrowedCell -and $signature[$i] -eq $cellType){$integerAt++;continue}
         if($signature[$i] -eq [int]){if($integerAt -ge $integerRegisters.Length){throw 'Stack-passed integer arguments not yet admitted'};Add-PscX64IrStore $plan ([int]) $integerRegisters[$integerAt] $i;$integerAt++}
         else{if($fpAt -ge 8){throw 'Stack-passed floating arguments not yet admitted'};Add-PscX64IrStore $plan $signature[$i] $fpAt $i;$fpAt++}
@@ -22704,8 +22875,94 @@ function Find-CoffLibrary([string] $Name, [string[]] $Directories) {
     $null
 }
 
+# Bounded Windows platform control: a source-declared I32 import, exact I32
+# operands, and an explicit process-exit boundary. This is not general source
+# method-body lowering. No CLR projection or CIL program is required.
+function New-PscWin64CodeImport {
+    [OutputType([PscCoffImport])]
+    param([string]$Library,[string]$Symbol)
+    if(!$Library -or !$Symbol -or [IO.Path]::GetFileName($Library) -cne $Library -or !$Library.EndsWith('.dll',[StringComparison]::OrdinalIgnoreCase)){throw 'Expected a DLL basename and named export'}
+    foreach($character in $Library.ToCharArray()){if(![char]::IsAsciiLetterOrDigit($character) -and $character -notin '.','_','-'){throw 'Unsupported DLL name'}}
+    foreach($character in $Symbol.ToCharArray()){if(![char]::IsAsciiLetterOrDigit($character) -and $character -ne '_'){throw 'Unsupported export name'}}
+    [PscCoffImport]$record=[PscCoffImport]::new()
+    $record.Origin='Native import '+$Library+'!'+$Symbol
+    $record.Machine=0x8664;$record.Symbol=$Symbol;$record.Dll=$Library;$record.ImportKind='Code';$record.NameType=1;$record.ImportName=$Symbol
+    $record.Defines=[string[]]@(('__imp_'+$Symbol),$Symbol)
+    return $record
+}
+function Export-PscWin64ImportControl {
+    [OutputType([PscCoffImage])]
+    param([System.Management.Automation.Language.FunctionMemberAst]$Method,[int[]]$Arguments,[string]$OutputPath,[string]$EncodingDirectory)
+    if($null -eq $Method -or $Method.Parent -isnot [System.Management.Automation.Language.TypeDefinitionAst]){throw 'An original source member is required'}
+    $root=Resolve-PscDeclarationRoot $Method
+    if($Method.Parent.Parent -isnot [System.Management.Automation.Language.NamedBlockAst] -or ![object]::ReferenceEquals($Method.Parent.Parent,$root.EndBlock)){throw 'Expected a member in the acquired root end block'}
+    [Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]$definitions=[Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]::new()
+    foreach($definition in $root.EndBlock.Statements){if($definition -is [System.Management.Automation.Language.TypeDefinitionAst]){$definitions.Add($definition)}}
+    $contracts=Get-PscFacultyDeclarations -CompilerClassAsts $definitions.ToArray() -DependencyContractsOnly
+    if(!$contracts.ContainsKey($Method.Parent)){throw 'Member owner absent from acquired declaration scope'}
+    $contract=$contracts[$Method.Parent]
+    [int]$memberIndex=-1
+    for([int]$i=0;$i -lt $Method.Parent.Members.Count;$i++){if([object]::ReferenceEquals($Method.Parent.Members[$i],$Method)){$memberIndex=$i;break}}
+    if($memberIndex -lt 0){throw 'Original member is absent from its owner'}
+    $member=$contract.Members[$memberIndex]
+    [string]$i32=[int].AssemblyQualifiedName
+    if(!$member.Operation -or !$member.Static -or $member.Constructor -or $member.ResultTypeIdentity -cne $i32 -or $member.ParameterReferences.Length -ne $Arguments.Length -or $Arguments.Length -gt 4){throw 'Win64 import control admits only static I32 result, zero to four exact I32 arguments'}
+    foreach($identity in $member.ParameterTypeIdentities){if($identity -cne $i32){throw 'Win64 import control admits only exact I32 arguments'}}
+    $selected=Get-PscFacultyDeclarations -ReferenceContract $contract -ReferenceName $member.Name -ReferenceParameters $member.ParameterReferences -ReferenceStatic $true -ReferenceConstructor $false
+    if(![object]::ReferenceEquals($selected,$member)){throw 'Selected semantic member differs from original declaration'}
+    $import=Get-NativeImport $Method
+    if($null -eq $import -or $import.SetLastError -or $import.EntryPoint -ceq 'ExitProcess'){throw 'Expected a distinct direct import without last-error capture'}
+    [PscCoffImport]$target=New-PscWin64CodeImport $import.Library $import.EntryPoint
+    [PscCoffImport]$exit=New-PscWin64CodeImport 'kernel32.dll' 'ExitProcess'
+    [void][Reflection.Assembly]::LoadFrom([IO.Path]::Combine($EncodingDirectory,'NativeEncoding.dll'))
+    [Collections.Generic.List[byte]]$code=[Collections.Generic.List[byte]]::new()
+    # The entry arrives with RSP+8 aligned. Reserve home space and align calls.
+    $step=[PscNativeInstruction]::Create('sub-rsp');$step.Imm=40;$code.AddRange([PscNativeEncoding]::X64($step,0))
+    [int]$prologue=$code.Count
+    [int[]]$registers=@(1,2,8,9)
+    for([int]$i=0;$i -lt $Arguments.Length;$i++){
+        $step=[PscNativeInstruction]::Create('movimm32');$step.Dst=$registers[$i];$step.Imm=$Arguments[$i];$code.AddRange([PscNativeEncoding]::X64($step,0))
+    }
+    $step=[PscNativeInstruction]::Create('call-import');$code.AddRange([PscNativeEncoding]::X64($step,0));[int]$targetFixup=$code.Count-4
+    $step=[PscNativeInstruction]::Create('mov32');$step.Dst=1;$step.Src=0;$code.AddRange([PscNativeEncoding]::X64($step,0))
+    $step=[PscNativeInstruction]::Create('call-import');$code.AddRange([PscNativeEncoding]::X64($step,0));[int]$exitFixup=$code.Count-4
+    $step=[PscNativeInstruction]::Create('add-rsp');$step.Imm=40;$code.AddRange([PscNativeEncoding]::X64($step,0))
+    $step=[PscNativeInstruction]::Create('ret');$code.AddRange([PscNativeEncoding]::X64($step,0))
+    [int]$length=$code.Count
+    # UNWIND_INFO v1, one UWOP_ALLOC_SMALL (40 bytes), padded to even slots.
+    [byte[]]$unwind=@(1,[byte]$prologue,1,0,[byte]$prologue,0x42,0,0)
+    [PscCoffObject]$object=[PscCoffObject]::new();$object.Origin='PSC Win64 import control';$object.Machine=0x8664;$object.RecordSize=18
+    [PscCoffSection[]]$sections=[PscCoffSection[]]::new(3)
+    for([int]$i=0;$i -lt 3;$i++){$sections[$i]=[PscCoffSection]::new();$sections[$i].Number=$i+1}
+    $sections[0].Name='.text';$sections[0].Characteristics=0x60500020;$sections[0].RawSize=$length;$sections[0].RelocationOffset=$length+20;$sections[0].RelocationCount=2
+    $sections[1].Name='.xdata';$sections[1].Characteristics=0x40300040;$sections[1].RawOffset=$length;$sections[1].RawSize=8
+    $sections[2].Name='.pdata';$sections[2].Characteristics=0x40300040;$sections[2].RawOffset=$length+8;$sections[2].RawSize=12;$sections[2].RelocationOffset=$length+40;$sections[2].RelocationCount=3
+    $object.Sections=$sections;$object.Directives=[PscCoffDirective[]]::new(0)
+    [PscCoffSymbol[]]$symbols=[PscCoffSymbol[]]::new(5)
+    for([int]$i=0;$i -lt 5;$i++){$symbols[$i]=[PscCoffSymbol]::new();$symbols[$i].Index=$i;$symbols[$i].StorageClass=2}
+    $symbols[0].Name='PscEntry';$symbols[0].Section=1;$symbols[0].Type=0x20
+    $symbols[1].Name='PscEntryEnd';$symbols[1].Section=1;$symbols[1].Value=$length
+    $symbols[2].Name='PscEntryUnwind';$symbols[2].Section=2
+    $symbols[3].Name='__imp_'+$target.Symbol;$symbols[4].Name='__imp_'+$exit.Symbol
+    $object.Symbols=$symbols
+    [byte[]]$bytes=[byte[]]::new($length+70)
+    $code.ToArray().CopyTo($bytes,0);$unwind.CopyTo($bytes,$length)
+    [int[]]$fixups=@($targetFixup,$exitFixup,0,4,8)
+    [int[]]$indices=@(3,4,0,1,2)
+    for([int]$i=0;$i -lt 5;$i++){
+        [int]$at=$length+20+10*$i
+        [BitConverter]::GetBytes([uint]$fixups[$i]).CopyTo($bytes,$at)
+        [BitConverter]::GetBytes([uint]$indices[$i]).CopyTo($bytes,$at+4)
+        [uint16]$kind=3;if($i -lt 2){$kind=4};[BitConverter]::GetBytes($kind).CopyTo($bytes,$at+8)
+    }
+    $object.Bytes=$bytes
+    $resolution=Resolve-CoffLink -NativeInputs ([PscCoffInput[]]@($object,$target,$exit)) -Entry 'PscEntry' -IgnoredDefaultLibraries @('*')
+    if($resolution.Unresolved.Count -or $resolution.Libraries.Count -or $resolution.MissingLibraries.Count){throw 'Independent native control has unexpected link dependencies'}
+    return Write-CoffImage -Resolution $resolution -Path ([PscTreeText]::FullPath($OutputPath)) -Subsystem 3
+}
+
 function Resolve-CoffLink {
-    param([string[]] $Inputs, [string[]] $LibraryDirectories = @(), [string[]] $DefaultLibraries = @(), [string[]] $IgnoredDefaultLibraries = @(), [string] $Entry)
+    param([string[]] $Inputs, [string[]] $LibraryDirectories = @(), [string[]] $DefaultLibraries = @(), [string[]] $IgnoredDefaultLibraries = @(), [string] $Entry, [PscCoffInput[]] $NativeInputs = @())
     $ignoreAll = $IgnoredDefaultLibraries -contains '*'
     $ignored = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($name in $IgnoredDefaultLibraries) { if ($name -ne '*') { $null = $ignored.Add([IO.Path]::GetFileNameWithoutExtension($name)) } }
@@ -22761,6 +23018,11 @@ function Resolve-CoffLink {
     }
     if ($Entry) { $null = $referenced.Add($Entry) }
 
+    foreach ($nativeInput in $NativeInputs) {
+        if ($nativeInput -isnot [PscCoffObject] -and $nativeInput -isnot [PscCoffImport]) { throw 'Expected an acquired native COFF object or import.' }
+        if ($nativeInput.Machine -ne 0x8664) { throw 'Native COFF input must target AMD64.' }
+        & $addObject $nativeInput
+    }
     foreach ($inputPath in $Inputs) {
         $full = [IO.Path]::GetFullPath($inputPath)
         if ($full.EndsWith('.lib', [StringComparison]::OrdinalIgnoreCase)) { if ($libraryPaths.Add($full)) { $libraries.Add((Read-CoffArchive $full)) } }
