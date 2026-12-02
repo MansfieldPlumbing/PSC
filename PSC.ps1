@@ -11013,8 +11013,8 @@ class PscScriptTypeAcquisition {
         if($Argument -isnot [System.Management.Automation.Language.StringConstantExpressionAst]){
             throw [ArgumentException]::new('PscDefinitionRevision requires literal GUID arguments.')
         }
-        [System.Management.Automation.Language.StringConstantExpressionAst]$literal=$Argument
-        [byte[]]$id=[Guid]::ParseExact($literal.Value,'D').ToByteArray()
+        [System.Management.Automation.Language.ConstantExpressionAst]$literal=$Argument
+        [byte[]]$id=[Guid]::ParseExact([string]$literal.Value,'D').ToByteArray()
         if(![ScriptTypeContract]::SameIdentity($id,$id)){throw [ArgumentException]::new('An empty definition or revision identity is invalid.')}
         return $id
     }
