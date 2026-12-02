@@ -7099,6 +7099,46 @@ if(!$contractType::IsDirectSuccessor($root,$a) -or !$contractType::IsDirectSucce
    $contractType::IsDirectSuccessor($first,$second)){throw 'Predecessor evidence or refusal differs.'}
 'Independent origins, repeated acquisition, revision branching and continuity refusals pass.'
 '@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/Test-MappedCatalog.ps1', @'
+param([string]$Compiler,[string]$Catalog,[string]$PerturbedCatalog)
+$ErrorActionPreference='Stop'
+$api=& $Compiler -Mode Api
+$query=$api.OpenQuery(@($Catalog),'CilOp','ldsflda','ScriptTypeCatalog..cctor','',16)
+try{$hits=$query.Pull(16)}finally{$query.Dispose()}
+if($hits.Length -ne 4){throw 'Expected two pairs of mapped identities.'}
+$expected=[Guid[]]@('34130000-0000-4000-8000-000000000001','9da10000-0000-4000-8000-000000000001',
+                    '34130000-0000-4000-8000-000000000002','9da10000-0000-4000-8000-000000000001')
+for($i=0;$i -lt $hits.Length;$i++){
+    $token=[BitConverter]::ToInt32($hits[$i].Target.OperandBytes,0)
+    $value=$api.GetType()::ReadMappedField($Catalog,$token)
+    if($value.Length -ne 16 -or [Guid]::new($value) -ne $expected[$i]){throw 'Mapped identity differs from the authored value.'}
+}
+$token=[BitConverter]::ToInt32($hits[0].Target.OperandBytes,0)
+$bytes=[IO.File]::ReadAllBytes($Catalog)
+$needle=$expected[0].ToByteArray()
+$offset=-1
+for($at=0;$at -le $bytes.Length-16;$at++){
+    if([BitConverter]::ToUInt64($bytes,$at) -eq [BitConverter]::ToUInt64($needle,0) -and
+       [BitConverter]::ToUInt64($bytes,$at+8) -eq [BitConverter]::ToUInt64($needle,8)){
+        if($offset -ge 0){throw 'Independent payload search was ambiguous.'}
+        $offset=$at
+    }
+}
+if($offset -lt 0){throw 'Independent comparison could not find the payload.'}
+$bytes[$offset]=$bytes[$offset] -bxor 1
+[IO.File]::WriteAllBytes($PerturbedCatalog,$bytes)
+$changed=$api.GetType()::ReadMappedField($PerturbedCatalog,$token)
+$needle[0]=$needle[0] -bxor 1
+if([guid]::new($changed) -ne [guid]::new($needle)){throw 'One-bit perturbation was not observed.'}
+foreach($bad in 0,0x06000001,0x04ffffff){
+    try{[void]($api.GetType()::ReadMappedField($Catalog,$bad));throw 'Invalid token admitted.'}
+    catch [ArgumentOutOfRangeException]{}
+}
+foreach($loaded in [AppDomain]::CurrentDomain.GetAssemblies()){
+    if($loaded.GetName().Name -ceq 'ScriptType'){throw 'Catalog assembly was loaded.'}
+}
+'Four authored identities, one-bit negative control, invalid tokens and no catalog load pass.'
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -23834,6 +23874,55 @@ class PscRoadmapAssessment {
 
 class PscApi {
     hidden [PscFacultyUnit[]] $FacultyUnits
+    # Read a file-backed CLI data field without loading its assembly.
+    static [byte[]] ReadMappedField([string]$AssemblyPath,[int]$FieldToken){
+        if(($FieldToken -shr 24) -ne 4 -or ($FieldToken -band 0xffffff) -eq 0){
+            throw [ArgumentOutOfRangeException]::new('FieldToken')
+        }
+        $stream=[IO.File]::OpenRead([PscTreeText]::FullPath($AssemblyPath))
+        try{
+            $pe=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+            try{
+                $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+                $row=$FieldToken -band 0xffffff
+                if($row -gt $metadata.FieldDefinitions.Count){throw [ArgumentOutOfRangeException]::new('FieldToken')}
+                $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($row)
+                $field=$metadata.GetFieldDefinition($handle)
+                $rva=$field.GetRelativeVirtualAddress()
+                $required=[Reflection.FieldAttributes]::Static -bor [Reflection.FieldAttributes]::HasFieldRVA
+                if($rva -le 0 -or ($field.Attributes -band $required) -ne $required){
+                    throw [IO.InvalidDataException]::new('CLI field has no static mapped data.')
+                }
+                $signature=$metadata.GetBlobReader($field.Signature)
+                # ECMA-335 FIELD and ELEMENT_TYPE_VALUETYPE signature bytes.
+                if($signature.ReadByte() -ne 0x06 -or $signature.ReadByte() -ne 0x11){
+                    throw [IO.InvalidDataException]::new('Mapped field must declare a local value type.')
+                }
+                $typeHandle=$signature.ReadTypeHandle()
+                if($typeHandle.IsNil -or $typeHandle.Kind -ne [Reflection.Metadata.HandleKind]::TypeDefinition -or $signature.RemainingBytes){
+                    throw [IO.InvalidDataException]::new('Mapped field must declare a local value type.')
+                }
+                # DefineInitializedData uses a fieldless explicit-layout carrier.
+                $layoutType=$metadata.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$typeHandle)
+                $layout=$layoutType.GetLayout()
+                if(($layoutType.Attributes -band [Reflection.TypeAttributes]::LayoutMask) -ne [Reflection.TypeAttributes]::ExplicitLayout -or
+                   $layoutType.GetFields().Count -ne 0 -or $layout.IsDefault -or $layout.Size -le 0){
+                    throw [IO.InvalidDataException]::new('Unsupported mapped field layout.')
+                }
+                $sectionIndex=$pe.PEHeaders.GetContainingSectionIndex($rva)
+                if($sectionIndex -lt 0){throw [IO.InvalidDataException]::new('Mapped field has no PE section.')}
+                $section=$pe.PEHeaders.SectionHeaders[$sectionIndex]
+                $relative=[long]$rva-$section.VirtualAddress
+                if($relative -lt 0 -or $layout.Size -gt [long]$section.SizeOfRawData-$relative -or
+                   $layout.Size -gt $stream.Length-[long]$section.PointerToRawData-$relative){
+                    throw [IO.InvalidDataException]::new('Mapped field extends beyond its file-backed section.')
+                }
+                $data=$pe.GetSectionData($rva)
+                if($layout.Size -gt $data.Length){throw [IO.InvalidDataException]::new('Mapped field data is truncated.')}
+                return [byte[]]$data.GetContent(0,$layout.Size)
+            }finally{$pe.Dispose()}
+        }finally{$stream.Dispose()}
+    }
     static [PscRuntimeSelection] AcquireSelection([PscApi]$Api,[string]$Directory){
         if($null -eq $Api -or $null -eq $Api.Source){throw 'Faculty selection requires an acquired compiler source.'}
         return [PscRuntimeSelection]::Open($Api.Script,$Api.Source.Sha256,$Directory)
@@ -24026,7 +24115,7 @@ Each realization supplies implementation and representation in its environment. 
 
 **Definition identity and continuity.** Semantic identity identifies the definition or referent. Revision identity identifies one developmental state. Acquisition identity identifies a particular acquisition. Realization identity identifies an executable or physical implementation. An operational handle identifies mediated access and lifetime within its domain. A content digest identifies the bytes of a representation. Keep these distinct.
 
-An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
+An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
 
 **Foreign interoperability priorities.** Establish one typed ABI declaration path for native layout and calls, COM slots and activation, Android framework acquisition with JNI and Binder, callbacks with execution affinity, foreign ownership, and heterogeneous memory with fences. Acquire the existing Pwsh, Kokoroku and Subsystem mechanisms before adding implementations. Qualify PowerPad Direct2D perspective drawing, Media Foundation callback rundown and Android Canvas with the same binding machinery across the applicable execution paths. Windows, Android and Hexagon are primary targets. Linux and Wayland are secondary, with macOS a later realization. Keep independent native execution in the conformance scope, including the existing adb.ps1, codex.musl and PSC self-hosting workloads.
 
