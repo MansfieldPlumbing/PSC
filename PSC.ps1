@@ -7223,6 +7223,51 @@ $right=[IO.File]::ReadAllBytes((Join-Path $Output 'reflection/witness.so'))
 if([Convert]::ToHexString($left) -cne [Convert]::ToHexString($right)){throw 'Native artifacts differ.'}
 'Metadata signature, no input assembly load, scalar refusal and byte-identical native artifacts pass.'
 '@)
+    [PscSourceResource]::new('Tests/CliMetadata/CliTypeWitness.sm1', @'
+class MetadataBase { [int] $Count }
+class MetadataDerived : MetadataBase {
+    [byte[]] $Bytes
+    static [int] Width([int[]]$InputValues){return $InputValues.Length}
+}
+'@)
+    [PscSourceResource]::new('Tests/CliMetadata/Test-CliTypes.ps1', @'
+param([string]$Compiler,[string]$Witness)
+$ErrorActionPreference='Stop'
+$api=& $Compiler -Mode Api
+$facade=$api.GetType()
+$base=$facade::ReadCliType($Witness,0x02000002)
+$derived=$facade::ReadCliType($Witness,0x02000003)
+if($base.Name -cne 'MetadataBase' -or $derived.Name -cne 'MetadataDerived' -or
+   $derived.ModuleVersionId -ne $base.ModuleVersionId -or
+   [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($derived.BaseType) -ne 0x02000002){
+    throw 'Type definition or base relationship differs.'
+}
+if($base.Fields.Length -ne 1 -or $base.Fields[0].Name -cne 'Count' -or
+   $base.Fields[0].Type.Kind -ne [Reflection.Metadata.SignatureTypeCode]::Int32 -or
+   $derived.Fields.Length -ne 1 -or $derived.Fields[0].Name -cne 'Bytes' -or
+   $derived.Fields[0].Type.Kind -ne [Reflection.Metadata.SignatureTypeCode]::SZArray -or
+   $derived.Fields[0].Type.Parts[0].Kind -ne [Reflection.Metadata.SignatureTypeCode]::Byte){
+    throw 'Field definitions differ from their authored types.'
+}
+$found=$false
+foreach($method in $derived.Methods){
+    $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$method)
+    $declaration=$facade::ReadCliMethod($Witness,$token)
+    if($declaration.Name -cne 'Width'){continue}
+    if($declaration.MetadataToken -ne $token -or $declaration.Return.Kind -ne [Reflection.Metadata.SignatureTypeCode]::Int32 -or
+       $declaration.Parameters[0].Parts[0].Kind -ne [Reflection.Metadata.SignatureTypeCode]::Int32 -or !$declaration.Cil.Length){
+        throw 'Method relationship led to a different declaration.'
+    }
+    $found=$true
+}
+if(!$found){throw 'Acquired type omitted Width.'}
+try{[void]($facade::ReadCliType($Witness,0x06000001));throw 'Method token was accepted as a TypeDef.'}
+catch [ArgumentOutOfRangeException]{}
+foreach($assembly in [AppDomain]::CurrentDomain.GetAssemblies()){
+    if($assembly.GetName().Name -ceq 'CliTypeWitness'){throw 'File-based type acquisition loaded the witness.'}
+}
+'Type ownership, inheritance, field signatures, CIL relation, invalid token and no witness load pass.'
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -23972,6 +24017,9 @@ class PscApi {
             }finally{$pe.Dispose()}
         }finally{$stream.Dispose()}
     }
+    static [PscCliTypeDeclaration] ReadCliType([string]$AssemblyPath,[int]$TypeToken){
+        return [PscCliAcquisition]::ReadType($AssemblyPath,$TypeToken)
+    }
     static [PscCliMethodDeclaration] ReadCliMethod([string]$AssemblyPath,[int]$MethodToken){
         return [PscCliAcquisition]::ReadMethod($AssemblyPath,$MethodToken)
     }
@@ -24170,7 +24218,7 @@ Each realization supplies implementation and representation in its environment. 
 
 **Definition identity and continuity.** Semantic identity identifies the definition or referent. Revision identity identifies one developmental state. Acquisition identity identifies a particular acquisition. Realization identity identifies an executable or physical implementation. An operational handle identifies mediated access and lifetime within its domain. A content digest identifies the bytes of a representation. Keep these distinct.
 
-An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. ReadCliMethod acquires a method signature and CIL by its MethodDef token. AnalyzeCilIr and NativeCil accept -MetadataOnly for the admitted scalar profile. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
+An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. ReadCliType acquires a TypeDef and its member coordinates and relationships. ReadCliMethod acquires a method signature and CIL by its MethodDef token. AnalyzeCilIr and NativeCil accept -MetadataOnly for the admitted scalar profile. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
 
 **Foreign interoperability priorities.** Establish one typed ABI declaration path for native layout and calls, COM slots and activation, Android framework acquisition with JNI and Binder, callbacks with execution affinity, foreign ownership, and heterogeneous memory with fences. Acquire the existing Pwsh, Kokoroku and Subsystem mechanisms before adding implementations. Qualify PowerPad Direct2D perspective drawing, Media Foundation callback rundown and Android Canvas with the same binding machinery across the applicable execution paths. Windows, Android and Hexagon are primary targets. Linux and Wayland are secondary, with macOS a later realization. Keep independent native execution in the conformance scope, including the existing adb.ps1, codex.musl and PSC self-hosting workloads.
 
@@ -26115,6 +26163,28 @@ class PscCliMethodDeclaration {
     [PscCliTypeSignature[]] $Locals
     [Reflection.Metadata.ExceptionRegion[]] $ExceptionRegions
 }
+class PscCliFieldDeclaration {
+    [Reflection.Metadata.FieldDefinitionHandle] $Handle
+    [string] $Name
+    [Reflection.FieldAttributes] $Attributes
+    [PscCliTypeSignature] $Type
+    [int] $Offset
+    [int] $RelativeVirtualAddress
+}
+class PscCliTypeDeclaration {
+    [Guid] $ModuleVersionId
+    [Reflection.Metadata.TypeDefinitionHandle] $Handle
+    [string] $Name
+    [string] $Namespace
+    [Reflection.TypeAttributes] $Attributes
+    [Reflection.Metadata.TypeDefinitionHandle] $EnclosingType
+    [Reflection.Metadata.EntityHandle] $BaseType
+    [Reflection.Metadata.EntityHandle[]] $Interfaces
+    [Reflection.Metadata.TypeLayout] $Layout
+    [PscCliFieldDeclaration[]] $Fields
+    [Reflection.Metadata.MethodDefinitionHandle[]] $Methods
+    [Reflection.Metadata.GenericParameterHandle[]] $GenericParameters
+}
 class PscCliAcquisition {
     # Map only the intrinsic CTS scalars admitted by the existing IR lowering.
     static [type] Scalar([PscCliTypeSignature]$Signature,[bool]$AllowVoid){
@@ -26228,6 +26298,66 @@ class PscCliAcquisition {
             }finally{$pe.Dispose()}
         }finally{$stream.Dispose()}
     }
+    static [PscCliFieldDeclaration] Field([Reflection.Metadata.MetadataReader]$Metadata,[Reflection.Metadata.FieldDefinitionHandle]$Handle){
+        $field=$Metadata.GetFieldDefinition($Handle)
+        $decl=[PscCliFieldDeclaration]::new()
+        $decl.Handle=$Handle
+        $decl.Name=$Metadata.GetString($field.Name)
+        $decl.Attributes=$field.Attributes
+        $decl.Offset=$field.GetOffset()
+        $decl.RelativeVirtualAddress=$field.GetRelativeVirtualAddress()
+        $signature=$Metadata.GetBlobReader($field.Signature)
+        if($signature.ReadSignatureHeader().Kind -ne [Reflection.Metadata.SignatureKind]::Field){
+            throw [IO.InvalidDataException]::new('Invalid CLI field signature.')
+        }
+        $decl.Type=[PscCliAcquisition]::Type([ref]$signature,0)
+        if($signature.RemainingBytes -or $decl.Type.Kind -eq [Reflection.Metadata.SignatureTypeCode]::Void){
+            throw [IO.InvalidDataException]::new('Invalid CLI field signature extent or type.')
+        }
+        return $decl
+    }
+    static [PscCliTypeDeclaration] Declaration([Reflection.Metadata.MetadataReader]$Metadata,[Reflection.Metadata.TypeDefinitionHandle]$Handle){
+        $type=$Metadata.GetTypeDefinition($Handle)
+        $decl=[PscCliTypeDeclaration]::new()
+        $decl.ModuleVersionId=$Metadata.GetGuid($Metadata.GetModuleDefinition().Mvid)
+        $decl.Handle=$Handle
+        $decl.Name=$Metadata.GetString($type.Name)
+        $decl.Namespace=$Metadata.GetString($type.Namespace)
+        $decl.Attributes=$type.Attributes
+        $decl.EnclosingType=$type.GetDeclaringType()
+        $decl.BaseType=$type.BaseType
+        $decl.Layout=$type.GetLayout()
+        $interfaces=$type.GetInterfaceImplementations()
+        $decl.Interfaces=[Reflection.Metadata.EntityHandle[]]::new($interfaces.Count)
+        $index=0
+        foreach($relationship in $interfaces){
+            $decl.Interfaces[$index]=$Metadata.GetInterfaceImplementation($relationship).Interface
+            $index++
+        }
+        $fields=$type.GetFields()
+        $decl.Fields=[PscCliFieldDeclaration[]]::new($fields.Count)
+        $index=0
+        foreach($field in $fields){
+            $decl.Fields[$index]=[PscCliAcquisition]::Field($Metadata,$field)
+            $index++
+        }
+        $decl.Methods=[Reflection.Metadata.MethodDefinitionHandle[]]($type.GetMethods())
+        $decl.GenericParameters=[Reflection.Metadata.GenericParameterHandle[]]($type.GetGenericParameters())
+        return $decl
+    }
+    static [PscCliTypeDeclaration] ReadType([string]$Path,[int]$Token){
+        $row=$Token -band 0xffffff
+        if(($Token -shr 24) -ne 2 -or !$row){throw [ArgumentOutOfRangeException]::new('Token')}
+        $stream=[IO.File]::OpenRead([PscTreeText]::FullPath($Path))
+        try{
+            $pe=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+            try{
+                $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+                if($row -gt $metadata.TypeDefinitions.Count){throw [ArgumentOutOfRangeException]::new('Token')}
+                return [PscCliAcquisition]::Declaration($metadata,[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))
+            }finally{$pe.Dispose()}
+        }finally{$stream.Dispose()}
+    }
 }
 class PscCatalogIdentityReader {
     static [byte[]] MappedField([Reflection.PortableExecutable.PEReader]$Pe,[Reflection.Metadata.MetadataReader]$Metadata,[long]$FileLength,[int]$FieldToken){
@@ -26326,16 +26456,34 @@ class PscCatalogIdentityReader {
         $fields=[Collections.Generic.Dictionary[int,string]]::new()
         $rootToken=0
         foreach($fieldHandle in $catalog.GetFields()){
-            if($metadata.GetString($metadata.GetFieldDefinition($fieldHandle).Name) -ceq 'Contracts'){
-                if($rootToken){throw [IO.InvalidDataException]::new('Duplicate catalog root.')}
-                $rootToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$fieldHandle)
+            if($metadata.GetString($metadata.GetFieldDefinition($fieldHandle).Name) -cne 'Contracts'){continue}
+            $field=[PscCliAcquisition]::Field($metadata,$fieldHandle)
+            if($rootToken -or !($field.Attributes -band [Reflection.FieldAttributes]::Static) -or
+               $field.Type.Kind -ne [Reflection.Metadata.SignatureTypeCode]::SZArray -or
+               $field.Type.Parts[0].Kind -ne [Reflection.Metadata.SignatureTypeCode]::TypeHandle -or
+               $field.Type.Parts[0].IsValueType -or
+               [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($field.Type.Parts[0].Referent) -ne $contractToken){
+                throw [IO.InvalidDataException]::new('Unexpected CLI catalog root declaration.')
             }
+            $rootToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field.Handle)
         }
+        $observedNames=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach($fieldHandle in $contract.GetFields()){
             $name=$metadata.GetString($metadata.GetFieldDefinition($fieldHandle).Name)
-            if($name -cin 'Name','SemanticIdentity','RevisionIdentity','PredecessorRevisionIdentity'){
-                $fields.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$fieldHandle),$name)
+            if($name -cnotin 'Name','SemanticIdentity','RevisionIdentity','PredecessorRevisionIdentity'){continue}
+            $field=[PscCliAcquisition]::Field($metadata,$fieldHandle)
+            if(!$observedNames.Add($name) -or ($field.Attributes -band [Reflection.FieldAttributes]::Static)){
+                throw [IO.InvalidDataException]::new('Unexpected CLI catalog identity field.')
             }
+            if($name -ceq 'Name'){
+                if($field.Type.Kind -ne [Reflection.Metadata.SignatureTypeCode]::String){
+                    throw [IO.InvalidDataException]::new('Catalog name field must be a CLI string.')
+                }
+            }elseif($field.Type.Kind -ne [Reflection.Metadata.SignatureTypeCode]::SZArray -or
+                    $field.Type.Parts[0].Kind -ne [Reflection.Metadata.SignatureTypeCode]::Byte){
+                throw [IO.InvalidDataException]::new('Catalog identity field must be a CLI byte vector.')
+            }
+            $fields.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field.Handle),$name)
         }
         if(!$rootToken -or $fields.Count -ne 4){throw [IO.InvalidDataException]::new('Incomplete catalog identity schema.')}
         $initializer=[Reflection.Metadata.MethodDefinitionHandle]::new()
