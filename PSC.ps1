@@ -3246,6 +3246,87 @@ Check ([HandleTable]::Snapshot($table).Length -eq 2) '1024 successions preserve 
 [HandleTable]::Shutdown($table);Check ([HandleTable]::Snapshot($table).Length -eq 0) 'repeated succession table drains completely'
 "CHECKS $script:checks"
 '@)
+    [PscSourceResource]::new('Tests/SwitchWitness.ps1', @'
+class SwitchWitness {
+ static [int] Exact([string]$value) {
+  [int]$result=0
+  switch -CaseSensitive ($value) {
+   'Tj' { $result += 1 }
+   'TJ' { $result += 10 }
+   'TJ' { $result += 100 }
+   default { $result = -1 }
+  }
+  return $result
+ }
+ static [int] Insensitive([string]$value) {
+  [int]$result=0
+  switch ($value) {
+   'Tj' { $result += 1 }
+   'TJ' { $result += 10 }
+   default { $result = -1 }
+  }
+  return $result
+ }
+ static [int] Stops([string]$value) {
+  [int]$result=0
+  switch -CaseSensitive ($value) {
+   'Tj' { $result += 1; break }
+   'Tj' { $result += 10 }
+   'TJ' { $result += 100; continue }
+   'TJ' { $result += 1000 }
+   default { $result = -1 }
+  }
+  return $result
+ }
+ static [int] Numeric([int]$value) {
+  [int]$result=0
+  switch -CaseSensitive ($value) {
+   1 { $result=1 }
+   2 { $result=2 }
+   default { $result=-1 }
+  }
+  return $result
+ }
+}
+'@)
+    [PscSourceResource]::new('Tests/Test-CaseSensitiveSwitch.ps1', @'
+#requires -Version 7.7
+[CmdletBinding()]
+param([string]$Compiler,[string]$RuntimeDirectory,[string]$Witness=(Join-Path $PSScriptRoot 'SwitchWitness.ps1'),[ValidateSet('Verify','Reference','Compiled')][string]$Execution='Verify')
+$ErrorActionPreference='Stop'
+if($Execution -ne 'Verify') {
+    if($Execution -eq 'Compiled'){[void][Reflection.Assembly]::LoadFrom($Witness)}else{. $Witness}
+    foreach($value in 'Tj','TJ','tj','tJ','Other','') {
+        [Console]::WriteLine(('{0}|{1}|{2}|{3}' -f $value,[SwitchWitness]::Exact($value),[SwitchWitness]::Insensitive($value),[SwitchWitness]::Stops($value)))
+    }
+    foreach($value in 1,2,3){[Console]::WriteLine(('N{0}|{1}' -f $value,[SwitchWitness]::Numeric($value)))}
+    return
+}
+if(!$Compiler){throw 'Compiler is required in Verify mode'}
+$work=Join-Path ([IO.Path]::GetTempPath()) ('PSC-Switch-'+[Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+try {
+    $hostPath=[Environment]::ProcessPath
+    $dll=Join-Path $work 'SwitchWitness.dll'
+    $reference=@(& $hostPath -NoProfile -File $PSCommandPath -Witness $Witness -Execution Reference)
+    if($LASTEXITCODE -or $reference.Count -ne 9){throw 'Independent reference failed'}
+    & $hostPath -NoProfile -File $Compiler -Mode Compile -SourcePath $Witness -OutputPath $dll | Out-Null
+    if($LASTEXITCODE -or ![IO.File]::Exists($dll)){throw 'Authoring compilation failed'}
+    $actual=@(& $hostPath -NoProfile -File $PSCommandPath -Witness $dll -Execution Compiled)
+    if($LASTEXITCODE -or $actual.Count -ne $reference.Count){throw 'Authoring execution failed'}
+    for($i=0;$i -lt $reference.Count;$i++){if(![string]::Equals($reference[$i],$actual[$i],[StringComparison]::Ordinal)){throw ('Authoring mismatch: '+$reference[$i]+' != '+$actual[$i])}}
+    [Console]::WriteLine('PASS 21 scalar switch results compared with independent SMA execution')
+    if($RuntimeDirectory){
+        $resident=Join-Path $work 'resident.dll'
+        & $hostPath -NoProfile -File $Compiler -Mode Compile -SourcePath $Witness -OutputPath $resident -RuntimeDirectory $RuntimeDirectory | Out-Null
+        if($LASTEXITCODE -or ![IO.File]::Exists($resident)){throw 'Resident compilation failed'}
+        $actual=@(& $hostPath -NoProfile -File $PSCommandPath -Witness $resident -Execution Compiled)
+        if($LASTEXITCODE -or $actual.Count -ne $reference.Count){throw 'Resident execution failed'}
+        for($i=0;$i -lt $reference.Count;$i++){if(![string]::Equals($reference[$i],$actual[$i],[StringComparison]::Ordinal)){throw ('Resident mismatch: '+$reference[$i]+' != '+$actual[$i])}}
+        [Console]::WriteLine('PASS 21 resident scalar switch results compared with independent SMA execution')
+    }
+}finally{[IO.Directory]::Delete($work,$true)}
+'@)
     [PscSourceResource]::new('Tests/AsyncLifetimeWitness.sm1', @'
 class AsyncLifetimeWitness {
     static [HandleTable]$Space
@@ -20067,7 +20148,9 @@ function Convert-AstStatement {
     # 12. switch over an integer or enum value with constant clauses. As in PowerShell, every matching
     # clause runs in order, break or continue leaves the switch, and default runs when nothing matched.
     if ($Statement -is [System.Management.Automation.Language.SwitchStatementAst]) {
-        if ($Statement.Flags -ne [System.Management.Automation.Language.SwitchFlags]::None) {
+        $flags = [int]$Statement.Flags
+        $caseSensitive = [int][System.Management.Automation.Language.SwitchFlags]::CaseSensitive
+        if ($flags -band (-bnot $caseSensitive)) {
             throw "[{0}:{1}] switch options are not supported." -f $Statement.Extent.StartLineNumber, $Statement.Extent.StartColumnNumber
         }
         $subject = Convert-AstExpression -Node $Statement.Condition -Scope $Scope
@@ -20095,8 +20178,8 @@ function Convert-AstStatement {
                 if ($left.Type -ne $right.Type) {
                     throw "[{0}:{1}] switch clause type '{2}' does not match the value's type '{3}'." -f $clause.Item1.Extent.StartLineNumber, $clause.Item1.Extent.StartColumnNumber, $right.Type.FullName, $value.Type.FullName
                 }
-                # A string value matches a clause as -eq compares strings: ignoring case.
-                $test = if ($left.Type -eq [string]) { [Linq.Expressions.Expression]::Equal((New-PowerShellStringComparison -Left $left -Right $right -CaseSensitive:$false), [Linq.Expressions.Expression]::Constant(0)) }
+                # A string value matches a clause using invariant comparison with the declared case sensitivity.
+                $test = if ($left.Type -eq [string]) { [Linq.Expressions.Expression]::Equal((New-PowerShellStringComparison -Left $left -Right $right -CaseSensitive ([bool]($flags -band $caseSensitive))), [Linq.Expressions.Expression]::Constant(0)) }
                     else { [Linq.Expressions.Expression]::Equal($left, $right) }
                 $body = Convert-AstStatement -Statement $clause.Item2 -Scope $Scope
                 $parts.Add([Linq.Expressions.Expression]::IfThen($test,
@@ -23447,6 +23530,8 @@ $api.Classes
 $api | Get-Member
 & ./PSC.ps1 -Mode Capability
 ```
+
+Scalar exact switch lowering accepts the SMA CaseSensitive flag, using the existing invariant string comparison with the declared case sensitivity; numeric and enum equality, repeated matching clauses, default, break and continue retain their existing behavior. Other flags remain refused on this scalar path. The supplementary projected `Tests/Test-CaseSensitiveSwitch.ps1 -Compiler ./PSC.ps1` compares independently executed SMA and compiled scalar cases, optionally with an admitted `-RuntimeDirectory`.
 
 The API retains the acquired source revision. LowerDeclarations(names) compiles an explicitly selected set of top-level classes and enums, including those in PSC's begin block; LowerDeclarations(ast,names) accepts a donor source AST, including the original body of a named declaration scope when the selection is contained in that body. It compiles the selected original declarations directly, retaining their parser-owned AST identities without synthesizing or executing an enclosing script. Include required source types in the selection; program compilation is a separate operation. Fixed-parameter specialization prunes unreachable execution but preserves script-owned class and enum declarations after a terminating statement in the script named block. Fixed-parameter substitution uses original AST scope: script reads and explicit script-qualified reads are specialized; same-name method locals, function parameters and proven direct function-local assignments are preserved. Unqualified reads in a directly script-owned function can capture a fixed script parameter when the original source has no competing same-name parameter declarations, assignments, splats or direct reference escapes; function defaults, possible shadowing and uncertain writes still refuse. This deliberately conservative whole-source proof does not implement general PowerShell dynamic scope, indirect mutation or call-graph-sensitive shadow analysis. `Tests/Test-CompilerCaptureConjunction.ps1` compares stock execution with the compiled profile, including empty and nonempty capture and caller-shadow refusals. The historical `Tests/Test-FixedParameterScope.ps1` is retained unchanged: its old blanket unqualified-read refusal is superseded by this expanded profile and is not counted as passing. Their forward references and base-constructor operands survive structural rebuilding. `Tests/Test-Specialization.ps1` compares both specialized paths with independent SMA execution, including retained declaration identities in emitted images. Managed declaration lowering supports one selected source-owned base class, including forward references, inherited fields and virtual methods, and base construction. Explicit base operands select a local source-owned constructor through the admitted exact and closed numeric STS binding profile, lower operands once in source order after derived field initialization, and emit a direct call on the existing instance. Explicit parameterless, implicit and generated source-base calls occupy the same position after derived field initialization. A declared parameterless constructor binds through STS; only semantic absence of all declared constructors permits realization of the language-generated default. The emitter does not perform source-base overload selection. Authoring and resident paths share this operation; unsupported conversion profiles are refused, not redirected to CLR overload selection. External base classes, interfaces and MethodNames selection with inheritance remain unsupported. The supplementary projected `Tests/Test-BaseConstructor.ps1 -Compiler ./PSC.ps1` compares ordinary SMA, authoring, resident and borrowed graph execution, including projection and withdrawal refusals. Eligible queries reuse its AST after byte-identity verification; declaration queries share the roadmap declaration inventory and use an ordinal-ignore-case name index. IndexedArtifacts counts indexed source artifacts; SitesExamined counts candidate declarations actually tested, and VisitorCallbacks counts visits in the query itself. Pull windows advance through retained declaration sites without replay; other source kinds still traverse the AST. Measurements are acquired only on the first Measures() call. ReadSource(path) still acquires all measurements. The API is derived from the running script, so mode names and parameter evidence do not depend on a previous session's notes. Use `Describe(mode)` for dispatcher extents and associated definitions. CLI inventory below is generated; source hash, local paths, runtime and measurement values are available from the live API rather than frozen into the README. Regenerate with `& ./PSC.ps1 -Mode Readme`.
 '@
