@@ -7268,6 +7268,35 @@ foreach($assembly in [AppDomain]::CurrentDomain.GetAssemblies()){
 }
 'Type ownership, inheritance, field signatures, CIL relation, invalid token and no witness load pass.'
 '@)
+    [PscSourceResource]::new('Tests/CliMetadata/Test-CliTokenOperands.ps1', @'
+param([string]$Compiler)
+$ErrorActionPreference='Stop'
+. $Compiler -Mode Api | Out-Null
+# ECMA-335 newarr TypeRef and ldstr UserString. Inline tokens are little endian.
+[byte[]]$bytes=0x8d,0x01,0x00,0x00,0x01,0x72,0x01,0x00,0x00,0x70,0x2a
+$cursor=[PscCilByteCursor]::Create($bytes)
+$array=[PscCilByteCursor]::Next($cursor)
+$text=[PscCilByteCursor]::Next($cursor)
+if($array.MetadataOperand.Kind -ne [Reflection.Metadata.HandleKind]::TypeReference -or
+   $text.MetadataOperand.Kind -ne [Reflection.Metadata.HandleKind]::UserString -or
+   [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($array.MetadataOperand) -ne 0x01000001 -or
+   [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($text.MetadataOperand) -ne 0x70000001 -or
+   $array.EndOffset -ne 5 -or $text.EndOffset -ne 10){
+    throw 'CIL token kinds, values or instruction extents differ.'
+}
+$bytes[4]=0x06
+try{
+    [void][PscCilByteCursor]::Next([PscCilByteCursor]::Create($bytes))
+    throw 'newarr accepted a MethodDef token.'
+}catch [IO.InvalidDataException]{}
+$bytes[4]=0x01
+$bytes[9]=0x01
+$cursor=[PscCilByteCursor]::Create($bytes)
+[void][PscCilByteCursor]::Next($cursor)
+try{[void][PscCilByteCursor]::Next($cursor);throw 'ldstr accepted a TypeRef token.'}
+catch [IO.InvalidDataException]{}
+'Typed CIL operands preserve table, index and extent, and refuse the wrong token table.'
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -24218,7 +24247,7 @@ Each realization supplies implementation and representation in its environment. 
 
 **Definition identity and continuity.** Semantic identity identifies the definition or referent. Revision identity identifies one developmental state. Acquisition identity identifies a particular acquisition. Realization identity identifies an executable or physical implementation. An operational handle identifies mediated access and lifetime within its domain. A content digest identifies the bytes of a representation. Keep these distinct.
 
-An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. ReadCliType acquires a TypeDef and its member coordinates and relationships. ReadCliMethod acquires a method signature and CIL by its MethodDef token. AnalyzeCilIr and NativeCil accept -MetadataOnly for the admitted scalar profile. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
+An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. ReadCliType acquires a TypeDef and its member coordinates and relationships. ReadCliMethod acquires a method signature and CIL by its MethodDef token. CIL queries retain typed metadata operands and reject token tables incompatible with the instruction. AnalyzeCilIr and NativeCil accept -MetadataOnly for the admitted scalar profile. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
 
 **Foreign interoperability priorities.** Establish one typed ABI declaration path for native layout and calls, COM slots and activation, Android framework acquisition with JNI and Binder, callbacks with execution affinity, foreign ownership, and heterogeneous memory with fences. Acquire the existing Pwsh, Kokoroku and Subsystem mechanisms before adding implementations. Qualify PowerPad Direct2D perspective drawing, Media Foundation callback rundown and Android Canvas with the same binding machinery across the applicable execution paths. Windows, Android and Hexagon are primary targets. Linux and Wayland are secondary, with macOS a later realization. Keep independent native execution in the conformance scope, including the existing adb.ps1, codex.musl and PSC self-hosting workloads.
 
@@ -25710,6 +25739,7 @@ class PscCilInstruction {
     [Reflection.Emit.OpCode] $Opcode
     [object] $Operand
     [byte[]] $OperandBytes
+    [Reflection.Metadata.Handle] $MetadataOperand
     [bool] $OperandResolved
     [int] $EndOffset
 }
@@ -26095,6 +26125,24 @@ class PscCilByteCursor {
         if(![PscCilByteCursor]::Ops.ContainsKey($value)){throw [IO.InvalidDataException]::new('Unknown CIL opcode')}
         return [PscCilByteCursor]::Ops[$value]
     }
+    static [Reflection.Metadata.Handle] MetadataHandle([Reflection.Emit.OperandType]$Encoding,[int]$Token){
+        $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::Handle($Token)
+        $kind=$handle.Kind
+        $isType=$kind -in [Reflection.Metadata.HandleKind]::TypeDefinition,[Reflection.Metadata.HandleKind]::TypeReference,[Reflection.Metadata.HandleKind]::TypeSpecification
+        $isMethod=$kind -in [Reflection.Metadata.HandleKind]::MethodDefinition,[Reflection.Metadata.HandleKind]::MethodSpecification,[Reflection.Metadata.HandleKind]::MemberReference
+        $isField=$kind -in [Reflection.Metadata.HandleKind]::FieldDefinition,[Reflection.Metadata.HandleKind]::MemberReference
+        $valid=$false
+        switch($Encoding){
+            ([Reflection.Emit.OperandType]::InlineType) {$valid=$isType}
+            ([Reflection.Emit.OperandType]::InlineMethod) {$valid=$isMethod}
+            ([Reflection.Emit.OperandType]::InlineField) {$valid=$isField}
+            ([Reflection.Emit.OperandType]::InlineTok) {$valid=$isType -or $isMethod -or $isField}
+            ([Reflection.Emit.OperandType]::InlineSig) {$valid=$kind -eq [Reflection.Metadata.HandleKind]::StandaloneSignature}
+            ([Reflection.Emit.OperandType]::InlineString) {$valid=$kind -eq [Reflection.Metadata.HandleKind]::UserString}
+        }
+        if(!$valid -or $handle.IsNil){throw [IO.InvalidDataException]::new('CIL operand token kind disagrees with its instruction.')}
+        return $handle
+    }
     static [PscCilInstruction] Next([PscCilByteCursor]$cursor){
         if($cursor.Offset -ge $cursor.Bytes.Length){return $null}
         $r=[PscCilInstruction]::new();$r.Offset=$cursor.Offset;$at=$cursor.Offset;$value=[int]$cursor.Bytes[$at];$at++
@@ -26127,6 +26175,11 @@ class PscCilByteCursor {
         }
         if($width -gt $cursor.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Truncated CIL operand')}
         if($width -gt 0){$r.OperandBytes=[byte[]]::new($width);[Array]::Copy($cursor.Bytes,$at,$r.OperandBytes,0,$width)}
+        if($r.Opcode.OperandType -in [Reflection.Emit.OperandType]::InlineField,[Reflection.Emit.OperandType]::InlineMethod,
+            [Reflection.Emit.OperandType]::InlineType,[Reflection.Emit.OperandType]::InlineTok,
+            [Reflection.Emit.OperandType]::InlineSig,[Reflection.Emit.OperandType]::InlineString){
+            $r.MetadataOperand=[PscCilByteCursor]::MetadataHandle($r.Opcode.OperandType,[BitConverter]::ToInt32($r.OperandBytes,0))
+        }
         $r.EndOffset=$at+$width;$cursor.Offset=$r.EndOffset;return $r
     }
 }
@@ -26402,14 +26455,14 @@ class PscCatalogIdentityReader {
         return [byte[]]$data.GetContent(0,$layout.Size)
     }
     static [int] Token([PscCilInstruction]$Op,[string]$Name){
-        if($Op.Opcode.Name -cne $Name -or $Op.OperandBytes.Length -ne 4){
+        if($Op.Opcode.Name -cne $Name -or $Op.MetadataOperand.IsNil){
             throw [IO.InvalidDataException]::new('Unexpected catalog operand.')
         }
-        return [BitConverter]::ToInt32($Op.OperandBytes,0)
+        return [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($Op.MetadataOperand)
     }
     static [int] Number([PscCilInstruction]$Op,[string]$Family){
         $name=$Op.Opcode.Name
-        if($name -ceq $Family -and $Op.OperandBytes.Length -eq 4){return [BitConverter]::ToInt32($Op.OperandBytes,0)}
+        if($name -ceq $Family -and $Op.OperandBytes.Length -eq 4){return [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($Op.MetadataOperand)}
         if($name -ceq $Family -and $Op.OperandBytes.Length -eq 2){return [BitConverter]::ToUInt16($Op.OperandBytes,0)}
         if($name -ceq ($Family+'.s')){
             $value=[int]$Op.OperandBytes[0]
@@ -27315,9 +27368,9 @@ function Read-PscCilInstructions {
             ([Reflection.Emit.OperandType]::InlineR) { $r.Operand=[BitConverter]::ToDouble($Bytes,$i);$i+=8 }
             ([Reflection.Emit.OperandType]::ShortInlineBrTarget) { $v=[int]$Bytes[$i];$i++;if($v -ge 128){$v-=256};$r.Operand=[int]($i+$v) }
             ([Reflection.Emit.OperandType]::InlineBrTarget) { $v=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=[int]($i+$v) }
-            ([Reflection.Emit.OperandType]::InlineMethod) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveMethod($token) }
-            ([Reflection.Emit.OperandType]::InlineField) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveField($token) }
-            ([Reflection.Emit.OperandType]::InlineType) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveType($token) }
+            ([Reflection.Emit.OperandType]::InlineMethod) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($r.MetadataOperand);$i+=4;$r.Operand=$Method.Module.ResolveMethod($token) }
+            ([Reflection.Emit.OperandType]::InlineField) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($r.MetadataOperand);$i+=4;$r.Operand=$Method.Module.ResolveField($token) }
+            ([Reflection.Emit.OperandType]::InlineType) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($r.MetadataOperand);$i+=4;$r.Operand=$Method.Module.ResolveType($token) }
             default { throw "Unsupported CIL operand $($r.Opcode.OperandType)." }
         }
         if ($r.Operand -is [Reflection.MemberInfo]) {
