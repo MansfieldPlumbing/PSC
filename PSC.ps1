@@ -3118,6 +3118,134 @@ try{
     }
 }finally{if($selection){$selection.GetType()::Close($selection)};[IO.Directory]::Delete($work,$true)}
 '@)
+    [PscSourceResource]::new('Tests/SuccessionWitness.sm1', @'
+class SuccessionWitness {
+    static [ScriptTypeRole]$Role
+    static [ScriptTypeBinding]$Binding
+    static [Threading.ManualResetEventSlim]$Entered
+    static [Threading.ManualResetEventSlim]$Release
+    static [int]$Result
+    static [Exception]$Error
+    static [int]$RetiredCalls
+    static [int]$OperationCalls
+    static [Threading.Thread]$CleanupThread
+    static [void] Run(){
+        try{[SuccessionWitness]::Result=[ScriptTypeReflection]::InvokeBoundStorageI32([SuccessionWitness]::Role,[SuccessionWitness]::Binding,7)}catch{[SuccessionWitness]::Error=$_.Exception}
+    }
+    static [int] Hold([HandleTable]$space,[HandleTableLease]$lease,[uint64]$typeHandle,[ScriptTypeContract]$contract,[int]$argument){
+        [SuccessionWitness]::Entered.Set()
+        if(![SuccessionWitness]::Release.Wait(10000)){throw [TimeoutException]::new('Old realization did not resume')}
+        return [ScriptTypeReflection]::ReadFieldI32($space,$lease,$typeHandle,$contract,$contract.Members[0])+$argument
+    }
+    static [int] Next([HandleTable]$space,[HandleTableLease]$lease,[uint64]$typeHandle,[ScriptTypeContract]$contract,[int]$argument){
+        return [ScriptTypeReflection]::ReadFieldI32($space,$lease,$typeHandle,$contract,$contract.Members[0])+2*$argument
+    }
+    static [void] Retired([object]$value){[SuccessionWitness]::RetiredCalls++}
+    static [void] Complete([object]$value){[SuccessionWitness]::OperationCalls++;[SuccessionWitness]::CleanupThread=[Threading.Thread]::CurrentThread}
+}
+[Console]::WriteLine('SuccessionWitness')
+'@)
+    [PscSourceResource]::new('Tests/Test-Succession.ps1', @'
+param([string]$RuntimeDirectory,[string]$WitnessPath)
+$ErrorActionPreference='Stop'
+foreach($name in 'HandleTable','ScriptType'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
+$assembly=[Reflection.Assembly]::LoadFrom($WitnessPath);$w=$assembly.GetType('SuccessionWitness',$true)
+$retired=[Action[object]]$w.GetMethod('Retired').CreateDelegate([Action[object]])
+$completed=[Action[object]]$w.GetMethod('Complete').CreateDelegate([Action[object]])
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function Info([uint64]$h){foreach($entry in [HandleTable]::Snapshot($table)){if($entry.Handle -eq $h){return $entry}};throw 'Missing snapshot cell'}
+function Stale([uint64]$h){return [HandleTable]::State($table,$h) -eq [HandleTableState]::Stale}
+function Provider([string]$target){$p=[ScriptTypeRealization]::new();$p.ContractHandle=$ch;$p.ReceiverHandle=$instance;$call=$w.GetMethod($target).CreateDelegate([Func[HandleTable,HandleTableLease,uint64,ScriptTypeContract,int,int]]);$p.Calls=[ScriptTypeCall[]]@([ScriptTypeCall]::CreateStorageI32($method,$call));return $p}
+Check ($assembly.GetReferencedAssemblies().Name -notcontains 'System.Management.Automation') 'compiled invocation witness has no SMA dependency'
+$table=[HandleTable]::Create(2);$zero=[uint64]0
+$executive=[HandleTable]::Register($table,$zero,'executive',[string],$null)
+$old=[HandleTable]::RegisterResource($table,$executive,'predecessor',[string],$retired)
+[HandleTable]::Rebind($table,$executive,'Runspace',$zero,$old)
+$next=[HandleTable]::Register($table,$old,'successor',[string],$null)
+[HandleTable]::Rebind($table,$old,'Candidate',$zero,$next)
+$own=[HandleTable]::Register($table,$next,'own',[string],$null)
+[HandleTable]::Rebind($table,$next,'Own',$zero,$own)
+$reference=[ScriptTypeReference]::new();$reference.Kind=[ScriptTypeReferenceKind]::Clr;$reference.ClrIdentity=[int].AssemblyQualifiedName;$reference.Spelling='Int32'
+$field=[ScriptTypeMember]::new();$field.Name='Quantity';$field.ResultReference=$reference
+$method=[ScriptTypeMember]::new();$method.Name='Apply';$method.Operation=$true;$method.ParameterReferences=[ScriptTypeReference[]]@($reference);$method.ResultReference=$reference
+$contract=[ScriptTypeContract]::new();$contract.Name='Quantity';$contract.Members=[ScriptTypeMember[]]@($field,$method)
+$ch=[HandleTable]::Register($table,$old,$contract,[ScriptTypeContract],$null)
+$instance=[ScriptTypeReflection]::AllocateInstance($table,$old,$ch)
+$storageLease=[HandleTable]::OpenStorage($table,$instance,$ch);[HandleTable]::WriteStorageI32($table,$storageLease,0,100)
+[HandleTable]::Rebind($table,$old,'Quantity',$zero,$instance)
+$binding=[ScriptTypeContract]::BindDeclared($contract,'Apply',[ScriptTypeReference[]]@($reference),$false,$false)
+$oldProvider=[HandleTable]::Register($table,$old,(Provider 'Hold'),[ScriptTypeRealization],$null)
+[HandleTable]::Rebind($table,$old,'Operation',$zero,$oldProvider)
+$oldRole=[ScriptTypeRole]::Create($table,$old,'Operation')
+$predecessorLease=[HandleTable]::Open($table,$old,[string])
+$context=[HandleCleanupContext]::Create($table);$fence=[HandleTableFence]::new()
+$buffer=[HandleTable]::Register($table,$old,'buffer',[string],$null)
+$admission=[HandleTable]::AdmitOperation($table,$old,'pending',[string],$completed,$context,[uint64[]]@($buffer),[type[]]@([string]),$fence,1)
+[HandleTable]::CloseDeferred($table,$admission.Lease)
+[SuccessionWitness]::Role=$oldRole;[SuccessionWitness]::Binding=$binding
+[SuccessionWitness]::Entered=[Threading.ManualResetEventSlim]::new($false);[SuccessionWitness]::Release=[Threading.ManualResetEventSlim]::new($false)
+$thread=[Threading.Thread]::new([Threading.ThreadStart]$w.GetMethod('Run').CreateDelegate([Threading.ThreadStart]));$thread.IsBackground=$true;$thread.Start()
+try{
+    Check ([SuccessionWitness]::Entered.Wait(5000)) 'old realization executing on compiled thread'
+    Check ((Info $oldProvider).Pins -eq 1 -and (Info $ch).Pins -eq 1 -and (Info $instance).Pins -eq 2) 'invocation pins exact realization, descriptor and receiver'
+    Check ([HandleTable]::SucceedDeferred($table,$old,$next) -eq [HandleTableState]::Revoking) 'atomic deferred succession while invocation and completion pending'
+    Check ([HandleTable]::Resolve($table,$executive,'Runspace') -eq $next -and [HandleTable]::Resolve($table,$old,'Candidate') -eq 0 -and [HandleTable]::Resolve($table,$next,'Own') -eq $own) 'surrounding role and existing successor children preserved'
+    Check ([HandleTable]::Resolve($table,$next,'Quantity') -eq $instance -and [HandleTable]::Resolve($table,$next,'Operation') -eq $oldProvider) 'inherited names resolve same generation handles'
+    Check ((Info $ch).Owner -eq $next -and (Info $instance).Owner -eq $next -and (Info $instance).TypeHandle -eq $ch -and (Info $buffer).Owner -eq $next) 'storage and exact descriptor identities transferred unchanged'
+    Check ([HandleTable]::ReadStorageI32($table,$storageLease,0) -eq 100 -and $predecessorLease.Value -ceq 'predecessor') 'outstanding leases preserve original values'
+    Check ((Info $admission.Handle).Owner -eq $next -and (Info $admission.Handle).CompletionPending -and (Info $buffer).Retainers -eq 1 -and [HandleCleanupContext]::Outstanding($context) -eq 1) 'pending completion, dependency and cleanup context preserved'
+    $refused=$false;try{$null=[HandleTable]::Open($table,$old,[string])}catch{$refused=$_.Exception.GetBaseException().Message -eq 'Object revoked or stale'};Check $refused 'predecessor refuses new acquisition'
+    $refused=$false;try{$null=[ScriptTypeReflection]::InvokeBoundStorageI32($oldRole,$binding,7)}catch{$refused=$_.Exception.GetBaseException().Message -eq 'Object revoked or stale'};Check $refused 'old role refuses new invocation'
+    $newProvider=[HandleTable]::Register($table,$next,(Provider 'Next'),[ScriptTypeRealization],$null)
+    [HandleTable]::Rebind($table,$next,'Operation',$oldProvider,$newProvider)
+    $newRole=[ScriptTypeRole]::Create($table,$next,'Operation')
+    Check ([ScriptTypeReflection]::InvokeBoundStorageI32($newRole,$binding,7) -eq 114 -and [object]::ReferenceEquals($binding.Owner,$contract) -and [object]::ReferenceEquals($binding.Member,$method)) 'same bound member invokes new provider without semantic reacquisition'
+    Check ((Info $oldProvider).State -eq [HandleTableState]::Revoking -and (Info $oldProvider).Pins -eq 1) 'retired realization remains leased while new provider executes'
+    [SuccessionWitness]::Release.Set();Check ($thread.Join(5000) -and $null -eq [SuccessionWitness]::Error -and [SuccessionWitness]::Result -eq 107) 'old invocation finishes against original provider'
+    Check ((Stale $oldProvider) -and !(Stale $old)) 'old provider reclaimed while predecessor lease survives'
+    [HandleTable]::CloseDeferred($table,$predecessorLease)
+    Check ([SuccessionWitness]::RetiredCalls -eq 0 -and [HandleTable]::State($table,$old) -eq [HandleTableState]::Finalizing) 'deferred release does not run predecessor callback'
+    [HandleCollector]::Collect($table);Check ((Stale $old) -and [SuccessionWitness]::RetiredCalls -eq 1) 'predecessor reclaimed exactly once'
+    [void][HandleTable]::Withdraw($table,$admission.Handle);[void][HandleTable]::Withdraw($table,$buffer)
+    Check (![HandleTable]::ObserveCompletion($table,$admission.Handle) -and ![HandleCollector]::WaitReady($context,0) -and (Info $buffer).Retainers -eq 1) 'withdrawal does not manufacture completion or drop inherited dependency'
+    [HandleTableFence]::Signal($fence,1);Check ([HandleTable]::ObserveCompletion($table,$admission.Handle)) 'original producer discharges inherited obligation'
+    [HandleCollector]::Collect($table);Check ([SuccessionWitness]::OperationCalls -eq 0) 'unrestricted collector cannot claim inherited context work'
+    [HandleCollector]::CollectContext($context);[HandleCollector]::Collect($table)
+    Check ((Stale $admission.Handle) -and (Stale $buffer) -and [SuccessionWitness]::OperationCalls -eq 1 -and [object]::ReferenceEquals([SuccessionWitness]::CleanupThread,[Threading.Thread]::CurrentThread)) 'original cleanup context drains transferred operation exactly once'
+    [HandleCleanupContext]::Close($context)
+    [HandleTable]::CloseDeferred($table,$storageLease)
+}finally{[SuccessionWitness]::Release.Set();$null=$thread.Join(11000)}
+[HandleTable]::Shutdown($table);Check ([HandleTable]::Snapshot($table).Length -eq 0) 'successor shutdown drains shared executive'
+# An immediately eligible predecessor and unrelated eligible resource must not be collected in handoff.
+$table=[HandleTable]::Create(2);$root=[HandleTable]::RegisterResource($table,0,'old',[string],$retired);$child=[HandleTable]::Register($table,$root,'new',[string],$null)
+$unrelated=[HandleTable]::RegisterResource($table,0,'unrelated',[string],$retired);[void][HandleTable]::Withdraw($table,$unrelated)
+Check ([HandleTable]::SucceedDeferred($table,$root,$child) -eq [HandleTableState]::Finalizing -and [SuccessionWitness]::RetiredCalls -eq 1) 'handoff never invokes predecessor or unrelated ready callbacks'
+[HandleCollector]::Collect($table);Check ((Stale $root) -and (Stale $unrelated) -and [SuccessionWitness]::RetiredCalls -eq 3) 'explicit collection drains both deferred callbacks'
+[HandleTable]::Shutdown($table)
+# Refusals must preserve the original tree and named role.
+$table=[HandleTable]::Create(2);$root=[HandleTable]::Register($table,0,'root',[string],$null);[HandleTable]::Rebind($table,0,'Current',0,$root)
+$child=[HandleTable]::Register($table,$root,'child',[string],$null);$sibling=[HandleTable]::Register($table,$root,'sibling',[string],$null);$collision=[HandleTable]::Register($table,$child,'collision',[string],$null)
+[HandleTable]::Rebind($table,$root,'Local',0,$sibling);[HandleTable]::Rebind($table,$child,'Local',0,$collision)
+$refused=$false;try{$null=[HandleTable]::SucceedDeferred($table,$root,$child)}catch{$refused=$_.Exception.GetBaseException().Message -eq 'Succession role collision'}
+Check ($refused -and [HandleTable]::Resolve($table,0,'Current') -eq $root -and (Info $sibling).Owner -eq $root -and (Info $collision).Owner -eq $child) 'collision refuses before mutation'
+[void][HandleTable]::Revoke($table,$collision);$edge=[HandleTable]::Retain($table,$child,$sibling,[string]);$refused=$false
+try{$null=[HandleTable]::SucceedDeferred($table,$root,$child)}catch{$refused=$_.Exception.GetBaseException().Message -eq 'Succession conflicts with retained ownership dependencies'}
+Check ($refused -and (Info $sibling).Retainers -eq 1 -and (Info $child).Owner -eq $root) 'new ancestor retention conflict refuses before mutation'
+[HandleTable]::ReleaseRetention($table,$edge);[HandleTable]::Shutdown($table)
+# Repeated promotion is bounded, with the same resource and role name across generations.
+$table=[HandleTable]::Create(2);$root=[HandleTable]::Register($table,0,'generation',[string],$null);[HandleTable]::Rebind($table,0,'Current',0,$root)
+$stable=[HandleTable]::Register($table,$root,'stable',[string],$null);[HandleTable]::Rebind($table,$root,'State',0,$stable)
+for([int]$i=0;$i -lt 1024;$i++){
+    $child=[HandleTable]::Register($table,$root,'generation',[string],$null)
+    [void][HandleTable]::SucceedDeferred($table,$root,$child);[HandleCollector]::Collect($table)
+    if(!(Stale $root) -or [HandleTable]::Resolve($table,0,'Current') -ne $child -or [HandleTable]::Resolve($table,$child,'State') -ne $stable -or (Info $stable).Owner -ne $child -or [HandleTable]::Snapshot($table).Length -ne 2){throw "Unbounded or inconsistent generation $i"}
+    $root=$child
+}
+Check ([HandleTable]::Snapshot($table).Length -eq 2) '1024 successions preserve one stable child and two live cells'
+[HandleTable]::Shutdown($table);Check ([HandleTable]::Snapshot($table).Length -eq 0) 'repeated succession table drains completely'
+"CHECKS $script:checks"
+'@)
     [PscSourceResource]::new('Tests/AsyncLifetimeWitness.sm1', @'
 class AsyncLifetimeWitness {
     static [HandleTable]$Space
@@ -7397,6 +7525,12 @@ class HandleTable {
     # Promote a direct live child, transfer its siblings intact, and withdraw the
     # retiring parent in one gate transaction. Existing pins survive unchanged.
     static [HandleTableState] Succeed([HandleTable]$Table, [uint64] $retiring, [uint64] $successor) {
+        $null=[HandleTable]::SucceedDeferred($Table,$retiring,$successor)
+        [HandleCollector]::Collect($Table)
+        return [HandleTable]::State($Table,$retiring)
+    }
+    # Transfer authority without executing provider cleanup on the handoff thread.
+    static [HandleTableState] SucceedDeferred([HandleTable]$Table, [uint64] $retiring, [uint64] $successor) {
         [System.Threading.Monitor]::Enter($Table.Gate)
         try {
             [HandleTableCell]$old = [HandleTable]::Find($Table, $retiring)
@@ -7461,9 +7595,8 @@ class HandleTable {
                 $above.FirstChild = $nextIndex
             }
             [HandleTable]::Mark($Table, $retiring)
+            return [HandleTable]::State($Table, $retiring)
         } finally { [System.Threading.Monitor]::Exit($Table.Gate) }
-        [HandleCollector]::Collect($Table)
-        return [HandleTable]::State($Table, $retiring)
     }
     # Detach a revoked ownership subtree as a residual root. Existing leases
     # and resources remain intact. Dependencies outside the subtree must be
@@ -22914,7 +23047,7 @@ class PscApi {
         $objectives.Add([PscRoadmapObjective]::new('N2',[PscRoadmapState]::Existing,@('F0','L2'),'Independent native lowering and self-hosting (PSC executable and shared library) from PSC-owned bound operations and explicit signatures, storage and ABI without mandatory CIL, ILC, CLR or CRT; retain CIL intake as a producer. Extend existing x64 leaf path, A64/A32/Thumb-2, relocation, branches, calls, register/stack/ABI, non-leaf control flow, unwind and exceptions. Verify decoded bytes and independent execution.',@('ConvertTo-PscIr','Test-PscX64LeafAbi'),@('NativeEncoding','ElfEncoding'),@('SM/Test-Formats.ps1')))
         $objectives.Add([PscRoadmapObjective]::new('N3',[PscRoadmapState]::Research,@('N2'),'RyuJitDetach bounded leaf experiments as independent reference; prove extent, relocation, no unresolved dependencies and executable behavior before broadening. Keep separate from general native admission.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('N4',[PscRoadmapState]::Planned,@('F0','L2','R1','R2','N2'),'Resident native realization without an interpreter: consume the same bound operations as static lowering; admit runtime-defined layouts and executable operations through existing handles, typed signatures and explicit ABI. Verify a standalone unchanged consumer compiling a previously unknown procedure, executing it, replacing it while old calls are leased, refusing incompatible bindings and reclaiming code. Qualify relocation, executable-memory protection, cache synchronization, dependency closure and safe failure; no CLR, SMA, CIL, ILC or CRT required on the independent target.',@(),@(),@()))
-        $objectives.Add([PscRoadmapObjective]::new('N5',[PscRoadmapState]::Planned,@('F6','R3','N4'),'Interpreter-free reflective Pwsh runspace: independent lexical and syntactic acquisition of PowerShell/SM, persistent typed scopes and pipelines, module acquisition and direct native compilation of interactive and headless submissions. Self-host through the same executive; qualify session isolation, restoration, explicit profiles and admitted compatibility. Demonstrate authorized reflective development of a cooperating native process, replacement under active leases and persistence of a revised executable; no implicit cross-process access or interpreter fallback.',@(),@(),@()))
+        $objectives.Add([PscRoadmapObjective]::new('N5',[PscRoadmapState]::Planned,@('F6','R3','N4'),'Interpreter-free reflective Pwsh runspace: independent lexical and syntactic acquisition of PowerShell/SM, persistent typed scopes and pipelines, module acquisition and direct native compilation of interactive and headless submissions. Self-host through the same executive; qualify session isolation, restoration, explicit profiles and admitted compatibility. Demonstrate authorized reflective development of a cooperating native process, replacement under active leases and persistence of a revised executable. Demonstrate operational runspace succession: an explicitly authorized direct child assumes the retiring runspace role and owned handles in one admission boundary; preserved semantic referents, resource identities, outstanding leases and completion obligations survive without rebinding by spelling or interrupting admitted execution. Refuse conflicting or unauthorized transfers before mutation; drain thread-affine work in its original valid context, reclaim the predecessor and demonstrate repeated succession with bounded retained state. Qualify shared-executive succession first; cross-process succession requires explicit authority and verified OS resource transfer, not inherited numeric handle values. No implicit cross-process access or interpreter fallback.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('D1',[PscRoadmapState]::Planned,@('F0','F2','N1'),'Portable PSC modes and Android runtime, including self-hosted PSC.apk: reuse Pwsh CoreCLR host, assembly store, ELF, DEX, AXML, resources, ZIP/APK signing and JNI contracts; verify each format independently, package and launch on supported ABIs.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('D2',[PscRoadmapState]::Planned,@('D1','F6'),'Phone as SDK/server: build on device, typed remote sessions, transport, recovery, service lifecycle and actual resource measurements; supported device matrix.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('D3',[PscRoadmapState]::Planned,@('D2','R2'),'USB AOA fleet, ADB/WinUSB transport and device discovery: reuse Pwsh and Kokoroku transport instead of duplicate clients; test reconnect, cancellation, partial transfer and multi-device routing.',@(),@(),@()))
@@ -23078,6 +23211,8 @@ Completion-dependent retention uses the existing HandleTable cell, fence timelin
 Asynchronous operation admission: `HandleTable.AdmitOperation(table, owner, value, contract, reclaim, context, dependencies, contracts, fence, target)` admits a managed operation value, optional `Action[object]` cleanup and optional cleanup context, exact owner, ordered vector of distinct managed dependency handles and matching CTS contracts, and one future completion coordinate. It validates the vectors and endpoints before registration, acquires existing retention edges, binds the fence and acquires an initial lease under the same table gate. The `HandleOperationAdmission` result contains the original handle and lease. Caller-owned access leases or already acquired typed participants are still required to access dependencies; retention alone is not authority. No OS submission occurs inside admission. If owner withdrawal wins the gate, admission refuses. If admission wins, later withdrawal may race submission; the startup lease and completion obligation protect dependencies, and the adapter decides whether to submit or observe proven non-submission. Normal input refusals leave caller ownership unchanged. A late internal failure rolls the unpublished registration back through Mark and ordinary collection (which can execute unrelated unrestricted cleanup); arbitrary OOM/fault rollback is not qualified. A trusted producer must signal only genuine terminal execution or proven non-submission, not an acknowledgment of cancellation. `HandleTable.CloseDeferred(table, lease)` releases an ordinary lease without invoking cleanup; compatible Close still additionally collects unrestricted work. Use Withdraw, not Revoke, when the caller must not synchronously collect unrestricted cleanup. No typed unmanaged dependency vector, automatic submission, cancellation policy, result sequencing or COM marshaling is provided by this operation.
 
 `HandleCleanupContext.Create(table)` associates a participant with the calling managed Thread identity, not a recyclable numeric ID. RegisterResource has a compatible additional overload accepting that context; managed registration shares the existing cell allocator and RegisterManaged implementation. An eligible scoped cell remains in the one ready inventory; unrestricted collection skips it. `HandleCollector.WaitReady(context, timeoutMs)` waits for eligible work on the owner thread, using the table gate condition; enqueue pulses waiters. `HandleCollector.CollectContext(context)` claims only that context's work under Gate and executes callbacks outside Gate on the same thread. A blocked cleanup does not hold Gate, and other contexts and unrestricted collection can continue. `HandleCleanupContext.Outstanding(context)` counts registered resources until successful reclamation, including pending and quarantined cells. `HandleCleanupContext.Close(context)` refuses from another thread or with any outstanding resources. The caller owns the actual worker and pumps the context until drained, including after table shutdown; there is no implicit thread creation or transfer on thread death. Failure quarantines the original cell, retains its dependencies and prevents context closure. Scoped collection does not collect newly eligible unrestricted parents; drive the existing unrestricted collector separately. This is thread-affine managed realization, not COM apartment initialization, dispatcher integration, OS worker isolation, native synchronization or authenticated authorization. The shared queue scans for a matching lane (and may remove a non-head entry); no queue-throughput claim. Managed thread identity, monitors and delegate carriers are realization details, not the intended native ABI. `Tests/AsyncLifetimeWitness.sm1` (Program mode, explicit using assembly for HandleTable) and `Tests/Test-AsyncLifetime.ps1` verify a compiled worker, admission versus withdrawal races, early and duplicate completion, no callback during deferred lease release, wrong-thread/cross-table refusals, independent context progress, retention through blocked cleanup, shutdown and failure quarantine. Use the Codepad PDF viewer's MTA worker/STA UI as downstream Windows acceptance workload; its WinRT completion adapter and stale-result publication checks remain application-specific.
+
+Operational succession: `HandleTable.SucceedDeferred(table, retiring, successor)` uses the same ownership transaction as `Succeed`, including direct-child, live state, role contract, sibling-name and retained ownership conflict checks. The successor takes the retiring participant's surrounding role and its other children without changing their handles, descriptor identities, storage, ordinary leases, completion obligations or associated cleanup contexts. It withdraws the predecessor under Gate and returns its state at the handoff boundary without executing callbacks. Explicit collection follows when appropriate; the existing `Succeed` remains compatible and additionally collects unrestricted work synchronously. A returned Finalizing state means eligible for collector claim, not cleanup completed. New access through the old owner is refused; existing leases stay on their original referents. Scope-relative `ScriptTypeRole` participants still carry the owner coordinate and must be acquired for the successor; preserved `ScriptTypeBinding` references need not be rebuilt. This is a trusted shared-table operation, not an authenticated authority transfer, OS handle duplication, process migration, thread-context transfer, or arbitrary failure-atomicity guarantee. Keep the original cleanup context alive until drained; do not silently transfer thread-affine resources. `Tests/SuccessionWitness.sm1` (compile in Program mode with explicit using assembly for HandleTable and ScriptType) and `Tests/Test-Succession.ps1` exercise a compiled call paused inside an acquired storage realization, deferred promotion, replacement and a new invocation through the original semantic binding, preservation of completion and context obligations, predecessor withdrawal, exact-once cleanup, refusal before mutation on conflicting roles/retentions and 1,024 successive promotions retaining two live cells. This is a managed shared-executive control for N5, not a completed Pwsh runspace or native succession qualification.
 
 Revoke channel prior art: `src/native/platform/win32/channel_win32.cpp` at `4439d9f9a2b85d7387dfc36f448cd79396f3aa42` (blob `181cf44941362ec3fd79a87350a684e75ce9974a`, lines 529–675) requires reserved completion ownership and distinguishes no submission, terminal completion and detached outstanding request before releasing a public lease. PSC expresses the general admission and completion-retention contract with its existing graph rather than transplanting the donor channel registry or Win32-specific transport. Context-directed reclamation is a PSC extension for downstream thread-affine resources, not a claimed donor mechanism. No donor behavior changes.
 
@@ -23243,7 +23378,7 @@ PSC is the implementation of an independent, reflective and dynamically extensib
 
 The independent native target is interpreter-free: static compilation and resident compilation consume the same PSC-owned bound semantics, and a native image may acquire types and compile new procedures after launch. No CLR, SMA, CIL, ILC or CRT is mandatory for that target; unsupported operations refuse rather than silently interpret. Explicit semantic profiles govern conversions, binding and behavior. Preserve managed CLI and NativeAOT as supported realization paths, and pursue faithful CTS acquisition and interoperability without making CLR identity or its execution model authoritative. Current SMA authoring and verification are transitional requirements, not a claim that the independent parser or native resident compiler exists.
 
-A Pwsh runspace is a persistent semantic and executable environment shared by interactive and noninteractive consumers. Participating executables may have an explicitly authorized development relationship with their originating runspace: inspect, admit a replacement, retain in-flight execution, retire the old realization and persist the revised program. Process boundaries remain real; a parent has no implicit authority over arbitrary executables. Programmer-authored and independently acquired procedures use the same binding, compilation, admission and lifetime contracts. ProceduralLearning is a downstream developmental workload, not a second semantic runtime. Its authored source should be one canonical script with an ordered PSC projection; independently acquired competencies and original evidence remain recoverable state rather than mandatory edits to that script. The new N4 and N5 objectives specify the resident realization and runspace milestones. These are target contracts, not completed capabilities.
+A Pwsh runspace is a persistent semantic and executable environment shared by interactive and noninteractive consumers. Participating executables may have an explicitly authorized development relationship with their originating runspace: inspect, admit a replacement, retain in-flight execution, retire the old realization and persist the revised program. Process boundaries remain real; a parent has no implicit authority over arbitrary executables. Programmer-authored and independently acquired procedures use the same binding, compilation, admission and lifetime contracts. ProceduralLearning is a downstream developmental workload, not a second semantic runtime. Its authored source should be one canonical script with an ordered PSC projection; independently acquired competencies and original evidence remain recoverable state rather than mandatory edits to that script. The N4 and N5 objectives specify resident realization and runspace milestones, including operational succession. A runspace is a replaceable participant in the executive, not the lifetime container of that executive. A designated child must assume the retiring participant's admitted responsibilities without reconstructing surviving definitions and resources. Developmental ancestry and operational ownership are distinct. Context-bound obligations drain on their valid execution contexts; cross-process authority and OS resource transfer require explicit realization contracts. These are target contracts, not completed capabilities.
 
 ### Baseline and objective register
 
