@@ -623,6 +623,20 @@ class PscTreeText {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
         [IO.File]::WriteAllText($path,$text,[PscTreeText]::Encoding())
     }
+    static [void] PublishBytes([string]$path,[byte[]]$bytes){
+        [string]$full=[PscTreeText]::FullPath($path)
+        [string]$directory=[IO.Path]::GetDirectoryName($full)
+        [void][IO.Directory]::CreateDirectory($directory)
+        [string]$temporary=[IO.Path]::Combine($directory,[IO.Path]::GetRandomFileName()+'.tmp')
+        [bool]$created=$false
+        try {
+            [IO.FileStream]$file=[IO.FileStream]::new($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            $created=$true
+            try { $file.Write($bytes,0,$bytes.Length); $file.Flush($true) }
+            finally { $file.Dispose() }
+            [IO.File]::Move($temporary,$full,$true)
+        } finally { if($created -and [IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)} }
+    }
     static [bool] IsHash([string]$hash){
         if($hash.Length -ne 64){return $false}
         foreach($c in $hash.ToCharArray()){if('0123456789ABCDEF'.IndexOf($c) -lt 0){return $false}}
@@ -2603,6 +2617,505 @@ try {
 }
 Test-RequiredConformanceScope $compiler
 '@)
+    [PscSourceResource]::new('Tests/ScopeCases.ps1', @'
+param([int]$Value=3)
+class ScopeType {
+    static [int] Echo([int]$Value){return $Value}
+    static [int] Local(){[int]$Value=9;return $Value}
+}
+function Inline([int]$Value){ return $Value }
+function Block { [OutputType([int])] param([int]$Value) return $Value }
+function Local { [OutputType([int])] param() [int]$Value=8; return $Value }
+function Explicit { [OutputType([int])] param() return $script:Value }
+[Console]::WriteLine($Value)
+[Console]::WriteLine((Inline -Value 5))
+[Console]::WriteLine((Block -Value 6))
+[Console]::WriteLine((Local))
+[Console]::WriteLine((Explicit))
+[Console]::WriteLine([ScopeType]::Echo(7))
+[Console]::WriteLine([ScopeType]::Local())
+[Console]::WriteLine($local:Value)
+[Console]::WriteLine($script:Value)
+'@)
+    [PscSourceResource]::new('Tests/Test-FilePublication.ps1', @'
+param([string]$Compiler,[switch]$Prior)
+$ErrorActionPreference='Stop'
+$api=. $Compiler -Mode Api
+$original=[Environment]::CurrentDirectory
+$Directory=[IO.Directory]::CreateTempSubdirectory('psc-publication-').FullName
+# Independent COFF fixture: clang --target=x86_64-pc-windows-msvc -c entry.s
+# .text; .globl PscEntry; PscEntry: xor %eax,%eax; ret
+[byte[]]$coff=@(100,134,3,0,0,0,0,0,143,0,0,0,7,0,0,0,0,0,0,0,46,116,101,120,116,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,140,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0,48,96,46,100,97,116,97,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,143,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,48,192,46,98,115,115,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,0,48,192,49,192,195,46,116,101,120,116,0,0,0,0,0,0,0,1,0,0,0,3,1,3,0,0,0,0,0,0,0,227,203,62,236,1,0,0,0,0,0,46,100,97,116,97,0,0,0,0,0,0,0,2,0,0,0,3,1,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,46,98,115,115,0,0,0,0,0,0,0,0,3,0,0,0,3,1,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,80,115,99,69,110,116,114,121,0,0,0,0,1,0,0,0,2,0,4,0,0,0)
+[IO.File]::WriteAllBytes((Join-Path $Directory 'entry.obj'),$coff)
+Push-Location -LiteralPath $Directory
+try {
+    if([Environment]::CurrentDirectory -eq (Get-Location).ProviderPath){throw 'Independent cwd witness unavailable'}
+    [IO.File]::WriteAllText((Join-Path $Directory 'simple.ps1'),'[Console]::WriteLine(42)')
+    if($Prior){
+        $refused=$false
+        try{$null=Resolve-CoffLink -Inputs @('entry.obj') -Entry PscEntry}catch{$refused=$_.Exception.Message.Contains('entry.obj')}
+        if(!$refused){throw 'Parent did not reproduce relative COFF path failure'}
+        'PASS parent relative COFF path defect reproduced';return
+    }
+    $resolved=Resolve-CoffLink -Inputs @('entry.obj') -Entry PscEntry
+    if($resolved.Unresolved.Count){throw 'COFF unresolved'}
+    $image=Write-CoffImage -Resolution $resolved -Path 'new/image.exe'
+    $expected=Join-Path $Directory 'new/image.exe'
+    if($image.Path -cne $expected -or ![IO.File]::Exists($expected) -or $image.Size -ne [IO.FileInfo]::new($expected).Length){throw 'Relative image publication failed'}
+    'PASS relative input/output and new parent directory'
+    $digest=(Get-FileHash -LiteralPath $expected).Hash
+    $null=Write-CoffImage -Resolution $resolved -Path 'new/repeat.exe'
+    if((Get-FileHash -LiteralPath 'new/repeat.exe').Hash -cne $digest){throw 'Nondeterminism'}
+    'PASS deterministic image replacement'
+    $refused=$false
+    try{$null=Write-CoffImage -Resolution $resolved -Path 'new/image.exe' -Merges @('.text=.longsection')}catch{$refused=$_.Exception.Message.Contains('PE section name')}
+    if(!$refused -or (Get-FileHash -LiteralPath $expected).Hash -cne $digest){throw 'Invalid section changed output'}
+    'PASS invalid section refused; existing image preserved'
+    [void][IO.Directory]::CreateDirectory((Join-Path $Directory 'new/blocked.exe'))
+    [IO.File]::WriteAllText((Join-Path $Directory 'new/blocked.exe/sentinel'),'unchanged')
+    $refused=$false
+    try{$null=Write-CoffImage -Resolution $resolved -Path 'new/blocked.exe'}catch{$refused=$true}
+    if(!$refused -or [IO.File]::ReadAllText((Join-Path $Directory 'new/blocked.exe/sentinel')) -cne 'unchanged' -or @(Get-ChildItem -LiteralPath 'new' -Filter '*.tmp').Count){throw 'Failed move damaged destination or leaked staging file'}
+    'PASS failed move preserves destination and cleans staging file'
+    [IO.File]::WriteAllText((Join-Path $Directory 'new/replace.exe'),'old bytes')
+    $null=New-Item -ItemType HardLink -Path 'new/alias.exe' -Target 'new/replace.exe'
+    $null=Write-CoffImage -Resolution $resolved -Path 'new/replace.exe'
+    if([IO.File]::ReadAllText((Join-Path $Directory 'new/alias.exe')) -cne 'old bytes' -or (Get-FileHash 'new/replace.exe').Hash -cne $digest){throw 'Replacement overwrote old inode'}
+    'PASS replacement preserves previous inode via hardlink'
+    $folded=ConvertTo-PscSingleScript -Path 'simple.ps1' -OutputPath 'folded.ps1'
+    if($folded.Entry -cne (Join-Path $Directory 'simple.ps1') -or $folded.ParseErrors -ne 0 -or ![IO.File]::Exists((Join-Path $Directory 'folded.ps1'))){throw 'Consolidation path incorrect'}
+    'PASS consolidation uses PowerShell location'
+    $investigation=Invoke-PscInvestigation -Path @('simple.ps1')
+    if($investigation.Targets[0] -cne (Join-Path $Directory 'simple.ps1')){throw 'Investigation path incorrect'}
+    'PASS investigation uses PowerShell location'
+    [IO.File]::WriteAllText((Join-Path $Directory 'value.ps1'),'42')
+    if((Invoke-PscRun -Path 'value.ps1') -ne 42){throw 'Relative Run result differs'}
+    'PASS Run uses PowerShell location'
+    [IO.File]::WriteAllText((Join-Path $Directory 'ValueClass.ps1'),'class PublicationValue { static [int] Read(){return 42} }')
+    $null=Export-LoweredAssembly -SourcePath 'ValueClass.ps1' -ClassName PublicationValue -OutputPath 'managed/PublicationValue.dll' -Deterministic
+    $assembly=[Reflection.Assembly]::LoadFile((Join-Path $Directory 'managed/PublicationValue.dll'))
+    if($assembly.GetType('PublicationValue').GetMethod('Read').Invoke($null,$null) -ne 42){throw 'Relative managed compile result differs'}
+    'PASS managed assembly publication and execution'
+    Push-Location Env:
+    try {
+        $refused=$false
+        try{$null=Resolve-CoffLink -Inputs @('entry.obj') -Entry PscEntry}catch{$refused=$_.Exception.Message.Contains('filesystem path')}
+        if(!$refused){throw 'Nonfilesystem relative path admitted'}
+        $absolute=Resolve-CoffLink -Inputs @((Join-Path $Directory 'entry.obj')) -Entry PscEntry
+        if($absolute.Unresolved.Count){throw 'Absolute path refused from nonfilesystem location'}
+        'PASS nonfilesystem relative refusal; absolute path admitted'
+    }finally{Pop-Location}
+}finally{Pop-Location; [IO.Directory]::Delete($Directory,$true)}
+if([Environment]::CurrentDirectory -cne $original){throw 'Process working directory was changed'}
+'@)
+    [PscSourceResource]::new('Tests/Test-FixedParameterScope.ps1', @'
+#requires -Version 7.7
+param([Parameter(Mandatory)][string]$Compiler,[string]$RuntimeDirectory)
+$ErrorActionPreference='Stop'
+$runtimePath=$RuntimeDirectory
+$api=. $Compiler -Mode Api
+$source=Join-Path $PSScriptRoot 'ScopeCases.ps1'
+$t=$null;$e=$null
+$root=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$t,[ref]$e)
+if($e.Count){throw $e[0]}
+$fixed=[PscReachability]::Prune([PscFixedParameters]::new(@{Value=42}).Fix($root))
+$work=[IO.Directory]::CreateTempSubdirectory('psc-fixed-scope-').FullName
+$selection=$null
+try {
+    $path=Join-Path ([IO.Directory]::CreateDirectory((Join-Path $work 'authoring')).FullName) 'ScopeCases.dll'
+    $null=Export-LoweredAssembly -SourceAst $fixed -Program -EntryPoint Main -OutputPath $path -Deterministic
+    $paths=@($path)
+    if($runtimePath){
+        $selection=$api.GetType()::AcquireSelection($api,$runtimePath)
+        $resident=Join-Path ([IO.Directory]::CreateDirectory((Join-Path $work 'resident')).FullName) 'ScopeCases.dll'
+        $borrowed=Join-Path ([IO.Directory]::CreateDirectory((Join-Path $work 'borrowed')).FullName) 'ScopeCases.dll'
+        $scope=$null
+        $null=Export-LoweredAssembly -SourceAst $fixed -Program -EntryPoint Main -OutputPath $resident -RuntimeSelection $selection -RealizedScope ([ref]$scope) -Deterministic
+        $functionClass=Get-ScriptFunctionClass -Root $fixed -Program
+        $functionRoot=$functionClass;while($functionRoot.Parent){$functionRoot=$functionRoot.Parent}
+        $functionScope=Get-DeclarationScope -Root $functionRoot -Resolving $scope -RuntimeSelection $selection
+        $null=Export-LoweredAssembly -SourceAst $fixed -Program -EntryPoint Main -OutputPath $borrowed -RuntimeSelection $selection -RetainedScope $scope -RetainedFunctionScope $functionScope -Deterministic
+        if(!$selection.GetType()::ReleaseGraph($selection,$functionScope.ResidentSlot)){throw 'Function graph withdrawal failed'}
+        if(!$selection.GetType()::ReleaseGraph($selection,$scope.ResidentSlot)){throw 'Source graph withdrawal failed'}
+        $paths+=@($resident,$borrowed)
+    }
+    $writer=[IO.StringWriter]::new();$old=[Console]::Out
+    try{[Console]::SetOut($writer); & $source -Value 42}finally{[Console]::SetOut($old)}
+    $expected=$writer.ToString();$nl=[Environment]::NewLine
+    if($expected -cne ((@('42','5','6','8','42','7','9','42','42') -join $nl)+$nl)){throw 'Unexpected stock PowerShell control output'}
+    $digest=(Get-FileHash $path).Hash
+    foreach($assemblyPath in $paths){
+        if((Get-FileHash $assemblyPath).Hash -cne $digest){throw 'Deterministic output differs'}
+        $null=$writer.GetStringBuilder().Clear()
+        $a=[Reflection.Assembly]::LoadFile($assemblyPath);$arguments=[object[]]::new(1);$arguments[0]=[string[]]@()
+        try{[Console]::SetOut($writer);$null=$a.EntryPoint.Invoke($null,$arguments)}finally{[Console]::SetOut($old)}
+        if($writer.ToString() -cne $expected){throw "Expected $expected but got $($writer.ToString())"}
+        "PASS $([IO.Path]::GetFileName([IO.Path]::GetDirectoryName($assemblyPath))) 9 scope values; SHA256 $digest"
+    }
+    $writer.Dispose()
+    $cases=[string[]]@(
+        'function F { return $Value }; F',
+        'function F { if($false){ $Value=7 }; return $Value }; F',
+        'function F { $Value=$Value+1; return $Value }; F',
+        'function F { param([int]$Value=$Value) return $Value }; F',
+        'function F([int]$Other=$Value){ return $Other }; F',
+        '$Value=5',
+        '[int]$Value=5',
+        '$Value++',
+        'foreach($Value in 1,2){}',
+        '$r=[ref]$Value',
+        'function F { $script:Value=7 }; F',
+        '$local:Value=7',
+        '$private:Value=7'
+    )
+    foreach($body in $cases){
+        $probe=[System.Management.Automation.Language.Parser]::ParseInput(('param([int]$Value)'+[Environment]::NewLine+$body),[ref]$t,[ref]$e)
+        if($e.Count){throw $e[0]}
+        $refused=$false
+        try{$null=[PscFixedParameters]::new(@{Value=42}).Fix($probe)}catch{
+            if($_.Exception.Message -notmatch 'Ambiguous fixed-parameter|fixed by the build and cannot be assigned'){throw}
+            $refused=$true
+        }
+        if(!$refused){throw "Unproven scope accepted: $body"}
+        "PASS refusal: $body"
+    }
+} finally {
+    if($null -ne $selection){$selection.GetType()::Close($selection)}
+    [IO.Directory]::Delete($work,$true)
+}
+'@)
+    [PscSourceResource]::new('Tests/Test-CompilationIsolation.ps1', @'
+param([Parameter(Mandatory)][string]$Compiler)
+$ErrorActionPreference='Stop'
+$work=[IO.Directory]::CreateTempSubdirectory('psc-compile-isolation-').FullName
+try {
+    $null=. $Compiler -Mode Api
+    $tokens=$null;$errors=$null
+    $source='class IsolationProbe { static [int] Value() { return 17 } }'
+    $root=[System.Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
+    if($errors.Count){throw $errors[0]}
+    $beforeTypes=$script:LoweringClassTypes
+    $beforeKeywords=$script:LoweringKeywords
+    $beforeProgram=$script:PscCompilingProgram
+    $refused=$false
+    try { $null=Export-LoweredAssembly -SourceAst $root -Program -DeclarationsOnly -OutputPath (Join-Path $work 'invalid.dll') }
+    catch { if(!$_.Exception.Message.Contains('DeclarationsOnly cannot compile a program')){throw};$refused=$true }
+    if(!$refused){throw 'Conflicting compilation profile was admitted'}
+    if($script:PscCompilingProgram -ne $beforeProgram){throw 'Early refusal leaked program context'}
+    if(![object]::ReferenceEquals($beforeTypes,$script:LoweringClassTypes) -or ![object]::ReferenceEquals($beforeKeywords,$script:LoweringKeywords)){throw 'Early refusal changed context identity'}
+    if($null -ne (Get-ScriptFunctionClass -Root $root)){throw 'Class-only source acquired synthetic program class after refusal'}
+    'PASS early refusal and subsequent non-program classification'
+    $path=Join-Path $work 'IsolationProbe.dll'
+    $null=Export-LoweredAssembly -SourceAst $root -ClassName IsolationProbe -ClassNames @('IsolationProbe') -DeclarationsOnly -OutputPath $path -Deterministic
+    if($script:PscCompilingProgram -ne $beforeProgram -or ![object]::ReferenceEquals($beforeTypes,$script:LoweringClassTypes) -or ![object]::ReferenceEquals($beforeKeywords,$script:LoweringKeywords)){throw 'Success changed caller context'}
+    $type=[Reflection.Assembly]::LoadFile($path).GetType('IsolationProbe',$true)
+    if($type.GetMethod('Value').Invoke($null,@()) -ne 17){throw 'Recovery assembly returned wrong result'}
+    'PASS subsequent compilation and successful context restoration'
+    $refused=$false
+    try { $null=Export-LoweredAssembly -SourceAst $root -ClassName IsolationProbe -ClassNames @('IsolationProbe') -DeclarationsOnly -MethodNames @('Absent') -OutputPath (Join-Path $work 'late.dll') }
+    catch { if(!$_.Exception.Message.Contains('No matching methods')){throw};$refused=$true }
+    if(!$refused){throw 'Missing method was admitted'}
+    if($script:PscCompilingProgram -ne $beforeProgram -or ![object]::ReferenceEquals($beforeTypes,$script:LoweringClassTypes) -or ![object]::ReferenceEquals($beforeKeywords,$script:LoweringKeywords)){throw 'Late refusal changed caller context'}
+    'PASS late refusal restores caller context'
+} finally { Remove-Item -LiteralPath $work -Recurse -Force }
+'@)
+    [PscSourceResource]::new('Tests/Test-Storage.ps1', @'
+param([string]$RuntimeDirectory=(Join-Path $PSScriptRoot 'runtime'))
+$ErrorActionPreference='Stop'
+foreach($name in 'HandleTable','ScriptType'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function Find-Info([HandleTable]$table,[uint64]$handle){foreach($info in [HandleTable]::Snapshot($table)){if($info.Handle -eq $handle){return $info}};throw 'Missing snapshot cell'}
+$space=[HandleTable]::new();$other=[HandleTable]::new()
+$zero=[uint64]0
+$root=[HandleTable]::Register($space,$zero,[object]::new(),[object],$null)
+$c=[ScriptTypeContract]::new();$c.Name='Possession'
+$d=[ScriptTypeContract]::new();$d.Name='Possession'
+$ch=[HandleTable]::Register($space,$root,$c,[ScriptTypeContract],$null)
+$dh=[HandleTable]::Register($space,$root,$d,[ScriptTypeContract],$null)
+$a=[HandleTable]::AllocateStorage($space,$root,$ch,2)
+$b=[HandleTable]::AllocateStorage($space,$root,$ch,2)
+try {
+    Check ($a -ne $b) 'distinct instances'
+    $info=Find-Info $space $a
+    Check ($info.Owner -eq $root -and $info.TypeHandle -eq $ch -and $null -eq $info.Contract -and $null -eq $info.ActualType -and $info.StorageSlots -eq 2) 'storage in ordinary cells without CLR instance contract; owner independent of type'
+    $ti=Find-Info $space $ch
+    Check ($ti.Retainers -eq 2) 'two existing dependency edges retain type'
+    $la=[HandleTable]::OpenStorage($space,$a,$ch)
+    $lb=[HandleTable]::OpenStorage($space,$b,$ch)
+    Check ($null -eq $la.Value -and [HandleTable]::ReadStorageI32($space,$la,0) -eq 0 -and [HandleTable]::ReadStorageI32($space,$la,1) -eq 0) 'null managed payload and zero initialization'
+    [HandleTable]::WriteStorageI32($space,$la,0,7)
+    [HandleTable]::WriteStorageI32($space,$la,1,[int]::MinValue)
+    [HandleTable]::WriteStorageI32($space,$lb,0,3)
+    Check ([HandleTable]::ReadStorageI32($space,$la,0) -eq 7 -and [HandleTable]::ReadStorageI32($space,$la,1) -eq [int]::MinValue -and [HandleTable]::ReadStorageI32($space,$lb,0) -eq 3) 'exact signed values and independent slots'
+    $refused=$false;try{$null=[HandleTable]::OpenStorage($space,$a,$dh)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Wrong storage type handle')){throw};$refused=$true};Check $refused 'same-named distinct type refused'
+    $refused=$false;try{$null=[HandleTable]::Open($space,$a,[object])}catch{if(!$_.Exception.GetBaseException().Message.Contains('Wrong object type')){throw};$refused=$true};Check $refused 'CLR open cannot reinterpret storage'
+    $refused=$false;try{$null=[HandleTable]::ReadStorageI32($space,$la,-1)}catch{if(!$_.Exception.GetBaseException().Message.Contains('slot')){throw};$refused=$true};Check $refused 'negative offset refused'
+    $refused=$false;try{$null=[HandleTable]::WriteStorageI32($space,$la,2,123)}catch{if(!$_.Exception.GetBaseException().Message.Contains('slot')){throw};$refused=$true};Check $refused 'past-end write refused'
+    $refused=$false;try{$null=[HandleTable]::ReadStorageI32($other,$la,0)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Invalid or released lease')){throw};$refused=$true};Check $refused 'foreign table lease refused'
+    $refused=$false;try{$null=[HandleTable]::ReadStorageI32($space,[HandleTableLease]::new(),0)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Invalid or released lease')){throw};$refused=$true};Check $refused 'fabricated lease refused'
+    $managed=[HandleTable]::Open($space,$ch,[ScriptTypeContract])
+    $refused=$false;try{$null=[HandleTable]::ReadStorageI32($space,$managed,0)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Not a storage lease')){throw};$refused=$true};Check $refused 'managed lease refused'
+    [HandleTable]::Close($space,$managed)
+    [HandleTable]::Rebind($space,$root,'current',$zero,$a)
+    $wrong=[HandleTable]::AllocateStorage($space,$root,$dh,2)
+    $refused=$false;try{$null=[HandleTable]::Rebind($space,$root,'current',$a,$wrong)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Role contract mismatch')){throw};$refused=$true};Check $refused 'rebind rejects distinct semantic type'
+    $wrongSize=[HandleTable]::AllocateStorage($space,$root,$ch,1)
+    $refused=$false;try{$null=[HandleTable]::Rebind($space,$root,'current',$a,$wrongSize)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Role contract mismatch')){throw};$refused=$true};Check $refused 'rebind rejects incompatible extent'
+    [void][HandleTable]::Revoke($space,$wrongSize);[void][HandleTable]::Revoke($space,$wrong)
+    [HandleTable]::Rebind($space,$root,'current',$a,$b)
+    Check ([HandleTable]::Resolve($space,$root,'current') -eq $b -and [HandleTable]::State($space,$a) -eq [HandleTableState]::Revoking -and [HandleTable]::ReadStorageI32($space,$la,0) -eq 7) 'replacement preserves prior lease and identity'
+    $refused=$false;try{$null=[HandleTable]::OpenStorage($space,$a,$ch)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Object revoked or stale')){throw};$refused=$true};Check $refused 'withdrawn instance cannot reopen'
+    [HandleTable]::Close($space,$la)
+    Check ([HandleTable]::State($space,$a) -eq [HandleTableState]::Stale) 'collector recycles withdrawn unpinned allocation'
+    $refused=$false;try{$null=[HandleTable]::ReadStorageI32($space,$la,0)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Invalid or released lease')){throw};$refused=$true};Check $refused 'closed lease cannot access storage'
+    $replacement=[HandleTable]::AllocateStorage($space,$root,$ch,2)
+    Check ([HandleTable]::Slot($a) -eq [HandleTable]::Slot($replacement) -and $a -ne $replacement) 'reused slot increments generation'
+    $refused=$false;try{$null=[HandleTable]::OpenStorage($space,$a,$ch)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Object revoked or stale')){throw};$refused=$true};Check $refused 'stale handle cannot resolve replacement'
+    [void][HandleTable]::Revoke($space,$ch)
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Revoking) 'type retained while instances exist'
+    $refused=$false;try{$null=[HandleTable]::OpenStorage($space,$b,$ch)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Type descriptor revoked or stale')){throw};$refused=$true};Check $refused 'retired type refuses new lease'
+    $refused=$false;try{$null=[HandleTable]::AllocateStorage($space,$root,$ch,2)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Type descriptor revoked, stale or unsupported')){throw};$refused=$true};Check $refused 'retired type refuses allocation'
+    Check ([HandleTable]::ReadStorageI32($space,$lb,0) -eq 3) 'existing lease survives type withdrawal'
+    [void][HandleTable]::Revoke($space,$b);[void][HandleTable]::Revoke($space,$replacement)
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Revoking) 'pinned allocation retains withdrawn type'
+    [HandleTable]::Close($space,$lb)
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Stale -and [HandleTable]::State($space,$b) -eq [HandleTableState]::Stale) 'final release cascades through existing retention and collector'
+    $before=@([HandleTable]::Snapshot($space)).Count
+    $refused=$false;try{$null=[HandleTable]::AllocateStorage($space,$root,$dh,0)}catch{if(!$_.Exception.GetBaseException().Message.Contains('slots')){throw};$refused=$true};Check $refused 'invalid allocation size refused'
+    $refused=$false;try{$null=[HandleTable]::AllocateStorage($space,$a,$dh,2)}catch{if(!$_.Exception.GetBaseException().Message.Contains('Owner revoked or stale')){throw};$refused=$true};Check $refused 'stale owner refused'
+    Check (@([HandleTable]::Snapshot($space)).Count -eq $before) 'failed allocation leaves no published cell'
+}finally{[HandleTable]::Shutdown($space);[HandleTable]::Shutdown($other)}
+Check (@([HandleTable]::Snapshot($space)).Count -eq 0) 'complete table shutdown'
+Check ([HandleTable].Assembly.GetReferencedAssemblies().Name -notcontains 'System.Management.Automation') 'compiled HandleTable without SMA reference'
+"CHECKS $script:checks"
+'@)
+    [PscSourceResource]::new('Tests/Test-Layout.ps1', @'
+param([string]$RuntimeDirectory=(Join-Path $PSScriptRoot 'runtime'))
+$ErrorActionPreference='Stop'
+foreach($name in 'HandleTable','ScriptType'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function Field([string]$name,[type]$primitive){
+    $m=[ScriptTypeMember]::new();$m.Name=$name
+    $r=[ScriptTypeReference]::new();$r.Kind=[ScriptTypeReferenceKind]::Clr;$r.ClrIdentity=$primitive.AssemblyQualifiedName;$r.Spelling=$primitive.Name
+    $m.ResultReference=$r
+    return $m
+}
+function Contract([string]$name,[ScriptTypeMember[]]$members){$c=[ScriptTypeContract]::new();$c.Name=$name;$c.Members=$members;return $c}
+$space=[HandleTable]::new();$other=[HandleTable]::new();$zero=[uint64]0
+$root=[HandleTable]::Register($space,$zero,[object]::new(),[object],$null)
+$q=Field 'Quantity' ([int]);$cap=Field 'Capacity' ([int]);$method=[ScriptTypeMember]::new();$method.Name='Transfer';$method.Operation=$true
+$static=Field 'Global' ([long]);$static.Static=$true
+$c=Contract 'Possession' @($q,$method,$static,$cap)
+$dq=Field 'Quantity' ([int]);$dcap=Field 'Capacity' ([int]);$d=Contract 'Possession' @($dq,$dcap)
+$ch=[HandleTable]::Register($space,$root,$c,[ScriptTypeContract],$null)
+$dh=[HandleTable]::Register($space,$root,$d,[ScriptTypeContract],$null)
+try {
+    $refused=$false;try{$null=[ScriptTypeContract]::StorageFieldCount($c)}catch{$refused=$_.Exception.GetBaseException().Message -like '*not sealed*'};Check $refused 'unsealed layout refused'
+    $a=[ScriptTypeReflection]::AllocateInstance($space,$root,$ch)
+    $b=[ScriptTypeReflection]::AllocateInstance($space,$root,$ch)
+    $foreign=[ScriptTypeReflection]::AllocateInstance($space,$root,$dh)
+    Check ([ScriptTypeContract]::StorageFieldCount($c) -eq 2 -and [ScriptTypeContract]::StorageFieldSlot($c,$q) -eq 0 -and [ScriptTypeContract]::StorageFieldSlot($c,$cap) -eq 1) 'field offsets derived from semantic declarations; static and method skipped'
+    $la=[HandleTable]::OpenStorage($space,$a,$ch);$lb=[HandleTable]::OpenStorage($space,$b,$ch);$lf=[HandleTable]::OpenStorage($space,$foreign,$dh)
+    Check ([ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$q) -eq 0 -and [ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$cap) -eq 0) 'zero initialized fields'
+    [ScriptTypeReflection]::WriteFieldI32($space,$la,$ch,$c,$q,10)
+    [ScriptTypeReflection]::WriteFieldI32($space,$la,$ch,$c,$cap,20)
+    [ScriptTypeReflection]::WriteFieldI32($space,$lb,$ch,$c,$q,3)
+    [ScriptTypeReflection]::WriteFieldI32($space,$lb,$ch,$c,$cap,[int]::MinValue)
+    Check ([HandleTable]::ReadStorageI32($space,$la,0) -eq 10 -and [HandleTable]::ReadStorageI32($space,$la,1) -eq 20 -and [ScriptTypeReflection]::ReadFieldI32($space,$lb,$ch,$c,$cap) -eq [int]::MinValue) 'exact physical field mapping'
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$lf,$ch,$c,$q)}catch{$refused=$_.Exception.GetBaseException().Message -like '*layout mismatch*'};Check $refused 'unrelated type handle refused'
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$lf,$dh,$c,$q)}catch{$refused=$_.Exception.GetBaseException().Message -like '*definition mismatch*'};Check $refused 'forged contract refused'
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$dq)}catch{$refused=$_.Exception.GetBaseException().Message -like '*not in sealed*'};Check $refused 'same-named unrelated member refused'
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$static)}catch{$refused=$_.Exception.GetBaseException().Message -like '*not in sealed*'};Check $refused 'static field refused'
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$method)}catch{$refused=$_.Exception.GetBaseException().Message -like '*not in sealed*'};Check $refused 'method refused'
+    $wrong=[HandleTable]::AllocateStorage($space,$root,$ch,3);$lw=[HandleTable]::OpenStorage($space,$wrong,$ch)
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$lw,$ch,$c,$q)}catch{$refused=$_.Exception.GetBaseException().Message -like '*layout mismatch*'};Check $refused 'raw allocation with incompatible extent refused'
+    [HandleTable]::Close($space,$lw);[void][HandleTable]::Revoke($space,$wrong)
+    $original=$c.Members;$c.Members=[ScriptTypeMember[]]@($cap,$q)
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$q)}catch{$refused=$_.Exception.GetBaseException().Message -like '*layout changed*'};Check $refused 'member reorder cannot reinterpret existing storage'
+    $refused=$false;try{$null=[ScriptTypeReflection]::AllocateInstance($space,$root,$ch)}catch{$refused=$_.Exception.GetBaseException().Message -like '*layout changed*'};Check $refused 'cannot reseal mutated layout'
+    $c.Members=$original
+    $q.Name='Different';$refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$q)}catch{$refused=$_.Exception.GetBaseException().Message -like '*layout changed*'};Check $refused 'member rename refused';$q.Name='Quantity'
+    $oldIdentity=$q.ResultReference.ClrIdentity;$q.ResultReference.ClrIdentity=[long].AssemblyQualifiedName
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$q)}catch{$refused=$_.Exception.GetBaseException().Message -like '*exact I32*'};Check $refused 'changed field type refused';$q.ResultReference.ClrIdentity=$oldIdentity
+    $bad=Contract 'Bad' @((Field 'X' ([long])))
+    $bh=[HandleTable]::Register($space,$root,$bad,[ScriptTypeContract],$null)
+    $before=[HandleTable]::Snapshot($space).Length
+    $refused=$false;try{$null=[ScriptTypeReflection]::AllocateInstance($space,$root,$bh)}catch{$refused=$_.Exception.GetBaseException().Message -like '*exact I32*'};Check ($refused -and [HandleTable]::Snapshot($space).Length -eq $before) 'unsupported width refuses without publishing an instance'
+    $dupe=Contract 'Dupe' @((Field 'X' ([int])),(Field 'x' ([int])))
+    $refused=$false;try{$null=[ScriptTypeContract]::SealStorageLayout($dupe)}catch{$refused=$_.Exception.GetBaseException().Message -like '*Ambiguous*'};Check $refused 'ambiguous case-insensitive fields refused'
+    $inherited=Contract 'Child' @((Field 'X' ([int])));$inherited.BaseContracts=[ScriptTypeContract[]]@($c)
+    $refused=$false;try{$null=[ScriptTypeContract]::SealStorageLayout($inherited)}catch{$refused=$_.Exception.GetBaseException().Message -like '*Inherited*'};Check $refused 'unqualified inherited layout refused'
+    $consumer=[Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'LayoutConsumer.dll')).GetType('LayoutConsumer',$true)
+    $instances=[uint64[]]@($a,$b);$order=[int[]]@(1,0,1)
+    $column=$consumer.GetMethod('Project').Invoke($null,[object[]]@($space,$instances,$order,$ch,$c,$q))
+    Check (($column -join ',') -ceq '3,10,3') 'compiled consumer projects field in independent row order'
+    $column=$consumer.GetMethod('Project').Invoke($null,[object[]]@($space,$instances,$order,$ch,$c,$cap))
+    Check (($column -join ',') -ceq '-2147483648,20,-2147483648') 'same compiled consumer projects another field'
+    Check ($consumer.Assembly.GetReferencedAssemblies().Name -notcontains 'System.Management.Automation') 'consumer has no SMA dependency'
+    [void][HandleTable]::Revoke($space,$ch)
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Revoking -and [ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$q) -eq 10) 'retired descriptor survives through pinned instance'
+    $refused=$false;try{$null=[ScriptTypeReflection]::AllocateInstance($space,$root,$ch)}catch{$refused=$_.Exception.GetBaseException().Message -like '*revoked or stale*'};Check $refused 'retired descriptor refuses allocation'
+    [void][HandleTable]::Revoke($space,$a);[void][HandleTable]::Revoke($space,$b)
+    [HandleTable]::Close($space,$la);[HandleTable]::Close($space,$lb)
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Stale) 'descriptor reclaimed through existing lifetime graph'
+    $refused=$false;try{$null=[ScriptTypeReflection]::ReadFieldI32($space,$la,$ch,$c,$q)}catch{$refused=$_.Exception.GetBaseException().Message -like '*Invalid or released lease*'};Check $refused 'released reflective lease refuses access'
+    [HandleTable]::Close($space,$lf)
+}finally{[HandleTable]::Shutdown($space);[HandleTable]::Shutdown($other)}
+Check ([HandleTable]::Snapshot($space).Length -eq 0) 'complete shutdown'
+"CHECKS $script:checks"
+'@)
+    [PscSourceResource]::new('Tests/LayoutConsumer.sm1', @'
+class LayoutConsumer {
+    static [int[]] Project([HandleTable]$Space,[uint64[]]$Instances,[int[]]$Order,[uint64]$TypeHandle,[ScriptTypeContract]$Contract,[ScriptTypeMember]$Field){
+        [int[]]$values=[int[]]::new($Order.Length)
+        for([int]$i=0;$i -lt $Order.Length;$i++){
+            [HandleTableLease]$lease=[HandleTable]::OpenStorage($Space,$Instances[$Order[$i]],$TypeHandle)
+            try{$values[$i]=[ScriptTypeReflection]::ReadFieldI32($Space,$lease,$TypeHandle,$Contract,$Field)}finally{[HandleTable]::Close($Space,$lease)}
+        }
+        return $values
+    }
+}
+[Console]::WriteLine('LayoutConsumer')
+'@)
+    [PscSourceResource]::new('Tests/Test-StorageRetention.ps1', @'
+param([string]$RuntimeDirectory=(Join-Path $PSScriptRoot 'runtime'))
+$ErrorActionPreference='Stop'
+foreach($name in 'HandleTable','ScriptType'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function Info([uint64]$handle){foreach($entry in [HandleTable]::Snapshot($space)){if($entry.Handle -eq $handle){return $entry}};throw 'Missing snapshot cell'}
+$space=[HandleTable]::new();$zero=[uint64]0
+$root=[HandleTable]::Register($space,$zero,[object]::new(),[object],$null)
+$c=[ScriptTypeContract]::new();$c.Name='Quantity';$d=[ScriptTypeContract]::new();$d.Name='Quantity'
+$ch=[HandleTable]::Register($space,$root,$c,[ScriptTypeContract],$null);$dh=[HandleTable]::Register($space,$root,$d,[ScriptTypeContract],$null)
+try{
+    $a=[HandleTable]::AllocateStorage($space,$root,$ch,1)
+    $p=[HandleTable]::Register($space,$root,[object]::new(),[object],$null)
+    $refused=$false;try{$null=[HandleTable]::Retain($space,$p,$a,[object])}catch{$refused=$_.Exception.GetBaseException().Message -like '*Wrong retained object type*'};Check $refused 'managed retention cannot reinterpret native storage'
+    $refused=$false;try{$null=[HandleTable]::RetainStorage($space,$p,$a,$dh)}catch{$refused=$_.Exception.GetBaseException().Message -like '*Wrong retained storage type handle*'};Check $refused 'same-named unrelated type refused'
+    $refused=$false;try{$null=[HandleTable]::RetainStorage($space,$p,$p,$ch)}catch{$refused=$_.Exception.GetBaseException().Message -like '*Wrong retained storage type handle*'};Check $refused 'managed target refused'
+    $refused=$false;try{$null=[HandleTable]::RetainStorage($space,$root,$a,$ch)}catch{$refused=$_.Exception.GetBaseException().Message -like '*child-first*'};Check $refused 'ownership conflict refused'
+    $refused=$false;try{$null=[HandleTable]::RetainStorage($space,$p,$a,$zero)}catch{$refused=$_.Exception.GetBaseException().Message -like '*typeHandle*'};Check $refused 'zero type handle refused'
+    Check ((Info $a).Retainers -eq 0 -and (Info $p).OutgoingRetentions -eq 0) 'refusals leave no retained edges'
+    $edge=[HandleTable]::RetainStorage($space,$p,$a,$ch)
+    $edge2=[HandleTable]::RetainStorage($space,$p,$a,$ch)
+    Check ((Info $a).Retainers -eq 2 -and (Info $p).OutgoingRetentions -eq 2 -and $edge.Target -eq $a) 'native references use the existing edge inventory'
+    [HandleTable]::ReleaseRetention($space,$edge2)
+    Check ((Info $a).Retainers -eq 1) 'ordinary release handles native retention'
+    [HandleTable]::Close($space,$a)
+    Check ([HandleTable]::State($space,$a) -eq [HandleTableState]::Live -and !(Info $a).RootReference) 'retained instance survives loss of registration root'
+    $l=[HandleTable]::OpenStorage($space,$a,$ch);[HandleTable]::WriteStorageI32($space,$l,0,37)
+    $pl=[HandleTable]::Open($space,$p,[object])
+    $refused=$false;try{[HandleTable]::ReleaseRetention($space,$edge)}catch{$refused=$_.Exception.GetBaseException().Message -like '*not quiescent*'};Check $refused 'active retaining provider prevents edge mutation'
+    [void][HandleTable]::Revoke($space,$p)
+    Check ([HandleTable]::State($space,$p) -eq [HandleTableState]::Revoking -and [HandleTable]::ReadStorageI32($space,$l,0) -eq 37) 'withdrawal preserves in-flight storage'
+    [HandleTable]::Close($space,$pl)
+    Check ([HandleTable]::State($space,$p) -eq [HandleTableState]::Stale -and [HandleTable]::State($space,$a) -eq [HandleTableState]::Live) 'provider cleanup drops edge but pinned target survives'
+    [HandleTable]::Close($space,$l)
+    Check ([HandleTable]::State($space,$a) -eq [HandleTableState]::Stale) 'target reclaimed after final storage lease'
+    $b=[HandleTable]::AllocateStorage($space,$root,$ch,1)
+    $other=[HandleTable]::AllocateStorage($space,$root,$ch,1)
+    $e=[HandleTable]::RetainStorage($space,$b,$other,$ch)
+    [HandleTable]::Close($space,$other)
+    Check ([HandleTable]::State($space,$other) -eq [HandleTableState]::Live) 'storage-to-storage relation retains referent'
+    [void][HandleTable]::Revoke($space,$other)
+    Check ([HandleTable]::State($space,$other) -eq [HandleTableState]::Revoking) 'retention does not override explicit withdrawal'
+    $refused=$false;try{$null=[HandleTable]::OpenStorage($space,$other,$ch)}catch{$refused=$_.Exception.GetBaseException().Message -like '*revoked or stale*'};Check $refused 'withdrawn retained referent cannot reopen'
+    $refused=$false;try{$null=[HandleTable]::RetainStorage($space,$b,$other,$ch)}catch{$refused=$_.Exception.GetBaseException().Message -like '*revoked or stale*'};Check $refused 'cannot retain withdrawn referent'
+    [HandleTable]::ReleaseRetention($space,$e)
+    Check ([HandleTable]::State($space,$other) -eq [HandleTableState]::Stale) 'released edge reclaims revoked target'
+    [void][HandleTable]::Revoke($space,$ch)
+    $refused=$false;try{$null=[HandleTable]::RetainStorage($space,$root,$b,$ch)}catch{$refused=$_.Exception.GetBaseException().Message -like '*Retained storage type revoked or stale*'};Check $refused 'retired semantic type refuses new storage edge'
+    [void][HandleTable]::Revoke($space,$b)
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Stale) 'storage retains original descriptor until cleanup'
+}finally{[HandleTable]::Shutdown($space)}
+Check ([HandleTable]::Snapshot($space).Length -eq 0) 'complete table reclamation'
+Check ([HandleTable].Assembly.GetReferencedAssemblies().Name -notcontains 'System.Management.Automation') 'compiled faculty has no SMA dependency'
+"CHECKS $script:checks"
+'@)
+    [PscSourceResource]::new('Tests/Test-BoundStorage.ps1', @'
+param([string]$RuntimeDirectory=(Join-Path $PSScriptRoot 'runtime'))
+$ErrorActionPreference='Stop'
+foreach($name in 'HandleTable','ScriptType'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
+$consumer=[Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'BoundStorageConsumer.dll')).GetType('BoundStorageConsumer',$true)
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function Reference([type]$t){$r=[ScriptTypeReference]::new();$r.Kind=[ScriptTypeReferenceKind]::Clr;$r.ClrIdentity=$t.AssemblyQualifiedName;$r.Spelling=$t.Name;return $r}
+function Field([string]$name){$m=[ScriptTypeMember]::new();$m.Name=$name;$m.ResultReference=Reference ([int]);return $m}
+function Operation([string]$name){$m=[ScriptTypeMember]::new();$m.Name=$name;$m.Operation=$true;$m.ParameterReferences=[ScriptTypeReference[]]@((Reference ([int])));$m.ResultReference=Reference ([int]);return $m}
+function Contract([ScriptTypeMember[]]$members){$c=[ScriptTypeContract]::new();$c.Name='Quantity';$c.Members=$members;return $c}
+function Call([ScriptTypeMember]$member,[string]$name){$target=$consumer.GetMethod($name).CreateDelegate([Func[HandleTable,HandleTableLease,uint64,ScriptTypeContract,int,int]]);return [ScriptTypeCall]::CreateStorageI32($member,$target)}
+function Provider([uint64]$typeHandle,[uint64]$receiver,[ScriptTypeCall[]]$calls){$p=[ScriptTypeRealization]::new();$p.ContractHandle=$typeHandle;$p.ReceiverHandle=$receiver;$p.Calls=$calls;return $p}
+function Invoke([ScriptTypeBinding]$binding,[int]$n){return [int]$consumer.GetMethod('Run').Invoke($null,[object[]]@($role,$binding,$n))}
+function Refuses([ScriptTypeBinding]$binding,[string]$pattern,[string]$label){$refused=$false;try{$null=Invoke $binding 1}catch{$refused=$_.Exception.GetBaseException().Message -like $pattern};Check $refused $label}
+function NoPins { foreach($entry in [HandleTable]::Snapshot($space)){if($entry.Pins -ne 0){return $false}};return $true }
+$space=[HandleTable]::new();$zero=[uint64]0
+$root=[HandleTable]::Register($space,$zero,[object]::new(),[object],$null)
+$q=Field 'Quantity';$m=Operation 'Increase';$c=Contract @($q,$m)
+$foreignMember=Operation 'Increase';$d=Contract @((Field 'Quantity'),$foreignMember)
+$ch=[HandleTable]::Register($space,$root,$c,[ScriptTypeContract],$null);$dh=[HandleTable]::Register($space,$root,$d,[ScriptTypeContract],$null)
+try{
+    $a=[ScriptTypeReflection]::AllocateInstance($space,$root,$ch);$b=[ScriptTypeReflection]::AllocateInstance($space,$root,$dh)
+    $binding=[ScriptTypeContract]::BindDeclared($c,'Increase',[ScriptTypeReference[]]@((Reference ([int]))),$false,$false)
+    Check ([object]::ReferenceEquals($binding.Member,$m)) 'existing STS binding selects runtime member'
+    $add=Call $m Add;$twice=Call $m AddTwice
+    $p=Provider $ch $a @($add);$ph=[HandleTable]::Register($space,$root,$p,[ScriptTypeRealization],$null)
+    [HandleTable]::Rebind($space,$root,'Operation',$zero,$ph)
+    $role=[ScriptTypeRole]::Create($space,$root,'Operation')
+    Check ((Invoke $binding 7) -eq 7 -and (Invoke $binding -2) -eq 5) 'compiled caller invokes acquired typed operation on unmanaged receiver'
+    Check (NoPins) 'success releases all leases'
+    $p2=Provider $ch $a @($twice);$ph2=[HandleTable]::Register($space,$root,$p2,[ScriptTypeRealization],$null)
+    [HandleTable]::Rebind($space,$root,'Operation',$ph,$ph2);[HandleCollector]::Collect($space)
+    Check ((Invoke $binding 3) -eq 11) 'same compiled caller and binding invoke replacement provider'
+    Check ([HandleTable]::State($space,$ph) -eq [HandleTableState]::Stale) 'retired provider reclaimed'
+    $wrong=[ScriptTypeBinding]::Create($c,$m,[ScriptTypeReference[]]@((Reference ([long]))))
+    Refuses $wrong '*exact I32*' 'wrong argument semantic reference refused'
+    $foreign=[ScriptTypeBinding]::Create($c,$foreignMember,[ScriptTypeReference[]]@((Reference ([int]))))
+    Refuses $foreign '*not uniquely declared*' 'foreign same-name member refused'
+    $wrongOwner=[ScriptTypeContract]::BindDeclared($d,'Increase',[ScriptTypeReference[]]@((Reference ([int]))),$false,$false)
+    Refuses $wrongOwner '*does not realize*' 'unrelated contract refused'
+    $p2.Calls=[ScriptTypeCall[]]@($twice,$add);Refuses $binding '*ambiguous*' 'duplicate call realization refused'
+    $p2.Calls=[ScriptTypeCall[]]@();Refuses $binding '*no storage realization*' 'missing target refused'
+    $p2.Calls=[ScriptTypeCall[]]@($twice);$p2.ReceiverHandle=$b;Refuses $binding '*Wrong storage type handle*' 'wrong receiver type refused'
+    $bad=[HandleTable]::AllocateStorage($space,$root,$ch,2);$p2.ReceiverHandle=$bad;Refuses $binding '*Storage layout mismatch*' 'wrong allocation extent refused';[void][HandleTable]::Revoke($space,$bad)
+    $p2.ReceiverHandle=$a;$m.ResultReference=Reference ([long]);Refuses $binding '*exact I32*' 'mutated result reference refused';$m.ResultReference=Reference ([int])
+    $p2.Calls=[ScriptTypeCall[]]@((Call $m Fail));Refuses $binding '*deliberately failed*' 'provider exception propagated'
+    Check (NoPins) 'all refusal and exception paths release leases'
+    $p2.Calls=[ScriptTypeCall[]]@((Call $m Retire));Check ((Invoke $binding 2) -eq 13) 'type retirement during call preserves pinned storage'
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Revoking) 'retired type retained by receiver'
+    Refuses $binding '*revoked or stale*' 'subsequent call after type withdrawal refused'
+    Check (NoPins) 'retirement path releases leases'
+    [void][HandleTable]::Revoke($space,$a)
+    Check ([HandleTable]::State($space,$ch) -eq [HandleTableState]::Stale) 'receiver retirement reclaims retained type'
+    Check ($consumer.Assembly.GetReferencedAssemblies().Name -notcontains 'System.Management.Automation') 'compiled consumer has no SMA dependency'
+}finally{[HandleTable]::Shutdown($space)}
+Check ([HandleTable]::Snapshot($space).Length -eq 0) 'shutdown reclaims complete table'
+"CHECKS $script:checks"
+'@)
+    [PscSourceResource]::new('Tests/BoundStorageConsumer.sm1', @'
+class BoundStorageConsumer {
+    static [int] Add([HandleTable]$Space,[HandleTableLease]$Lease,[uint64]$TypeHandle,[ScriptTypeContract]$Contract,[int]$Argument){
+        [int]$next=[ScriptTypeReflection]::ReadFieldI32($Space,$Lease,$TypeHandle,$Contract,$Contract.Members[0])+$Argument
+        [ScriptTypeReflection]::WriteFieldI32($Space,$Lease,$TypeHandle,$Contract,$Contract.Members[0],$next)
+        return $next
+    }
+    static [int] AddTwice([HandleTable]$Space,[HandleTableLease]$Lease,[uint64]$TypeHandle,[ScriptTypeContract]$Contract,[int]$Argument){
+        return [BoundStorageConsumer]::Add($Space,$Lease,$TypeHandle,$Contract,2*$Argument)
+    }
+    static [int] Fail([HandleTable]$Space,[HandleTableLease]$Lease,[uint64]$TypeHandle,[ScriptTypeContract]$Contract,[int]$Argument){
+        throw [InvalidOperationException]::new('Provider deliberately failed')
+    }
+    static [int] Retire([HandleTable]$Space,[HandleTableLease]$Lease,[uint64]$TypeHandle,[ScriptTypeContract]$Contract,[int]$Argument){
+        [void][HandleTable]::Revoke($Space,$TypeHandle)
+        return [BoundStorageConsumer]::Add($Space,$Lease,$TypeHandle,$Contract,$Argument)
+    }
+    static [int] Run([ScriptTypeRole]$Role,[ScriptTypeBinding]$Binding,[int]$Argument){
+        return [ScriptTypeReflection]::InvokeBoundStorageI32($Role,$Binding,$Argument)
+    }
+}
+'@)
     [PscSourceResource]::new('Tests/Test-ScriptTypeReference.ps1', @'
 #requires -Version 7.7
 [CmdletBinding()]
@@ -4442,6 +4955,56 @@ class ScriptTypeBinding {
     static [ScriptTypeBinding] Create([ScriptTypeContract]$Owner, [ScriptTypeMember]$Member, [ScriptTypeReference[]]$Arguments){ [ScriptTypeBinding]$recordValue=[ScriptTypeBinding]::new(); $recordValue.Owner=$Owner;$recordValue.Member=$Member;$recordValue.Arguments=$Arguments; return $recordValue }
 }
 class ScriptTypeContract {
+    # Bounded zero-initialized I32 layout. Retain exact source member identity.
+    hidden [ScriptTypeMember[]] $StorageMembers
+    hidden [string[]] $StorageNames
+    hidden static [void] CheckStorageProfile([ScriptTypeContract]$Contract){
+        if($null -eq $Contract -or $Contract.IsEnum -or $null -eq $Contract.Members){throw [NotSupportedException]::new('Unsupported storage contract')}
+        if(($null -ne $Contract.BaseTypes -and $Contract.BaseTypes.Length -ne 0) -or ($null -ne $Contract.BaseContracts -and $Contract.BaseContracts.Length -ne 0) -or ($null -ne $Contract.BaseReferences -and $Contract.BaseReferences.Length -ne 0)){throw [NotSupportedException]::new('Inherited storage layout not admitted')}
+    }
+    hidden static [void] CheckStorageField([ScriptTypeMember]$Member){
+        if($null -eq $Member -or [string]::IsNullOrWhiteSpace($Member.Name) -or $Member.Operation -or $Member.Static -or $Member.Constructor -or $null -eq $Member.ResultReference){throw [NotSupportedException]::new('Unsupported storage member')}
+        [ScriptTypeReference]$reference=$Member.ResultReference
+        if($reference.Kind -ne [ScriptTypeReferenceKind]::Clr -or ![string]::Equals($reference.ClrIdentity,[int].AssemblyQualifiedName,[StringComparison]::Ordinal)){throw [NotSupportedException]::new('Only exact I32 storage fields are admitted')}
+    }
+    static [int] SealStorageLayout([ScriptTypeContract]$Contract){
+        [ScriptTypeContract]::CheckStorageProfile($Contract)
+        if($null -ne $Contract.StorageMembers){return [ScriptTypeContract]::StorageFieldCount($Contract)}
+        [Collections.Generic.List[ScriptTypeMember]]$fields=[Collections.Generic.List[ScriptTypeMember]]::new()
+        [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new()
+        foreach($member in $Contract.Members){
+            if($null -eq $member){throw [NotSupportedException]::new('Null storage member')}
+            if($member.Operation -or $member.Static){continue}
+            [ScriptTypeContract]::CheckStorageField($member)
+            if([ScriptTypeContract]::FindStorageMemberIndex($Contract,$member.Name,$false) -lt 0){throw [InvalidOperationException]::new('Ambiguous storage field')}
+            $fields.Add($member);$names.Add($member.Name)
+        }
+        if($fields.Count -le 0 -or $fields.Count -gt 1048576){throw [NotSupportedException]::new('Unsupported storage field count')}
+        $Contract.StorageNames=$names.ToArray();$Contract.StorageMembers=$fields.ToArray()
+        return $fields.Count
+    }
+    static [int] StorageFieldCount([ScriptTypeContract]$Contract){
+        [ScriptTypeContract]::CheckStorageProfile($Contract)
+        if($null -eq $Contract.StorageMembers){throw [InvalidOperationException]::new('Storage layout not sealed')}
+        [int]$slot=0
+        foreach($member in $Contract.Members){
+            if($null -eq $member){throw [InvalidOperationException]::new('Storage layout changed')}
+            if($member.Operation -or $member.Static){continue}
+            if($slot -ge $Contract.StorageMembers.Length -or ![object]::ReferenceEquals($member,$Contract.StorageMembers[$slot]) -or ![string]::Equals($member.Name,$Contract.StorageNames[$slot],[StringComparison]::Ordinal)){throw [InvalidOperationException]::new('Storage layout changed')}
+            [ScriptTypeContract]::CheckStorageField($member)
+            $slot++
+        }
+        if($slot -ne $Contract.StorageMembers.Length){throw [InvalidOperationException]::new('Storage layout changed')}
+        return $slot
+    }
+    static [int] StorageFieldSlot([ScriptTypeContract]$Contract,[ScriptTypeMember]$Member){
+        [int]$count=[ScriptTypeContract]::StorageFieldCount($Contract)
+        for([int]$i=0;$i -lt $count;$i++){
+            if([object]::ReferenceEquals($Member,$Contract.StorageMembers[$i])){return $i}
+        }
+        throw [InvalidOperationException]::new('Member not in sealed storage layout')
+    }
+
     [bool] $IsEnum
     [ScriptTypeReference] $EnumUnderlying
     [decimal[]] $EnumValues
@@ -4601,6 +5164,10 @@ class HandleTableCell {
     [object] $Value
     [type] $Contract
     [Action] $Reclaim
+    # Nonzero type handle identifies a table-owned unmanaged realization.
+    [uint64] $TypeHandle
+    [IntPtr] $Storage
+    [int] $StorageSlots
     [int] $Pins
     [int] $Retainers
     [System.Collections.Generic.List[HandleTableRetention]] $Outgoing
@@ -4617,6 +5184,8 @@ class HandleTableInfo {
     [string] $Name
     [type] $Contract
     [type] $ActualType
+    [uint64] $TypeHandle
+    [int] $StorageSlots
     [HandleTableState] $State
     [int] $Pins
     [int] $Retainers
@@ -4636,6 +5205,17 @@ class HandleTablePairLease {
     static [HandleTablePairLease] Create([object]$first,[object]$second){[HandleTablePairLease]$lease=[HandleTablePairLease]::new();$lease.First=$first;$lease.Second=$second;return $lease}
 }
 class HandleTable {
+    # Check the actual pinned cell and retained definition, not the lease's public Value.
+    static [void] CheckStorageLayout([HandleTable]$Table,[HandleTableLease]$lease,[uint64]$typeHandle,[object]$definition,[int]$slots){
+        [Threading.Monitor]::Enter($Table.Gate)
+        try {
+            [HandleTableCell]$cell=[HandleTable]::StorageCell($Table,$lease,0)
+            if($typeHandle -eq [uint64]0 -or $cell.TypeHandle -ne $typeHandle -or $cell.StorageSlots -ne $slots){throw [InvalidCastException]::new('Storage layout mismatch')}
+            [HandleTableCell]$descriptor=[HandleTable]::Find($Table,$typeHandle)
+            if($null -eq $descriptor -or $null -eq $definition -or ![object]::ReferenceEquals($descriptor.Value,$definition)){throw [InvalidCastException]::new('Storage definition mismatch')}
+        } finally { [Threading.Monitor]::Exit($Table.Gate) }
+    }
+
     hidden [object] $Gate = [object]::new()
     hidden [HandleTableCell[]] $Cells = [HandleTableCell[]]::new(64)
     # CoreLib supplies List<T>. Free slots are LIFO; finalization entries are FIFO.
@@ -4659,39 +5239,112 @@ class HandleTable {
         if ($cell.Generation -ne [HandleTable]::Generation($handle) -or $cell.State -eq [HandleTableState]::Free -or $cell.State -eq [HandleTableState]::Exhausted) { return $null }
         return $cell
     }
+    # The caller holds Gate. All representations share one slot allocator.
+    hidden static [uint64] RegisterCell([HandleTable]$Table,[uint64]$owner) {
+        if ($Table.Closed) { throw [InvalidOperationException]::new('Object space closed') }
+        [HandleTableCell]$parent = $null
+        if ($owner -ne [uint64]0) {
+            $parent = [HandleTable]::Find($Table, $owner)
+            if ($null -eq $parent -or $parent.State -ne [HandleTableState]::Live) { throw [InvalidOperationException]::new('Owner revoked or stale') }
+        }
+        [int]$i = 0
+        [Collections.Generic.List[int]]$availableSlots=$Table.Free
+        if ($availableSlots.Count -gt 0) { $i = $availableSlots[$availableSlots.Count-1]; $availableSlots.RemoveAt($availableSlots.Count-1) }
+        else {
+            $i = $Table.High
+            if ($i -eq $Table.Cells.Length) {
+                [HandleTableCell[]]$larger = [HandleTableCell[]]::new($i * 2)
+                [Array]::Copy($Table.Cells, $larger, $i)
+                $Table.Cells = $larger
+            }
+            $Table.Cells[$i] = [HandleTableCell]::new()
+            $Table.High++
+        }
+        [HandleTableCell]$cell = $Table.Cells[$i]
+        $cell.Owner = $owner
+        $cell.RootReference = $true; $cell.State = [HandleTableState]::Live
+        if ($null -ne $parent) {
+            $cell.NextSibling = $parent.FirstChild
+            if ($parent.FirstChild -ne 0) { $Table.Cells[$parent.FirstChild].PreviousSibling = $i }
+            $parent.FirstChild = $i
+        }
+        return [HandleTable]::Make($cell.Generation, [uint32]$i)
+    }
     static [uint64] Register([HandleTable]$Table, [uint64] $owner, [object] $value, [type] $contract, [Action] $reclaim) {
         if ($null -eq $value -or $null -eq $contract -or -not $contract.IsInstanceOfType($value)) { throw [ArgumentException]::new('Invalid typed object') }
-        [System.Threading.Monitor]::Enter($Table.Gate)
+        [Threading.Monitor]::Enter($Table.Gate)
         try {
-            if ($Table.Closed) { throw [InvalidOperationException]::new('Object space closed') }
-            [HandleTableCell]$parent = $null
-            if ($owner -ne [uint64]0) {
-                $parent = [HandleTable]::Find($Table, $owner)
-                if ($null -eq $parent -or $parent.State -ne [HandleTableState]::Live) { throw [InvalidOperationException]::new('Owner revoked or stale') }
-            }
-            [int]$i = 0
-            [Collections.Generic.List[int]]$availableSlots=$Table.Free
-            if ($availableSlots.Count -gt 0) { $i = $availableSlots[$availableSlots.Count-1]; $availableSlots.RemoveAt($availableSlots.Count-1) }
-            else {
-                $i = $Table.High
-                if ($i -eq $Table.Cells.Length) {
-                    [HandleTableCell[]]$larger = [HandleTableCell[]]::new($i * 2)
-                    [Array]::Copy($Table.Cells, $larger, $i)
-                    $Table.Cells = $larger
-                }
-                $Table.Cells[$i] = [HandleTableCell]::new()
-                $Table.High++
-            }
-            [HandleTableCell]$cell = $Table.Cells[$i]
-            $cell.Owner = $owner; $cell.Value = $value; $cell.Contract = $contract; $cell.Reclaim = $reclaim
-            $cell.RootReference = $true; $cell.State = [HandleTableState]::Live
-            if ($null -ne $parent) {
-                $cell.NextSibling = $parent.FirstChild
-                if ($parent.FirstChild -ne 0) { $Table.Cells[$parent.FirstChild].PreviousSibling = $i }
-                $parent.FirstChild = $i
-            }
-            return [HandleTable]::Make($cell.Generation, [uint32]$i)
-        } finally { [System.Threading.Monitor]::Exit($Table.Gate) }
+            [uint64]$handle=[HandleTable]::RegisterCell($Table,$owner)
+            [HandleTableCell]$cell=[HandleTable]::Find($Table,$handle)
+            $cell.Value=$value;$cell.Contract=$contract;$cell.Reclaim=$reclaim
+            return $handle
+        } finally { [Threading.Monitor]::Exit($Table.Gate) }
+    }
+    # Raw I32 storage, not a second object registry. The type descriptor is a
+    # live handle in this table; the existing retention edge protects its lifetime.
+    # A higher-level STS layout admission must establish the slot interpretation.
+    static [uint64] AllocateStorage([HandleTable]$Table,[uint64]$owner,[uint64]$typeHandle,[int]$slots) {
+        if($slots -le 0 -or $slots -gt 1048576){throw [ArgumentOutOfRangeException]::new('slots')}
+        [uint64]$handle=[uint64]0
+        [IntPtr]$address=[IntPtr]::Zero
+        [bool]$rollback=$false
+        [Threading.Monitor]::Enter($Table.Gate)
+        try {
+            [HandleTableCell]$definition=[HandleTable]::Find($Table,$typeHandle)
+            if($Table.Closed -or $null -eq $definition -or $definition.State -ne [HandleTableState]::Live -or $null -eq $definition.Contract){throw [InvalidOperationException]::new('Type descriptor revoked, stale or unsupported')}
+            if($definition.Retainers -eq [int]::MaxValue){throw [OverflowException]::new('Retainer count exhausted')}
+            $address=[Runtime.InteropServices.Marshal]::AllocHGlobal(4*$slots)
+            for([int]$i=0;$i -lt $slots;$i++){[Runtime.InteropServices.Marshal]::WriteInt32($address,4*$i,0)}
+            $handle=[HandleTable]::RegisterCell($Table,$owner)
+            [HandleTableCell]$cell=[HandleTable]::Find($Table,$handle)
+            $cell.TypeHandle=$typeHandle;$cell.Storage=$address;$cell.StorageSlots=$slots
+            $address=[IntPtr]::Zero
+            $null=[HandleTable]::Retain($Table,$handle,$typeHandle,$definition.Contract)
+        } catch {
+            if($handle -ne [uint64]0){[HandleTable]::Mark($Table,$handle);$rollback=$true}
+            throw
+        } finally {
+            [Threading.Monitor]::Exit($Table.Gate)
+            if($address -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($address)}
+            if($rollback){[HandleCollector]::Collect($Table)}
+        }
+        return $handle
+    }
+    static [HandleTableLease] OpenStorage([HandleTable]$Table,[uint64]$handle,[uint64]$typeHandle){
+        [Threading.Monitor]::Enter($Table.Gate)
+        try {
+            [HandleTableCell]$cell=[HandleTable]::Find($Table,$handle)
+            if($null -eq $cell -or $cell.State -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Object revoked or stale')}
+            if($typeHandle -eq [uint64]0 -or $cell.TypeHandle -ne $typeHandle){throw [InvalidCastException]::new('Wrong storage type handle')}
+            [HandleTableCell]$definition=[HandleTable]::Find($Table,$typeHandle)
+            if($null -eq $definition -or $definition.State -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Type descriptor revoked or stale')}
+            if($cell.Pins -eq [int]::MaxValue){throw [OverflowException]::new('Pin count exhausted')}
+            [HandleTableLease]$lease=[HandleTableLease]::Create($null)
+            $Table.Leases.Add($lease,$handle);$cell.Pins++
+            return $lease
+        } finally { [Threading.Monitor]::Exit($Table.Gate) }
+    }
+    # Read/write resolve the original pinned cell, never caller-supplied addresses.
+    hidden static [HandleTableCell] StorageCell([HandleTable]$Table,[HandleTableLease]$lease,[int]$slot){
+        if($null -eq $lease -or !$Table.Leases.ContainsKey($lease)){throw [InvalidOperationException]::new('Invalid or released lease')}
+        [HandleTableCell]$cell=[HandleTable]::Find($Table,$Table.Leases[$lease])
+        if($null -eq $cell -or $cell.TypeHandle -eq [uint64]0 -or $cell.Storage -eq [IntPtr]::Zero){throw [InvalidOperationException]::new('Not a storage lease')}
+        if($slot -lt 0 -or $slot -ge $cell.StorageSlots){throw [ArgumentOutOfRangeException]::new('slot')}
+        return $cell
+    }
+    static [int] ReadStorageI32([HandleTable]$Table,[HandleTableLease]$lease,[int]$slot){
+        [Threading.Monitor]::Enter($Table.Gate)
+        try {
+            [HandleTableCell]$cell=[HandleTable]::StorageCell($Table,$lease,$slot)
+            return [Runtime.InteropServices.Marshal]::ReadInt32($cell.Storage,4*$slot)
+        } finally { [Threading.Monitor]::Exit($Table.Gate) }
+    }
+    static [void] WriteStorageI32([HandleTable]$Table,[HandleTableLease]$lease,[int]$slot,[int]$value){
+        [Threading.Monitor]::Enter($Table.Gate)
+        try {
+            [HandleTableCell]$cell=[HandleTable]::StorageCell($Table,$lease,$slot)
+            [Runtime.InteropServices.Marshal]::WriteInt32($cell.Storage,4*$slot,$value)
+        } finally { [Threading.Monitor]::Exit($Table.Gate) }
     }
     # Register a new object into another surviving owner, conditional on live source authority.
     static [uint64] Publish([HandleTable]$Table, [uint64] $authority, [uint64] $owner, [object] $value, [type] $contract, [Action] $reclaim) {
@@ -4711,7 +5364,9 @@ class HandleTable {
                 if ($cell.State -eq [HandleTableState]::Free -or $cell.State -eq [HandleTableState]::Exhausted) { continue }
                 [HandleTableInfo]$info = [HandleTableInfo]::new()
                 $info.Handle = [HandleTable]::Make($cell.Generation, [uint32]$i); $info.Owner = $cell.Owner
-                $info.Name = $cell.Name; $info.Contract = $cell.Contract; $info.ActualType = $cell.Value.GetType(); $info.State = $cell.State
+                $info.Name = $cell.Name; $info.Contract = $cell.Contract; $info.State = $cell.State
+                $info.TypeHandle=$cell.TypeHandle;$info.StorageSlots=$cell.StorageSlots
+                if($cell.TypeHandle -eq [uint64]0){$info.ActualType=$cell.Value.GetType()}
                 $info.Pins = $cell.Pins; $info.Retainers = $cell.Retainers
                 if($null -ne $cell.Outgoing){$info.OutgoingRetentions=$cell.Outgoing.Count}
                 $info.RootReference = $cell.RootReference; $info.Failure = $cell.Failure
@@ -4732,7 +5387,7 @@ class HandleTable {
     hidden static [HandleTableCell] CheckOpen([HandleTable]$Table, [uint64]$handle,[type]$contract){
         [HandleTableCell]$cell=[HandleTable]::Find($Table, $handle)
         if($null -eq $cell -or $cell.State -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Object revoked or stale')}
-        if($null -eq $contract -or -not $contract.IsAssignableFrom($cell.Contract)){throw [InvalidCastException]::new('Wrong object type')}
+        if($cell.TypeHandle -ne [uint64]0 -or $null -eq $contract -or -not $contract.IsAssignableFrom($cell.Contract)){throw [InvalidCastException]::new('Wrong object type')}
         if($cell.Pins -eq [int]::MaxValue){throw [OverflowException]::new('Pin count exhausted')}
         return $cell
     }
@@ -4769,11 +5424,26 @@ class HandleTable {
     # Both endpoints are checked before recording anything. Duplicate edges count
     # independently. Ordinary CLR references are not automatically retained edges.
     static [HandleTableRetention] Retain([HandleTable]$Table, [uint64]$source,[uint64]$target,[type]$contract){
+        return [HandleTable]::RetainCore($Table,$source,$target,$contract,[uint64]0)
+    }
+    static [HandleTableRetention] RetainStorage([HandleTable]$Table,[uint64]$source,[uint64]$target,[uint64]$typeHandle){
+        if($typeHandle -eq [uint64]0){throw [ArgumentOutOfRangeException]::new('typeHandle')}
+        return [HandleTable]::RetainCore($Table,$source,$target,$null,$typeHandle)
+    }
+    # The representation-specific validation ends here. Both forms use the
+    # same edge identity, ownership checks, rundown and collector.
+    hidden static [HandleTableRetention] RetainCore([HandleTable]$Table,[uint64]$source,[uint64]$target,[type]$contract,[uint64]$typeHandle){
         [Threading.Monitor]::Enter($Table.Gate)
         try{
-            [HandleTableCell]$a=[HandleTable]::Find($Table, $source);[HandleTableCell]$b=[HandleTable]::Find($Table, $target)
+            [HandleTableCell]$a=[HandleTable]::Find($Table,$source);[HandleTableCell]$b=[HandleTable]::Find($Table,$target)
             if($Table.Closed -or $null -eq $a -or $null -eq $b -or $a.State -ne [HandleTableState]::Live -or $b.State -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Retained endpoint revoked or stale')}
-            if($null -eq $contract -or -not $contract.IsAssignableFrom($b.Contract)){throw [InvalidCastException]::new('Wrong retained object type')}
+            if($typeHandle -eq [uint64]0){
+                if($b.TypeHandle -ne [uint64]0 -or $null -eq $contract -or -not $contract.IsAssignableFrom($b.Contract)){throw [InvalidCastException]::new('Wrong retained object type')}
+            }else{
+                if($b.TypeHandle -ne $typeHandle -or $b.Storage -eq [IntPtr]::Zero){throw [InvalidCastException]::new('Wrong retained storage type handle')}
+                [HandleTableCell]$definition=[HandleTable]::Find($Table,$typeHandle)
+                if($null -eq $definition -or $definition.State -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Retained storage type revoked or stale')}
+            }
             [uint64]$ancestor=$b.Owner
             while($ancestor -ne [uint64]0){
                 if($ancestor -eq $source){throw [InvalidOperationException]::new('Retention conflicts with child-first ownership rundown')}
@@ -4889,7 +5559,7 @@ class HandleTable {
             if ($null -eq $next -or $next.State -ne [HandleTableState]::Live -or $next.Owner -ne $owner -or -not $next.RootReference -or -not [string]::IsNullOrEmpty($next.Name)) { throw [InvalidOperationException]::new('Invalid replacement') }
             if ($expected -ne [uint64]0) {
                 [HandleTableCell]$old = [HandleTable]::Find($Table, $expected)
-                if ($old.Contract -ne $next.Contract) { throw [InvalidCastException]::new('Role contract mismatch') }
+                if ($old.Contract -ne $next.Contract -or $old.TypeHandle -ne $next.TypeHandle -or $old.StorageSlots -ne $next.StorageSlots) { throw [InvalidCastException]::new('Role contract mismatch') }
                 [HandleTable]::Mark($Table, $expected)
             }
             [System.Collections.Generic.Dictionary[string,uint64]]$names = [HandleTable]::Names($Table, $owner,$true)
@@ -4905,7 +5575,7 @@ class HandleTable {
             [HandleTableCell]$old = [HandleTable]::Find($Table, $retiring)
             [HandleTableCell]$next = [HandleTable]::Find($Table, $successor)
             if ($Table.Closed -or $null -eq $old -or $null -eq $next -or $old.State -ne [HandleTableState]::Live -or $next.State -ne [HandleTableState]::Live -or $next.Owner -ne $retiring -or -not $next.RootReference) { throw [InvalidOperationException]::new('Invalid succession') }
-            if (-not [string]::IsNullOrEmpty($old.Name) -and $old.Contract -ne $next.Contract) { throw [InvalidCastException]::new('Succession role contract mismatch') }
+            if (-not [string]::IsNullOrEmpty($old.Name) -and ($old.Contract -ne $next.Contract -or $old.TypeHandle -ne $next.TypeHandle -or $old.StorageSlots -ne $next.StorageSlots)) { throw [InvalidCastException]::new('Succession role contract mismatch') }
             [int]$nextIndex = [int][HandleTable]::Slot($successor)
             [int]$scan = $old.FirstChild
             while ($scan -ne 0) {
@@ -5064,7 +5734,10 @@ class HandleCollector {
             } finally { [System.Threading.Monitor]::Exit($Table.Gate) }
             if ($index -eq 0) { return }
             [Exception]$failure = $null
-            try { if ($null -ne $cell.Reclaim) { $cell.Reclaim.Invoke() } } catch { $failure = $_.Exception }
+            try {
+                if($cell.TypeHandle -ne [uint64]0){[Runtime.InteropServices.Marshal]::FreeHGlobal($cell.Storage)}
+                elseif ($null -ne $cell.Reclaim) { $cell.Reclaim.Invoke() }
+            } catch { $failure = $_.Exception }
             [System.Threading.Monitor]::Enter($Table.Gate)
             try {
                 if ($null -ne $failure) { $cell.Failure = $failure; $cell.State = [HandleTableState]::Failed }
@@ -5082,6 +5755,7 @@ class HandleCollector {
                     }
                     $cell.NextSibling = 0; $cell.PreviousSibling = 0
                     $cell.Name = $null; $cell.Names = $null; $cell.Value = $null; $cell.Contract = $null; $cell.Reclaim = $null; $cell.Owner = [uint64]0
+                    $cell.TypeHandle=[uint64]0;$cell.Storage=[IntPtr]::Zero;$cell.StorageSlots=0
                     if ($cell.Generation -eq [uint32]::MaxValue) { $cell.State = [HandleTableState]::Exhausted }
                     else { $cell.Generation++; $cell.State = [HandleTableState]::Free; $Table.Free.Add($index) }
                 }
@@ -5229,6 +5903,14 @@ class InquiryJudgment {
 
 # Faculty: ScriptType.psm1
 class ScriptTypeCall {
+    # Bounded storage realization: one exact I32 argument and I32 result.
+    # The receiver is a pinned table cell, not a CLR instance of the contract.
+    [Func[HandleTable,HandleTableLease,uint64,ScriptTypeContract,int,int]] $StorageI32Target
+    static [ScriptTypeCall] CreateStorageI32([ScriptTypeMember]$Member,[Func[HandleTable,HandleTableLease,uint64,ScriptTypeContract,int,int]]$Target){
+        if($null -eq $Member -or $null -eq $Target){throw [ArgumentNullException]::new('Storage call member or target')}
+        [ScriptTypeCall]$call=[ScriptTypeCall]::new();$call.Member=$Member;$call.StorageI32Target=$Target;return $call
+    }
+
     [ScriptTypeMember] $Member
     [type[]] $Parameters
     [Func[object,object[],object]] $Target
@@ -5397,6 +6079,62 @@ class ScriptTypeRole {
     static [ScriptTypeRole] Create([HandleTable]$Space, [uint64]$Owner, [string]$Name){ [ScriptTypeRole]$recordValue=[ScriptTypeRole]::new(); $recordValue.Space=$Space;$recordValue.Owner=$Owner;$recordValue.Name=$Name; return $recordValue }
 }
 class ScriptTypeReflection {
+    hidden static [bool] ExactI32Reference([ScriptTypeReference]$Reference){
+        return $null -ne $Reference -and $Reference.Kind -eq [ScriptTypeReferenceKind]::Clr -and [string]::Equals($Reference.ClrIdentity,[int].AssemblyQualifiedName,[StringComparison]::Ordinal)
+    }
+    static [int] InvokeBoundStorageI32([ScriptTypeRole]$Role,[ScriptTypeBinding]$Binding,[int]$Argument){
+        if($null -eq $Role -or $null -eq $Binding -or $null -eq $Binding.Owner -or $null -eq $Binding.Member){throw [ArgumentNullException]::new('Role or binding')}
+        [ScriptTypeMember]$member=$Binding.Member
+        if(!$member.Operation -or $member.Static -or $member.Constructor -or $null -eq $member.ParameterReferences -or $member.ParameterReferences.Length -ne 1 -or $null -eq $Binding.Arguments -or $Binding.Arguments.Length -ne 1){throw [ArgumentException]::new('Invalid bound storage operation')}
+        if(![ScriptTypeReflection]::ExactI32Reference($member.ParameterReferences[0]) -or ![ScriptTypeReflection]::ExactI32Reference($member.ResultReference) -or ![ScriptTypeReference]::Same($member.ParameterReferences[0],$Binding.Arguments[0])){throw [NotSupportedException]::new('Storage invocation requires exact I32 parameter and result references')}
+        [int]$declared=0
+        foreach($candidate in $Binding.Owner.Members){if([object]::ReferenceEquals($candidate,$member)){$declared++}}
+        if($declared -ne 1){throw [InvalidOperationException]::new('Member is not uniquely declared by the bound contract')}
+        [HandleTable]$space=$Role.Space
+        [HandleTableLease]$provider=[HandleTable]::Open($space,$Role.Owner,$Role.Name,[ScriptTypeRealization])
+        try{
+            [ScriptTypeRealization]$realization=$provider.Value
+            [uint64]$typeHandle=$realization.ContractHandle
+            [uint64]$receiverHandle=$realization.ReceiverHandle
+            [HandleTableLease]$definition=[HandleTable]::Open($space,$typeHandle,[ScriptTypeContract])
+            try{
+                [ScriptTypeContract]$contract=$definition.Value
+                if(![object]::ReferenceEquals($Binding.Owner,$contract)){throw [InvalidOperationException]::new('Role does not realize the bound source contract')}
+                [Func[HandleTable,HandleTableLease,uint64,ScriptTypeContract,int,int]]$target=$null
+                foreach($call in $realization.Calls){
+                    if(![object]::ReferenceEquals($call.Member,$member)){continue}
+                    if($null -ne $target -or $null -eq $call.StorageI32Target -or $null -ne $call.Target){throw [InvalidOperationException]::new('Invalid or ambiguous bound storage realization')}
+                    $target=$call.StorageI32Target
+                }
+                if($null -eq $target){throw [InvalidOperationException]::new('Bound member has no storage realization')}
+                [HandleTableLease]$receiver=[HandleTable]::OpenStorage($space,$receiverHandle,$typeHandle)
+                try{
+                    [HandleTable]::CheckStorageLayout($space,$receiver,$typeHandle,$contract,[ScriptTypeContract]::StorageFieldCount($contract))
+                    return $target.Invoke($space,$receiver,$typeHandle,$contract,$Argument)
+                }finally{[HandleTable]::Close($space,$receiver)}
+            }finally{[HandleTable]::Close($space,$definition)}
+        }finally{[HandleTable]::Close($space,$provider)}
+    }
+
+    static [uint64] AllocateInstance([HandleTable]$Space,[uint64]$Owner,[uint64]$TypeHandle){
+        [HandleTableLease]$definition=[HandleTable]::Open($Space,$TypeHandle,[ScriptTypeContract])
+        try {
+            [ScriptTypeContract]$contract=$definition.Value
+            [int]$slots=[ScriptTypeContract]::SealStorageLayout($contract)
+            return [HandleTable]::AllocateStorage($Space,$Owner,$TypeHandle,$slots)
+        } finally { [HandleTable]::Close($Space,$definition) }
+    }
+    static [int] ReadFieldI32([HandleTable]$Space,[HandleTableLease]$Lease,[uint64]$TypeHandle,[ScriptTypeContract]$Contract,[ScriptTypeMember]$Member){
+        [int]$slot=[ScriptTypeContract]::StorageFieldSlot($Contract,$Member)
+        [HandleTable]::CheckStorageLayout($Space,$Lease,$TypeHandle,$Contract,[ScriptTypeContract]::StorageFieldCount($Contract))
+        return [HandleTable]::ReadStorageI32($Space,$Lease,$slot)
+    }
+    static [void] WriteFieldI32([HandleTable]$Space,[HandleTableLease]$Lease,[uint64]$TypeHandle,[ScriptTypeContract]$Contract,[ScriptTypeMember]$Member,[int]$Value){
+        [int]$slot=[ScriptTypeContract]::StorageFieldSlot($Contract,$Member)
+        [HandleTable]::CheckStorageLayout($Space,$Lease,$TypeHandle,$Contract,[ScriptTypeContract]::StorageFieldCount($Contract))
+        [HandleTable]::WriteStorageI32($Space,$Lease,$slot,$Value)
+    }
+
     # Invoke a reflected semantic member without rediscovery by name or runtime overload selection.
     static [object] InvokeBound([ScriptTypeRole]$Role,[ScriptTypeBinding]$Binding,[object[]]$Arguments){
         if($null -eq $Role -or $null -eq $Binding -or $null -eq $Binding.Owner -or $null -eq $Binding.Member -or $null -eq $Arguments){throw [ArgumentNullException]::new('Role, binding or arguments')}
@@ -7433,7 +8171,8 @@ function Get-ScriptTypeContract {
     param([string[]]$Paths,[System.Management.Automation.Language.TypeDefinitionAst[]]$DefinitionAsts,[switch]$SignaturesOnly,[ScriptTypeContract[]]$ImportedContracts)
     $definitions=[Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]::new()
     if($null -ne $DefinitionAsts -and $DefinitionAsts.Length){$definitions.AddRange($DefinitionAsts)}
-    foreach($path in $Paths){
+    foreach($sourcePath in $Paths){
+        $path=[PscTreeText]::FullPath($sourcePath)
         $tokens=$null;$errors=$null
         $root=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
         if($errors.Count){throw "Invalid source: $path"}
@@ -7861,6 +8600,7 @@ function Remove-PscUnusedFacultyScopes {
 }
 function Build-PscFaculty {
     param([string]$Faculty,[string]$RuntimeDirectory,[string[]]$ContractPaths,[string[]]$ContractReferences,[PscSource]$RetainedSource,[Collections.Generic.Dictionary[string,PscDeclarationScope]]$RetainedScopes,[PscRuntimeSelection]$RuntimeSelection,[PscFacultyInventory]$RetainedInventory)
+    $RuntimeDirectory=[PscTreeText]::FullPath($RuntimeDirectory)
     if($null -ne $RuntimeSelection -and $null -eq $RetainedScopes){throw 'Resident faculty build requires a retained coordinator'} 
     if($null -ne $RetainedScopes -and $null -eq $RetainedSource){throw 'Retained faculty scopes require the original source.'}
     if($null -ne $RetainedScopes -and $RetainedScopes.ContainsKey($Faculty)){throw "Faculty '$Faculty' already realized in this coordinator."}
@@ -7902,7 +8642,7 @@ function Build-PscFaculty {
     }
     $data=@{}
     if($Faculty -ceq 'ScriptType'){
-        foreach($reference in $ContractReferences){[void][Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($reference))}
+        foreach($reference in $ContractReferences){[void][Reflection.Assembly]::LoadFrom([PscTreeText]::FullPath($reference))}
         if($ContractPaths.Count){$data['ScriptTypeCatalog.Contracts']=@(Get-PscFacultyDeclarations -ContractPaths $ContractPaths)}
         else{$data['ScriptTypeCatalog.Contracts']=[object[]]@()}
     }
@@ -7939,6 +8679,7 @@ function Build-PscFaculty {
 }
 function Build-PscRuntime {
     param([string]$RuntimeDirectory,[string[]]$ContractPaths,[string[]]$ContractReferences,[string]$ContractInputsPath,[string]$CompilerRuntimeDirectory)
+    $RuntimeDirectory=[PscTreeText]::FullPath($RuntimeDirectory)
     # Only the isolated runtime coordinator loads dependencies. The caller
     # retains its own assembly identities and the transport contains paths only.
     if($ContractInputsPath){
@@ -7946,12 +8687,12 @@ function Build-PscRuntime {
         $inputs=Read-PscContractInputs $ContractInputsPath
         $ContractPaths=$inputs.Sources;$ContractReferences=$inputs.References
     }
-    $ContractPaths = [string[]]@(foreach($path in $ContractPaths){[IO.Path]::GetFullPath($path)})
-    $ContractReferences = [string[]]@(foreach($path in $ContractReferences){[IO.Path]::GetFullPath($path)})
+    $ContractPaths = [string[]]@(foreach($path in $ContractPaths){[PscTreeText]::FullPath($path)})
+    $ContractReferences = [string[]]@(foreach($path in $ContractReferences){[PscTreeText]::FullPath($path)})
     $comparison = [StringComparison]::Ordinal
     if($IsWindows){$comparison=[StringComparison]::OrdinalIgnoreCase}
     if($CompilerRuntimeDirectory){
-        $CompilerRuntimeDirectory=[IO.Path]::GetFullPath($CompilerRuntimeDirectory)
+        $CompilerRuntimeDirectory=[PscTreeText]::FullPath($CompilerRuntimeDirectory)
         if($ContractPaths.Count -or $ContractReferences.Count){throw 'Resident faculty rebuild requires the no-contract bootstrap inventory.'}
         if([IO.Directory]::Exists($RuntimeDirectory) -and [IO.Directory]::GetFileSystemEntries($RuntimeDirectory).Length){throw 'Resident faculty rebuild requires an empty output directory.'}
     }
@@ -8076,7 +8817,9 @@ class PscRuntimeSelection {
         return [IO.Path]::Combine($Directory,$Name+'.dll')
     }
     static [PscRuntimeSelection] Open([string]$SourcePath,[string]$ExpectedSource,[string]$Directory){
-        $path=[IO.Path]::Combine([IO.Path]::GetFullPath($Directory),'PSC.runtime-selection.bin')
+        $Directory=[PscTreeText]::FullPath($Directory)
+        $SourcePath=[PscTreeText]::FullPath($SourcePath)
+        $path=[IO.Path]::Combine($Directory,'PSC.runtime-selection.bin')
         $record=[IO.File]::ReadAllBytes($path)
         if($record.Length -gt 2048){throw 'Invalid faculty selection receipt size.'}
         $reader=[IO.BinaryReader]::new([IO.MemoryStream]::new($record,$false))
@@ -8298,7 +9041,7 @@ function Open-PscRuntimeSelection {
     return [PscRuntimeSelection]::Open($PSCommandPath,'',$Directory)
 }
 function Read-PscContractInputs([string]$Path){
-    $reader=[IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    $reader=[IO.BinaryReader]::new([IO.File]::OpenRead([PscTreeText]::FullPath($Path)))
     try{
         $count=$reader.ReadInt32();if($count -lt 0 -or $count -gt 65536){throw 'Invalid contract source count'}
         $sources=[string[]]::new($count);for($i=0;$i -lt $count;$i++){$sources[$i]=$reader.ReadString()}
@@ -8312,6 +9055,7 @@ function Read-PscContractInputs([string]$Path){
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (!$RuntimeDirectory) { $RuntimeDirectory = $PSScriptRoot }
+else { $RuntimeDirectory = [PscTreeText]::FullPath($RuntimeDirectory) }
 
 # ============================================================================
 # SMA GRAPH, LINT AND PROFILE
@@ -12527,7 +13271,7 @@ function Invoke-PscRun {
     [CmdletBinding()]
     param([string] $Path, [System.Management.Automation.Language.ScriptBlockAst] $Ast, [hashtable] $Parameters = @{})
     if ($null -eq $Ast) {
-        $full = [IO.Path]::GetFullPath($Path)
+        $full = [PscTreeText]::FullPath($Path)
         $tokens = $null; $errors = $null
         $Ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
         if ($errors.Count) { throw ('{0}: {1} parse errors; the first: {2}' -f $full, $errors.Count, $errors[0].Message) }
@@ -17468,12 +18212,7 @@ function Save-PersistedAssemblySession {
         [Parameter()][Reflection.Emit.MethodBuilder] $EntryPoint
     )
 
-    $fullOut = if ([IO.Path]::IsPathFullyQualified($OutputPath)) {
-        [IO.Path]::GetFullPath($OutputPath)
-    }
-    else {
-        [IO.Path]::GetFullPath((Join-Path (Get-Location) $OutputPath))
-    }
+    $fullOut = [PscTreeText]::FullPath($OutputPath)
 
     $outDir = [IO.Path]::GetDirectoryName($fullOut)
     if ($outDir -and -not [IO.Directory]::Exists($outDir)) {
@@ -17528,17 +18267,8 @@ function Save-PersistedAssemblySession {
         $bytes = Set-DeterministicMvid -Assembly $bytes
     }
 
-    # Atomic file write to avoid partial artifacts on failure
-    $tempFile = [IO.Path]::Combine($outDir, [IO.Path]::GetRandomFileName() + '.tmp')
-    try {
-        [IO.File]::WriteAllBytes($tempFile, $bytes)
-        [IO.File]::Move($tempFile, $fullOut, $true)
-    }
-    finally {
-        if ([IO.File]::Exists($tempFile)) {
-            [IO.File]::Delete($tempFile)
-        }
-    }
+    # Publish only complete serialized bytes, using the shared filesystem boundary.
+    [PscTreeText]::PublishBytes($fullOut,$bytes)
 
     # An executable runs on the shared framework it was compiled against: the
     # runtime configuration names that framework and its exact version.
@@ -19153,9 +19883,77 @@ class PscFixedParameters : PscAstRebuild {
         return $this.Rebuild($script)
     }
 
-    hidden [bool] IsFixed([System.Management.Automation.Language.VariableExpressionAst] $variable) {
-        $path = $variable.VariablePath
-        return ($path.IsUnqualified -or $path.IsScript) -and $this.Values.ContainsKey($path.UserPath)
+    # A fixed parameter names a script binding, not every variable with its spelling.
+    hidden static [string] FixedName([PscFixedParameters]$Fixer,[System.Management.Automation.Language.VariableExpressionAst]$Variable) {
+        $path=$Variable.VariablePath
+        if($path.IsScript){$name=$path.UserPath.Substring(7)}
+        elseif($path.IsPrivate){$name=$path.UserPath.Substring(8)}
+        elseif($path.IsLocal){$name=$path.UserPath.Substring(6)}
+        elseif($path.IsUnqualified){$name=$path.UserPath}
+        else{return ''}
+        if(!$Fixer.Values.ContainsKey($name)){return ''}
+        return $name
+    }
+
+    hidden static [bool] LocalAssignment([System.Management.Automation.Language.Ast]$Node,[string]$Name) {
+        if($Node -isnot [System.Management.Automation.Language.AssignmentStatementAst] -or $Node.Operator -ne [System.Management.Automation.Language.TokenKind]::Equals){return $false}
+        $left=$Node.Left
+        while($left -is [System.Management.Automation.Language.AttributedExpressionAst]){$left=$left.Child}
+        return $left -is [System.Management.Automation.Language.VariableExpressionAst] -and $left.VariablePath.IsUnqualified -and $left.VariablePath.UserPath -eq $Name
+    }
+
+    hidden static [bool] IsFixed([PscFixedParameters]$Fixer,[System.Management.Automation.Language.VariableExpressionAst]$Variable) {
+        [string]$name=[PscFixedParameters]::FixedName($Fixer,$Variable)
+        if(!$name){return $false}
+        if($Variable.Parent -is [System.Management.Automation.Language.ParameterAst] -and [object]::ReferenceEquals($Variable.Parent.Name,$Variable)){return $false}
+        if($Variable.VariablePath.IsScript){return $true}
+        $owner=$Variable.Parent
+        while($null -ne $owner -and $owner -isnot [System.Management.Automation.Language.ScriptBlockAst] -and $owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $owner -isnot [System.Management.Automation.Language.TypeDefinitionAst]){$owner=$owner.Parent}
+        if([object]::ReferenceEquals($owner,$Fixer.Script)){return $true}
+        if($Variable.VariablePath.IsLocal -or $Variable.VariablePath.IsPrivate){return $false}
+        if($owner -is [System.Management.Automation.Language.TypeDefinitionAst]){return $false}
+        if($owner -is [System.Management.Automation.Language.FunctionDefinitionAst]){
+            # Parameter defaults can depend on the caller, including the script binding.
+            if($owner.Parent -is [System.Management.Automation.Language.FunctionMemberAst]){return $false}
+            throw "[$($Variable.Extent.StartLineNumber):$($Variable.Extent.StartColumnNumber)] Ambiguous fixed-parameter capture: $name."
+        }
+        if($owner -is [System.Management.Automation.Language.ScriptBlockAst] -and $owner.Parent -is [System.Management.Automation.Language.FunctionDefinitionAst]){
+            $function=$owner.Parent
+            if($function.Parent -is [System.Management.Automation.Language.FunctionMemberAst]){return $false}
+            foreach($parameter in $function.Parameters){if($parameter.Name.VariablePath.UserPath -eq $name){return $false}}
+            if($null -ne $owner.ParamBlock){foreach($parameter in $owner.ParamBlock.Parameters){if($parameter.Name.VariablePath.UserPath -eq $name){
+                # Do not assume a parameter is bound while evaluating its defaults.
+                for($part=$Variable;$null -ne $part -and ![object]::ReferenceEquals($part,$owner);$part=$part.Parent){if($part -is [System.Management.Automation.Language.ParamBlockAst]){throw "Ambiguous fixed-parameter default: $name."}}
+                return $false
+            }}}
+            # An ordinary local assignment establishes its own binding. A prior
+            # direct assignment in the same named block proves later reads local.
+            $statement=$Variable
+            while($null -ne $statement.Parent -and $statement.Parent -isnot [System.Management.Automation.Language.NamedBlockAst]){$statement=$statement.Parent}
+            if($statement.Parent -is [System.Management.Automation.Language.NamedBlockAst] -and [object]::ReferenceEquals($statement.Parent.Parent,$owner)){
+                if([PscFixedParameters]::LocalAssignment($statement,$name)){
+                    $left=$statement.Left
+                    while($left -is [System.Management.Automation.Language.AttributedExpressionAst]){$left=$left.Child}
+                    if([object]::ReferenceEquals($left,$Variable)){return $false}
+                }
+                foreach($prior in $statement.Parent.Statements){
+                    if([object]::ReferenceEquals($prior,$statement)){break}
+                    if([PscFixedParameters]::LocalAssignment($prior,$name)){return $false}
+                }
+            }
+        }
+        throw "[$($Variable.Extent.StartLineNumber):$($Variable.Extent.StartColumnNumber)] Ambiguous fixed-parameter capture: $name."
+    }
+
+    hidden static [bool] IsWrite([System.Management.Automation.Language.VariableExpressionAst]$Variable) {
+        $node=$Variable
+        while($node.Parent -is [System.Management.Automation.Language.AttributedExpressionAst] -or $node.Parent -is [System.Management.Automation.Language.ArrayLiteralAst]){$node=$node.Parent}
+        $parent=$node.Parent
+        if($parent -is [System.Management.Automation.Language.AssignmentStatementAst] -and [object]::ReferenceEquals($parent.Left,$node)){return $true}
+        if($parent -is [System.Management.Automation.Language.ForEachStatementAst] -and [object]::ReferenceEquals($parent.Variable,$node)){return $true}
+        if($parent -is [System.Management.Automation.Language.UnaryExpressionAst] -and $parent.TokenKind -in [System.Management.Automation.Language.TokenKind]::PlusPlus,[System.Management.Automation.Language.TokenKind]::MinusMinus,[System.Management.Automation.Language.TokenKind]::PostfixPlusPlus,[System.Management.Automation.Language.TokenKind]::PostfixMinusMinus){return $true}
+        if($Variable.Parent -is [System.Management.Automation.Language.ConvertExpressionAst] -and $Variable.Parent.Type.TypeName.FullName -eq 'ref'){return $true}
+        return $false
     }
 
     hidden [System.Management.Automation.Language.ExpressionAst] Constant([System.Management.Automation.Language.IScriptExtent] $extent, [object] $value) {
@@ -19231,12 +20029,11 @@ class PscFixedParameters : PscAstRebuild {
     }
 
     [System.Management.Automation.Language.Ast] Edit([System.Management.Automation.Language.Ast] $original, [System.Management.Automation.Language.Ast] $rebuilt) {
-        if ($rebuilt -is [System.Management.Automation.Language.VariableExpressionAst] -and $this.IsFixed($rebuilt) -and
-            $original.Parent -isnot [System.Management.Automation.Language.ParameterAst]) {
-            if ($original.Parent -is [System.Management.Automation.Language.AssignmentStatementAst] -and $original.Parent.Left -eq $original) {
-                throw "[$($original.Extent.StartLineNumber):$($original.Extent.StartColumnNumber)] `$$($rebuilt.VariablePath.UserPath) is fixed by the build and cannot be assigned."
+        if ($original -is [System.Management.Automation.Language.VariableExpressionAst] -and [PscFixedParameters]::IsFixed($this,$original)) {
+            if ([PscFixedParameters]::IsWrite($original) -or $original.Splatted) {
+                throw "[$($original.Extent.StartLineNumber):$($original.Extent.StartColumnNumber)] `$$($original.VariablePath.UserPath) is fixed by the build and cannot be assigned or escape."
             }
-            return $this.Constant($rebuilt.Extent, $this.Values[$rebuilt.VariablePath.UserPath])
+            return $this.Constant($rebuilt.Extent, $this.Values[[PscFixedParameters]::FixedName($this,$original)])
         }
         if ($rebuilt -is [System.Management.Automation.Language.ParamBlockAst] -and $original.Parent -eq $this.Script) {
             $kept = [System.Collections.Generic.List[System.Management.Automation.Language.ParameterAst]]::new()
@@ -20054,6 +20851,10 @@ This is the architectural mission, not a claim of completed implementation. Reco
 
 ## Reflective managed runspace
 
+HandleTable admits bounded unmanaged I32 storage in its existing generational cells with a retained type handle, without a managed instance payload. `ScriptTypeReflection.AllocateInstance(space, owner, typeHandle)` derives zero-initialized local I32 field slots from the original ScriptType members. `ReadFieldI32` and `WriteFieldI32` consume the exact contract and member with an existing storage lease and validate the sealed field order, width, descriptor and allocation extent. Static fields and operations are not instance storage; inherited layouts and other widths are refused. The descriptor remains a managed object with a CTS scalar mapping, and its public construction data must not be mutated concurrently. This is a bounded managed-host realization, not a native runtime, constructor executor, immutable type system or authorization boundary. Low-level raw storage remains a trusted primitive. `Tests/Test-Storage.ps1`, `Tests/Test-Layout.ps1`, and `Tests/LayoutConsumer.sm1` exercise storage, reflective field access, compiled projection, rejection and reclamation; stage the two faculties and prepend explicit using assembly declarations to the consumer fixture before compiling it in Program mode and executing the layout fixture. The source projection needs no assembly loading.
+
+`ScriptTypeCall.CreateStorageI32(member, target)` and `ScriptTypeReflection.InvokeBoundStorageI32(role, binding, argument)` admit a bounded local instance operation with one exact CTS I32 parameter and I32 result, selected through the existing STS binding. The call pins the role realization, type descriptor and unmanaged receiver, validates exact member identity and sealed allocation extent, invokes a typed managed delegate, and closes all leases in finally blocks. No CLR receiver instance of the semantic type, name-based operation lookup, boxed argument array or runtime overload resolution is required on this path. Existing managed call realizations are unchanged. Provider registration and receiver lifetime remain explicitly managed through the existing table. `HandleTable.RetainStorage(table, source, target, typeHandle)` admits a retained dependency on a live unmanaged instance of the exact type; managed and storage targets share one edge inventory, ownership checks, release and collector. Retention protects lifetime, not authority to reopen a withdrawn referent. `Tests/Test-StorageRetention.ps1` exercises managed-to-storage and storage-to-storage retention, active leases, negative controls and reclamation. This does not automatically attach provider dependencies, atomically acquire all three invocation leases, establish concurrent descriptor mutation safety, admit arbitrary signatures, or provide independent native executable invocation. `Tests/Test-BoundStorage.ps1` and `Tests/BoundStorageConsumer.sm1` exercise replacement, exact identity, refusal, provider failure and withdrawal; compile the consumer in Program mode with the two faculties in the adjacent runtime directory before running the fixture. These are supplied procedures, not evidence of procedural acquisition.
+
 `ScriptTypeReflection.InvokeBound(role, binding, arguments)` consumes an exact locally declared `ScriptTypeBinding` with its original member reference, checks the role's realized contract, acquires the provider and dependency leases, and invokes the selected compiled target without a second name or overload search. It refuses unmaterialized signatures, nonexact argument representations, unrelated contract/member identities and unavailable realizations. The current profile does not yet admit inherited bindings, conversion plans or symbolic argument storage. `HandleTable` uses CoreLib collections for allocation, ownership traversal and deferred reclamation. `HandleCollector.Collect(table)` owns eligible cleanup execution, completion and free-slot recycling, using the existing table gate and storage. HandleTable owns eligibility, leases and dependency edges and calls the collector when lifetime operations release work. Both are realized in HandleTable.dll because the current synchronous lifetime contract is mutually dependent; no independent collector assembly or tracing GC is claimed. A bounded standalone CoreCLR control has exercised runtime definition construction, binding, replacement and withdrawal using only CoreLib and compiled PSC assemblies. Generated-thunk names encode the case-normalized member name and length-framed parameter identities as strict UTF-8 hexadecimal identifiers rather than cryptographic digests. HandleTable, DiscoveryMechanisms and ScriptType have no framework assembly reference beyond CoreLib; the standalone CoreCLR control also exercises generated-thunk binding, invocation and withdrawal. Rebuild previously generated thunk assemblies to match the new naming scheme. The names are longer than the former fixed-size digest names. The target is a lowered reflective runspace that parses `.ps1` without the SMA assembly, using acquired PowerShell language semantics rather than a second grammar. Independent parser realization is not implemented; current PSC authoring and compilation still acquire source using SMA.
 
 HandleTable's internal lookup, pinning, retention, name resolution and ownership traversal operations now take an explicit typed table participant. Fourteen additional public operations (including collection, withdrawal, succession, retention, pair leasing and rebinding) now require an explicit HandleTable participant. Register, Open, Close and Revoke also take an explicit table participant. The authoring-side query lease acquires exact CLR operation signatures once from the loaded faculty; compiled consumers use typed static calls. The existing IDisposable and cursor instance entry points remain compatibility boundaries. Lease and retention records use explicit typed Create operations; the fence Completed and Signal operations take an explicit fence participant. Rebuild callers of the changed operations. `ScriptTypeBindingExtension.SelectBound(extension, candidates, arguments)` is a static operation with an explicit extension participant; rebuild consumers of the previous instance signature. The existing selector memo and lease semantics are retained.
@@ -20071,6 +20872,8 @@ NativeEncoding uses explicit typed record creation for PscNativeInstruction, Hex
 ElfEncoding uses explicit typed creation through PscElfLayout.Create(bits), PscElfStringTable.Create(strings) and PscElfExport.Create(name, code). The bounded import-free ELF writer, byte-driven reader and NativeCil export producer consume these records. Rebuild callers of the previous constructors. The serialized layout, export code ownership and supported target profile are unchanged.
 
 CIL acquisition retains PscCilMethodShape (name, module MVID, metadata token, ordered parameter and local types, return type, initlocals, source extent and admitted finally regions) separately from decoded instructions. AnalyzeCilIr returns PscIrMethod.Source as that shape rather than the original reflection-backed body; rebuild callers and use Source.ParameterTypes, Source.ReturnType and Source.LocalTypes. Native and managed scalar realization consume the same acquired shape. Source coordinates are provenance, not STS identity; CLR type and referenced-member witnesses remain at the CTS boundary, and the acquisition path still loads trusted CLR assemblies. No new native instruction, exception execution or type admission is claimed.
+
+Relative runtime, source, COFF input, library-directory, investigation and consolidation paths resolve against the PowerShell filesystem location, not the process working directory. Managed assembly and PE publication share an exclusive sibling staging file, flush and replacement boundary. Invalid output section names are refused rather than truncated. `Tests/Test-FilePublication.ps1` exercises relative paths, deterministic image emission, invalid names, failed replacement and preservation of previous file identity. This is not a transaction across companion files or a guarantee of power-loss durability.
 
 The private ConvertTo-PscX64IrPlan WindowsX64 profile reuses the scalar IR and native instruction encoder for Microsoft x64 integer and floating-point register positions, aligned frames, and incoming scalar stack arguments beyond position four. The existing NativeCil/VerifyNativeLeaf CLI remains SysV-only. The Win64 profile is limited to admitted I32/F32/F64 scalar leaf operations; no general calls, borrowed cells, I64, exceptions, PE unwind realization for these methods or Windows execution are admitted. Tests/Test-Win64Stack.ps1 is a supplemental Linux x64 control using an independently assembled SysV-to-Win64 adapter, not a production assembler dependency. The managed oracle shares CIL acquisition; the negative adapter deliberately changes one stack argument. The private Export-PscWin64ImportControl binds an original source-declared static I32 import with exact I32 arguments and explicit process exit, then uses typed in-memory COFF inputs and the existing PE writer. It reserves the Win64 home area, stages overflow I32 arguments in eight-byte slots and emits matching small or scaled large allocation unwind codes; frames beyond 4096 bytes are refused. Supplemental Tests/Test-Win64CallerEmission.ps1 and Tests/Test-Win64CallerExecution.ps1 independently compare parent admission, deterministic PE emission, unwind extents and actual linked instruction execution with an assembled Linux x64 ABI witness substituted for the two imported functions. A changed stack store must fail the witness. The fixture DLL is not a real Windows dependency or a production artifact. This control does not lower arbitrary source bodies or establish Windows loader/unwinder acceptance. Windows execution and general independent application compilation remain unqualified; the NativeAOT path is unchanged.
 
@@ -20279,7 +21082,7 @@ $api | Get-Member
 & ./PSC.ps1 -Mode Capability
 ```
 
-The API retains the acquired source revision. LowerDeclarations(names) compiles an explicitly selected set of top-level classes and enums, including those in PSC's begin block; LowerDeclarations(ast,names) accepts a donor source AST, including the original body of a named declaration scope when the selection is contained in that body. It compiles the selected original declarations directly, retaining their parser-owned AST identities without synthesizing or executing an enclosing script. Include required source types in the selection; program compilation is a separate operation. Fixed-parameter specialization prunes unreachable execution but preserves script-owned class and enum declarations after a terminating statement in the script named block. Their forward references and base-constructor operands survive structural rebuilding. `Tests/Test-Specialization.ps1` compares both specialized paths with independent SMA execution, including retained declaration identities in emitted images. Managed declaration lowering supports one selected source-owned base class, including forward references, inherited fields and virtual methods, and base construction. Explicit base operands select a local source-owned constructor through the admitted exact and closed numeric STS binding profile, lower operands once in source order after derived field initialization, and emit a direct call on the existing instance. Explicit parameterless, implicit and generated source-base calls occupy the same position after derived field initialization. A declared parameterless constructor binds through STS; only semantic absence of all declared constructors permits realization of the language-generated default. The emitter does not perform source-base overload selection. Authoring and resident paths share this operation; unsupported conversion profiles are refused, not redirected to CLR overload selection. External base classes, interfaces and MethodNames selection with inheritance remain unsupported. The supplementary projected `Tests/Test-BaseConstructor.ps1 -Compiler ./PSC.ps1` compares ordinary SMA, authoring, resident and borrowed graph execution, including projection and withdrawal refusals. Eligible queries reuse its AST after byte-identity verification; declaration queries share the roadmap declaration inventory and use an ordinal-ignore-case name index. IndexedArtifacts counts indexed source artifacts; SitesExamined counts candidate declarations actually tested, and VisitorCallbacks counts visits in the query itself. Pull windows advance through retained declaration sites without replay; other source kinds still traverse the AST. Measurements are acquired only on the first Measures() call. ReadSource(path) still acquires all measurements. The API is derived from the running script, so mode names and parameter evidence do not depend on a previous session's notes. Use `Describe(mode)` for dispatcher extents and associated definitions. CLI inventory below is generated; source hash, local paths, runtime and measurement values are available from the live API rather than frozen into the README. Regenerate with `& ./PSC.ps1 -Mode Readme`.
+The API retains the acquired source revision. LowerDeclarations(names) compiles an explicitly selected set of top-level classes and enums, including those in PSC's begin block; LowerDeclarations(ast,names) accepts a donor source AST, including the original body of a named declaration scope when the selection is contained in that body. It compiles the selected original declarations directly, retaining their parser-owned AST identities without synthesizing or executing an enclosing script. Include required source types in the selection; program compilation is a separate operation. Fixed-parameter specialization prunes unreachable execution but preserves script-owned class and enum declarations after a terminating statement in the script named block. Fixed-parameter substitution uses original AST scope: script reads and explicit script-qualified reads are specialized; same-name method locals, function parameters and proven direct function-local assignments are preserved. Ambiguous unqualified captures and defaults are refused, as are direct fixed-binding writes and reference escapes. This is a bounded proof, not general PowerShell dynamic-scope analysis. `Tests/Test-FixedParameterScope.ps1` exercises the scoped profile. Their forward references and base-constructor operands survive structural rebuilding. `Tests/Test-Specialization.ps1` compares both specialized paths with independent SMA execution, including retained declaration identities in emitted images. Managed declaration lowering supports one selected source-owned base class, including forward references, inherited fields and virtual methods, and base construction. Explicit base operands select a local source-owned constructor through the admitted exact and closed numeric STS binding profile, lower operands once in source order after derived field initialization, and emit a direct call on the existing instance. Explicit parameterless, implicit and generated source-base calls occupy the same position after derived field initialization. A declared parameterless constructor binds through STS; only semantic absence of all declared constructors permits realization of the language-generated default. The emitter does not perform source-base overload selection. Authoring and resident paths share this operation; unsupported conversion profiles are refused, not redirected to CLR overload selection. External base classes, interfaces and MethodNames selection with inheritance remain unsupported. The supplementary projected `Tests/Test-BaseConstructor.ps1 -Compiler ./PSC.ps1` compares ordinary SMA, authoring, resident and borrowed graph execution, including projection and withdrawal refusals. Eligible queries reuse its AST after byte-identity verification; declaration queries share the roadmap declaration inventory and use an ordinal-ignore-case name index. IndexedArtifacts counts indexed source artifacts; SitesExamined counts candidate declarations actually tested, and VisitorCallbacks counts visits in the query itself. Pull windows advance through retained declaration sites without replay; other source kinds still traverse the AST. Measurements are acquired only on the first Measures() call. ReadSource(path) still acquires all measurements. The API is derived from the running script, so mode names and parameter evidence do not depend on a previous session's notes. Use `Describe(mode)` for dispatcher extents and associated definitions. CLI inventory below is generated; source hash, local paths, runtime and measurement values are available from the live API rather than frozen into the README. Regenerate with `& ./PSC.ps1 -Mode Readme`.
 '@
         return $guideText.Replace('@@TYPESYSTEM@@',$this.TypeSystemContract).Replace('@@FORMATS@@',($formatRows -join "`n")).Replace('@@ROADMAP@@',$this.RoadmapMarkdown())
     }
@@ -20986,12 +21789,7 @@ function Export-LoweredAssembly {
         # not a serialization of that composed tree. Get-ClassModel and body admission validate the live nodes.
         $parsed = [PscLoweringSource]@{ Ast = $SourceAst; ClassAst = $target[0] }
     } else {
-    $fullSourcePath = if ([IO.Path]::IsPathFullyQualified($SourcePath)) {
-        [IO.Path]::GetFullPath($SourcePath)
-    }
-    else {
-        [IO.Path]::GetFullPath((Join-Path (Get-Location) $SourcePath))
-    }
+    $fullSourcePath = [PscTreeText]::FullPath($SourcePath)
     if (-not [IO.File]::Exists($fullSourcePath)) {
         throw "Source file not found: '$fullSourcePath'."
     }
@@ -21269,9 +22067,12 @@ function Export-LoweredAssembly {
     }
     }finally{
 
-        if($null -ne $RuntimeSelection){
-            try{[PscRuntimeSelection]::EndCompilation($RuntimeSelection,$retainedSlot)}
-            finally{$script:LoweringClassTypes=$outerTypes;$script:PscCompilingProgram=$outerProgram;$script:LoweringKeywords=$outerKeywords}
+        try {
+            if($null -ne $RuntimeSelection){[PscRuntimeSelection]::EndCompilation($RuntimeSelection,$retainedSlot)}
+        } finally {
+            $script:LoweringClassTypes=$outerTypes
+            $script:PscCompilingProgram=$outerProgram
+            $script:LoweringKeywords=$outerKeywords
         }
     }
 
@@ -23279,6 +24080,7 @@ function Export-PscWin64ImportControl {
 
 function Resolve-CoffLink {
     param([string[]] $Inputs, [string[]] $LibraryDirectories = @(), [string[]] $DefaultLibraries = @(), [string[]] $IgnoredDefaultLibraries = @(), [string] $Entry, [PscCoffInput[]] $NativeInputs = @())
+    $LibraryDirectories = [string[]]@(foreach($directory in $LibraryDirectories){[PscTreeText]::FullPath($directory)})
     $ignoreAll = $IgnoredDefaultLibraries -contains '*'
     $ignored = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($name in $IgnoredDefaultLibraries) { if ($name -ne '*') { $null = $ignored.Add([IO.Path]::GetFileNameWithoutExtension($name)) } }
@@ -23340,7 +24142,7 @@ function Resolve-CoffLink {
         & $addObject $nativeInput
     }
     foreach ($inputPath in $Inputs) {
-        $full = [IO.Path]::GetFullPath($inputPath)
+        $full = [PscTreeText]::FullPath($inputPath)
         if ($full.EndsWith('.lib', [StringComparison]::OrdinalIgnoreCase)) { if ($libraryPaths.Add($full)) { $libraries.Add((Read-CoffArchive $full)) } }
         else { & $addObject (Read-CoffObject ([IO.File]::ReadAllBytes($full)) (Split-Path -Leaf $full)) }
     }
@@ -23409,6 +24211,7 @@ function Write-CoffImage {
     # applies AMD64 relocations, sorts the function table and writes base relocations. Reference: PE/COFF
     # specification sections 3, 4, 5 and 6.
     param($Resolution, [string] $Path, [string[]] $Merges = @(), [int] $Subsystem = 3, [long] $StackReserve = 0x100000, [PscIcon] $ApplicationIcon)
+    $Path = [PscTreeText]::FullPath($Path)
     $imageBase = [long]0x140000000
     $fileAlignment = 0x200; $sectionAlignment = 0x1000
     $alignUp = { param([long] $value, [long] $alignment) [long]([Math]::Ceiling($value / $alignment) * $alignment) }
@@ -23723,22 +24526,28 @@ function Write-CoffImage {
     }
 
     # 9. Base relocations: one block per 4 KiB page, DIR64 entries, padded to 4 bytes.
-    $relocStream = [IO.MemoryStream]::new(); $relocWriter = [IO.BinaryWriter]::new($relocStream)
-    $sorted = @($baseRelocations | Sort-Object -Unique)
-    $k = 0
-    while ($k -lt $sorted.Count) {
-        $page = $sorted[$k] -band (-bnot [long]0xFFF); $start = $k
-        while ($k -lt $sorted.Count -and ($sorted[$k] -band (-bnot [long]0xFFF)) -eq $page) { $k++ }
-        $entryCount = $k - $start; $padded = $entryCount + ($entryCount % 2)
-        $relocWriter.Write([uint32]$page); $relocWriter.Write([uint32](8 + 2 * $padded))
-        for ($j = $start; $j -lt $k; $j++) { $relocWriter.Write([uint16]((10 -shl 12) -bor ($sorted[$j] -band 0xFFF))) }
-        if ($padded -ne $entryCount) { $relocWriter.Write([uint16]0) }
-    }
-    $relocWriter.Flush()
-    if ($relocStream.Length) {
-        $outputs.Add([PscCoffOutputSection]@{ Name = '.reloc'; Rva = $rva; VirtualSize = $relocStream.Length; InitializedSize = $relocStream.Length; Code = $false; Characteristics = 0x42000040; Members = @(); Data = $relocStream.ToArray(); FileOffset = [long]0; RawSize = [long]0 })
-        $rva = & $alignUp ($rva + $relocStream.Length) $sectionAlignment
-    }
+    $relocStream = [IO.MemoryStream]::new()
+    try {
+        $relocWriter = [IO.BinaryWriter]::new($relocStream)
+        try {
+            $sorted = @($baseRelocations | Sort-Object -Unique)
+            $k = 0
+            while ($k -lt $sorted.Count) {
+                $page = $sorted[$k] -band (-bnot [long]0xFFF); $start = $k
+                while ($k -lt $sorted.Count -and ($sorted[$k] -band (-bnot [long]0xFFF)) -eq $page) { $k++ }
+                $entryCount = $k - $start; $padded = $entryCount + ($entryCount % 2)
+                $relocWriter.Write([uint32]$page); $relocWriter.Write([uint32](8 + 2 * $padded))
+                for ($j = $start; $j -lt $k; $j++) { $relocWriter.Write([uint16]((10 -shl 12) -bor ($sorted[$j] -band 0xFFF))) }
+                if ($padded -ne $entryCount) { $relocWriter.Write([uint16]0) }
+            }
+            $relocWriter.Flush()
+            if ($relocStream.Length) {
+                $outputs.Add([PscCoffOutputSection]@{ Name = '.reloc'; Rva = $rva; VirtualSize = $relocStream.Length; InitializedSize = $relocStream.Length; Code = $false; Characteristics = 0x42000040; Members = @(); Data = $relocStream.ToArray(); FileOffset = [long]0; RawSize = [long]0 })
+                $rva = & $alignUp ($rva + $relocStream.Length) $sectionAlignment
+            }
+
+        } finally { $relocWriter.Dispose() }
+    } finally { $relocStream.Dispose() }
 
     $resourceSection = $null
     if ($null -ne $ApplicationIcon) {
@@ -23784,35 +24593,46 @@ function Write-CoffImage {
     $codeSize = [long]0; $dataSize = [long]0
     foreach ($s in $outputs) { if ($s.Code) { $codeSize += $s.RawSize } else { $dataSize += $s.RawSize } }
 
-    $stream = [IO.MemoryStream]::new(); $w = [IO.BinaryWriter]::new($stream)
-    $w.Write([uint16]0x5A4D); $w.Write([byte[]]::new(0x3A)); $w.Write([uint32]0x40)        # MZ, e_lfanew
-    $w.Write([uint32]0x4550)                                                               # PE\0\0
-    $w.Write([uint16]0x8664); $w.Write([uint16]$outputs.Count); $w.Write([uint32]0); $w.Write([uint32]0); $w.Write([uint32]0)
-    $w.Write([uint16]240); $w.Write([uint16]0x22)                                         # executable, large address aware
-    $w.Write([uint16]0x20B); $w.Write([byte]14); $w.Write([byte]0)
-    $w.Write([uint32]$codeSize); $w.Write([uint32]$dataSize); $w.Write([uint32]0)
-    $w.Write([uint32](& $targetRva $entryTarget)); $w.Write([uint32]$outputs[0].Rva)
-    $w.Write([uint64]$imageBase); $w.Write([uint32]$sectionAlignment); $w.Write([uint32]$fileAlignment)
-    $w.Write([uint16]6); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]6); $w.Write([uint16]0)
-    $w.Write([uint32]0); $w.Write([uint32]$rva); $w.Write([uint32]$headerSize); $w.Write([uint32]0)
-    $w.Write([uint16]$Subsystem); $w.Write([uint16]0x8160)                               # high entropy VA, dynamic base, NX, terminal server aware
-    $w.Write([uint64]$StackReserve); $w.Write([uint64]0x1000); $w.Write([uint64]0x100000); $w.Write([uint64]0x1000)
-    $w.Write([uint32]0); $w.Write([uint32]16)
-    foreach ($pair in $directories) { $w.Write([uint32]$pair[0]); $w.Write([uint32]$pair[1]) }
-    foreach ($s in $outputs) {
-        $nameBytes = [byte[]]::new(8); [Text.Encoding]::ASCII.GetBytes($s.Name).CopyTo($nameBytes, 0); $w.Write($nameBytes)
-        $w.Write([uint32]$s.VirtualSize); $w.Write([uint32]$s.Rva); $w.Write([uint32]$s.RawSize); $w.Write([uint32]$s.FileOffset)
-        $w.Write([uint32]0); $w.Write([uint32]0); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([int]$s.Characteristics)
+    foreach($section in $outputs){
+        if([string]::IsNullOrEmpty($section.Name) -or $section.Name.Length -gt 8){throw "PE section name requires 1–8 ASCII bytes: $($section.Name)"}
+        foreach($character in $section.Name.ToCharArray()){if([int]$character -lt 33 -or [int]$character -gt 126){throw "PE section name is not printable ASCII: $($section.Name)"}}
     }
-    $w.Write([byte[]]::new($headerSize - $stream.Length))
-    foreach ($s in $outputs) { if ($s.RawSize) { $w.Write($s.Data); $w.Write([byte[]]::new($s.RawSize - $s.Data.Length)) } }
-    $w.Flush()
-    [IO.File]::WriteAllBytes($Path, $stream.ToArray())
-    [PscCoffImage]@{
-        Path = $Path; Size = $stream.Length; Sections = @($outputs | ForEach-Object { [PscCoffImageSection]@{ Name = $_.Name; Rva = $_.Rva; VirtualSize = $_.VirtualSize; RawSize = $_.RawSize } })
-        Imports = @($usedImports.Values | ForEach-Object { [PscCoffImageImport]@{ Dll = $_.Dll; Name = $_.ImportName; ByOrdinal = $_.ByOrdinal; Hint = $_.OrdinalOrHint } })
-        Kept = $live.Count; Discarded = ($all.Count - $live.Count); BaseRelocations = $sorted.Count
-    }
+    $stream = [IO.MemoryStream]::new()
+    try {
+        $w = [IO.BinaryWriter]::new($stream)
+        try {
+            $w.Write([uint16]0x5A4D); $w.Write([byte[]]::new(0x3A)); $w.Write([uint32]0x40)        # MZ, e_lfanew
+            $w.Write([uint32]0x4550)                                                               # PE\0\0
+            $w.Write([uint16]0x8664); $w.Write([uint16]$outputs.Count); $w.Write([uint32]0); $w.Write([uint32]0); $w.Write([uint32]0)
+            $w.Write([uint16]240); $w.Write([uint16]0x22)                                         # executable, large address aware
+            $w.Write([uint16]0x20B); $w.Write([byte]14); $w.Write([byte]0)
+            $w.Write([uint32]$codeSize); $w.Write([uint32]$dataSize); $w.Write([uint32]0)
+            $w.Write([uint32](& $targetRva $entryTarget)); $w.Write([uint32]$outputs[0].Rva)
+            $w.Write([uint64]$imageBase); $w.Write([uint32]$sectionAlignment); $w.Write([uint32]$fileAlignment)
+            $w.Write([uint16]6); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]6); $w.Write([uint16]0)
+            $w.Write([uint32]0); $w.Write([uint32]$rva); $w.Write([uint32]$headerSize); $w.Write([uint32]0)
+            $w.Write([uint16]$Subsystem); $w.Write([uint16]0x8160)                               # high entropy VA, dynamic base, NX, terminal server aware
+            $w.Write([uint64]$StackReserve); $w.Write([uint64]0x1000); $w.Write([uint64]0x100000); $w.Write([uint64]0x1000)
+            $w.Write([uint32]0); $w.Write([uint32]16)
+            foreach ($pair in $directories) { $w.Write([uint32]$pair[0]); $w.Write([uint32]$pair[1]) }
+            foreach ($s in $outputs) {
+                $nameBytes = [byte[]]::new(8); [Text.Encoding]::ASCII.GetBytes($s.Name).CopyTo($nameBytes, 0); $w.Write($nameBytes)
+                $w.Write([uint32]$s.VirtualSize); $w.Write([uint32]$s.Rva); $w.Write([uint32]$s.RawSize); $w.Write([uint32]$s.FileOffset)
+                $w.Write([uint32]0); $w.Write([uint32]0); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([int]$s.Characteristics)
+            }
+            $w.Write([byte[]]::new($headerSize - $stream.Length))
+            foreach ($s in $outputs) { if ($s.RawSize) { $w.Write($s.Data); $w.Write([byte[]]::new($s.RawSize - $s.Data.Length)) } }
+            $w.Flush()
+            $bytes = $stream.ToArray()
+            $receipt = [PscCoffImage]@{
+                Path = $Path; Size = $stream.Length; Sections = @($outputs | ForEach-Object { [PscCoffImageSection]@{ Name = $_.Name; Rva = $_.Rva; VirtualSize = $_.VirtualSize; RawSize = $_.RawSize } })
+                Imports = @($usedImports.Values | ForEach-Object { [PscCoffImageImport]@{ Dll = $_.Dll; Name = $_.ImportName; ByOrdinal = $_.ByOrdinal; Hint = $_.OrdinalOrHint } })
+                Kept = $live.Count; Discarded = ($all.Count - $live.Count); BaseRelocations = $sorted.Count
+            }
+        } finally { $w.Dispose() }
+    } finally { $stream.Dispose() }
+    [PscTreeText]::PublishBytes($Path,$bytes)
+    return $receipt
 }
 
 # ============================================================================
@@ -24455,7 +25275,7 @@ class PscInvestigation {
     hidden [System.Collections.Generic.HashSet[string]] $Seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 
     [void] AddTarget([string] $path) {
-        $full = [IO.Path]::GetFullPath($path)
+        $full = [PscTreeText]::FullPath($path)
         if ($this.Seen.Add($full)) { $this.Pending.Enqueue($full); $this.Targets.Add($full) }
     }
 
@@ -24556,7 +25376,8 @@ function Invoke-PscInvestigation {
     [OutputType([PscInvestigation])]
     param([Parameter(Mandatory)][string[]] $Path)
     $investigation = [PscInvestigation]::new()
-    foreach ($item in $Path) {
+    foreach ($inputPath in $Path) {
+        $item = [PscTreeText]::FullPath($inputPath)
         if ([IO.Directory]::Exists($item)) { foreach ($file in Get-ChildItem -LiteralPath $item -Recurse -File -Include ([PscSourceFormat]::Patterns())) { $investigation.AddTarget($file.FullName) } }
         else { $investigation.AddTarget($item) }
     }
@@ -24791,7 +25612,7 @@ function ConvertTo-PscSingleScript {
     [OutputType([PscConsolidation])]
     param([Parameter(Mandatory)][string] $Path, [Parameter(Mandatory)][string] $OutputPath)
     $state = [PscConsolidationState]::new()
-    $state.Entry = [IO.Path]::GetFullPath($Path)
+    $state.Entry = [PscTreeText]::FullPath($Path)
     $entryTokens = $null; $entryErrors = $null
     foreach ($existing in ([System.Management.Automation.Language.Parser]::ParseFile($state.Entry, [ref]$entryTokens, [ref]$entryErrors)).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $null = $state.Taken.Add($existing.Name) }
     $entryText = Add-PscFoldedScript -State $state -File $state.Entry
@@ -24805,11 +25626,11 @@ function ConvertTo-PscSingleScript {
     $foldedEntry = [System.Management.Automation.Language.Parser]::ParseInput($entryText, [ref]$foldedTokens, [ref]$foldedErrors)
     $at = if ($foldedEntry.ParamBlock) { $foldedEntry.ParamBlock.Extent.EndOffset } else { 0 }
     $result = $entryText.Substring(0, $at) + "`n" + $folded.ToString() + $entryText.Substring($at)
-    [IO.File]::WriteAllText([IO.Path]::GetFullPath($OutputPath), $result, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([PscTreeText]::FullPath($OutputPath), $result, [Text.UTF8Encoding]::new($false))
     $checkTokens = $null; $checkErrors = $null
     $null = [System.Management.Automation.Language.Parser]::ParseInput($result, [ref]$checkTokens, [ref]$checkErrors)
     [PscConsolidation]@{
-        Entry = $state.Entry; OutputPath = [IO.Path]::GetFullPath($OutputPath)
+        Entry = $state.Entry; OutputPath = [PscTreeText]::FullPath($OutputPath)
         Included = [PscIncludedScript[]]@($state.Order | ForEach-Object { $state.Included[$_] })
         Unresolved = $state.Unresolved.ToArray(); ParseErrors = $checkErrors.Count
     }
@@ -25156,9 +25977,9 @@ Full command help and live mode inventory follow.
                 $inputs=Read-PscContractInputs $ContractInputsPath
                 $ContractPaths=$inputs.Sources;$ContractReferences=$inputs.References
             }
-            Build-PscFaculty -Faculty $Faculty -RuntimeDirectory ([IO.Path]::GetFullPath($RuntimeDirectory)) -ContractPaths $ContractPaths -ContractReferences $ContractReferences
+            Build-PscFaculty -Faculty $Faculty -RuntimeDirectory ([PscTreeText]::FullPath($RuntimeDirectory)) -ContractPaths $ContractPaths -ContractReferences $ContractReferences
         }
-        'BuildRuntime' { Build-PscRuntime -RuntimeDirectory ([IO.Path]::GetFullPath($RuntimeDirectory)) -ContractPaths $ContractPaths -ContractReferences $ContractReferences -ContractInputsPath $ContractInputsPath -CompilerRuntimeDirectory $CompilerRuntimeDirectory }
+        'BuildRuntime' { Build-PscRuntime -RuntimeDirectory ([PscTreeText]::FullPath($RuntimeDirectory)) -ContractPaths $ContractPaths -ContractReferences $ContractReferences -ContractInputsPath $ContractInputsPath -CompilerRuntimeDirectory $CompilerRuntimeDirectory }
         'Query' { if(!$QueryPath){throw 'Query requires -QueryPath.'}; if($QueryLiteral -and $QueryKind -in 'CilMethod','CilOp'){throw 'QueryLiteral requires a source query.'}; $spec=[PscQuerySpec]::new([PscQueryKind]$QueryKind,$QueryName,$QueryOwner,$QueryTake); $spec.Literal=$QueryLiteral; $cursor=[PscQueryCursor]::new($QueryPath,$spec); if($null -ne $QuerySpace){return [PscQueryLease]::new($QuerySpace,$QueryOwnerHandle,$cursor)};return $cursor }
         'PowerShell' { Get-PinnedPowerShell -ArchivePath $ArchivePath }
         'Compile' {
