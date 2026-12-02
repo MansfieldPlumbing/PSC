@@ -7139,6 +7139,43 @@ foreach($loaded in [AppDomain]::CurrentDomain.GetAssemblies()){
 }
 'Four authored identities, one-bit negative control, invalid tokens and no catalog load pass.'
 '@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/Test-CatalogOwners.ps1', @'
+param([string]$Compiler,[string]$Catalog,[string]$Reordered,[string]$Branch,[string]$Empty,[string]$Unrelated,[string]$Perturbed)
+$ErrorActionPreference='Stop'
+$api=& $Compiler -Mode Api
+$facade=$api.GetType()
+$expected=[Guid[]]@('34130000-0000-4000-8000-000000000001','34130000-0000-4000-8000-000000000002',
+                    '9da10000-0000-4000-8000-000000000001','9da10000-0000-4000-8000-000000000002')
+foreach($path in $Catalog,$Reordered,$Branch){
+    $rows=$facade::ReadCatalogIdentities($path)
+    if($rows.Length -ne 2 -or $rows[0].Name -cne 'Surface' -or $rows[1].Name -cne 'Brush' -or
+       $rows[0].SemanticIdentity -ne $expected[0] -or $rows[1].SemanticIdentity -ne $expected[1] -or
+       $rows[1].RevisionIdentity -ne $expected[2] -or $rows[1].PredecessorRevisionIdentity -ne [Guid]::Empty){
+        throw 'Catalog membership or owner association is incorrect.'
+    }
+    if($path -ceq $Branch){
+        if($rows[0].RevisionIdentity -ne $expected[3] -or $rows[0].PredecessorRevisionIdentity -ne $expected[2]){
+            throw 'Explicit revision ancestry was not associated with Surface.'
+        }
+    }elseif($rows[0].RevisionIdentity -ne $expected[2] -or $rows[0].PredecessorRevisionIdentity -ne [Guid]::Empty){
+        throw 'Root revision unexpectedly has a predecessor.'
+    }
+}
+$rows=$facade::ReadCatalogIdentities($Perturbed)
+$bytes=$expected[0].ToByteArray()
+$bytes[0]=$bytes[0] -bxor 1
+if($rows.Length -ne 2 -or $rows[0].Name -cne 'Surface' -or $rows[0].SemanticIdentity -ne [Guid]::new($bytes) -or
+   $rows[0].RevisionIdentity -ne $expected[2] -or $rows[1].Name -cne 'Brush' -or $rows[1].SemanticIdentity -ne $expected[1]){
+    throw 'Payload perturbation affected the wrong definition.'
+}
+if($facade::ReadCatalogIdentities($Empty).Length){throw 'Empty catalog manufactured a definition.'}
+try{[void]($facade::ReadCatalogIdentities($Unrelated));throw 'Unrelated assembly was admitted.'}
+catch [IO.InvalidDataException]{}
+foreach($assembly in [AppDomain]::CurrentDomain.GetAssemblies()){
+    if($assembly.GetName().Name -cin 'ScriptType','HandleTable'){throw 'Catalog or dependency assembly was loaded.'}
+}
+'Catalog ownership, explicit predecessor, reordered input, empty catalog, refusal and one-bit control pass.'
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -23884,44 +23921,12 @@ class PscApi {
             $pe=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
             try{
                 $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
-                $row=$FieldToken -band 0xffffff
-                if($row -gt $metadata.FieldDefinitions.Count){throw [ArgumentOutOfRangeException]::new('FieldToken')}
-                $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($row)
-                $field=$metadata.GetFieldDefinition($handle)
-                $rva=$field.GetRelativeVirtualAddress()
-                $required=[Reflection.FieldAttributes]::Static -bor [Reflection.FieldAttributes]::HasFieldRVA
-                if($rva -le 0 -or ($field.Attributes -band $required) -ne $required){
-                    throw [IO.InvalidDataException]::new('CLI field has no static mapped data.')
-                }
-                $signature=$metadata.GetBlobReader($field.Signature)
-                # ECMA-335 FIELD and ELEMENT_TYPE_VALUETYPE signature bytes.
-                if($signature.ReadByte() -ne 0x06 -or $signature.ReadByte() -ne 0x11){
-                    throw [IO.InvalidDataException]::new('Mapped field must declare a local value type.')
-                }
-                $typeHandle=$signature.ReadTypeHandle()
-                if($typeHandle.IsNil -or $typeHandle.Kind -ne [Reflection.Metadata.HandleKind]::TypeDefinition -or $signature.RemainingBytes){
-                    throw [IO.InvalidDataException]::new('Mapped field must declare a local value type.')
-                }
-                # DefineInitializedData uses a fieldless explicit-layout carrier.
-                $layoutType=$metadata.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$typeHandle)
-                $layout=$layoutType.GetLayout()
-                if(($layoutType.Attributes -band [Reflection.TypeAttributes]::LayoutMask) -ne [Reflection.TypeAttributes]::ExplicitLayout -or
-                   $layoutType.GetFields().Count -ne 0 -or $layout.IsDefault -or $layout.Size -le 0){
-                    throw [IO.InvalidDataException]::new('Unsupported mapped field layout.')
-                }
-                $sectionIndex=$pe.PEHeaders.GetContainingSectionIndex($rva)
-                if($sectionIndex -lt 0){throw [IO.InvalidDataException]::new('Mapped field has no PE section.')}
-                $section=$pe.PEHeaders.SectionHeaders[$sectionIndex]
-                $relative=[long]$rva-$section.VirtualAddress
-                if($relative -lt 0 -or $layout.Size -gt [long]$section.SizeOfRawData-$relative -or
-                   $layout.Size -gt $stream.Length-[long]$section.PointerToRawData-$relative){
-                    throw [IO.InvalidDataException]::new('Mapped field extends beyond its file-backed section.')
-                }
-                $data=$pe.GetSectionData($rva)
-                if($layout.Size -gt $data.Length){throw [IO.InvalidDataException]::new('Mapped field data is truncated.')}
-                return [byte[]]$data.GetContent(0,$layout.Size)
+                return [PscCatalogIdentityReader]::MappedField($pe,$metadata,$stream.Length,$FieldToken)
             }finally{$pe.Dispose()}
         }finally{$stream.Dispose()}
+    }
+    static [PscCatalogIdentity[]] ReadCatalogIdentities([string]$AssemblyPath){
+        return [PscCatalogIdentityReader]::Read($AssemblyPath)
     }
     static [PscRuntimeSelection] AcquireSelection([PscApi]$Api,[string]$Directory){
         if($null -eq $Api -or $null -eq $Api.Source){throw 'Faculty selection requires an acquired compiler source.'}
@@ -24115,7 +24120,7 @@ Each realization supplies implementation and representation in its environment. 
 
 **Definition identity and continuity.** Semantic identity identifies the definition or referent. Revision identity identifies one developmental state. Acquisition identity identifies a particular acquisition. Realization identity identifies an executable or physical implementation. An operational handle identifies mediated access and lifetime within its domain. A content digest identifies the bytes of a representation. Keep these distinct.
 
-An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
+An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
 
 **Foreign interoperability priorities.** Establish one typed ABI declaration path for native layout and calls, COM slots and activation, Android framework acquisition with JNI and Binder, callbacks with execution affinity, foreign ownership, and heterogeneous memory with fences. Acquire the existing Pwsh, Kokoroku and Subsystem mechanisms before adding implementations. Qualify PowerPad Direct2D perspective drawing, Media Foundation callback rundown and Android Canvas with the same binding machinery across the applicable execution paths. Windows, Android and Hexagon are primary targets. Linux and Wayland are secondary, with macOS a later realization. Keep independent native execution in the conformance scope, including the existing adb.ps1, codex.musl and PSC self-hosting workloads.
 
@@ -26025,6 +26030,260 @@ class PscCilByteCursor {
         if($width -gt $cursor.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Truncated CIL operand')}
         if($width -gt 0){$r.OperandBytes=[byte[]]::new($width);[Array]::Copy($cursor.Bytes,$at,$r.OperandBytes,0,$width)}
         $r.EndOffset=$at+$width;$cursor.Offset=$r.EndOffset;return $r
+    }
+}
+# An observation of catalog membership and identity in one CLI representation.
+class PscCatalogIdentity {
+    [string] $Name
+    [Guid] $SemanticIdentity
+    [Guid] $RevisionIdentity
+    [Guid] $PredecessorRevisionIdentity
+}
+class PscCatalogIdentityReader {
+    static [byte[]] MappedField([Reflection.PortableExecutable.PEReader]$Pe,[Reflection.Metadata.MetadataReader]$Metadata,[long]$FileLength,[int]$FieldToken){
+        if(($FieldToken -shr 24) -ne 4 -or ($FieldToken -band 0xffffff) -eq 0){
+            throw [ArgumentOutOfRangeException]::new('FieldToken')
+        }
+        $row=$FieldToken -band 0xffffff
+        if($row -gt $Metadata.FieldDefinitions.Count){throw [ArgumentOutOfRangeException]::new('FieldToken')}
+        $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($row)
+        $field=$Metadata.GetFieldDefinition($handle)
+        $rva=$field.GetRelativeVirtualAddress()
+        $required=[Reflection.FieldAttributes]::Static -bor [Reflection.FieldAttributes]::HasFieldRVA
+        if($rva -le 0 -or ($field.Attributes -band $required) -ne $required){
+            throw [IO.InvalidDataException]::new('CLI field has no static mapped data.')
+        }
+        $signature=$Metadata.GetBlobReader($field.Signature)
+        # ECMA-335 FIELD and ELEMENT_TYPE_VALUETYPE signature bytes.
+        if($signature.ReadByte() -ne 0x06 -or $signature.ReadByte() -ne 0x11){
+            throw [IO.InvalidDataException]::new('Mapped field must declare a local value type.')
+        }
+        $typeHandle=$signature.ReadTypeHandle()
+        if($typeHandle.IsNil -or $typeHandle.Kind -ne [Reflection.Metadata.HandleKind]::TypeDefinition -or $signature.RemainingBytes){
+            throw [IO.InvalidDataException]::new('Mapped field must declare a local value type.')
+        }
+        # DefineInitializedData uses a fieldless explicit-layout carrier.
+        $layoutType=$Metadata.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$typeHandle)
+        $layout=$layoutType.GetLayout()
+        if(($layoutType.Attributes -band [Reflection.TypeAttributes]::LayoutMask) -ne [Reflection.TypeAttributes]::ExplicitLayout -or
+           $layoutType.GetFields().Count -ne 0 -or $layout.IsDefault -or $layout.Size -le 0){
+            throw [IO.InvalidDataException]::new('Unsupported mapped field layout.')
+        }
+        $sectionIndex=$Pe.PEHeaders.GetContainingSectionIndex($rva)
+        if($sectionIndex -lt 0){throw [IO.InvalidDataException]::new('Mapped field has no PE section.')}
+        $section=$Pe.PEHeaders.SectionHeaders[$sectionIndex]
+        $relative=[long]$rva-$section.VirtualAddress
+        if($relative -lt 0 -or $layout.Size -gt [long]$section.SizeOfRawData-$relative -or
+           $layout.Size -gt $FileLength-[long]$section.PointerToRawData-$relative){
+            throw [IO.InvalidDataException]::new('Mapped field extends beyond its file-backed section.')
+        }
+        $data=$Pe.GetSectionData($rva)
+        if($layout.Size -gt $data.Length){throw [IO.InvalidDataException]::new('Mapped field data is truncated.')}
+        return [byte[]]$data.GetContent(0,$layout.Size)
+    }
+    static [int] Token([PscCilInstruction]$Op,[string]$Name){
+        if($Op.Opcode.Name -cne $Name -or $Op.OperandBytes.Length -ne 4){
+            throw [IO.InvalidDataException]::new('Unexpected catalog operand.')
+        }
+        return [BitConverter]::ToInt32($Op.OperandBytes,0)
+    }
+    static [int] Number([PscCilInstruction]$Op,[string]$Family){
+        $name=$Op.Opcode.Name
+        if($name -ceq $Family -and $Op.OperandBytes.Length -eq 4){return [BitConverter]::ToInt32($Op.OperandBytes,0)}
+        if($name -ceq $Family -and $Op.OperandBytes.Length -eq 2){return [BitConverter]::ToUInt16($Op.OperandBytes,0)}
+        if($name -ceq ($Family+'.s')){
+            $value=[int]$Op.OperandBytes[0]
+            if($Family -ceq 'ldc.i4' -and $value -ge 128){return $value-256}
+            return $value
+        }
+        if($name -ceq 'ldc.i4.m1' -and $Family -ceq 'ldc.i4'){return -1}
+        if($name.StartsWith($Family+'.',[StringComparison]::Ordinal) -and $name.Length -eq $Family.Length+2){
+            $digit=[int]$name[$name.Length-1]-48
+            if($digit -ge 0 -and $digit -le 9){return $digit}
+        }
+        throw [IO.InvalidDataException]::new('Unexpected catalog index or constant.')
+    }
+    static [int] Owner([PscCilInstruction[]]$Ops,[int]$At,[int]$ContractToken){
+        if($At -lt 0 -or $Ops[$At].Opcode.Name -cne 'ldloc.0' -or $Ops[$At+2].Opcode.Name -cne 'ldelem.ref' -or
+           [PscCatalogIdentityReader]::Token($Ops[$At+3],'castclass') -ne $ContractToken){
+            throw [IO.InvalidDataException]::new('Unexpected catalog contract reference.')
+        }
+        return [PscCatalogIdentityReader]::Number($Ops[$At+1],'ldc.i4')
+    }
+    static [PscCatalogIdentity[]] Read([string]$Path){
+        $stream=[IO.File]::OpenRead([PscTreeText]::FullPath($Path))
+        try{
+            $pe=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+            try{return [PscCatalogIdentityReader]::ReadImage($pe,$stream.Length)}
+            finally{$pe.Dispose()}
+        }finally{$stream.Dispose()}
+    }
+    static [PscCatalogIdentity[]] ReadImage([Reflection.PortableExecutable.PEReader]$Pe,[long]$Length){
+        $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($Pe)
+        $types=[Collections.Generic.Dictionary[string,Reflection.Metadata.TypeDefinitionHandle]]::new([StringComparer]::Ordinal)
+        foreach($typeHandle in $metadata.TypeDefinitions){
+            $type=$metadata.GetTypeDefinition($typeHandle)
+            if(!$type.GetDeclaringType().IsNil -or $metadata.GetString($type.Namespace).Length){continue}
+            $name=$metadata.GetString($type.Name)
+            if($name -cin 'ScriptTypeCatalog','ScriptTypeContract'){
+                if(!$types.TryAdd($name,$typeHandle)){throw [IO.InvalidDataException]::new('Duplicate catalog type.')}
+            }
+        }
+        if($types.Count -ne 2){throw [IO.InvalidDataException]::new('Expected the PSC catalog and contract types.')}
+        $catalog=$metadata.GetTypeDefinition($types['ScriptTypeCatalog'])
+        $contract=$metadata.GetTypeDefinition($types['ScriptTypeContract'])
+        $contractToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$types['ScriptTypeContract'])
+        $fields=[Collections.Generic.Dictionary[int,string]]::new()
+        $rootToken=0
+        foreach($fieldHandle in $catalog.GetFields()){
+            if($metadata.GetString($metadata.GetFieldDefinition($fieldHandle).Name) -ceq 'Contracts'){
+                if($rootToken){throw [IO.InvalidDataException]::new('Duplicate catalog root.')}
+                $rootToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$fieldHandle)
+            }
+        }
+        foreach($fieldHandle in $contract.GetFields()){
+            $name=$metadata.GetString($metadata.GetFieldDefinition($fieldHandle).Name)
+            if($name -cin 'Name','SemanticIdentity','RevisionIdentity','PredecessorRevisionIdentity'){
+                $fields.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$fieldHandle),$name)
+            }
+        }
+        if(!$rootToken -or $fields.Count -ne 4){throw [IO.InvalidDataException]::new('Incomplete catalog identity schema.')}
+        $rva=0
+        foreach($methodHandle in $catalog.GetMethods()){
+            $method=$metadata.GetMethodDefinition($methodHandle)
+            if($metadata.GetString($method.Name) -cne '.cctor'){continue}
+            if($rva -or $method.RelativeVirtualAddress -le 0 -or
+               ($method.ImplAttributes -band [Reflection.MethodImplAttributes]::CodeTypeMask) -ne [Reflection.MethodImplAttributes]::IL){
+                throw [IO.InvalidDataException]::new('Unexpected catalog initializer.')
+            }
+            $rva=$method.RelativeVirtualAddress
+        }
+        if(!$rva){throw [IO.InvalidDataException]::new('Missing catalog initializer.')}
+        $body=[Reflection.Metadata.PEReaderExtensions]::GetMethodBody($Pe,$rva)
+        if($body.ExceptionRegions.Length){throw [IO.InvalidDataException]::new('Unexpected catalog exception regions.')}
+        $cursor=[PscCilByteCursor]::Create($body.GetILBytes())
+        $list=[Collections.Generic.List[PscCilInstruction]]::new()
+        while($null -ne ($op=[PscCilByteCursor]::Next($cursor))){
+            if($op.Opcode.FlowControl -notin [Reflection.Emit.FlowControl]::Next,[Reflection.Emit.FlowControl]::Return -and
+               $op.Opcode.Name -cne 'newobj'){
+                throw [IO.InvalidDataException]::new('Catalog initializer is outside the straight-line static graph profile.')
+            }
+            if($op.Opcode.Name -ceq 'ret' -and $cursor.Offset -ne $cursor.Bytes.Length){
+                throw [IO.InvalidDataException]::new('Early return in catalog initializer.')
+            }
+            $list.Add($op)
+        }
+        $ops=$list.ToArray()
+        if($ops.Length -lt 4 -or $ops[-1].Opcode.Name -cne 'ret' -or
+           [PscCatalogIdentityReader]::Token($ops[-2],'stsfld') -ne $rootToken){
+            throw [IO.InvalidDataException]::new('Unexpected catalog publication.')
+        }
+        $end=$ops.Length-2
+        $start=$end
+        while($start -ge 7 -and $ops[$start-1].Opcode.Name -ceq 'stelem.ref'){$start-=7}
+        if($start -lt 2){throw [IO.InvalidDataException]::new('Missing catalog root array.')}
+        $count=[PscCatalogIdentityReader]::Number($ops[$start-2],'ldc.i4')
+        if($count -lt 0 -or $count -ne ($end-$start)/7 -or
+           [PscCatalogIdentityReader]::Token($ops[$start-1],'newarr') -ne $contractToken){
+            throw [IO.InvalidDataException]::new('Unexpected catalog root array.')
+        }
+        $roots=[Collections.Generic.Dictionary[int,PscCatalogIdentity]]::new()
+        $result=[PscCatalogIdentity[]]::new($count)
+        for($i=0;$i -lt $count;$i++){
+            $at=$start+7*$i
+            if($ops[$at].Opcode.Name -cne 'dup' -or [PscCatalogIdentityReader]::Number($ops[$at+1],'ldc.i4') -ne $i){
+                throw [IO.InvalidDataException]::new('Unexpected catalog member index.')
+            }
+            $slot=[PscCatalogIdentityReader]::Owner($ops,$at+2,$contractToken)
+            $result[$i]=[PscCatalogIdentity]::new()
+            if(!$roots.TryAdd($slot,$result[$i])){throw [IO.InvalidDataException]::new('Repeated catalog member.')}
+        }
+        # The first local holds the allocation table in the emitted static graph.
+        # Root slots must be initialized by the corresponding contract constructor.
+        $firstAssignment=0
+        if($count){
+            $size=[PscCatalogIdentityReader]::Number($ops[0],'ldc.i4')
+            if($size -lt $count -or $size -gt [int](($start-5)/5) -or
+               $ops[1].Opcode.Name -cne 'newarr' -or $ops[2].Opcode.Name -cne 'stloc.0'){
+                throw [IO.InvalidDataException]::new('Unexpected catalog allocation table.')
+            }
+            $firstAssignment=3+5*$size
+            if($firstAssignment -gt $start-2){throw [IO.InvalidDataException]::new('Truncated catalog allocation table.')}
+            foreach($slot in $roots.Keys){
+                if($slot -lt 0 -or $slot -ge $size){throw [IO.InvalidDataException]::new('Catalog member slot is out of range.')}
+                $at=3+5*$slot
+                $constructor=[PscCatalogIdentityReader]::Token($ops[$at+2],'newobj')
+                if($ops[$at].Opcode.Name -cne 'ldloc.0' -or [PscCatalogIdentityReader]::Number($ops[$at+1],'ldc.i4') -ne $slot -or
+                   $ops[$at+3].Opcode.Name -cne 'castclass' -or $ops[$at+4].Opcode.Name -cne 'stelem.ref'){
+                    throw [IO.InvalidDataException]::new('Unexpected catalog member allocation.')
+                }
+                if(($constructor -shr 24) -ne 6){throw [IO.InvalidDataException]::new('Catalog member has no local constructor.')}
+                $method=$metadata.GetMethodDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::MethodDefinitionHandle($constructor -band 0xffffff))
+                if(!$method.GetDeclaringType().Equals($types['ScriptTypeContract']) -or $metadata.GetString($method.Name) -cne '.ctor'){
+                    throw [IO.InvalidDataException]::new('Catalog member constructor belongs to another type.')
+                }
+            }
+        }
+        $seen=[Collections.Generic.HashSet[long]]::new()
+        for($i=$firstAssignment;$i -lt $start-2;$i++){
+            $op=$ops[$i]
+            if($op.Opcode.Name.StartsWith('stloc',[StringComparison]::Ordinal) -and [PscCatalogIdentityReader]::Number($op,'stloc') -eq 0){throw [IO.InvalidDataException]::new('Catalog allocation table was reassigned.')}
+            if($op.Opcode.Name -ceq 'stsfld'){throw [IO.InvalidDataException]::new('Unexpected static assignment.')}
+            if($op.Opcode.Name -cne 'stfld'){continue}
+            $token=[PscCatalogIdentityReader]::Token($op,'stfld')
+            if(!$fields.ContainsKey($token)){continue}
+            $valueLength=1
+            $name=$fields[$token]
+            if($name -cne 'Name' -and $i -gt 10 -and $ops[$i-2].Opcode.Name -ceq 'cpblk'){$valueLength=10}
+            $slot=[PscCatalogIdentityReader]::Owner($ops,$i-$valueLength-4,$contractToken)
+            if(!$roots.ContainsKey($slot)){continue}
+            if(!$seen.Add(([long]$slot -shl 32) -bor $token)){throw [IO.InvalidDataException]::new('Repeated catalog identity assignment.')}
+            $record=$roots[$slot]
+            if($name -ceq 'Name'){
+                $textToken=[PscCatalogIdentityReader]::Token($ops[$i-1],'ldstr')
+                if(($textToken -shr 24) -ne 0x70){throw [IO.InvalidDataException]::new('Unexpected catalog name token.')}
+                $record.Name=$metadata.GetUserString([Reflection.Metadata.Ecma335.MetadataTokens]::UserStringHandle($textToken -band 0xffffff))
+                continue
+            }
+            if($valueLength -eq 1 -and $ops[$i-1].Opcode.Name -ceq 'ldnull'){continue}
+            $position=$i-10
+            if($valueLength -ne 10 -or [PscCatalogIdentityReader]::Number($ops[$position],'ldc.i4') -ne 16 -or
+               $ops[$position+1].Opcode.Name -cne 'newarr' -or
+               [PscCatalogIdentityReader]::Number($ops[$position+3],'ldloc') -ne [PscCatalogIdentityReader]::Number($ops[$position+2],'stloc') -or
+               [PscCatalogIdentityReader]::Number($ops[$position+9],'ldloc') -ne [PscCatalogIdentityReader]::Number($ops[$position+2],'stloc') -or
+               [PscCatalogIdentityReader]::Number($ops[$position+4],'ldc.i4') -ne 0 -or
+               [PscCatalogIdentityReader]::Token($ops[$position+5],'ldelema') -ne [PscCatalogIdentityReader]::Token($ops[$position+1],'newarr') -or
+               [PscCatalogIdentityReader]::Number($ops[$position+7],'ldc.i4') -ne 16){
+                throw [IO.InvalidDataException]::new('Unexpected catalog GUID assignment.')
+            }
+            $elementToken=[PscCatalogIdentityReader]::Token($ops[$position+1],'newarr')
+            if(($elementToken -shr 24) -ne 1){throw [IO.InvalidDataException]::new('Catalog GUID element is not a CLI type reference.')}
+            $element=$metadata.GetTypeReference([Reflection.Metadata.Ecma335.MetadataTokens]::TypeReferenceHandle($elementToken -band 0xffffff))
+            if($metadata.GetString($element.Namespace) -cne 'System' -or $metadata.GetString($element.Name) -cne 'Byte'){
+                throw [IO.InvalidDataException]::new('Catalog GUID element is not System.Byte.')
+            }
+            $dataToken=[PscCatalogIdentityReader]::Token($ops[$position+6],'ldsflda')
+            $bytes=[PscCatalogIdentityReader]::MappedField($Pe,$metadata,$Length,$dataToken)
+            if($bytes.Length -ne 16){throw [IO.InvalidDataException]::new('Invalid catalog GUID extent.')}
+            $id=[Guid]::new($bytes)
+            if($id -eq [Guid]::Empty){throw [IO.InvalidDataException]::new('Empty persisted catalog identity.')}
+            switch -CaseSensitive ($name){
+                SemanticIdentity {$record.SemanticIdentity=$id}
+                RevisionIdentity {$record.RevisionIdentity=$id}
+                PredecessorRevisionIdentity {$record.PredecessorRevisionIdentity=$id}
+            }
+        }
+        $identities=[Collections.Generic.HashSet[Guid]]::new()
+        foreach($record in $result){
+            if(!$record.Name -or ($record.SemanticIdentity -eq [Guid]::Empty) -ne ($record.RevisionIdentity -eq [Guid]::Empty) -or
+               ($record.PredecessorRevisionIdentity -ne [Guid]::Empty -and
+                ($record.RevisionIdentity -eq [Guid]::Empty -or $record.PredecessorRevisionIdentity -eq $record.RevisionIdentity)) -or
+               ($record.SemanticIdentity -ne [Guid]::Empty -and !$identities.Add($record.SemanticIdentity))){
+                throw [IO.InvalidDataException]::new('Invalid catalog identity relation.')
+            }
+        }
+        if($seen.Count -ne 4*$count){throw [IO.InvalidDataException]::new('Incomplete catalog identity assignments.')}
+        return $result
     }
 }
 class PscQueryCursor : IDisposable {
