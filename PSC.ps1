@@ -7012,23 +7012,92 @@ $anotherView=[ScriptTypeContract]::new()
 $anotherView.Name='Witness'
 # A second descriptor is a verifier control for the same semantic identity.
 # This does not assert that identity has an artifact persistence protocol.
-$anotherView.DefinitionIdentity=[byte[]]$original.DefinitionIdentity.Clone()
+$anotherView.AcquisitionIdentity=[byte[]]$original.AcquisitionIdentity.Clone()
 $left=New-SourceReference $original 'Witness'
 $alias=New-SourceReference $original 'Alias'
 $copy=New-SourceReference $anotherView 'Other spelling'
 $other=New-SourceReference $independent 'Witness'
-if($original.DefinitionIdentity.Length -ne 16 -or
+if($original.AcquisitionIdentity.Length -ne 16 -or
    [object]::ReferenceEquals($original,$anotherView) -or
    ![ScriptTypeReference]::Same($left,$alias) -or ![ScriptTypeReference]::Same($left,$copy) -or
    [ScriptTypeReference]::Same($left,$other)){
     throw 'Definition identity was replaced by managed identity or spelling.'
 }
-$anotherView.DefinitionIdentity[0]=$anotherView.DefinitionIdentity[0] -bxor 1
+$anotherView.AcquisitionIdentity[0]=$anotherView.AcquisitionIdentity[0] -bxor 1
 if([ScriptTypeReference]::Same($left,$copy)){throw 'The identity comparison missed a one-bit perturbation.'}
-$original.DefinitionIdentity=[byte[]]::new(16)
-$anotherView.DefinitionIdentity=[byte[]]::new(16)
+$original.AcquisitionIdentity=[byte[]]::new(16)
+$anotherView.AcquisitionIdentity=[byte[]]::new(16)
 if([ScriptTypeReference]::Same($left,$copy)){throw 'The empty identity was admitted.'}
 'ScriptType definition identity controls passed.'
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/Root.sm1', @'
+class PscDefinitionRevision : System.Attribute {
+    PscDefinitionRevision([string]$Semantic,[string]$Revision){}
+    PscDefinitionRevision([string]$Semantic,[string]$Revision,[string]$Predecessor){}
+}
+[PscDefinitionRevision('34130000-0000-4000-8000-000000000001','9da10000-0000-4000-8000-000000000001')]
+class Surface { [int] $Value }
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/BranchA.sm1', @'
+class PscDefinitionRevision : System.Attribute {
+    PscDefinitionRevision([string]$Semantic,[string]$Revision){}
+    PscDefinitionRevision([string]$Semantic,[string]$Revision,[string]$Predecessor){}
+}
+[PscDefinitionRevision('34130000-0000-4000-8000-000000000001','9da10000-0000-4000-8000-000000000002','9da10000-0000-4000-8000-000000000001')]
+class Surface { [int] $Value; [int] $Width }
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/BranchB.sm1', @'
+class PscDefinitionRevision : System.Attribute {
+    PscDefinitionRevision([string]$Semantic,[string]$Revision){}
+    PscDefinitionRevision([string]$Semantic,[string]$Revision,[string]$Predecessor){}
+}
+[PscDefinitionRevision('34130000-0000-4000-8000-000000000001','9da10000-0000-4000-8000-000000000003','9da10000-0000-4000-8000-000000000001')]
+class Surface { [int] $Value; [int] $Height }
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/Conflict.sm1', @'
+class PscDefinitionRevision : System.Attribute {
+    PscDefinitionRevision([string]$Semantic,[string]$Revision){}
+    PscDefinitionRevision([string]$Semantic,[string]$Revision,[string]$Predecessor){}
+}
+[PscDefinitionRevision('34130000-0000-4000-8000-000000000001','9da10000-0000-4000-8000-000000000001')]
+class Surface { [long] $Value }
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/Other.sm1', @'
+class PscDefinitionRevision : System.Attribute {
+    PscDefinitionRevision([string]$Semantic,[string]$Revision){}
+    PscDefinitionRevision([string]$Semantic,[string]$Revision,[string]$Predecessor){}
+}
+[PscDefinitionRevision('34130000-0000-4000-8000-000000000002','9da10000-0000-4000-8000-000000000001')]
+class Brush { [int] $Color }
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/A.sm1', @'
+class Surface { [int] $Value }
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/B.sm1', @'
+class Surface { [int] $Value }
+'@)
+    [PscSourceResource]::new('Tests/RetainedIdentity/Test-Acquisition.ps1', @'
+param([string]$Compiler,[string]$Directory)
+$ErrorActionPreference='Stop'
+$api=. $Compiler -Mode Api
+function Acquire-Witness([string]$Name){
+    Get-PscFacultyDeclarations -ContractPaths (Join-Path $Directory $Name)
+}
+$root=Acquire-Witness 'Root.sm1'
+$again=Acquire-Witness 'Root.sm1'
+$a=Acquire-Witness 'BranchA.sm1'
+$b=Acquire-Witness 'BranchB.sm1'
+$conflict=Acquire-Witness 'Conflict.sm1'
+$first=Acquire-Witness 'A.sm1'
+$second=Acquire-Witness 'B.sm1'
+$contractType=$root.GetType()
+if($first.Source -cne $second.Source -or $contractType::SameDefinition($first,$second)){throw 'Independent byte-identical source definitions merged.'}
+if(!$contractType::SameRevision($root,$again) -or $contractType::SameIdentity($root.AcquisitionIdentity,$again.AcquisitionIdentity)){throw 'Repeated acquisition lost revision identity or reused the acquisition ID.'}
+if(!$contractType::SameDefinition($root,$a) -or $contractType::SameRevision($root,$a) -or $contractType::SameRevision($root,$conflict)){throw 'Revision comparison lost its identity or accepted a conflict.'}
+if(!$contractType::IsDirectSuccessor($root,$a) -or !$contractType::IsDirectSuccessor($root,$b) -or
+   $contractType::IsDirectSuccessor($a,$b) -or $contractType::IsDirectSuccessor($a,$root) -or
+   $contractType::IsDirectSuccessor($first,$second)){throw 'Predecessor evidence or refusal differs.'}
+'Independent origins, repeated acquisition, revision branching and continuity refusals pass.'
 '@)
 }
 
@@ -7059,6 +7128,12 @@ function Get-PscCallParameters {
 }
 
 
+
+# The declaration owns its explicit semantic coordinate and names its revision.
+class PscDefinitionRevision : Attribute {
+    PscDefinitionRevision([string]$Semantic,[string]$Revision){}
+    PscDefinitionRevision([string]$Semantic,[string]$Revision,[string]$Predecessor){}
+}
 
 class PscDeclarationScope {
     [hashtable] $Types = @{}
@@ -7101,7 +7176,7 @@ class ScriptTypeReference {
     [ScriptTypeReference[]] $Arguments
     static [bool] Same([ScriptTypeReference]$Reference,[ScriptTypeReference]$Other){
         if($null -eq $Reference -or $null -eq $Other -or $Reference.Kind -ne $Other.Kind){return $false}
-        if($Reference.Kind -eq [ScriptTypeReferenceKind]::Source){return [ScriptTypeContract]::SameDefinition($Reference.Definition,$Other.Definition)}
+        if($Reference.Kind -eq [ScriptTypeReferenceKind]::Source){return [ScriptTypeContract]::SameRevision($Reference.Definition,$Other.Definition)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Clr){return ![string]::IsNullOrEmpty($Reference.ClrIdentity) -and [string]::Equals($Reference.ClrIdentity,$Other.ClrIdentity,[StringComparison]::Ordinal)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Array){return $Reference.Rank -eq $Other.Rank -and $null -ne $Reference.Element -and [ScriptTypeReference]::Same($Reference.Element,$Other.Element)}
         if($Reference.Kind -ne [ScriptTypeReferenceKind]::Generic -or $null -eq $Reference.Element -or ![ScriptTypeReference]::Same($Reference.Element,$Other.Element) -or $Reference.Arguments.Length -ne $Other.Arguments.Length){return $false}
@@ -7176,20 +7251,45 @@ class ScriptTypeBinding {
     static [ScriptTypeBinding] Create([ScriptTypeContract]$Owner, [ScriptTypeMember]$Member, [ScriptTypeReference[]]$Arguments){ [ScriptTypeBinding]$recordValue=[ScriptTypeBinding]::new(); $recordValue.Owner=$Owner;$recordValue.Member=$Member;$recordValue.Arguments=$Arguments; return $recordValue }
 }
 class ScriptTypeContract {
-    # Identity is issued once per acquired definition. Persisting and restoring
-    # this identity requires an explicit artifact contract.
-    [System.Runtime.Serialization.IgnoreDataMember()] hidden [byte[]] $DefinitionIdentity = [Guid]::NewGuid().ToByteArray()
-    static [bool] SameDefinition([ScriptTypeContract]$Left,[ScriptTypeContract]$Right){
-        if($null -eq $Left -or $null -eq $Right -or $null -eq $Left.DefinitionIdentity -or
-           $null -eq $Right.DefinitionIdentity -or $Left.DefinitionIdentity.Length -ne 16 -or
-           $Right.DefinitionIdentity.Length -ne 16){return $false}
+    # Acquisition-local identity is a fallback for declarations without a
+    # retained semantic coordinate. It is never serialized.
+    [System.Runtime.Serialization.IgnoreDataMember()] hidden [byte[]] $AcquisitionIdentity = [Guid]::NewGuid().ToByteArray()
+    hidden [byte[]] $SemanticIdentity
+    hidden [byte[]] $RevisionIdentity
+    hidden [byte[]] $PredecessorRevisionIdentity
+
+    static [bool] SameIdentity([byte[]]$Left,[byte[]]$Right){
+        if($null -eq $Left -or $null -eq $Right -or $Left.Length -ne 16 -or $Right.Length -ne 16){return $false}
         [bool]$present=$false
         for([int]$i=0;$i -lt 16;$i++){
-            [byte]$value=$Left.DefinitionIdentity[$i]
-            if($value -ne $Right.DefinitionIdentity[$i]){return $false}
+            [byte]$value=$Left[$i]
+            if($value -ne $Right[$i]){return $false}
             if($value -ne [byte]0){$present=$true}
         }
         return $present
+    }
+    static [bool] SameDefinition([ScriptTypeContract]$Left,[ScriptTypeContract]$Right){
+        if($null -eq $Left -or $null -eq $Right){return $false}
+        if($null -ne $Left.SemanticIdentity -or $null -ne $Right.SemanticIdentity){
+            return [ScriptTypeContract]::SameIdentity($Left.SemanticIdentity,$Right.SemanticIdentity)
+        }
+        return [ScriptTypeContract]::SameIdentity($Left.AcquisitionIdentity,$Right.AcquisitionIdentity)
+    }
+    static [bool] SameRevision([ScriptTypeContract]$Left,[ScriptTypeContract]$Right){
+        if(![ScriptTypeContract]::SameDefinition($Left,$Right)){return $false}
+        if($null -eq $Left.SemanticIdentity){return $true}
+        if(![ScriptTypeContract]::SameIdentity($Left.RevisionIdentity,$Right.RevisionIdentity)){return $false}
+        if($null -ne $Left.PredecessorRevisionIdentity -or $null -ne $Right.PredecessorRevisionIdentity){
+            if(![ScriptTypeContract]::SameIdentity($Left.PredecessorRevisionIdentity,$Right.PredecessorRevisionIdentity)){return $false}
+        }
+        # Conflicting evidence for one explicitly declared revision is refused.
+        return ![string]::IsNullOrEmpty($Left.Source) -and [string]::Equals($Left.Source,$Right.Source,[StringComparison]::Ordinal)
+    }
+    static [bool] IsDirectSuccessor([ScriptTypeContract]$Prior,[ScriptTypeContract]$Next){
+        if(![ScriptTypeContract]::SameDefinition($Prior,$Next) -or $null -eq $Prior.SemanticIdentity){return $false}
+        return [ScriptTypeContract]::SameIdentity($Next.PredecessorRevisionIdentity,$Prior.RevisionIdentity) -and
+            [ScriptTypeContract]::SameIdentity($Next.RevisionIdentity,$Next.RevisionIdentity) -and
+            ![ScriptTypeContract]::SameIdentity($Next.RevisionIdentity,$Prior.RevisionIdentity)
     }
     # A sealed semantic layout retains member identity and exact scalar widths.
     # Storage offsets count four-byte units, including alignment padding.
@@ -10909,6 +11009,32 @@ class PscScriptTypeAcquisition {
         }
         return $null
     }
+    static [byte[]] IdentityArgument([System.Management.Automation.Language.ExpressionAst]$Argument){
+        if($Argument -isnot [System.Management.Automation.Language.StringConstantExpressionAst]){
+            throw [ArgumentException]::new('PscDefinitionRevision requires literal GUID arguments.')
+        }
+        [System.Management.Automation.Language.StringConstantExpressionAst]$literal=$Argument
+        [byte[]]$id=[Guid]::ParseExact($literal.Value,'D').ToByteArray()
+        if(![ScriptTypeContract]::SameIdentity($id,$id)){throw [ArgumentException]::new('An empty definition or revision identity is invalid.')}
+        return $id
+    }
+    static [void] AcquireRevision([System.Management.Automation.Language.TypeDefinitionAst]$Shape,[ScriptTypeContract]$Contract){
+        foreach($attribute in $Shape.Attributes){
+            if(![StringComparer]::OrdinalIgnoreCase.Equals($attribute.TypeName.FullName,'PscDefinitionRevision')){continue}
+            if($null -ne $Contract.SemanticIdentity -or $attribute.NamedArguments.Count -or
+               $attribute.PositionalArguments.Count -lt 2 -or $attribute.PositionalArguments.Count -gt 3){
+                throw [ArgumentException]::new('PscDefinitionRevision requires a semantic ID, revision ID and optional predecessor ID.')
+            }
+            $Contract.SemanticIdentity=[PscScriptTypeAcquisition]::IdentityArgument($attribute.PositionalArguments[0])
+            $Contract.RevisionIdentity=[PscScriptTypeAcquisition]::IdentityArgument($attribute.PositionalArguments[1])
+            if($attribute.PositionalArguments.Count -eq 3){
+                $Contract.PredecessorRevisionIdentity=[PscScriptTypeAcquisition]::IdentityArgument($attribute.PositionalArguments[2])
+                if([ScriptTypeContract]::SameIdentity($Contract.RevisionIdentity,$Contract.PredecessorRevisionIdentity)){
+                    throw [ArgumentException]::new('A revision cannot name itself as predecessor.')
+                }
+            }
+        }
+    }
     static [ScriptTypeContract[]] Acquire([System.Management.Automation.Language.TypeDefinitionAst[]]$Definitions,[ScriptTypeContract[]]$Imported){
         [Collections.Generic.Dictionary[string,ScriptTypeContract]]$catalog=[Collections.Generic.Dictionary[string,ScriptTypeContract]]::new([StringComparer]::OrdinalIgnoreCase)
         [ScriptTypeContract[]]$contracts=[ScriptTypeContract[]]::new($Definitions.Length)
@@ -10918,6 +11044,7 @@ class PscScriptTypeAcquisition {
             [System.Management.Automation.Language.TypeDefinitionAst]$shape=$Definitions[$index]
             if($catalog.ContainsKey($shape.Name)){throw [InvalidOperationException]::new('Duplicate declaration: '+$shape.Name)}
             [ScriptTypeContract]$description=[ScriptTypeContract]::new();$description.Name=$shape.Name;$description.Source=$shape.Extent.Text;$description.IsEnum=$shape.IsEnum
+            [PscScriptTypeAcquisition]::AcquireRevision($shape,$description)
             $catalog.Add($shape.Name,$description);$contracts[$index]=$description
         }
         if($null -ne $Imported){foreach($importedContract in $Imported){$null=$catalog.TryAdd($importedContract.Name,$importedContract)}}
@@ -11021,7 +11148,7 @@ function Get-ScriptTypeContract {
         $tokens=$null;$errors=$null
         $root=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
         if($errors.Count){throw "Invalid source: $path"}
-        foreach($definition in $root.EndBlock.Statements){if($definition -is [System.Management.Automation.Language.TypeDefinitionAst] -and $definition.IsClass){$definitions.Add($definition)}}
+        foreach($definition in $root.EndBlock.Statements){if($definition -is [System.Management.Automation.Language.TypeDefinitionAst] -and $definition.IsClass -and ($definition.Name -cne 'PscDefinitionRevision' -or !(Test-AttributeClass $definition))){$definitions.Add($definition)}}
     }
     $contracts=[PscScriptTypeAcquisition]::Acquire($definitions.ToArray(),$ImportedContracts)
     if(!$SignaturesOnly){for($index=0;$index -lt $definitions.Count;$index++){
@@ -11551,7 +11678,20 @@ function Build-PscFaculty {
     $data=@{}
     if($Faculty -ceq 'ScriptType'){
         foreach($reference in $ContractReferences){[void][Reflection.Assembly]::LoadFrom([PscTreeText]::FullPath($reference))}
-        if($ContractPaths.Count){$data['ScriptTypeCatalog.Contracts']=@(Get-PscFacultyDeclarations -ContractPaths $ContractPaths)}
+        if($ContractPaths.Count){
+            $contracts=@(Get-PscFacultyDeclarations -ContractPaths $ContractPaths)
+            $ordered=[Collections.Generic.SortedDictionary[Guid,int]]::new()
+            for($catalogIndex=0;$catalogIndex -lt $contracts.Length;$catalogIndex++){
+                $contract=$contracts[$catalogIndex]
+                if($null -eq $contract.SemanticIdentity){continue}
+                $identity=[Guid]::new([byte[]]$contract.SemanticIdentity)
+                if($ordered.ContainsKey($identity)){throw 'A retained catalog cannot admit multiple definitions with the same semantic identity in one scope.'}
+                $ordered.Add($identity,$catalogIndex)
+            }
+            # A legacy catalog keeps its published order. An explicitly identified
+            # catalog has an order independent of the order of acquisition.
+            $data['ScriptTypeCatalog.Contracts']=if($ordered.Count -eq $contracts.Length){@(foreach($catalogIndex in $ordered.Values){$contracts[$catalogIndex]})}else{$contracts}
+        }
         else{$data['ScriptTypeCatalog.Contracts']=[object[]]@()}
     }
     if($null -ne $RuntimeSelection -and $dependencyScopes.Count){$imports=Join-PscResidentDeclarationScopes -RuntimeSelection $RuntimeSelection -Scopes $dependencyScopes.ToArray()}
@@ -23884,7 +24024,11 @@ ScriptType owns semantic definitions, composition, binding and invocation. Disco
 
 Each realization supplies implementation and representation in its environment. A COM interface pointer, JNI reference, Binder reference, managed object, native allocation or remote reference is evidence or an operational participant at that boundary. Foreign acquisition declares its ownership, borrowing, duplication, transfer, release and failure obligations. Allocation, mapping, view, layout, accessibility and synchronization are distinct. Sharing a physical allocation requires compatible access and synchronization. A retained assembly can carry typed definitions, source revisions and executable artifacts independently of a live realization.
 
-Source type reference equality compares a typed definition identity issued per acquisition. Independent acquisitions remain distinct even when their names and source bytes agree. References within one retained acquisition share that identity. Persisting or restoring definition identity still requires an explicit artifact contract. Managed descriptor identity checks and retained graph coordinates outside this comparison remain separate migration work.
+**Definition identity and continuity.** Semantic identity identifies the definition or referent. Revision identity identifies one developmental state. Acquisition identity identifies a particular acquisition. Realization identity identifies an executable or physical implementation. An operational handle identifies mediated access and lifetime within its domain. A content digest identifies the bytes of a representation. Keep these distinct.
+
+An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
+
+**Foreign interoperability priorities.** Establish one typed ABI declaration path for native layout and calls, COM slots and activation, Android framework acquisition with JNI and Binder, callbacks with execution affinity, foreign ownership, and heterogeneous memory with fences. Acquire the existing Pwsh, Kokoroku and Subsystem mechanisms before adding implementations. Qualify PowerPad Direct2D perspective drawing, Media Foundation callback rundown and Android Canvas with the same binding machinery across the applicable execution paths. Windows, Android and Hexagon are primary targets. Linux and Wayland are secondary, with macOS a later realization. Keep independent native execution in the conformance scope, including the existing adb.ps1, codex.musl and PSC self-hosting workloads.
 
 **Presentation priority.** A viewport relates content, a presentation region and an interaction context. Content identity survives use by multiple viewports. Transform, clipping, hit testing, focus, selection, pointer capture and damage belong to the relevant presentation or interaction relationship. Commands expose enumerable ScriptType operations with contextual availability and independently projected presentation metadata. Acquire shared interaction and viewport composition before multiplying Android Canvas and Windows Direct2D/DirectComposition code. Reuse existing lifetime and binding faculties. The first foreign-binding witnesses should preserve one typed declaration across source-host and compiled invocation, with independently checked layout, slot, callback and release behavior.
 
