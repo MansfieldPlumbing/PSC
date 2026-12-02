@@ -444,6 +444,8 @@ SOFTWARE.
     Number of integer argument registers expected by the SysV leaf verifier.
 .PARAMETER NativeFloatArguments
     Number of floating-point argument registers expected by the SysV leaf verifier.
+.PARAMETER MetadataOnly
+    AnalyzeCilIr and NativeCil acquire the admitted scalar method profile from the PE file without loading the input assembly.
 .PARAMETER NativeBorrowedCell
     Admit the explicit caller-pinned floating-point cell contract for a native leaf.
 .PARAMETER NativeReturnKind
@@ -542,6 +544,7 @@ param(
     [int] $NativeFloatArguments,
     # Explicit SysV leaf ABI: first parameter is a caller-pinned, nonnull float cell.
     [switch] $NativeBorrowedCell,
+    [switch] $MetadataOnly,
     [ValidateSet('I32','F32','F64','Void')][string] $NativeReturnKind = 'I32',
     [string[]] $LinkInput,
     [string[]] $LibraryDirectory,
@@ -7175,6 +7178,50 @@ foreach($assembly in [AppDomain]::CurrentDomain.GetAssemblies()){
     if($assembly.GetName().Name -cin 'ScriptType','HandleTable'){throw 'Catalog or dependency assembly was loaded.'}
 }
 'Catalog ownership, explicit predecessor, reordered input, empty catalog, refusal and one-bit control pass.'
+'@)
+    [PscSourceResource]::new('Tests/CliMetadata/MetadataWitness.sm1', @'
+class MetadataWitness {
+    static [double] Apply([double]$Left,[double]$Right){
+        [double]$value=$Left+$Right
+        return $value
+    }
+    static [int[]] Vector([int[]]$Values){return $Values}
+}
+'@)
+    [PscSourceResource]::new('Tests/CliMetadata/Test-CliMetadata.ps1', @'
+param([string]$Compiler,[string]$Witness,[string]$Runtime,[string]$Output)
+$ErrorActionPreference='Stop'
+[void][IO.Directory]::CreateDirectory((Join-Path $Output 'metadata'))
+[void][IO.Directory]::CreateDirectory((Join-Path $Output 'reflection'))
+$api=& $Compiler -Mode Api
+$query=$api.OpenQuery(@($Witness),'CilMethod','Vector','MetadataWitness','',1)
+try{$token=$query.Pull(1)[0].MethodToken}finally{$query.Dispose()}
+$method=$api.GetType()::ReadCliMethod($Witness,$token)
+if($method.Name -cne 'Vector' -or $method.Parameters.Length -ne 1 -or
+   $method.Return.Kind -ne [Reflection.Metadata.SignatureTypeCode]::SZArray -or
+   $method.Parameters[0].Parts[0].Kind -ne [Reflection.Metadata.SignatureTypeCode]::Int32){
+    throw 'Vector signature differs from the source declaration.'
+}
+try{
+    [void](& $Compiler -Mode AnalyzeCilIr -MetadataOnly -AssemblyPath $Witness -ClassName MetadataWitness -MethodNames Vector)
+    throw 'Scalar native profile accepted a vector signature.'
+}catch [NotSupportedException]{}
+$fileGraph=& $Compiler -Mode AnalyzeCilIr -MetadataOnly -AssemblyPath $Witness -ClassName MetadataWitness -MethodNames Apply
+& $Compiler -Mode NativeCil -MetadataOnly -AssemblyPath $Witness -ClassName MetadataWitness -MethodNames Apply -RuntimeDirectory $Runtime -OutputPath (Join-Path $Output 'metadata/witness.so') | Out-Null
+foreach($assembly in [AppDomain]::CurrentDomain.GetAssemblies()){
+    if($assembly.GetName().Name -ceq 'MetadataWitness'){throw 'File-based lowering loaded the input assembly.'}
+}
+$referenceGraph=& $Compiler -Mode AnalyzeCilIr -AssemblyPath $Witness -ClassName MetadataWitness -MethodNames Apply
+if($fileGraph.Source.MetadataToken -ne $referenceGraph.Source.MetadataToken -or
+   $fileGraph.Blocks.Length -ne $referenceGraph.Blocks.Length -or $fileGraph.Types.Count -ne $referenceGraph.Types.Count){
+    throw 'File and reflection acquisition shapes differ.'
+}
+& $Compiler -Mode NativeCil -AssemblyPath $Witness -ClassName MetadataWitness -MethodNames Apply -RuntimeDirectory $Runtime -OutputPath (Join-Path $Output 'reflection/witness.so') | Out-Null
+$left=[IO.File]::ReadAllBytes((Join-Path $Output 'metadata/witness.so'))
+$right=[IO.File]::ReadAllBytes((Join-Path $Output 'reflection/witness.so'))
+
+if([Convert]::ToHexString($left) -cne [Convert]::ToHexString($right)){throw 'Native artifacts differ.'}
+'Metadata signature, no input assembly load, scalar refusal and byte-identical native artifacts pass.'
 '@)
 }
 
@@ -23925,6 +23972,9 @@ class PscApi {
             }finally{$pe.Dispose()}
         }finally{$stream.Dispose()}
     }
+    static [PscCliMethodDeclaration] ReadCliMethod([string]$AssemblyPath,[int]$MethodToken){
+        return [PscCliAcquisition]::ReadMethod($AssemblyPath,$MethodToken)
+    }
     static [PscCatalogIdentity[]] ReadCatalogIdentities([string]$AssemblyPath){
         return [PscCatalogIdentityReader]::Read($AssemblyPath)
     }
@@ -24120,7 +24170,7 @@ Each realization supplies implementation and representation in its environment. 
 
 **Definition identity and continuity.** Semantic identity identifies the definition or referent. Revision identity identifies one developmental state. Acquisition identity identifies a particular acquisition. Realization identity identifies an executable or physical implementation. An operational handle identifies mediated access and lifetime within its domain. A content digest identifies the bytes of a representation. Keep these distinct.
 
-An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
+An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. ReadCliMethod acquires a method signature and CIL by its MethodDef token. AnalyzeCilIr and NativeCil accept -MetadataOnly for the admitted scalar profile. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
 
 **Foreign interoperability priorities.** Establish one typed ABI declaration path for native layout and calls, COM slots and activation, Android framework acquisition with JNI and Binder, callbacks with execution affinity, foreign ownership, and heterogeneous memory with fences. Acquire the existing Pwsh, Kokoroku and Subsystem mechanisms before adding implementations. Qualify PowerPad Direct2D perspective drawing, Media Foundation callback rundown and Android Canvas with the same binding machinery across the applicable execution paths. Windows, Android and Hexagon are primary targets. Linux and Wayland are secondary, with macOS a later realization. Keep independent native execution in the conformance scope, including the existing adb.ps1, codex.musl and PSC self-hosting workloads.
 
@@ -26039,6 +26089,146 @@ class PscCatalogIdentity {
     [Guid] $RevisionIdentity
     [Guid] $PredecessorRevisionIdentity
 }
+# A signature node is CTS metadata evidence scoped to its owning module.
+class PscCliTypeSignature {
+    [Reflection.Metadata.SignatureTypeCode] $Kind
+    [Reflection.Metadata.EntityHandle] $Referent
+    [bool] $IsValueType
+    [int] $ParameterIndex = -1
+    [PscCliTypeSignature[]] $Parts
+}
+class PscCliMethodDeclaration {
+    [Guid] $ModuleVersionId
+    [int] $MetadataToken
+    [string] $Namespace
+    [string] $Owner
+    [string] $Name
+    [Reflection.MethodAttributes] $Attributes
+    [Reflection.MethodImplAttributes] $Implementation
+    [Reflection.Metadata.SignatureHeader] $CallingConvention
+    [int] $GenericArity
+    [PscCliTypeSignature] $Return
+    [PscCliTypeSignature[]] $Parameters
+    [byte[]] $Cil
+    [int] $MaxStack
+    [bool] $InitLocals
+    [PscCliTypeSignature[]] $Locals
+    [Reflection.Metadata.ExceptionRegion[]] $ExceptionRegions
+}
+class PscCliAcquisition {
+    # Map only the intrinsic CTS scalars admitted by the existing IR lowering.
+    static [type] Scalar([PscCliTypeSignature]$Signature,[bool]$AllowVoid){
+        switch($Signature.Kind){
+            ([Reflection.Metadata.SignatureTypeCode]::Void) {if($AllowVoid){return [void]}}
+            ([Reflection.Metadata.SignatureTypeCode]::Boolean) {return [bool]}
+            ([Reflection.Metadata.SignatureTypeCode]::Int32) {return [int]}
+            ([Reflection.Metadata.SignatureTypeCode]::Int64) {return [long]}
+            ([Reflection.Metadata.SignatureTypeCode]::Single) {return [float]}
+            ([Reflection.Metadata.SignatureTypeCode]::Double) {return [double]}
+        }
+        throw [NotSupportedException]::new('Unsupported CLI scalar type: '+$Signature.Kind)
+    }
+    static [PscCliTypeSignature] Type([ref]$Cursor,[int]$Depth){
+        if($Depth -ge 64){throw [IO.InvalidDataException]::new('CLI signature nesting exceeds the admitted depth.')}
+        [Reflection.Metadata.BlobReader]$reader=$Cursor.Value
+        $type=[PscCliTypeSignature]::new()
+        $code=$reader.ReadByte()
+        $type.IsValueType=$code -eq 0x11
+        if($code -eq 0x11 -or $code -eq 0x12){$type.Kind=[Reflection.Metadata.SignatureTypeCode]::TypeHandle}
+        else{$type.Kind=[Reflection.Metadata.SignatureTypeCode]$code}
+        switch($type.Kind){
+            ([Reflection.Metadata.SignatureTypeCode]::TypeHandle) {
+                if($code -ne 0x11 -and $code -ne 0x12){throw [IO.InvalidDataException]::new('Missing CLI class or value type marker.')}
+                $type.Referent=$reader.ReadTypeHandle()
+                if($type.Referent.IsNil){throw [IO.InvalidDataException]::new('CLI signature has a nil type reference.')}
+            }
+            ([Reflection.Metadata.SignatureTypeCode]::GenericTypeParameter) {$type.ParameterIndex=$reader.ReadCompressedInteger()}
+            ([Reflection.Metadata.SignatureTypeCode]::GenericMethodParameter) {$type.ParameterIndex=$reader.ReadCompressedInteger()}
+            ([Reflection.Metadata.SignatureTypeCode]::SZArray) {
+                $type.Parts=[PscCliTypeSignature[]]::new(1)
+                $type.Parts[0]=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)
+            }
+            ([Reflection.Metadata.SignatureTypeCode]::ByReference) {
+                $type.Parts=[PscCliTypeSignature[]]::new(1)
+                $type.Parts[0]=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)
+            }
+            ([Reflection.Metadata.SignatureTypeCode]::Pointer) {
+                $type.Parts=[PscCliTypeSignature[]]::new(1)
+                $type.Parts[0]=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)
+            }
+            ([Reflection.Metadata.SignatureTypeCode]::GenericTypeInstance) {
+                $definition=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)
+                if($definition.Kind -ne [Reflection.Metadata.SignatureTypeCode]::TypeHandle){throw [IO.InvalidDataException]::new('Generic instance has no CLI type definition.')}
+                $count=$reader.ReadCompressedInteger()
+                if($count -le 0 -or $count -gt $reader.RemainingBytes){throw [IO.InvalidDataException]::new('Invalid CLI generic arity.')}
+                $type.Parts=[PscCliTypeSignature[]]::new($count+1)
+                $type.Parts[0]=$definition
+                for($i=1;$i -le $count;$i++){$type.Parts[$i]=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)}
+            }
+            default {
+                if([int]$type.Kind -lt 1 -or ([int]$type.Kind -gt 14 -and $type.Kind -notin
+                    [Reflection.Metadata.SignatureTypeCode]::IntPtr,[Reflection.Metadata.SignatureTypeCode]::UIntPtr,
+                    [Reflection.Metadata.SignatureTypeCode]::Object,[Reflection.Metadata.SignatureTypeCode]::TypedReference)){
+                    throw [NotSupportedException]::new('Unsupported CLI signature element: '+$type.Kind)
+                }
+            }
+        }
+        $Cursor.Value=$reader
+        return $type
+    }
+    static [PscCliMethodDeclaration] Method([Reflection.PortableExecutable.PEReader]$Pe,[Reflection.Metadata.MetadataReader]$Metadata,[Reflection.Metadata.MethodDefinitionHandle]$Handle){
+        $def=$Metadata.GetMethodDefinition($Handle)
+        $owner=$Metadata.GetTypeDefinition($def.GetDeclaringType())
+        $result=[PscCliMethodDeclaration]::new()
+        $result.ModuleVersionId=$Metadata.GetGuid($Metadata.GetModuleDefinition().Mvid)
+        $result.MetadataToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$Handle)
+        $result.Name=$Metadata.GetString($def.Name)
+        $result.Namespace=$Metadata.GetString($owner.Namespace)
+        $result.Owner=$Metadata.GetString($owner.Name)
+        $result.Attributes=$def.Attributes
+        $result.Implementation=$def.ImplAttributes
+        $sig=$Metadata.GetBlobReader($def.Signature)
+        $result.CallingConvention=$sig.ReadSignatureHeader()
+        if($result.CallingConvention.Kind -ne [Reflection.Metadata.SignatureKind]::Method){throw [IO.InvalidDataException]::new('Invalid CLI method signature header.')}
+        if($result.CallingConvention.IsGeneric){$result.GenericArity=$sig.ReadCompressedInteger()}
+        $count=$sig.ReadCompressedInteger()
+        if($count -ge $sig.RemainingBytes){throw [IO.InvalidDataException]::new('Invalid CLI method parameter count.')}
+        $result.Return=[PscCliAcquisition]::Type([ref]$sig,0)
+        $result.Parameters=[PscCliTypeSignature[]]::new($count)
+        for($i=0;$i -lt $count;$i++){$result.Parameters[$i]=[PscCliAcquisition]::Type([ref]$sig,0)}
+        if($sig.RemainingBytes){throw [IO.InvalidDataException]::new('Trailing CLI method signature bytes.')}
+        if(!$def.RelativeVirtualAddress){return $result}
+        if(($def.ImplAttributes -band [Reflection.MethodImplAttributes]::CodeTypeMask) -ne [Reflection.MethodImplAttributes]::IL){throw [NotSupportedException]::new('Method body does not contain CIL.')}
+        $body=[Reflection.Metadata.PEReaderExtensions]::GetMethodBody($Pe,$def.RelativeVirtualAddress)
+        $result.Cil=$body.GetILBytes()
+        $result.MaxStack=$body.MaxStack
+        $result.InitLocals=$body.LocalVariablesInitialized
+        $result.ExceptionRegions=[Reflection.Metadata.ExceptionRegion[]]$body.ExceptionRegions
+        if(!$body.LocalSignature.IsNil){
+            $sig=$Metadata.GetBlobReader($Metadata.GetStandaloneSignature($body.LocalSignature).Signature)
+            if($sig.ReadSignatureHeader().Kind -ne [Reflection.Metadata.SignatureKind]::LocalVariables){throw [IO.InvalidDataException]::new('Invalid CLI local signature header.')}
+            $count=$sig.ReadCompressedInteger()
+            if($count -gt $sig.RemainingBytes){throw [IO.InvalidDataException]::new('Invalid CLI local count.')}
+            $result.Locals=[PscCliTypeSignature[]]::new($count)
+            for($i=0;$i -lt $count;$i++){$result.Locals[$i]=[PscCliAcquisition]::Type([ref]$sig,0)}
+            if($sig.RemainingBytes){throw [IO.InvalidDataException]::new('Trailing CLI local signature bytes.')}
+        }
+        return $result
+    }
+    static [PscCliMethodDeclaration] ReadMethod([string]$Path,[int]$Token){
+        $row=$Token -band 0xffffff
+        if(($Token -shr 24) -ne 6 -or !$row){throw [ArgumentOutOfRangeException]::new('Token')}
+        $stream=[IO.File]::OpenRead([PscTreeText]::FullPath($Path))
+        try{
+            $pe=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+            try{
+                $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+                if($row -gt $metadata.MethodDefinitions.Count){throw [ArgumentOutOfRangeException]::new('Token')}
+                return [PscCliAcquisition]::Method($pe,$metadata,[Reflection.Metadata.Ecma335.MetadataTokens]::MethodDefinitionHandle($row))
+            }finally{$pe.Dispose()}
+        }finally{$stream.Dispose()}
+    }
+}
 class PscCatalogIdentityReader {
     static [byte[]] MappedField([Reflection.PortableExecutable.PEReader]$Pe,[Reflection.Metadata.MetadataReader]$Metadata,[long]$FileLength,[int]$FieldToken){
         if(($FieldToken -shr 24) -ne 4 -or ($FieldToken -band 0xffffff) -eq 0){
@@ -26148,20 +26338,21 @@ class PscCatalogIdentityReader {
             }
         }
         if(!$rootToken -or $fields.Count -ne 4){throw [IO.InvalidDataException]::new('Incomplete catalog identity schema.')}
-        $rva=0
+        $initializer=[Reflection.Metadata.MethodDefinitionHandle]::new()
         foreach($methodHandle in $catalog.GetMethods()){
             $method=$metadata.GetMethodDefinition($methodHandle)
             if($metadata.GetString($method.Name) -cne '.cctor'){continue}
-            if($rva -or $method.RelativeVirtualAddress -le 0 -or
-               ($method.ImplAttributes -band [Reflection.MethodImplAttributes]::CodeTypeMask) -ne [Reflection.MethodImplAttributes]::IL){
-                throw [IO.InvalidDataException]::new('Unexpected catalog initializer.')
-            }
-            $rva=$method.RelativeVirtualAddress
+            if(!$initializer.IsNil){throw [IO.InvalidDataException]::new('Duplicate catalog initializer.')}
+            $initializer=$methodHandle
         }
-        if(!$rva){throw [IO.InvalidDataException]::new('Missing catalog initializer.')}
-        $body=[Reflection.Metadata.PEReaderExtensions]::GetMethodBody($Pe,$rva)
-        if($body.ExceptionRegions.Length){throw [IO.InvalidDataException]::new('Unexpected catalog exception regions.')}
-        $cursor=[PscCilByteCursor]::Create($body.GetILBytes())
+        if($initializer.IsNil){throw [IO.InvalidDataException]::new('Missing catalog initializer.')}
+        $declaration=[PscCliAcquisition]::Method($Pe,$metadata,$initializer)
+        if(!$declaration.Cil.Length -or $declaration.ExceptionRegions.Length -or $declaration.Parameters.Length -or
+           $declaration.CallingConvention.IsInstance -or $declaration.GenericArity -or
+           $declaration.Return.Kind -ne [Reflection.Metadata.SignatureTypeCode]::Void){
+            throw [IO.InvalidDataException]::new('Unexpected catalog initializer shape.')
+        }
+        $cursor=[PscCilByteCursor]::Create($declaration.Cil)
         $list=[Collections.Generic.List[PscCilInstruction]]::new()
         while($null -ne ($op=[PscCilByteCursor]::Next($cursor))){
             if($op.Opcode.FlowControl -notin [Reflection.Emit.FlowControl]::Next,[Reflection.Emit.FlowControl]::Return -and
@@ -26952,26 +27143,33 @@ function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell
         Assert-PscCilType $local.LocalType $Method.Module.Assembly
         $shape.LocalTypes[$local.LocalIndex]=$local.LocalType
     }
+    return Read-PscCilInstructions $result $bytes $Method -BorrowedCell:$BorrowedCell
+}
+
+function Read-PscCilInstructions {
+    [OutputType([PscCilMethod])]
+    param([PscCilMethod]$Result,[byte[]]$Bytes,[AllowNull()][Reflection.MethodInfo]$Method,[switch]$BorrowedCell)
+    $shape=$Result.Shape
     # Admit the concrete projection instruction family; extend only with tests.
     $allowed=[Collections.Generic.HashSet[string]]::new([string[]]('add add.ovf br br.s brfalse brfalse.s brtrue brtrue.s call callvirt castclass ceq cgt cgt.un clt conv.i4 conv.r4 conv.r8 div dup endfinally isinst ldarg.0 ldarg.1 ldarg.2 ldarg.3 ldarg ldarg.s ldc.i4 ldc.i4.m1 ldc.i4.0 ldc.i4.1 ldc.i4.2 ldc.i4.3 ldc.i4.4 ldc.i4.5 ldc.i4.6 ldc.i4.7 ldc.i4.8 ldc.i4.s ldc.r8 ldc.r4 ldc.i8 ldelem.r4 ldelem.ref ldfld ldlen ldloc.0 ldloc.1 ldloc.2 ldloc.3 ldloc.s ldloc ldnull leave leave.s mul mul.ovf neg newarr nop pop ret stelem.r4 stloc.0 stloc.1 stloc.2 stloc.3 stloc.s stloc sub sub.ovf'.Split(' ')),[StringComparer]::Ordinal)
     if($BorrowedCell){[void]$allowed.Add('ldind.r4');[void]$allowed.Add('stind.r4')}
-    $list=[Collections.Generic.List[PscCilInstruction]]::new(); $i=0; $decoder=[PscCilByteCursor]::Create($bytes)
-    while ($i -lt $bytes.Length) {
+    $list=[Collections.Generic.List[PscCilInstruction]]::new(); $i=0; $decoder=[PscCilByteCursor]::Create($Bytes)
+    while ($i -lt $Bytes.Length) {
         $r=[PscCilByteCursor]::Next($decoder);$i=$r.Offset+$r.Opcode.Size; if (!$allowed.Contains($r.Opcode.Name)) { throw "Unsupported CIL opcode $($r.Opcode.Name) at $($r.Offset)." }
         switch ($r.Opcode.OperandType) {
-            InlineNone {}
-            ShortInlineVar { $r.Operand=[byte]$bytes[$i];$i++ }
-            InlineVar { $r.Operand=[BitConverter]::ToUInt16($bytes,$i);$i+=2 }
-            ShortInlineI { $v=[int]$bytes[$i];$i++;if($v -ge 128){$v-=256};$r.Operand=[sbyte]$v }
-            InlineI { $r.Operand=[BitConverter]::ToInt32($bytes,$i);$i+=4 }
-            InlineI8 { $r.Operand=[BitConverter]::ToInt64($bytes,$i);$i+=8 }
-            ShortInlineR { $r.Operand=[BitConverter]::ToSingle($bytes,$i);$i+=4 }
-            InlineR { $r.Operand=[BitConverter]::ToDouble($bytes,$i);$i+=8 }
-            ShortInlineBrTarget { $v=[int]$bytes[$i];$i++;if($v -ge 128){$v-=256};$r.Operand=[int]($i+$v) }
-            InlineBrTarget { $v=[BitConverter]::ToInt32($bytes,$i);$i+=4;$r.Operand=[int]($i+$v) }
-            InlineMethod { $token=[BitConverter]::ToInt32($bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveMethod($token) }
-            InlineField { $token=[BitConverter]::ToInt32($bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveField($token) }
-            InlineType { $token=[BitConverter]::ToInt32($bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveType($token) }
+            ([Reflection.Emit.OperandType]::InlineNone) {}
+            ([Reflection.Emit.OperandType]::ShortInlineVar) { $r.Operand=[byte]$Bytes[$i];$i++ }
+            ([Reflection.Emit.OperandType]::InlineVar) { $r.Operand=[BitConverter]::ToUInt16($Bytes,$i);$i+=2 }
+            ([Reflection.Emit.OperandType]::ShortInlineI) { $v=[int]$Bytes[$i];$i++;if($v -ge 128){$v-=256};$r.Operand=[sbyte]$v }
+            ([Reflection.Emit.OperandType]::InlineI) { $r.Operand=[BitConverter]::ToInt32($Bytes,$i);$i+=4 }
+            ([Reflection.Emit.OperandType]::InlineI8) { $r.Operand=[BitConverter]::ToInt64($Bytes,$i);$i+=8 }
+            ([Reflection.Emit.OperandType]::ShortInlineR) { $r.Operand=[BitConverter]::ToSingle($Bytes,$i);$i+=4 }
+            ([Reflection.Emit.OperandType]::InlineR) { $r.Operand=[BitConverter]::ToDouble($Bytes,$i);$i+=8 }
+            ([Reflection.Emit.OperandType]::ShortInlineBrTarget) { $v=[int]$Bytes[$i];$i++;if($v -ge 128){$v-=256};$r.Operand=[int]($i+$v) }
+            ([Reflection.Emit.OperandType]::InlineBrTarget) { $v=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=[int]($i+$v) }
+            ([Reflection.Emit.OperandType]::InlineMethod) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveMethod($token) }
+            ([Reflection.Emit.OperandType]::InlineField) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveField($token) }
+            ([Reflection.Emit.OperandType]::InlineType) { if($null -eq $Method){throw [NotSupportedException]::new('CLI token operand requires file-based reference binding.')}; $token=[BitConverter]::ToInt32($Bytes,$i);$i+=4;$r.Operand=$Method.Module.ResolveType($token) }
             default { throw "Unsupported CIL operand $($r.Opcode.OperandType)." }
         }
         if ($r.Operand -is [Reflection.MemberInfo]) {
@@ -26985,15 +27183,42 @@ function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell
         }
         if($i -ne $r.EndOffset){throw "CIL operand extent mismatch at $($r.Offset)."}; $r.OperandResolved=$true; $list.Add($r)
     }
-    $result.Instructions=$list.ToArray()
-    $offsets=[Collections.Generic.HashSet[int]]::new(); foreach ($r in $result.Instructions) { [void]$offsets.Add($r.Offset) }
-    foreach ($r in $result.Instructions) { if ($r.Opcode.OperandType -in [Reflection.Emit.OperandType]::InlineBrTarget,[Reflection.Emit.OperandType]::ShortInlineBrTarget -and !$offsets.Contains([int]$r.Operand)) { throw "Invalid branch target at $($r.Offset)." } }
+    $Result.Instructions=$list.ToArray()
+    $offsets=[Collections.Generic.HashSet[int]]::new(); foreach ($r in $Result.Instructions) { [void]$offsets.Add($r.Offset) }
+    foreach ($r in $Result.Instructions) { if ($r.Opcode.OperandType -in [Reflection.Emit.OperandType]::InlineBrTarget,[Reflection.Emit.OperandType]::ShortInlineBrTarget -and !$offsets.Contains([int]$r.Operand)) { throw "Invalid branch target at $($r.Offset)." } }
     foreach ($h in $shape.Handlers) {
         if (!$offsets.Contains($h.TryOffset) -or !$offsets.Contains($h.HandlerOffset) -or !$offsets.Contains($h.HandlerOffset+$h.HandlerLength)) { throw 'Invalid exception region boundaries.' }
-        $last=$result.Instructions | Where-Object EndOffset -eq ($h.HandlerOffset+$h.HandlerLength)
+        $last=$Result.Instructions | Where-Object EndOffset -eq ($h.HandlerOffset+$h.HandlerLength)
         if ($last.Opcode.Name -ne 'endfinally') { throw 'Finally region must end with endfinally.' }
     }
-    return $result
+    return $Result
+}
+
+function Read-PscCliScalarMethod {
+    [OutputType([PscCilMethod])]
+    param([PscCliMethodDeclaration]$Declaration)
+    $required=[Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static
+    if(($Declaration.Attributes -band ([Reflection.MethodAttributes]::MemberAccessMask -bor [Reflection.MethodAttributes]::Static)) -ne $required -or
+       $Declaration.CallingConvention.IsInstance -or $Declaration.GenericArity -or
+       $Declaration.CallingConvention.CallingConvention -ne [Reflection.Metadata.SignatureCallingConvention]::Default -or
+       !$Declaration.Cil.Length -or $Declaration.ExceptionRegions.Length){
+        throw [NotSupportedException]::new('File-based scalar projection requires public static CIL with no generic parameters or exception regions.')
+    }
+    $shape=[PscCilMethodShape]::new()
+    $shape.Name=$Declaration.Name
+    $shape.ModuleVersionId=$Declaration.ModuleVersionId
+    $shape.MetadataToken=$Declaration.MetadataToken
+    $shape.InitLocals=$Declaration.InitLocals
+    $shape.Length=$Declaration.Cil.Length
+    $shape.Handlers=[PscCilFinallyRegion[]]::new(0)
+    $shape.ReturnType=[PscCliAcquisition]::Scalar($Declaration.Return,$true)
+    $shape.ParameterTypes=[type[]]::new($Declaration.Parameters.Length)
+    for($i=0;$i -lt $shape.ParameterTypes.Length;$i++){$shape.ParameterTypes[$i]=[PscCliAcquisition]::Scalar($Declaration.Parameters[$i],$false)}
+    $shape.LocalTypes=[type[]]::new($Declaration.Locals.Length)
+    for($i=0;$i -lt $shape.LocalTypes.Length;$i++){$shape.LocalTypes[$i]=[PscCliAcquisition]::Scalar($Declaration.Locals[$i],$false)}
+    $method=[PscCilMethod]::new()
+    $method.Shape=$shape
+    return Read-PscCilInstructions $method $Declaration.Cil $null
 }
 
 # Typed CIL stack elimination. Blocks carry explicit incoming virtual values;
@@ -27464,21 +27689,56 @@ function Write-PscAcquiredCil([PscCilMethod] $Body,[Reflection.Emit.MethodBuilde
     }
 }
 
-function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[string[]] $MethodNames,[string] $OutputPath,[bool] $Deterministic,[switch]$Ir,[switch]$Analyze,[switch]$NativeLeaf,[switch]$BorrowedCell) {
+function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[string[]] $MethodNames,[string] $OutputPath,[bool] $Deterministic,[switch]$Ir,[switch]$Analyze,[switch]$NativeLeaf,[switch]$BorrowedCell,[switch]$MetadataOnly) {
     if($BorrowedCell -and !$NativeLeaf){throw 'Borrowed cell ABI requires NativeCil'}
     if (!$AssemblyPath -or !$ClassName -or !$MethodNames.Length -or (!$OutputPath -and !$Analyze)) { throw 'ImportCil requires AssemblyPath, ClassName, MethodNames and OutputPath.' }
     $inputPath=[PscTreeText]::FullPath($AssemblyPath);$output='';if(!$Analyze){$output=[PscTreeText]::FullPath($OutputPath)}
     if ($inputPath -eq $output) { throw 'Cannot overwrite the input assembly.' }
-    # Explicitly trusted input. Resolve referenced types through the host for this
-    # bounded milestone; no independent type loader or native execution yet.
-    $source=[Reflection.Assembly]::LoadFrom($inputPath)
-    if (![string]::Equals([IO.Path]::GetFullPath($source.Location),$inputPath,$(if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}))) { throw 'Host resolved a different input assembly location.' }
-    $type=$source.GetType($ClassName,$true,$false)
     $bodies=[Collections.Generic.List[PscCilMethod]]::new()
-    foreach ($name in $MethodNames) {
-        $members=@($type.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly') | Where-Object Name -CEQ $name)
-        if ($members.Count -ne 1) { throw "Expected one admitted source method named $name." }
-        $bodies.Add((Read-PscCilMethod $members[0] -BorrowedCell:$BorrowedCell))
+    if($MetadataOnly){
+        if($BorrowedCell){throw [NotSupportedException]::new('Metadata-only borrowed cell lowering is unavailable.')}
+        $stream=[IO.File]::OpenRead($inputPath)
+        try{
+            $pe=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+            try{
+                $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+                $owner=[Reflection.Metadata.TypeDefinitionHandle]::new()
+                foreach($handle in $metadata.TypeDefinitions){
+                    $type=$metadata.GetTypeDefinition($handle)
+                    if(!$type.GetDeclaringType().IsNil){continue}
+                    $name=$metadata.GetString($type.Name)
+                    $namespace=$metadata.GetString($type.Namespace)
+                    if($namespace){$name=$namespace+'.'+$name}
+                    if($name -cne $ClassName){continue}
+                    if(!$owner.IsNil -or $type.GetGenericParameters().Count){throw [IO.InvalidDataException]::new('Expected one nongeneric CLI declaring type.')}
+                    $owner=$handle
+                }
+                if($owner.IsNil){throw [IO.InvalidDataException]::new('CLI declaring type not found.')}
+                $methods=$metadata.GetTypeDefinition($owner).GetMethods()
+                foreach($name in $MethodNames){
+                    $selected=[Reflection.Metadata.MethodDefinitionHandle]::new()
+                    foreach($handle in $methods){
+                        $method=$metadata.GetMethodDefinition($handle)
+                        if($metadata.GetString($method.Name) -cne $name){continue}
+                        if(!$selected.IsNil){throw [IO.InvalidDataException]::new('CLI method lookup is ambiguous: '+$name)}
+                        $selected=$handle
+                    }
+                    if($selected.IsNil){throw [IO.InvalidDataException]::new('CLI method not found: '+$name)}
+                    $bodies.Add((Read-PscCliScalarMethod ([PscCliAcquisition]::Method($pe,$metadata,$selected))))
+                }
+            }finally{$pe.Dispose()}
+        }finally{$stream.Dispose()}
+    }else{
+        # Explicitly trusted input. Resolve referenced types through the host for this
+        # bounded milestone; no independent type loader or native execution yet.
+        $source=[Reflection.Assembly]::LoadFrom($inputPath)
+        if (![string]::Equals([IO.Path]::GetFullPath($source.Location),$inputPath,$(if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}))) { throw 'Host resolved a different input assembly location.' }
+        $type=$source.GetType($ClassName,$true,$false)
+        foreach ($name in $MethodNames) {
+            $members=@($type.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly') | Where-Object Name -CEQ $name)
+            if ($members.Count -ne 1) { throw "Expected one admitted source method named $name." }
+            $bodies.Add((Read-PscCilMethod $members[0] -BorrowedCell:$BorrowedCell))
+        }
     }
     $graphs=[Collections.Generic.List[PscIrMethod]]::new()
     if($Ir -or $Analyze -or $NativeLeaf){foreach($b in $bodies){$g=ConvertTo-PscIr $b;$graphs.Add($g);$edgeCount=0;foreach($block in $g.Blocks){$edgeCount+=$block.Edges.Length};[Console]::WriteLine("IR $($b.Shape.Name): blocks=$($g.Blocks.Length) values=$($g.Types.Count) edges=$edgeCount exception_regions=$($b.Shape.Handlers.Length)")}}
@@ -30042,9 +30302,9 @@ Full command help and live mode inventory follow.
             if ($null -eq $MethodAst) { throw 'Expression requires -MethodAst.' }
             ConvertTo-TypedExpression -MethodAst $MethodAst
         }
-        'AnalyzeCilIr' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -Analyze }
+        'AnalyzeCilIr' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -Analyze -MetadataOnly:$MetadataOnly }
         'VerifyNativeLeaf' { [void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory 'NativeEncoding.dll')); Test-PscX64LeafAbi ([IO.File]::ReadAllBytes([PscTreeText]::FullPath($AssemblyPath))) $NativeFrameBytes $NativeIntegerArguments $NativeFloatArguments $NativeReturnKind -BorrowedCell:$NativeBorrowedCell }
-        'NativeCil' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic -NativeLeaf -BorrowedCell:$NativeBorrowedCell }
+        'NativeCil' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic -NativeLeaf -BorrowedCell:$NativeBorrowedCell -MetadataOnly:$MetadataOnly }
         'ImportCilIr' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic -Ir }
         'ImportCil' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic }
         'Inspect' { Test-LoweredAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames }
