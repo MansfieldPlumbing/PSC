@@ -6990,6 +6990,46 @@ foreach($class in 'ParticipantStaticRefusal','ParticipantTypeRefusal','Participa
     }
 }
 '@)
+    [PscSourceResource]::new('Tests/Test-ScriptTypeDefinitionIdentity.ps1', @'
+param([Parameter(Mandatory)][string]$Runtime)
+$ErrorActionPreference='Stop'
+[void][Reflection.Assembly]::LoadFrom((Join-Path $Runtime 'HandleTable.dll'))
+[void][Reflection.Assembly]::LoadFrom((Join-Path $Runtime 'ScriptType.dll'))
+function New-SourceReference {
+    [OutputType([ScriptTypeReference])]
+    param([ScriptTypeContract] $Definition,[string]$Spelling)
+    $reference=[ScriptTypeReference]::new()
+    $reference.Kind=[ScriptTypeReferenceKind]::Source
+    $reference.Definition=$Definition
+    $reference.Spelling=$Spelling
+    return $reference
+}
+$original=[ScriptTypeContract]::new()
+$original.Name='Witness'
+$independent=[ScriptTypeContract]::new()
+$independent.Name='Witness'
+$anotherView=[ScriptTypeContract]::new()
+$anotherView.Name='Witness'
+# A second descriptor is a verifier control for the same semantic identity.
+# This does not assert that identity has an artifact persistence protocol.
+$anotherView.DefinitionIdentity=[byte[]]$original.DefinitionIdentity.Clone()
+$left=New-SourceReference $original 'Witness'
+$alias=New-SourceReference $original 'Alias'
+$copy=New-SourceReference $anotherView 'Other spelling'
+$other=New-SourceReference $independent 'Witness'
+if($original.DefinitionIdentity.Length -ne 16 -or
+   [object]::ReferenceEquals($original,$anotherView) -or
+   ![ScriptTypeReference]::Same($left,$alias) -or ![ScriptTypeReference]::Same($left,$copy) -or
+   [ScriptTypeReference]::Same($left,$other)){
+    throw 'Definition identity was replaced by managed identity or spelling.'
+}
+$anotherView.DefinitionIdentity[0]=$anotherView.DefinitionIdentity[0] -bxor 1
+if([ScriptTypeReference]::Same($left,$copy)){throw 'The identity comparison missed a one-bit perturbation.'}
+$original.DefinitionIdentity=[byte[]]::new(16)
+$anotherView.DefinitionIdentity=[byte[]]::new(16)
+if([ScriptTypeReference]::Same($left,$copy)){throw 'The empty identity was admitted.'}
+'ScriptType definition identity controls passed.'
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -7061,7 +7101,7 @@ class ScriptTypeReference {
     [ScriptTypeReference[]] $Arguments
     static [bool] Same([ScriptTypeReference]$Reference,[ScriptTypeReference]$Other){
         if($null -eq $Reference -or $null -eq $Other -or $Reference.Kind -ne $Other.Kind){return $false}
-        if($Reference.Kind -eq [ScriptTypeReferenceKind]::Source){return $null -ne $Reference.Definition -and [object]::ReferenceEquals($Reference.Definition,$Other.Definition)}
+        if($Reference.Kind -eq [ScriptTypeReferenceKind]::Source){return [ScriptTypeContract]::SameDefinition($Reference.Definition,$Other.Definition)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Clr){return ![string]::IsNullOrEmpty($Reference.ClrIdentity) -and [string]::Equals($Reference.ClrIdentity,$Other.ClrIdentity,[StringComparison]::Ordinal)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Array){return $Reference.Rank -eq $Other.Rank -and $null -ne $Reference.Element -and [ScriptTypeReference]::Same($Reference.Element,$Other.Element)}
         if($Reference.Kind -ne [ScriptTypeReferenceKind]::Generic -or $null -eq $Reference.Element -or ![ScriptTypeReference]::Same($Reference.Element,$Other.Element) -or $Reference.Arguments.Length -ne $Other.Arguments.Length){return $false}
@@ -7136,6 +7176,21 @@ class ScriptTypeBinding {
     static [ScriptTypeBinding] Create([ScriptTypeContract]$Owner, [ScriptTypeMember]$Member, [ScriptTypeReference[]]$Arguments){ [ScriptTypeBinding]$recordValue=[ScriptTypeBinding]::new(); $recordValue.Owner=$Owner;$recordValue.Member=$Member;$recordValue.Arguments=$Arguments; return $recordValue }
 }
 class ScriptTypeContract {
+    # Identity is issued once per acquired definition. Persisting and restoring
+    # this identity requires an explicit artifact contract.
+    [System.Runtime.Serialization.IgnoreDataMember()] hidden [byte[]] $DefinitionIdentity = [Guid]::NewGuid().ToByteArray()
+    static [bool] SameDefinition([ScriptTypeContract]$Left,[ScriptTypeContract]$Right){
+        if($null -eq $Left -or $null -eq $Right -or $null -eq $Left.DefinitionIdentity -or
+           $null -eq $Right.DefinitionIdentity -or $Left.DefinitionIdentity.Length -ne 16 -or
+           $Right.DefinitionIdentity.Length -ne 16){return $false}
+        [bool]$present=$false
+        for([int]$i=0;$i -lt 16;$i++){
+            [byte]$value=$Left.DefinitionIdentity[$i]
+            if($value -ne $Right.DefinitionIdentity[$i]){return $false}
+            if($value -ne [byte]0){$present=$true}
+        }
+        return $present
+    }
     # A sealed semantic layout retains member identity and exact scalar widths.
     # Storage offsets count four-byte units, including alignment padding.
     hidden [ScriptTypeMember[]] $StorageMembers
@@ -23829,6 +23884,8 @@ ScriptType owns semantic definitions, composition, binding and invocation. Disco
 
 Each realization supplies implementation and representation in its environment. A COM interface pointer, JNI reference, Binder reference, managed object, native allocation or remote reference is evidence or an operational participant at that boundary. Foreign acquisition declares its ownership, borrowing, duplication, transfer, release and failure obligations. Allocation, mapping, view, layout, accessibility and synchronization are distinct. Sharing a physical allocation requires compatible access and synchronization. A retained assembly can carry typed definitions, source revisions and executable artifacts independently of a live realization.
 
+Source type reference equality compares a typed definition identity issued per acquisition. Independent acquisitions remain distinct even when their names and source bytes agree. References within one retained acquisition share that identity. Persisting or restoring definition identity still requires an explicit artifact contract. Managed descriptor identity checks and retained graph coordinates outside this comparison remain separate migration work.
+
 **Presentation priority.** A viewport relates content, a presentation region and an interaction context. Content identity survives use by multiple viewports. Transform, clipping, hit testing, focus, selection, pointer capture and damage belong to the relevant presentation or interaction relationship. Commands expose enumerable ScriptType operations with contextual availability and independently projected presentation metadata. Acquire shared interaction and viewport composition before multiplying Android Canvas and Windows Direct2D/DirectComposition code. Reuse existing lifetime and binding faculties. The first foreign-binding witnesses should preserve one typed declaration across source-host and compiled invocation, with independently checked layout, slot, callback and release behavior.
 
 
@@ -24485,6 +24542,15 @@ function Complete-PscStaticGraph {
         $value = $Graph.Instances[$i]; $target = $Graph.Types[$i]
         $instance = [Linq.Expressions.Expression]::Convert([Linq.Expressions.Expression]::ArrayAccess($Graph.Table, [Linq.Expressions.Expression]::Constant($i)), $target)
         foreach ($property in [PscClassModel]::Fields($Graph.Models[$target.Name].Properties,$false,$false)) {
+            $transient=$false
+            foreach($attribute in $property.Attributes){
+                if($attribute -is [System.Management.Automation.Language.AttributeAst] -and
+                   $attribute.TypeName.GetReflectionType() -eq [System.Runtime.Serialization.IgnoreDataMemberAttribute]){
+                    $transient=$true
+                    break
+                }
+            }
+            if($transient){continue}
             $field = $target.GetField($property.Name, $instanceFields)
             $source = $value.GetType().GetProperty($property.Name)
             if ($null -eq $field -or $null -eq $source) { throw "Static data instance of $($target.Name) has no property $($property.Name)." }
