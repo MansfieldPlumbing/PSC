@@ -6737,12 +6737,289 @@ try {
     [IO.Directory]::Delete($work,$true)
 }
 '@)
+    [PscSourceResource]::new('Tests/Test-ReceiverExplicitization.ps1', @'
+param(
+    [Parameter(Mandatory)][string]$Compiler,
+    [Parameter(Mandatory)][string]$Parent,
+    [Parameter(Mandatory)][string]$Binary,
+    [switch]$ObservationsOnly
+)
+$ErrorActionPreference='Stop'
+function Read-QueryObservations {
+    [OutputType([string])]
+    param([string]$Runner,[string]$AssemblyPath,[string]$SourcePath)
+    foreach($kind in 'CilMethod','CilOp','Declaration','MemberAccess'){
+        $path=$AssemblyPath
+        if($kind -in 'Declaration','MemberAccess'){$path=$SourcePath}
+        $query=& $Runner -Mode Query -QueryPath $path -QueryKind $kind -QueryTake 37
+        try{
+            do{
+                $hits=$query.Pull(4)
+                foreach($hit in $hits){
+                    [string]::Join('|',@($kind,$hit.Name,$hit.Owner,$hit.StartOffset,$hit.EndOffset,$hit.MethodToken))
+                }
+            }while($hits.Length)
+            $coverage=$query.Coverage()
+            if($coverage.ReadFailures -or $coverage.ParseFailures){throw 'Query observation failed.'}
+            [string]::Join('|',@($coverage.Status,$coverage.Matches,$coverage.BodiesOpened,$coverage.InstructionsExamined,
+                $coverage.ArtifactsCompleted,$coverage.VisitorCallbacks,$coverage.StoppedByLimit))
+        }finally{$query.Dispose()}
+    }
+}
+if($ObservationsOnly){Read-QueryObservations $Compiler $Binary $Parent;return}
+$api=. $Compiler -Mode Api
+$baseline=$api.OpenDocument($Parent)
+$candidate=$api.OpenDocument($Compiler)
+foreach($family in 'PscCilByteCursor','PscQuerySpec'){
+    $name='Next';$participant='cursor'
+    if($family -eq 'PscQuerySpec'){$name='Matches';$participant='spec'}
+    $original=$baseline.Find('Declaration',$name,$family,1)[0]
+    $current=$candidate.Find('Declaration',$name,$family,1)[0]
+    $declarations=@(foreach($statement in $original.Target.Parent.Parent.Statements){
+        if($statement -is [System.Management.Automation.Language.TypeDefinitionAst]){$statement}
+    })
+    $proposal=New-PscReceiverStorageEdit -Method $original.Target -Declarations $declarations -Participant $participant
+    if($proposal.Replacement -cne $current.Target.Extent.Text){
+        Write-Host $proposal.Replacement
+        throw "Proposal does not reproduce $family.$name"
+    }
+    "$family.$name has $($proposal.StorageUses.Count) resolved receiver occurrences."
+}
+function Assert-Refusal {
+    [OutputType([void])]
+    param([PscDocument]$Document,[string]$Owner,[string]$Name,[string]$Expected,[string]$Participant='Probe')
+    $doc=$Document
+    $matches=$doc.Find('Declaration',$Name,$Owner,8)
+    $match=$null
+    foreach($item in $matches){
+        if($item.Target -is [System.Management.Automation.Language.FunctionMemberAst]){$match=$item;break}
+    }
+    if($null -eq $match){throw "Missing refusal case $Owner.$Name"}
+    $refused=$false
+    try{[void](New-PscReceiverStorageEdit -Method $match.Target -Declarations @($match.Target.Parent) -Participant $Participant)}
+    catch{$refused=$_.Exception.Message.Contains($Expected);if(!$refused){throw}}
+    if(!$refused){throw "Unexpected admission for $Owner.$Name"}
+}
+
+Assert-Refusal $baseline 'PscSourceQueryVisitor' 'VisitCommand' 'without explicit bases'
+Assert-Refusal $baseline 'SmaProject' 'Graph' 'outside direct source storage'
+Assert-Refusal $baseline 'PscDocument' 'Replace' 'Overloaded'
+Assert-Refusal $baseline 'PscQuerySpec' 'PscQuerySpec' 'typed instance operation'
+
+$hostPath=[Environment]::ProcessPath
+$expected=@(& $hostPath -NoProfile -File $PSCommandPath -Compiler $Parent -Parent $Parent -Binary $Binary -ObservationsOnly)
+if($LASTEXITCODE -ne 0){throw 'Parent query execution failed.'}
+$observed=@(& $hostPath -NoProfile -File $PSCommandPath -Compiler $Compiler -Parent $Parent -Binary $Binary -ObservationsOnly)
+if($LASTEXITCODE -ne 0){throw 'Candidate query execution failed.'}
+if($expected.Length -ne 152 -or [string]::Join([char]10,$expected) -cne [string]::Join([char]10,$observed)){
+    throw 'Candidate and parent query observations differ.'
+}
+"Matched $($observed.Length) parent query and coverage observations."
+'@)
+    [PscSourceResource]::new('Tests/TypedAstPredicateWitness.ps1', @'
+class PredicateWitness {
+    static [int] Run([int]$Value) { return $Value + 1 }
+}
+[Console]::WriteLine([PredicateWitness]::Run(41))
+'@)
+    [PscSourceResource]::new('Tests/Test-TypedAstPredicateBatch.ps1', @'
+param(
+    [Parameter(Mandatory)][string]$Compiler,
+    [Parameter(Mandatory)][string]$Parent,
+    [Parameter(Mandatory)][string]$Evidence
+)
+$ErrorActionPreference='Stop'
+if([IO.Directory]::Exists($Evidence)){throw 'A fresh evidence directory is required.'}
+[void][IO.Directory]::CreateDirectory($Evidence)
+$witness=Join-Path $PSScriptRoot 'TypedAstPredicateWitness.ps1'
+$hostPath=[Environment]::ProcessPath
+$output=& $hostPath -NoProfile -File $witness
+if($LASTEXITCODE -ne 0 -or $output -cne '42'){throw 'Stock SMA witness did not print 42.'}
+$hashes=[Collections.Generic.List[string]]::new()
+foreach($role in 'parent','candidate'){
+    $runner=$Parent
+    if($role -ceq 'candidate'){$runner=$Compiler}
+    $directory=Join-Path $Evidence $role
+    [void][IO.Directory]::CreateDirectory($directory)
+    $assembly=Join-Path $directory 'Witness.dll'
+    & $hostPath -NoProfile -File $runner -Mode Compile -SourcePath $witness -Program -OutputPath $assembly -Deterministic | Out-Null
+    if($LASTEXITCODE -ne 0){throw "Compilation failed for $role"}
+    $hashes.Add((Get-FileHash -LiteralPath $assembly).Hash)
+    $entry=[Reflection.Assembly]::LoadFile($assembly).EntryPoint
+    $stdout=[Console]::Out
+    $capture=[IO.StringWriter]::new()
+    try{
+        [Console]::SetOut($capture)
+        if($entry.GetParameters().Count){[void]$entry.Invoke($null,[object[]](,[string[]]@()))}
+        else{[void]$entry.Invoke($null,$null)}
+        if($capture.ToString().TrimEnd() -cne '42'){throw "Compiled execution differs for $role"}
+    }finally{[Console]::SetOut($stdout);$capture.Dispose()}
+}
+if($hashes[0] -cne $hashes[1]){throw 'Parent and candidate managed images differ.'}
+
+$api=. $Compiler -Mode Api
+$parentDoc=$api.OpenDocument($Parent)
+$candidateDoc=$api.OpenDocument($Compiler)
+$before=$parentDoc.Find('Call','FindAll','',256)
+$after=$candidateDoc.Find('Call','FindAll','',256)
+if($before.Length -ne $after.Length -or $before.Length -eq 256){throw 'Call inventory changed or exceeded one query window.'}
+$migrated=0
+for($i=0;$i -lt $before.Length;$i++){
+    $old=$before[$i]
+    $current=$after[$i]
+    if($old.Owner -cne $current.Owner){throw 'FindAll call order or owner changed.'}
+    if($old.Target.Extent.Text -ceq $current.Target.Extent.Text){continue}
+    $edit=New-PscAstPredicateEdit -Site $old
+    if($null -eq $edit -or $edit.Replacement -cne $current.Target.Extent.Text){throw "Unproven migration at $($old.Owner) line $($old.Line)"}
+    $migrated++
+}
+if($migrated -ne 42){throw "Expected 42 predicate replacements, found $migrated"}
+
+$tokens=$null
+$errors=$null
+$tree=[System.Management.Automation.Language.Parser]::ParseInput(
+    'Write-Output first; function Nested { Write-Output nested }; Write-Output last',[ref]$tokens,[ref]$errors)
+if($errors.Count){throw 'AST order fixture did not parse.'}
+$predicates=[Collections.Generic.List[Func[System.Management.Automation.Language.Ast,bool]]]::new()
+$predicates.Add([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command)
+$compiled=$api.LowerDeclarations([string[]]@('PscAstPredicate'))
+$operation=$compiled.GetType('PscAstPredicate',$true).GetMethod('Command',[type[]]@([System.Management.Automation.Language.Ast]))
+$predicates.Add([Delegate]::CreateDelegate([Func[System.Management.Automation.Language.Ast,bool]],$operation))
+foreach($predicate in $predicates){
+    foreach($nested in $false,$true){
+        $expected='Write-Output first|Write-Output last'
+        if($nested){$expected='Write-Output first|Write-Output nested|Write-Output last'}
+        $observed=[string]::Join('|',[string[]]@(foreach($node in $tree.FindAll($predicate,$nested)){$node.Extent.Text}))
+        if($observed -cne $expected){throw "FindAll order or nested-scope behavior differs: $observed"}
+    }
+}
+'Verified 42 proposals, nested AST order, deterministic parent bytes, and execution against stock SMA.'
+'@)
+    [PscSourceResource]::new('Tests/InstanceParticipant.sm1', @'
+class PscReceiver : System.Attribute {}
+class ParticipantBase {
+    [int] $Value
+    ParticipantBase([PscReceiver()][ParticipantBase]$record,[int]$value){$record.Value=$value}
+    [ParticipantBase] Borrow([PscReceiver()][ParticipantBase]$record){return $record}
+    [int] Walk([PscReceiver()][ParticipantBase]$record,[int]$remaining){
+        if($remaining -eq 0){return $record.Value}
+        return $record.Step($remaining-1)
+    }
+    [int] Step([PscReceiver()][ParticipantBase]$record,[int]$remaining){return $record.Walk($remaining)}
+}
+class ParticipantDerived : ParticipantBase {
+    ParticipantDerived([PscReceiver()][ParticipantDerived]$record,[int]$value) : base($value){}
+    [int] Step([PscReceiver()][ParticipantDerived]$record,[int]$remaining){return $record.Value+10}
+}
+class ParticipantWitness {
+    static [int] Run(){
+        [ParticipantBase]$baseRecord=[ParticipantBase]::new(1)
+        [ParticipantBase]$derivedRecord=[ParticipantDerived]::new(31)
+        if(![object]::ReferenceEquals($derivedRecord,$derivedRecord.Borrow())){return -1}
+        return $derivedRecord.Walk(1)+$baseRecord.Walk(2)
+    }
+}
+'@)
+    [PscSourceResource]::new('Tests/ParticipantStaticRefusal.sm1', @'
+class PscReceiver : System.Attribute {}
+class ParticipantStaticRefusal {
+    static [int] Run([PscReceiver()][ParticipantStaticRefusal]$record){return 0}
+}
+'@)
+    [PscSourceResource]::new('Tests/ParticipantTypeRefusal.sm1', @'
+class PscReceiver : System.Attribute {}
+class ParticipantTypeRefusal {
+    [int] Run([PscReceiver()][int]$record){return $record}
+}
+'@)
+    [PscSourceResource]::new('Tests/ParticipantRebindRefusal.sm1', @'
+class PscReceiver : System.Attribute {}
+class ParticipantRebindRefusal {
+    [void] Run([PscReceiver()][ParticipantRebindRefusal]$record){
+        $record=[ParticipantRebindRefusal]::new()
+    }
+}
+'@)
+    [PscSourceResource]::new('Tests/Test-InstanceParticipant.ps1', @'
+param(
+    [Parameter(Mandatory)][string]$Compiler,
+    [Parameter(Mandatory)][string]$Evidence,
+    [string]$RuntimeDirectory
+)
+$ErrorActionPreference='Stop'
+if([IO.Directory]::Exists($Evidence)){throw 'A fresh evidence directory is required.'}
+[void][IO.Directory]::CreateDirectory($Evidence)
+$hostPath=[Environment]::ProcessPath
+$source=Join-Path $PSScriptRoot 'InstanceParticipant.sm1'
+$hashes=[Collections.Generic.List[string]]::new()
+$profiles=[Collections.Generic.List[string]]::new()
+$profiles.Add('authoring')
+if($RuntimeDirectory){$profiles.Add('resident')}
+foreach($profile in $profiles){
+    $path=Join-Path $Evidence $profile
+    [void][IO.Directory]::CreateDirectory($path)
+    $image=Join-Path $path 'Participant.dll'
+    $arguments=@('-NoProfile','-File',$Compiler,'-Mode','Compile','-SourcePath',$source,'-DeclarationsOnly','-OutputPath',$image,'-Deterministic')
+    if($profile -ceq 'resident'){$arguments+=@('-RuntimeDirectory',$RuntimeDirectory)}
+    & $hostPath @arguments | Out-Null
+    if($LASTEXITCODE -ne 0){throw "Compilation failed for $profile"}
+    $hashes.Add((Get-FileHash -LiteralPath $image).Hash)
+    $assembly=[Reflection.Assembly]::LoadFile($image)
+    $base=$assembly.GetType('ParticipantBase',$true)
+    $derived=$assembly.GetType('ParticipantDerived',$true)
+    if($derived.BaseType -ne $base -or $base.GetConstructor([type[]]@([int])) -eq $null -or
+       $derived.GetConstructor([type[]]@([int])) -eq $null){throw 'Constructor or inheritance metadata differs.'}
+    $step=$derived.GetMethod('Step',[type[]]@([int]))
+    if($null -eq $step -or $step.IsStatic -or !$step.IsVirtual -or $step.GetParameters().Length -ne 1 -or
+       $step.GetParameters()[0].Name -cne 'remaining' -or $step.GetBaseDefinition().DeclaringType -ne $base){
+        throw 'Explicit participant changed the virtual slot or its argument metadata.'
+    }
+    if($base.GetMethod('Borrow').GetParameters().Length -ne 0){throw 'The participant leaked into CLI parameters.'}
+    $witness=$assembly.GetType('ParticipantWitness',$true).GetMethod('Run')
+    if($witness.Invoke($null,$null) -ne 42){throw 'Constructor, recursion, virtual dispatch or identity witness failed.'}
+    "Passed $profile identity, constructor, recursion, and virtual slot controls."
+}
+if($hashes.Count -eq 2 -and $hashes[0] -cne $hashes[1]){throw 'Deterministic resident and authoring images differ.'}
+foreach($class in 'ParticipantStaticRefusal','ParticipantTypeRefusal','ParticipantRebindRefusal'){
+    $negative=Join-Path $PSScriptRoot ($class+'.sm1')
+    $image=Join-Path $Evidence ($class+'.dll')
+    $messages=& $hostPath -NoProfile -File $Compiler -Mode Compile -SourcePath $negative -DeclarationsOnly -OutputPath $image 2>&1
+    $expected=if($class -ceq 'ParticipantRebindRefusal'){'Cannot rebind a PscReceiver'}else{'PscReceiver requires'}
+    if($LASTEXITCODE -eq 0 -or [IO.File]::Exists($image) -or -not ([string]::Join(' ',$messages).Contains($expected))){
+        throw "Expected a PscReceiver refusal for $class"
+    }
+}
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
 # A root owns one declaration scope and its CLR compatibility projection. The faculty
 # authoring scope supplies the closed generic dictionaries; their collection
 # interface crosses this boundary without loading or shadowing faculty types.
+# The marker identifies an authored participant. It contributes no CLI argument.
+[AttributeUsage([AttributeTargets]::Parameter)]
+class PscReceiver : Attribute {}
+
+# Decorated declarations are admitted by the same ScriptType acquisition helper
+# in both authoring and resident compilation. Ordinary parameters need no query.
+function Get-PscReceiverParameter {
+    [OutputType([System.Management.Automation.Language.ParameterAst])]
+    param([System.Management.Automation.Language.FunctionMemberAst]$Method)
+    if($Method.Parameters.Count -and $Method.Parameters[0].Attributes.Count -gt 1){
+        Get-PscFacultyDeclarations -InstanceReceiverMethod $Method
+    }
+}
+function Get-PscCallParameters {
+    [OutputType([System.Management.Automation.Language.ParameterAst[]])]
+    param([System.Management.Automation.Language.FunctionMemberAst]$Method)
+    if($Method.Parameters.Count -and $Method.Parameters[0].Attributes.Count -gt 1){
+        return ,(Get-PscFacultyDeclarations -InstanceReceiverMethod $Method -InstanceCallParameters)
+    }
+    return ,([System.Management.Automation.Language.ParameterAst[]]$Method.Parameters)
+}
+
+
+
 class PscDeclarationScope {
     [hashtable] $Types = @{}
     [System.Collections.IDictionary] $Contracts
@@ -6766,7 +7043,7 @@ class PscDeclarationScope {
     [Collections.Generic.Dictionary[System.Management.Automation.Language.FunctionMemberAst,type]] $FunctionOutputTypes = [Collections.Generic.Dictionary[System.Management.Automation.Language.FunctionMemberAst,type]]::new()
 }
 function Get-PscFacultyDeclarations {
-    param([string[]]$ContractPaths,[System.Management.Automation.Language.TypeDefinitionAst[]]$CompilerClassAsts,[hashtable]$MaterializedTypes,[type[][]]$SelectionSignatures,[type[]]$SelectionSources,[Tuple[int,int,bool,bool,type[]][]]$SelectionForms,[PscDeclarationScope]$DeclarationScope,[System.Management.Automation.Language.TypeDefinitionAst]$BindingOwner,[string]$BindingName,[type[]]$BindingArguments,[bool]$BindingStatic,[bool]$BindingConstructor,[PscDeclarationScope[]]$BindingScopes,[ScriptTypeReference]$ComparisonLeft,[ScriptTypeReference]$ComparisonRight,[ScriptTypeContract]$ReferenceContract,[string]$ReferenceName,[ScriptTypeReference[]]$ReferenceParameters,[bool]$ReferenceStatic,[bool]$ReferenceConstructor,[switch]$DependencyContractsOnly,[PscDeclarationScope[]]$RetainedDependencyScopes,[type]$PersistedBindingTarget,[PscRuntimeSelection]$RuntimeSelection,[switch]$ReuseResidentGraph,[switch]$PrepareEnumShapes,[switch]$StorageMember,[switch]$OperationProjection,[switch]$OperationMiss)
+    param([string[]]$ContractPaths,[System.Management.Automation.Language.TypeDefinitionAst[]]$CompilerClassAsts,[hashtable]$MaterializedTypes,[type[][]]$SelectionSignatures,[type[]]$SelectionSources,[Tuple[int,int,bool,bool,type[]][]]$SelectionForms,[PscDeclarationScope]$DeclarationScope,[System.Management.Automation.Language.TypeDefinitionAst]$BindingOwner,[string]$BindingName,[type[]]$BindingArguments,[bool]$BindingStatic,[bool]$BindingConstructor,[PscDeclarationScope[]]$BindingScopes,[ScriptTypeReference]$ComparisonLeft,[ScriptTypeReference]$ComparisonRight,[ScriptTypeContract]$ReferenceContract,[string]$ReferenceName,[ScriptTypeReference[]]$ReferenceParameters,[bool]$ReferenceStatic,[bool]$ReferenceConstructor,[switch]$DependencyContractsOnly,[PscDeclarationScope[]]$RetainedDependencyScopes,[type]$PersistedBindingTarget,[PscRuntimeSelection]$RuntimeSelection,[switch]$ReuseResidentGraph,[switch]$PrepareEnumShapes,[switch]$StorageMember,[switch]$OperationProjection,[switch]$OperationMiss,[System.Management.Automation.Language.FunctionMemberAst]$ReceiverStorageMethod,[string]$ReceiverParticipant,[System.Management.Automation.Language.FunctionMemberAst]$InstanceReceiverMethod,[switch]$InstanceCallParameters,[string]$InstanceParticipantName)
 
 # Only descriptor types are realized in the authoring scope. Other faculties must not shadow imported CLR identities.
 # The semantic description and the executable generation are ordinary HandleTable objects.
@@ -6803,6 +7080,8 @@ class ScriptTypeMember {
     [string] $ResultTypeIdentity
     [ScriptTypeReference] $ResultReference
     [ScriptTypeReference[]] $ParameterReferences
+    [string] $ReceiverName
+    [ScriptTypeReference] $ReceiverReference
     [string] $Declaration
     [bool] $Static
     [bool] $Hidden
@@ -7029,6 +7308,8 @@ class PscMaterializedSignature {
     [ScriptTypeMember] $Member
     [type] $Result
     [type[]] $Parameters
+    [string] $ReceiverName
+    [type] $ReceiverType
 }
 # Each published call references the original source member and a lowered thunk.
 
@@ -9391,6 +9672,7 @@ class PscNativeEncoding {
         [uint]$opc=0
         if($Op -eq 'movz'){$opc=2}elseif($Op -ne 'movn'){throw [ArgumentException]::new('MOVZ/MOVN required')}
         [uint]$sf=0;if($Is64){$sf=1}
+        # Everyone sleeps on pwsh.
         return ($sf -shl 31) -bor ($opc -shl 29) -bor (0x25u -shl 23) -bor ([uint]$Imm16 -shl 5) -bor [uint]$Rd
     }
     static [uint] A64MovRegister([int]$Rd,[int]$Rm,[bool]$Is64){
@@ -10371,11 +10653,11 @@ class PscResidentDeclarationGraph {
         }catch [Exception]{return [Tuple[int,Tuple[type,string[],decimal[]],string]]::new(4,$shape,$_.Exception.Message)}
         return [Tuple[int,Tuple[type,string[],decimal[]],string]]::new(4,$shape,'Enum description did not complete')
     }
-    static [Tuple[int,type,Tuple[type,type[]][],string]] Project([int]$Scope,[int]$Owner,[Collections.Generic.Dictionary[type,Tuple[int,int]]]$Owners,[Collections.Generic.Dictionary[string,type]]$NamedTypes){
-        [Tuple[int,type,Tuple[type,type[]][],string]]$result=$null
+    static [Tuple[int,type,Tuple[type,type[],string,type][],string]] Project([int]$Scope,[int]$Owner,[Collections.Generic.Dictionary[type,Tuple[int,int]]]$Owners,[Collections.Generic.Dictionary[string,type]]$NamedTypes){
+        [Tuple[int,type,Tuple[type,type[],string,type][],string]]$result=$null
         [type]$noType=$null
         try{$result=[PscResidentDeclarationGraph]::ProjectCore($Scope,$Owner,$Owners,$NamedTypes)}
-        catch [Exception]{$result=[Tuple[int,type,Tuple[type,type[]][],string]]::new(4,$noType,[Tuple[type,type[]][]]::new(0),$_.Exception.Message)}
+        catch [Exception]{$result=[Tuple[int,type,Tuple[type,type[],string,type][],string]]::new(4,$noType,[Tuple[type,type[],string,type][]]::new(0),$_.Exception.Message)}
         return $result
     }
     hidden static [Collections.Generic.Dictionary[ScriptTypeContract,type]] RealizationTypes([Collections.Generic.Dictionary[type,Tuple[int,int]]]$Owners){
@@ -10391,7 +10673,7 @@ class PscResidentDeclarationGraph {
         }
         return $types
     }
-    hidden static [Tuple[int,type,Tuple[type,type[]][],string]] ProjectCore([int]$Scope,[int]$Owner,[Collections.Generic.Dictionary[type,Tuple[int,int]]]$Owners,[Collections.Generic.Dictionary[string,type]]$NamedTypes){
+    hidden static [Tuple[int,type,Tuple[type,type[],string,type][],string]] ProjectCore([int]$Scope,[int]$Owner,[Collections.Generic.Dictionary[type,Tuple[int,int]]]$Owners,[Collections.Generic.Dictionary[string,type]]$NamedTypes){
         if(![PscResidentDeclarationGraph]::Live($Scope)){throw [InvalidOperationException]::new('Invalid projection scope')}
         [ScriptTypeContract[]]$contracts=[PscResidentDeclarationGraph]::Scopes[$Scope].Item1
         if($Owner -lt 0 -or $Owner -ge $contracts.Length){throw [InvalidOperationException]::new('Invalid projection owner')}
@@ -10402,15 +10684,20 @@ class PscResidentDeclarationGraph {
             if($contract.BaseReferences.Length -ne 1 -or $contract.BaseReferences[0].Kind -ne [ScriptTypeReferenceKind]::Source){throw [InvalidOperationException]::new('Base is not an admitted source-owned class: '+$contract.Name)}
             $base=[PscResidentDeclarationGraph]::Realize($contract.BaseReferences[0],$types,$NamedTypes)
         }
-        [Tuple[type,type[]][]]$signatures=[Tuple[type,type[]][]]::new($contract.Members.Length)
+        [Tuple[type,type[],string,type][]]$signatures=[Tuple[type,type[],string,type][]]::new($contract.Members.Length)
         for([int]$index=0;$index -lt $signatures.Length;$index++){
             [ScriptTypeMember]$descriptor=$contract.Members[$index]
             [type[]]$parameters=[type[]]::new($descriptor.ParameterReferences.Length)
             for([int]$j=0;$j -lt $parameters.Length;$j++){$parameters[$j]=[PscResidentDeclarationGraph]::Realize($descriptor.ParameterReferences[$j],$types,$NamedTypes)}
             [type]$returnType=[PscResidentDeclarationGraph]::Realize($descriptor.ResultReference,$types,$NamedTypes)
-            $signatures[$index]=[Tuple[type,type[]]]::new($returnType,$parameters)
+            [type]$receiverType=$null
+            if($descriptor.Operation -and !$descriptor.Static){
+                if($null -eq $descriptor.ReceiverReference -or $descriptor.ReceiverReference.Kind -ne [ScriptTypeReferenceKind]::Source -or $descriptor.ReceiverReference.Definition -ne $contract -or [string]::IsNullOrEmpty($descriptor.ReceiverName)){throw [InvalidOperationException]::new('Instance receiver lacks its declaring STS identity.')}
+                $receiverType=[PscResidentDeclarationGraph]::Realize($descriptor.ReceiverReference,$types,$NamedTypes)
+            }
+            $signatures[$index]=[Tuple[type,type[],string,type]]::new($returnType,$parameters,$descriptor.ReceiverName,$receiverType)
         }
-        return [Tuple[int,type,Tuple[type,type[]][],string]]::new(1,$base,$signatures,'')
+        return [Tuple[int,type,Tuple[type,type[],string,type][],string]]::new(1,$base,$signatures,'')
     }
 
 }
@@ -10428,6 +10715,53 @@ class PscResidentDeclarationGraph {
 # Authoring-time metadata extraction; compiled runtime receives the resulting typed graph.
 # SMA supplies declaration evidence. This operation constructs STS descriptors
 # directly in its executing domain; ScriptType.dll itself has no SMA dependency.
+class PscReceiverDeclaration {
+    static [bool] IsParticipantName([string]$Name){
+        [string[]]$reserved=@('this','null','true','false','_','PSItem','args','input','PSBoundParameters','MyInvocation','PSCmdlet')
+        foreach($reservedName in $reserved){if([StringComparer]::OrdinalIgnoreCase.Equals($reservedName,$Name)){return $false}}
+        return $true
+    }
+    static [System.Management.Automation.Language.ParameterAst] Get([System.Management.Automation.Language.FunctionMemberAst]$Method){
+        [System.Management.Automation.Language.ParameterAst]$receiver=$null
+        for([int]$index=0;$index -lt $Method.Parameters.Count;$index++){
+            [System.Management.Automation.Language.ParameterAst]$parameter=$Method.Parameters[$index]
+            foreach($attribute in $parameter.Attributes){
+                if($attribute -isnot [System.Management.Automation.Language.AttributeAst]){continue}
+                [System.Management.Automation.Language.AttributeAst]$marker=$attribute
+                if(![StringComparer]::OrdinalIgnoreCase.Equals($marker.TypeName.FullName,'PscReceiver')){continue}
+                if($Method.IsStatic -or $index -ne 0 -or $null -ne $receiver -or
+                   $null -ne $parameter.DefaultValue -or $parameter.Attributes.Count -ne 2 -or
+                   $marker.PositionalArguments.Count -or $marker.NamedArguments.Count){
+                    throw [ArgumentException]::new('PscReceiver requires one unadorned first parameter on an instance declaration.')
+                }
+                if($Method.Parent -isnot [System.Management.Automation.Language.TypeDefinitionAst]){
+                    throw [ArgumentException]::new('PscReceiver requires an owning source class.')
+                }
+                [System.Management.Automation.Language.TypeDefinitionAst]$owner=$Method.Parent
+                [System.Management.Automation.Language.TypeConstraintAst]$constraint=$null
+                foreach($annotation in $parameter.Attributes){
+                    if($annotation -is [System.Management.Automation.Language.TypeConstraintAst]){$constraint=$annotation}
+                }
+                if($null -eq $constraint -or ![StringComparer]::OrdinalIgnoreCase.Equals($constraint.TypeName.FullName,$owner.Name) -or
+                   !$parameter.Name.VariablePath.IsUnqualified -or
+                   ![PscReceiverDeclaration]::IsParticipantName($parameter.Name.VariablePath.UserPath)){
+                    throw [ArgumentException]::new('PscReceiver requires the exact owning class as its declared type and a distinct unqualified name.')
+                }
+                $receiver=$parameter
+            }
+        }
+        return $receiver
+    }
+
+    static [System.Management.Automation.Language.ParameterAst[]] Arguments([System.Management.Automation.Language.FunctionMemberAst]$Method){
+        [int]$first=0
+        if($null -ne [PscReceiverDeclaration]::Get($Method)){$first=1}
+        [System.Management.Automation.Language.ParameterAst[]]$arguments=[System.Management.Automation.Language.ParameterAst[]]::new($Method.Parameters.Count-$first)
+        for([int]$index=0;$index -lt $arguments.Length;$index++){$arguments[$index]=$Method.Parameters[$index+$first]}
+        return $arguments
+    }
+}
+
 class PscScriptTypeAcquisition {
     # Transport only CTS representation and ordered literal values, not private contracts.
     static [Tuple[type,string[],decimal[]]] DescribeEnum([ScriptTypeContract]$Contract){
@@ -10468,6 +10802,19 @@ class PscScriptTypeAcquisition {
             if($reference.Kind -eq [ScriptTypeReferenceKind]::Unresolved){$reference.Kind=[ScriptTypeReferenceKind]::Clr}
         }
         return $reference
+    }
+    static [bool] AdmitsReceiverType([ScriptTypeReference]$Reference){
+        return $null -ne $Reference -and $Reference.Kind -ne [ScriptTypeReferenceKind]::Unresolved -and
+            ($Reference.Kind -ne [ScriptTypeReferenceKind]::Clr -or $Reference.ClrIdentity -cne [object].AssemblyQualifiedName)
+    }
+    static [bool] ReceiverEvidenceNode([System.Management.Automation.Language.Ast]$Node){
+        return $Node -is [System.Management.Automation.Language.VariableExpressionAst] -or
+            $Node -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or
+            $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
+            $Node -is [System.Management.Automation.Language.CommandAst]
+    }
+    static [bool] MemberAccessNode([System.Management.Automation.Language.Ast]$Node){
+        return $Node -is [System.Management.Automation.Language.MemberExpressionAst]
     }
     static [System.Management.Automation.Language.ITypeName] ParameterType([System.Management.Automation.Language.ParameterAst]$Parameter){
         foreach($attribute in $Parameter.Attributes){
@@ -10533,10 +10880,28 @@ class PscScriptTypeAcquisition {
                     [System.Management.Automation.Language.FunctionMemberAst]$method=$member
                     $item.Static=$method.IsStatic;$item.Hidden=$method.IsHidden;$item.Operation=$true;$item.Constructor=$method.IsConstructor;$defaultResult=[void];$item.ResultType='void'
                     if($null -ne $method.ReturnType){$resultName=$method.ReturnType.TypeName}
-                    [int]$arity=$method.Parameters.Count
+                    [System.Management.Automation.Language.ParameterAst]$receiver=[PscReceiverDeclaration]::Get($method)
+                    if($null -ne $receiver){
+                        $item.ReceiverName=$receiver.Name.VariablePath.UserPath
+                        $item.ReceiverReference=[PscScriptTypeAcquisition]::Reference([PscScriptTypeAcquisition]::ParameterType($receiver),$catalog,[object])
+                        if($item.ReceiverReference.Kind -ne [ScriptTypeReferenceKind]::Source -or $item.ReceiverReference.Definition -ne $description){
+                            throw [ArgumentException]::new('PscReceiver type must bind to its owning ScriptType definition.')
+                        }
+                    }
+                    elseif(!$item.Static){
+                        # Ordinary PowerShell receiver syntax acquires the exact STS owner.
+                        $item.ReceiverName='this'
+                        $item.ReceiverReference=[ScriptTypeReference]::new()
+                        $item.ReceiverReference.Kind=[ScriptTypeReferenceKind]::Source
+                        $item.ReceiverReference.Spelling=$description.Name
+                        $item.ReceiverReference.Definition=$description
+                        $item.ReceiverReference.Arguments=[ScriptTypeReference[]]::new(0)
+                    }
+                    [System.Management.Automation.Language.ParameterAst[]]$arguments=[PscReceiverDeclaration]::Arguments($method)
+                    [int]$arity=$arguments.Length
                     $item.ParameterTypes=[string[]]::new($arity);$item.ParameterNames=[string[]]::new($arity);$item.ParameterTypeIdentities=[string[]]::new($arity);$item.ParameterReferences=[ScriptTypeReference[]]::new($arity)
                     for([int]$parameterIndex=0;$parameterIndex -lt $arity;$parameterIndex++){
-                        [System.Management.Automation.Language.ParameterAst]$parameter=$method.Parameters[$parameterIndex]
+                        [System.Management.Automation.Language.ParameterAst]$parameter=$arguments[$parameterIndex]
                         [System.Management.Automation.Language.ITypeName]$parameterName=[PscScriptTypeAcquisition]::ParameterType($parameter)
                         $item.ParameterNames[$parameterIndex]=$parameter.Name.VariablePath.UserPath
                         $item.ParameterTypes[$parameterIndex]='object'
@@ -10578,9 +10943,10 @@ function Get-ScriptTypeContract {
         foreach($owner in $definitions){foreach($method in $owner.Members){
             if($method -isnot [System.Management.Automation.Language.FunctionMemberAst]){continue}
             foreach($parameter in $method.Parameters){
-                $constraint=$parameter.Attributes|Where-Object {$_ -is [System.Management.Automation.Language.TypeConstraintAst]}|Select-Object -First 1
-                if(!$constraint -or $constraint.TypeName.FullName -ine $shape.Name){continue}
-                foreach($member in $method.Body.FindAll({param($n) $n -is [System.Management.Automation.Language.MemberExpressionAst]},$true)){
+                $parameterType=[PscScriptTypeAcquisition]::ParameterType($parameter)
+                if($null -eq $parameterType -or $parameterType.FullName -ine $shape.Name){continue}
+                $memberPredicate=[Func[System.Management.Automation.Language.Ast,bool]][PscScriptTypeAcquisition]::MemberAccessNode
+                foreach($member in $method.Body.FindAll($memberPredicate,$true)){
                     if($member.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and $member.Expression.VariablePath.UserPath -ieq $parameter.Name.VariablePath.UserPath -and $member.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]){$null=$required.Add($member.Member.Value)}
                 }
             }
@@ -10790,6 +11156,59 @@ function Get-ScriptTypeContract {
         }
         return $selectedOperation
     }
+    if($null -ne $ReceiverStorageMethod){
+        [System.Management.Automation.Language.TypeDefinitionAst]$owner=$ReceiverStorageMethod.Parent
+        [int]$ownerIndex=[Array]::IndexOf($CompilerClassAsts,$owner)
+        if($ownerIndex -lt 0){throw 'Exact receiver declaration is absent from the supplied scope.'}
+        $contracts=[PscScriptTypeAcquisition]::Acquire($CompilerClassAsts,[ScriptTypeContract[]]::new(0))
+        $contract=$contracts[$ownerIndex]
+        [int]$operationIndex=[Array]::IndexOf([System.Management.Automation.Language.MemberAst[]]$owner.Members,$ReceiverStorageMethod)
+        if($operationIndex -lt 0){throw 'Exact method is absent from the receiver declaration.'}
+        $signature=$contract.Members[$operationIndex]
+        if(![PscScriptTypeAcquisition]::AdmitsReceiverType($signature.ResultReference)){
+            throw 'Receiver proposal requires a resolved typed result.'
+        }
+        foreach($parameterReference in $signature.ParameterReferences){
+            if(![PscScriptTypeAcquisition]::AdmitsReceiverType($parameterReference)){
+                throw 'Receiver proposal requires resolved typed parameters.'
+            }
+        }
+        $predicate=[Func[System.Management.Automation.Language.Ast,bool]][PscScriptTypeAcquisition]::ReceiverEvidenceNode
+        foreach($node in $ReceiverStorageMethod.Body.FindAll($predicate,$true)){
+            if($node -isnot [System.Management.Automation.Language.VariableExpressionAst]){
+                throw 'Commands and nested executable scopes require separate receiver analysis.'
+            }
+            [System.Management.Automation.Language.VariableExpressionAst]$variable=$node
+            [string]$name=$variable.VariablePath.UserPath.Split(':')[-1]
+            if($name -ieq $ReceiverParticipant -or $name -iin 'args','input','PSBoundParameters','MyInvocation','PSCmdlet'){
+                throw 'Variable name collides with the participant or depends on invocation state.'
+            }
+            if(![StringComparer]::OrdinalIgnoreCase.Equals($name,'this')){continue}
+            $access=$variable.Parent
+            if(!$variable.VariablePath.IsUnqualified -or $variable.Splatted -or
+               $access -isnot [System.Management.Automation.Language.MemberExpressionAst] -or
+               $access -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -or
+               $access.Static -or $access.Expression -ne $variable -or
+               $access.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst]){
+                throw 'Receiver is used outside direct source storage.'
+            }
+            $index=[ScriptTypeContract]::FindStorageMemberIndex($contract,$access.Member.Value,$false)
+            if($index -lt 0 -or $owner.Members[$index] -isnot [System.Management.Automation.Language.PropertyMemberAst] -or
+               $null -eq $owner.Members[$index].PropertyType -or ![PscScriptTypeAcquisition]::AdmitsReceiverType($contract.Members[$index].ResultReference)){
+                throw 'Receiver storage does not resolve to exactly one typed local declaration.'
+            }
+            $use=[PscReceiverStorageUse]::new()
+            $use.Receiver=$variable
+            $use.Storage=$owner.Members[$index]
+            $use
+        }
+        return
+    }
+    if($null -ne $InstanceReceiverMethod){
+        if($InstanceCallParameters){return ,([PscReceiverDeclaration]::Arguments($InstanceReceiverMethod))}
+        return [PscReceiverDeclaration]::Get($InstanceReceiverMethod)
+    }
+    if($InstanceParticipantName){return [PscReceiverDeclaration]::IsParticipantName($InstanceParticipantName)}
     if($null -ne $SelectionSignatures){return Get-PscOtherFacultyDeclarations -SelectionSignatures $SelectionSignatures -SelectionSources $SelectionSources -SelectionForms $SelectionForms}
     if($DependencyContractsOnly){
         $retained=[Collections.Generic.Dictionary[System.Management.Automation.Language.TypeDefinitionAst,ScriptTypeContract]]::new()
@@ -10856,7 +11275,7 @@ function Get-ScriptTypeContract {
                 if($projection.Item3.Length -ne $owner.Members.Count){throw 'Resident member inventory differs from source'}
                 for($memberIndex=0;$memberIndex -lt $owner.Members.Count;$memberIndex++){
                     $member=$owner.Members[$memberIndex];$projected=$projection.Item3[$memberIndex]
-                    $signature=[PscMaterializedSignature]::new();$signature.Declaration=$member;$signature.Result=$projected.Item1;$signature.Parameters=$projected.Item2
+                    $signature=[PscMaterializedSignature]::new();$signature.Declaration=$member;$signature.Result=$projected.Item1;$signature.Parameters=$projected.Item2;$signature.ReceiverName=$projected.Item3;$signature.ReceiverType=$projected.Item4
                     if($member -is [System.Management.Automation.Language.FunctionMemberAst] -and (Test-ScriptFunctionMember $member)){
                         for($i=0;$i -lt $signature.Parameters.Length;$i++){if($signature.Parameters[$i] -eq [System.Management.Automation.SwitchParameter]){$signature.Parameters[$i]=[bool]}}
                     }
@@ -10896,11 +11315,17 @@ function Get-ScriptTypeContract {
             for($memberIndex=0;$memberIndex -lt $owner.Members.Count;$memberIndex++){
                 $member=$owner.Members[$memberIndex];$descriptor=$contract.Members[$memberIndex]
                 $signature=[PscMaterializedSignature]::new();$signature.Declaration=$member;$signature.Owner=$contract;$signature.Member=$descriptor
+                if($descriptor.Operation -and !$descriptor.Static){
+                    if($null -eq $descriptor.ReceiverReference -or $descriptor.ReceiverReference.Kind -ne [ScriptTypeReferenceKind]::Source -or $descriptor.ReceiverReference.Definition -ne $contract -or [string]::IsNullOrEmpty($descriptor.ReceiverName)){throw 'Instance receiver lacks its declaring STS identity.'}
+                    $signature.ReceiverName=$descriptor.ReceiverName
+                    $signature.ReceiverType=ConvertTo-PscMaterializedSignatureType $descriptor.ReceiverReference $null $types ([object])
+                }
                 if($member -is [System.Management.Automation.Language.FunctionMemberAst]){
                     $signature.Result=ConvertTo-PscMaterializedSignatureType $descriptor.ResultReference $(if($member.ReturnType){$member.ReturnType.TypeName}) $types ([void])
                     $isFunction=Test-ScriptFunctionMember $member
-                    $signature.Parameters=@(for($parameterIndex=0;$parameterIndex -lt $member.Parameters.Count;$parameterIndex++){
-                        $constraint=$member.Parameters[$parameterIndex].Attributes|Where-Object {$_ -is [System.Management.Automation.Language.TypeConstraintAst]}|Select-Object -First 1
+                    $arguments=[PscReceiverDeclaration]::Arguments($member)
+                    $signature.Parameters=@(for($parameterIndex=0;$parameterIndex -lt $arguments.Length;$parameterIndex++){
+                        $constraint=$arguments[$parameterIndex].Attributes|Where-Object {$_ -is [System.Management.Automation.Language.TypeConstraintAst]}|Select-Object -First 1
                         $realized=ConvertTo-PscMaterializedSignatureType $descriptor.ParameterReferences[$parameterIndex] $(if($constraint){$constraint.TypeName}) $types ([object])
                         if($isFunction -and $realized -eq [System.Management.Automation.SwitchParameter]){[bool]}else{$realized}
                     })
@@ -10935,7 +11360,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ObjectDispatch','ScriptTypeObjectDispatch',@('ScriptTypeObjectDispatch'),@('HandleTable','DiscoveryMechanisms','ScriptType'))
     [PscFacultyUnit]::new('NativeEncoding','PscNativeEncoding',@('PscNativeInstruction','PscNativeEncoding','HexagonForm','HexagonFields','HexagonDecoded','HexagonPatternEncoder'),@())
     [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
-    if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
+    if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
 }
 class PscFacultyInventory {
     [PscSource] $Source
@@ -11165,7 +11590,7 @@ class PscRuntimeSelection {
     [Guid] $Identity
     hidden [System.Runtime.CompilerServices.ConditionalWeakTable[System.Management.Automation.Language.Ast,PscDeclarationScope]] $Scopes
     hidden [Func[System.Management.Automation.Language.TypeDefinitionAst[],int[],Tuple[int,int,string]]] $GraphAcquisition
-    hidden [Func[int,int,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,type,Tuple[type,type[]][],string]]] $GraphProjection
+    hidden [Func[int,int,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,type,Tuple[type,type[],string,type][],string]]] $GraphProjection
     hidden [Func[int,int,string,type[],bool,bool,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,int,bool[],string[],string,Tuple[string,type,type[]]]]] $GraphBinding
     hidden [Func[int,int,string,bool,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,int,string,type,type,string]]] $GraphStorageMember
     hidden [Func[int,int,string,bool,bool,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,type,string]]] $GraphOperationMiss
@@ -11272,7 +11697,7 @@ class PscRuntimeSelection {
             $session.Scopes=[System.Runtime.CompilerServices.ConditionalWeakTable[System.Management.Automation.Language.Ast,PscDeclarationScope]]::new()
             $graph=$loaded[$loaded.Length-1].GetType('PscResidentDeclarationGraph',$true,$false)
             $session.GraphAcquisition=$graph.GetMethod('Acquire').CreateDelegate([Func[System.Management.Automation.Language.TypeDefinitionAst[],int[],Tuple[int,int,string]]])
-            $session.GraphProjection=$graph.GetMethod('Project').CreateDelegate([Func[int,int,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,type,Tuple[type,type[]][],string]]])
+            $session.GraphProjection=$graph.GetMethod('Project').CreateDelegate([Func[int,int,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,type,Tuple[type,type[],string,type][],string]]])
             $session.GraphBinding=$graph.GetMethod('Bind').CreateDelegate([Func[int,int,string,type[],bool,bool,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,int,bool[],string[],string,Tuple[string,type,type[]]]]])
             $session.GraphStorageMember=$graph.GetMethod('StorageMember').CreateDelegate([Func[int,int,string,bool,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,int,string,type,type,string]]])
             $session.GraphOperationMiss=$graph.GetMethod('OperationMiss').CreateDelegate([Func[int,int,string,bool,bool,Collections.Generic.Dictionary[type,Tuple[int,int]],Collections.Generic.Dictionary[string,type],Tuple[int,type,string]]])
@@ -11352,7 +11777,7 @@ class PscRuntimeSelection {
             return $result.Item2
         }finally{[Threading.Monitor]::Exit($Session)}
     }
-    static [Tuple[int,type,Tuple[type,type[]][],string]] ProjectGraph([PscRuntimeSelection]$Session,[int]$Scope,[int]$Owner,[Collections.Generic.Dictionary[type,Tuple[int,int]]]$Owners,[Collections.Generic.Dictionary[string,type]]$NamedTypes){
+    static [Tuple[int,type,Tuple[type,type[],string,type][],string]] ProjectGraph([PscRuntimeSelection]$Session,[int]$Scope,[int]$Owner,[Collections.Generic.Dictionary[type,Tuple[int,int]]]$Owners,[Collections.Generic.Dictionary[string,type]]$NamedTypes){
         [Threading.Monitor]::Enter($Session)
         try{
             [PscRuntimeSelection]::AssertOpen($Session)
@@ -11507,7 +11932,7 @@ function Get-UnitProfile($project, [string] $file, $node) {
     }
     $calls = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $effects = [Collections.Generic.HashSet[string]]::new()
-    foreach ($command in $node.Body.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+    foreach ($command in $node.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command), $true)) {
         $commandName = $command.GetCommandName()
         if ($commandName) { $null = $calls.Add($commandName.Replace('global:', '').Replace('script:', '')) }
         elseif ($command.InvocationOperator -ne [System.Management.Automation.Language.TokenKind]::Unknown) { $null = $effects.Add('process') }
@@ -11520,7 +11945,7 @@ function Get-UnitProfile($project, [string] $file, $node) {
         if ($ProcessCommands -contains $c) { $null = $effects.Add('process') }
         if ($DynamicCommands -contains $c) { $null = $effects.Add('dynamic-code') }
     }
-    foreach ($m in $node.Body.FindAll({ $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $args[0].Static }, $true)) {
+    foreach ($m in $node.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::StaticInvocation), $true)) {
         $typeName = $m.Expression.TypeName.FullName; $member = $m.Member.Extent.Text
         $fileType = $typeName -in 'IO.File','System.IO.File','IO.Directory','System.IO.Directory'
         if ($fileType -and ($member.StartsWith('Write') -or $member.StartsWith('Append') -or $member -in 'Delete','Move','Copy','CreateDirectory','Create','Replace')) { $null = $effects.Add('file-write') }
@@ -11528,12 +11953,12 @@ function Get-UnitProfile($project, [string] $file, $node) {
         if ($typeName -in 'Diagnostics.Process','System.Diagnostics.Process') { $null = $effects.Add('process') }
     }
     foreach ($t in $types) { if ($t.StartsWith('Net.Http') -or $t.StartsWith('System.Net.Http') -or $t.StartsWith('Net.Sockets') -or $t.StartsWith('System.Net.Sockets') -or $t -in 'Net.WebClient','System.Net.WebClient') { $null = $effects.Add('network') } }
-    $rooted = @($node.Body.FindAll({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | Where-Object { Test-DriveRooted $_.Value } | ForEach-Object Value | Sort-Object -Unique)
+    $rooted = @($node.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::StringConstantExpression), $true) | Where-Object { Test-DriveRooted $_.Value } | ForEach-Object Value | Sort-Object -Unique)
     # Calls the command graph cannot see: instance member invocations ($kernels.Tokenize(...)) and names handed to
     # reflection (GetMethod('Tokenize')). Both are resolved later against units of the same project, as nominations.
     $memberCalls = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $reflected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($m in $node.Body.FindAll({ $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
+    foreach ($m in $node.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::InvokeMemberExpression), $true)) {
         if ($m.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { continue }
         $memberName = $m.Member.Value
         if (-not $m.Static) { $null = $memberCalls.Add($memberName) }
@@ -11544,7 +11969,7 @@ function Get-UnitProfile($project, [string] $file, $node) {
     $subtrees = [Collections.Generic.HashSet[string]]::new()
     foreach ($statement in $node.Body.FindAll({ $args[0] -is [System.Management.Automation.Language.StatementAst] -and $args[0] -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0] -isnot [System.Management.Automation.Language.TypeDefinitionAst] }, $true)) {
         $kinds = [Collections.Generic.List[string]]::new()
-        foreach ($n in $statement.FindAll({ $true }, $true)) {
+        foreach ($n in $statement.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Any), $true)) {
             $nodeKind = $n.GetType().Name
             if ($n -is [System.Management.Automation.Language.BinaryExpressionAst]) { $nodeKind += ':' + $n.Operator }
             elseif ($n -is [System.Management.Automation.Language.UnaryExpressionAst]) { $nodeKind += ':' + $n.TokenKind }
@@ -11755,11 +12180,55 @@ function Get-SmaLint {
     }
     # The parser's root and named declaration bodies are evidence, not authored scriptblock expressions.
     # This policy applies to PSC authoring, not to the language compatibility of Compile inputs.
+    # Retain each lexical declaration scope once. STS acquisition, not the
+    # spelling of an automatic variable, determines receiver admission.
+    $receiverScopes=[Collections.Generic.Dictionary[System.Management.Automation.Language.Ast,Collections.IDictionary]]::new()
+    function Test-QualifiedReceiver {
+        [OutputType([bool])]
+        param([System.Management.Automation.Language.VariableExpressionAst]$ReceiverUse)
+        if(!$ReceiverUse.VariablePath.IsUnqualified){return $false}
+        $operand=$ReceiverUse
+        while($operand.Parent -is [System.Management.Automation.Language.ConvertExpressionAst]){
+            $operand=$operand.Parent
+            if($operand.Type.TypeName.FullName -iin 'ref','PSReference','System.Management.Automation.PSReference'){return $false}
+        }
+        $parent=$operand.Parent
+        if($parent -is [System.Management.Automation.Language.AssignmentStatementAst] -and [object]::ReferenceEquals($parent.Left,$operand)){return $false}
+        if($parent -is [System.Management.Automation.Language.ForEachStatementAst] -and [object]::ReferenceEquals($parent.Variable,$ReceiverUse)){return $false}
+        if($parent -is [System.Management.Automation.Language.UnaryExpressionAst] -and $parent.TokenKind -in [System.Management.Automation.Language.TokenKind]::PlusPlus,[System.Management.Automation.Language.TokenKind]::MinusMinus,[System.Management.Automation.Language.TokenKind]::PostfixPlusPlus,[System.Management.Automation.Language.TokenKind]::PostfixMinusMinus){return $false}
+        $member=$null
+        for($parent=$ReceiverUse.Parent;$null -ne $parent;$parent=$parent.Parent){
+            if($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or $parent -is [System.Management.Automation.Language.ParameterAst] -or $parent -is [System.Management.Automation.Language.PropertyMemberAst]){return $false}
+            if($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $parent.Parent -isnot [System.Management.Automation.Language.FunctionMemberAst]){return $false}
+            if($parent -is [System.Management.Automation.Language.FunctionMemberAst]){$member=$parent;break}
+        }
+        if($null -eq $member -or $member.IsStatic -or $member.Parent -isnot [System.Management.Automation.Language.TypeDefinitionAst]){return $false}
+        $owner=$member.Parent
+        $declarationScope=$owner.Parent
+        $contracts=$null
+        if(!$receiverScopes.TryGetValue($declarationScope,[ref]$contracts)){
+            $definitions=[Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]::new()
+            foreach($declaration in $declarationScope.Statements){if($declaration -is [System.Management.Automation.Language.TypeDefinitionAst]){$definitions.Add($declaration)}}
+            try{$contracts=Get-PscFacultyDeclarations -DependencyContractsOnly -CompilerClassAsts $definitions.ToArray()}
+            catch{$contracts=$null}
+            $receiverScopes.Add($declarationScope,$contracts)
+        }
+        if($null -eq $contracts -or !$contracts.ContainsKey($owner)){return $false}
+        $contract=$contracts[$owner]
+        $index=[Array]::IndexOf([System.Management.Automation.Language.MemberAst[]]$owner.Members,$member)
+        if($index -lt 0){return $false}
+        $descriptor=$contract.Members[$index]
+        if(!$descriptor.Operation -or $descriptor.Static -or $null -eq $descriptor.ReceiverReference -or ![object]::ReferenceEquals($descriptor.ReceiverReference.Definition,$contract)){return $false}
+        # SMA synthesizes an instance operand even for explicit base syntax.
+        # It belongs to the qualified constructor, not an ordinary authored read.
+        if($ReceiverUse.Parent -is [System.Management.Automation.Language.BaseCtorInvokeMemberExpressionAst] -and [object]::ReferenceEquals($ReceiverUse.Parent.Expression,$ReceiverUse)){return $member.IsConstructor}
+        return [string]::Equals($descriptor.ReceiverName,'this',[StringComparison]::OrdinalIgnoreCase)
+    }
     $variables = [Collections.Generic.List[System.Management.Automation.Language.VariableExpressionAst]]::new()
     foreach ($node in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.VariableExpressionAst] -or $args[0] -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or $args[0] -is [System.Management.Automation.Language.TypeExpressionAst] -or $args[0] -is [System.Management.Automation.Language.TypeConstraintAst] -or $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
         if ($node -is [System.Management.Automation.Language.VariableExpressionAst]) {
             $variables.Add($node)
-            if ($node.Extent.StartLineNumber -gt 0 -and $node.Extent.EndOffset -gt $node.Extent.StartOffset -and !$node.VariablePath.IsDriveQualified -and $node.VariablePath.UserPath.Split(':')[-1] -ieq 'this') { & $finding 'ImplicitReceiver' $node 'Implicit receiver is prohibited in PSC source; declare typed referents.' }
+            if ($node.Extent.StartLineNumber -gt 0 -and $node.Extent.EndOffset -gt $node.Extent.StartOffset -and !$node.VariablePath.IsDriveQualified -and $node.VariablePath.UserPath.Split(':')[-1] -ieq 'this' -and !(Test-QualifiedReceiver $node)) { & $finding 'ImplicitReceiver' $node 'Receiver has no qualified STS binding in this lexical operation.' }
         } elseif ($node -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) {
             & $finding 'ScriptBlockExpression' $node 'Authored scriptblock expressions are prohibited; use named module operations.'
         } elseif ($node -is [System.Management.Automation.Language.TypeExpressionAst] -or $node -is [System.Management.Automation.Language.TypeConstraintAst]) {
@@ -13185,7 +13654,7 @@ function Add-SmaGraphSource($project, [string] $relative, $ast, [bool] $embedded
         Scope = $sourceIdentity + ':0'; BodyScope = $sourceIdentity + ':' + $ast.Extent.StartOffset }
     $project.Units.Add($scriptUnit)
     $project.NodeOwners[$ast] = $scriptUnit
-    foreach ($node in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $args[0] -is [System.Management.Automation.Language.TypeDefinitionAst] }, $true)) {
+    foreach ($node in $ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Declaration), $true)) {
         $className = ''; $kind = 'function'; $name = $node.Name; $bodyScope = ''
         if ($node -is [System.Management.Automation.Language.TypeDefinitionAst]) { $kind = 'class' }
         elseif ($node.Parent -is [System.Management.Automation.Language.FunctionMemberAst]) { $className = $node.Parent.Parent.Name; $kind = 'method'; $name = $className + '.' + $name }
@@ -13205,7 +13674,7 @@ function Add-SmaGraphSource($project, [string] $relative, $ast, [bool] $embedded
     }
     # An authored ScriptMethod is a closure attached by a command, not a CLR class method. Record the
     # attachment separately: a matching member spelling never establishes which object receives a call.
-    foreach($command in $ast.FindAll({$args[0] -is [System.Management.Automation.Language.CommandAst]},$true)){
+    foreach($command in $ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command),$true)){
         if($command.GetCommandName() -ine 'Add-Member'){continue}
         $arguments=@{}; $elements=$command.CommandElements
         for($i=1;$i -lt $elements.Count;$i++){
@@ -13226,7 +13695,7 @@ function Add-SmaGraphSource($project, [string] $relative, $ast, [bool] $embedded
             ReceiverAst=$receiver;Ast=$command;File=$relative;Line=$command.Extent.StartLineNumber+$lineOffset
             Resolution='Authored attachment; command resolution, receiver identity and later invocation require binding or observation'})
     }
-    foreach($assignment in $ast.FindAll({$args[0] -is [System.Management.Automation.Language.AssignmentStatementAst]},$true)){
+    foreach($assignment in $ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::AssignmentStatement),$true)){
         if($assignment.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]){continue}
         $table=$assignment.Right.Find({$args[0] -is [System.Management.Automation.Language.HashtableAst]},$false)
         if($null -eq $table){continue}
@@ -13351,7 +13820,7 @@ function Get-SmaEncodedSourceOrigins($Ast, [string]$SourceIdentity) {
         if(-not $enclosing){return $null}
         return & $unwrap $matches[0].Right
     }
-    foreach($command in $Ast.FindAll({$args[0] -is [System.Management.Automation.Language.CommandAst]},$true)){
+    foreach($command in $Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command),$true)){
         if($command.GetCommandName() -notin 'powershell','powershell.exe','pwsh','pwsh.exe'){continue}
         for($i=1;$i -lt $command.CommandElements.Count;$i++){
             $parameter=$command.CommandElements[$i]
@@ -13411,7 +13880,7 @@ function Get-SmaGraph {
             foreach ($literal in $literals) {
                 $innerTokens = $innerErrors = $null
                 $inner = [System.Management.Automation.Language.Parser]::ParseInput($literal.Value, [ref]$innerTokens, [ref]$innerErrors)
-                $definitions = @($inner.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $args[0] -is [System.Management.Automation.Language.TypeDefinitionAst] }, $true)).Count
+                $definitions = @($inner.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Declaration), $true)).Count
                 $holder = $literal.Parent; while ($null -ne $holder -and $holder -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $holder = $holder.Parent }
                 $record = [pscustomobject]@{ File = $relative; Line = $literal.Extent.StartLineNumber; EndLine = $literal.Extent.EndLineNumber; Characters = $literal.Value.Length; Text = $literal.Value
                     HeldBy = $(if ($holder) { $holder.Name } else { '<script>' }); Definitions = $definitions; ParseErrors = $innerErrors.Count
@@ -14576,7 +15045,7 @@ function Get-NativeMethodContract {
     if ($a.PositionalArguments.Count -or $a.NamedArguments.Count -ne 1 -or $a.NamedArguments[0].ArgumentName -cne 'CallConvs') {
         throw ($where + 'requires exactly one explicit CallConvs type (Cdecl or Stdcall).')
     }
-    $types = @($a.NamedArguments[0].Argument.FindAll({param($n) $n -is [System.Management.Automation.Language.TypeExpressionAst]},$true))
+    $types = @($a.NamedArguments[0].Argument.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TypeExpression),$true))
     $text = $a.NamedArguments[0].Argument.Extent.Text
     if ($types.Count -ne 1 -or $text -notmatch '^\[[\w.]+\]$') { throw ($where + 'CallConvs must be one literal convention type.') }
     $convType = Resolve-AstType $types[0].TypeName
@@ -14676,7 +15145,7 @@ function Get-ParameterType([System.Management.Automation.Language.ParameterAst] 
 
 function Get-ParameterTypes([System.Management.Automation.Language.FunctionMemberAst] $Function) {
     $isFunction = Test-ScriptFunctionMember $Function
-    , [Type[]]@($Function.Parameters | ForEach-Object { Get-ParameterType $_ $isFunction })
+    , [Type[]]@((Get-PscCallParameters $Function) | ForEach-Object { Get-ParameterType $_ $isFunction })
 }
 
 # A signature initially names TypeBuilders while declarations are being emitted.
@@ -14829,6 +15298,7 @@ function New-ClrDeclarationProjection {
     }
     foreach($signature in $signatures.Values){
         $signature.Result=Complete-PscProjectionType $signature.Result
+        if($null -ne $signature.ReceiverType){$signature.ReceiverType=Complete-PscProjectionType $signature.ReceiverType}
         for($i=0;$i -lt $signature.Parameters.Length;$i++){$signature.Parameters[$i]=Complete-PscProjectionType $signature.Parameters[$i]}
     }
     foreach ($enumAst in $Enums) { $declarationScope.Types[$enumAst.Name] = $script:LoweringClassTypes[$enumAst.Name] }
@@ -14942,8 +15412,8 @@ function Get-DeclarationScope {
     $inProgress = $script:LoweringClassTypes
     try {
         $classes = @(if ($null -ne $RealizationOf) { $RealizationOf.ResidentDefinitions } elseif ($PSBoundParameters.ContainsKey('SelectedClassAst')) { $SelectedClassAst }
-            else { $Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsClass }, $true) | Where-Object { -not (Test-AttributeClass $_) } })
-        $enums = @(if ($null -ne $RealizationOf) { $RealizationOf.ResidentEnums } elseif ($PSBoundParameters.ContainsKey('SelectedEnumAst')) { $SelectedEnumAst } else { $Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsEnum }, $true) })
+            else { $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $true) | Where-Object { -not (Test-AttributeClass $_) } })
+        $enums = @(if ($null -ne $RealizationOf) { $RealizationOf.ResidentEnums } elseif ($PSBoundParameters.ContainsKey('SelectedEnumAst')) { $SelectedEnumAst } else { $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::EnumDefinition), $true) })
         $script:LoweringClassTypes = @{}
         if($null -ne $Resolving){$script:LoweringClassTypes += $Resolving.Types}
         $next=New-ClrDeclarationProjection -Model @(if ($classes.Count) { Get-ClassModel -ClassAsts $classes }) -Enums $enums -Resolving $Resolving -RuntimeSelection $RuntimeSelection -RetainedScope $RealizationOf
@@ -15036,7 +15506,7 @@ function Get-ScriptFunctionClass {
     $stem = [IO.Path]::GetFileNameWithoutExtension([string]$Root.Extent.File)
     $name = -join @($stem.ToCharArray() | Where-Object { [char]::IsLetterOrDigit($_) -or $_ -eq [char]'_' })
     if (-not $name -or [char]::IsDigit($name[0])) { $name = 'Script' + $name }
-    $taken = @($Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] }, $true) | ForEach-Object Name)
+    $taken = @($Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TypeDefinition), $true) | ForEach-Object Name)
     while ($name -in $taken) { $name += 'Script' }
     $objectArray = [System.Management.Automation.Language.TypeConstraintAst]::new($Root.Extent, [System.Management.Automation.Language.ReflectionTypeName]::new([object[]]))
     # The source's script variables, as static fields its functions read and its entry point sets.
@@ -15330,7 +15800,7 @@ function Test-PscStaticOutputOrigin {
     [Func[System.Management.Automation.Language.Ast,bool]]$trap=[PscOutputOrigin]::IsTrap
     if($null -ne $body.Find($trap,$true)){return $false}
     [Func[System.Management.Automation.Language.Ast,bool]]$returns=[PscOutputOrigin]::IsReturn
-    [Func[System.Management.Automation.Language.Ast,bool]]$variables=[PscLocalRegion]::IsVariable
+    [Func[System.Management.Automation.Language.Ast,bool]]$variables=[PscAstPredicate]::VariableExpression
     [bool]$hasConstruction=$false
     foreach($returned in $body.FindAll($returns,$true)){
         if($returned.Pipeline -isnot [System.Management.Automation.Language.PipelineAst] -or $returned.Pipeline.PipelineElements.Count -ne 1){return $false}
@@ -15672,7 +16142,7 @@ function Invoke-PscRun {
     $ast = $Ast
     $stubs = [System.Collections.Generic.Dictionary[System.Management.Automation.Language.Ast, int]]::new()
     $callbacks = [System.Collections.Generic.Dictionary[System.Management.Automation.Language.Ast, int]]::new()
-    foreach ($member in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionMemberAst] }, $true)) {
+    foreach ($member in $ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::FunctionMember), $true)) {
         $import = Get-NativeImport $member
         $contract = if ($null -eq $import) { Get-NativeMethodContract $member } else { $null }
         if ($null -ne $contract -and $contract.Kind -eq 'Callback') {
@@ -15742,7 +16212,7 @@ function Get-PscInferredTypeName {
         $script:PscInferTypeOf = [System.Management.Automation.PowerShell].Assembly.GetType('System.Management.Automation.AstTypeInference').GetMethod('InferTypeOf', [Type[]]@([System.Management.Automation.Language.Ast]))
     }
     $classes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($definition in $Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] }, $true)) { $null = $classes.Add($definition.Name) }
+    foreach ($definition in $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TypeDefinition), $true)) { $null = $classes.Add($definition.Name) }
     [System.Management.Automation.Language.ITypeName]$delegateResult=$null
     foreach($value in $AssignedValues){
         # The source argument of a declared closed CTS delegate can be an
@@ -15797,7 +16267,7 @@ function Get-ScriptVariable {
     $sma = Get-SmaVariableName
     $inCode = { param($n) for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TypeDefinitionAst] -or $p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true } }; $false }
     $assignments = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[object]]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($statement in $Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+    foreach ($statement in $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::AssignmentStatement), $true)) {
         $left = $statement.Left
         $declared = $null
         if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $declared = $left.Type.TypeName; $left = $left.Child }
@@ -16887,10 +17357,7 @@ function Read-PowerShellClass {
 
     $ast = Read-PowerShellSource -Source $Source -SourceFile $SourceFile
 
-    $classes = @($ast.FindAll({
-        param($n)
-        $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsClass
-    }, $true) | Where-Object { -not (Test-AttributeClass $_) })
+    $classes = @($ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $true) | Where-Object { -not (Test-AttributeClass $_) })
 
     if ($classes.Count -eq 0) {
         throw 'No class definition found in source.'
@@ -18158,7 +18625,7 @@ function Enter-PscRefinedReads {
     # existing STS member binder, not a new dynamic member lookup.
     [bool]$sourceClass = $proven.IsClass -and !$proven.IsArray -and $script:LoweringClassTypes.ContainsKey($Test.Right.TypeName.FullName) -and $script:LoweringClassTypes[$Test.Right.TypeName.FullName] -eq $proven
     if ($proven.ContainsGenericParameters -or !($proven.IsSZArray -or $sourceClass)) { return }
-    [Func[System.Management.Automation.Language.Ast,bool]]$select = [PscLocalRegion]::IsVariable
+    [Func[System.Management.Automation.Language.Ast,bool]]$select = [PscAstPredicate]::VariableExpression
     # A prior reference alias could invalidate a later read without an explicit
     # assignment to the tested variable. Refuse this proof throughout its owner.
     $owner = $Test
@@ -18230,6 +18697,7 @@ function Convert-AstExpression {
 
         if ($varName -eq 'this') {
             if (-not $Scope.This) {
+                if($Scope.ContainsKey('ExplicitReceiver') -and $Scope.ExplicitReceiver){throw 'Implicit receiver is unavailable on a PscReceiver declaration.'}
                 throw "[{0}:{1}] `$this is not available in a static method." -f $Node.Extent.StartLineNumber, $Node.Extent.StartColumnNumber
             }
             return $Scope.This
@@ -19225,9 +19693,6 @@ function Convert-PredicateSwitch {
 # only if every reference belongs to a region entered by an unconditional
 # overwrite, without observing the old value. This is not a flow-join analysis.
 class PscLocalRegion {
-    static [bool] IsVariable([System.Management.Automation.Language.Ast]$node){
-        return $node -is [System.Management.Automation.Language.VariableExpressionAst]
-    }
     # Find the direct statement enclosing the referent in the given block.
     static [System.Management.Automation.Language.Ast] StatementIn([System.Management.Automation.Language.Ast]$Node,[System.Management.Automation.Language.Ast]$Block){
         for($part=$Node;$null -ne $part;$part=$part.Parent){
@@ -19292,7 +19757,7 @@ function Get-PscLocalRegions {
     $regions=[Collections.Generic.Dictionary[System.Management.Automation.Language.VariableExpressionAst,System.Management.Automation.Language.AssignmentStatementAst]]::new()
     $uses=[Collections.Generic.Dictionary[string,Collections.Generic.List[System.Management.Automation.Language.VariableExpressionAst]]]::new([StringComparer]::OrdinalIgnoreCase)
     $excluded=[Collections.Generic.HashSet[string]]::new([string[]]@(Get-SmaVariableName),[StringComparer]::OrdinalIgnoreCase)
-    [Func[System.Management.Automation.Language.Ast,bool]]$select=[PscLocalRegion]::IsVariable
+    [Func[System.Management.Automation.Language.Ast,bool]]$select=[PscAstPredicate]::VariableExpression
     foreach($statement in $Statements){
         foreach($variable in $statement.FindAll($select,$true)){
             [string]$name=Get-VariableName $variable.VariablePath
@@ -20229,7 +20694,8 @@ function Convert-MethodAstToLambda {
     $isFunction = Test-ScriptFunctionMember $MethodAst
     $paramExprList = [System.Collections.Generic.List[Linq.Expressions.ParameterExpression]]::new()
     $paramMap = @{}
-    foreach ($p in $MethodAst.Parameters) {
+    $participant=(Get-PscReceiverParameter $MethodAst)
+    foreach ($p in (Get-PscCallParameters $MethodAst)) {
         $pType = Get-ParameterType $p $isFunction
         $pName = $p.Name.VariablePath.UserPath
         $pExpr = [Linq.Expressions.Expression]::Parameter($pType, $pName)
@@ -20243,10 +20709,18 @@ function Convert-MethodAstToLambda {
         $method = $classType.GetMethod($MethodAst.Name,[Type[]]$native.ParameterTypes)
         $call = [Linq.Expressions.Expression]::Call($method,[Linq.Expressions.Expression[]]$paramExprList.ToArray())
         $script:NativeExpressions.Add($call,$native)
-        return [pscustomobject]@{Name=$MethodAst.Name; Lambda=[Linq.Expressions.Expression]::Lambda($call,$paramExprList.ToArray()); IsStatic=$true; HasThis=$false; ReturnType=$retType; ParameterTypes=$native.ParameterTypes}
+        return [pscustomobject]@{Name=$MethodAst.Name; Lambda=[Linq.Expressions.Expression]::Lambda($call,$paramExprList.ToArray()); IsStatic=$true; HasThis=$false; ExplicitReceiver=$false; ReturnType=$retType; ParameterTypes=$native.ParameterTypes}
     }
 
-    $thisParam = if ($MethodAst.IsStatic) { $null } else { [Linq.Expressions.Expression]::Parameter($classType, 'this') }
+    $receiver = $null
+    if(!$MethodAst.IsStatic){
+        $receiverScope=Get-PscOperationalScope -Root (Resolve-PscDeclarationRoot $MethodAst) -RuntimeSelection $RuntimeSelection
+        $receiverSignature=$receiverScope.Signatures[$MethodAst]
+        if($null -eq $receiverSignature -or $receiverSignature.ReceiverType -ne $classType -or [string]::IsNullOrEmpty($receiverSignature.ReceiverName)){throw 'Instance receiver has no matching STS realization.'}
+        $receiverName=$receiverSignature.ReceiverName
+        $receiver=[Linq.Expressions.Expression]::Parameter($receiverSignature.ReceiverType,$receiverName)
+        $paramMap[$receiverName]=$receiver
+    }
     # A program's Main is the script's top level: it writes no output and binds the script's parameters first.
     $isProgram = Test-PscProgramEntry -Member $MethodAst
     $programParameters=$null
@@ -20254,7 +20728,7 @@ function Convert-MethodAstToLambda {
         if($PscFunctionSelectionActive){$programParameters=$PscSelectedRoot.ParamBlock}
         else{$null=$script:PscProgramEntries.TryGetValue($MethodAst,[ref]$programParameters)}
     }
-    New-LoweredBody -Name $MethodAst.Name -ReturnType $retType -Receiver $thisParam -Parameters $paramExprList -ParameterMap $paramMap `
+    New-LoweredBody -Name $MethodAst.Name -ReturnType $retType -Receiver $receiver -ExplicitReceiver:($null -ne $participant) -Parameters $paramExprList -ParameterMap $paramMap `
         -Initializers $Initializers -Statements @($(if ($MethodAst.Body -and $MethodAst.Body.EndBlock) { $MethodAst.Body.EndBlock.Statements })) `
         -IsStatic ([bool]$MethodAst.IsStatic) -IsConstructor ([bool]$MethodAst.IsConstructor) -Output:($isFunction -and -not $isProgram) `
         -ScriptClass $(if ($isFunction) { $classType } else { $null }) -Program:$isProgram `
@@ -20295,7 +20769,7 @@ function New-LoweredBody {
         [System.Management.Automation.Language.PropertyMemberAst[]] $Initializers, [object[]] $Statements,
         [bool] $IsStatic, [bool] $IsConstructor, [System.Management.Automation.Language.TypeDefinitionAst] $ConstructorOwner,
         # A script function: what its statements write is collected and returned as [object[]].
-        [switch] $Output,
+        [switch] $ExplicitReceiver, [switch] $Output,
         # A script function's class, whose static fields are the script's variables.
         [Type] $ScriptClass,
         # A program's Main: the script's top level, whose unqualified assignments write the script's variables; it
@@ -20318,7 +20792,8 @@ function New-LoweredBody {
         Locals         = @{}
         DeclaredLocals = $declaredLocals
         Loops          = [System.Collections.Generic.Stack[object]]::new()
-        This           = $Receiver
+        This           = $(if(!$ExplicitReceiver){$Receiver})
+        ExplicitReceiver = [bool]$ExplicitReceiver
         Output         = $outputList
         ScriptClass    = $ScriptClass
         ScriptBody     = [bool]$Program
@@ -20470,6 +20945,7 @@ function New-LoweredBody {
         IsStatic       = $IsStatic
         IsConstructor  = $IsConstructor
         HasThis        = [bool]$Receiver
+        ExplicitReceiver = [bool]$ExplicitReceiver
         ReturnType     = $ReturnType
         ParameterTypes = [Type[]]@($Parameters | ForEach-Object { $_.Type })
         ParameterNames = [string[]]@($Parameters | ForEach-Object { $_.Name })
@@ -21149,6 +21625,7 @@ function Write-IlAssign {
     )
     $left = $Expr.Left
     if ($left -is [Linq.Expressions.ParameterExpression]) {
+        if($Context.ContainsKey('ReadOnlyReceiver') -and $Context.ReadOnlyReceiver -eq $left){throw 'Cannot rebind a PscReceiver participant.'}
         Write-IlExpression -IL $IL -Expr $Expr.Right -Context $Context
         if (-not $Discard) { $IL.Emit([Reflection.Emit.OpCodes]::Dup) }
         if ($Context.Locals.ContainsKey($left)) { Write-IlLocalStore -IL $IL -Loc $Context.Locals[$left]; return }
@@ -21463,7 +21940,7 @@ function Write-IlExpression {
             # A by-reference parameter receives the address of the local or parameter passed ([ref]$variable).
             if ($declared[$i].ParameterType.IsByRef) {
                 if ($arg -is [Linq.Expressions.ParameterExpression] -and $Context.Locals.ContainsKey($arg)) { $IL.Emit([Reflection.Emit.OpCodes]::Ldloca, [Reflection.Emit.LocalBuilder]$Context.Locals[$arg]); continue }
-                if ($arg -is [Linq.Expressions.ParameterExpression] -and $Context.Parameters.ContainsKey($arg)) { $IL.Emit([Reflection.Emit.OpCodes]::Ldarga, [int16]$Context.Parameters[$arg]); continue }
+                if ($arg -is [Linq.Expressions.ParameterExpression] -and $Context.Parameters.ContainsKey($arg)) { if($Context.ContainsKey('ReadOnlyReceiver') -and $Context.ReadOnlyReceiver -eq $arg){throw 'Cannot pass a PscReceiver participant by reference.'}; $IL.Emit([Reflection.Emit.OpCodes]::Ldarga, [int16]$Context.Parameters[$arg]); continue }
                 throw "A by-reference argument of '$($Expr.Method.Name)' must be a local variable or a parameter."
             }
             Write-IlExpression -IL $IL -Expr $arg -Context $Context
@@ -21747,7 +22224,7 @@ function Write-IlMethodBody {
         [Parameter(Mandatory)][object] $MethodBuilder,
         [switch] $IsStatic,
         # The lambda's first parameter is the instance ('this', argument 0).
-        [switch] $HasThis,
+        [switch] $HasThis, [switch] $ExplicitReceiver,
         # Call the terminal CTS System.Object constructor before the instance body.
         [switch] $BaseConstructor,
         [PscBaseConstructorInvocation] $BaseInvocation
@@ -21776,6 +22253,7 @@ function Write-IlMethodBody {
     $context = @{
         IsStatic    = [bool]$IsStatic
         Parameters  = $paramMap
+        ReadOnlyReceiver = $(if($HasThis){$Lambda.Parameters[0]})
         Locals      = @{}
         Labels      = @{}
         ReturnType     = $Lambda.ReturnType
@@ -22315,7 +22793,7 @@ class PscFixedParameters : PscAstRebuild {
             if($part -is [System.Management.Automation.Language.ParamBlockAst]){return $false}
         }
         if([PscFixedParameters]::IsWrite($Variable) -or $Variable.Splatted){return $false}
-        [Func[System.Management.Automation.Language.Ast,bool]]$select=[PscLocalRegion]::IsVariable
+        [Func[System.Management.Automation.Language.Ast,bool]]$select=[PscAstPredicate]::VariableExpression
         foreach($candidate in $Fixer.Script.FindAll($select,$true)){
             if([PscFixedParameters]::FixedName($Fixer,$candidate) -ne $Name){continue}
             if($candidate.Parent -is [System.Management.Automation.Language.ParameterAst] -and [object]::ReferenceEquals($candidate.Parent.Name,$candidate)){
@@ -22520,7 +22998,7 @@ class PscFixedParameters : PscAstRebuild {
 class PscReachability {
     static [System.Collections.Generic.HashSet[string]] Functions([System.Management.Automation.Language.ScriptBlockAst] $root) {
         $defined = [System.Collections.Generic.Dictionary[string, System.Management.Automation.Language.FunctionDefinitionAst]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($found in $root.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        foreach ($found in $root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::FunctionDefinition), $true)) {
             $function = [System.Management.Automation.Language.FunctionDefinitionAst]$found
             $nested = $false
             for ($p = $function.Parent; $null -ne $p; $p = $p.Parent) {
@@ -22533,7 +23011,7 @@ class PscReachability {
         foreach ($statement in $root.EndBlock.Statements) { if ($statement -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $pending.Enqueue($statement) } }
         while ($pending.Count -gt 0) {
             $node = $pending.Dequeue()
-            foreach ($found in $node.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+            foreach ($found in $node.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command), $true)) {
                 $name = ([System.Management.Automation.Language.CommandAst]$found).GetCommandName()
                 if ($null -ne $name -and $defined.ContainsKey($name) -and $reached.Add($name)) { $pending.Enqueue($defined[$name].Body) }
             }
@@ -22709,7 +23187,7 @@ function ConvertTo-PscStructuralSource {
             if($actual.IsValueType -or $actual.ContainsGenericParameters -or $actual.IsPointer -or !$actual.IsVisible){throw "Unsupported structural realization '$actual'."}
             $null=$used.Add($name);$null=$erased.Add($tc[0])
             $variable=$parameter.Name.VariablePath.UserPath
-            $uses=@($method.Body.FindAll({param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst]},$true)|Where-Object {$_.VariablePath.UserPath -eq $variable})
+            $uses=@($method.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableExpression),$true)|Where-Object {$_.VariablePath.UserPath -eq $variable})
             foreach($use in $uses){
                 $member=$use.Parent
                 if($member -isnot [System.Management.Automation.Language.MemberExpressionAst] -or ![object]::ReferenceEquals($member.Expression,$use) -or $member.Static -or $member.NullConditional -or $member.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst]){throw "Structural receiver '$variable' escapes its admitted member operation."}
@@ -22894,7 +23372,7 @@ function ConvertTo-PscLeasedStructuralSource {
             $shape=@($defs|Where-Object Name -eq $name)
             if($shape.Count -ne 1 -or $null -eq [ScriptTypeCatalog]::Find($name)){throw "Source contract '$name' not loaded."}
             $null=$erased.Add($tc[0]);$null=$used.Add($name)
-            foreach($use in @($method.Body.FindAll({param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst]},$true)|Where-Object {$_.VariablePath.UserPath -eq $p.Name.VariablePath.UserPath})){
+            foreach($use in @($method.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableExpression),$true)|Where-Object {$_.VariablePath.UserPath -eq $p.Name.VariablePath.UserPath})){
                 $call=$use.Parent
                 if($call -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst] -or ![object]::ReferenceEquals($call.Expression,$use) -or $call.Static -or $call.NullConditional -or ($null -ne $call.GenericTypeArguments -and $call.GenericTypeArguments.Count)){throw 'Leased structural receiver escapes admitted invocation.'}
                 for($parent=$call.Parent;$parent -and ![object]::ReferenceEquals($parent,$method.Body);$parent=$parent.Parent){if($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or $parent -is [System.Management.Automation.Language.FunctionDefinitionAst]){throw 'Nested executable scope not admitted.'}}
@@ -23372,6 +23850,12 @@ Query returns typed references with source identity, owner, extent and coverage.
 
 A retained semantic index is opened with `$index = $api.OpenSemanticIndex($root)`; `$graph = $index.Refresh()` uses the existing SMA graph and retains parsed root source by path and exact byte digest when it has no explicit parser-dependency markers. Sources with parse errors, `using` statements or script requirements are conservatively reparsed. `SourceRevision`, `SourcesParsed`, `SourcesReused` and `SourcesRemoved` describe each refresh. Declarations, edges, embedded source and lint are rebuilt and rebound, not incrementally cached; refresh is not an atomic filesystem snapshot; cross-file and overload binding remain limited. The index is in-process, not an on-disk database. Graph method binding is confined to the same parsed source identity, including independent embedded literals. `$graph.Changes()` uses the pinned compiler source inventory without rebuilding graph facts.
 
+A compiled reference-class instance member may declare its participant as a first parameter marked [PscReceiver()] with the exact owning type. ScriptType retains the participant separately from call arguments. Managed emission binds that name to the existing instance argument, so constructors and virtual slots keep their CLI signatures. The participant may be used as an object but the receiver slot cannot be rebound or passed by reference. New-PscInstanceParticipantEdit proposes this change against the original declaration and source tokens. Use grouped document edits for complete compiled declaration families. Ordinary SMA callers require the compiled realization before using this declaration form.
+
+The authoring operation New-PscReceiverStorageEdit proposes a static operation with an explicit typed participant from an original method and its acquired declaration scope. ScriptType resolves every receiver use to direct typed local storage before the proposal can be applied. Calls, constructors, overloads, invocation-state dependencies, explicit bases and receiver escapes require separate admission. A proposal carries source evidence and replacement for one declaration. Inspect the caller graph and apply the declaration and caller edits through one document revision before saving. The projected Tests/Test-ReceiverExplicitization.ps1 compares the two migrated method families with the parent and verifies refusal cases.
+
+For a revision-bound source call already resolved to SMA Ast.FindAll, New-PscAstPredicateEdit recognizes a single noncapturing node test and proposes a statically bound Func predicate. It preserves the original AST receiver, traversal flag and surrounding call source. Unsupported shapes produce no proposal. Collect the admitted sites and replacements, then use one document Replace group. Tests/Test-TypedAstPredicateBatch.ps1 compares the batch against the parent and exercises authored and compiled predicates, traversal order and ordinary managed compilation.
+
 A read-only query reference can become an edit reference only through exact source/extent validation (`$doc.Resolve($hit)`). A document's own `Find` returns revision-bound editable references directly. Example, using a behavior-preserving numeric-literal edit in the projected calibration resource:
 
 ```powershell
@@ -23570,7 +24054,7 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
     [PscDocument] OpenDocument([string]$path){return [PscDocument]::new($path)}
     [PscQueryCursor] OpenQuery([string[]]$paths,[PscQueryKind]$kind,[string]$name,[string]$owner,[string]$literal,[int]$take){
         if($literal -and $kind -in [PscQueryKind]::CilMethod,[PscQueryKind]::CilOp){throw 'Literal containment requires a source query.'}
-        $spec=[PscQuerySpec]::new($kind,$name,$owner,$take);$spec.Literal=$literal
+        $spec=[PscQuerySpec]::Create($kind,$name,$owner,$take);$spec.Literal=$literal
         return [PscQueryCursor]::new($paths,$spec,$this.Source)
     }
     [void] AssertSurface(){
@@ -23701,12 +24185,12 @@ function Get-PscApi {
     foreach ($clause in $switch.Clauses) {
         $body = $clause.Item2
         $used = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($variable in $body.FindAll({ param($node) $node -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+        foreach ($variable in $body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableExpression), $true)) {
             $name = $variable.VariablePath.UserPath
             if ($scriptParameters.ContainsKey($name) -and $name -ne 'Mode') { $null = $used.Add($name) }
         }
         $calls = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($command in $body.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        foreach ($command in $body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command), $true)) {
             $name = $command.GetCommandName()
             if (-not $name -or -not $functions.ContainsKey($name)) { continue }
             $null = $calls.Add($name)
@@ -23737,7 +24221,7 @@ function Get-PscApi {
     $api.Parameters = [PscParameter[]]@(foreach ($parameter in $ast.ParamBlock.Parameters) { Get-PscApiParameter $parameter $help.Parameters[$parameter.Name.VariablePath.UserPath.ToUpperInvariant()] })
     $api.Source = $source
     $api.Functions = [string[]]@($functions.Keys)
-    $api.Classes = [string[]]@($ast.BeginBlock.FindAll({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] }, $false) | ForEach-Object Name)
+    $api.Classes = [string[]]@($ast.BeginBlock.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TypeDefinition), $false) | ForEach-Object Name)
     $api.Environment = $script:PscEnvironment
     $api.Ast = $ast
     $api.FacultyUnits = @(Get-PscFacultyUnits)
@@ -24219,7 +24703,7 @@ function Export-LoweredAssembly {
                 if (!$Name.AssemblyName -and $omitted.ContainsKey($Name.FullName) -and ($null -eq $DependencyScope -or !$DependencyScope.Types.ContainsKey($Name.FullName))) { throw "Missing selected source type '$($omitted[$Name.FullName].Name)' at $($Name.Extent.StartLineNumber):$($Name.Extent.StartColumnNumber)." }
             }
             foreach($definition in $selected){
-                foreach($witness in $definition.FindAll({param($node) $node -is [System.Management.Automation.Language.TypeConstraintAst] -or $node -is [System.Management.Automation.Language.TypeExpressionAst]},$true)){
+                foreach($witness in $definition.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TypeUse),$true)){
                     Assert-PscSelectedTypeReference $witness.TypeName
                 }
             }
@@ -24233,7 +24717,7 @@ function Export-LoweredAssembly {
     }
     elseif ($null -ne $SourceAst) {
         if ($SourcePath) { throw 'Supply SourcePath or SourceAst, not both.' }
-        $classes = @($SourceAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsClass }, $true))
+        $classes = @($SourceAst.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $true))
         $target = @(if ($ClassName) { $classes | Where-Object Name -eq $ClassName } else { $classes | Select-Object -First 1 })
         if ($target.Count -ne 1) { throw 'SourceAst must contain exactly one target class.' }
         # The caller may compose class copies from independently parsed sources. Extent.Text is provenance,
@@ -24261,8 +24745,8 @@ function Export-LoweredAssembly {
     $programIcon = if ($Program) { Get-ProgramIcon -Root $parsed.Ast } else { $null }
     $targetClass = $parsed.ClassAst
     if (!$DeclarationsOnly) {
-        $classAsts=@($parsed.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsClass }, $true) | Where-Object { -not (Test-AttributeClass $_) })
-        $enumAsts=@($parsed.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsEnum }, $true))
+        $classAsts=@($parsed.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $true) | Where-Object { -not (Test-AttributeClass $_) })
+        $enumAsts=@($parsed.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::EnumDefinition), $true))
     }
     # Declaration-only compilation retains the parser-owned nodes and excludes script execution units.
     $functionClass = $null
@@ -24373,7 +24857,8 @@ function Export-LoweredAssembly {
                 $mc = $projectedType.GetConstructor($declared, $null, $types, $null)
                 $cb = $tb.DefineConstructor($mc.Attributes, [Reflection.CallingConventions]::Standard, [Type[]]@($types | ForEach-Object { Get-IlType $_ }))
                 if ($ctorAst) {
-                    for ($i = 0; $i -lt $ctorAst.Parameters.Count; $i++) { $null = $cb.DefineParameter($i + 1, [Reflection.ParameterAttributes]::None, $ctorAst.Parameters[$i].Name.VariablePath.UserPath) }
+                    $arguments=(Get-PscCallParameters $ctorAst)
+                    for ($i = 0; $i -lt $arguments.Length; $i++) { $null = $cb.DefineParameter($i + 1, [Reflection.ParameterAttributes]::None, $arguments[$i].Name.VariablePath.UserPath) }
                 }
                 $script:IlMap.Members[$mc] = $cb
                 [PscMemberPlan]@{ Ast = $ctorAst; Builder = $cb }
@@ -24395,7 +24880,8 @@ function Export-LoweredAssembly {
                 if ($inline) { $attributes = $attributes -bor [Reflection.MethodAttributes]::Final }
                 $mb = $tb.DefineMethod($mm.Name, $attributes, (Get-IlType $mm.ReturnType), [Type[]]@($types | ForEach-Object { Get-IlType $_ }))
                 if ($inline) { $mb.SetImplementationFlags([Reflection.MethodImplAttributes]::AggressiveInlining) }
-                for ($i = 0; $i -lt $m.Parameters.Count; $i++) { $null = $mb.DefineParameter($i + 1, [Reflection.ParameterAttributes]::None, $m.Parameters[$i].Name.VariablePath.UserPath) }
+                $arguments=(Get-PscCallParameters $m)
+                for ($i = 0; $i -lt $arguments.Length; $i++) { $null = $mb.DefineParameter($i + 1, [Reflection.ParameterAttributes]::None, $arguments[$i].Name.VariablePath.UserPath) }
                 Set-NativeCallbackAttribute -Builder $mb -Contract (Get-NativeMethodContract $m)
                 Set-ProgramEntryAttributes -Method $m -Builder $mb
                 $script:IlMap.Members[$mm] = $mb
@@ -24442,7 +24928,7 @@ function Export-LoweredAssembly {
                 $lowered = if ($ctor.Ast) { Convert-MethodAstToLambda -MethodAst $ctor.Ast -Initializers $instanceInits -RuntimeSelection $RuntimeSelection }
                            else { Convert-InitializersToLambda -ClassAst $c.Ast -Initializers $instanceInits -RuntimeSelection $RuntimeSelection }
                 if ($null -ne $lowered.BaseInvocation) {
-                    Write-IlMethodBody -Lambda $lowered.Lambda -MethodBuilder $ctor.Builder -HasThis -BaseInvocation $lowered.BaseInvocation
+                    Write-IlMethodBody -Lambda $lowered.Lambda -MethodBuilder $ctor.Builder -HasThis -ExplicitReceiver:$lowered.ExplicitReceiver -BaseInvocation $lowered.BaseInvocation
                     continue
                 }
                 if($projection[$c.Name].BaseType -ne [object]){throw 'Source base invocation is missing'}
@@ -24450,7 +24936,7 @@ function Export-LoweredAssembly {
             }
             foreach ($method in $plan.Methods) {
                 $lowered = Convert-MethodAstToLambda -MethodAst $method.Ast -RuntimeSelection $RuntimeSelection
-                Write-IlMethodBody -Lambda $lowered.Lambda -MethodBuilder $method.Builder -IsStatic:$lowered.IsStatic -HasThis:$lowered.HasThis
+                Write-IlMethodBody -Lambda $lowered.Lambda -MethodBuilder $method.Builder -IsStatic:$lowered.IsStatic -HasThis:$lowered.HasThis -ExplicitReceiver:$lowered.ExplicitReceiver
                 if ($c.Name -eq $targetClass.Name) {
                     $emittedMethods.Add($lowered.Name)
                     if ($EntryPoint -and $lowered.Name -ceq $EntryPoint) {
@@ -24475,7 +24961,7 @@ function Export-LoweredAssembly {
         if ($null -ne $script:IlMap.Semantics.Methods) {
             foreach ($helper in $script:IlMap.Semantics.Methods) {
                 $lowered = Convert-MethodAstToLambda -MethodAst $helper.Ast -RuntimeSelection $RuntimeSelection
-                Write-IlMethodBody -Lambda $lowered.Lambda -MethodBuilder $helper.Builder -IsStatic:$lowered.IsStatic -HasThis:$lowered.HasThis
+                Write-IlMethodBody -Lambda $lowered.Lambda -MethodBuilder $helper.Builder -IsStatic:$lowered.IsStatic -HasThis:$lowered.HasThis -ExplicitReceiver:$lowered.ExplicitReceiver
             }
             $helpers = [string[]]@($script:IlMap.Semantics.Needed)
         }
@@ -24790,14 +25276,16 @@ class PscQuerySpec {
     [string] $Owner
     [int] $Take = [int]::MaxValue
     [string] $Literal
-    PscQuerySpec([PscQueryKind]$kind,[string]$name,[string]$owner,[int]$take){
+    static [PscQuerySpec] Create([PscQueryKind]$kind,[string]$name,[string]$owner,[int]$take){
         if($take -lt 1){throw [ArgumentOutOfRangeException]::new('take')}
-        $this.Kind=$kind;$this.Name=$name;$this.Owner=$owner;$this.Take=$take
+        [PscQuerySpec]$spec=[PscQuerySpec]::new()
+        $spec.Kind=$kind;$spec.Name=$name;$spec.Owner=$owner;$spec.Take=$take
+        return $spec
     }
-    [bool] Matches([string]$name,[string]$owner,[bool]$ordinal){
+    static [bool] Matches([PscQuerySpec]$spec,[string]$name,[string]$owner,[bool]$ordinal){
         [StringComparison]$comparison=[StringComparison]::OrdinalIgnoreCase
         if($ordinal){$comparison=[StringComparison]::Ordinal}
-        return ([string]::IsNullOrEmpty($this.Name) -or [string]::Equals($name,$this.Name,$comparison)) -and ([string]::IsNullOrEmpty($this.Owner) -or [string]::Equals($owner,$this.Owner,$comparison))
+        return ([string]::IsNullOrEmpty($spec.Name) -or [string]::Equals($name,$spec.Name,$comparison)) -and ([string]::IsNullOrEmpty($spec.Owner) -or [string]::Equals($owner,$spec.Owner,$comparison))
     }
 }
 class PscSourceQueryVisitor : System.Management.Automation.Language.AstVisitor2 {
@@ -24831,7 +25319,7 @@ class PscSourceQueryVisitor : System.Management.Automation.Language.AstVisitor2 
         if($this.Seen -le $this.Resume){return [System.Management.Automation.Language.AstVisitAction]::Continue}
         if($dynamic){$this.Unknown++;return [System.Management.Automation.Language.AstVisitAction]::Continue}
         $owner=[PscSourceQueryVisitor]::OwnerOf($node)
-        if(($this.ExactStart -lt 0 -or ($this.ExactStart -eq $node.Extent.StartOffset -and $this.ExactEnd -eq $node.Extent.EndOffset)) -and $this.Spec.Matches($name,$owner,$false) -and (!$this.Spec.Literal -or $node.Extent.Text.Contains($this.Spec.Literal,[StringComparison]::Ordinal))){
+        if(($this.ExactStart -lt 0 -or ($this.ExactStart -eq $node.Extent.StartOffset -and $this.ExactEnd -eq $node.Extent.EndOffset)) -and [PscQuerySpec]::Matches($this.Spec,$name,$owner,$false) -and (!$this.Spec.Literal -or $node.Extent.Text.Contains($this.Spec.Literal,[StringComparison]::Ordinal))){
             $hit=[PscMatch]::new();$hit.Domain='SourceAst';$hit.ArtifactPath=$this.Path;$hit.ArtifactSha256=$this.Digest;$hit.Owner=$owner;$hit.Kind=$this.Spec.Kind;$hit.Name=$name
             $hit.StartOffset=$node.Extent.StartOffset;$hit.EndOffset=$node.Extent.EndOffset;$hit.Line=$node.Extent.StartLineNumber;$hit.Column=$node.Extent.StartColumnNumber;$hit.Target=$node;$hit.ParseIncomplete=$this.ParseIncomplete
             $this.Hits.Add($hit)
@@ -24937,7 +25425,7 @@ class PscDocument {
         if($line -lt $this.LineCount()){$end=$this.LineStart($line+1)}
         if($column -lt 1 -or $column -gt $end-$start){throw [ArgumentOutOfRangeException]::new('column')}
         $offset=$start+$column-1;$ast=$this.CurrentAst()
-        $visitor=[PscSourceQueryVisitor]::new();$visitor.Spec=[PscQuerySpec]::new([PscQueryKind]::Declaration,'','',[int]::MaxValue)
+        $visitor=[PscSourceQueryVisitor]::new();$visitor.Spec=[PscQuerySpec]::Create([PscQueryKind]::Declaration,'','',[int]::MaxValue)
         $visitor.Path=$this.Path;$visitor.Digest=$this.Digest();$visitor.Limit=[int]::MaxValue
         $ast.Visit($visitor)
         [PscMatch]$best=$null
@@ -24992,7 +25480,7 @@ class PscDocument {
         if($match.Target -isnot [System.Management.Automation.Language.Ast] -or $match.StartOffset -lt 0 -or $match.EndOffset -le $match.StartOffset -or $match.EndOffset -gt $text.Length){throw 'Resolve requires a valid source extent.'}
         $extent=([System.Management.Automation.Language.Ast]$match.Target).Extent
         if($extent.StartOffset -ne $match.StartOffset -or $extent.EndOffset -ne $match.EndOffset -or $extent.Text -cne $text.Substring($match.StartOffset,$match.EndOffset-$match.StartOffset)){throw 'Resolve source extent differs.'}
-        $visitor=[PscSourceQueryVisitor]::new();$visitor.Spec=[PscQuerySpec]::new($match.Kind,$match.Name,$match.Owner,1);$visitor.Path=$this.Path;$visitor.Digest=$digest;$visitor.Limit=1;$visitor.ExactStart=$match.StartOffset;$visitor.ExactEnd=$match.EndOffset
+        $visitor=[PscSourceQueryVisitor]::new();$visitor.Spec=[PscQuerySpec]::Create($match.Kind,$match.Name,$match.Owner,1);$visitor.Path=$this.Path;$visitor.Digest=$digest;$visitor.Limit=1;$visitor.ExactStart=$match.StartOffset;$visitor.ExactEnd=$match.EndOffset
         $this.CurrentAst().Visit($visitor)
         if($visitor.Hits.Count -ne 1 -or $visitor.Hits[0].Target.GetType() -ne $match.Target.GetType()){throw 'Resolve could not reproduce structural reference.'}
         $resolved=$visitor.Hits[0];$resolved.SourceRevision=$this.Revision;$resolved.DocumentIdentity=$this.Identity;return $resolved
@@ -25000,7 +25488,7 @@ class PscDocument {
     [PscMatch[]] Find([PscQueryKind]$kind,[string]$name,[string]$owner,[string]$literal,[int]$limit){
         if($limit -lt 1 -or $limit -gt 256 -or $kind -in [PscQueryKind]::CilMethod,[PscQueryKind]::CilOp){throw 'Document query requires a source kind and a limit of 1..256.'}
         $ast=$this.CurrentAst()
-        $visitor=[PscSourceQueryVisitor]::new(); $visitor.Spec=[PscQuerySpec]::new($kind,$name,$owner,$limit)
+        $visitor=[PscSourceQueryVisitor]::new(); $visitor.Spec=[PscQuerySpec]::Create($kind,$name,$owner,$limit)
         $visitor.Spec.Literal=$literal; $visitor.Path=$this.Path; $visitor.Digest=$this.Digest(); $visitor.Limit=$limit
         $ast.Visit($visitor)
         foreach($hit in $visitor.Hits){$hit.SourceRevision=$this.Revision;$hit.DocumentIdentity=$this.Identity}
@@ -25109,15 +25597,19 @@ class PscCilByteCursor {
             $op=[Reflection.Emit.OpCode]$field.GetValue($null);[PscCilByteCursor]::Ops.Add(([int]$op.Value -band 65535),$op)
         }
     }
-    PscCilByteCursor([byte[]]$bytes){$this.Bytes=$bytes}
+    static [PscCilByteCursor] Create([byte[]]$bytes){
+        [PscCilByteCursor]$cursor=[PscCilByteCursor]::new()
+        $cursor.Bytes=$bytes
+        return $cursor
+    }
     static [Reflection.Emit.OpCode] Opcode([int]$value){
         if(![PscCilByteCursor]::Ops.ContainsKey($value)){throw [IO.InvalidDataException]::new('Unknown CIL opcode')}
         return [PscCilByteCursor]::Ops[$value]
     }
-    [PscCilInstruction] Next(){
-        if($this.Offset -ge $this.Bytes.Length){return $null}
-        $r=[PscCilInstruction]::new();$r.Offset=$this.Offset;$at=$this.Offset;$value=[int]$this.Bytes[$at];$at++
-        if($value -eq 254){if($at -ge $this.Bytes.Length){throw [IO.InvalidDataException]::new('Truncated CIL opcode')};$value=0xfe00 -bor $this.Bytes[$at];$at++}
+    static [PscCilInstruction] Next([PscCilByteCursor]$cursor){
+        if($cursor.Offset -ge $cursor.Bytes.Length){return $null}
+        $r=[PscCilInstruction]::new();$r.Offset=$cursor.Offset;$at=$cursor.Offset;$value=[int]$cursor.Bytes[$at];$at++
+        if($value -eq 254){if($at -ge $cursor.Bytes.Length){throw [IO.InvalidDataException]::new('Truncated CIL opcode')};$value=0xfe00 -bor $cursor.Bytes[$at];$at++}
         $r.Opcode=[PscCilByteCursor]::Opcode($value);$width=0
         switch($r.Opcode.OperandType){
             InlineNone {$width=0}
@@ -25137,16 +25629,16 @@ class PscCilByteCursor {
             InlineI8 {$width=8}
             InlineR {$width=8}
             InlineSwitch {
-                if($this.Bytes.Length-$at -lt 4){throw [IO.InvalidDataException]::new('Truncated switch count')}
-                $count=[BitConverter]::ToInt32($this.Bytes,$at)
-                if($count -lt 0 -or [long]$count*4+4 -gt $this.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Invalid switch extent')}
+                if($cursor.Bytes.Length-$at -lt 4){throw [IO.InvalidDataException]::new('Truncated switch count')}
+                $count=[BitConverter]::ToInt32($cursor.Bytes,$at)
+                if($count -lt 0 -or [long]$count*4+4 -gt $cursor.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Invalid switch extent')}
                 $width=4+4*$count
             }
             default {throw [IO.InvalidDataException]::new('Unsupported CIL operand encoding')}
         }
-        if($width -gt $this.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Truncated CIL operand')}
-        if($width -gt 0){$r.OperandBytes=[byte[]]::new($width);[Array]::Copy($this.Bytes,$at,$r.OperandBytes,0,$width)}
-        $r.EndOffset=$at+$width;$this.Offset=$r.EndOffset;return $r
+        if($width -gt $cursor.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Truncated CIL operand')}
+        if($width -gt 0){$r.OperandBytes=[byte[]]::new($width);[Array]::Copy($cursor.Bytes,$at,$r.OperandBytes,0,$width)}
+        $r.EndOffset=$at+$width;$cursor.Offset=$r.EndOffset;return $r
     }
 }
 class PscQueryCursor : IDisposable {
@@ -25238,8 +25730,8 @@ class PscQueryCursor : IDisposable {
     hidden [PscMatch] NextCil(){
         while($true){
             if($null -ne $this.Body){
-                $instruction=$this.Body.Next()
-                if($null -ne $instruction){$this.Counts.InstructionsExamined++;if($this.Spec.Matches($instruction.Opcode.Name,$this.MethodOwner+'.'+$this.MethodName,$true)){return $this.CilHit($instruction,$null)};continue}
+                $instruction=[PscCilByteCursor]::Next($this.Body)
+                if($null -ne $instruction){$this.Counts.InstructionsExamined++;if([PscQuerySpec]::Matches($this.Spec,$instruction.Opcode.Name,$this.MethodOwner+'.'+$this.MethodName,$true)){return $this.CilHit($instruction,$null)};continue}
                 $this.Body=$null
             }
             if(!$this.Methods.MoveNext()){return $null}
@@ -25250,10 +25742,10 @@ class PscQueryCursor : IDisposable {
             $ns=$this.Metadata.GetString($typeDef.Namespace)
             if($ns.Length){$this.MethodOwner=$ns+'.'+$this.MethodOwner}
             $this.MethodToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$handle)
-            if($this.Spec.Kind -eq [PscQueryKind]::CilMethod){if($this.Spec.Matches($this.MethodName,$this.MethodOwner,$true)){return $this.CilHit($null,$def)};$this.Counts.MethodsSkipped++;continue}
+            if($this.Spec.Kind -eq [PscQueryKind]::CilMethod){if([PscQuerySpec]::Matches($this.Spec,$this.MethodName,$this.MethodOwner,$true)){return $this.CilHit($null,$def)};$this.Counts.MethodsSkipped++;continue}
             if(($this.Spec.Owner -and $this.Spec.Owner -cne ($this.MethodOwner+'.'+$this.MethodName)) -or !$def.RelativeVirtualAddress){$this.Counts.MethodsSkipped++;continue}
             if(($def.ImplAttributes -band [Reflection.MethodImplAttributes]::CodeTypeMask) -ne [Reflection.MethodImplAttributes]::IL){$this.Counts.ReadFailures++;$this.Errors.Add($this.Path+': non-CIL method '+$this.MethodName);continue}
-            $this.Counts.BodiesOpened++;$this.Body=[PscCilByteCursor]::new([Reflection.Metadata.PEReaderExtensions]::GetMethodBody($this.Pe,$def.RelativeVirtualAddress).GetILBytes())
+            $this.Counts.BodiesOpened++;$this.Body=[PscCilByteCursor]::Create([Reflection.Metadata.PEReaderExtensions]::GetMethodBody($this.Pe,$def.RelativeVirtualAddress).GetILBytes())
         }
         return $null
     }
@@ -25266,7 +25758,7 @@ class PscQueryCursor : IDisposable {
             if($this.Indexed){
                 while($this.Resume -lt $this.DeclarationSites.Length -and $hits.Count -lt $limit){
                     $site=$this.DeclarationSites[$this.Resume];$this.Resume++;$this.Counts.SitesExamined++
-                    if($this.Spec.Matches($site.Name,$site.Owner,$false) -and (!$this.Spec.Literal -or $site.Target.Extent.Text.Contains($this.Spec.Literal,[StringComparison]::Ordinal))){$hits.Add($site.Copy())}
+                    if([PscQuerySpec]::Matches($this.Spec,$site.Name,$site.Owner,$false) -and (!$this.Spec.Literal -or $site.Target.Extent.Text.Contains($this.Spec.Literal,[StringComparison]::Ordinal))){$hits.Add($site.Copy())}
                 }
                 if($this.Resume -eq $this.DeclarationSites.Length){$this.Counts.ArtifactsCompleted++;$this.CloseArtifact()}
             }elseif($null -ne $this.Ast){
@@ -25365,6 +25857,325 @@ class PscCilMethod {
     [PscCilInstruction[]] $Instructions
 }
 
+# Predicates at the SMA discovery boundary. Each operation receives the node
+# from FindAll and returns one Boolean without invocation state or captures.
+class PscAstPredicate {
+    static [bool] AssignmentStatement([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.AssignmentStatementAst]}
+    static [bool] BinaryExpression([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.BinaryExpressionAst]}
+    static [bool] CatchClause([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.CatchClauseAst]}
+    static [bool] Command([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.CommandAst]}
+    static [bool] FunctionDefinition([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.FunctionDefinitionAst]}
+    static [bool] FunctionMember([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.FunctionMemberAst]}
+    static [bool] Hashtable([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.HashtableAst]}
+    static [bool] InvokeMemberExpression([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]}
+    static [bool] StringConstantExpression([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.StringConstantExpressionAst]}
+    static [bool] TypeConstraint([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.TypeConstraintAst]}
+    static [bool] TypeDefinition([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.TypeDefinitionAst]}
+    static [bool] TypeExpression([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.TypeExpressionAst]}
+    static [bool] VariableExpression([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.VariableExpressionAst]}
+    static [bool] ClassDefinition([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.TypeDefinitionAst] -and ([System.Management.Automation.Language.TypeDefinitionAst]$Node).IsClass}
+    static [bool] EnumDefinition([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.TypeDefinitionAst] -and ([System.Management.Automation.Language.TypeDefinitionAst]$Node).IsEnum}
+    static [bool] StaticInvocation([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and ([System.Management.Automation.Language.InvokeMemberExpressionAst]$Node).Static}
+    static [bool] TypeUse([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.TypeExpressionAst] -or $Node -is [System.Management.Automation.Language.TypeConstraintAst]}
+    static [bool] Declaration([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $Node -is [System.Management.Automation.Language.TypeDefinitionAst]}
+    static [bool] Call([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.CommandAst] -or $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]}
+    static [bool] Any([System.Management.Automation.Language.Ast]$Node){return $true}
+}
+
+enum PscAstPredicateKind {
+    Unavailable
+    AssignmentStatement
+    BinaryExpression
+    CatchClause
+    Command
+    FunctionDefinition
+    FunctionMember
+    Hashtable
+    InvokeMemberExpression
+    StringConstantExpression
+    TypeConstraint
+    TypeDefinition
+    TypeExpression
+    VariableExpression
+    ClassDefinition
+    EnumDefinition
+    StaticInvocation
+    TypeUse
+    Declaration
+    Call
+    Any
+}
+
+class PscAstPredicateShape {
+    static [bool] IsInput([System.Management.Automation.Language.ExpressionAst]$Expression,[string]$Parameter){
+        if($Parameter.Length){
+            return $Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                $Expression.VariablePath.IsUnqualified -and !$Expression.Splatted -and
+                [StringComparer]::OrdinalIgnoreCase.Equals($Expression.VariablePath.UserPath,$Parameter)
+        }
+        return $Expression -is [System.Management.Automation.Language.IndexExpressionAst] -and !$Expression.NullConditional -and
+            $Expression.Target -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $Expression.Target.VariablePath.IsUnqualified -and !$Expression.Target.Splatted -and
+            [StringComparer]::OrdinalIgnoreCase.Equals($Expression.Target.VariablePath.UserPath,'args') -and
+            $Expression.Index -is [System.Management.Automation.Language.ConstantExpressionAst] -and
+            $Expression.Index.Value -is [int] -and $Expression.Index.Value -eq 0
+    }
+    static [PscAstPredicateKind] TypeTest([System.Management.Automation.Language.ExpressionAst]$Expression,[string]$Parameter){
+        if($Expression -isnot [System.Management.Automation.Language.BinaryExpressionAst] -or
+           $Expression.Operator -ne [System.Management.Automation.Language.TokenKind]::Is -or
+           $Expression.Right -isnot [System.Management.Automation.Language.TypeExpressionAst] -or
+           ![PscAstPredicateShape]::IsInput($Expression.Left,$Parameter)){return [PscAstPredicateKind]::Unavailable}
+        $type=$Expression.Right.TypeName.GetReflectionType()
+        if($type -eq [System.Management.Automation.Language.AssignmentStatementAst]){return [PscAstPredicateKind]::AssignmentStatement}
+        if($type -eq [System.Management.Automation.Language.BinaryExpressionAst]){return [PscAstPredicateKind]::BinaryExpression}
+        if($type -eq [System.Management.Automation.Language.CatchClauseAst]){return [PscAstPredicateKind]::CatchClause}
+        if($type -eq [System.Management.Automation.Language.CommandAst]){return [PscAstPredicateKind]::Command}
+        if($type -eq [System.Management.Automation.Language.FunctionDefinitionAst]){return [PscAstPredicateKind]::FunctionDefinition}
+        if($type -eq [System.Management.Automation.Language.FunctionMemberAst]){return [PscAstPredicateKind]::FunctionMember}
+        if($type -eq [System.Management.Automation.Language.HashtableAst]){return [PscAstPredicateKind]::Hashtable}
+        if($type -eq [System.Management.Automation.Language.InvokeMemberExpressionAst]){return [PscAstPredicateKind]::InvokeMemberExpression}
+        if($type -eq [System.Management.Automation.Language.StringConstantExpressionAst]){return [PscAstPredicateKind]::StringConstantExpression}
+        if($type -eq [System.Management.Automation.Language.TypeConstraintAst]){return [PscAstPredicateKind]::TypeConstraint}
+        if($type -eq [System.Management.Automation.Language.TypeDefinitionAst]){return [PscAstPredicateKind]::TypeDefinition}
+        if($type -eq [System.Management.Automation.Language.TypeExpressionAst]){return [PscAstPredicateKind]::TypeExpression}
+        if($type -eq [System.Management.Automation.Language.VariableExpressionAst]){return [PscAstPredicateKind]::VariableExpression}
+        return [PscAstPredicateKind]::Unavailable
+    }
+    static [PscAstPredicateKind] Match([System.Management.Automation.Language.ExpressionAst]$Expression,[string]$Parameter){
+        $kind=[PscAstPredicateShape]::TypeTest($Expression,$Parameter)
+        if($kind -ne [PscAstPredicateKind]::Unavailable){return $kind}
+        if($Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+           $Expression.VariablePath.IsUnqualified -and !$Expression.Splatted -and
+           $Expression.VariablePath.UserPath -ceq 'true' -and !$Parameter.Length){return [PscAstPredicateKind]::Any}
+        if($Expression -isnot [System.Management.Automation.Language.BinaryExpressionAst]){return [PscAstPredicateKind]::Unavailable}
+        $left=[PscAstPredicateShape]::TypeTest($Expression.Left,$Parameter)
+        if($left -eq [PscAstPredicateKind]::Unavailable){return [PscAstPredicateKind]::Unavailable}
+        if($Expression.Operator -eq [System.Management.Automation.Language.TokenKind]::Or){
+            $right=[PscAstPredicateShape]::TypeTest($Expression.Right,$Parameter)
+            if($left -eq [PscAstPredicateKind]::TypeExpression -and $right -eq [PscAstPredicateKind]::TypeConstraint -or
+               $left -eq [PscAstPredicateKind]::TypeConstraint -and $right -eq [PscAstPredicateKind]::TypeExpression){return [PscAstPredicateKind]::TypeUse}
+            if($left -eq [PscAstPredicateKind]::FunctionDefinition -and $right -eq [PscAstPredicateKind]::TypeDefinition){return [PscAstPredicateKind]::Declaration}
+            if($left -eq [PscAstPredicateKind]::Command -and $right -eq [PscAstPredicateKind]::InvokeMemberExpression){return [PscAstPredicateKind]::Call}
+        }
+        if($Expression.Operator -eq [System.Management.Automation.Language.TokenKind]::And -and
+           $Expression.Right -is [System.Management.Automation.Language.MemberExpressionAst] -and
+           $Expression.Right -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+           !$Expression.Right.Static -and !$Expression.Right.NullConditional -and
+           $Expression.Right.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+           [PscAstPredicateShape]::IsInput($Expression.Right.Expression,$Parameter)){
+            $property=$Expression.Right.Member.Value
+            if($left -eq [PscAstPredicateKind]::TypeDefinition -and [StringComparer]::OrdinalIgnoreCase.Equals($property,'IsClass')){return [PscAstPredicateKind]::ClassDefinition}
+            if($left -eq [PscAstPredicateKind]::TypeDefinition -and [StringComparer]::OrdinalIgnoreCase.Equals($property,'IsEnum')){return [PscAstPredicateKind]::EnumDefinition}
+            if($left -eq [PscAstPredicateKind]::InvokeMemberExpression -and [StringComparer]::OrdinalIgnoreCase.Equals($property,'static')){return [PscAstPredicateKind]::StaticInvocation}
+        }
+        return [PscAstPredicateKind]::Unavailable
+    }
+}
+
+class PscAstPredicateEdit {
+    [PscMatch] $Site
+    [PscAstPredicateKind] $Operation
+    [string] $Replacement
+}
+
+# The caller supplies sites already identified as SMA Ast.FindAll. This phase
+# proves the predicate shape and preserves the original receiver and recursion flag.
+function New-PscAstPredicateEdit {
+    [OutputType([PscAstPredicateEdit])]
+    param([Parameter(Mandatory)][PscMatch]$Site)
+    $call=$Site.Target
+    if($call -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst] -or $call.Static -or
+       $call.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or
+       $call.Member.Value -cne 'FindAll' -or $call.Arguments.Count -ne 2 -or
+       $call.Arguments[0] -isnot [System.Management.Automation.Language.ScriptBlockExpressionAst]){return}
+    $argument=$call.Arguments[0]
+    $body=$argument.ScriptBlock
+    if($argument.Extent.Text.Contains('#') -or $body.Attributes -or $body.UsingStatements -or
+       $null -ne $body.BeginBlock -or $null -ne $body.ProcessBlock -or $null -ne $body.DynamicParamBlock -or $null -ne $body.CleanBlock -or
+       $null -eq $body.EndBlock -or $body.EndBlock.Traps -or $body.EndBlock.Statements.Count -ne 1){return}
+    [string]$parameter=''
+    if($null -ne $body.ParamBlock){
+        if($body.ParamBlock.Attributes -or $body.ParamBlock.Parameters.Count -ne 1){return}
+        $declaration=$body.ParamBlock.Parameters[0]
+        if($declaration.Attributes -or $null -ne $declaration.DefaultValue -or
+           !$declaration.Name.VariablePath.IsUnqualified){return}
+        $parameter=$declaration.Name.VariablePath.UserPath
+    }
+    $statement=$body.EndBlock.Statements[0]
+    if($statement -isnot [System.Management.Automation.Language.PipelineAst] -or
+       $statement.Background -or $statement.PipelineElements.Count -ne 1 -or
+       $statement.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandExpressionAst] -or
+       $statement.PipelineElements[0].Redirections){return}
+    $operation=[PscAstPredicateShape]::Match($statement.PipelineElements[0].Expression,$parameter)
+    if($operation -eq [PscAstPredicateKind]::Unavailable){return}
+    $extent=$call.Extent
+    $start=$argument.Extent.StartOffset-$extent.StartOffset
+    $end=$argument.Extent.EndOffset-$extent.StartOffset
+    $edit=[PscAstPredicateEdit]::new()
+    $edit.Site=$Site
+    $edit.Operation=$operation
+    $edit.Replacement=$extent.Text.Substring(0,$start)+
+        '([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::'+$operation.ToString()+')'+$extent.Text.Substring($end)
+    return $edit
+}
+
+class PscInstanceParticipantEdit {
+    [PscMatch] $Declaration
+    [int] $Occurrences
+    [string] $Replacement
+}
+
+# This proposal is for compiled source. The projected CLI signature is
+# unchanged, so calls, virtual slots and constructor references stay in place.
+function New-PscInstanceParticipantEdit {
+    [OutputType([PscInstanceParticipantEdit])]
+    param(
+        [Parameter(Mandatory)][PscMatch]$Declaration,
+        [Parameter(Mandatory)][System.Management.Automation.Language.Token[]]$Tokens,
+        [Parameter(Mandatory)][string]$Participant
+    )
+    $node=$Declaration.Target
+    if($node -isnot [System.Management.Automation.Language.FunctionMemberAst]){return}
+    [System.Management.Automation.Language.FunctionMemberAst]$method=$node
+    if($method.IsStatic -or $method.Attributes.Count -or
+       $method.Parent -isnot [System.Management.Automation.Language.TypeDefinitionAst] -or
+       $null -ne (Get-PscReceiverParameter $method)){return}
+    if(!$Participant.Length -or ![char]::IsLetter($Participant[0])){throw 'Participant requires an unqualified identifier.'}
+    foreach($character in $Participant.ToCharArray()){
+        if(![char]::IsLetterOrDigit($character) -and $character -ne '_'){throw 'Participant requires an unqualified identifier.'}
+    }
+    if(!(Get-PscFacultyDeclarations -InstanceParticipantName $Participant)){return}
+    foreach($parameter in $method.Parameters){
+        if([StringComparer]::OrdinalIgnoreCase.Equals($parameter.Name.VariablePath.UserPath,$Participant) -or
+           $null -ne $parameter.DefaultValue){return}
+    }
+    $inputVariable=[Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableExpression
+    $receiverUses=[Collections.Generic.List[System.Management.Automation.Language.VariableExpressionAst]]::new()
+    foreach($variable in $method.Body.FindAll($inputVariable,$true)){
+        if($variable.Extent.EndOffset -le $variable.Extent.StartOffset -or !$variable.Extent.Text.StartsWith('$',[StringComparison]::Ordinal)){continue}
+        $name=$variable.VariablePath.UserPath.Split(':')[-1]
+        if([StringComparer]::OrdinalIgnoreCase.Equals($name,$Participant)){return}
+        if(![StringComparer]::OrdinalIgnoreCase.Equals($name,'this')){continue}
+        if(!$variable.VariablePath.IsUnqualified -or $variable.Splatted){return}
+        $parent=$variable.Parent
+        while($null -ne $parent -and $parent -ne $method.Body){
+            if($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or
+               $parent -is [System.Management.Automation.Language.FunctionDefinitionAst]){return}
+            $parent=$parent.Parent
+        }
+        if($null -eq $parent){return}
+        $receiverUses.Add($variable)
+    }
+    if(!$receiverUses.Count){return}
+    $start=$method.Extent.StartOffset
+    [int]$anchor=if($method.Parameters.Count){$method.Parameters[0].Extent.StartOffset}else{
+        [int]$low=0
+        [int]$high=$Tokens.Length
+        while($low -lt $high){
+            [int]$middle=$low+(($high-$low) -shr 1)
+            if($Tokens[$middle].Extent.StartOffset -lt $start){$low=$middle+1}else{$high=$middle}
+        }
+        for($i=$low;$i -lt $Tokens.Length -and $Tokens[$i].Extent.StartOffset -lt $method.Body.Extent.StartOffset;$i++){
+            $token=$Tokens[$i]
+            if($token.Kind -ne [System.Management.Automation.Language.TokenKind]::LParen){continue}
+            if($token.Extent.File -cne $method.Extent.File){return}
+            if($method.Extent.Text[$token.Extent.StartOffset-$start] -ne '('){return}
+            $token.Extent.EndOffset
+            break
+        }
+    }
+    if(!$anchor){return}
+    $position=$anchor-$start
+    $text=$method.Extent.Text
+    $replacement=[Text.StringBuilder]::new()
+    [void]$replacement.Append($text,0,$position).Append('[PscReceiver()][').Append($method.Parent.Name).Append(']$').Append($Participant)
+    if($method.Parameters.Count){[void]$replacement.Append(',')}
+    foreach($variable in $receiverUses){
+        $offset=$variable.Extent.StartOffset-$start
+        if($offset -lt $position){return}
+        [void]$replacement.Append($text,$position,$offset-$position).Append('$').Append('{' ).Append($Participant).Append('}')
+        $position=$variable.Extent.EndOffset-$start
+    }
+    [void]$replacement.Append($text,$position,$text.Length-$position)
+    $edit=[PscInstanceParticipantEdit]::new()
+    $edit.Declaration=$Declaration
+    $edit.Occurrences=$receiverUses.Count
+    $edit.Replacement=$replacement.ToString()
+    return $edit
+}
+
+class PscReceiverStorageUse {
+    [System.Management.Automation.Language.VariableExpressionAst] $Receiver
+    [System.Management.Automation.Language.PropertyMemberAst] $Storage
+}
+class PscReceiverStorageEdit {
+    [System.Management.Automation.Language.FunctionMemberAst] $Declaration
+    [PscReceiverStorageUse[]] $StorageUses
+    [string] $Replacement
+}
+
+# A proposal changes one signature and body. The author must establish closed
+# callers and group their revision-bound edits before admitting the proposal.
+function New-PscReceiverStorageEdit {
+    [OutputType([PscReceiverStorageEdit])]
+    param(
+        [Parameter(Mandatory)][System.Management.Automation.Language.FunctionMemberAst] $Method,
+        [Parameter(Mandatory)][System.Management.Automation.Language.TypeDefinitionAst[]] $Declarations,
+        [Parameter(Mandatory)][string] $Participant
+    )
+    $owner = $Method.Parent
+    if($owner -isnot [System.Management.Automation.Language.TypeDefinitionAst] -or !$owner.IsClass -or
+       $owner.BaseTypes.Count -or $Method.IsStatic -or $Method.IsConstructor -or $Method.Attributes.Count -or
+       $null -eq $Method.ReturnType){
+        throw 'Receiver storage proposal requires an unadorned, typed instance operation on a class without explicit bases.'
+    }
+    if(!$Participant.Length -or ![char]::IsLetter($Participant[0])){throw 'Participant must be an unqualified identifier.'}
+    foreach($character in $Participant.ToCharArray()){
+        if(![char]::IsLetterOrDigit($character) -and $character -ne '_'){throw 'Participant must be an unqualified identifier.'}
+    }
+    [string[]]$reserved=@('this','args','input','PSBoundParameters','MyInvocation','PSCmdlet','PSItem','null','true','false')
+    if([System.Linq.Enumerable]::Contains[string]($reserved,$Participant,[StringComparer]::OrdinalIgnoreCase)){
+        throw 'Participant name conflicts with invocation state.'
+    }
+    if($Method.Name -iin 'ToString','Equals','GetHashCode','GetType','Finalize','MemberwiseClone'){throw 'Runtime object and virtual contracts require separate admission.'}
+    foreach($other in $owner.Members){
+        if($other -ne $Method -and $other.Name -ieq $Method.Name){throw 'Overloaded method names require call binding before receiver explicitization.'}
+    }
+    foreach($parameter in $Method.Parameters){
+        if($parameter.Name.VariablePath.UserPath -ieq $Participant -or $null -ne $parameter.DefaultValue){throw 'Participant collision or parameter default requires separate admission.'}
+        if($parameter.Attributes.Count -ne 1 -or $parameter.Attributes[0] -isnot [System.Management.Automation.Language.TypeConstraintAst]){
+            throw 'Receiver storage proposal requires explicitly typed parameters.'
+        }
+    }
+    [PscReceiverStorageUse[]]$uses = @(Get-PscFacultyDeclarations -ReceiverStorageMethod $Method -CompilerClassAsts $Declarations -ReceiverParticipant $Participant)
+    if(!$uses.Length){throw 'No local receiver storage uses.'}
+    $headerLength = $Method.Body.Extent.StartOffset-$Method.Extent.StartOffset
+    if($Method.Extent.Text.Substring(0,$headerLength).Contains('#',[StringComparison]::Ordinal)){
+        throw 'Commented signatures require a token-preserving signature edit.'
+    }
+    $signature = [Collections.Generic.List[string]]::new()
+    $signature.Add('['+$owner.Name+']$'+$Participant)
+    foreach($parameter in $Method.Parameters){$signature.Add($parameter.Extent.Text)}
+    $body = $Method.Body.Extent
+    $replacement = [Text.StringBuilder]::new()
+    if($Method.IsHidden){[void]$replacement.Append('hidden ')}
+    [void]$replacement.Append('static ').Append($Method.ReturnType.Extent.Text).Append(' ').Append($Method.Name).Append('(').Append([string]::Join(',',$signature)).Append(')')
+    $position = 0
+    foreach($use in $uses){
+        $extent = $use.Receiver.Extent
+        $offset = $extent.StartOffset-$body.StartOffset
+        if($offset -lt $position -or $extent.EndOffset -gt $body.EndOffset){throw 'Receiver source evidence is out of order.'}
+        [void]$replacement.Append($body.Text,$position,$offset-$position).Append('$').Append($Participant)
+        $position = $extent.EndOffset-$body.StartOffset
+    }
+    [void]$replacement.Append($body.Text,$position,$body.Text.Length-$position)
+    $edit = [PscReceiverStorageEdit]::new()
+    $edit.Declaration = $Method
+    $edit.StorageUses = $uses
+    $edit.Replacement = $replacement.ToString()
+    return $edit
+}
+
 function Assert-PscCilType([type] $Type,[Reflection.Assembly] $Source) {
     if (!$Type.IsVisible -or $Type.IsByRef -or $Type.IsPointer -or $Type.IsByRefLike -or $Type.IsFunctionPointer -or $Type.ContainsGenericParameters -or $Type.Assembly -eq $Source) { throw "Unsupported or source-owned CIL type: $Type" }
     if ($Type.HasElementType) { Assert-PscCilType $Type.GetElementType() $Source }
@@ -25404,9 +26215,9 @@ function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell
     # Admit the concrete projection instruction family; extend only with tests.
     $allowed=[Collections.Generic.HashSet[string]]::new([string[]]('add add.ovf br br.s brfalse brfalse.s brtrue brtrue.s call callvirt castclass ceq cgt cgt.un clt conv.i4 conv.r4 conv.r8 div dup endfinally isinst ldarg.0 ldarg.1 ldarg.2 ldarg.3 ldarg ldarg.s ldc.i4 ldc.i4.m1 ldc.i4.0 ldc.i4.1 ldc.i4.2 ldc.i4.3 ldc.i4.4 ldc.i4.5 ldc.i4.6 ldc.i4.7 ldc.i4.8 ldc.i4.s ldc.r8 ldc.r4 ldc.i8 ldelem.r4 ldelem.ref ldfld ldlen ldloc.0 ldloc.1 ldloc.2 ldloc.3 ldloc.s ldloc ldnull leave leave.s mul mul.ovf neg newarr nop pop ret stelem.r4 stloc.0 stloc.1 stloc.2 stloc.3 stloc.s stloc sub sub.ovf'.Split(' ')),[StringComparer]::Ordinal)
     if($BorrowedCell){[void]$allowed.Add('ldind.r4');[void]$allowed.Add('stind.r4')}
-    $list=[Collections.Generic.List[PscCilInstruction]]::new(); $i=0; $decoder=[PscCilByteCursor]::new($bytes)
+    $list=[Collections.Generic.List[PscCilInstruction]]::new(); $i=0; $decoder=[PscCilByteCursor]::Create($bytes)
     while ($i -lt $bytes.Length) {
-        $r=$decoder.Next();$i=$r.Offset+$r.Opcode.Size; if (!$allowed.Contains($r.Opcode.Name)) { throw "Unsupported CIL opcode $($r.Opcode.Name) at $($r.Offset)." }
+        $r=[PscCilByteCursor]::Next($decoder);$i=$r.Offset+$r.Opcode.Size; if (!$allowed.Contains($r.Opcode.Name)) { throw "Unsupported CIL opcode $($r.Opcode.Name) at $($r.Offset)." }
         switch ($r.Opcode.OperandType) {
             InlineNone {}
             ShortInlineVar { $r.Operand=[byte]$bytes[$i];$i++ }
@@ -27113,7 +27924,7 @@ class PscSource {
     hidden [Collections.Generic.Dictionary[string,Collections.Generic.List[PscMatch]]] $DeclarationNames
     hidden [PscMatch[]] Declarations([string]$name){
         if($null -eq $this.DeclarationNames){
-            $visitor=[PscSourceQueryVisitor]::new();$visitor.Spec=[PscQuerySpec]::new([PscQueryKind]::Declaration,'','',[int]::MaxValue)
+            $visitor=[PscSourceQueryVisitor]::new();$visitor.Spec=[PscQuerySpec]::Create([PscQueryKind]::Declaration,'','',[int]::MaxValue)
             $visitor.Limit=[int]::MaxValue;$visitor.Path=$this.Path;$visitor.Digest=$this.Sha256;$visitor.ParseIncomplete=$this.ParseErrors.Count -gt 0
             $this.Ast.Visit($visitor)
             $names=[Collections.Generic.Dictionary[string,Collections.Generic.List[PscMatch]]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -27195,7 +28006,7 @@ class PscMeasurementMethod {
     static [System.Collections.Generic.List[System.Management.Automation.Language.CommandAst]] Commands([PscSource] $source, [type] $cmdletType) {
         if ($null -eq $cmdletType) { throw 'Measurement cmdlet realization is unavailable.' }
         $found = [System.Collections.Generic.List[System.Management.Automation.Language.CommandAst]]::new()
-        foreach ($command in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        foreach ($command in $source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command), $true)) {
             $name = $command.GetCommandName()
             if ($name -and [PscMeasurementMethod]::ResolveCmdlet($name) -eq $cmdletType) { $found.Add($command) }
         }
@@ -27205,7 +28016,7 @@ class PscMeasurementMethod {
     # Commands whose first element is not a name SMA can read, by the kind of node it is.
     static [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]] CommandsNamedBy([PscSource] $source, [type] $elementType, [type[]] $excluded) {
         $found = [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]]::new()
-        foreach ($command in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        foreach ($command in $source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command), $true)) {
             $first = $command.CommandElements[0]
             if ($first -is [System.Management.Automation.Language.StringConstantExpressionAst] -or -not $elementType.IsInstanceOfType($first)) { continue }
             $skip = $false
@@ -27248,7 +28059,7 @@ class InvokeExpressionCommands : PscMeasurementMethod {
 class ScriptBlockCreateCalls : PscMeasurementMethod {
     [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]] Locate([PscSource] $source) {
         $found = [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]]::new()
-        foreach ($call in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static }, $true)) {
+        foreach ($call in $source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::StaticInvocation), $true)) {
             if ($call.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $call.Expression.TypeName.GetReflectionType() -eq [scriptblock] -and
                 $call.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $call.Member.Value -eq 'Create') { $found.Add($call.Extent) }
         }
@@ -27294,7 +28105,7 @@ class MemberLookupsByText : PscMeasurementMethod {
             if ($parameters.Length -gt 0 -and $parameters[0].ParameterType -eq [string] -and $parameters[0].Name -in 'name', 'typeName') { $null = $lookups.Add($member.Name) }
         }
         $found = [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]]::new()
-        foreach ($call in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
+        foreach ($call in $source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::InvokeMemberExpression), $true)) {
             if ($call.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or -not $lookups.Contains($call.Member.Value)) { continue }
             if ($null -eq $call.Arguments -or $call.Arguments.Count -eq 0) { continue }
             if ($call.Arguments[0] -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $found.Add($call.Extent) }
@@ -27314,7 +28125,7 @@ class HashtableRecords : PscMeasurementMethod {
         $splatted = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($variable in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Splatted }, $true)) { $null = $splatted.Add($variable.VariablePath.UserPath) }
         $found = [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]]::new()
-        foreach ($table in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.HashtableAst] }, $true)) {
+        foreach ($table in $source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Hashtable), $true)) {
             if ($table.Parent -is [System.Management.Automation.Language.ConvertExpressionAst]) { continue }
             $statement = $table.Parent.Parent
             if ($statement -is [System.Management.Automation.Language.AssignmentStatementAst] -and $statement.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $splatted.Contains($statement.Left.VariablePath.UserPath)) { continue }
@@ -27329,7 +28140,7 @@ class HashtableRecords : PscMeasurementMethod {
 class QuotedTextConstants : PscMeasurementMethod {
     [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]] Locate([PscSource] $source) {
         $found = [System.Collections.Generic.List[System.Management.Automation.Language.IScriptExtent]]::new()
-        foreach ($node in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)) {
+        foreach ($node in $source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::StringConstantExpression), $true)) {
             if ($node.StringConstantType -ne [System.Management.Automation.Language.StringConstantType]::BareWord) { $found.Add($node.Extent) }
         }
         return $found
@@ -27477,7 +28288,7 @@ function Find-PscAssignment {
         [Parameter(Mandatory)][int] $Before
     )
     $last = $null
-    foreach ($assignment in $Scope.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+    foreach ($assignment in $Scope.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::AssignmentStatement), $true)) {
         if ($assignment.Extent.EndOffset -gt $Before) { continue }
         $left = Get-PscInnerExpression $assignment.Left
         if ($left -isnot [System.Management.Automation.Language.VariableExpressionAst] -or -not $left.VariablePath.UserPath.Equals($Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -27924,7 +28735,7 @@ function Find-PscEffect {
     )
     if (-not $Visited.Add($Body)) { return $null }
     $computing = [type[]]@([Math], [MathF], [Convert], [BitConverter], [Array], [Buffer], [string], [char], [int], [long], [short], [sbyte], [byte], [uint16], [uint32], [uint64], [double], [float], [decimal], [bool])
-    foreach ($node in $Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
+    foreach ($node in $Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Call), $true)) {
         if ($node -is [System.Management.Automation.Language.CommandAst]) { return $node }
         $target = Get-PscInnerExpression $node.Expression
         if ($node.Static) {
@@ -28065,7 +28876,7 @@ function ConvertTo-PscSingleScript {
     $state = [PscConsolidationState]::new()
     $state.Entry = [PscTreeText]::FullPath($Path)
     $entryTokens = $null; $entryErrors = $null
-    foreach ($existing in ([System.Management.Automation.Language.Parser]::ParseFile($state.Entry, [ref]$entryTokens, [ref]$entryErrors)).FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $null = $state.Taken.Add($existing.Name) }
+    foreach ($existing in ([System.Management.Automation.Language.Parser]::ParseFile($state.Entry, [ref]$entryTokens, [ref]$entryErrors)).FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::FunctionDefinition), $true)) { $null = $state.Taken.Add($existing.Name) }
     $entryText = Add-PscFoldedScript -State $state -File $state.Entry
     # The functions go after the entry's param block (or at its top), before any statement runs.
     $folded = [System.Text.StringBuilder]::new()
@@ -28188,7 +28999,7 @@ function Add-PscFoldedScript {
     $text = [IO.File]::ReadAllText($File)
     $edits = [System.Collections.Generic.List[object]]::new()
     $fixed = Get-PscFixedVariable -Ast $ast -Directory ([IO.Path]::GetDirectoryName($File))
-    foreach ($command in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+    foreach ($command in $ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Command), $true)) {
         $script = Resolve-PscScriptInvocation -Command $command -Directory ([IO.Path]::GetDirectoryName($File)) -Fixed $fixed
         if ($null -eq $script) {
             # A script named by a string whose path is not fixed in the source stays as it is, and is reported.
@@ -28242,7 +29053,7 @@ class MemberLoweringInstrument : PscInstrument {
     [void] Examine([PscInvestigation] $investigation, [string] $target) {
         $root = ConvertTo-PscRecordSource -Root ([PscInstrument]::Source($investigation, $target).Ast)
         $classes = [System.Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]::new()
-        foreach ($class in $root.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsClass }, $false)) { if (-not (Test-AttributeClass $class)) { $classes.Add($class) } }
+        foreach ($class in $root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $false)) { if (-not (Test-AttributeClass $class)) { $classes.Add($class) } }
         $functionClass = Get-ScriptFunctionClass -Root $root
         if ($null -ne $functionClass) { $classes.Add($functionClass) }
         foreach ($class in $classes) {
@@ -28266,7 +29077,7 @@ class LowerInstrument : PscInstrument {
     [bool] AppliesTo([string] $target) { return [PscSourceFormat]::IsSource($target) }
     [void] Examine([PscInvestigation] $investigation, [string] $target) {
         $source = [PscInstrument]::Source($investigation, $target)
-        $classes = @($source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsClass }, $false) | Where-Object { -not (Test-AttributeClass $_) })
+        $classes = @($source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $false) | Where-Object { -not (Test-AttributeClass $_) })
         if ($classes.Count -eq 0) { return }
         $directory = [IO.Path]::Combine([IO.Path]::GetDirectoryName($PSCommandPath), 'build', 'investigation', $source.Sha512.Substring(0, 16))
         $null = [IO.Directory]::CreateDirectory($directory)
@@ -28318,7 +29129,7 @@ class CompareInstrument : PscInstrument {
         $interpreted = $interpretedSets[0]
         $source = [PscInstrument]::Source($investigation, $target)
         $flags = [System.Reflection.BindingFlags]'Public,Static,Instance,DeclaredOnly'
-        foreach ($class in $source.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeDefinitionAst] -and $n.IsClass }, $false)) {
+        foreach ($class in $source.Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $false)) {
             $loweredType = $assembly.GetType($class.Name)
             if ($null -eq $loweredType -or -not $interpreted.ContainsKey($class.Name)) { continue }
             $interpretedType = $interpreted[$class.Name]
@@ -28431,7 +29242,7 @@ Full command help and live mode inventory follow.
             Build-PscFaculty -Faculty $Faculty -RuntimeDirectory ([PscTreeText]::FullPath($RuntimeDirectory)) -ContractPaths $ContractPaths -ContractReferences $ContractReferences
         }
         'BuildRuntime' { Build-PscRuntime -RuntimeDirectory ([PscTreeText]::FullPath($RuntimeDirectory)) -ContractPaths $ContractPaths -ContractReferences $ContractReferences -ContractInputsPath $ContractInputsPath -CompilerRuntimeDirectory $CompilerRuntimeDirectory }
-        'Query' { if(!$QueryPath){throw 'Query requires -QueryPath.'}; if($QueryLiteral -and $QueryKind -in 'CilMethod','CilOp'){throw 'QueryLiteral requires a source query.'}; $spec=[PscQuerySpec]::new([PscQueryKind]$QueryKind,$QueryName,$QueryOwner,$QueryTake); $spec.Literal=$QueryLiteral; $cursor=[PscQueryCursor]::new($QueryPath,$spec); if($null -ne $QuerySpace){return [PscQueryLease]::new($QuerySpace,$QueryOwnerHandle,$cursor)};return $cursor }
+        'Query' { if(!$QueryPath){throw 'Query requires -QueryPath.'}; if($QueryLiteral -and $QueryKind -in 'CilMethod','CilOp'){throw 'QueryLiteral requires a source query.'}; $spec=[PscQuerySpec]::Create([PscQueryKind]$QueryKind,$QueryName,$QueryOwner,$QueryTake); $spec.Literal=$QueryLiteral; $cursor=[PscQueryCursor]::new($QueryPath,$spec); if($null -ne $QuerySpace){return [PscQueryLease]::new($QuerySpace,$QueryOwnerHandle,$cursor)};return $cursor }
         'PowerShell' { Get-PinnedPowerShell -ArchivePath $ArchivePath }
         'Compile' {
             if ($FixedParametersPath) {
