@@ -3118,6 +3118,983 @@ try{
     }
 }finally{if($selection){$selection.GetType()::Close($selection)};[IO.Directory]::Delete($work,$true)}
 '@)
+    [PscSourceResource]::new('Tests/AsyncLifetimeWitness.sm1', @'
+class AsyncLifetimeWitness {
+    static [HandleTable]$Space
+    static [HandleCleanupContext]$Context
+    static [Threading.Thread]$WorkerThread
+    static [Threading.Thread]$CleanupThread
+    static [Threading.ManualResetEventSlim]$Created
+    static [Threading.ManualResetEventSlim]$Waiting
+    static [Threading.ManualResetEventSlim]$Entered
+    static [Threading.ManualResetEventSlim]$Release
+    static [int]$OperationCalls
+    static [int]$ResourceCalls
+    static [int]$OrdinaryCalls
+    static [int]$FailureCalls
+    static [bool]$TimeoutObserved
+    static [bool]$Woke
+    static [bool]$Closed
+    static [Exception]$Error
+    static [void] Worker(){
+        try{
+            [AsyncLifetimeWitness]::WorkerThread=[Threading.Thread]::CurrentThread
+            [AsyncLifetimeWitness]::Context=[HandleCleanupContext]::Create([AsyncLifetimeWitness]::Space)
+            [AsyncLifetimeWitness]::Created.Set()
+            [AsyncLifetimeWitness]::TimeoutObserved=![HandleCollector]::WaitReady([AsyncLifetimeWitness]::Context,0)
+            [AsyncLifetimeWitness]::Waiting.Set()
+            [AsyncLifetimeWitness]::Woke=[HandleCollector]::WaitReady([AsyncLifetimeWitness]::Context,10000)
+            if(![AsyncLifetimeWitness]::Woke){throw [TimeoutException]::new('No eligible cleanup')}
+            [HandleCollector]::CollectContext([AsyncLifetimeWitness]::Context)
+            [HandleCleanupContext]::Close([AsyncLifetimeWitness]::Context)
+            [AsyncLifetimeWitness]::Closed=$true
+        }catch{[AsyncLifetimeWitness]::Error=$_.Exception}
+    }
+    static [void] CleanupOperation([object]$value){
+        [AsyncLifetimeWitness]::OperationCalls++
+        [AsyncLifetimeWitness]::CleanupThread=[Threading.Thread]::CurrentThread
+        if(![object]::ReferenceEquals([AsyncLifetimeWitness]::WorkerThread,[AsyncLifetimeWitness]::CleanupThread)){throw [InvalidOperationException]::new('Wrong operation thread')}
+        if([string]$value -cne 'render'){throw [InvalidOperationException]::new('Wrong operation value')}
+        [AsyncLifetimeWitness]::Entered.Set()
+        if(![AsyncLifetimeWitness]::Release.Wait(10000)){throw [TimeoutException]::new('Operation cleanup pause')}
+    }
+    static [void] CleanupResource([object]$value){
+        if(![object]::ReferenceEquals([AsyncLifetimeWitness]::WorkerThread,[Threading.Thread]::CurrentThread)){throw [InvalidOperationException]::new('Wrong resource thread')}
+        [AsyncLifetimeWitness]::ResourceCalls++
+    }
+    static [void] CleanupOrdinary([object]$value){[AsyncLifetimeWitness]::OrdinaryCalls++}
+    static [void] CleanupFailure([object]$value){[AsyncLifetimeWitness]::FailureCalls++;throw [InvalidOperationException]::new('Scoped failure')}
+    static [HandleOperationAdmission] Admit([HandleTable]$table,[uint64]$owner,[HandleCleanupContext]$context,[uint64[]]$dependencies,[type[]]$contracts,[HandleTableFence]$fence,[uint64]$phase){
+        [Action[object]]$cleanup=[AsyncLifetimeWitness]::CleanupOperation
+        return [HandleTable]::AdmitOperation($table,$owner,'render',[string],$cleanup,$context,$dependencies,$contracts,$fence,$phase)
+    }
+    static [uint64] Resource([HandleTable]$table,[uint64]$owner,[HandleCleanupContext]$context,[string]$value){
+        [Action[object]]$cleanup=[AsyncLifetimeWitness]::CleanupResource
+        return [HandleTable]::RegisterResource($table,$owner,$value,[string],$cleanup,$context)
+    }
+    static [uint64]$RaceOwner
+    static [uint64]$RaceDependency
+    static [HandleTableFence]$RaceFence
+    static [Threading.ManualResetEventSlim]$RaceStart
+    static [HandleOperationAdmission]$RaceResult
+    static [bool]$RaceRefused
+    static [Exception]$RaceError
+    static [Exception]$WithdrawError
+    static [void] RaceAdmit(){
+        try{
+            if(![AsyncLifetimeWitness]::RaceStart.Wait(5000)){throw [TimeoutException]::new('Admission start')}
+            [uint64[]]$deps=[uint64[]]::new(1);$deps[0]=[AsyncLifetimeWitness]::RaceDependency
+            [type[]]$types=[type[]]::new(1);$types[0]=[string]
+            [AsyncLifetimeWitness]::RaceResult=[HandleTable]::AdmitOperation([AsyncLifetimeWitness]::Space,[AsyncLifetimeWitness]::RaceOwner,'race',[string],$null,$null,$deps,$types,[AsyncLifetimeWitness]::RaceFence,1)
+        }catch{
+            if($_.Exception.Message -ceq 'Owner revoked or stale'){[AsyncLifetimeWitness]::RaceRefused=$true}else{[AsyncLifetimeWitness]::RaceError=$_.Exception}
+        }
+    }
+    static [void] RaceWithdraw(){
+        try{
+            if(![AsyncLifetimeWitness]::RaceStart.Wait(5000)){throw [TimeoutException]::new('Withdrawal start')}
+            $null=[HandleTable]::Withdraw([AsyncLifetimeWitness]::Space,[AsyncLifetimeWitness]::RaceOwner)
+        }catch{[AsyncLifetimeWitness]::WithdrawError=$_.Exception}
+    }
+}
+[Console]::WriteLine('AsyncLifetimeWitness')
+'@)
+    [PscSourceResource]::new('Tests/Test-AsyncLifetime.ps1', @'
+param([string]$RuntimeDirectory,[string]$WitnessPath)
+$ErrorActionPreference='Stop'
+$faculty=[Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory 'HandleTable.dll'))
+$assembly=[Reflection.Assembly]::LoadFrom($WitnessPath)
+$w=$assembly.GetType('AsyncLifetimeWitness')
+$ordinary=[Action[object]]$w.GetMethod('CleanupOrdinary').CreateDelegate([Action[object]])
+$failure=[Action[object]]$w.GetMethod('CleanupFailure').CreateDelegate([Action[object]])
+$thread=[Threading.Thread]::new([Threading.ThreadStart]$w.GetMethod('Worker').CreateDelegate([Threading.ThreadStart]));$thread.IsBackground=$true
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function Stale([uint64]$h){return [HandleTable]::State($table,$h) -eq [HandleTableState]::Stale}
+function Info([uint64]$h){foreach($entry in [HandleTable]::Snapshot($table)){if($entry.Handle -eq $h){return $entry}};throw 'Missing snapshot cell'}
+Check ($faculty.GetReferencedAssemblies().Length -eq 1 -and $faculty.GetReferencedAssemblies()[0].Name -eq 'System.Private.CoreLib') 'CoreLib-only executive faculty'
+foreach($r in $assembly.GetReferencedAssemblies()){Check ($r.Name -ne 'System.Management.Automation') ('compiled witness has no SMA: '+$r.Name)}
+$table=[HandleTable]::Create(2);$other=[HandleTable]::Create(2)
+$root=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+$fence=[HandleTableFence]::new()
+[AsyncLifetimeWitness]::Space=$table
+[AsyncLifetimeWitness]::Created=[Threading.ManualResetEventSlim]::new($false)
+[AsyncLifetimeWitness]::Waiting=[Threading.ManualResetEventSlim]::new($false)
+[AsyncLifetimeWitness]::Entered=[Threading.ManualResetEventSlim]::new($false)
+[AsyncLifetimeWitness]::Release=[Threading.ManualResetEventSlim]::new($false)
+$thread.Start()
+try{
+    Check ([AsyncLifetimeWitness]::Created.Wait(5000)) 'worker context created'
+    Check ([AsyncLifetimeWitness]::Waiting.Wait(5000) -and [AsyncLifetimeWitness]::TimeoutObserved) 'empty context wait times out'
+    $context=[AsyncLifetimeWitness]::Context
+    $ui=[HandleCleanupContext]::Create($table)
+    $a=[AsyncLifetimeWitness]::Resource($table,$root,$context,'document')
+    $b=[AsyncLifetimeWitness]::Resource($table,$root,$context,'page')
+    Check ([HandleCleanupContext]::Outstanding($context) -eq 2) 'two registered scoped resources'
+    $wrong=$false;try{[HandleCollector]::CollectContext($context)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Wrong cleanup thread'};Check $wrong 'foreign collector refused before queue claim'
+    $wrong=$false;try{$null=[HandleCollector]::WaitReady($context,0)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Wrong cleanup thread'};Check $wrong 'foreign wait refused'
+    $wrong=$false;try{[HandleCleanupContext]::Close($context)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Wrong cleanup thread'};Check $wrong 'foreign context close refused'
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Resource($other,0,$context,'foreign')}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Invalid cleanup context'};Check ($wrong -and [HandleTable]::Snapshot($other).Length -eq 0) 'cross-table context rejected without publication'
+    $closed=[HandleCleanupContext]::Create($table);[HandleCleanupContext]::Close($closed)
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Resource($table,$root,$closed,'closed')}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Invalid cleanup context'};Check $wrong 'closed context refuses admission'
+    $uiHandle=[HandleTable]::RegisterResource($table,0,'presentation',[string],$ordinary,$ui)
+    $wrong=$false;try{[HandleCleanupContext]::Close($ui)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Cleanup context has outstanding resources'};Check $wrong 'context cannot close with live resources'
+    [uint64[]]$deps=@($a,$b);[type[]]$types=@([string],[string])
+    [int]$count=[HandleTable]::Snapshot($table).Length
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Admit($table,$root,$context,$deps,[type[]]@([string]),$fence,1)}catch{$wrong=$_.Exception.GetBaseException() -is [ArgumentException]};Check $wrong 'mismatched dependency vectors refused'
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Admit($table,$root,$context,[uint64[]]@($a,$a),$types,$fence,1)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Duplicate operation dependency'};Check $wrong 'duplicate dependency refused'
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Admit($table,$root,$context,$deps,[type[]]@([string],[int]),$fence,1)}catch{$wrong=$_.Exception.GetBaseException() -is [InvalidCastException]};Check $wrong 'wrong second dependency type refused'
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Admit($table,$root,$context,[uint64[]]@($a,[uint64]0),$types,$fence,1)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Retained endpoint revoked or stale'};Check $wrong 'stale dependency refused'
+    $doneFence=[HandleTableFence]::new();[HandleTableFence]::Signal($doneFence,1)
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Admit($table,$root,$context,$deps,$types,$doneFence,1)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Completion coordinate already reached'};Check $wrong 'already completed coordinate refused'
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Admit($table,[uint64]1,$context,$deps,$types,$fence,1)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Owner revoked or stale'};Check $wrong 'stale owner refused'
+    Check ([HandleTable]::Snapshot($table).Length -eq $count -and (Info $a).Retainers -eq 0 -and (Info $b).Retainers -eq 0 -and [HandleCleanupContext]::Outstanding($context) -eq 2 -and [AsyncLifetimeWitness]::OperationCalls -eq 0) 'refusals leave cells, counts, edges and caller value untouched'
+    $admission=[AsyncLifetimeWitness]::Admit($table,$root,$context,$deps,$types,$fence,1)
+    $op=$admission.Handle
+    $info=Info $op
+    Check ($info.Pins -eq 1 -and $info.OutgoingRetentions -eq 2 -and $info.CompletionPending -and $info.CompletionTarget -eq 1 -and $admission.Lease.Value -ceq 'render') 'atomic admission establishes complete operation lifetime'
+    Check ((Info $a).Retainers -eq 1 -and (Info $b).Retainers -eq 1 -and [HandleCleanupContext]::Outstanding($context) -eq 3) 'dependencies retained and cleanup context counted'
+    Check (![HandleTable]::ObserveCompletion($table,$op)) 'unreached completion refused'
+    $null=[HandleTable]::Withdraw($table,$uiHandle)
+    $ordinaryHandle=[HandleTable]::RegisterResource($table,0,'unrestricted',[string],$ordinary)
+    $null=[HandleTable]::Withdraw($table,$ordinaryHandle)
+    $null=[HandleTable]::Withdraw($table,$root)
+    Check ([HandleTable]::State($table,$op) -eq [HandleTableState]::Revoking -and [HandleTable]::State($table,$a) -eq [HandleTableState]::Revoking) 'tab withdrawal removes authority but retains operation and document'
+    $wrong=$false;try{$null=[HandleTable]::Open($table,$op,[string])}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Object revoked or stale'};Check $wrong 'withdrawn operation cannot be reopened'
+    $wrong=$false;try{$null=[AsyncLifetimeWitness]::Admit($table,$root,$context,[uint64[]]@(),[type[]]@(),$fence,2)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Owner revoked or stale'};Check $wrong 'withdrawal wins against later admission'
+    [HandleTable]::CloseDeferred($table,$admission.Lease)
+    Check ((Info $op).Pins -eq 0 -and (Info $op).CompletionPending -and [AsyncLifetimeWitness]::OrdinaryCalls -eq 0) 'deferred lease release executes no cleanup'
+    [HandleCollector]::Collect($table)
+    Check ((Stale $ordinaryHandle) -and !(Stale $uiHandle) -and [AsyncLifetimeWitness]::OrdinaryCalls -eq 1) 'ordinary collector bypasses earlier scoped ready work'
+    Check (![AsyncLifetimeWitness]::Entered.IsSet -and [AsyncLifetimeWitness]::ResourceCalls -eq 0) 'pending render cannot finalize on withdrawal or lease release'
+    [HandleTableFence]::Signal($fence,1)
+    Check (![AsyncLifetimeWitness]::Entered.IsSet) 'signal alone executes no cleanup'
+    Check ([HandleTable]::ObserveCompletion($table,$op)) 'terminal completion observed'
+    Check (![HandleTable]::ObserveCompletion($table,$op)) 'duplicate completion refused'
+    Check ([AsyncLifetimeWitness]::Entered.Wait(5000) -and [AsyncLifetimeWitness]::Woke) 'completion wakes registered cleanup thread'
+    Check ([object]::ReferenceEquals([AsyncLifetimeWitness]::WorkerThread,[AsyncLifetimeWitness]::CleanupThread) -and [AsyncLifetimeWitness]::OperationCalls -eq 1) 'operation finalizer runs once on original context thread'
+    Check ((Info $a).Retainers -eq 1 -and (Info $b).Retainers -eq 1 -and ! (Stale $op)) 'dependencies remain retained during blocked operation cleanup'
+    Check ([HandleCollector]::WaitReady($ui,0)) 'independent UI context remains ready'
+    [HandleCollector]::CollectContext($ui)
+    Check ((Stale $uiHandle) -and [AsyncLifetimeWitness]::OrdinaryCalls -eq 2) 'independent UI context drains while worker blocked'
+    [HandleCleanupContext]::Close($ui)
+    $progress=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+    Check ([HandleTable]::Revoke($table,$progress) -eq [HandleTableState]::Stale) 'unrelated registration and reclamation proceed during scoped cleanup'
+    [AsyncLifetimeWitness]::Release.Set()
+    Check ($thread.Join(5000)) 'worker finishes and closes context'
+    Check ($null -eq [AsyncLifetimeWitness]::Error -and [AsyncLifetimeWitness]::Closed -and [HandleCleanupContext]::Outstanding($context) -eq 0) 'worker context drained without error'
+    Check ((Stale $op) -and (Stale $a) -and (Stale $b) -and [AsyncLifetimeWitness]::OperationCalls -eq 1 -and [AsyncLifetimeWitness]::ResourceCalls -eq 2) 'render and dependencies reclaimed exactly once'
+    [HandleCollector]::Collect($table)
+    Check ((Stale $root) -and [HandleTable]::Snapshot($table).Length -eq 0) 'unrestricted parent eligible after context drain'
+}finally{[AsyncLifetimeWitness]::Release.Set();$null=$thread.Join(11000)}
+# Proven non-submission and shutdown: obligations require explicit completion even when no work was submitted.
+$table=[HandleTable]::Create(2);$context=[HandleCleanupContext]::Create($table);$fence=[HandleTableFence]::new()
+$dep=[HandleTable]::Register($table,0,'buffer',[string],$null)
+$op=[HandleTable]::AdmitOperation($table,0,'failed-submit',[string],$ordinary,$context,[uint64[]]@($dep),[type[]]@([string]),$fence,1)
+[HandleTable]::CloseDeferred($table,$op.Lease);[HandleTable]::Shutdown($table)
+Check ((Info $op.Handle).CompletionPending -and (Info $dep).Retainers -eq 1 -and ![HandleCollector]::WaitReady($context,0)) 'shutdown cannot invent completion'
+[HandleTableFence]::Signal($fence,1);Check ([HandleTable]::ObserveCompletion($table,$op.Handle)) 'proven non-submission permits explicit terminal evidence'
+[HandleCollector]::CollectContext($context);[HandleCollector]::Collect($table);[HandleCleanupContext]::Close($context)
+Check ([HandleTable]::Snapshot($table).Length -eq 0) 'context can drain after shutdown'
+# A failed cleanup leaves the same quarantine cell and retains its dependencies and context.
+$table=[HandleTable]::Create(2);$context=[HandleCleanupContext]::Create($table);$fence=[HandleTableFence]::new()
+$dep=[HandleTable]::Register($table,0,'buffer',[string],$null)
+$op=[HandleTable]::AdmitOperation($table,0,'failure',[string],$failure,$context,[uint64[]]@($dep),[type[]]@([string]),$fence,1)
+[HandleTable]::CloseDeferred($table,$op.Lease);[HandleTable]::Shutdown($table);[HandleTableFence]::Signal($fence,1);$null=[HandleTable]::ObserveCompletion($table,$op.Handle)
+[HandleCollector]::CollectContext($context);[HandleCollector]::CollectContext($context)
+Check ([HandleTable]::State($table,$op.Handle) -eq [HandleTableState]::Failed -and (Info $dep).Retainers -eq 1 -and [AsyncLifetimeWitness]::FailureCalls -eq 1) 'failed scoped cleanup quarantined without retry or dependency release'
+$wrong=$false;try{[HandleCleanupContext]::Close($context)}catch{$wrong=$_.Exception.GetBaseException().Message -eq 'Cleanup context has outstanding resources'};Check ($wrong -and [HandleCleanupContext]::Outstanding($context) -eq 1) 'failed cleanup prevents context retirement'
+# True concurrent owner withdrawal versus admission. Both linearization orders
+# are valid; neither may expose a partial operation or a lost retention.
+$startAdmit=[Threading.ThreadStart]$w.GetMethod('RaceAdmit').CreateDelegate([Threading.ThreadStart])
+$startWithdraw=[Threading.ThreadStart]$w.GetMethod('RaceWithdraw').CreateDelegate([Threading.ThreadStart])
+[int]$admitted=0;[int]$refused=0
+for([int]$i=0;$i -lt 16;$i++){
+    $table=[HandleTable]::Create(2);$root=[HandleTable]::Register($table,0,[object]::new(),[object],$null);$dep=[HandleTable]::Register($table,0,'dependency',[string],$null);$fence=[HandleTableFence]::new()
+    [AsyncLifetimeWitness]::Space=$table;[AsyncLifetimeWitness]::RaceOwner=$root;[AsyncLifetimeWitness]::RaceDependency=$dep;[AsyncLifetimeWitness]::RaceFence=$fence
+    [AsyncLifetimeWitness]::RaceStart=[Threading.ManualResetEventSlim]::new($false);[AsyncLifetimeWitness]::RaceResult=$null;[AsyncLifetimeWitness]::RaceRefused=$false;[AsyncLifetimeWitness]::RaceError=$null;[AsyncLifetimeWitness]::WithdrawError=$null
+    $t1=[Threading.Thread]::new($startAdmit);$t2=[Threading.Thread]::new($startWithdraw);$t1.IsBackground=$true;$t2.IsBackground=$true
+    if(($i -band 1) -eq 0){$t1.Start();$t2.Start()}else{$t2.Start();$t1.Start()};[AsyncLifetimeWitness]::RaceStart.Set()
+    if(!$t1.Join(5000) -or !$t2.Join(5000)){throw 'Race threads did not finish'}
+    if($null -ne [AsyncLifetimeWitness]::RaceError){throw [AsyncLifetimeWitness]::RaceError};if($null -ne [AsyncLifetimeWitness]::WithdrawError){throw [AsyncLifetimeWitness]::WithdrawError}
+    $admission=[AsyncLifetimeWitness]::RaceResult
+    if($null -ne $admission){
+        $admitted++
+        $info=Info $admission.Handle
+        if([AsyncLifetimeWitness]::RaceRefused -or $info.State -ne [HandleTableState]::Revoking -or $info.Pins -ne 1 -or !$info.CompletionPending -or $info.OutgoingRetentions -ne 1 -or (Info $dep).Retainers -ne 1){throw 'Partial successful admission'}
+        [HandleTable]::CloseDeferred($table,$admission.Lease);[HandleTableFence]::Signal($fence,1);if(![HandleTable]::ObserveCompletion($table,$admission.Handle)){throw 'Lost completion obligation'}
+    }else{
+        $refused++
+        if(![AsyncLifetimeWitness]::RaceRefused -or [HandleTable]::Snapshot($table).Length -ne 2 -or (Info $dep).Retainers -ne 0){throw 'Partial rejected admission'}
+    }
+    [HandleTable]::Shutdown($table)
+    if([HandleTable]::Snapshot($table).Length -ne 0){throw 'Race leaked a handle'}
+    [AsyncLifetimeWitness]::RaceStart.Dispose()
+}
+Check (($admitted+$refused) -eq 16) "16 concurrent admissions linearize with withdrawal ($admitted admitted; $refused refused)"
+[Console]::WriteLine("CHECKS $script:checks")
+'@)
+    [PscSourceResource]::new('Tests/ProcessOracle.S', @'
+# Linux x86-64 independent SysV ABI witness, NOT a Windows implementation.
+# No C runtime: actual scratch memory is mmap/munmap; fake handles are local
+# test sentinels. Each native entry verifies the expected Windows data contract.
+.intel_syntax noprefix
+.bss
+.align 8
+state: .zero 176
+.text
+.macro address
+ lea r10, state[rip]
+.endm
+.macro export name
+ .global \name
+ .type \name,@function
+\name:
+ address
+.endm
+.macro failure code
+ cmp QWORD PTR [r10], \code
+ jne 9f
+ inc QWORD PTR [r10+136]
+ xor eax,eax
+ ret
+9:
+.endm
+bad:
+ address
+ inc QWORD PTR [r10+96]
+ xor eax,eax
+ ret
+export FixtureReset
+ push rdi
+ mov rdi,[r10+152]
+ test rdi,rdi
+ jz 1f
+ mov eax,11
+ mov esi,4096
+ syscall
+1: address
+ mov rdi,r10
+ xor eax,eax
+ mov ecx,22
+ rep stosq
+ pop rdi
+ mov [r10],rdi
+ ret
+export FixtureRead
+ cmp edi,22
+ jae bad
+ mov rax,[r10+rdi*8]
+ ret
+export FixtureSet
+ cmp edi,22
+ jae bad
+ mov [r10+rdi*8],rsi
+ ret
+export VirtualAlloc
+ test rdi,rdi
+ jnz bad
+ cmp rsi,4096
+ jne bad
+ cmp edx,12288
+ jne bad
+ cmp ecx,4
+ jne bad
+ failure 1
+ cmp QWORD PTR [r10+152],0
+ jne bad
+ mov eax,9
+ mov edx,3
+ mov r10d,34
+ mov r8,-1
+ xor r9d,r9d
+ syscall
+ test rax,rax
+ js bad
+ address
+ mov [r10+152],rax
+ inc QWORD PTR [r10+8]
+ ret
+export VirtualFree
+ cmp rdi,[r10+152]
+ jne bad
+ test rsi,rsi
+ jnz bad
+ cmp edx,32768
+ jne bad
+ cmp QWORD PTR [r10],8
+ jne 1f
+ mov QWORD PTR [r10],0
+ inc QWORD PTR [r10+136]
+ xor eax,eax
+ ret
+1: mov eax,11
+ mov esi,4096
+ syscall
+ test rax,rax
+ jnz bad
+ address
+ mov QWORD PTR [r10+152],0
+ inc QWORD PTR [r10+16]
+ mov eax,1
+ ret
+export CreateJobObjectW
+ test rdi,rdi
+ jnz bad
+ test rsi,rsi
+ jnz bad
+ failure 2
+ cmp QWORD PTR [r10+24],0
+ jne bad
+ mov QWORD PTR [r10+24],1
+ mov eax,0x100
+ ret
+export SetInformationJobObject
+ cmp edi,0x100
+ jne bad
+ cmp esi,9
+ jne bad
+ cmp ecx,144
+ jne bad
+ cmp DWORD PTR [rdx+16],8192
+ jne bad
+ cmp QWORD PTR [rdx],0
+ jne bad
+ cmp QWORD PTR [rdx+136],0
+ jne bad
+ failure 3
+ mov QWORD PTR [r10+24],2
+ mov eax,1
+ ret
+export CreateProcessW
+ cmp QWORD PTR [r10+24],2
+ jne bad
+ test rdi,rdi
+ jz bad
+ cmp WORD PTR [rdi],47
+ jne bad
+ cmp WORD PTR [rdi+2],102
+ jne bad
+ test rsi,rsi
+ jnz bad
+ test rdx,rdx
+ jnz bad
+ test rcx,rcx
+ jnz bad
+ test r8d,r8d
+ jnz bad
+ cmp r9d,4
+ jne bad
+ cmp QWORD PTR [rsp+8],0
+ jne bad
+ mov rax,[rsp+16]
+ test rax,rax
+ jz bad
+ cmp WORD PTR [rax],47
+ jne bad
+ mov rax,[rsp+24]
+ cmp DWORD PTR [rax],104
+ jne bad
+ cmp QWORD PTR [rax+96],0
+ jne bad
+ mov rax,[rsp+32]
+ cmp QWORD PTR [rax],0
+ jne bad
+ failure 4
+ mov rax,[rsp+32]
+ mov QWORD PTR [rax],0x200
+ mov QWORD PTR [rax+8],0x300
+ mov DWORD PTR [rax+16],4242
+ mov DWORD PTR [rax+20],4243
+ mov QWORD PTR [r10+32],1
+ mov QWORD PTR [r10+40],1
+ mov eax,1
+ ret
+export AssignProcessToJobObject
+ cmp edi,0x100
+ jne bad
+ cmp esi,0x200
+ jne bad
+ cmp QWORD PTR [r10+32],1
+ jne bad
+ failure 5
+ # Deterministic startup pause; the caller has no completed registration yet.
+ cmp QWORD PTR [r10+160],0
+ je 3f
+ mov QWORD PTR [r10+168],1
+ push r12
+ mov r12d,5000
+ sub rsp,16
+ mov QWORD PTR [rsp],0
+ mov QWORD PTR [rsp+8],1000000
+1: mov eax,35
+ mov rdi,rsp
+ xor esi,esi
+ syscall
+ address
+ cmp QWORD PTR [r10+160],0
+ je 2f
+ dec r12d
+ jnz 1b
+ add rsp,16
+ pop r12
+ jmp bad
+2: add rsp,16
+ pop r12
+3: mov QWORD PTR [r10+48],1
+ mov QWORD PTR [r10+64],1
+ mov eax,1
+ ret
+export ResumeThread
+ cmp edi,0x300
+ jne bad
+ cmp QWORD PTR [r10+48],1
+ jne bad
+ cmp QWORD PTR [r10],6
+ jne 1f
+ inc QWORD PTR [r10+136]
+ mov eax,-1
+ ret
+1: inc QWORD PTR [r10+56]
+ mov eax,1
+ ret
+export QueryInformationJobObject
+ cmp edi,0x100
+ jne bad
+ cmp esi,1
+ jne bad
+ cmp ecx,48
+ jne bad
+ test r8,r8
+ jnz bad
+ failure 9
+ inc QWORD PTR [r10+128]
+ mov eax,DWORD PTR [r10+64]
+ mov DWORD PTR [rdx+40],eax
+ mov eax,1
+ ret
+export TerminateJobObject
+ cmp edi,0x100
+ jne bad
+ cmp esi,1
+ jne bad
+ failure 10
+ inc QWORD PTR [r10+80]
+ mov QWORD PTR [r10+64],0
+ mov QWORD PTR [r10+72],1
+ mov eax,1
+ ret
+export TerminateProcess
+ cmp edi,0x200
+ jne bad
+ cmp esi,1
+ jne bad
+ cmp QWORD PTR [r10+48],0
+ jne bad
+ inc QWORD PTR [r10+88]
+ mov QWORD PTR [r10+72],1
+ mov eax,1
+ ret
+export WaitForSingleObject
+ cmp edi,0x200
+ jne bad
+ cmp QWORD PTR [r10],11
+ jne 1f
+ inc QWORD PTR [r10+136]
+ mov eax,-1
+ ret
+1: cmp QWORD PTR [r10+72],0
+ je 2f
+ inc QWORD PTR [r10+144]
+ xor eax,eax
+ ret
+2: mov eax,258
+ ret
+export CloseHandle
+ cmp edi,0x300
+ jne 2f
+ cmp QWORD PTR [r10+40],1
+ jne bad
+ cmp QWORD PTR [r10],7
+ jne 1f
+ mov QWORD PTR [r10],0
+ inc QWORD PTR [r10+136]
+ xor eax,eax
+ ret
+1: mov QWORD PTR [r10+40],0
+ inc QWORD PTR [r10+120]
+ mov eax,1
+ ret
+2: cmp edi,0x200
+ jne 3f
+ cmp QWORD PTR [r10+32],1
+ jne bad
+ cmp QWORD PTR [r10+144],0
+ je bad
+ failure 12
+ mov QWORD PTR [r10+32],0
+ inc QWORD PTR [r10+112]
+ mov eax,1
+ ret
+3: cmp edi,0x100
+ jne bad
+ cmp QWORD PTR [r10+24],0
+ je bad
+ cmp QWORD PTR [r10+64],0
+ jne bad
+ cmp QWORD PTR [r10+32],0
+ jne bad
+ failure 13
+ mov QWORD PTR [r10+24],0
+ inc QWORD PTR [r10+104]
+ mov eax,1
+ ret
+.section .note.GNU-stack,"",@progbits
+'@)
+    [PscSourceResource]::new('Tests/ProcessOracle.sm1', @'
+class ProcessOracle {
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='FixtureReset')]
+    static [void] Reset([int]$stage){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='FixtureRead')]
+    static [long] Read([int]$index){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='FixtureSet')]
+    static [void] Set([int]$index,[long]$value){throw 'Native import requires lowering'}
+}
+'@)
+    [PscSourceResource]::new('Tests/ProcessStartWitness.sm1', @'
+class ProcessStartWitness {
+    static [HandleTable]$Space
+    static [uint64]$Owner
+    static [uint64]$Result
+    static [bool]$Refused
+    static [Exception]$Failure
+    static [void] Run(){
+        try{[ProcessStartWitness]::Result=[HandleProcess]::Start([ProcessStartWitness]::Space,[ProcessStartWitness]::Owner,'/fake/worker','/fake')}
+        catch{[ProcessStartWitness]::Failure=$_.Exception;[ProcessStartWitness]::Refused=$true}
+    }
+}
+class ResourceCleanupWitness {
+    static [object]$Expected
+    static [int]$Calls
+    static [bool]$Matches
+    static [bool]$Fail
+    static [void] Reclaim([object]$value){
+        [ResourceCleanupWitness]::Calls++
+        [ResourceCleanupWitness]::Matches=[object]::ReferenceEquals($value,[ResourceCleanupWitness]::Expected)
+        if([ResourceCleanupWitness]::Fail){throw [InvalidOperationException]::new('Resource cleanup failed')}
+    }
+}
+'@)
+    [PscSourceResource]::new('Tests/New-ProcessProbe.ps1', @'
+param([string]$Compiler,[string]$Candidate)
+$ErrorActionPreference='Stop'
+$api=. $Compiler -Mode Api
+[IO.File]::Copy($Compiler,$Candidate,$false)
+$doc=$api.OpenDocument($Candidate)
+$hit=$doc.Find('Declaration','RequirePlatform','HandleProcessWindows',1)[0]
+$doc.Replace($hit,'static [void] RequirePlatform(){return}')
+$doc.Save()
+'@)
+    [PscSourceResource]::new('Tests/Test-ProcessOracle.ps1', @'
+param([string]$RuntimeDirectory,[string]$OraclePath,[string]$WitnessPath=(Join-Path $PSScriptRoot 'oracle/ProcessStartWitness.dll'))
+$ErrorActionPreference='Stop'
+[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory 'HandleTable.dll'))
+[void][Reflection.Assembly]::LoadFrom($OraclePath)
+$witness=[Reflection.Assembly]::LoadFrom($WitnessPath)
+[int]$script:checks=0
+function Check([bool]$condition,[string]$label){if(!$condition){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function CountAt([int]$index){return [ProcessOracle]::Read($index)}
+function NewOwner([HandleTable]$space){return [HandleTable]::Register($space,0,[object]::new(),[object],$null)}
+function StartWorker([HandleTable]$space,[uint64]$owner){return [HandleProcess]::Start($space,$owner,'/fake/worker','/fake')}
+function EmptyNative(){return (CountAt 3) -eq 0 -and (CountAt 4) -eq 0 -and (CountAt 5) -eq 0 -and (CountAt 1) -eq (CountAt 2) -and (CountAt 12) -eq 0}
+[ProcessOracle]::Reset(0)
+$table=[HandleTable]::Create(2);$owner=NewOwner $table
+$refused=$false;try{$null=[HandleProcess]::Start($table,$owner,'relative','/fake')}catch{$refused=$_.Exception.GetBaseException() -is [ArgumentException]};Check ($refused -and (CountAt 1) -eq 0) 'relative executable refused before native side effects'
+$refused=$false;try{$null=[HandleProcess]::Start($table,$owner,'/fake/worker','')}catch{$refused=$_.Exception.GetBaseException() -is [ArgumentException]};Check ($refused -and (CountAt 1) -eq 0) 'missing working directory refused'
+$worker=StartWorker $table $owner
+Check ([HandleTable]::State($table,$worker) -eq [HandleTableState]::Live) 'registered process is live'
+Check ([HandleProcess]::RootId($table,$worker) -eq 4242) 'process identity acquired from native result'
+Check ((CountAt 6) -eq 1 -and (CountAt 7) -eq 1 -and (CountAt 15) -eq 1 -and (CountAt 1) -eq 1 -and (CountAt 2) -eq 1) 'assignment precedes resume and startup scratch/thread closed'
+Check (![HandleProcess]::WaitRoot($table,$worker,0)) 'root timeout does not manufacture completion'
+$refused=$false;try{$null=[HandleProcess]::WaitRoot($table,$worker,-1)}catch{$refused=$_.Exception.GetBaseException() -is [ArgumentOutOfRangeException]};Check $refused 'unbounded wait refused'
+[ProcessOracle]::Set(9,1);[ProcessOracle]::Set(8,2)
+Check ([HandleProcess]::WaitRoot($table,$worker,0)) 'root exit observed while two job members remain'
+$lease=[HandleTable]::Open($table,$worker,[HandleProcess])
+Check ([HandleTable]::Revoke($table,$owner) -eq [HandleTableState]::Revoking) 'owner revocation waits for process lease'
+Check ((CountAt 10) -eq 0 -and (CountAt 4) -eq 1) 'active lease delays native termination and closure'
+$refused=$false;try{$null=[HandleProcess]::RootId($table,$worker)}catch{$refused=$_.Exception.GetBaseException() -is [InvalidOperationException]};Check $refused 'withdrawn process refuses new authority'
+[HandleTable]::Close($table,$lease)
+Check ((CountAt 10) -eq 1 -and (CountAt 11) -eq 0 -and (CountAt 8) -eq 0) 'collector terminates remaining job members despite root exit'
+Check (EmptyNative) 'verified completion closes process and job exactly once and frees scratch'
+Check ([HandleTable]::Snapshot($table).Length -eq 0) 'owner and process recycle together after rundown'
+$refused=$false;try{$null=StartWorker $table $owner}catch{$refused=$_.Exception.GetBaseException() -is [InvalidOperationException]};Check ($refused -and (CountAt 1) -eq 2) 'stale owner refused before native side effects'
+# Faults at each startup stage, including failure after resume.
+foreach($stage in 1..8){
+    [ProcessOracle]::Reset($stage);$table=[HandleTable]::Create(2);$owner=NewOwner $table
+    $refused=$false;try{$null=StartWorker $table $owner}catch{$refused=$true}
+    Check ($refused -and (CountAt 17) -eq 1) "stage $stage fault observed"
+    Check ([HandleTable]::Snapshot($table).Length -eq 1 -and (EmptyNative)) "stage $stage failed startup leaves no worker or native resource"
+    if($stage -eq 5){Check ((CountAt 7) -eq 0 -and (CountAt 11) -eq 1 -and (CountAt 10) -eq 0) 'assignment failure terminates unassigned suspended process without resume'}
+    if($stage -eq 6){Check ((CountAt 7) -eq 0 -and (CountAt 10) -eq 1) 'resume failure terminates assigned job'}
+    if($stage -ge 7){Check ((CountAt 7) -eq 1 -and (CountAt 10) -eq 1) "stage $stage post-resume failure terminates job"}
+    [HandleTable]::Shutdown($table)
+}
+# A native rundown failure is retained, never reported as free.
+foreach($stage in 9..13){
+    [ProcessOracle]::Reset(0);$table=[HandleTable]::Create(2);$owner=NewOwner $table;$worker=StartWorker $table $owner
+    [ProcessOracle]::Set(0,$stage)
+    $result=[HandleTable]::Revoke($table,$owner)
+    Check ($result -eq [HandleTableState]::Revoking -and [HandleTable]::State($table,$worker) -eq [HandleTableState]::Failed -and (CountAt 17) -eq 1) "stage $stage native rundown failure quarantined"
+    Check ((CountAt 12) -eq 0 -and [HandleTable]::Snapshot($table).Length -eq 2) "stage $stage retains exact cell and owner"
+    $other=NewOwner $table
+    Check ([HandleTable]::Slot($other) -ne [HandleTable]::Slot($worker)) "stage $stage failed process slot not reused"
+    [ProcessOracle]::Reset(0)
+}
+[ProcessOracle]::Reset(0);$table=[HandleTable]::Create(2);$owner=NewOwner $table;$worker=StartWorker $table $owner
+[ProcessOracle]::Set(9,1);[ProcessOracle]::Set(8,0)
+[HandleTable]::Shutdown($table)
+Check ((CountAt 10) -eq 0 -and (EmptyNative) -and [HandleTable]::Snapshot($table).Length -eq 0) 'already empty job closes without spurious termination'
+[ProcessOracle]::Reset(0)
+# Compiled thread pauses in the native assignment call after resource creation.
+$table=[HandleTable]::Create(2);$owner=NewOwner $table
+[ProcessStartWitness]::Space=$table;[ProcessStartWitness]::Owner=$owner
+[ProcessOracle]::Set(20,1)
+$thread=[Threading.Thread]::new([Threading.ThreadStart]$witness.GetType('ProcessStartWitness').GetMethod('Run').CreateDelegate([Threading.ThreadStart]));$thread.IsBackground=$true
+try{
+    $thread.Start();$clock=[Diagnostics.Stopwatch]::StartNew()
+    while((CountAt 21) -eq 0 -and $clock.ElapsedMilliseconds -lt 4000){[Threading.Thread]::Sleep(5)}
+    Check ((CountAt 21) -eq 1) 'compiled startup paused during native assignment'
+    $worker=[uint64]0;foreach($entry in [HandleTable]::Snapshot($table)){if($entry.Owner -eq $owner){$worker=$entry.Handle;Check ($entry.Pins -eq 1) 'startup retains exclusive lifetime pin'}}
+    Check ($worker -ne 0 -and (CountAt 7) -eq 0) 'admitted cell owns suspended process before resume'
+    $refused=$false;try{$null=[HandleProcess]::RootId($table,$worker)}catch{$refused=$_.Exception.GetBaseException() -is [InvalidOperationException]};Check $refused 'preparation does not expose ready process'
+    Check ([HandleTable]::Revoke($table,$owner) -eq [HandleTableState]::Revoking) 'owner withdrawal does not reclaim startup pin'
+    $other=NewOwner $table;Check ([HandleTable]::Slot($other) -ne [HandleTable]::Slot($worker)) 'unrelated registration progresses during blocked native call'
+    [ProcessOracle]::Set(20,0)
+    Check ($thread.Join(6000) -and [ProcessStartWitness]::Refused -and [ProcessStartWitness]::Result -eq 0) 'withdrawn startup returns refusal on independent thread'
+    Check ((CountAt 7) -eq 0 -and (CountAt 10) -eq 1 -and (EmptyNative)) 'withdrawal before resume terminates contained suspended process'
+    Check ([HandleTable]::State($table,$worker) -eq [HandleTableState]::Stale -and [HandleTable]::State($table,$owner) -eq [HandleTableState]::Stale) 'startup pin release permits complete owner rundown'
+    [HandleTable]::Shutdown($table)
+}finally{[ProcessOracle]::Set(20,0);$null=$thread.Join(6000)}
+[ProcessOracle]::Reset(0)
+"CHECKS $script:checks"
+'@)
+    [PscSourceResource]::new('Tests/Test-ProcessSurface.ps1', @'
+param([string]$RuntimeDirectory,[string]$WitnessPath)
+$ErrorActionPreference='Stop'
+$assembly=[Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory 'HandleTable.dll'))
+$witness=[Reflection.Assembly]::LoadFrom($WitnessPath)
+[int]$script:checks=0
+function Check([bool]$condition,[string]$label){if(!$condition){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+Check ($assembly.GetReferencedAssemblies().Length -eq 1 -and $assembly.GetReferencedAssemblies()[0].Name -eq 'System.Private.CoreLib') 'faculty remains CoreLib-only'
+$expected=[string[]]@('VirtualAlloc','VirtualFree','CreateJobObjectW','SetInformationJobObject','CreateProcessW','AssignProcessToJobObject','ResumeThread','WaitForSingleObject','QueryInformationJobObject','TerminateJobObject','TerminateProcess','CloseHandle')
+$imports=[Collections.Generic.List[string]]::new()
+foreach($type in $assembly.GetTypes()){
+    foreach($method in $type.GetMethods([Reflection.BindingFlags]'Public,NonPublic,Static,Instance,DeclaredOnly')){
+        $attribute=[Reflection.CustomAttributeExtensions]::GetCustomAttribute($method,[Runtime.InteropServices.DllImportAttribute])
+        if($null -ne $attribute){
+            Check ($attribute.Value -ceq 'kernel32.dll' -and $attribute.SetLastError -and $expected -ccontains $attribute.EntryPoint) ('exact OS import '+$attribute.EntryPoint)
+            if($attribute.EntryPoint -ceq 'CreateProcessW'){Check ($attribute.CharSet -eq [Runtime.InteropServices.CharSet]::Unicode -and $method.GetParameters().Length -eq 10) 'CreateProcessW Unicode ABI declaration'}
+            $imports.Add($attribute.EntryPoint)
+        }
+    }
+}
+Check ($imports.Count -eq 12) 'twelve direct native imports only'
+foreach($name in $expected){if(!$imports.Contains($name)){throw "Missing import $name"}}
+$table=[HandleTable]::Create(2)
+if(!$IsWindows -or [IntPtr]::Size -ne 8){
+    $refused=$false;try{$null=[HandleProcess]::Start($table,0,'/fake/worker','/fake')}catch{$refused=$_.Exception.GetBaseException() -is [PlatformNotSupportedException]}
+    Check ($refused -and [HandleTable]::Snapshot($table).Length -eq 0) 'unmodified production refuses unsupported host before publication'
+}
+$target=[Action[object]]$witness.GetType('ResourceCleanupWitness').GetMethod('Reclaim').CreateDelegate([Action[object]])
+$owner=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+$value=[object]::new();[ResourceCleanupWitness]::Expected=$value
+$handle=[HandleTable]::RegisterResource($table,$owner,$value,[object],$target)
+$lease=[HandleTable]::Open($table,$handle,[object])
+Check ([HandleTable]::Revoke($table,$owner) -eq [HandleTableState]::Revoking -and [ResourceCleanupWitness]::Calls -eq 0) 'participant cleanup obeys existing lease rundown'
+[HandleTable]::Close($table,$lease)
+Check ([ResourceCleanupWitness]::Matches -and [ResourceCleanupWitness]::Calls -eq 1 -and [HandleTable]::Snapshot($table).Length -eq 0) 'exact registered participant reaches collector once'
+$refused=$false;try{$null=[HandleTable]::RegisterResource($table,0,$value,[object],$null)}catch{$refused=$_.Exception.GetBaseException() -is [ArgumentException]}
+Check ($refused -and [HandleTable]::Snapshot($table).Length -eq 0) 'resource registration requires cleanup'
+[ResourceCleanupWitness]::Fail=$true
+$handle=[HandleTable]::RegisterResource($table,0,$value,[object],$target)
+Check ([HandleTable]::Revoke($table,$handle) -eq [HandleTableState]::Failed -and [ResourceCleanupWitness]::Calls -eq 2) 'participant cleanup failure quarantined'
+[HandleCollector]::Collect($table)
+Check ([ResourceCleanupWitness]::Calls -eq 2 -and [HandleTable]::Snapshot($table).Length -eq 1) 'collector cannot silently repeat failed cleanup'
+"CHECKS $script:checks"
+'@)
+    [PscSourceResource]::new('Tests/ProcessWorker.sm1', @'
+# Standalone control: SleepEx returns DWORD, bounded inputs and zero/positive
+# result bit patterns are transported through the existing I32 import profile.
+class ProcessWorker {
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='SleepEx')]
+    static [int] Delay([int]$milliseconds,[int]$alertable){throw 'Native import requires lowering'}
+}
+'@)
+    [PscSourceResource]::new('Tests/New-ProcessWorker.ps1', @'
+param([string]$Compiler,[string]$EncodingDirectory,[string]$OutputDirectory)
+$ErrorActionPreference='Stop'
+$api=. $Compiler -Mode Api
+[void][IO.Directory]::CreateDirectory($OutputDirectory)
+$doc=$api.OpenDocument((Join-Path $PSScriptRoot 'ProcessWorker.sm1'))
+$member=$doc.Find('Declaration','Delay','ProcessWorker',1)[0].Target
+foreach($milliseconds in 0,30000){
+    $path=Join-Path $OutputDirectory ('ProcessWorker-'+$milliseconds+'.exe')
+    $image=Export-PscWin64ImportControl -Method $member -Arguments ([int[]]@($milliseconds,0)) -OutputPath $path -EncodingDirectory $EncodingDirectory
+    $again=Export-PscWin64ImportControl -Method $member -Arguments ([int[]]@($milliseconds,0)) -OutputPath ($path+'.repeat') -EncodingDirectory $EncodingDirectory
+    if((Get-FileHash $path).Hash -cne (Get-FileHash $again.Path).Hash){throw 'Nondeterministic worker PE'}
+    Remove-Item -LiteralPath $again.Path
+    "PASS worker $milliseconds bytes=$($image.Size)"
+}
+'@)
+    [PscSourceResource]::new('Tests/ProcessWorkerOracle.S', @'
+.text
+.globl _start
+_start:
+    call candidate
+    jmp bad
+sleep_stub:
+    mov %rsp,%rax
+    and $15,%eax
+    cmp $8,%eax
+    jne bad
+    cmpl $MILLISECONDS,%ecx
+    jne bad
+    test %edx,%edx
+    jne bad
+    mov %rcx,8(%rsp)
+    mov %rdx,16(%rsp)
+    mov $37,%eax
+    ret
+exit_stub:
+    mov %rsp,%rax
+    and $15,%eax
+    cmp $8,%eax
+    jne bad
+    cmp $37,%ecx
+    jne bad
+    xor %edi,%edi
+    mov $60,%eax
+    syscall
+bad:
+    mov $93,%edi
+    mov $60,%eax
+    syscall
+.balign 16
+candidate:
+    .incbin "NAME.bin"
+    .org candidate+EXITOFFSET
+    .quad exit_stub
+    .org candidate+SLEEPOFFSET
+    .quad sleep_stub
+.section .note.GNU-stack,"",@progbits
+'@)
+    [PscSourceResource]::new('Tests/Test-ProcessWorkerPE.ps1', @'
+# Independent PE reader and native x64 call witness; does not simulate the Windows loader.
+param([string]$Directory)
+$ErrorActionPreference='Stop'
+function ReadName([Reflection.PortableExecutable.PEReader]$reader,[int]$rva){
+    [byte[]]$bytes=$reader.GetSectionData($rva).GetContent();[int]$end=[Array]::IndexOf($bytes,[byte]0)
+    if($end -lt 0){throw 'Unterminated import name'}
+    return [Text.Encoding]::ASCII.GetString($bytes,0,$end)
+}
+function InvokeWitness([byte[]]$code,[int]$sleepOffset,[int]$exitOffset,[int]$milliseconds,[string]$name){
+    [IO.File]::WriteAllBytes((Join-Path $Directory ($name+'.bin')),$code)
+    $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProcessWorkerOracle.S'))
+    $source=$source.Replace('MILLISECONDS',$milliseconds.ToString()).Replace('NAME',$name).Replace('EXITOFFSET',$exitOffset.ToString()).Replace('SLEEPOFFSET',$sleepOffset.ToString())
+    [IO.File]::WriteAllText((Join-Path $Directory ($name+'.S')),$source)
+    Push-Location $Directory
+    try{
+        & as --64 -o ($name+'.o') ($name+'.S');if($LASTEXITCODE -ne 0){throw 'Oracle assembly failed'}
+        & ld -o ($name+'.oracle') ($name+'.o');if($LASTEXITCODE -ne 0){throw 'Oracle link failed'}
+        & ('./'+$name+'.oracle');return $LASTEXITCODE
+    }finally{Pop-Location}
+}
+foreach($milliseconds in 0,30000){
+    $name='ProcessWorker-'+$milliseconds;$path=Join-Path $Directory ($name+'.exe')
+    $reader=[Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($path))
+    try{
+        $header=$reader.PEHeaders.PEHeader
+        if($header.CorHeaderTableDirectory.Size -ne 0 -or $header.ExceptionTableDirectory.Size -ne 12 -or $header.ImportTableDirectory.Size -ne 40){throw 'Unexpected PE directories'}
+        $entry=$header.AddressOfEntryPoint
+        [byte[]]$pdata=$reader.GetSectionData($header.ExceptionTableDirectory.RelativeVirtualAddress).GetContent(0,12)
+        if([BitConverter]::ToInt32($pdata,0) -ne $entry){throw 'Entry unwind mismatch'}
+        [int]$length=[BitConverter]::ToInt32($pdata,4)-$entry
+        [byte[]]$code=$reader.GetSectionData($entry).GetContent(0,$length)
+        [byte[]]$imports=$reader.GetSectionData($header.ImportTableDirectory.RelativeVirtualAddress).GetContent(0,40)
+        if((ReadName $reader ([BitConverter]::ToInt32($imports,12))) -cne 'kernel32.dll'){throw 'Unexpected direct import library'}
+        for($i=20;$i -lt 40;$i++){if($imports[$i] -ne 0){throw 'Unexpected additional import descriptor'}}
+        [int]$lookup=[BitConverter]::ToInt32($imports,0);[int]$first=[BitConverter]::ToInt32($imports,16)
+        [byte[]]$thunks=$reader.GetSectionData($lookup).GetContent(0,24)
+        if([BitConverter]::ToInt64($thunks,16) -ne 0){throw 'Unexpected additional import'}
+        if((ReadName $reader ([BitConverter]::ToInt32($thunks,0)+2)) -cne 'ExitProcess' -or (ReadName $reader ([BitConverter]::ToInt32($thunks,8)+2)) -cne 'SleepEx'){throw 'Unexpected import symbols'}
+        "PASS $name exact Kernel32 imports, no CLR directory"
+        [int]$exitOffset=$first-$entry;[int]$sleepOffset=$exitOffset+8
+        if($exitOffset -lt $length){throw 'IAT overlaps instructions'}
+        if((InvokeWitness $code $sleepOffset $exitOffset $milliseconds $name) -ne 0){throw 'Worker instructions failed independent ABI witness'}
+        "PASS $name actual linked instructions: aligned Win64 calls and exit argument"
+        if($milliseconds -eq 30000){
+            # Change only the immediate for the SleepEx delay, not the expectation.
+            [int]$found=0
+            for($i=0;$i -lt $code.Length-4;$i++){if($code[$i] -eq 0xb9 -and [BitConverter]::ToInt32($code,$i+1) -eq 30000){$code[$i+1]=$code[$i+1] -bxor 1;$found++}}
+            if($found -ne 1){throw 'Expected unique delay argument'}
+            if((InvokeWitness $code $sleepOffset $exitOffset $milliseconds 'WrongDelay') -ne 93){throw 'Changed delay not detected'}
+            'PASS altered delay detected independently'
+        }
+    }finally{$reader.Dispose()}
+}
+'CHECKS 5'
+'@)
+    [PscSourceResource]::new('Tests/Test-ProcessWindows.ps1', @'
+# Actual Windows kernel/loader verification, separate from the Linux ABI witness.
+param([string]$RuntimeDirectory,[string]$WorkerDirectory)
+$ErrorActionPreference='Stop'
+if(!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne [Runtime.InteropServices.Architecture]::X64){throw [PlatformNotSupportedException]::new('Windows x64 host required')}
+[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory 'HandleTable.dll'))
+$directory=[IO.Path]::GetFullPath($WorkerDirectory)
+$longPath=Join-Path $directory 'ProcessWorker-30000.exe'
+$shortPath=Join-Path $directory 'ProcessWorker-0.exe'
+if(![IO.File]::Exists($longPath) -or ![IO.File]::Exists($shortPath)){throw 'Emit the two native worker fixtures first'}
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+$table=[HandleTable]::Create(2)
+$owner=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+$lease=$null;$observer=$null
+try{
+    $worker=[HandleProcess]::Start($table,$owner,$longPath,$directory)
+    $id=[HandleProcess]::RootId($table,$worker)
+    $observer=[Diagnostics.Process]::GetProcessById([int]$id)
+    Check (!$observer.HasExited -and ![HandleProcess]::WaitRoot($table,$worker,0)) 'native worker actually running'
+    $lease=[HandleTable]::Open($table,$worker,[HandleProcess])
+    Check ([HandleTable]::Revoke($table,$owner) -eq [HandleTableState]::Revoking) 'owner withdrawal retains leased process'
+    Check (!$observer.HasExited) 'leased native root remains alive'
+    [HandleTable]::Close($table,$lease);$lease=$null
+    Check ($observer.WaitForExit(5000)) 'independent OS observer confirms native process termination'
+    Check ([HandleTable]::Snapshot($table).Length -eq 0) 'job and owner reclaimed after rundown'
+}finally{
+    if($null -ne $lease){[HandleTable]::Close($table,$lease)}
+    [HandleTable]::Shutdown($table)
+    if($null -ne $observer){$observer.Dispose()}
+}
+$table=[HandleTable]::Create(2)
+try{
+    $owner=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+    $worker=[HandleProcess]::Start($table,$owner,$shortPath,$directory)
+    Check ([HandleProcess]::WaitRoot($table,$worker,5000)) 'native worker naturally exits through ExitProcess'
+    Check ([HandleTable]::Revoke($table,$worker) -eq [HandleTableState]::Stale) 'already completed job retires'
+    $missing=Join-Path $directory ([Guid]::NewGuid().ToString()+'.exe')
+    $refused=$false;try{$null=[HandleProcess]::Start($table,$owner,$missing,$directory)}catch{$refused=$true}
+    Check ($refused -and [HandleTable]::Snapshot($table).Length -eq 1) 'actual CreateProcessW failure leaves no worker cell'
+}finally{[HandleTable]::Shutdown($table)}
+Check ([HandleTable]::Snapshot($table).Length -eq 0) 'complete native process table rundown'
+"CHECKS $script:checks"
+'@)
+    [PscSourceResource]::new('Tests/AllocationWitness.sm1', @'
+class AllocationWitness {
+    static [HandleTable]$Space
+    static [uint64]$Owner
+    static [uint64]$Descriptor
+    static [uint64]$Result
+    static [bool]$Refused
+    static [Exception]$Failure
+    static [Threading.ManualResetEventSlim]$Prepared
+    static [Threading.ManualResetEventSlim]$Resume
+    static [uint64]$Probe
+    static [void] Pause(){
+        [AllocationWitness]::Prepared.Set()
+        if(![AllocationWitness]::Resume.Wait(10000)){throw [TimeoutException]::new('Allocation fixture did not resume')}
+    }
+    static [void] Allocate(){
+        try{[AllocationWitness]::Result=[HandleTable]::AllocateStorage([AllocationWitness]::Space,[AllocationWitness]::Owner,[AllocationWitness]::Descriptor,1048576)}
+        catch{[AllocationWitness]::Failure=$_.Exception;[AllocationWitness]::Refused=$true}
+    }
+    static [void] Progress(){
+        [AllocationWitness]::Probe=[HandleTable]::Register([AllocationWitness]::Space,0,[object]::new(),[object],$null)
+    }
+}
+[Console]::WriteLine('AllocationWitness')
+'@)
+    [PscSourceResource]::new('Tests/Test-AllocationPublication.ps1', @'
+param([string]$RuntimeDirectory=(Join-Path $PSScriptRoot 'runtime'),[string]$WitnessPath=(Join-Path $PSScriptRoot 'AllocationWitness.dll'),[switch]$Instrumented)
+$ErrorActionPreference='Stop'
+[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory 'HandleTable.dll'))
+$assembly=[Reflection.Assembly]::LoadFrom($WitnessPath)
+$w=$assembly.GetType('AllocationWitness')
+[int]$script:checks=0
+function Check([bool]$ok,[string]$label){if(!$ok){throw "FAIL $label"};$script:checks++;[Console]::WriteLine("PASS $label")}
+function CheckStorage([HandleTable]$table,[uint64]$handle,[uint64]$descriptor){
+    $lease=[HandleTable]::OpenStorage($table,$handle,$descriptor)
+    try{
+        Check ([HandleTable]::ReadStorageI32($table,$lease,0) -eq 0) 'first slot initialized'
+        Check ([HandleTable]::ReadStorageI32($table,$lease,1048575) -eq 0) 'last slot initialized'
+        Check ([HandleTable]::ReadStorageScalar($table,$lease,524288,2) -eq 0) 'interior aligned I64 initialized'
+    }finally{[HandleTable]::Close($table,$lease)}
+}
+$table=[HandleTable]::Create(2)
+$owner=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+$type=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+$handle=[HandleTable]::AllocateStorage($table,$owner,$type,1048576)
+CheckStorage $table $handle $type
+$entries=[HandleTable]::Snapshot($table)
+Check ($entries.Length -eq 3) 'one storage identity published'
+foreach($entry in $entries){if($entry.Handle -eq $type){Check ($entry.Retainers -eq 1) 'descriptor retained once'}}
+[HandleTable]::Shutdown($table)
+Check ([HandleTable]::Snapshot($table).Length -eq 0) 'ordinary storage retires completely'
+$refused=$false;try{$null=[HandleTable]::AllocateStorage($table,0,$type,1)}catch{$refused=$_.Exception.GetBaseException() -is [InvalidOperationException]}
+Check $refused 'closed table rejects allocation'
+if($Instrumented){
+    [HandleTable]::AllocationPrepared=[Action]$w.GetMethod('Pause').CreateDelegate([Action])
+    foreach($scenario in 'success','owner','descriptor','shutdown'){
+        $table=[HandleTable]::Create(2)
+        $owner=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+        $type=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+        [AllocationWitness]::Space=$table;[AllocationWitness]::Owner=$owner;[AllocationWitness]::Descriptor=$type
+        [AllocationWitness]::Prepared=[Threading.ManualResetEventSlim]::new($false)
+        [AllocationWitness]::Resume=[Threading.ManualResetEventSlim]::new($false)
+        [AllocationWitness]::Result=0;[AllocationWitness]::Refused=$false;[AllocationWitness]::Failure=$null;[AllocationWitness]::Probe=0
+        [HandleTable]::AllocationDiscarded=0
+        $allocate=[Threading.Thread]::new([Threading.ThreadStart]$w.GetMethod('Allocate').CreateDelegate([Threading.ThreadStart]));$allocate.IsBackground=$true
+        $progress=[Threading.Thread]::new([Threading.ThreadStart]$w.GetMethod('Progress').CreateDelegate([Threading.ThreadStart]));$progress.IsBackground=$true
+        $started=$false
+        try{
+            $allocate.Start()
+            Check ([AllocationWitness]::Prepared.Wait(5000)) "$scenario private preparation reached"
+            $progress.Start();$started=$true
+            Check ($progress.Join(2000)) "$scenario unrelated registration progresses before publication"
+            Check ([HandleTable]::Snapshot($table).Length -eq 3) "$scenario prepared storage has no visible identity"
+            if($scenario -eq 'owner' -or $scenario -eq 'descriptor'){
+                $victim=$owner;if($scenario -eq 'descriptor'){$victim=$type}
+                Check ([HandleTable]::Revoke($table,$victim) -eq [HandleTableState]::Stale) "$scenario withdrawal can finish during preparation"
+                $replacement=[HandleTable]::Register($table,0,[object]::new(),[object],$null)
+                Check ([HandleTable]::Slot($replacement) -eq [HandleTable]::Slot($victim) -and $replacement -ne $victim) "$scenario original slot recycled to a different generation"
+            }elseif($scenario -eq 'shutdown'){
+                [HandleTable]::Shutdown($table)
+                Check ([HandleTable]::Snapshot($table).Length -eq 0) 'shutdown completes without waiting for private storage'
+            }
+        }finally{
+            [AllocationWitness]::Resume.Set()
+            if(!$allocate.Join(5000)){throw 'Allocation did not drain'}
+            if($started -and !$progress.Join(5000)){throw 'Progress did not drain'}
+            [AllocationWitness]::Prepared.Dispose();[AllocationWitness]::Resume.Dispose()
+        }
+        if($scenario -eq 'success'){
+            Check (![AllocationWitness]::Refused -and [AllocationWitness]::Result -ne 0) 'valid allocation publishes once after resuming'
+            Check ([HandleTable]::AllocationDiscarded -eq 0) 'published storage is not privately discarded'
+            CheckStorage $table ([AllocationWitness]::Result) $type
+            Check ([HandleTable]::Snapshot($table).Length -eq 4) 'publication adds exactly one cell'
+        }else{
+            Check ([AllocationWitness]::Refused -and [AllocationWitness]::Result -eq 0 -and [AllocationWitness]::Failure -is [InvalidOperationException]) "$scenario publication refused after revalidation"
+            Check ([HandleTable]::AllocationDiscarded -eq 1) "$scenario private storage discarded exactly once"
+            $expected=3;if($scenario -eq 'shutdown'){$expected=0}
+            Check ([HandleTable]::Snapshot($table).Length -eq $expected) "$scenario no residual published cell"
+        }
+        [HandleTable]::Shutdown($table)
+        Check ([HandleTable]::Snapshot($table).Length -eq 0) "$scenario final table drains"
+    }
+    [HandleTable]::AllocationPrepared=$null
+}
+Check ($assembly.GetReferencedAssemblies().Name -notcontains 'System.Management.Automation') 'compiled witness independent of SMA'
+"CHECKS $script:checks"
+'@)
     [PscSourceResource]::new('Tests/StorageSyncWitness.sm1', @'
 class StorageSyncWitness {
     static [HandleTable]$Space
@@ -5871,6 +6848,8 @@ class HandleTableCell {
     [object] $Value
     [type] $Contract
     [Action] $Reclaim
+    [Action[object]] $ReclaimValue
+    [HandleCleanupContext] $CleanupContext
     # Nonzero type handle identifies a table-owned unmanaged realization.
     [uint64] $TypeHandle
     [object] $StorageGate
@@ -5986,7 +6965,7 @@ class HandleTable {
             $i = $availableSlots[$availableSlots.Count-1]
             if($i -le 0 -or $i -ge $Table.High){throw [InvalidOperationException]::new('Invalid free slot index')}
             [HandleTableCell]$available=[HandleTable]::CellAt($Table,$i)
-            if($available.State -ne [HandleTableState]::Free -or $available.RundownActive -or $null -ne $available.CompletionFence -or $available.CompletionTarget -ne [uint64]0 -or $available.Generation -eq 0 -or $available.Pins -ne 0 -or $available.Retainers -ne 0 -or $available.RootReference -or $available.Owner -ne [uint64]0 -or $available.FirstChild -ne 0 -or $available.PreviousSibling -ne 0 -or $available.NextSibling -ne 0 -or $null -ne $available.Value -or $null -ne $available.Reclaim -or $null -ne $available.Contract -or $available.TypeHandle -ne [uint64]0 -or $available.Storage -ne [IntPtr]::Zero -or $null -ne $available.StorageGate -or $available.StorageSlots -ne 0 -or $null -ne $available.Outgoing -or $null -ne $available.Failure){throw [InvalidOperationException]::new('Invalid free slot state')}
+            if($available.State -ne [HandleTableState]::Free -or $available.RundownActive -or $null -ne $available.CompletionFence -or $available.CompletionTarget -ne [uint64]0 -or $available.Generation -eq 0 -or $available.Pins -ne 0 -or $available.Retainers -ne 0 -or $available.RootReference -or $available.Owner -ne [uint64]0 -or $available.FirstChild -ne 0 -or $available.PreviousSibling -ne 0 -or $available.NextSibling -ne 0 -or $null -ne $available.Value -or $null -ne $available.Reclaim -or $null -ne $available.ReclaimValue -or $null -ne $available.CleanupContext -or $null -ne $available.Contract -or $available.TypeHandle -ne [uint64]0 -or $available.Storage -ne [IntPtr]::Zero -or $null -ne $available.StorageGate -or $available.StorageSlots -ne 0 -or $null -ne $available.Outgoing -or $null -ne $available.Failure){throw [InvalidOperationException]::new('Invalid free slot state')}
             $availableSlots.RemoveAt($availableSlots.Count-1)
         }
         else {
@@ -6005,43 +6984,123 @@ class HandleTable {
         }
         return [HandleTable]::Make($cell.Generation, [uint32]$i)
     }
-    static [uint64] Register([HandleTable]$Table, [uint64] $owner, [object] $value, [type] $contract, [Action] $reclaim) {
-        if ($null -eq $value -or $null -eq $contract -or -not $contract.IsInstanceOfType($value)) { throw [ArgumentException]::new('Invalid typed object') }
+    static [uint64] Register([HandleTable]$Table,[uint64]$owner,[object]$value,[type]$contract,[Action]$reclaim){
+        return [HandleTable]::RegisterManaged($Table,$owner,$value,$contract,$reclaim,$null,$null)
+    }
+    # Explicit cleanup participant; retain the legacy parameterless callback API.
+    static [uint64] RegisterResource([HandleTable]$Table,[uint64]$owner,[object]$value,[type]$contract,[Action[object]]$reclaim){
+        if($null -eq $reclaim){throw [ArgumentException]::new('Resource cleanup required')}
+        return [HandleTable]::RegisterManaged($Table,$owner,$value,$contract,$null,$reclaim,$null)
+    }
+    hidden static [uint64] RegisterManaged([HandleTable]$Table,[uint64]$owner,[object]$value,[type]$contract,[Action]$reclaim,[Action[object]]$reclaimValue,[HandleCleanupContext]$context){
+        if($null -eq $value -or $null -eq $contract -or !$contract.IsInstanceOfType($value) -or ($null -ne $reclaim -and $null -ne $reclaimValue)){throw [ArgumentException]::new('Invalid typed object')}
         [Threading.Monitor]::Enter($Table.Gate)
-        try {
+        try{
+            if($null -ne $context){
+                [HandleCleanupContext]::Check($Table,$context,$false)
+                if($context.Resources -eq [int]::MaxValue){throw [OverflowException]::new('Cleanup context capacity exhausted')}
+            }
             [uint64]$handle=[HandleTable]::RegisterCell($Table,$owner)
             [HandleTableCell]$cell=[HandleTable]::Find($Table,$handle)
-            $cell.Value=$value;$cell.Contract=$contract;$cell.Reclaim=$reclaim
+            $cell.Value=$value;$cell.Contract=$contract;$cell.Reclaim=$reclaim;$cell.ReclaimValue=$reclaimValue;$cell.CleanupContext=$context
+            if($null -ne $context){$context.Resources++}
             return $handle
-        } finally { [Threading.Monitor]::Exit($Table.Gate) }
+        }finally{[Threading.Monitor]::Exit($Table.Gate)}
     }
-    # Raw I32 storage, not a second object registry. The type descriptor is a
-    # live handle in this table; the existing retention edge protects its lifetime.
-    # A higher-level STS layout admission must establish the slot interpretation.
+    # A scoped resource is published with its cleanup participant and context
+    # under the same gate. No user callback is invoked during admission.
+    static [uint64] RegisterResource([HandleTable]$Table,[uint64]$owner,[object]$value,[type]$contract,[Action[object]]$reclaim,[HandleCleanupContext]$context){
+        if($null -eq $context -or $null -eq $reclaim){throw [ArgumentException]::new('Scoped resource cleanup required')}
+        return [HandleTable]::RegisterManaged($Table,$owner,$value,$contract,$null,$reclaim,$context)
+    }
+    # Dependencies are managed typed referents; callers retain their own access
+    # leases where needed. Retention does not grant new authority to open them.
+    static [HandleOperationAdmission] AdmitOperation([HandleTable]$Table,[uint64]$owner,[object]$value,[type]$contract,[Action[object]]$reclaim,[HandleCleanupContext]$context,[uint64[]]$dependencies,[type[]]$contracts,[HandleTableFence]$fence,[uint64]$target){
+        if($null -eq $value -or $null -eq $contract -or !$contract.IsInstanceOfType($value) -or $null -eq $dependencies -or $null -eq $contracts -or $dependencies.Length -ne $contracts.Length -or $null -eq $fence -or $target -eq [uint64]0){throw [ArgumentException]::new('Invalid operation admission')}
+        [uint64[]]$handles=[uint64[]]::new($dependencies.Length)
+        [type[]]$types=[type[]]::new($contracts.Length)
+        [Array]::Copy($dependencies,$handles,$handles.Length);[Array]::Copy($contracts,$types,$types.Length)
+        [HandleOperationAdmission]$result=[HandleOperationAdmission]::new()
+        [uint64]$handle=[uint64]0
+        [bool]$rollback=$false
+        try{
+            [Threading.Monitor]::Enter($Table.Gate)
+            try{
+                if($null -ne $context){
+                    [HandleCleanupContext]::Check($Table,$context,$false)
+                    if($context.Resources -eq [int]::MaxValue){throw [OverflowException]::new('Cleanup context capacity exhausted')}
+                }
+                if([HandleTableFence]::Completed($fence) -ge $target){throw [ArgumentException]::new('Completion coordinate already reached')}
+                [Collections.Generic.HashSet[uint64]]$seen=[Collections.Generic.HashSet[uint64]]::new()
+                for([int]$i=0;$i -lt $handles.Length;$i++){
+                    if(!$seen.Add($handles[$i])){throw [ArgumentException]::new('Duplicate operation dependency')}
+                    [HandleTableCell]$dep=[HandleTable]::Find($Table,$handles[$i])
+                    if($null -eq $dep -or $dep.State -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Retained endpoint revoked or stale')}
+                    if($dep.TypeHandle -ne [uint64]0 -or $null -eq $types[$i] -or !$types[$i].IsAssignableFrom($dep.Contract)){throw [InvalidCastException]::new('Wrong retained object type')}
+                    if($dep.Retainers -eq [int]::MaxValue){throw [OverflowException]::new('Retainer count exhausted')}
+                }
+                $handle=[HandleTable]::RegisterCell($Table,$owner)
+                [HandleTableCell]$cell=[HandleTable]::Find($Table,$handle)
+                $cell.Value=$value;$cell.Contract=$contract
+                for([int]$i=0;$i -lt $handles.Length;$i++){$null=[HandleTable]::Retain($Table,$handle,$handles[$i],$types[$i])}
+                [HandleTable]::BindCompletion($Table,$handle,$fence,$target)
+                $result.Lease=[HandleTable]::Pin($Table,$handle,$contract)
+                $result.Handle=$handle
+                $cell.ReclaimValue=$reclaim;$cell.CleanupContext=$context
+                if($null -ne $context){$context.Resources++}
+            }catch{
+                if($handle -ne [uint64]0){
+                    [HandleTableCell]$failed=[HandleTable]::Find($Table,$handle)
+                    # Caller still owns an unadmitted value; no submission occurred.
+                    $failed.CompletionFence=$null;$failed.CompletionTarget=[uint64]0
+                    [HandleTable]::Mark($Table,$handle);$rollback=$true
+                }
+                throw
+            }finally{[Threading.Monitor]::Exit($Table.Gate)}
+        }finally{if($rollback){[HandleCollector]::Collect($Table)}}
+        return $result
+    }
+
+    # Gate required. Admission observes exact current owner and descriptor identities.
+    hidden static [HandleTableCell] CheckStorageAdmission([HandleTable]$Table,[uint64]$owner,[uint64]$typeHandle){
+        [HandleTableCell]$definition=[HandleTable]::Find($Table,$typeHandle)
+        if($Table.Closed -or $null -eq $definition -or $definition.State -ne [HandleTableState]::Live -or $null -eq $definition.Contract){throw [InvalidOperationException]::new('Type descriptor revoked, stale or unsupported')}
+        if($definition.Retainers -eq [int]::MaxValue){throw [OverflowException]::new('Retainer count exhausted')}
+        if($owner -ne [uint64]0){
+            [HandleTableCell]$parent=[HandleTable]::Find($Table,$owner)
+            if($null -eq $parent -or $parent.State -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Owner revoked or stale')}
+        }
+        return $definition
+    }
+    # Prepare private storage outside Gate; it has no operational identity yet.
+    # Revalidate under Gate before publishing the cell and its type retention.
+    # No descriptor or owner is accessed between the two admission checks.
     static [uint64] AllocateStorage([HandleTable]$Table,[uint64]$owner,[uint64]$typeHandle,[int]$slots) {
         if($slots -le 0 -or $slots -gt 1048576){throw [ArgumentOutOfRangeException]::new('slots')}
+        [Threading.Monitor]::Enter($Table.Gate)
+        try { $null=[HandleTable]::CheckStorageAdmission($Table,$owner,$typeHandle) }
+        finally { [Threading.Monitor]::Exit($Table.Gate) }
         [uint64]$handle=[uint64]0
         [IntPtr]$address=[IntPtr]::Zero
         [bool]$rollback=$false
         [object]$storageGate=[object]::new()
-        [Threading.Monitor]::Enter($Table.Gate)
         try {
-            [HandleTableCell]$definition=[HandleTable]::Find($Table,$typeHandle)
-            if($Table.Closed -or $null -eq $definition -or $definition.State -ne [HandleTableState]::Live -or $null -eq $definition.Contract){throw [InvalidOperationException]::new('Type descriptor revoked, stale or unsupported')}
-            if($definition.Retainers -eq [int]::MaxValue){throw [OverflowException]::new('Retainer count exhausted')}
             $address=[Runtime.InteropServices.Marshal]::AllocHGlobal(4*$slots)
             for([int]$i=0;$i -lt $slots;$i++){[Runtime.InteropServices.Marshal]::WriteInt32($address,4*$i,0)}
-            $handle=[HandleTable]::RegisterCell($Table,$owner)
-            [HandleTableCell]$cell=[HandleTable]::Find($Table,$handle)
-            $cell.TypeHandle=$typeHandle;$cell.Storage=$address;$cell.StorageSlots=$slots
-            $cell.StorageGate=$storageGate
-            $address=[IntPtr]::Zero
-            $null=[HandleTable]::Retain($Table,$handle,$typeHandle,$definition.Contract)
-        } catch {
-            if($handle -ne [uint64]0){[HandleTable]::Mark($Table,$handle);$rollback=$true}
-            throw
+            [Threading.Monitor]::Enter($Table.Gate)
+            try {
+                [HandleTableCell]$definition=[HandleTable]::CheckStorageAdmission($Table,$owner,$typeHandle)
+                $handle=[HandleTable]::RegisterCell($Table,$owner)
+                [HandleTableCell]$cell=[HandleTable]::Find($Table,$handle)
+                $cell.TypeHandle=$typeHandle;$cell.Storage=$address;$cell.StorageSlots=$slots
+                $cell.StorageGate=$storageGate
+                $address=[IntPtr]::Zero
+                $null=[HandleTable]::Retain($Table,$handle,$typeHandle,$definition.Contract)
+            } catch {
+                if($handle -ne [uint64]0){[HandleTable]::Mark($Table,$handle);$rollback=$true}
+                throw
+            } finally { [Threading.Monitor]::Exit($Table.Gate) }
         } finally {
-            [Threading.Monitor]::Exit($Table.Gate)
             if($address -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($address)}
             if($rollback){[HandleCollector]::Collect($Table)}
         }
@@ -6258,6 +7317,10 @@ class HandleTable {
         [HandleTable]::ConsiderRetirement($Table, $handle,$cell)
     }
     static [void] Close([HandleTable]$Table, [HandleTableLease]$lease){
+        [HandleTable]::CloseDeferred($Table,$lease)
+        [HandleCollector]::Collect($Table)
+    }
+    static [void] CloseDeferred([HandleTable]$Table, [HandleTableLease]$lease){
         [Threading.Monitor]::Enter($Table.Gate)
         try{
             if($null -eq $lease -or -not $Table.Leases.ContainsKey($lease)){throw [InvalidOperationException]::new('Invalid or released lease')}
@@ -6265,7 +7328,6 @@ class HandleTable {
             $null=$Table.Leases.Remove($lease);$lease.Value=$null
             [HandleTable]::Unpin($Table, $handle)
         }finally{[Threading.Monitor]::Exit($Table.Gate)}
-        [HandleCollector]::Collect($Table)
     }
     static [void] ClosePair([HandleTable]$Table, [HandleTablePairLease]$lease){
         [Threading.Monitor]::Enter($Table.Gate)
@@ -6456,6 +7518,7 @@ class HandleTable {
         if ($cell.State -eq [HandleTableState]::Revoking -and $cell.Pins -eq 0 -and $cell.Retainers -eq 0 -and $cell.FirstChild -eq 0 -and $null -eq $cell.CompletionFence) {
             $cell.State = [HandleTableState]::Finalizing
             $Table.Ready.Add($index)
+            if($null -ne $cell.CleanupContext){[Threading.Monitor]::PulseAll($Table.Gate)}
         }
     }
     # Traverse actual ownership edges, not the entire object table. Iterative for deep trees.
@@ -6505,34 +7568,65 @@ class HandleTable {
 # The table owns eligibility, storage, generations, and dependency edges.
 class HandleCollector {
     # The caller holds the table's Gate. The queue operation takes its participant explicitly.
-    hidden static [int] TakeReady([HandleTable]$Table) {
-        if($Table.ReadyHead -ge $Table.Ready.Count){return 0}
-        [int]$index=$Table.Ready[$Table.ReadyHead]
-        if($index -le 0 -or $index -ge $Table.High){throw [InvalidOperationException]::new('Invalid finalization slot index')}
-        [HandleTableCell]$ready=[HandleTable]::CellAt($Table,$index)
-        if($ready.State -ne [HandleTableState]::Finalizing -or $ready.RundownActive -or $null -ne $ready.CompletionFence -or $ready.RootReference -or $ready.Pins -ne 0 -or $ready.Retainers -ne 0 -or $ready.FirstChild -ne 0){throw [InvalidOperationException]::new('Invalid finalization slot state')}
-        $ready.RundownActive=$true
-        $Table.ReadyHead++
-        if($Table.ReadyHead -eq $Table.Ready.Count){$Table.Ready.Clear();$Table.ReadyHead=0}
-        elseif($Table.ReadyHead -ge 64 -and $Table.ReadyHead -ge ($Table.Ready.Count-$Table.ReadyHead)){
-            $Table.Ready.RemoveRange(0,$Table.ReadyHead);$Table.ReadyHead=0
+    # Single ready inventory. Match the cleanup lane before claiming; a
+    # blocked or idle context cannot obstruct unrestricted or other contexts.
+    hidden static [int] ReadyPosition([HandleTable]$Table,[HandleCleanupContext]$context){
+        for([int]$p=$Table.ReadyHead;$p -lt $Table.Ready.Count;$p++){
+            [int]$index=$Table.Ready[$p]
+            if($index -le 0 -or $index -ge $Table.High){throw [InvalidOperationException]::new('Invalid finalization slot index')}
+            [HandleTableCell]$ready=[HandleTable]::CellAt($Table,$index)
+            if($ready.State -ne [HandleTableState]::Finalizing -or $ready.RundownActive -or $null -ne $ready.CompletionFence -or $ready.RootReference -or $ready.Pins -ne 0 -or $ready.Retainers -ne 0 -or $ready.FirstChild -ne 0){throw [InvalidOperationException]::new('Invalid finalization slot state')}
+            if([object]::ReferenceEquals($context,$ready.CleanupContext)){return $p}
         }
+        return -1
+    }
+    hidden static [int] TakeReady([HandleTable]$Table,[HandleCleanupContext]$context){
+        [int]$p=[HandleCollector]::ReadyPosition($Table,$context)
+        if($p -lt 0){return 0}
+        [int]$index=$Table.Ready[$p]
+        [HandleTable]::CellAt($Table,$index).RundownActive=$true
+        if($p -eq $Table.ReadyHead){$Table.ReadyHead++}else{$Table.Ready.RemoveAt($p)}
+        if($Table.ReadyHead -eq $Table.Ready.Count){$Table.Ready.Clear();$Table.ReadyHead=0}
+        elseif($Table.ReadyHead -ge 64 -and $Table.ReadyHead -ge ($Table.Ready.Count-$Table.ReadyHead)){$Table.Ready.RemoveRange(0,$Table.ReadyHead);$Table.ReadyHead=0}
         return $index
     }
+    static [bool] WaitReady([HandleCleanupContext]$context,[int]$timeoutMs){
+        if($null -eq $context -or $null -eq $context.Space -or $timeoutMs -lt 0){throw [ArgumentException]::new('Invalid cleanup wait')}
+        [HandleTable]$table=$context.Space
+        [System.Diagnostics.Stopwatch]$clock=[System.Diagnostics.Stopwatch]::StartNew()
+        [Threading.Monitor]::Enter($table.Gate)
+        try{
+            [HandleCleanupContext]::Check($table,$context,$true)
+            while($true){
+                if([HandleCollector]::ReadyPosition($table,$context) -ge 0){return $true}
+                [long]$remaining=[long]$timeoutMs-$clock.ElapsedMilliseconds
+                if($remaining -le 0){return $false}
+                $null=[Threading.Monitor]::Wait($table.Gate,[int]$remaining)
+            }
+        }finally{[Threading.Monitor]::Exit($table.Gate)}
+        return $false
+    }
+    static [void] CollectContext([HandleCleanupContext]$context){
+        if($null -eq $context -or $null -eq $context.Space){throw [ArgumentException]::new('Invalid cleanup context')}
+        [HandleCollector]::CollectCore($context.Space,$context)
+    }
     # Claim finalization under Gate, run user cleanup outside it; no reuse before success.
-    static [void] Collect([HandleTable]$Table) {
+    static [void] Collect([HandleTable]$Table) { [HandleCollector]::CollectCore($Table,$null) }
+    hidden static [void] CollectCore([HandleTable]$Table,[HandleCleanupContext]$context) {
         while ($true) {
             [int]$index = 0
             [HandleTableCell]$cell = $null
             [System.Threading.Monitor]::Enter($Table.Gate)
             try {
-                $index=[HandleCollector]::TakeReady($Table)
+                if($null -ne $context){[HandleCleanupContext]::Check($Table,$context,$true)}
+                $index=[HandleCollector]::TakeReady($Table,$context)
                 if($index -ne 0){$cell=[HandleTable]::CellAt($Table,$index)}
             } finally { [System.Threading.Monitor]::Exit($Table.Gate) }
             if ($index -eq 0) { return }
             [Exception]$failure = $null
             try {
                 if($cell.TypeHandle -ne [uint64]0){[Runtime.InteropServices.Marshal]::FreeHGlobal($cell.Storage)}
+                elseif ($null -ne $cell.ReclaimValue) { $cell.ReclaimValue.Invoke($cell.Value) }
                 elseif ($null -ne $cell.Reclaim) { $cell.Reclaim.Invoke() }
             } catch { $failure = $_.Exception }
             [System.Threading.Monitor]::Enter($Table.Gate)
@@ -6551,8 +7645,9 @@ class HandleCollector {
                         [HandleTable]::Enqueue($Table, [int][HandleTable]::Slot($cell.Owner))
                     }
                     $cell.NextSibling = 0; $cell.PreviousSibling = 0
-                    $cell.Name = $null; $cell.Names = $null; $cell.Value = $null; $cell.Contract = $null; $cell.Reclaim = $null; $cell.Owner = [uint64]0
+                    $cell.Name = $null; $cell.Names = $null; $cell.Value = $null; $cell.Contract = $null; $cell.Reclaim = $null; $cell.ReclaimValue=$null; $cell.Owner = [uint64]0
                     $cell.TypeHandle=[uint64]0;$cell.Storage=[IntPtr]::Zero;$cell.StorageSlots=0;$cell.StorageGate=$null
+                    if($null -ne $cell.CleanupContext){$cell.CleanupContext.Resources--;$cell.CleanupContext=$null}
                     $cell.CompletionTarget=[uint64]0
                     $cell.RundownActive=$false
                     if ($cell.Generation -eq [uint32]::MaxValue) { $cell.State = [HandleTableState]::Exhausted }
@@ -6602,6 +7697,226 @@ class HandleTableFence {
     static [bool] WaitAll([HandleTableFence[]] $fences, [uint64[]] $targets, [int] $timeoutMs) {
         return [HandleTableFence]::WaitN($fences,$targets,$fences.Length,$timeoutMs) -eq $fences.Length
     }
+}
+
+# Windows 64-bit platform realization. No CRT allocation or process helpers.
+class HandleProcessWindows {
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='VirtualAlloc',SetLastError=$true)]
+    static [IntPtr] Allocate([IntPtr]$address,[UIntPtr]$size,[uint32]$kind,[uint32]$protection){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='VirtualFree',SetLastError=$true)]
+    static [int] Free([IntPtr]$address,[UIntPtr]$size,[uint32]$kind){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CreateJobObjectW',SetLastError=$true)]
+    static [IntPtr] CreateJob([IntPtr]$attributes,[IntPtr]$name){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='SetInformationJobObject',SetLastError=$true)]
+    static [int] SetJob([IntPtr]$job,[int]$kind,[IntPtr]$data,[uint32]$size){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CreateProcessW',StringMarshalling='Utf16',SetLastError=$true)]
+    static [int] CreateProcess([string]$path,[IntPtr]$command,[IntPtr]$processAttributes,[IntPtr]$threadAttributes,[int]$inherit,[uint32]$flags,[IntPtr]$environment,[string]$directory,[IntPtr]$startup,[IntPtr]$result){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='AssignProcessToJobObject',SetLastError=$true)]
+    static [int] Assign([IntPtr]$job,[IntPtr]$process){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='ResumeThread',SetLastError=$true)]
+    static [uint32] Resume([IntPtr]$thread){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='WaitForSingleObject',SetLastError=$true)]
+    static [uint32] Wait([IntPtr]$handle,[uint32]$milliseconds){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='QueryInformationJobObject',SetLastError=$true)]
+    static [int] QueryJob([IntPtr]$job,[int]$kind,[IntPtr]$data,[uint32]$size,[IntPtr]$returned){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='TerminateJobObject',SetLastError=$true)]
+    static [int] TerminateJob([IntPtr]$job,[uint32]$code){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='TerminateProcess',SetLastError=$true)]
+    static [int] Terminate([IntPtr]$process,[uint32]$code){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CloseHandle',SetLastError=$true)]
+    static [int] Close([IntPtr]$handle){throw 'Native import requires lowering'}
+    static [void] RequirePlatform(){
+        if(![OperatingSystem]::IsWindows() -or [IntPtr]::Size -ne 8){throw [PlatformNotSupportedException]::new('Windows 64-bit process realization required')}
+    }
+    static [Exception] Error([string]$operation){
+        [int]$code=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+        return [InvalidOperationException]::new($operation+' failed; Win32 error '+$code.ToString())
+    }
+    static [IntPtr] Scratch(){
+        [IntPtr]$address=[HandleProcessWindows]::Allocate([IntPtr]::Zero,[UIntPtr]::new([uint64]4096),[uint32]12288,[uint32]4)
+        if($address -eq [IntPtr]::Zero){throw [HandleProcessWindows]::Error('VirtualAlloc')}
+        return $address
+    }
+    static [void] ReleaseScratch([IntPtr]$address){
+        if([HandleProcessWindows]::Free($address,[UIntPtr]::Zero,[uint32]32768) -eq 0){throw [HandleProcessWindows]::Error('VirtualFree')}
+    }
+    static [uint32] Active([IntPtr]$job,[IntPtr]$scratch){
+        # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, 48 bytes, ActiveProcesses at 40.
+        if([HandleProcessWindows]::QueryJob($job,1,$scratch,[uint32]48,[IntPtr]::Zero) -eq 0){throw [HandleProcessWindows]::Error('QueryInformationJobObject')}
+        return [uint32][Runtime.InteropServices.Marshal]::ReadInt32($scratch,40)
+    }
+}
+
+# One cell holds the process realization; existing leases and collector own it.
+class HandleProcess {
+    hidden [IntPtr] $Job
+    hidden [IntPtr] $Process
+    hidden [IntPtr] $Thread
+    hidden [IntPtr] $Scratch
+    hidden [uint32] $Id
+    hidden [bool] $Assigned
+    hidden [bool] $Ready
+    hidden [object] $Gate = [object]::new()
+    # Only admitted startup calls access this participant before Ready.
+    hidden static [void] Prepare([HandleProcess]$resource,[string]$path,[string]$directory){
+        $resource.Scratch=[HandleProcessWindows]::Scratch()
+        $resource.Job=[HandleProcessWindows]::CreateJob([IntPtr]::Zero,[IntPtr]::Zero)
+        if($resource.Job -eq [IntPtr]::Zero){throw [HandleProcessWindows]::Error('CreateJobObjectW')}
+        # 64-bit JOBOBJECT_EXTENDED_LIMIT_INFORMATION: LimitFlags at 16, size 144.
+        [Runtime.InteropServices.Marshal]::WriteInt32($resource.Scratch,16,8192)
+        if([HandleProcessWindows]::SetJob($resource.Job,9,$resource.Scratch,[uint32]144) -eq 0){throw [HandleProcessWindows]::Error('SetInformationJobObject')}
+        [IntPtr]$startup=[IntPtr]::Add($resource.Scratch,160)
+        [IntPtr]$result=[IntPtr]::Add($resource.Scratch,272)
+        [Runtime.InteropServices.Marshal]::WriteInt32($startup,0,104)
+        if([HandleProcessWindows]::CreateProcess($path,[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero,0,[uint32]4,[IntPtr]::Zero,$directory,$startup,$result) -eq 0){throw [HandleProcessWindows]::Error('CreateProcessW')}
+        $resource.Process=[Runtime.InteropServices.Marshal]::ReadIntPtr($result,0)
+        $resource.Thread=[Runtime.InteropServices.Marshal]::ReadIntPtr($result,8)
+        $resource.Id=[uint32][Runtime.InteropServices.Marshal]::ReadInt32($result,16)
+        if([HandleProcessWindows]::Assign($resource.Job,$resource.Process) -eq 0){throw [HandleProcessWindows]::Error('AssignProcessToJobObject')}
+        $resource.Assigned=$true
+    }
+    # Register and pin before creating any OS resource. Startup is admitted work.
+    # No native call executes under the table gate. Failed startup withdraws the
+    # existing cell, leaving any failed cleanup in the collector's quarantine.
+    static [uint64] Start([HandleTable]$table,[uint64]$owner,[string]$path,[string]$directory){
+        [HandleProcessWindows]::RequirePlatform()
+        if([string]::IsNullOrEmpty($path) -or ![IO.Path]::IsPathFullyQualified($path) -or $path.IndexOf([char]0) -ge 0){throw [ArgumentException]::new('Absolute executable path required')}
+        if([string]::IsNullOrEmpty($directory) -or ![IO.Path]::IsPathFullyQualified($directory) -or $directory.IndexOf([char]0) -ge 0){throw [ArgumentException]::new('Absolute working directory required')}
+        [HandleProcess]$resource=[HandleProcess]::new()
+        # Statically bound cleanup with the existing cell's explicit participant.
+        [Action[object]]$reclaim=[HandleProcess]::RundownValue
+        [uint64]$handle=[uint64]0
+        [HandleTableLease]$lease=$null
+        try{
+            [Threading.Monitor]::Enter($table.Gate)
+            try{
+                $handle=[HandleTable]::RegisterResource($table,$owner,$resource,[HandleProcess],$reclaim)
+                $lease=[HandleTable]::Pin($table,$handle,[HandleProcess])
+            }finally{[Threading.Monitor]::Exit($table.Gate)}
+            [HandleProcess]::Prepare($resource,$path,$directory)
+            if([HandleTable]::State($table,$handle) -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Process admission withdrawn during startup')}
+            [uint32]$resume=[HandleProcessWindows]::Resume($resource.Thread)
+            if($resume -eq [uint32]::MaxValue){throw [HandleProcessWindows]::Error('ResumeThread')}
+            if($resume -ne [uint32]1){throw [InvalidOperationException]::new('Unexpected prior suspend count')}
+            if([HandleProcessWindows]::Close($resource.Thread) -eq 0){throw [HandleProcessWindows]::Error('CloseHandle(thread)')}
+            $resource.Thread=[IntPtr]::Zero
+            [HandleProcessWindows]::ReleaseScratch($resource.Scratch)
+            $resource.Scratch=[IntPtr]::Zero
+            [Threading.Monitor]::Enter($resource.Gate)
+            try{$resource.Ready=$true}finally{[Threading.Monitor]::Exit($resource.Gate)}
+            if([HandleTable]::State($table,$handle) -ne [HandleTableState]::Live){throw [InvalidOperationException]::new('Process admission withdrawn during startup')}
+            return $handle
+        }catch{
+            if($handle -ne [uint64]0){$null=[HandleTable]::Withdraw($table,$handle)}
+            throw
+        }finally{
+            if($null -ne $lease){[HandleTable]::Close($table,$lease)}
+            elseif($handle -ne [uint64]0){[HandleCollector]::Collect($table)}
+        }
+    }
+    # A bounded observation of the root, not proof of job/tree completion.
+    static [bool] WaitRoot([HandleTable]$table,[uint64]$handle,[int]$timeoutMs){
+        if($timeoutMs -lt 0 -or $timeoutMs -gt 60000){throw [ArgumentOutOfRangeException]::new('timeoutMs')}
+        [HandleTableLease]$lease=[HandleTable]::Open($table,$handle,[HandleProcess])
+        try{
+            [HandleProcess]$resource=[HandleProcess]$lease.Value
+            [Threading.Monitor]::Enter($resource.Gate)
+            try{if(!$resource.Ready){throw [InvalidOperationException]::new('Process not ready')}}finally{[Threading.Monitor]::Exit($resource.Gate)}
+            [uint32]$result=[HandleProcessWindows]::Wait($resource.Process,[uint32]$timeoutMs)
+            if($result -eq [uint32]0){return $true}
+            if($result -eq [uint32]258){return $false}
+            throw [HandleProcessWindows]::Error('WaitForSingleObject')
+        }finally{[HandleTable]::Close($table,$lease)}
+    }
+    static [uint32] RootId([HandleTable]$table,[uint64]$handle){
+        [HandleTableLease]$lease=[HandleTable]::Open($table,$handle,[HandleProcess])
+        try{
+            [HandleProcess]$resource=[HandleProcess]$lease.Value
+            [Threading.Monitor]::Enter($resource.Gate)
+            try{if(!$resource.Ready){throw [InvalidOperationException]::new('Process not ready')};return $resource.Id}finally{[Threading.Monitor]::Exit($resource.Gate)}
+        }finally{[HandleTable]::Close($table,$lease)}
+    }
+    # Collector has the exclusive rundown claim and no outstanding leases.
+    # Prove the assigned job empty, not just the root exited, before release.
+    static [void] RundownValue([object]$value){[HandleProcess]::Rundown([HandleProcess]$value)}
+    static [void] Rundown([HandleProcess]$resource){
+        if($resource.Assigned){
+            if($resource.Scratch -eq [IntPtr]::Zero){$resource.Scratch=[HandleProcessWindows]::Scratch()}
+            if([HandleProcessWindows]::Active($resource.Job,$resource.Scratch) -ne [uint32]0){
+                if([HandleProcessWindows]::TerminateJob($resource.Job,[uint32]1) -eq 0){throw [HandleProcessWindows]::Error('TerminateJobObject')}
+            }
+            [long]$start=[Environment]::TickCount64
+            while([HandleProcessWindows]::Active($resource.Job,$resource.Scratch) -ne [uint32]0){
+                if([Environment]::TickCount64-$start -ge 5000L){throw [TimeoutException]::new('Job rundown incomplete')}
+                [Threading.Thread]::Sleep(10)
+            }
+        }elseif($resource.Process -ne [IntPtr]::Zero){
+            # Assignment failure leaves a suspended process; never resume it.
+            if([HandleProcessWindows]::Wait($resource.Process,[uint32]0) -ne [uint32]0){
+                if([HandleProcessWindows]::Terminate($resource.Process,[uint32]1) -eq 0){throw [HandleProcessWindows]::Error('TerminateProcess')}
+            }
+        }
+        if($resource.Process -ne [IntPtr]::Zero){
+            if([HandleProcessWindows]::Wait($resource.Process,[uint32]5000) -ne [uint32]0){throw [InvalidOperationException]::new('Process rundown not observed')}
+        }
+        if($resource.Thread -ne [IntPtr]::Zero){
+            if([HandleProcessWindows]::Close($resource.Thread) -eq 0){throw [HandleProcessWindows]::Error('CloseHandle(thread)')}
+            $resource.Thread=[IntPtr]::Zero
+        }
+        if($resource.Process -ne [IntPtr]::Zero){
+            if([HandleProcessWindows]::Close($resource.Process) -eq 0){throw [HandleProcessWindows]::Error('CloseHandle(process)')}
+            $resource.Process=[IntPtr]::Zero
+        }
+        if($resource.Job -ne [IntPtr]::Zero){
+            if([HandleProcessWindows]::Close($resource.Job) -eq 0){throw [HandleProcessWindows]::Error('CloseHandle(job)')}
+            $resource.Job=[IntPtr]::Zero
+        }
+        if($resource.Scratch -ne [IntPtr]::Zero){[HandleProcessWindows]::ReleaseScratch($resource.Scratch);$resource.Scratch=[IntPtr]::Zero}
+    }
+}
+
+# A cleanup context is a thread-bound participant, not a second object table.
+class HandleCleanupContext {
+    hidden [HandleTable]$Space
+    hidden [Threading.Thread]$OwnerThread
+    hidden [int]$Resources
+    hidden [bool]$Closed
+    static [HandleCleanupContext] Create([HandleTable]$table){
+        [Threading.Monitor]::Enter($table.Gate)
+        try{
+            if($table.Closed){throw [InvalidOperationException]::new('Object space closed')}
+            [HandleCleanupContext]$context=[HandleCleanupContext]::new()
+            $context.Space=$table;$context.OwnerThread=[Threading.Thread]::CurrentThread
+            return $context
+        }finally{[Threading.Monitor]::Exit($table.Gate)}
+    }
+    hidden static [void] Check([HandleTable]$table,[HandleCleanupContext]$context,[bool]$threadRequired){
+        if($null -eq $context -or $context.Closed -or ![object]::ReferenceEquals($table,$context.Space) -or $null -eq $context.OwnerThread){throw [InvalidOperationException]::new('Invalid cleanup context')}
+        if($threadRequired -and ![object]::ReferenceEquals([Threading.Thread]::CurrentThread,$context.OwnerThread)){throw [InvalidOperationException]::new('Wrong cleanup thread')}
+    }
+    static [void] Close([HandleCleanupContext]$context){
+        if($null -eq $context -or $null -eq $context.Space){throw [InvalidOperationException]::new('Invalid cleanup context')}
+        [HandleTable]$table=$context.Space
+        [Threading.Monitor]::Enter($table.Gate)
+        try{
+            [HandleCleanupContext]::Check($table,$context,$true)
+            if($context.Resources -ne 0){throw [InvalidOperationException]::new('Cleanup context has outstanding resources')}
+            $context.Closed=$true
+            $context.OwnerThread=$null
+        }finally{[Threading.Monitor]::Exit($table.Gate)}
+    }
+    static [int] Outstanding([HandleCleanupContext]$context){
+        if($null -eq $context -or $null -eq $context.Space){throw [InvalidOperationException]::new('Invalid cleanup context')}
+        [HandleTable]$table=$context.Space
+        [Threading.Monitor]::Enter($table.Gate)
+        try{return $context.Resources}finally{[Threading.Monitor]::Exit($table.Gate)}
+    }
+}
+
+# Admission returns the original registration and a startup pin, not a second handle.
+class HandleOperationAdmission {
+    [uint64]$Handle
+    [HandleTableLease]$Lease
 }
 
 # Faculty: DiscoveryMechanisms.ps1
@@ -9399,7 +10714,7 @@ class PscFacultyUnit {
 }
 function Get-PscFacultyUnits {
     param([switch]$IncludeCompiler)
-    [PscFacultyUnit]::new('HandleTable','HandleTable',@('HandleTableState','HandleTableRetention','HandleTableCell','HandleTableInfo','HandleTableLease','HandleTablePairLease','HandleTable','HandleCollector','HandleTableFence'),@())
+    [PscFacultyUnit]::new('HandleTable','HandleTable',@('HandleTableState','HandleTableRetention','HandleTableCell','HandleTableInfo','HandleTableLease','HandleTablePairLease','HandleTable','HandleCollector','HandleTableFence','HandleProcessWindows','HandleProcess','HandleCleanupContext','HandleOperationAdmission'),@())
     [PscFacultyUnit]::new('DiscoveryMechanisms','InquiryCase',@('InquirySourceCleanReference','InquiryAxis','InquiryPredictiveScalar','InquiryOrigin','InquiryBlock','InquiryReading','InquiryCase','InquirySemanticAttachment','InquiryExecutionTier','InquiryReliance','InquiryWhenClause','InquiryJudgment'),@())
     [PscFacultyUnit]::new('ScriptType','ScriptTypeReflection',@('ScriptTypeReferenceKind','ScriptTypeReference','ScriptTypeMember','ScriptTypeBinding','ScriptTypeContract','ScriptTypeCall','ScriptTypeSelectionMemo','ScriptTypeBindingExtension','ScriptTypeSmaSelector','ScriptTypeRealization','ScriptTypeRole','ScriptTypeReflection','ScriptTypeCatalog'),@('HandleTable'))
     [PscFacultyUnit]::new('PrimitiveConversion','ScriptTypePrimitiveConversion',@('ScriptTypePrimitiveConversion'),@('HandleTable','ScriptType'))
@@ -21748,11 +23063,25 @@ This is the architectural mission, not a claim of completed implementation. Reco
 
 HandleTable uses lazily allocated stable segments in the existing cell allocator. `HandleTable.Create(segmentShift)` selects resident segment geometry (2 through 12, default 6); the public 64-bit generation/slot encoding is unchanged and does not prescribe the internal storage, memory layout or future native address representation. Admitted cells and segment arrays are not copied during directory growth. This managed bootstrap still uses a table-wide monitor, managed cells and a signed index capacity; it is not the independent native storage realization or lock-free field access. Acquire the mechanism, not a second registry. Reuse refuses inconsistent free-cell state and malformed indices before consuming the free-list entry. The collector checks the queued slot state and eligibility before advancing the queue; the state transition admits one normal queue entry, and a distinct per-cell RundownActive claim, acquired under Gate before consuming the entry, refuses a duplicate entry for an actively executing finalizer. The claim is relinquished on cleanup failure (quarantined) or completed recycling. `Tests/Test-RundownClaim.ps1` deliberately injects a duplicate while the compiled witness is blocked outside Gate, checks that the entry is not consumed, removes the injected entry, and verifies original cleanup and dependency release. This does not establish protection against arbitrary queue corruption, stale-generation queue entries or per-slot native synchronization. `Tests/Test-SegmentedTable.ps1`, `Tests/Test-RundownRace.ps1`, `Tests/RundownWitness.sm1` and `Tests/Test-QueueIntegrity.ps1` exercise segment growth, ownership succession, retention, pinned storage, exactly-once finalization during competing withdrawal, unrelated progress during blocked cleanup, stale identity and deliberately malformed allocator/collector entries. Compile the witness in Program mode with an explicit using assembly declaration for HandleTable before running the rundown fixture. Reflection used for deliberate fault injection in the test is not an admitted mutation mechanism or security boundary.
 
-Scalar storage access now admits an exact span and transient execution pin under the existing table gate, releases that gate before taking a storage-cell monitor, and releases the cell monitor before dropping the transient pin. I32 and I64 access share one implementation. An ordinary lease may be closed concurrently without withdrawing already admitted accesses; later access through that lease is refused. Retained descriptor identity and immutable storage extent survive until the last pin drains; collection uses the existing eligibility and cleanup mechanisms. A cell's storage monitor is allocated only for unmanaged storage and cleared after successful reclamation; recycled generations receive a new monitor. This acquires Revoke's per-slot synchronization and pin/rundown principle without importing its separate registry or generation wraparound. Graph and lease-index mutation, span admission, layout validation, allocation and transient pin release still serialize under the table-wide monitor. A blocked scalar access does not hold that monitor, so unrelated storage access, allocations and ownership transitions can proceed. No native mutex, lock-free metadata, direct externally leased address, compound-operation atomicity, concurrent descriptor mutation safety or throughput improvement is claimed. `Tests/StorageSyncWitness.sm1` (Program mode with explicit using assembly for HandleTable) and `Tests/Test-StorageSync.ps1` use actual compiled threads and a deliberately held cell monitor to verify independent progress, shared-lease closure, withdrawal, complete I64 values, generation recycling and transient pin balance. Reflection in the fixture is a diagnostic synchronization seam, not an admitted runtime mutation API.
+Storage allocation now validates exact live owner and descriptor identities under Gate, allocates and zeroes private unmanaged memory outside Gate, then revalidates and publishes the cell with its existing descriptor retention under Gate. Private storage has no slot, name, pin or retention obligation; owner/descriptor retirement, generation recycling and shutdown may complete while preparation is outstanding. Failed revalidation discards private storage in finally without publishing a cell. This acquires Revoke's resource-before-insertion boundary (`src/native/core/object_table.cpp`, blob `c7ed39051e8f5ea56f0d6da98ecacef21930cf5a`, pinned donor revision 4439d9f9a2b85d7387dfc36f448cd79396f3aa42), while preserving PSC ownership and descriptor admission. Shutdown drains published cells, not outstanding allocation calls; callers must separately join their execution contexts before unloading the runtime. Temporary allocation pressure is not bounded across concurrent callers, and collection, slot directory growth and publication remain under Gate; no native allocator, independent native synchronization or performance claim is made. `Tests/AllocationWitness.sm1` (Program mode with explicit using assembly for HandleTable) and `Tests/Test-AllocationPublication.ps1` exercise production zero initialization, retained identity and rundown. The optional Instrumented fixture requires a separately built diagnostic variant paused immediately after private preparation and counting private discards; no diagnostic fields or callback are present in the production faculty. The retained checkpoint includes the diagnostic variant generator and a negative control moving the pause under Gate.
+
+Scalar storage access now admits an exact span and transient execution pin under the existing table gate, releases that gate before taking a storage-cell monitor, and releases the cell monitor before dropping the transient pin. I32 and I64 access share one implementation. An ordinary lease may be closed concurrently without withdrawing already admitted accesses; later access through that lease is refused. Retained descriptor identity and immutable storage extent survive until the last pin drains; collection uses the existing eligibility and cleanup mechanisms. A cell's storage monitor is allocated only for unmanaged storage and cleared after successful reclamation; recycled generations receive a new monitor. This acquires Revoke's per-slot synchronization and pin/rundown principle without importing its separate registry or generation wraparound. Graph and lease-index mutation, span admission, layout validation, allocation publication and transient pin release still serialize under the table-wide monitor. A blocked scalar access does not hold that monitor, so unrelated storage access, allocations and ownership transitions can proceed. No native mutex, lock-free metadata, direct externally leased address, compound-operation atomicity, concurrent descriptor mutation safety or throughput improvement is claimed. `Tests/StorageSyncWitness.sm1` (Program mode with explicit using assembly for HandleTable) and `Tests/Test-StorageSync.ps1` use actual compiled threads and a deliberately held cell monitor to verify independent progress, shared-lease closure, withdrawal, complete I64 values, generation recycling and transient pin balance. Reflection in the fixture is a diagnostic synchronization seam, not an admitted runtime mutation API.
 
 Completion-dependent retention uses the existing HandleTable cell, fence timeline and outgoing retention graph. Before submitting an operation, register its cell, retain all dependencies explicitly (including buffers and descriptors), and call `HandleTable.BindCompletion(table, handle, fence, target)` with a nonzero future phase of a trusted monotone completion producer. This reserves one completion obligation per generational cell; replacement or rearming is refused. Withdrawal, ordinary lease release, cancellation, timeout and shutdown do not discharge it. While pending, the source's outgoing retention edges cannot be explicitly released and the cell cannot enter finalization. `HandleTable.ObserveCompletion(table, handle)` checks the bound fence under the table gate, consumes a reached obligation exactly once and schedules eligible cleanup without executing provider code; false means absent, stale, early or already observed. `HandleCollector.Collect(table)` then executes eligible cleanup outside the table gate; ordinary leases, incoming retentions and children still gate collection. Successful cleanup releases outgoing edges; failed cleanup quarantines them. A successful completion observation alone is not authority withdrawal. Snapshot exposes `CompletionPending` and `CompletionTarget` (nonzero until recycling, including after observation). Signal alone does not observe or collect: the producer/consumer must explicitly drive observation and collection, including after shutdown. There is no implicit completion pump, OS completion adapter, submission ownership transfer or cancellation authority; callers must bind before submission, ensure their fence phase represents actual terminal execution (including proven non-submission), and retain all externally used resources explicitly. Ownership alone does not retain children during parent rundown. A timeline shared across operations must certify all preceding phases, not arbitrary out-of-order completion. A lost producer can leave a safe residual obligation indefinitely. This is a managed-host lifetime primitive, not native or OS execution qualification, a security boundary or an authenticated proof of device completion. `Tests/CompletionWitness.sm1` (compile in Program mode with explicit using assembly for HandleTable) and `Tests/Test-CompletionRetention.ps1` cover early and duplicate observations, competing compiled observers, shutdown, unmanaged buffer and descriptor retention, stale generations, ordinary lease interaction and cleanup-failure quarantine.
 
-Prior art: Revoke at `4439d9f9a2b85d7387dfc36f448cd79396f3aa42` (`src/native/core/object_table.h`, `src/native/core/object_table.cpp`, `tests/native/test_object_table_concurrent.cpp`); its recorded donor is Subsystem VOM at `2040986fe6c0d4f401517ca15e15a34f51dbae32`. Revoke source is a design and adversarial-test reference, not a linked dependency or a verbatim source transplant; no license declaration was found. The successful historical Revoke CI run 36168758737 is distinct from PSC evidence. The completion-retention invariant is also acquired from `src/native/platform/win32/channel_win32.cpp` (blob `181cf44941362ec3fd79a87350a684e75ce9974a`) and `worker_win32.cpp` (blob `1f7521eed3b5dd5c100157a2f386b9cca487e09f`): public return or a cancellation request is not terminal completion, and unresolved operation dependencies remain owned until verified rundown. The donor channel/worker state machines, OS adapters, native per-slot synchronization and process containment remain acquisition targets. Preserve the existing PSC graph and its refusal to wrap exhausted generations; do not import Revoke token registries, mandatory worker personalities or generation wraparound. The donor repository is unchanged; this bounded PSC integration does not change Revoke behavior or qualify its entire recovered implementation.
+`HandleProcess.Start(table, owner, executablePath, workingDirectory)` introduces a bounded Windows 64-bit process realization in the existing HandleTable faculty. Both paths must be fully qualified; no shell, arguments, inherited handles, mandatory worker personality or second process registry. The process cell is admitted with an initial lease before any OS side effect; this is a process-start obligation, not the private scalar-allocation contract. It owns its native resources even during startup; process operations refuse until ready. Twelve directly lowered Kernel32 imports configure an unnamed kill-on-close job, create a suspended process, assign it to the job, resume exactly one suspension and close the primary thread handle. Startup and rundown run outside the table gate. Withdrawal observed before resume refuses startup; an already admitted startup may race with subsequent withdrawal, but its pin prevents premature cleanup. `RootId` and bounded `WaitRoot` acquire internal leases; root exit does not prove job-tree completion. Existing `HandleCollector` terminates a nonempty assigned job, polls active process count until zero, verifies root termination, then closes handles and frees scratch storage. Assignment failure terminates and observes the unassigned suspended root without resuming it. Failure of verified cleanup quarantines the existing cell and its dependencies; there is no implicit retry or guarantee that a failed termination stopped execution. The kill-on-close job remains owned on unresolved cleanup. Before assignment there is a host-crash window that can leave a suspended root; this is not atomic job-list creation, crash-safe containment, a security sandbox, impersonation or interprocess invocation. Existing managed object/lease authority is trusted in-process, not an isolation boundary. No actual Windows execution is recorded in this increment.
+
+`HandleTable.RegisterResource(table, owner, value, contract, reclaim)` admits explicit cleanup of the registered value via a statically bound `Action[object]` managed realization, distinct from the compatible parameterless `Register` callback. Both use one registration implementation and collector. No runtime method-name lookup is needed for process cleanup. Successful cleanup clears either callback before recycling; failure remains quarantined. The process adapter uses `VirtualAlloc`/`VirtualFree` for zero-initialized ABI scratch pages and direct Win32 APIs, with no authored CRT allocation or process helper imports. The faculty still uses CoreLib and managed interop; this does not remove UCRT from the host or the general NativeAOT link path. `Tests/New-ProcessWorker.ps1` emits two 2,048-byte independent x64 Windows worker PE controls from `Tests/ProcessWorker.sm1` using the existing exact I32 import control, NativeEncoding and PSC COFF linker, with no ILC or default libraries. Only `kernel32.dll!SleepEx` and `ExitProcess` are directly imported; CLR metadata is absent. `Tests/Test-ProcessWorkerPE.ps1` checks exact PE imports and executes the linked instructions against an independent assembled Linux ABI witness (with substituted import addresses); changed delay is detected. `Tests/Test-ProcessWindows.ps1` is the actual Windows x64 loader/kernel test for these workers, not yet run. It does not cover actual descendants or host crash recovery.
+
+`Tests/Test-ProcessSurface.ps1` checks the unmodified faculty metadata, platform refusal and explicit participant cleanup. Compile `Tests/ProcessStartWitness.sm1` in Program mode with an explicit using assembly for HandleTable. On Linux x64, `Tests/New-ProcessProbe.ps1` creates a separate diagnostic compiler with only the platform refusal removed; never deploy it. Assemble `Tests/ProcessOracle.S` with GNU as/ld into a private shared object named kernel32.dll and compile `Tests/ProcessOracle.sm1` with PSC. Use the diagnostic faculty, compiled witnesses and test-only library search path to run `Tests/Test-ProcessOracle.ps1`. This independent native oracle uses real Linux mmap/munmap scratch, fake handle sentinels, strict argument/ABI checks, eight startup faults, five rundown faults, root versus job membership and a deterministic startup pause; it is not Windows process execution. A changed accounting-field offset fails the oracle. The test shared object and adapter are independent verification inputs, not runtime dependencies. The donor worker source `src/native/platform/win32/worker_win32.cpp` at the pinned Revoke revision (blob `1f7521eed3b5dd5c100157a2f386b9cca487e09f`) supplies suspended creation, job assignment, kill-on-close and staged cleanup prior art; PSC additionally retains an existing owner cell and verifies job emptiness before closing the job. Do not import its token registry or fail-stop loop. Actual job-tree, nested-job, host-crash, failure recovery, Windows ABI and independent native supervisor qualification remain outstanding. No donor change is warranted by PSC-only acquisition.
+
+Asynchronous operation admission: `HandleTable.AdmitOperation(table, owner, value, contract, reclaim, context, dependencies, contracts, fence, target)` admits a managed operation value, optional `Action[object]` cleanup and optional cleanup context, exact owner, ordered vector of distinct managed dependency handles and matching CTS contracts, and one future completion coordinate. It validates the vectors and endpoints before registration, acquires existing retention edges, binds the fence and acquires an initial lease under the same table gate. The `HandleOperationAdmission` result contains the original handle and lease. Caller-owned access leases or already acquired typed participants are still required to access dependencies; retention alone is not authority. No OS submission occurs inside admission. If owner withdrawal wins the gate, admission refuses. If admission wins, later withdrawal may race submission; the startup lease and completion obligation protect dependencies, and the adapter decides whether to submit or observe proven non-submission. Normal input refusals leave caller ownership unchanged. A late internal failure rolls the unpublished registration back through Mark and ordinary collection (which can execute unrelated unrestricted cleanup); arbitrary OOM/fault rollback is not qualified. A trusted producer must signal only genuine terminal execution or proven non-submission, not an acknowledgment of cancellation. `HandleTable.CloseDeferred(table, lease)` releases an ordinary lease without invoking cleanup; compatible Close still additionally collects unrestricted work. Use Withdraw, not Revoke, when the caller must not synchronously collect unrestricted cleanup. No typed unmanaged dependency vector, automatic submission, cancellation policy, result sequencing or COM marshaling is provided by this operation.
+
+`HandleCleanupContext.Create(table)` associates a participant with the calling managed Thread identity, not a recyclable numeric ID. RegisterResource has a compatible additional overload accepting that context; managed registration shares the existing cell allocator and RegisterManaged implementation. An eligible scoped cell remains in the one ready inventory; unrestricted collection skips it. `HandleCollector.WaitReady(context, timeoutMs)` waits for eligible work on the owner thread, using the table gate condition; enqueue pulses waiters. `HandleCollector.CollectContext(context)` claims only that context's work under Gate and executes callbacks outside Gate on the same thread. A blocked cleanup does not hold Gate, and other contexts and unrestricted collection can continue. `HandleCleanupContext.Outstanding(context)` counts registered resources until successful reclamation, including pending and quarantined cells. `HandleCleanupContext.Close(context)` refuses from another thread or with any outstanding resources. The caller owns the actual worker and pumps the context until drained, including after table shutdown; there is no implicit thread creation or transfer on thread death. Failure quarantines the original cell, retains its dependencies and prevents context closure. Scoped collection does not collect newly eligible unrestricted parents; drive the existing unrestricted collector separately. This is thread-affine managed realization, not COM apartment initialization, dispatcher integration, OS worker isolation, native synchronization or authenticated authorization. The shared queue scans for a matching lane (and may remove a non-head entry); no queue-throughput claim. Managed thread identity, monitors and delegate carriers are realization details, not the intended native ABI. `Tests/AsyncLifetimeWitness.sm1` (Program mode, explicit using assembly for HandleTable) and `Tests/Test-AsyncLifetime.ps1` verify a compiled worker, admission versus withdrawal races, early and duplicate completion, no callback during deferred lease release, wrong-thread/cross-table refusals, independent context progress, retention through blocked cleanup, shutdown and failure quarantine. Use the Codepad PDF viewer's MTA worker/STA UI as downstream Windows acceptance workload; its WinRT completion adapter and stale-result publication checks remain application-specific.
+
+Revoke channel prior art: `src/native/platform/win32/channel_win32.cpp` at `4439d9f9a2b85d7387dfc36f448cd79396f3aa42` (blob `181cf44941362ec3fd79a87350a684e75ce9974a`, lines 529–675) requires reserved completion ownership and distinguishes no submission, terminal completion and detached outstanding request before releasing a public lease. PSC expresses the general admission and completion-retention contract with its existing graph rather than transplanting the donor channel registry or Win32-specific transport. Context-directed reclamation is a PSC extension for downstream thread-affine resources, not a claimed donor mechanism. No donor behavior changes.
+
+Prior art: Revoke at `4439d9f9a2b85d7387dfc36f448cd79396f3aa42` (`src/native/core/object_table.h`, `src/native/core/object_table.cpp`, `tests/native/test_object_table_concurrent.cpp`); its recorded donor is Subsystem VOM at `2040986fe6c0d4f401517ca15e15a34f51dbae32`. Revoke source is a design and adversarial-test reference, not a linked dependency or a verbatim source transplant; no license declaration was found. The successful historical Revoke CI run 36168758737 is distinct from PSC evidence. The completion-retention invariant is also acquired from `src/native/platform/win32/channel_win32.cpp` (blob `181cf44941362ec3fd79a87350a684e75ce9974a`) and `worker_win32.cpp` (blob `1f7521eed3b5dd5c100157a2f386b9cca487e09f`): public return or a cancellation request is not terminal completion, and unresolved operation dependencies remain owned until verified rundown. The donor channel state machine, independent native slot synchronization, actual Windows process qualification, stronger crash-safe containment and authorized invocation remain acquisition targets. Preserve the existing PSC graph and its refusal to wrap exhausted generations; do not import Revoke token registries, mandatory worker personalities or generation wraparound. The donor repository is unchanged; this bounded PSC integration does not change Revoke behavior or qualify its entire recovered implementation.
 HandleTable admits bounded unmanaged storage in its existing generational cells with a retained type handle, without a managed instance payload. `ScriptTypeReflection.AllocateInstance(space, owner, typeHandle)` derives zero-initialized local signed I32/I64 fields from the original ScriptType members. `ScalarStorageWidth`, `StorageFieldSlot` and `StorageSlotCount` distinguish exact semantic scalar references, aligned offsets in four-byte units and the physical extent from the logical `StorageFieldCount`. I64 fields start on even slots; mixed layouts include trailing alignment padding. `ReadFieldScalar` and `WriteFieldScalar` take the exact field reference and a signed I64 value carrier, validate the sealed identity, name, width and allocation extent, and refuse out-of-range I32 values. `ReadFieldI32` and `WriteFieldI32` preserve their signatures and reject I64 fields. Both use the existing leased storage and shared scalar access path; raw storage is a trusted primitive, not semantic authority or an access-control boundary. Static fields and operations are not instance storage. Inherited layouts, unsigned, floating-point and handle-valued fields, arbitrary signatures, concurrent descriptor mutation and independent native execution remain unqualified. CTS scalar identity and managed descriptors remain transitional. `Tests/Test-MixedStorage.ps1` and `Tests/ScalarConsumer.sm1` qualify exact signed 64-bit extremes, mixed layout, neighboring-field integrity, refusals and independently ordered column projection. Stage the two faculties and prepend explicit using assembly declarations to the ScalarConsumer and LayoutConsumer fixtures before compiling them in Program mode. The historical `Tests/Test-Layout.ps1` is preserved unchanged: its old I64-allocation refusal is intentionally incompatible with the expanded profile and must not be counted as passed. A separate supplemental replay can substitute Double as the unsupported field to exercise the remaining assertions without altering the protected fixture.
 
 `ScriptTypeCall.CreateStorageScalar(member, target)` admits a local instance operation with any ordered arity of exact signed I32/I64 parameters (including zero arguments) and one signed I32/I64 result. `ScriptTypeReflection.InvokeBoundStorageScalar(role, binding, resultReference, arguments)` consumes the existing STS binding and an ordered `long[]` carrier; the carrier width is not a conversion policy. It validates exact argument and result references, each signed range, and the signature widths retained at realization admission. Inputs are copied before target execution. The existing `CreateStorageI32` and `InvokeBoundStorageI32` signatures remain available and dispatch through the same provider selection and lease path. The call pins the role realization, type descriptor and unmanaged receiver, validates exact member identity and sealed allocation extent, invokes a typed managed delegate, checks the result and closes all leases in finally blocks. No CLR receiver instance of the semantic type, name-based operation lookup, boxed argument array or runtime overload resolution is required on this path. Existing managed call realizations are unchanged. These are transitional managed-host carriers, not native ABI frames; temporary vector allocation, including for legacy I32 callers, has not been performance-qualified. Refusal of a result does not roll back provider side effects. Provider registration and receiver lifetime remain explicitly managed through the existing table. `HandleTable.RetainStorage(table, source, target, typeHandle)` admits a retained dependency on a live unmanaged instance of the exact type; managed and storage targets share one edge inventory, ownership checks, release and collector. Retention protects lifetime, not authority to reopen a withdrawn referent. `Tests/Test-StorageRetention.ps1` exercises managed-to-storage and storage-to-storage retention, active leases, negative controls and reclamation. This does not automatically attach provider dependencies, atomically acquire all three invocation leases, establish concurrent descriptor mutation safety, admit non-scalar signatures or provide independent native executable invocation. `Tests/Test-ScalarCall.ps1`, `Tests/ScalarCallConsumer.sm1`, `Tests/Test-BoundStorage.ps1` and `Tests/BoundStorageConsumer.sm1` exercise replacement, exact identity, signature changes, range and arity refusal, provider failure and withdrawal; compile each consumer in Program mode with explicit using assembly declarations for the two faculties in the adjacent runtime directory before running the fixture. These are supplied procedures, not evidence of procedural acquisition.
