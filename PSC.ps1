@@ -7376,6 +7376,178 @@ foreach($loaded in [AppDomain]::CurrentDomain.GetAssemblies()){
 }
 'Explicit dependency resolution, wrong-name and wrong-version refusals, and no input assembly load pass.'
 '@)
+    [PscSourceResource]::new('Tests/CliMetadata/New-CliMemberFixture.ps1', @'
+param([string]$Directory)
+$ErrorActionPreference='Stop'
+[void][IO.Directory]::CreateDirectory($Directory)
+$assemblyName=[Reflection.AssemblyName]::new('MemberResolutionDependency, Version=1.0.0.0')
+$otherName=[Reflection.AssemblyName]::new('MemberResolutionOther, Version=1.0.0.0')
+$sourceName=[Reflection.AssemblyName]::new('MemberResolutionSource, Version=1.0.0.0')
+$dependency=[Reflection.Emit.PersistedAssemblyBuilder]::new($assemblyName,[object].Assembly)
+$dependencyModule=$dependency.DefineDynamicModule('Dependency')
+$payload=$dependencyModule.DefineType('Shared.Payload',[Reflection.TypeAttributes]::Public)
+$other=[Reflection.Emit.PersistedAssemblyBuilder]::new($otherName,[object].Assembly)
+$otherModule=$other.DefineDynamicModule('Other')
+$otherPayload=$otherModule.DefineType('Shared.Payload',[Reflection.TypeAttributes]::Public)
+[void]$otherPayload.CreateType();$other.Save((Join-Path $Directory 'Other.dll'))
+$outer=$dependencyModule.DefineType('Shared.Outer',[Reflection.TypeAttributes]::Public)
+$owner=$outer.DefineNestedType('Inner',[Reflection.TypeAttributes]::NestedPublic)
+$attrs=[Reflection.MethodAttributes]'Public,Static'
+$first=$owner.DefineMethod('Choose',$attrs,[int],[type[]]@($payload))
+$il=$first.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldc_I4_1);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+$second=$owner.DefineMethod('Choose',$attrs,[int],[type[]]@($otherPayload))
+$il=$second.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldc_I4_2);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+$arrayMethod=$owner.DefineMethod('Vector',$attrs,$payload.MakeArrayType(),[type[]]@($payload.MakeArrayType()))
+$il=$arrayMethod.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldarg_0);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+$byRefMethod=$owner.DefineMethod('ByRef',$attrs,[void],[type[]]@($payload.MakeByRefType()))
+$byRefMethod.GetILGenerator().Emit([Reflection.Emit.OpCodes]::Ret)
+[type]$vector=([Collections.Generic.List[object]].GetGenericTypeDefinition()).MakeGenericType([type[]]@($payload))
+$genericMethod=$owner.DefineMethod('Generic',$attrs,$vector,[type[]]@($vector))
+$il=$genericMethod.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldarg_0);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+$field=$owner.DefineField('Value',$payload,[Reflection.FieldAttributes]'Public,Static')
+[void]$payload.CreateType();[void]$owner.CreateType();[void]$outer.CreateType()
+$target=Join-Path $Directory 'Dependency.dll';$dependency.Save($target)
+$source=[Reflection.Emit.PersistedAssemblyBuilder]::new($sourceName,[object].Assembly)
+$sourceModule=$source.DefineDynamicModule('Source')
+# Disturb the source module token order before referring to the actual dependency.
+$noise=$sourceModule.DefineType('Noise',[Reflection.TypeAttributes]::Public)
+$noiseField=$noise.DefineField('Unrelated',[Text.StringBuilder],[Reflection.FieldAttributes]::Public)
+[void]$noise.CreateType()
+$caller=$sourceModule.DefineType('Caller',[Reflection.TypeAttributes]::Public)
+$call=$caller.DefineMethod('Call',$attrs,[void],[type[]]@())
+$il=$call.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldnull);$il.Emit([Reflection.Emit.OpCodes]::Call,$first);$il.Emit([Reflection.Emit.OpCodes]::Pop)
+$il.Emit([Reflection.Emit.OpCodes]::Ldnull);$il.Emit([Reflection.Emit.OpCodes]::Call,$second);$il.Emit([Reflection.Emit.OpCodes]::Pop)
+$il.Emit([Reflection.Emit.OpCodes]::Ldnull);$il.Emit([Reflection.Emit.OpCodes]::Call,$arrayMethod);$il.Emit([Reflection.Emit.OpCodes]::Pop)
+$local=$il.DeclareLocal($payload);$il.Emit([Reflection.Emit.OpCodes]::Ldloca,$local);$il.Emit([Reflection.Emit.OpCodes]::Call,$byRefMethod)
+$il.Emit([Reflection.Emit.OpCodes]::Ldnull);$il.Emit([Reflection.Emit.OpCodes]::Call,$genericMethod);$il.Emit([Reflection.Emit.OpCodes]::Pop)
+$il.Emit([Reflection.Emit.OpCodes]::Ldsfld,$field);$il.Emit([Reflection.Emit.OpCodes]::Pop);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+[void]$caller.CreateType();$input=Join-Path $Directory 'Source.dll';$source.Save($input)
+# Same name, version and owner but the only candidate has a wrong signature.
+$wrong=[Reflection.Emit.PersistedAssemblyBuilder]::new($assemblyName,[object].Assembly)
+$wrongModule=$wrong.DefineDynamicModule('Dependency')
+$wrongOuter=$wrongModule.DefineType('Shared.Outer',[Reflection.TypeAttributes]::Public)
+$wrongOwner=$wrongOuter.DefineNestedType('Inner',[Reflection.TypeAttributes]::NestedPublic)
+$wrongMethod=$wrongOwner.DefineMethod('Choose',$attrs,[int],[type[]]@([string]))
+$il=$wrongMethod.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldc_I4_0);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+[void]$wrongOwner.CreateType();[void]$wrongOuter.CreateType();$wrongPath=Join-Path $Directory 'Wrong.dll';$wrong.Save($wrongPath)
+$duplicate=[Reflection.Emit.PersistedAssemblyBuilder]::new($assemblyName,[object].Assembly)
+$duplicateModule=$duplicate.DefineDynamicModule('Dependency')
+$duplicatePayload=$duplicateModule.DefineType('Shared.Payload',[Reflection.TypeAttributes]::Public)
+$duplicateOuter=$duplicateModule.DefineType('Shared.Outer',[Reflection.TypeAttributes]::Public)
+$duplicateOwner=$duplicateOuter.DefineNestedType('Inner',[Reflection.TypeAttributes]::NestedPublic)
+for([int]$i=0;$i -lt 2;$i++){
+    $duplicateMethod=$duplicateOwner.DefineMethod('Choose',$attrs,[int],[type[]]@($duplicatePayload))
+    $il=$duplicateMethod.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldc_I4_0);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+}
+[void]$duplicatePayload.CreateType();[void]$duplicateOwner.CreateType();[void]$duplicateOuter.CreateType()
+$duplicatePath=Join-Path $Directory 'Duplicate.dll';$duplicate.Save($duplicatePath)
+'PASS five emitted fixture images'
+'@)
+    [PscSourceResource]::new('Tests/CliMetadata/Test-CliMemberResolution.ps1', @'
+param([string]$Compiler,[string]$Directory)
+$ErrorActionPreference='Stop'
+$api=& $Compiler -Mode Api
+$facade=$api.GetType()
+$input=Join-Path $Directory 'Source.dll';$target=Join-Path $Directory 'Dependency.dll'
+$pe=[Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($input));$tokens=[Collections.Generic.List[int]]::new()
+try{
+    $reader=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+    $expectedByToken=[Collections.Generic.Dictionary[int,int]]::new()
+    foreach($h in $reader.MemberReferences){
+        $ref=$reader.GetMemberReference($h);$name=$reader.GetString($ref.Name)
+        if($name -cin 'Choose','Vector','ByRef','Generic','Value'){
+            $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$h);$tokens.Add($token)
+            if($name -ceq 'Choose'){
+                $signature=$reader.GetBlobReader($ref.Signature)
+                if($signature.ReadByte() -ne 0 -or $signature.ReadCompressedInteger() -ne 1 -or $signature.ReadByte() -ne 8 -or $signature.ReadByte() -ne 0x12){throw 'Fixture signature differs'}
+                $payloadRef=$reader.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$signature.ReadTypeHandle())
+                $parameterAssembly=$reader.GetAssemblyReference([Reflection.Metadata.AssemblyReferenceHandle]$payloadRef.ResolutionScope)
+                $expectedByToken.Add($token, $(if($reader.GetString($parameterAssembly.Name) -ceq 'MemberResolutionDependency'){0x17}else{0x18}))
+            }
+        }
+    }
+}finally{$pe.Dispose()}
+if($tokens.Count -ne 6){throw 'Fixture did not produce six MemberRefs'}
+$seen=[Collections.Generic.HashSet[int]]::new()
+$cases=0
+foreach($token in $tokens){
+    $sourceRef=$facade::ReadCliMember($input,$token)
+    $resolved=$facade::ResolveCliMember($input,$token,$target)
+    $resolvedToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($resolved.Handle)
+    if(!$seen.Add($resolvedToken) -or $resolved.Name -cne $sourceRef.Name){throw 'Resolution collapsed distinct declarations'}
+    $decl=$facade::ReadCliType($target,[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($resolved.Owner))
+    if($decl.Name -cne 'Inner' -or $decl.EnclosingType.IsNil){throw 'Nested owner was lost'}
+    if($resolved.Handle.Kind -eq [Reflection.Metadata.HandleKind]::MethodDefinition){
+        $method=$facade::ReadCliMethod($target,$resolvedToken)
+        if($resolved.Name -ceq 'Choose'){
+            # First overload returns 1 and takes the dependency-local TypeDef.
+            # Second returns 2 and takes a same-named external TypeRef.
+            $expected=$expectedByToken[$token]
+            if($method.Cil[0] -ne $expected){throw 'Overload selected inconsistent type declaration'}
+        }
+    }
+    'PASS '+$resolved.Name+' '+$resolved.Handle.Kind+' 0x'+$resolvedToken.ToString('X8');$cases++
+}
+$wrongPath=Join-Path $Directory 'Wrong.dll'
+$refused=$false
+try{[void]($facade::ResolveCliMember($input,$tokens[0],$wrongPath))}catch [IO.InvalidDataException]{$refused=$_.Exception.Message.Contains('absent')}
+if(!$refused){throw 'Wrong signature admitted'}
+'PASS same assembly identity but wrong member signature refused';$cases++
+
+$duplicatePath=Join-Path $Directory 'Duplicate.dll'
+$refused=$false
+try{[void]($facade::ResolveCliMember($input,$tokens[0],$duplicatePath))}catch [IO.InvalidDataException]{$refused=$_.Exception.Message.Contains('Ambiguous')}
+if(!$refused){throw 'Ambiguous member admitted'}
+'PASS ambiguous declaration refused';$cases++
+
+$refused=$false
+try{[void]($facade::ResolveCliMember($input,$tokens[0],(Join-Path $Directory 'Other.dll')))}catch [IO.InvalidDataException]{$refused=$_.Exception.Message.Contains('assembly')}
+if(!$refused){throw 'Wrong assembly admitted'}
+'PASS wrong assembly refused';$cases++
+$refused=$false
+try{[void]($facade::ResolveCliMember($input,0x02000002,$target))}catch [ArgumentOutOfRangeException]{$refused=$true}
+if(!$refused){throw 'Wrong token kind admitted'}
+'PASS TypeDef token refused';$cases++
+foreach($loaded in [AppDomain]::CurrentDomain.GetAssemblies()){
+    if($loaded.GetName().Name -cin 'MemberResolutionDependency','MemberResolutionOther','MemberResolutionSource'){throw 'Input assembly loaded'}
+}
+'PASS inputs not loaded';$cases++
+"CHECKS $cases"
+'@)
+    [PscSourceResource]::new('Tests/CliMetadata/Test-MemberActual.ps1', @'
+param([string]$Compiler,[string]$Runtime)
+$ErrorActionPreference='Stop'
+$api=& $Compiler -Mode Api
+$facade=$api.GetType()
+$source=Join-Path $Runtime 'ScriptType.dll';$target=Join-Path $Runtime 'HandleTable.dll'
+$pe=[Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($source))
+$passed=0;$refused=0
+try{
+    $reader=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+    foreach($handle in $reader.MemberReferences){
+        $ref=$reader.GetMemberReference($handle)
+        if($ref.Parent.Kind -ne [Reflection.Metadata.HandleKind]::TypeReference){continue}
+        $typeRef=$reader.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$ref.Parent)
+        if($typeRef.ResolutionScope.Kind -ne [Reflection.Metadata.HandleKind]::AssemblyReference){continue}
+        $assembly=$reader.GetAssemblyReference([Reflection.Metadata.AssemblyReferenceHandle]$typeRef.ResolutionScope)
+        if($reader.GetString($assembly.Name) -cne 'HandleTable'){continue}
+        $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$handle)
+        $name=$reader.GetString($ref.Name)
+        try{
+            $resolved=$facade::ResolveCliMember($source,$token,$target)
+            $direct=$facade::ReadCliMember($target,[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($resolved.Handle))
+            if($resolved.Name -cne $name -or $resolved.ModuleVersionId -ne $direct.ModuleVersionId -or $resolved.Owner -ne $direct.Owner -or $resolved.Handle -ne $direct.Handle){throw 'Mismatched target declaration'}
+            'PASS '+$reader.GetString($typeRef.Name)+'::'+$name+' '+$resolved.Handle.Kind
+            $passed++
+        }catch [NotSupportedException]{'REFUSED '+$name+': '+$_.Exception.Message;$refused++}
+    }
+}finally{$pe.Dispose()}
+if(!$passed){throw 'No actual external declarations resolved'}
+foreach($loaded in [AppDomain]::CurrentDomain.GetAssemblies()){
+    if($loaded.GetName().Name -cin 'HandleTable','ScriptType'){throw 'Input loaded'}
+}
+"PASSED $passed REFUSED $refused; inputs not loaded"
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -24134,6 +24306,9 @@ class PscApi {
     static [PscCliMemberOperand] ReadCliMember([string]$AssemblyPath,[int]$Token){
         return [PscCliAcquisition]::ReadMember($AssemblyPath,$Token)
     }
+    static [PscCliMemberOperand] ResolveCliMember([string]$AssemblyPath,[int]$Token,[string]$DependencyPath){
+        return [PscCliAcquisition]::ResolveMember($AssemblyPath,$Token,$DependencyPath)
+    }
     static [PscCliMethodDeclaration] ReadCliMethod([string]$AssemblyPath,[int]$MethodToken){
         return [PscCliAcquisition]::ReadMethod($AssemblyPath,$MethodToken)
     }
@@ -24332,7 +24507,7 @@ Each realization supplies implementation and representation in its environment. 
 
 **Definition identity and continuity.** Semantic identity identifies the definition or referent. Revision identity identifies one developmental state. Acquisition identity identifies a particular acquisition. Realization identity identifies an executable or physical implementation. An operational handle identifies mediated access and lifetime within its domain. A content digest identifies the bytes of a representation. Keep these distinct.
 
-An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. ReadCliType acquires a TypeDef and its member coordinates and relationships. ResolveCliType follows a TypeRef into an explicitly supplied PE manifest after checking the CLI assembly identity. ReadCliMember acquires the owner and signature of a FieldDef, MethodDef or MemberRef. ReadCliMethod acquires a method signature and CIL by its MethodDef token. CIL queries retain typed metadata operands and reject token tables incompatible with the instruction. AnalyzeCilIr and NativeCil accept -MetadataOnly for the admitted scalar profile. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
+An explicit definition revision can carry an opaque semantic ID, revision ID and predecessor ID through the retained ScriptType catalog. The API operation `PscApi.ReadMappedField` reads the bytes of a file-backed CLI field by its FieldDef token. It admits the fieldless explicit-layout carriers used by PSC static arrays and refuses unmapped fields and invalid extents. The token identifies a representation coordinate in one artifact. ReadCliType acquires a TypeDef and its member coordinates and relationships. ResolveCliType follows a TypeRef into an explicitly supplied PE manifest after checking the CLI assembly identity. ReadCliMember acquires the owner and signature of a FieldDef, MethodDef or MemberRef. ResolveCliMember(source, token, dependency) binds a MemberRef with a direct TypeRef owner to an exact field or method declaration in a supplied manifest, without loading either input. Signature type handles are compared in their own modules; third-party AssemblyRefs provide nominal evidence, not acquired definitions. Missing and ambiguous matches refuse. Inheritance, forwarding, TypeSpec owners and member instantiation are not admitted. The supplementary Tests/CliMetadata/New-CliMemberFixture.ps1 and Test-CliMemberResolution.ps1 use separate processes for emitted fixture generation and metadata verification; Test-MemberActual.ps1 exercises ScriptType-to-HandleTable references. ReadCliMethod acquires a method signature and CIL by its MethodDef token. CIL queries retain typed metadata operands and reject token tables incompatible with the instruction. AnalyzeCilIr and NativeCil accept -MetadataOnly for the admitted scalar profile. The API operation ReadCatalogIdentities recovers catalog membership, authored names and explicit revision coordinates from the persisted initializer as file evidence. An exact type reference compares the admitted revision as well as the semantic definition. A predecessor declaration establishes a direct succession claim. Promotion, storage compatibility, authorization and outstanding invocation lifetimes require their own evidence. When retained continuity is absent, preserve the acquisition boundary or require explicit succession. Deterministic emission excludes live acquisition IDs. Managed assemblies carry retained typed contracts independently of CLR execution.
 
 **Foreign interoperability priorities.** Establish one typed ABI declaration path for native layout and calls, COM slots and activation, Android framework acquisition with JNI and Binder, callbacks with execution affinity, foreign ownership, and heterogeneous memory with fences. Acquire the existing Pwsh, Kokoroku and Subsystem mechanisms before adding implementations. Qualify PowerPad Direct2D perspective drawing, Media Foundation callback rundown and Android Canvas with the same binding machinery across the applicable execution paths. Windows, Android and Hexagon are primary targets. Linux and Wayland are secondary, with macOS a later realization. Keep independent native execution in the conformance scope, including the existing adb.ps1, codex.musl and PSC self-hosting workloads.
 
@@ -26584,7 +26759,7 @@ class PscCliAcquisition {
         }
         $expected=$Source.GetAssemblyReference([Reflection.Metadata.AssemblyReferenceHandle]$scope).GetAssemblyName()
         $actual=$Target.GetAssemblyDefinition().GetAssemblyName()
-        if(![StringComparer]::OrdinalIgnoreCase.Equals($actual.FullName,$expected.FullName) -or $actual.ContentType -ne $expected.ContentType){
+        if(![PscCliAcquisition]::SameAssembly($actual,$expected)){
             throw [IO.InvalidDataException]::new('Supplied CLI assembly does not match the declared reference identity.')
         }
         $owner=[Reflection.Metadata.TypeDefinitionHandle]::new()
@@ -26632,6 +26807,114 @@ class PscCliAcquisition {
                         $target=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($targetPe)
                         $definition=[PscCliAcquisition]::ResolveType($source,[Reflection.Metadata.TypeReferenceHandle]$handle,$target)
                         return [PscCliAcquisition]::Declaration($target,$definition)
+                    }finally{$targetPe.Dispose()}
+                }finally{$targetStream.Dispose()}
+            }finally{$sourcePe.Dispose()}
+        }finally{$sourceStream.Dispose()}
+    }
+    # The assembly name is CTS declaration evidence, not a content digest or authority.
+    static [bool] SameAssembly([Reflection.AssemblyName]$Left,[Reflection.AssemblyName]$Right){
+        return [StringComparer]::OrdinalIgnoreCase.Equals($Left.FullName,$Right.FullName) -and $Left.ContentType -eq $Right.ContentType
+    }
+    static [Reflection.AssemblyName] ReferenceAssembly([Reflection.Metadata.MetadataReader]$Metadata,[Reflection.Metadata.EntityHandle]$Handle){
+        [int]$depth=0
+        while($Handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){
+            if($Handle.IsNil -or $depth -ge 64){throw [IO.InvalidDataException]::new('Invalid CLI type reference nesting.')}
+            $Handle=$Metadata.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$Handle).ResolutionScope
+            $depth++
+        }
+        if($Handle.IsNil -or $Handle.Kind -ne [Reflection.Metadata.HandleKind]::AssemblyReference){throw [NotSupportedException]::new('Only assembly-scoped CLI references are admitted.')}
+        return $Metadata.GetAssemblyReference([Reflection.Metadata.AssemblyReferenceHandle]$Handle).GetAssemblyName()
+    }
+    # Compare declaration references in their own modules. A third-party AssemblyRef
+    # is nominal evidence only; it is not an acquired definition or authorization.
+    static [bool] SameSignatureReferent([Reflection.Metadata.MetadataReader]$Left,[Reflection.Metadata.EntityHandle]$A,[Reflection.Metadata.MetadataReader]$Right,[Reflection.Metadata.EntityHandle]$B){
+        if($A.IsNil -or $B.IsNil){throw [IO.InvalidDataException]::new('Nil CLI signature referent.')}
+        if($A.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition -and $B.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){
+            if(!$Left.IsAssembly){throw [NotSupportedException]::new('CLI definition must belong to a manifest.')}
+            if(![PscCliAcquisition]::SameAssembly($Left.GetAssemblyDefinition().GetAssemblyName(),[PscCliAcquisition]::ReferenceAssembly($Right,$B))){return $false}
+            return ([PscCliAcquisition]::ResolveType($Right,[Reflection.Metadata.TypeReferenceHandle]$B,$Left)).Equals([Reflection.Metadata.TypeDefinitionHandle]$A)
+        }
+        if($A.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference -and $B.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
+            return [PscCliAcquisition]::SameSignatureReferent($Right,$B,$Left,$A)
+        }
+        if($A.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition -and $B.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
+            # These readers represent independently supplied manifests. A token or MVID
+            # from one manifest is not evidence of the other manifest's definition.
+            return $false
+        }
+        if($A.Kind -ne [Reflection.Metadata.HandleKind]::TypeReference -or $B.Kind -ne [Reflection.Metadata.HandleKind]::TypeReference){throw [NotSupportedException]::new('Unsupported CLI signature referent kind.')}
+        $leftAssembly=[PscCliAcquisition]::ReferenceAssembly($Left,$A)
+        $rightAssembly=[PscCliAcquisition]::ReferenceAssembly($Right,$B)
+        if(![PscCliAcquisition]::SameAssembly($leftAssembly,$rightAssembly)){return $false}
+        # ReferenceAssembly validates finite nesting and the terminal scope first.
+        while($A.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference -and $B.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){
+            $aRef=$Left.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$A)
+            $bRef=$Right.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$B)
+            if($Left.GetString($aRef.Name) -cne $Right.GetString($bRef.Name) -or $Left.GetString($aRef.Namespace) -cne $Right.GetString($bRef.Namespace)){return $false}
+            $A=$aRef.ResolutionScope;$B=$bRef.ResolutionScope
+        }
+        return $A.Kind -eq [Reflection.Metadata.HandleKind]::AssemblyReference -and $B.Kind -eq [Reflection.Metadata.HandleKind]::AssemblyReference
+    }
+    static [bool] SameSignatureType([Reflection.Metadata.MetadataReader]$Left,[PscCliTypeSignature]$A,[Reflection.Metadata.MetadataReader]$Right,[PscCliTypeSignature]$B){
+        if($null -eq $A -or $null -eq $B){throw [IO.InvalidDataException]::new('Missing CLI signature type.')}
+        if($A.Kind -ne $B.Kind -or $A.IsValueType -ne $B.IsValueType -or $A.ParameterIndex -ne $B.ParameterIndex -or $A.Parts.Length -ne $B.Parts.Length){return $false}
+        if($A.Kind -eq [Reflection.Metadata.SignatureTypeCode]::TypeHandle -and ![PscCliAcquisition]::SameSignatureReferent($Left,$A.Referent,$Right,$B.Referent)){return $false}
+        for([int]$i=0;$i -lt $A.Parts.Length;$i++){
+            if(![PscCliAcquisition]::SameSignatureType($Left,$A.Parts[$i],$Right,$B.Parts[$i])){return $false}
+        }
+        return $true
+    }
+    static [bool] SameMemberSignature([Reflection.Metadata.MetadataReader]$Left,[PscCliMemberOperand]$A,[Reflection.Metadata.MetadataReader]$Right,[PscCliMemberOperand]$B){
+        if($A.Name -cne $B.Name -or $A.CallingConvention.RawValue -ne $B.CallingConvention.RawValue -or $A.GenericArity -ne $B.GenericArity -or $A.Parameters.Length -ne $B.Parameters.Length){return $false}
+        if(![PscCliAcquisition]::SameSignatureType($Left,$A.Type,$Right,$B.Type)){return $false}
+        for([int]$i=0;$i -lt $A.Parameters.Length;$i++){
+            if(![PscCliAcquisition]::SameSignatureType($Left,$A.Parameters[$i],$Right,$B.Parameters[$i])){return $false}
+        }
+        return $true
+    }
+    # Exact declaration binding, not overload selection by conversion. Inheritance,
+    # TypeSpec owners, forwarding and vararg/member instantiation remain separate profiles.
+    static [PscCliMemberOperand] ResolveMember([Reflection.Metadata.MetadataReader]$Source,[Reflection.Metadata.MemberReferenceHandle]$Handle,[Reflection.Metadata.MetadataReader]$Target){
+        $reference=[PscCliAcquisition]::Member($Source,[Reflection.Metadata.EntityHandle]$Handle)
+        if($reference.Owner.Kind -ne [Reflection.Metadata.HandleKind]::TypeReference){throw [NotSupportedException]::new('Member resolution requires a direct TypeRef owner.')}
+        $owner=[PscCliAcquisition]::ResolveType($Source,[Reflection.Metadata.TypeReferenceHandle]$reference.Owner,$Target)
+        $definition=$Target.GetTypeDefinition($owner)
+        [PscCliMemberOperand]$match=$null
+        if($reference.CallingConvention.Kind -eq [Reflection.Metadata.SignatureKind]::Field){
+            foreach($field in $definition.GetFields()){
+                if($Target.GetString($Target.GetFieldDefinition($field).Name) -cne $reference.Name){continue}
+                $candidate=[PscCliAcquisition]::Member($Target,[Reflection.Metadata.EntityHandle]$field)
+                if(![PscCliAcquisition]::SameMemberSignature($Source,$reference,$Target,$candidate)){continue}
+                if($null -ne $match){throw [IO.InvalidDataException]::new('Ambiguous CLI member declaration.')}
+                $match=$candidate
+            }
+        }else{
+            foreach($method in $definition.GetMethods()){
+                if($Target.GetString($Target.GetMethodDefinition($method).Name) -cne $reference.Name){continue}
+                $candidate=[PscCliAcquisition]::Member($Target,[Reflection.Metadata.EntityHandle]$method)
+                if(![PscCliAcquisition]::SameMemberSignature($Source,$reference,$Target,$candidate)){continue}
+                if($null -ne $match){throw [IO.InvalidDataException]::new('Ambiguous CLI member declaration.')}
+                $match=$candidate
+            }
+        }
+        if($null -eq $match){throw [IO.InvalidDataException]::new('Referenced CLI member is absent from its supplied declaring type.')}
+        return $match
+    }
+    static [PscCliMemberOperand] ResolveMember([string]$SourcePath,[int]$Token,[string]$TargetPath){
+        $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($Token)
+        if($handle.IsNil -or $handle.Kind -ne [Reflection.Metadata.HandleKind]::MemberReference){throw [ArgumentOutOfRangeException]::new('Token')}
+        $sourceStream=[IO.File]::OpenRead([PscTreeText]::FullPath($SourcePath))
+        try{
+            $sourcePe=[Reflection.PortableExecutable.PEReader]::new($sourceStream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+            try{
+                $targetStream=[IO.File]::OpenRead([PscTreeText]::FullPath($TargetPath))
+                try{
+                    $targetPe=[Reflection.PortableExecutable.PEReader]::new($targetStream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+                    try{
+                        $source=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($sourcePe)
+                        $target=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($targetPe)
+                        return [PscCliAcquisition]::ResolveMember($source,[Reflection.Metadata.MemberReferenceHandle]$handle,$target)
                     }finally{$targetPe.Dispose()}
                 }finally{$targetStream.Dispose()}
             }finally{$sourcePe.Dispose()}
