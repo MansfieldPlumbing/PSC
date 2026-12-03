@@ -7548,6 +7548,189 @@ foreach($loaded in [AppDomain]::CurrentDomain.GetAssemblies()){
 }
 "PASSED $passed REFUSED $refused; inputs not loaded"
 '@)
+    [PscSourceResource]::new('Tests/LoweringEdges/LoweringEdgeCases.ps1', @'
+class NitTruth {
+ static [bool] Character([char]$v){return [bool]$v}
+ static [bool] Enumeration([DayOfWeek]$v){return [bool]$v}
+ static [bool] Decimal([decimal]$v){return [bool]$v}
+}
+class NitUnary {
+ static [object] Narrow([sbyte]$v){return -$v}
+ static [object] Short([short]$v){return -$v}
+ static [object] Unsigned([uint]$v){return -$v}
+ static [object] WideUnsigned([ulong]$v){return -$v}
+ static [object] Float([single]$v){return -$v}
+ static [object] Money([decimal]$v){return -$v}
+ static [int] Checked([int]$v){return -$v}
+}
+class NitIndex {
+ static [int] Constant([int[]]$a){return ($a[0]=5)}
+ static [int] Negative([int[]]$a){return ($a[-1]=5)}
+ static [int] Dynamic([int[]]$a,[int]$i){return ($a[$i]=5)}
+ static [int] Compound([int[]]$a,[int]$i){return ($a[$i]+=5)}
+}
+class NitSideEffects {
+    static [int] $ReceiverCalls
+    static [int] $IndexCalls
+    static [int[]] $Values
+    static [int[]] Receiver(){[NitSideEffects]::ReceiverCalls++;return [NitSideEffects]::Values}
+    static [int] Index(){[NitSideEffects]::IndexCalls++;return -1}
+    static [int] Constant(){
+        [NitSideEffects]::ReceiverCalls=0
+        [NitSideEffects]::Values=[int[]]@(2,3)
+        $value=([NitSideEffects]::Receiver()[0]+=5)
+        return 100*[NitSideEffects]::ReceiverCalls+10*[NitSideEffects]::Values[0]+$value
+    }
+    static [int] Dynamic(){
+        [NitSideEffects]::ReceiverCalls=0
+        [NitSideEffects]::IndexCalls=0
+        [NitSideEffects]::Values=[int[]]@(2,3)
+        $value=([NitSideEffects]::Receiver()[[NitSideEffects]::Index()]+=5)
+        return 1000*[NitSideEffects]::ReceiverCalls+100*[NitSideEffects]::IndexCalls+10*[NitSideEffects]::Values[1]+$value
+    }
+    static [int] Statement([int]$index){
+        $localValues=[int[]]@(2,3)
+        $localValues[$index]+=5
+        $localValues[-1]=9
+        return 10*$localValues[0]+$localValues[1]
+    }
+    static [bool] BooleanElement([bool[]]$a){return $a[0]}
+}
+'@)
+    [PscSourceResource]::new('Tests/LoweringEdges/Test-LoweringEdges.ps1', @'
+#requires -Version 7.7
+param([Parameter(Mandatory)][string]$Compiler,[Parameter(Mandatory)][string]$Work,[string]$RuntimeDirectory)
+$ErrorActionPreference='Stop'
+$null=[IO.Directory]::CreateDirectory($Work)
+$source=Join-Path $PSScriptRoot 'LoweringEdgeCases.ps1'
+. $source
+$requestedRuntime=$RuntimeDirectory
+$api=. ([IO.Path]::GetFullPath($Compiler)) -Mode Api
+$selection=$null
+try{
+    if($requestedRuntime){$selection=$api.GetType()::AcquireSelection($api,$requestedRuntime)}
+    [string]$output=Join-Path $Work 'LoweringEdges.dll'
+    $null=Export-LoweredAssembly -SourcePath $source -ClassName NitTruth -ClassNames @('NitTruth','NitUnary','NitIndex','NitSideEffects') -OutputPath $output -Deterministic -RuntimeSelection $selection
+    [Reflection.Assembly]$assembly=[Reflection.Assembly]::LoadFile([IO.Path]::GetFullPath($output))
+    [int]$count=0
+    foreach($reference in [type[]]@([NitTruth],[NitUnary])){
+        foreach($method in $reference.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly')){
+            [Reflection.MethodInfo]$candidate=$assembly.GetType($reference.Name,$true).GetMethod($method.Name)
+            [object[]]$values=switch($method.Name){
+                Character{@([char]0,[char]65,[char]65535)}
+                Enumeration{@([DayOfWeek]0,[DayOfWeek]1,[DayOfWeek]6)}
+                Decimal{@([decimal]0,[decimal]1.25,[decimal]-1.25)}
+                Narrow{@([sbyte]-128,[sbyte]0,[sbyte]127)}
+                Short{@([short]-32768,[short]0,[short]32767)}
+                Unsigned{@([uint]0,[uint]5,[uint]::MaxValue)}
+                WideUnsigned{@([ulong]0,[ulong]5,[ulong]::MaxValue)}
+                Float{@([single]0,[single]1.5,[single]-2.5)}
+                Money{@([decimal]0,[decimal]1.5,[decimal]-2.5)}
+                Checked{@([int]0,[int]5,[int]-5)}
+            }
+            foreach($v in $values){
+                [object[]]$arguments=@($v)
+                $expected=$method.Invoke($null,$arguments);$actual=$candidate.Invoke($null,$arguments)
+                if($method.Name -cin 'Unsigned','WideUnsigned' -and $v -eq 0){
+                    if($expected.GetType() -ne $v.GetType() -or $actual.GetType() -ne [double] -or [BitConverter]::DoubleToInt64Bits($actual) -ne 0){throw 'Unsigned zero fixed-result contract differs'}
+                }elseif(![object]::Equals($expected,$actual)){throw "$($reference.Name).$($method.Name): expected $expected actual $actual"}
+                $count++
+            }
+        }
+    }
+    [bool]$overflow=$false
+    try{$null=$assembly.GetType('NitUnary',$true).GetMethod('Checked').Invoke($null,[object[]]@([int]::MinValue))}catch{if($_.Exception.GetBaseException() -isnot [OverflowException]){throw};$overflow=$true}
+    if(!$overflow){throw 'Declared checked signed overflow was lost'}
+    $count++
+    foreach($method in [NitIndex].GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly')){
+        [Reflection.MethodInfo]$candidate=$assembly.GetType('NitIndex',$true).GetMethod($method.Name)
+        foreach($index in [int[]]@(0,-1)){
+            [int[]]$a=@(2,3);[int[]]$b=@(2,3)
+            [object[]]$args1=[object[]]::new($method.GetParameters().Length);[object[]]$args2=[object[]]::new($args1.Length)
+            $args1[0]=$a;$args2[0]=$b
+            if($args1.Length -eq 2){$args1[1]=$index;$args2[1]=$index}
+            $expected=$method.Invoke($null,$args1);$actual=$candidate.Invoke($null,$args2)
+            if(![object]::Equals($expected,$actual) -or ![Linq.Enumerable]::SequenceEqual[int]($a,$b)){throw "Indexed assignment differs: $($method.Name)"}
+            $count++
+        }
+    }
+    [type]$side=$assembly.GetType('NitSideEffects',$true)
+    foreach($name in [string[]]@('Constant','Dynamic','Statement','BooleanElement')){
+        [object[]]$arguments=[object[]]@()
+        if($name -ceq 'Statement'){$arguments=[object[]]@(-2)}
+        elseif($name -ceq 'BooleanElement'){$arguments=[object[]]::new(1);$arguments[0]=[bool[]]@($true)}
+        $expected=[NitSideEffects].GetMethod($name).Invoke($null,$arguments)
+        $actual=$side.GetMethod($name).Invoke($null,$arguments)
+        if(![object]::Equals($expected,$actual)){throw "$name expected $expected actual $actual"}
+        $count++
+    }
+    [byte[]]$body=$side.GetMethod('BooleanElement').GetMethodBody().GetILAsByteArray()
+    if(![Linq.Enumerable]::Contains[byte]($body,[byte][Reflection.Emit.OpCodes]::Ldelem_U1.Value)){throw 'Boolean element load does not zero extend'}
+    $count++
+    if([object]::Equals([NitSideEffects]::Constant(),178)){throw 'Perturbed expected value was accepted'}
+    "PASS $count lowering comparisons and declared overflow/opcode controls; SHA256 $((Get-FileHash $output).Hash)"
+}finally{if($null -ne $selection){$selection.GetType()::Close($selection)}}
+'@)
+    [PscSourceResource]::new('Tests/LoweringEdges/Test-MetadataEdges.ps1', @'
+param([string]$Compiler,[string]$Work)
+$ErrorActionPreference='Stop'
+$null=[IO.Directory]::CreateDirectory($Work)
+$api=. $Compiler -Mode Api
+$assembly=[Reflection.Emit.PersistedAssemblyBuilder]::new([Reflection.AssemblyName]::new('NitInspect'),[object].Assembly)
+$module=$assembly.DefineDynamicModule('NitInspect')
+$owner=$module.DefineType('NitInspect',[Reflection.TypeAttributes]'Public,Interface,Abstract')
+$null=$owner.DefineMethod('NoBody',[Reflection.MethodAttributes]'Public,Virtual,Abstract,NewSlot,HideBySig',[void],[type[]]@())
+$null=$owner.CreateType()
+$bodyType=$module.DefineType('NitBody',[Reflection.TypeAttributes]'Public,Abstract,Sealed')
+$body=$bodyType.DefineMethod('Body',[Reflection.MethodAttributes]'Public,Static',[int],[type[]]@())
+$il=$body.GetILGenerator();$il.Emit([Reflection.Emit.OpCodes]::Ldc_I4_7);$il.Emit([Reflection.Emit.OpCodes]::Ret)
+$null=$bodyType.CreateType()
+$path=Join-Path $Work 'NitInspect.dll';$assembly.Save($path)
+[int]$failed=0
+try{
+ $r=Test-LoweredAssembly -AssemblyPath $path -MethodNames @('NoBody','Body')
+ if($r.Methods.Length -ne 2 -or $r.Methods[0].Prepared -or $null -ne $r.Methods[0].IL -or !$r.Methods[1].Prepared -or $r.Methods[1].IL.Length -eq 0){throw 'Incorrect mixed-body inspection'}
+ 'PASS abstract method inspection'
+}catch{$failed++;"FAIL abstract method inspection: $($_.Exception.GetBaseException().Message)"}
+try{
+ $refused=$false
+ try{$null=Import-PscCilAssembly -MetadataOnly -AssemblyPath (Join-Path $Work 'missing.dll') -ClassName Missing -MethodNames @('Missing') -OutputPath (Join-Path $Work 'not-written.dll')}catch{if($_.Exception.GetBaseException() -isnot [NotSupportedException]){throw};$refused=$true}
+ if(!$refused){throw 'No refusal'}
+ 'PASS metadata-only mode refusal precedes file access'
+}catch{$failed++;"FAIL metadata-only mode refusal: $($_.Exception.GetBaseException().Message)"}
+foreach($text in [string[]]@('',"class Probe {}`n")){
+ $file=Join-Path $Work ('document-'+$text.Length+'.ps1');[IO.File]::WriteAllText($file,$text)
+ try{
+  $doc=$api.OpenDocument($file)
+  if($null -ne $doc.DeclarationAt($doc.LineCount(),1)){throw 'Unexpected declaration'}
+  $refused=$false;try{$null=$doc.DeclarationAt($doc.LineCount(),2)}catch{if($_.Exception.GetBaseException() -isnot [ArgumentOutOfRangeException]){throw};$refused=$true}
+  if(!$refused){throw 'Invalid column accepted'}
+  "PASS document length $($text.Length) empty terminal line"
+ }catch{$failed++;"FAIL document length $($text.Length): $($_.Exception.GetBaseException().Message)"}
+}
+if($failed){exit 1}
+'@)
+    [PscSourceResource]::new('Tests/LoweringEdges/Test-MvidCoordinate.ps1', @'
+param([string]$Compiler,[string]$InputPath)
+$ErrorActionPreference='Stop'
+$api=. $Compiler -Mode Api
+$bytes=[IO.File]::ReadAllBytes($InputPath)
+$s=[IO.MemoryStream]::new($bytes,$false);$p=[Reflection.PortableExecutable.PEReader]::new($s)
+try{$r=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($p);$guid=$r.GetGuid($r.GetModuleDefinition().Mvid).ToByteArray()}finally{$p.Dispose();$s.Dispose()}
+[byte[]]$same=Set-DeterministicMvid $bytes
+if(![Linq.Enumerable]::SequenceEqual[byte]($bytes,$same)){throw 'Ordinary deterministic image changed'}
+'PASS ordinary deterministic image unchanged'
+[byte[]]$overlay=[byte[]]::new($bytes.Length+16);[Array]::Copy($bytes,$overlay,$bytes.Length);[Array]::Copy($guid,0,$overlay,$bytes.Length,16)
+[byte[]]$changed=Set-DeterministicMvid $overlay
+[byte[]]$tail=[byte[]]::new(16);[Array]::Copy($changed,$bytes.Length,$tail,0,16)
+if(![Linq.Enumerable]::SequenceEqual[byte]($guid,$tail)){throw 'Non-MVID duplicate changed'}
+$s=[IO.MemoryStream]::new($changed,$false);$p=[Reflection.PortableExecutable.PEReader]::new($s)
+try{$r=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($p);if([Guid]::new($guid) -eq $r.GetGuid($r.GetModuleDefinition().Mvid)){throw 'MVID slot did not change'}}finally{$p.Dispose();$s.Dispose()}
+'PASS duplicate GUID overlay preserved and only metadata slot replaced'
+[byte[]]$again=Set-DeterministicMvid $changed
+if(![Linq.Enumerable]::SequenceEqual[byte]($changed,$again)){throw 'Determinism failed'}
+'PASS repeated normalization exact'
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -17252,8 +17435,8 @@ function ConvertTo-PowerShellType {
         $constructor = $Type.GetConstructor([Type[]]@([string]))
         if ($null -ne $constructor) { return $script:ExpressionNewMethod.Invoke($null, [object[]]@($constructor, [Linq.Expressions.Expression[]]@($Expression))) }
     }
-    # A dynamically typed object or string to [bool] uses the same truth semantics as a predicate.
-    if ($Type -eq [bool] -and ($from -eq [object] -or $from -eq [string])) {
+    # Dynamic object, string, Char, Enum and Decimal casts use the existing predicate semantics.
+    if ($Type -eq [bool] -and ($from -eq [object] -or $from -eq [string] -or $from -eq [char] -or $from.IsEnum -or $from -eq [decimal])) {
         return New-PredicateTruth -Value $Expression
     }
     # A number to [bool], as PowerShell converts it: $true when it is not zero (NaN is not zero).
@@ -17704,7 +17887,8 @@ function New-PowerShellArrayIndex {
     param(
         [Parameter(Mandatory)][Linq.Expressions.Expression] $Array,
         [Parameter(Mandatory)][Linq.Expressions.Expression] $Index,
-        [Parameter(Mandatory)][hashtable] $Scope
+        [Parameter(Mandatory)][hashtable] $Scope,
+        [switch]$Capture
     )
     $setup = [System.Collections.Generic.List[Linq.Expressions.Expression]]::new()
     if ($Index.Type -ne [int]) { $Index = ConvertTo-PowerShellType -Expression $Index -Type ([int]) }
@@ -17713,16 +17897,18 @@ function New-PowerShellArrayIndex {
     # A string's characters follow the same rule, through its Chars indexer and Length.
     $indexer = if ($Array.Type.IsArray) { $null } elseif ($Array.Type -eq [string]) { [string].GetProperty('Chars') } else { Get-IntIndexer $Array.Type }
     $access = { param($target, $at) if ($indexer) { [Linq.Expressions.Expression]::MakeIndex($target, $indexer, [Linq.Expressions.Expression[]]@($at)) } else { [Linq.Expressions.Expression]::ArrayAccess($target, $at) } }
-    if ($Index -is [Linq.Expressions.ConstantExpression] -and [int]$Index.Value -ge 0) {
+    [bool]$constantIndex = $Index -is [Linq.Expressions.ConstantExpression] -and [int]$Index.Value -ge 0
+    if ($constantIndex -and !$Capture) {
         return [pscustomobject]@{ Setup = $setup; Access = (& $access $Array $Index) }
     }
     $id = $Scope.DeclaredLocals.Count
-    if ($Array -isnot [Linq.Expressions.ParameterExpression]) {
+    if ($Capture -or $Array -isnot [Linq.Expressions.ParameterExpression]) {
         $arrayTemp = [Linq.Expressions.Expression]::Variable($Array.Type, "indexArray$id")
         $Scope.DeclaredLocals.Add($arrayTemp)
         $setup.Add([Linq.Expressions.Expression]::Assign($arrayTemp, $Array))
         $Array = $arrayTemp
     }
+    if ($constantIndex) { return [pscustomobject]@{ Setup = $setup; Access = (& $access $Array $Index) } }
     if ($Index -isnot [Linq.Expressions.ParameterExpression]) {
         $indexTemp = [Linq.Expressions.Expression]::Variable([int], "indexValue$id")
         $Scope.DeclaredLocals.Add($indexTemp)
@@ -17734,6 +17920,12 @@ function New-PowerShellArrayIndex {
         [Linq.Expressions.Expression]::LessThan($Index, [Linq.Expressions.Expression]::Constant(0)),
         [Linq.Expressions.Expression]::Add($Index, $length),
         $Index)
+    if ($Capture) {
+        $captured = [Linq.Expressions.Expression]::Variable([int], "indexAdjusted$id")
+        $Scope.DeclaredLocals.Add($captured)
+        $setup.Add([Linq.Expressions.Expression]::Assign($captured, $adjusted))
+        $adjusted = $captured
+    }
     [pscustomobject]@{ Setup = $setup; Access = (& $access $Array $adjusted) }
 }
 
@@ -19668,6 +19860,14 @@ function Convert-AstExpression {
         $operand = Convert-AstExpression -Node $Node.Child -Scope $Scope
         switch ($Node.TokenKind) {
             ([System.Management.Automation.Language.TokenKind]::Minus)   {
+                if ($operand.Type -in [sbyte], [byte], [short], [ushort]) {
+                    $operand = [PowerShellNumericOperands]::As($operand, [int])
+                } elseif ($operand.Type -in [uint], [ulong]) {
+                    # Keep one declared result type even at unsigned zero, where SMA retains the unsigned type.
+                    return [Linq.Expressions.Expression]::Subtract([Linq.Expressions.Expression]::Constant([double]0), [PowerShellNumericOperands]::As($operand, [double]))
+                } elseif ($operand.Type -eq [single]) {
+                    $operand = [PowerShellNumericOperands]::As($operand, [double])
+                }
                 if ($operand.Type -in $script:IntegralTypes) { return [Linq.Expressions.Expression]::NegateChecked($operand) }
                 return [Linq.Expressions.Expression]::Negate($operand)
             }
@@ -20670,7 +20870,7 @@ function Convert-AstStatement {
                 if (-not ($arrayExpr.Type.IsArray -and $arrayExpr.Type.GetArrayRank() -eq 1) -and $null -eq (Get-IntIndexer $arrayExpr.Type)) {
                     throw "[{0}:{1}] Compound assignment into non-array type '{2}' is not supported." -f $Statement.Extent.StartLineNumber, $Statement.Extent.StartColumnNumber, $arrayExpr.Type.FullName
                 }
-                $element = New-PowerShellArrayIndex -Array $arrayExpr -Index (Convert-AstExpression -Node $leftNode.Index -Scope $Scope) -Scope $Scope
+                $element = New-PowerShellArrayIndex -Array $arrayExpr -Index (Convert-AstExpression -Node $leftNode.Index -Scope $Scope) -Scope $Scope -Capture
                 $right = Convert-AstExpression -Node $Statement.Right -Scope $Scope
                 $operandLeft = $element.Access
                 $widened = $script:PscEnvironment.Get([PscBindingTarget]::NumericOperands).Bind([PscOperatorKind]::Arithmetic, $operandLeft, $right)
@@ -20681,7 +20881,6 @@ function Convert-AstStatement {
                 }
                 $combined = New-PowerShellArithmetic -Operator $compound -Left $operandLeft -Right $right
                 $element.Setup.Add([Linq.Expressions.Expression]::Assign($element.Access, (ConvertTo-PowerShellType -Expression $combined -Type $element.Access.Type)))
-                $element.Setup.Add([Linq.Expressions.Expression]::Empty())
                 return [Linq.Expressions.Expression]::Block([Linq.Expressions.Expression[]]$element.Setup.ToArray())
             }
             # The target is read and then written, so it must be a variable or a chain of field reads off a
@@ -20736,7 +20935,6 @@ function Convert-AstStatement {
             $store = [Linq.Expressions.Expression]::Assign($element.Access, $valExpr)
             if ($element.Setup.Count -eq 0) { return $store }
             $element.Setup.Add($store)
-            $element.Setup.Add([Linq.Expressions.Expression]::Empty())
             return [Linq.Expressions.Expression]::Block([Linq.Expressions.Expression[]]$element.Setup.ToArray())
         }
 
@@ -21709,33 +21907,25 @@ function Set-DeterministicMvid {
     $peReader = [System.Reflection.PortableExecutable.PEReader]::new($stream)
     try {
         $reader = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($peReader)
-        $current = $reader.GetGuid($reader.GetModuleDefinition().Mvid).ToByteArray()
+        [Reflection.Metadata.GuidHandle]$handle = $reader.GetModuleDefinition().Mvid
+        if ($handle.IsNil) { throw 'The module has no version identifier.' }
+        [long]$heapStart = [Reflection.Metadata.Ecma335.MetadataReaderExtensions]::GetHeapMetadataOffset($reader,[Reflection.Metadata.Ecma335.HeapIndex]::Guid)
+        [long]$heapSize = [Reflection.Metadata.Ecma335.MetadataReaderExtensions]::GetHeapSize($reader,[Reflection.Metadata.Ecma335.HeapIndex]::Guid)
+        [long]$slot = ([long][Reflection.Metadata.Ecma335.MetadataTokens]::GetHeapOffset($handle) - 1) * 16
+        [long]$metadataStart = $peReader.PEHeaders.MetadataStartOffset
+        [long]$metadataSize = $peReader.PEHeaders.MetadataSize
+        if ($slot -lt 0 -or $slot + 16 -gt $heapSize -or $heapStart -lt 0 -or $heapStart + $heapSize -gt $metadataSize -or $metadataStart -lt 0 -or $metadataStart + $metadataSize -gt $result.Length) {
+            throw 'The module version identifier lies outside the CLI GUID heap.'
+        }
+        [int]$offset = $metadataStart + $heapStart + $slot
+        [byte[]]$current = [byte[]]::new(16)
+        [Array]::Copy($result,$offset,$current,0,16)
+        if ([Guid]::new($current) -ne $reader.GetGuid($handle)) { throw 'The module version identifier coordinate differs from metadata.' }
     }
     finally {
         $peReader.Dispose()
         $stream.Dispose()
     }
-
-    # Locate the exact 16-byte MVID occurrence in the binary
-    $matches = [System.Collections.Generic.List[int]]::new()
-    for ($i = 0; $i -le ($result.Length - 16); $i++) {
-        if ($result[$i] -ne $current[0]) { continue }
-        $same = $true
-        for ($j = 1; $j -lt 16; $j++) {
-            if ($result[$i + $j] -ne $current[$j]) {
-                $same = $false
-                break
-            }
-        }
-        if ($same) {
-            $matches.Add($i)
-        }
-    }
-
-    if ($matches.Count -ne 1) {
-        throw "The module version id appears $($matches.Count) times in the assembly; exactly one occurrence is required."
-    }
-    $offset = $matches[0]
 
     # Blank the 16 MVID bytes for hashing
     $blanked = [byte[]]$result.Clone()
@@ -22104,7 +22294,7 @@ function Write-IlArrayLoad([Reflection.Emit.ILGenerator]$IL, [Type]$ElementType)
     if ($ElementType -eq [short]) { $IL.Emit([Reflection.Emit.OpCodes]::Ldelem_I2); return }
     if ($ElementType -eq [ushort]) { $IL.Emit([Reflection.Emit.OpCodes]::Ldelem_U2); return }
     if ($ElementType -eq [long]) { $IL.Emit([Reflection.Emit.OpCodes]::Ldelem_I8); return }
-    if ($ElementType -eq [bool]) { $IL.Emit([Reflection.Emit.OpCodes]::Ldelem_I1); return }
+    if ($ElementType -eq [bool]) { $IL.Emit([Reflection.Emit.OpCodes]::Ldelem_U1); return }
     if (-not $ElementType.IsValueType) { $IL.Emit([Reflection.Emit.OpCodes]::Ldelem_Ref); return }
     $IL.Emit([Reflection.Emit.OpCodes]::Ldelem, (Get-IlType $ElementType))
 }
@@ -22569,7 +22759,7 @@ function Write-IlExpression {
     # 8. Unary Negate
     if ($Expr -is [Linq.Expressions.UnaryExpression] -and $Expr.NodeType -eq [Linq.Expressions.ExpressionType]::Negate) {
         Write-IlExpression -IL $IL -Expr $Expr.Operand -Context $Context
-        $IL.Emit([Reflection.Emit.OpCodes]::Neg)
+        if ($null -ne $Expr.Method) { $IL.Emit([Reflection.Emit.OpCodes]::Call, (Get-IlMember $Expr.Method)) } else { $IL.Emit([Reflection.Emit.OpCodes]::Neg) }
         return
     }
 
@@ -24643,7 +24833,7 @@ Conform streams child stdout and stderr to the invoking host as they become avai
 
 ## Compiler and runtime
 
-- **Managed:** SMA AST and typed expression lowering, deterministic IL emission, static graph/data realization, reachability and fixed-parameter specialization. Untyped method and function locals may infer independent typed storage in disjoint statement blocks only when each region unconditionally overwrites the local before any reference and every reference belongs to such a region. The analysis retains original AST referents; explicit casts or constraints, qualified or captured references, parameters, foreach binders and cross-region live values retain the existing lowering behavior. A null-initialized local can use a single inferred reference slot when an unconditional null entry dominates every reference in its containing statement block and all later direct writes are null or have the same proven reference result. Function captures consume retained output proofs; source-owned method calls consume their acquired STS signature result invariant without selecting an overload. Constructors of admitted source types contribute that type. One proven local can supply another local's receiver; unresolved cycles, mixed or unknown results, inherited method targets, rebinding through unsupported lvalues and explicit constraints or escapes remain outside this proof. Each lowered write must exactly agree with the proof; null is stored without conversion. `Tests/Test-NullLocal.ps1` compares SMA with authoring, resident and borrowed compilation and refusal controls. This is bounded storage inference, not general flow-join, sequential reassignment or dynamic local support. Positive `-is` tests of object-typed local or parameter storage against closed vector-array or source-owned class types refine reads in a directly guarded true region or on the right of `-and` when the original binding cannot be reassigned there or escape by reference in the owner. Parenthesized direct tests and positive tests in nested conjunctions refine the following right operand or true branch when the complete guard and continuation preserve the binding. Every conjunct must succeed; the full guard is examined for intervening writes, unsupported variable regions and reference escape. Multiple distinct proven bindings can coexist; existing class member binding is unchanged. Original storage and short-circuit evaluation are preserved. No refinement from disjunction, negation, unproven mutations, general flow joins or new interface binding is admitted. `Tests/Test-CompilerCaptureConjunction.ps1` compares both compiler fixes with independent stock PowerShell execution and includes negative shadow, mutation, negation and disjunction controls. `Tests/Test-GuardedClassBinding.ps1` compares SMA, authoring, resident and borrowed execution, short-circuit counts, and refusal controls. Function-output inference distinguishes fallthrough, return, break, continue and throw using typed path outcomes. An admitted path has one terminal write; a freshly initialized vector of at least two elements proves an `object[]` capture, not the original vector element type. Same-capture branches and direct function forwarding preserve that type; early returns in loops are counted when repeatable and break paths write nothing. Variable-size vectors, zero/one versus multiple output joins, and unproven repeated writes retain the existing unknown result. Explicit null terminal writes can join a proven scalar reference type without changing capture storage or the output ABI. Unsealed references require an exact non-enumerable construction or the selected static source method to prove that each return is null or a fresh instance, including a stable local initialized once before use. A method result type alone does not prove that an enumerable subtype cannot escape. Unknown origin, rebinding and reference escape remain unproven. Method expression statements whose admitted lowering returns Void do not write to the function output; a first-pass ambiguous path count is reconsidered using the same lowered expression evidence. Value-producing method calls still count as writes. `Tests/Test-OutputCapture.ps1` compares SMA with authoring, resident and retained program-graph compilation and exercises refusal controls. String-left `*` and `*=` lower as repetition with declared integral, Single, Double, Decimal, Char or Boolean counts, converted to Int32 using SMA scalar conversion rules. Operand evaluation remains left-to-right and once, null-left propagates, a negative count throws, and UTF-16 capacity is checked before allocation. Text, dynamic or nullable counts are not admitted by this increment. The projected `Tests/Test-Repetition.ps1` compares SMA and all three managed compilation paths, including failure categories and explicit overflow and perturbation controls. The supplementary projected `Tests/Test-RefinementBinding.ps1` compares interpreted, authoring, resident and borrowed execution and rejects unproven reads. Predicate loops support `while`, `do ... while` and `do ... until` in the existing typed statement and output lowering. Post-test loops enter the body first and direct unlabeled continue to the tail predicate, while break and return bypass it. The supplementary projected `Tests/Test-PostTestBinding.ps1` compares SMA, authoring, resident and borrowed execution. Labeled transfers remain unsupported. Character membership (`-in`, `-cin` and negated forms) admits typed character and string vectors and homogeneous literal vectors. It preserves the collection element comparison domain: invariant linguistic string comparison or UTF-16 character equality with invariant uppercase for insensitive comparison. The collection is evaluated first, then the searched operand, each once before the search, matching SMA membership evaluation. Heterogeneous and dynamically typed collections remain outside this character membership profile. The supplementary projected `Tests/Test-MembershipBinding.ps1` compares interpreted and three managed compilation paths.
+- **Managed:** SMA AST and typed expression lowering, deterministic IL emission, static graph/data realization, reachability and fixed-parameter specialization. Untyped method and function locals may infer independent typed storage in disjoint statement blocks only when each region unconditionally overwrites the local before any reference and every reference belongs to such a region. The analysis retains original AST referents; explicit casts or constraints, qualified or captured references, parameters, foreach binders and cross-region live values retain the existing lowering behavior. A null-initialized local can use a single inferred reference slot when an unconditional null entry dominates every reference in its containing statement block and all later direct writes are null or have the same proven reference result. Function captures consume retained output proofs; source-owned method calls consume their acquired STS signature result invariant without selecting an overload. Constructors of admitted source types contribute that type. One proven local can supply another local's receiver; unresolved cycles, mixed or unknown results, inherited method targets, rebinding through unsupported lvalues and explicit constraints or escapes remain outside this proof. Each lowered write must exactly agree with the proof; null is stored without conversion. `Tests/Test-NullLocal.ps1` compares SMA with authoring, resident and borrowed compilation and refusal controls. This is bounded storage inference, not general flow-join, sequential reassignment or dynamic local support. Positive `-is` tests of object-typed local or parameter storage against closed vector-array or source-owned class types refine reads in a directly guarded true region or on the right of `-and` when the original binding cannot be reassigned there or escape by reference in the owner. Parenthesized direct tests and positive tests in nested conjunctions refine the following right operand or true branch when the complete guard and continuation preserve the binding. Every conjunct must succeed; the full guard is examined for intervening writes, unsupported variable regions and reference escape. Multiple distinct proven bindings can coexist; existing class member binding is unchanged. Original storage and short-circuit evaluation are preserved. No refinement from disjunction, negation, unproven mutations, general flow joins or new interface binding is admitted. `Tests/Test-CompilerCaptureConjunction.ps1` compares both compiler fixes with independent stock PowerShell execution and includes negative shadow, mutation, negation and disjunction controls. `Tests/Test-GuardedClassBinding.ps1` compares SMA, authoring, resident and borrowed execution, short-circuit counts, and refusal controls. Function-output inference distinguishes fallthrough, return, break, continue and throw using typed path outcomes. An admitted path has one terminal write; a freshly initialized vector of at least two elements proves an `object[]` capture, not the original vector element type. Same-capture branches and direct function forwarding preserve that type; early returns in loops are counted when repeatable and break paths write nothing. Variable-size vectors, zero/one versus multiple output joins, and unproven repeated writes retain the existing unknown result. Explicit null terminal writes can join a proven scalar reference type without changing capture storage or the output ABI. Unsealed references require an exact non-enumerable construction or the selected static source method to prove that each return is null or a fresh instance, including a stable local initialized once before use. A method result type alone does not prove that an enumerable subtype cannot escape. Unknown origin, rebinding and reference escape remain unproven. Method expression statements whose admitted lowering returns Void do not write to the function output; a first-pass ambiguous path count is reconsidered using the same lowered expression evidence. Value-producing method calls still count as writes. `Tests/Test-OutputCapture.ps1` compares SMA with authoring, resident and retained program-graph compilation and exercises refusal controls. String-left `*` and `*=` lower as repetition with declared integral, Single, Double, Decimal, Char or Boolean counts, converted to Int32 using SMA scalar conversion rules. Operand evaluation remains left-to-right and once, null-left propagates, a negative count throws, and UTF-16 capacity is checked before allocation. Text, dynamic or nullable counts are not admitted by this increment. The projected `Tests/Test-Repetition.ps1` compares SMA and all three managed compilation paths, including failure categories and explicit overflow and perturbation controls. The supplementary projected `Tests/Test-RefinementBinding.ps1` compares interpreted, authoring, resident and borrowed execution and rejects unproven reads. Predicate loops support `while`, `do ... while` and `do ... until` in the existing typed statement and output lowering. Post-test loops enter the body first and direct unlabeled continue to the tail predicate, while break and return bypass it. The supplementary projected `Tests/Test-PostTestBinding.ps1` compares SMA, authoring, resident and borrowed execution. Labeled transfers remain unsupported. Character membership (`-in`, `-cin` and negated forms) admits typed character and string vectors and homogeneous literal vectors. It preserves the collection element comparison domain: invariant linguistic string comparison or UTF-16 character equality with invariant uppercase for insensitive comparison. The collection is evaluated first, then the searched operand, each once before the search, matching SMA membership evaluation. Heterogeneous and dynamically typed collections remain outside this character membership profile. The supplementary projected `Tests/Test-MembershipBinding.ps1` compares interpreted and three managed compilation paths. Explicit scalar Boolean conversions of Char, Enum and Decimal use the existing predicate semantics. Unary negation promotes narrow integers to Int32 and Single to Double, preserves checked signed Int32/Int64 overflow and lowers unsigned UInt32/UInt64 to a fixed Double result (including positive Double zero, where SMA instead preserves the original unsigned type). Decimal negation invokes the bound operator. Indexed assignment expressions retain their stored value after setup; compound assignment captures the receiver and normalized index before the read/modify/write so computed receivers and indexes are not reacquired. Boolean vector loads use the unsigned byte opcode. The supplementary projected `Tests/LoweringEdges/Test-LoweringEdges.ps1` compares SMA with managed lowering and separately asserts declared overflow and unsigned-zero behavior; it also checks side effects, storage and Boolean element emission. `Tests/LoweringEdges/Test-MetadataEdges.ps1` checks mixed abstract/managed inspection, metadata-only mode refusal and empty terminal source lines. Inspect reads IL only for nonzero CIL RVAs; explicit selected-method JIT preparation still uses the trusted CLR load path. `Tests/LoweringEdges/Test-MvidCoordinate.ps1` checks deterministic MVID normalization of an emitted DLL, including an identical GUID elsewhere in the image. MVID normalization uses the metadata reader's GUID heap coordinate rather than scanning image content.
 - **Native:** pinned Windows NativeAOT compiler plus PSC COFF linker; direct CIL-to-IR-to-x64 ELF leaf emission and decoded-byte ABI checks. The direct backend does not yet replace ILC for general programs.
 - **Faculties:** `HandleTable`, `DiscoveryMechanisms`, `ScriptType`, `PrimitiveConversion`, `ObjectDispatch`, `NativeEncoding`, `ElfEncoding`. Build with `-Mode BuildRuntime`. All seven faculties lower selected original declarations from the retained module inventory, including nested declaration scopes. Explicit dependency realizations map to their source definitions for signature binding. For admitted exact and closed numeric bindings, persisted dependency methods and explicit constructors select their original STS member first, then match the exact CLR realization by parameter and result references. Ambiguity and realization mismatch are refused; unsupported binding profiles still use the existing CLR compatibility path. BuildRuntime resolves the declared dependency order and builds all faculties in one isolated coordinator with one retained source acquisition, keeping faculty assembly identities out of the caller. Within that coordinator, dependency signature binding consumes the original contracts retained from preceding faculty builds; independent BuildFaculty calls acquire contracts for their own source scope. `BuildRuntime -CompilerRuntimeDirectory <bootstrap> -RuntimeDirectory <empty-output>` admits the existing no-contract compiler realization, composes the original resident dependency scopes without merging their descriptors, and rebuilds all eight artifacts in a separate directory. It refuses missing or incompatible admission receipts, nonempty output directories and external contract inputs. The coordinator acquires its declaration inventory once, uses retained persisted dependency witnesses, retires completed graph scopes outside the remaining transitive dependency closure in reverse order, and closes the admitted session. Selected lowering scopes do not replace the complete source scope. The lowerer returns its exact completed selection to the coordinator, and dependent function scopes are retained by their resolving source context. CLR compatibility projections have their own namespace; emitted types keep their original names and the compiler retains source names in its declaration scope. BuildRuntime without contract inputs also builds the compiler-private `compiler/CompilerDeclarations.dll` and writes a version 2 local selection receipt for it and HandleTable, ScriptType and PrimitiveConversion. The seven public faculty files and their dependency closure are unchanged. The compiled selection path verifies source, CoreLib, SMA, the existing TypeConverter framework dependency and all four admitted assembly digests once, loads the exact bytes in a private collectible context, and invokes typed delegates. Version 1 receipts require rebuilding. Missing or incompatible receipts refuse that path; no implicit interpreted fallback is permitted after selection is requested. Without an explicit directory the authoring selector is unchanged. The receipt identifies a trusted local build; it is not a signature or independent admission proof. This is explicit compiler self-consumption, not full startup activation. `PscApi.AcquireSelection(api,directory)` acquires an explicit resident selection session from the API source revision. `PscRuntimeSelection.Select(session,signatures,sources)` reuses the admitted selector without reading artifacts again; `Close(session)` withdraws it and requests context unloading. Resident structural specialization accepts the same session as `-RuntimeSelection`, and does not close a caller-owned session. CLI Compile with an explicit `-RuntimeDirectory` uses `Invoke-PscCompile` to acquire one session before lowering, supply it to both structural specialization and ordinary managed lowering (including the managed precursor of Native), and close it in a finally boundary before returning the managed result. The session remains inside the authoring operation, not the process dispatcher. Even an exact-only compilation refuses a missing or incompatible receipt when explicitly requested. Without an explicit directory CLI Compile retains interpreted selection. The retained session may also be supplied to `Export-LoweredAssembly -RuntimeSelection`: ordinary source static/instance calls and explicit constructors use session-owned compiled STS exact and numeric binding and retain the original CLR projection witnesses. Method closure, initializer lowering and recursive function-output inference use the same session; by default a selected compilation owns fresh declaration scopes, including their existing inference caches. `Export-LoweredAssembly -SourceAst <original-root> -RuntimeSelection <session> -RetainedScope <scope>` instead borrows a live resident source graph with a temporary CLR compatibility projection. The original AST, ordered class and enum selection, session and dependency scope must match exactly; acquire any rewritten record source before borrowing. The graph remains caller-owned on success or failure; `RealizedScope` ownership transfer is not admitted with `RetainedScope`. Synthetic function scopes acquire temporary graphs by default. For repeated program compilation, acquire the existing program function class with `Get-ScriptFunctionClass -Root <original-root> -Program`, then `Get-DeclarationScope -Root <function-class-parent-root> -Resolving <source-scope> -RuntimeSelection <session>`. Supply that dependent scope as `-RetainedFunctionScope` together with `-RetainedScope` and `-Program`. Both graphs remain caller-owned and acquire no replacement graphs; the dependent CLR projection resolves against the fresh source CLR projection. Explicit reprojection may substitute only a live projection of the identical direct dependency graph. Function provenance is retained with the scope, independent of active synthetic class caches. Ordinary lowering resolves function source, class and program entry from its selected declarations; borrowed compilation uses the retained referents without reading or displacing the acquisition dictionaries. External acquisition and inference retain identity-keyed conditional weak indexes. Live source or synthetic AST referents preserve their relationships, including null cache entries and parameterless program entries, but the indexes do not own abandoned source or synthetic ASTs. Retained scopes continue to own their declaration evidence and graph withdrawal remains explicit. The resolving source may be any live projection of the identical source graph. Function inference remains projection-local; withdraw the dependent graph before its source graph. Ordinary resident lowering tracks every graph it acquires, including incomplete projections; it withdraws temporary scopes in reverse acquisition order and removes their cache entries on success or failure. An explicit successful RealizedScope handoff retains only the selected graph; caller-owned dependency and declaration scopes are not withdrawn. CLR compatibility projections are collectible. `Get-DeclarationScope -Root <original-root> -RuntimeSelection <session> -RealizationOf <scope>` creates a separate compatibility projection from a live retained graph, including the original enum selection and dependencies; it neither replaces the root cache nor acquires another STS graph. Existing callers may retain prior CLR witnesses, which become eligible for reclamation when no longer referenced. Graph withdrawal remains independent of these witnesses. `PscScriptTypeAcquisition` constructs descriptors directly from the original SMA AST declarations in the selected execution domain. A resident scope stores only its owning session, scope and source coordinates, and CLR projection witnesses; it does not construct an interpreted descriptor graph. The compiled graph retains original imported semantic referents, not their AST ownership. CLR signature projection realizes retained source referents and recursive CTS references without AST evidence; unresolved names retain the compatibility name resolution path. Resident acquisition appends selected source enums after class coordinates, retaining enum identity, underlying integral CTS reference and ordered exact constant values. Enum references use the same source owner map, including imported and reprojected enums; CLR compatibility projection and persisted emission consume the same typed enum shape from the acquired definitions, including exact full-width constants. Resident shape retrieval uses graph coordinates without reacquiring AST initializers; the authoring adapter uses the same enum acquisition operation. Source enum literal expressions bind through the acquired enum member names and exact values in the visible declaration scope; the CLR enum value is a typed expression witness, not the source of the constant. Resident literal binding uses the compiled STS member selector and transports only the selected coordinate, integral CTS type and exact constant; full enum shapes are used for construction, not resident expression binding. Source storage expressions select declared members through STS, validate the exact CLR field against the selected result reference, and follow the semantic base on inherited static or instance lookup. Resident storage binding realizes only the selected result or base, independent of transported signature and base projections; authoring retains compatibility name resolution where the class-only inventory requires it. Resident operation binding also realizes the selected name, parameters and result from the retained graph instead of transported signatures, while retaining coordinate-only inspection and the existing script-function switch compatibility path. Authoring operation binding independently validates the selected result projection against its retained semantic reference; unresolved forms use the existing authoring realization adapter. On a static or instance operation binding miss, distinguish a local operation outside the admitted conversion profile from absence, and select inherited source operations through the retained semantic base reference after checking its CLR realization. Constructors remain local; unsupported profiles retain existing compatibility behavior. Mixed fixed-arity CTS method and constructor overloads whose arguments and reachable parameter signatures are all admitted integral or floating types use one shared adapter to the existing ScriptType primitive selector, including its resident compiled realization when requested. Exact constructor acquisition uses ExactBinding, not CLR default-binder widening. The selected CTS operation is lowered with the existing argument conversions. CLR method groups containing ParamArrayAttribute vector parameters acquire ordinary and expanded forms from the declared metadata. The same ScriptType selector ranks effective parameter types, normal-versus-expanded forms and generic declaration specificity in authoring and resident execution. Existing structural generic inference closes eligible forms. The selected call retains its actual CTS member and an expansion coordinate; ordinary argument lowering converts each operand once and constructs the declared trailing vector only when required. Explicit compatible vectors retain identity. The supported conversion profile remains bounded; ref-like parameter collections, constructor parameter arrays and fully dynamic CTS binding are not covered by this increment. The supplementary projected `Tests/Test-ParamArrayBinding.ps1` compares SMA, authoring, resident and borrowed execution, plus ambiguity and conversion refusals. Exact CTS method signatures exposed on both a derived class and its base are selected only when a unique declaring class strictly descends from every competing owner; same-owner or unrelated ties remain refused. Other compatibility profiles are unchanged. An inherited static operation outside the admitted conversion profile uses its traversed semantic owner as the CTS compatibility receiver. A terminal source method miss permits CTS lookup on the verified System.Object base only, not on the source projection. Explicitly imported CTS enums without a source enum definition retain CLR binding. Binding, imports and graph withdrawal remain available without AST evidence. Caller-held declaration scopes retain their original ASTs. The compiled graph supplies typed acquisition, projection and binding results across the delegate boundary, with refusal status and diagnostic text instead of collectible exceptions. The authoring caller checks the selected member against its CLR realization. Graph scopes may be withdrawn individually through `PscRuntimeSelection.ReleaseGraph`; live importing scopes prevent withdrawal, and retired coordinates are never reused. Previously cached scope witnesses refuse subsequent operations rather than silently reacquiring a different semantic graph. A resident scope cannot import an authoring descriptor graph. ScriptType.dll remains independent of SMA; only the compiler-side adapter consumes AST evidence. Structural contracts can be erased at build time or retained as typed descriptors with revocable role bindings.
 - **Evidence:** differential tests, structural lint, Guard, non-loading binary queries and coverage. An observed call is not a universal binding proof; an ABI check is not a proof of arithmetic equivalence.
@@ -26202,6 +26392,7 @@ class PscDocument {
     [PscMatch] DeclarationAt([int]$line,[int]$column){
         $start=$this.LineStart($line);$end=$this.Length
         if($line -lt $this.LineCount()){$end=$this.LineStart($line+1)}
+        if($end -eq $start -and $column -eq 1){return $null}
         if($column -lt 1 -or $column -gt $end-$start){throw [ArgumentOutOfRangeException]::new('column')}
         $offset=$start+$column-1;$ast=$this.CurrentAst()
         $visitor=[PscSourceQueryVisitor]::new();$visitor.Spec=[PscQuerySpec]::Create([PscQueryKind]::Declaration,'','',[int]::MaxValue)
@@ -28401,6 +28592,7 @@ function Write-PscAcquiredCil([PscCilMethod] $Body,[Reflection.Emit.MethodBuilde
 }
 
 function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[string[]] $MethodNames,[string] $OutputPath,[bool] $Deterministic,[switch]$Ir,[switch]$Analyze,[switch]$NativeLeaf,[switch]$BorrowedCell,[switch]$MetadataOnly) {
+    if($MetadataOnly -and !$Analyze -and !$NativeLeaf){throw [NotSupportedException]::new('Metadata-only acquisition requires AnalyzeCilIr or NativeCil.')}
     if($BorrowedCell -and !$NativeLeaf){throw 'Borrowed cell ABI requires NativeCil'}
     if (!$AssemblyPath -or !$ClassName -or !$MethodNames.Length -or (!$OutputPath -and !$Analyze)) { throw 'ImportCil requires AssemblyPath, ClassName, MethodNames and OutputPath.' }
     $inputPath=[PscTreeText]::FullPath($AssemblyPath);$output='';if(!$Analyze){$output=[PscTreeText]::FullPath($OutputPath)}
@@ -28544,7 +28736,7 @@ function Test-LoweredAssembly {
                 $method.ClassName = $typeName; $method.Name = $inspectedMethodName
                 $method.Attributes = $methodDefinition.Attributes; $method.Implementation = $methodDefinition.ImplAttributes
                 $method.MetadataToken = [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$methodHandle)
-                if ($methodDefinition.RelativeVirtualAddress) { $method.IL = [Reflection.Metadata.PEReaderExtensions]::GetMethodBody($peReader, $methodDefinition.RelativeVirtualAddress).GetILBytes() }
+                if ($methodDefinition.RelativeVirtualAddress -and ($methodDefinition.ImplAttributes -band [Reflection.MethodImplAttributes]::CodeTypeMask) -eq [Reflection.MethodImplAttributes]::IL) { $method.IL = [Reflection.Metadata.PEReaderExtensions]::GetMethodBody($peReader, $methodDefinition.RelativeVirtualAddress).GetILBytes() }
                 $methods.Add($method)
             }
         }
@@ -28561,7 +28753,7 @@ function Test-LoweredAssembly {
     if ($MethodNames -and -not $smaReferenced) {
         $runtimeAssembly = [Reflection.Assembly]::LoadFrom($fullPath)
         foreach ($method in $methods) {
-            if (-not $method.IL.Length) { continue }
+            if ($null -eq $method.IL -or $method.IL.Length -eq 0) { continue }
             $runtimeMethod = $runtimeAssembly.ManifestModule.ResolveMethod($method.MetadataToken)
             if ($runtimeMethod.ContainsGenericParameters) { continue }
             [Runtime.CompilerServices.RuntimeHelpers]::PrepareMethod($runtimeMethod.MethodHandle)
