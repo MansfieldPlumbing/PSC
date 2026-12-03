@@ -10852,6 +10852,263 @@ class HexagonPatternEncoder {
 # Shared ELF32/64 records adapted from Pwsh setup.ps1 at
 # 515a49aebd6c7494fd27f7a9d0459ecd4f247470, lines 3680-3886.
 # Only target-neutral serialization lives here; Android/Hexagon policy belongs downstream.
+# JNI 1.6 function table for Android. The first four positions are reserved.
+# Pwsh 3b87442, modules/AndroidCanvas.psm1 (MIT), blob 406db2dc925d5e322293dd898ce3f1f50efdf8f8.
+# AOSP libnativehelper af5fd77f include_jni/jni.h, SHA-256 C88CE2CB6CE10378CD4C706A3A2AD017794AEDB9314DDCC341E39B470CDB601A.
+enum PscJniSlot {
+    GetVersion = 4
+    DefineClass = 5
+    FindClass = 6
+    FromReflectedMethod = 7
+    FromReflectedField = 8
+    ToReflectedMethod = 9
+    GetSuperclass = 10
+    IsAssignableFrom = 11
+    ToReflectedField = 12
+    Throw = 13
+    ThrowNew = 14
+    ExceptionOccurred = 15
+    ExceptionDescribe = 16
+    ExceptionClear = 17
+    FatalError = 18
+    PushLocalFrame = 19
+    PopLocalFrame = 20
+    NewGlobalRef = 21
+    DeleteGlobalRef = 22
+    DeleteLocalRef = 23
+    IsSameObject = 24
+    NewLocalRef = 25
+    EnsureLocalCapacity = 26
+    AllocObject = 27
+    NewObject = 28
+    NewObjectV = 29
+    NewObjectA = 30
+    GetObjectClass = 31
+    IsInstanceOf = 32
+    GetMethodID = 33
+    CallObjectMethod = 34
+    CallObjectMethodV = 35
+    CallObjectMethodA = 36
+    CallBooleanMethod = 37
+    CallBooleanMethodV = 38
+    CallBooleanMethodA = 39
+    CallByteMethod = 40
+    CallByteMethodV = 41
+    CallByteMethodA = 42
+    CallCharMethod = 43
+    CallCharMethodV = 44
+    CallCharMethodA = 45
+    CallShortMethod = 46
+    CallShortMethodV = 47
+    CallShortMethodA = 48
+    CallIntMethod = 49
+    CallIntMethodV = 50
+    CallIntMethodA = 51
+    CallLongMethod = 52
+    CallLongMethodV = 53
+    CallLongMethodA = 54
+    CallFloatMethod = 55
+    CallFloatMethodV = 56
+    CallFloatMethodA = 57
+    CallDoubleMethod = 58
+    CallDoubleMethodV = 59
+    CallDoubleMethodA = 60
+    CallVoidMethod = 61
+    CallVoidMethodV = 62
+    CallVoidMethodA = 63
+    CallNonvirtualObjectMethod = 64
+    CallNonvirtualObjectMethodV = 65
+    CallNonvirtualObjectMethodA = 66
+    CallNonvirtualBooleanMethod = 67
+    CallNonvirtualBooleanMethodV = 68
+    CallNonvirtualBooleanMethodA = 69
+    CallNonvirtualByteMethod = 70
+    CallNonvirtualByteMethodV = 71
+    CallNonvirtualByteMethodA = 72
+    CallNonvirtualCharMethod = 73
+    CallNonvirtualCharMethodV = 74
+    CallNonvirtualCharMethodA = 75
+    CallNonvirtualShortMethod = 76
+    CallNonvirtualShortMethodV = 77
+    CallNonvirtualShortMethodA = 78
+    CallNonvirtualIntMethod = 79
+    CallNonvirtualIntMethodV = 80
+    CallNonvirtualIntMethodA = 81
+    CallNonvirtualLongMethod = 82
+    CallNonvirtualLongMethodV = 83
+    CallNonvirtualLongMethodA = 84
+    CallNonvirtualFloatMethod = 85
+    CallNonvirtualFloatMethodV = 86
+    CallNonvirtualFloatMethodA = 87
+    CallNonvirtualDoubleMethod = 88
+    CallNonvirtualDoubleMethodV = 89
+    CallNonvirtualDoubleMethodA = 90
+    CallNonvirtualVoidMethod = 91
+    CallNonvirtualVoidMethodV = 92
+    CallNonvirtualVoidMethodA = 93
+    GetFieldID = 94
+    GetObjectField = 95
+    GetBooleanField = 96
+    GetByteField = 97
+    GetCharField = 98
+    GetShortField = 99
+    GetIntField = 100
+    GetLongField = 101
+    GetFloatField = 102
+    GetDoubleField = 103
+    SetObjectField = 104
+    SetBooleanField = 105
+    SetByteField = 106
+    SetCharField = 107
+    SetShortField = 108
+    SetIntField = 109
+    SetLongField = 110
+    SetFloatField = 111
+    SetDoubleField = 112
+    GetStaticMethodID = 113
+    CallStaticObjectMethod = 114
+    CallStaticObjectMethodV = 115
+    CallStaticObjectMethodA = 116
+    CallStaticBooleanMethod = 117
+    CallStaticBooleanMethodV = 118
+    CallStaticBooleanMethodA = 119
+    CallStaticByteMethod = 120
+    CallStaticByteMethodV = 121
+    CallStaticByteMethodA = 122
+    CallStaticCharMethod = 123
+    CallStaticCharMethodV = 124
+    CallStaticCharMethodA = 125
+    CallStaticShortMethod = 126
+    CallStaticShortMethodV = 127
+    CallStaticShortMethodA = 128
+    CallStaticIntMethod = 129
+    CallStaticIntMethodV = 130
+    CallStaticIntMethodA = 131
+    CallStaticLongMethod = 132
+    CallStaticLongMethodV = 133
+    CallStaticLongMethodA = 134
+    CallStaticFloatMethod = 135
+    CallStaticFloatMethodV = 136
+    CallStaticFloatMethodA = 137
+    CallStaticDoubleMethod = 138
+    CallStaticDoubleMethodV = 139
+    CallStaticDoubleMethodA = 140
+    CallStaticVoidMethod = 141
+    CallStaticVoidMethodV = 142
+    CallStaticVoidMethodA = 143
+    GetStaticFieldID = 144
+    GetStaticObjectField = 145
+    GetStaticBooleanField = 146
+    GetStaticByteField = 147
+    GetStaticCharField = 148
+    GetStaticShortField = 149
+    GetStaticIntField = 150
+    GetStaticLongField = 151
+    GetStaticFloatField = 152
+    GetStaticDoubleField = 153
+    SetStaticObjectField = 154
+    SetStaticBooleanField = 155
+    SetStaticByteField = 156
+    SetStaticCharField = 157
+    SetStaticShortField = 158
+    SetStaticIntField = 159
+    SetStaticLongField = 160
+    SetStaticFloatField = 161
+    SetStaticDoubleField = 162
+    NewString = 163
+    GetStringLength = 164
+    GetStringChars = 165
+    ReleaseStringChars = 166
+    NewStringUTF = 167
+    GetStringUTFLength = 168
+    GetStringUTFChars = 169
+    ReleaseStringUTFChars = 170
+    GetArrayLength = 171
+    NewObjectArray = 172
+    GetObjectArrayElement = 173
+    SetObjectArrayElement = 174
+    NewBooleanArray = 175
+    NewByteArray = 176
+    NewCharArray = 177
+    NewShortArray = 178
+    NewIntArray = 179
+    NewLongArray = 180
+    NewFloatArray = 181
+    NewDoubleArray = 182
+    GetBooleanArrayElements = 183
+    GetByteArrayElements = 184
+    GetCharArrayElements = 185
+    GetShortArrayElements = 186
+    GetIntArrayElements = 187
+    GetLongArrayElements = 188
+    GetFloatArrayElements = 189
+    GetDoubleArrayElements = 190
+    ReleaseBooleanArrayElements = 191
+    ReleaseByteArrayElements = 192
+    ReleaseCharArrayElements = 193
+    ReleaseShortArrayElements = 194
+    ReleaseIntArrayElements = 195
+    ReleaseLongArrayElements = 196
+    ReleaseFloatArrayElements = 197
+    ReleaseDoubleArrayElements = 198
+    GetBooleanArrayRegion = 199
+    GetByteArrayRegion = 200
+    GetCharArrayRegion = 201
+    GetShortArrayRegion = 202
+    GetIntArrayRegion = 203
+    GetLongArrayRegion = 204
+    GetFloatArrayRegion = 205
+    GetDoubleArrayRegion = 206
+    SetBooleanArrayRegion = 207
+    SetByteArrayRegion = 208
+    SetCharArrayRegion = 209
+    SetShortArrayRegion = 210
+    SetIntArrayRegion = 211
+    SetLongArrayRegion = 212
+    SetFloatArrayRegion = 213
+    SetDoubleArrayRegion = 214
+    RegisterNatives = 215
+    UnregisterNatives = 216
+    MonitorEnter = 217
+    MonitorExit = 218
+    GetJavaVM = 219
+    GetStringRegion = 220
+    GetStringUTFRegion = 221
+    GetPrimitiveArrayCritical = 222
+    ReleasePrimitiveArrayCritical = 223
+    GetStringCritical = 224
+    ReleaseStringCritical = 225
+    NewWeakGlobalRef = 226
+    DeleteWeakGlobalRef = 227
+    ExceptionCheck = 228
+    NewDirectByteBuffer = 229
+    GetDirectBufferAddress = 230
+    GetDirectBufferCapacity = 231
+    GetObjectRefType = 232
+}
+
+class PscJniFunctionTable {
+    # The caller must hold a live JNIEnv on its owning thread for the whole call.
+    static [IntPtr] Address([IntPtr]$Environment,[PscJniSlot]$Slot) {
+        if ($Environment -eq [IntPtr]::Zero) {
+            throw [ArgumentNullException]::new('Environment')
+        }
+        $index = [int]$Slot
+        if ($index -lt 4 -or $index -gt 232) {
+            throw [ArgumentOutOfRangeException]::new('Slot')
+        }
+        $table = [Runtime.InteropServices.Marshal]::ReadIntPtr($Environment)
+        if ($table -eq [IntPtr]::Zero) {
+            throw [InvalidOperationException]::new('JNI environment has no function table.')
+        }
+        $address = [Runtime.InteropServices.Marshal]::ReadIntPtr($table, ($index * [IntPtr]::Size))
+        if ($address -eq [IntPtr]::Zero) {
+            throw [InvalidOperationException]::new('JNI slot has no function address.')
+        }
+        return $address
+    }
+}
+
 class PscElfLayout {
     [int]$Class
     [int]$Word
@@ -12210,6 +12467,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('NativeEncoding','PscNativeEncoding',@('PscNativeInstruction','PscNativeEncoding','HexagonForm','HexagonFields','HexagonDecoded','HexagonPatternEncoder'),@())
     [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
+    [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
 }
 class PscFacultyInventory {
     [PscSource] $Source
@@ -24835,7 +25093,9 @@ Conform streams child stdout and stderr to the invoking host as they become avai
 
 - **Managed:** SMA AST and typed expression lowering, deterministic IL emission, static graph/data realization, reachability and fixed-parameter specialization. Untyped method and function locals may infer independent typed storage in disjoint statement blocks only when each region unconditionally overwrites the local before any reference and every reference belongs to such a region. The analysis retains original AST referents; explicit casts or constraints, qualified or captured references, parameters, foreach binders and cross-region live values retain the existing lowering behavior. A null-initialized local can use a single inferred reference slot when an unconditional null entry dominates every reference in its containing statement block and all later direct writes are null or have the same proven reference result. Function captures consume retained output proofs; source-owned method calls consume their acquired STS signature result invariant without selecting an overload. Constructors of admitted source types contribute that type. One proven local can supply another local's receiver; unresolved cycles, mixed or unknown results, inherited method targets, rebinding through unsupported lvalues and explicit constraints or escapes remain outside this proof. Each lowered write must exactly agree with the proof; null is stored without conversion. `Tests/Test-NullLocal.ps1` compares SMA with authoring, resident and borrowed compilation and refusal controls. This is bounded storage inference, not general flow-join, sequential reassignment or dynamic local support. Positive `-is` tests of object-typed local or parameter storage against closed vector-array or source-owned class types refine reads in a directly guarded true region or on the right of `-and` when the original binding cannot be reassigned there or escape by reference in the owner. Parenthesized direct tests and positive tests in nested conjunctions refine the following right operand or true branch when the complete guard and continuation preserve the binding. Every conjunct must succeed; the full guard is examined for intervening writes, unsupported variable regions and reference escape. Multiple distinct proven bindings can coexist; existing class member binding is unchanged. Original storage and short-circuit evaluation are preserved. No refinement from disjunction, negation, unproven mutations, general flow joins or new interface binding is admitted. `Tests/Test-CompilerCaptureConjunction.ps1` compares both compiler fixes with independent stock PowerShell execution and includes negative shadow, mutation, negation and disjunction controls. `Tests/Test-GuardedClassBinding.ps1` compares SMA, authoring, resident and borrowed execution, short-circuit counts, and refusal controls. Function-output inference distinguishes fallthrough, return, break, continue and throw using typed path outcomes. An admitted path has one terminal write; a freshly initialized vector of at least two elements proves an `object[]` capture, not the original vector element type. Same-capture branches and direct function forwarding preserve that type; early returns in loops are counted when repeatable and break paths write nothing. Variable-size vectors, zero/one versus multiple output joins, and unproven repeated writes retain the existing unknown result. Explicit null terminal writes can join a proven scalar reference type without changing capture storage or the output ABI. Unsealed references require an exact non-enumerable construction or the selected static source method to prove that each return is null or a fresh instance, including a stable local initialized once before use. A method result type alone does not prove that an enumerable subtype cannot escape. Unknown origin, rebinding and reference escape remain unproven. Method expression statements whose admitted lowering returns Void do not write to the function output; a first-pass ambiguous path count is reconsidered using the same lowered expression evidence. Value-producing method calls still count as writes. `Tests/Test-OutputCapture.ps1` compares SMA with authoring, resident and retained program-graph compilation and exercises refusal controls. String-left `*` and `*=` lower as repetition with declared integral, Single, Double, Decimal, Char or Boolean counts, converted to Int32 using SMA scalar conversion rules. Operand evaluation remains left-to-right and once, null-left propagates, a negative count throws, and UTF-16 capacity is checked before allocation. Text, dynamic or nullable counts are not admitted by this increment. The projected `Tests/Test-Repetition.ps1` compares SMA and all three managed compilation paths, including failure categories and explicit overflow and perturbation controls. The supplementary projected `Tests/Test-RefinementBinding.ps1` compares interpreted, authoring, resident and borrowed execution and rejects unproven reads. Predicate loops support `while`, `do ... while` and `do ... until` in the existing typed statement and output lowering. Post-test loops enter the body first and direct unlabeled continue to the tail predicate, while break and return bypass it. The supplementary projected `Tests/Test-PostTestBinding.ps1` compares SMA, authoring, resident and borrowed execution. Labeled transfers remain unsupported. Character membership (`-in`, `-cin` and negated forms) admits typed character and string vectors and homogeneous literal vectors. It preserves the collection element comparison domain: invariant linguistic string comparison or UTF-16 character equality with invariant uppercase for insensitive comparison. The collection is evaluated first, then the searched operand, each once before the search, matching SMA membership evaluation. Heterogeneous and dynamically typed collections remain outside this character membership profile. The supplementary projected `Tests/Test-MembershipBinding.ps1` compares interpreted and three managed compilation paths. Explicit scalar Boolean conversions of Char, Enum and Decimal use the existing predicate semantics. Unary negation promotes narrow integers to Int32 and Single to Double, preserves checked signed Int32/Int64 overflow and lowers unsigned UInt32/UInt64 to a fixed Double result (including positive Double zero, where SMA instead preserves the original unsigned type). Decimal negation invokes the bound operator. Indexed assignment expressions retain their stored value after setup; compound assignment captures the receiver and normalized index before the read/modify/write so computed receivers and indexes are not reacquired. Boolean vector loads use the unsigned byte opcode. The supplementary projected `Tests/LoweringEdges/Test-LoweringEdges.ps1` compares SMA with managed lowering and separately asserts declared overflow and unsigned-zero behavior; it also checks side effects, storage and Boolean element emission. `Tests/LoweringEdges/Test-MetadataEdges.ps1` checks mixed abstract/managed inspection, metadata-only mode refusal and empty terminal source lines. Inspect reads IL only for nonzero CIL RVAs; explicit selected-method JIT preparation still uses the trusted CLR load path. `Tests/LoweringEdges/Test-MvidCoordinate.ps1` checks deterministic MVID normalization of an emitted DLL, including an identical GUID elsewhere in the image. MVID normalization uses the metadata reader's GUID heap coordinate rather than scanning image content.
 - **Native:** pinned Windows NativeAOT compiler plus PSC COFF linker; direct CIL-to-IR-to-x64 ELF leaf emission and decoded-byte ABI checks. The direct backend does not yet replace ILC for general programs.
-- **Faculties:** `HandleTable`, `DiscoveryMechanisms`, `ScriptType`, `PrimitiveConversion`, `ObjectDispatch`, `NativeEncoding`, `ElfEncoding`. Build with `-Mode BuildRuntime`. All seven faculties lower selected original declarations from the retained module inventory, including nested declaration scopes. Explicit dependency realizations map to their source definitions for signature binding. For admitted exact and closed numeric bindings, persisted dependency methods and explicit constructors select their original STS member first, then match the exact CLR realization by parameter and result references. Ambiguity and realization mismatch are refused; unsupported binding profiles still use the existing CLR compatibility path. BuildRuntime resolves the declared dependency order and builds all faculties in one isolated coordinator with one retained source acquisition, keeping faculty assembly identities out of the caller. Within that coordinator, dependency signature binding consumes the original contracts retained from preceding faculty builds; independent BuildFaculty calls acquire contracts for their own source scope. `BuildRuntime -CompilerRuntimeDirectory <bootstrap> -RuntimeDirectory <empty-output>` admits the existing no-contract compiler realization, composes the original resident dependency scopes without merging their descriptors, and rebuilds all eight artifacts in a separate directory. It refuses missing or incompatible admission receipts, nonempty output directories and external contract inputs. The coordinator acquires its declaration inventory once, uses retained persisted dependency witnesses, retires completed graph scopes outside the remaining transitive dependency closure in reverse order, and closes the admitted session. Selected lowering scopes do not replace the complete source scope. The lowerer returns its exact completed selection to the coordinator, and dependent function scopes are retained by their resolving source context. CLR compatibility projections have their own namespace; emitted types keep their original names and the compiler retains source names in its declaration scope. BuildRuntime without contract inputs also builds the compiler-private `compiler/CompilerDeclarations.dll` and writes a version 2 local selection receipt for it and HandleTable, ScriptType and PrimitiveConversion. The seven public faculty files and their dependency closure are unchanged. The compiled selection path verifies source, CoreLib, SMA, the existing TypeConverter framework dependency and all four admitted assembly digests once, loads the exact bytes in a private collectible context, and invokes typed delegates. Version 1 receipts require rebuilding. Missing or incompatible receipts refuse that path; no implicit interpreted fallback is permitted after selection is requested. Without an explicit directory the authoring selector is unchanged. The receipt identifies a trusted local build; it is not a signature or independent admission proof. This is explicit compiler self-consumption, not full startup activation. `PscApi.AcquireSelection(api,directory)` acquires an explicit resident selection session from the API source revision. `PscRuntimeSelection.Select(session,signatures,sources)` reuses the admitted selector without reading artifacts again; `Close(session)` withdraws it and requests context unloading. Resident structural specialization accepts the same session as `-RuntimeSelection`, and does not close a caller-owned session. CLI Compile with an explicit `-RuntimeDirectory` uses `Invoke-PscCompile` to acquire one session before lowering, supply it to both structural specialization and ordinary managed lowering (including the managed precursor of Native), and close it in a finally boundary before returning the managed result. The session remains inside the authoring operation, not the process dispatcher. Even an exact-only compilation refuses a missing or incompatible receipt when explicitly requested. Without an explicit directory CLI Compile retains interpreted selection. The retained session may also be supplied to `Export-LoweredAssembly -RuntimeSelection`: ordinary source static/instance calls and explicit constructors use session-owned compiled STS exact and numeric binding and retain the original CLR projection witnesses. Method closure, initializer lowering and recursive function-output inference use the same session; by default a selected compilation owns fresh declaration scopes, including their existing inference caches. `Export-LoweredAssembly -SourceAst <original-root> -RuntimeSelection <session> -RetainedScope <scope>` instead borrows a live resident source graph with a temporary CLR compatibility projection. The original AST, ordered class and enum selection, session and dependency scope must match exactly; acquire any rewritten record source before borrowing. The graph remains caller-owned on success or failure; `RealizedScope` ownership transfer is not admitted with `RetainedScope`. Synthetic function scopes acquire temporary graphs by default. For repeated program compilation, acquire the existing program function class with `Get-ScriptFunctionClass -Root <original-root> -Program`, then `Get-DeclarationScope -Root <function-class-parent-root> -Resolving <source-scope> -RuntimeSelection <session>`. Supply that dependent scope as `-RetainedFunctionScope` together with `-RetainedScope` and `-Program`. Both graphs remain caller-owned and acquire no replacement graphs; the dependent CLR projection resolves against the fresh source CLR projection. Explicit reprojection may substitute only a live projection of the identical direct dependency graph. Function provenance is retained with the scope, independent of active synthetic class caches. Ordinary lowering resolves function source, class and program entry from its selected declarations; borrowed compilation uses the retained referents without reading or displacing the acquisition dictionaries. External acquisition and inference retain identity-keyed conditional weak indexes. Live source or synthetic AST referents preserve their relationships, including null cache entries and parameterless program entries, but the indexes do not own abandoned source or synthetic ASTs. Retained scopes continue to own their declaration evidence and graph withdrawal remains explicit. The resolving source may be any live projection of the identical source graph. Function inference remains projection-local; withdraw the dependent graph before its source graph. Ordinary resident lowering tracks every graph it acquires, including incomplete projections; it withdraws temporary scopes in reverse acquisition order and removes their cache entries on success or failure. An explicit successful RealizedScope handoff retains only the selected graph; caller-owned dependency and declaration scopes are not withdrawn. CLR compatibility projections are collectible. `Get-DeclarationScope -Root <original-root> -RuntimeSelection <session> -RealizationOf <scope>` creates a separate compatibility projection from a live retained graph, including the original enum selection and dependencies; it neither replaces the root cache nor acquires another STS graph. Existing callers may retain prior CLR witnesses, which become eligible for reclamation when no longer referenced. Graph withdrawal remains independent of these witnesses. `PscScriptTypeAcquisition` constructs descriptors directly from the original SMA AST declarations in the selected execution domain. A resident scope stores only its owning session, scope and source coordinates, and CLR projection witnesses; it does not construct an interpreted descriptor graph. The compiled graph retains original imported semantic referents, not their AST ownership. CLR signature projection realizes retained source referents and recursive CTS references without AST evidence; unresolved names retain the compatibility name resolution path. Resident acquisition appends selected source enums after class coordinates, retaining enum identity, underlying integral CTS reference and ordered exact constant values. Enum references use the same source owner map, including imported and reprojected enums; CLR compatibility projection and persisted emission consume the same typed enum shape from the acquired definitions, including exact full-width constants. Resident shape retrieval uses graph coordinates without reacquiring AST initializers; the authoring adapter uses the same enum acquisition operation. Source enum literal expressions bind through the acquired enum member names and exact values in the visible declaration scope; the CLR enum value is a typed expression witness, not the source of the constant. Resident literal binding uses the compiled STS member selector and transports only the selected coordinate, integral CTS type and exact constant; full enum shapes are used for construction, not resident expression binding. Source storage expressions select declared members through STS, validate the exact CLR field against the selected result reference, and follow the semantic base on inherited static or instance lookup. Resident storage binding realizes only the selected result or base, independent of transported signature and base projections; authoring retains compatibility name resolution where the class-only inventory requires it. Resident operation binding also realizes the selected name, parameters and result from the retained graph instead of transported signatures, while retaining coordinate-only inspection and the existing script-function switch compatibility path. Authoring operation binding independently validates the selected result projection against its retained semantic reference; unresolved forms use the existing authoring realization adapter. On a static or instance operation binding miss, distinguish a local operation outside the admitted conversion profile from absence, and select inherited source operations through the retained semantic base reference after checking its CLR realization. Constructors remain local; unsupported profiles retain existing compatibility behavior. Mixed fixed-arity CTS method and constructor overloads whose arguments and reachable parameter signatures are all admitted integral or floating types use one shared adapter to the existing ScriptType primitive selector, including its resident compiled realization when requested. Exact constructor acquisition uses ExactBinding, not CLR default-binder widening. The selected CTS operation is lowered with the existing argument conversions. CLR method groups containing ParamArrayAttribute vector parameters acquire ordinary and expanded forms from the declared metadata. The same ScriptType selector ranks effective parameter types, normal-versus-expanded forms and generic declaration specificity in authoring and resident execution. Existing structural generic inference closes eligible forms. The selected call retains its actual CTS member and an expansion coordinate; ordinary argument lowering converts each operand once and constructs the declared trailing vector only when required. Explicit compatible vectors retain identity. The supported conversion profile remains bounded; ref-like parameter collections, constructor parameter arrays and fully dynamic CTS binding are not covered by this increment. The supplementary projected `Tests/Test-ParamArrayBinding.ps1` compares SMA, authoring, resident and borrowed execution, plus ambiguity and conversion refusals. Exact CTS method signatures exposed on both a derived class and its base are selected only when a unique declaring class strictly descends from every competing owner; same-owner or unrelated ties remain refused. Other compatibility profiles are unchanged. An inherited static operation outside the admitted conversion profile uses its traversed semantic owner as the CTS compatibility receiver. A terminal source method miss permits CTS lookup on the verified System.Object base only, not on the source projection. Explicitly imported CTS enums without a source enum definition retain CLR binding. Binding, imports and graph withdrawal remain available without AST evidence. Caller-held declaration scopes retain their original ASTs. The compiled graph supplies typed acquisition, projection and binding results across the delegate boundary, with refusal status and diagnostic text instead of collectible exceptions. The authoring caller checks the selected member against its CLR realization. Graph scopes may be withdrawn individually through `PscRuntimeSelection.ReleaseGraph`; live importing scopes prevent withdrawal, and retired coordinates are never reused. Previously cached scope witnesses refuse subsequent operations rather than silently reacquiring a different semantic graph. A resident scope cannot import an authoring descriptor graph. ScriptType.dll remains independent of SMA; only the compiler-side adapter consumes AST evidence. Structural contracts can be erased at build time or retained as typed descriptors with revocable role bindings.
+AndroidInterop supplies typed JNI 1.6 function slots and checks slot address acquisition from a borrowed JNIEnv. Build it with `-Mode BuildFaculty -Faculty AndroidInterop -RuntimeDirectory <directory>`. The caller owns thread affinity and the environment lifetime.
+
+- **Faculties:** `HandleTable`, `DiscoveryMechanisms`, `ScriptType`, `PrimitiveConversion`, `ObjectDispatch`, `NativeEncoding`, `ElfEncoding`, `AndroidInterop`. Build with `-Mode BuildRuntime`. Faculties lower selected original declarations from the retained module inventory, including nested declaration scopes. Explicit dependency realizations map to their source definitions for signature binding. For admitted exact and closed numeric bindings, persisted dependency methods and explicit constructors select their original STS member first, then match the exact CLR realization by parameter and result references. Ambiguity and realization mismatch are refused; unsupported binding profiles still use the existing CLR compatibility path. BuildRuntime resolves the declared dependency order and builds all faculties in one isolated coordinator with one retained source acquisition, keeping faculty assembly identities out of the caller. Within that coordinator, dependency signature binding consumes the original contracts retained from preceding faculty builds; independent BuildFaculty calls acquire contracts for their own source scope. `BuildRuntime -CompilerRuntimeDirectory <bootstrap> -RuntimeDirectory <empty-output>` admits the existing no-contract compiler realization, composes the original resident dependency scopes without merging their descriptors, and rebuilds all eight artifacts in a separate directory. It refuses missing or incompatible admission receipts, nonempty output directories and external contract inputs. The coordinator acquires its declaration inventory once, uses retained persisted dependency witnesses, retires completed graph scopes outside the remaining transitive dependency closure in reverse order, and closes the admitted session. Selected lowering scopes do not replace the complete source scope. The lowerer returns its exact completed selection to the coordinator, and dependent function scopes are retained by their resolving source context. CLR compatibility projections have their own namespace; emitted types keep their original names and the compiler retains source names in its declaration scope. BuildRuntime without contract inputs also builds the compiler-private `compiler/CompilerDeclarations.dll` and writes a version 2 local selection receipt for it and HandleTable, ScriptType and PrimitiveConversion. The compiler-private selection receipt is separate from the public faculty files. The compiled selection path verifies source, CoreLib, SMA, the existing TypeConverter framework dependency and all four admitted assembly digests once, loads the exact bytes in a private collectible context, and invokes typed delegates. Version 1 receipts require rebuilding. Missing or incompatible receipts refuse that path; no implicit interpreted fallback is permitted after selection is requested. Without an explicit directory the authoring selector is unchanged. The receipt identifies a trusted local build; it is not a signature or independent admission proof. This is explicit compiler self-consumption, not full startup activation. `PscApi.AcquireSelection(api,directory)` acquires an explicit resident selection session from the API source revision. `PscRuntimeSelection.Select(session,signatures,sources)` reuses the admitted selector without reading artifacts again; `Close(session)` withdraws it and requests context unloading. Resident structural specialization accepts the same session as `-RuntimeSelection`, and does not close a caller-owned session. CLI Compile with an explicit `-RuntimeDirectory` uses `Invoke-PscCompile` to acquire one session before lowering, supply it to both structural specialization and ordinary managed lowering (including the managed precursor of Native), and close it in a finally boundary before returning the managed result. The session remains inside the authoring operation, not the process dispatcher. Even an exact-only compilation refuses a missing or incompatible receipt when explicitly requested. Without an explicit directory CLI Compile retains interpreted selection. The retained session may also be supplied to `Export-LoweredAssembly -RuntimeSelection`: ordinary source static/instance calls and explicit constructors use session-owned compiled STS exact and numeric binding and retain the original CLR projection witnesses. Method closure, initializer lowering and recursive function-output inference use the same session; by default a selected compilation owns fresh declaration scopes, including their existing inference caches. `Export-LoweredAssembly -SourceAst <original-root> -RuntimeSelection <session> -RetainedScope <scope>` instead borrows a live resident source graph with a temporary CLR compatibility projection. The original AST, ordered class and enum selection, session and dependency scope must match exactly; acquire any rewritten record source before borrowing. The graph remains caller-owned on success or failure; `RealizedScope` ownership transfer is not admitted with `RetainedScope`. Synthetic function scopes acquire temporary graphs by default. For repeated program compilation, acquire the existing program function class with `Get-ScriptFunctionClass -Root <original-root> -Program`, then `Get-DeclarationScope -Root <function-class-parent-root> -Resolving <source-scope> -RuntimeSelection <session>`. Supply that dependent scope as `-RetainedFunctionScope` together with `-RetainedScope` and `-Program`. Both graphs remain caller-owned and acquire no replacement graphs; the dependent CLR projection resolves against the fresh source CLR projection. Explicit reprojection may substitute only a live projection of the identical direct dependency graph. Function provenance is retained with the scope, independent of active synthetic class caches. Ordinary lowering resolves function source, class and program entry from its selected declarations; borrowed compilation uses the retained referents without reading or displacing the acquisition dictionaries. External acquisition and inference retain identity-keyed conditional weak indexes. Live source or synthetic AST referents preserve their relationships, including null cache entries and parameterless program entries, but the indexes do not own abandoned source or synthetic ASTs. Retained scopes continue to own their declaration evidence and graph withdrawal remains explicit. The resolving source may be any live projection of the identical source graph. Function inference remains projection-local; withdraw the dependent graph before its source graph. Ordinary resident lowering tracks every graph it acquires, including incomplete projections; it withdraws temporary scopes in reverse acquisition order and removes their cache entries on success or failure. An explicit successful RealizedScope handoff retains only the selected graph; caller-owned dependency and declaration scopes are not withdrawn. CLR compatibility projections are collectible. `Get-DeclarationScope -Root <original-root> -RuntimeSelection <session> -RealizationOf <scope>` creates a separate compatibility projection from a live retained graph, including the original enum selection and dependencies; it neither replaces the root cache nor acquires another STS graph. Existing callers may retain prior CLR witnesses, which become eligible for reclamation when no longer referenced. Graph withdrawal remains independent of these witnesses. `PscScriptTypeAcquisition` constructs descriptors directly from the original SMA AST declarations in the selected execution domain. A resident scope stores only its owning session, scope and source coordinates, and CLR projection witnesses; it does not construct an interpreted descriptor graph. The compiled graph retains original imported semantic referents, not their AST ownership. CLR signature projection realizes retained source referents and recursive CTS references without AST evidence; unresolved names retain the compatibility name resolution path. Resident acquisition appends selected source enums after class coordinates, retaining enum identity, underlying integral CTS reference and ordered exact constant values. Enum references use the same source owner map, including imported and reprojected enums; CLR compatibility projection and persisted emission consume the same typed enum shape from the acquired definitions, including exact full-width constants. Resident shape retrieval uses graph coordinates without reacquiring AST initializers; the authoring adapter uses the same enum acquisition operation. Source enum literal expressions bind through the acquired enum member names and exact values in the visible declaration scope; the CLR enum value is a typed expression witness, not the source of the constant. Resident literal binding uses the compiled STS member selector and transports only the selected coordinate, integral CTS type and exact constant; full enum shapes are used for construction, not resident expression binding. Source storage expressions select declared members through STS, validate the exact CLR field against the selected result reference, and follow the semantic base on inherited static or instance lookup. Resident storage binding realizes only the selected result or base, independent of transported signature and base projections; authoring retains compatibility name resolution where the class-only inventory requires it. Resident operation binding also realizes the selected name, parameters and result from the retained graph instead of transported signatures, while retaining coordinate-only inspection and the existing script-function switch compatibility path. Authoring operation binding independently validates the selected result projection against its retained semantic reference; unresolved forms use the existing authoring realization adapter. On a static or instance operation binding miss, distinguish a local operation outside the admitted conversion profile from absence, and select inherited source operations through the retained semantic base reference after checking its CLR realization. Constructors remain local; unsupported profiles retain existing compatibility behavior. Mixed fixed-arity CTS method and constructor overloads whose arguments and reachable parameter signatures are all admitted integral or floating types use one shared adapter to the existing ScriptType primitive selector, including its resident compiled realization when requested. Exact constructor acquisition uses ExactBinding, not CLR default-binder widening. The selected CTS operation is lowered with the existing argument conversions. CLR method groups containing ParamArrayAttribute vector parameters acquire ordinary and expanded forms from the declared metadata. The same ScriptType selector ranks effective parameter types, normal-versus-expanded forms and generic declaration specificity in authoring and resident execution. Existing structural generic inference closes eligible forms. The selected call retains its actual CTS member and an expansion coordinate; ordinary argument lowering converts each operand once and constructs the declared trailing vector only when required. Explicit compatible vectors retain identity. The supported conversion profile remains bounded; ref-like parameter collections, constructor parameter arrays and fully dynamic CTS binding are not covered by this increment. The supplementary projected `Tests/Test-ParamArrayBinding.ps1` compares SMA, authoring, resident and borrowed execution, plus ambiguity and conversion refusals. Exact CTS method signatures exposed on both a derived class and its base are selected only when a unique declaring class strictly descends from every competing owner; same-owner or unrelated ties remain refused. Other compatibility profiles are unchanged. An inherited static operation outside the admitted conversion profile uses its traversed semantic owner as the CTS compatibility receiver. A terminal source method miss permits CTS lookup on the verified System.Object base only, not on the source projection. Explicitly imported CTS enums without a source enum definition retain CLR binding. Binding, imports and graph withdrawal remain available without AST evidence. Caller-held declaration scopes retain their original ASTs. The compiled graph supplies typed acquisition, projection and binding results across the delegate boundary, with refusal status and diagnostic text instead of collectible exceptions. The authoring caller checks the selected member against its CLR realization. Graph scopes may be withdrawn individually through `PscRuntimeSelection.ReleaseGraph`; live importing scopes prevent withdrawal, and retired coordinates are never reused. Previously cached scope witnesses refuse subsequent operations rather than silently reacquiring a different semantic graph. A resident scope cannot import an authoring descriptor graph. ScriptType.dll remains independent of SMA; only the compiler-side adapter consumes AST evidence. Structural contracts can be erased at build time or retained as typed descriptors with revocable role bindings.
 - **Evidence:** differential tests, structural lint, Guard, non-loading binary queries and coverage. An observed call is not a universal binding proof; an ABI check is not a proof of arithmetic equivalence.
 
 ## Trust and security
