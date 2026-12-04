@@ -19816,6 +19816,34 @@ function Enter-PscRefinedReads {
     return $refined.ToArray()
 }
 
+# A conditional has a single pipeline in every branch, including its else.
+function Test-PscSinglePipelineBranches {
+    [OutputType([bool])]
+    param([System.Management.Automation.Language.IfStatementAst]$Node)
+    if ($null -eq $Node.ElseClause -or $Node.ElseClause.Statements.Count -ne 1 -or $Node.ElseClause.Statements[0] -isnot [System.Management.Automation.Language.PipelineAst]) { return $false }
+    foreach ($clause in $Node.Clauses) {
+        if ($clause.Item2.Statements.Count -ne 1 -or $clause.Item2.Statements[0] -isnot [System.Management.Automation.Language.PipelineAst]) { return $false }
+    }
+    return $true
+}
+function New-PscCollectedValue {
+    [OutputType([Linq.Expressions.Expression])]
+    param([AllowEmptyCollection()][System.Management.Automation.Language.StatementAst[]]$Statements,[hashtable]$Scope)
+    return [Linq.Expressions.Expression]::Call((Get-PscSemanticsMethod -Name Collapse -ParameterTypes ([object[]])), (New-OutputBlock -Statements $Statements -Scope $Scope))
+}
+function ConvertTo-PscMatchText {
+    [OutputType([Linq.Expressions.Expression])]
+    param([Linq.Expressions.Expression]$Operand)
+    if ($Operand.Type -eq [string]) { return [Linq.Expressions.Expression]::Call((Get-PscSemanticsMethod -Name 'Text' -ParameterTypes @([object])), [Linq.Expressions.Expression]::Convert($Operand, [object])) }
+    return ConvertTo-PowerShellType -Expression $Operand -Type ([string])
+}
+function Test-PscNullableNumber {
+    [OutputType([bool])]
+    param([type]$Type)
+    if (!$Type.IsGenericType -or $Type.GetGenericTypeDefinition() -ne [Nullable`1]) { return $false }
+    $underlying = $Type.GetGenericArguments()[0]
+    return $underlying -in $script:IntegralTypes -or $underlying -in $script:FloatingTypes
+}
 function Convert-AstExpression {
     <#
     .SYNOPSIS
@@ -19935,9 +19963,7 @@ function Convert-AstExpression {
     # if as a value: $x = if ($c) { $a } elseif ($d) { $b } else { $e }. With an else, one expression per branch, and
     # branches of one type, it is that type's conditional; otherwise its output as one value, as $( ) gives it.
     if ($Node -is [System.Management.Automation.Language.IfStatementAst]) {
-        $collected = { [Linq.Expressions.Expression]::Call((Get-PscSemanticsMethod -Name Collapse -ParameterTypes ([object[]])), (New-OutputBlock -Statements @($Node) -Scope $Scope)) }
-        $blocks = @(@($Node.Clauses | ForEach-Object { $_.Item2 }) + @($Node.ElseClause))
-        if ($null -eq $Node.ElseClause -or @($blocks | Where-Object { $_.Statements.Count -ne 1 -or $_.Statements[0] -isnot [System.Management.Automation.Language.PipelineAst] }).Count) { return & $collected }
+        if (!(Test-PscSinglePipelineBranches $Node)) { return New-PscCollectedValue -Statements @($Node) -Scope $Scope }
         $result = Convert-AstExpression -Node $Node.ElseClause.Statements[0] -Scope $Scope
         $clauses = @($Node.Clauses)
         for ($i = $clauses.Count - 1; $i -ge 0; $i--) {
@@ -19945,11 +19971,11 @@ function Convert-AstExpression {
             $whenTrue = Convert-AstExpression -Node $clauses[$i].Item2.Statements[0] -Scope $Scope
             $widened = $script:PscEnvironment.Get([PscBindingTarget]::NumericOperands).Bind([PscOperatorKind]::Conditional, $whenTrue, $result)
             if ($widened) { $whenTrue = $widened.Left; $result = $widened.Right }
-            if ($whenTrue.Type -ne $result.Type) { return & $collected }
+            if ($whenTrue.Type -ne $result.Type) { return New-PscCollectedValue -Statements @($Node) -Scope $Scope }
             $result = [Linq.Expressions.Expression]::Condition($test, $whenTrue, $result)
         }
         # A branch value that is enumerable is written element by element, and collected as $( ) collects it.
-        if (-not (Test-PscWrittenWhole $result.Type)) { return & $collected }
+        if (-not (Test-PscWrittenWhole $result.Type)) { return New-PscCollectedValue -Statements @($Node) -Scope $Scope }
         return $result
     }
 
@@ -20012,14 +20038,13 @@ function Convert-AstExpression {
         if ($statements.Count -eq 1) {
             $only = $statements[0]
             $single = ($only -is [System.Management.Automation.Language.PipelineAst] -and $only.PipelineElements.Count -eq 1 -and $only.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) -or
-                ($only -is [System.Management.Automation.Language.IfStatementAst] -and $null -ne $only.ElseClause -and
-                 @(@($only.Clauses | ForEach-Object { $_.Item2 }) + @($only.ElseClause) | Where-Object { $_.Statements.Count -ne 1 -or $_.Statements[0] -isnot [System.Management.Automation.Language.PipelineAst] }).Count -eq 0)
+                ($only -is [System.Management.Automation.Language.IfStatementAst] -and (Test-PscSinglePipelineBranches $only))
             if ($single) {
                 $value = Convert-AstExpression -Node $only -Scope $Scope
                 if (Test-PscWrittenWhole $value.Type) { return $value }
             }
         }
-        return [Linq.Expressions.Expression]::Call((Get-PscSemanticsMethod -Name Collapse -ParameterTypes ([object[]])), (New-OutputBlock -Statements $statements -Scope $Scope))
+        return New-PscCollectedValue -Statements $statements -Scope $Scope
     }
 
     # A switch, foreach, for, while or try used as a value: its output as one value, as $( ) gives it.
@@ -20027,7 +20052,7 @@ function Convert-AstExpression {
         $Node -is [System.Management.Automation.Language.ForStatementAst] -or $Node -is [System.Management.Automation.Language.WhileStatementAst] -or
         $Node -is [System.Management.Automation.Language.DoWhileStatementAst] -or $Node -is [System.Management.Automation.Language.DoUntilStatementAst] -or
         $Node -is [System.Management.Automation.Language.TryStatementAst]) {
-        return [Linq.Expressions.Expression]::Call((Get-PscSemanticsMethod -Name Collapse -ParameterTypes ([object[]])), (New-OutputBlock -Statements @($Node) -Scope $Scope))
+        return New-PscCollectedValue -Statements @($Node) -Scope $Scope
     }
 
     # @{ key = value; ... }: a Hashtable comparing keys by ordinal, ignoring case, as PowerShell creates it, each entry
@@ -20160,9 +20185,12 @@ function Convert-AstExpression {
                 $listed = $listed.SubExpression.Statements[0].PipelineElements[0].Expression
             }
             $items = if ($listed -is [System.Management.Automation.Language.ArrayLiteralAst]) { @($listed.Elements) } else { @($listed) }
-            $numeric = @($items | Where-Object { $_ -is [System.Management.Automation.Language.ConstantExpressionAst] -and $_ -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -and
-                ($_.StaticType -in $script:IntegralTypes -or $_.StaticType -in $script:FloatingTypes) })
-            if (-not $left.Type.IsEnum -and $numeric.Count -ne $items.Count) {
+            $allNumeric = $true
+            foreach ($item in $items) {
+                if ($item -isnot [System.Management.Automation.Language.ConstantExpressionAst] -or $item -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+                    ($item.StaticType -notin $script:IntegralTypes -and $item.StaticType -notin $script:FloatingTypes)) { $allNumeric = $false; break }
+            }
+            if (-not $left.Type.IsEnum -and !$allNumeric) {
                 throw "[$($Node.Extent.StartLineNumber):$($Node.Extent.StartColumnNumber)] Membership of a number is lowered only in a list of numeric constants."
             }
             $et = [Linq.Expressions.Expression]
@@ -20279,9 +20307,9 @@ function Convert-AstExpression {
             }
             $options = if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Imatch, [System.Management.Automation.Language.TokenKind]::Inotmatch) { [System.Text.RegularExpressions.RegexOptions]::IgnoreCase } else { [System.Text.RegularExpressions.RegexOptions]::None }
             # A [string] may still be $null from .NET; as text it is empty, as PowerShell matches it.
-            $asText = { param($operand) if ($operand.Type -eq [string]) { [Linq.Expressions.Expression]::Call((Get-PscSemanticsMethod -Name 'Text' -ParameterTypes @([object])), [Linq.Expressions.Expression]::Convert($operand, [object])) } else { ConvertTo-PowerShellType -Expression $operand -Type ([string]) } }
+
             $isMatch = [Linq.Expressions.Expression]::Call([regex].GetMethod('IsMatch', [Type[]]@([string], [string], [System.Text.RegularExpressions.RegexOptions])),
-                (& $asText $left), (& $asText $right),
+                (ConvertTo-PscMatchText $left), (ConvertTo-PscMatchText $right),
                 [Linq.Expressions.Expression]::Constant($options, [System.Text.RegularExpressions.RegexOptions]))
             if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Inotmatch, [System.Management.Automation.Language.TokenKind]::Cnotmatch) { return [Linq.Expressions.Expression]::Not($isMatch) }
             return $isMatch
@@ -20292,7 +20320,7 @@ function Convert-AstExpression {
         if ($Node.Operator -eq [System.Management.Automation.Language.TokenKind]::Format) {
             $et = [Linq.Expressions.Expression]
             $arguments = if ($Node.Right -is [System.Management.Automation.Language.ArrayLiteralAst]) {
-                $et::NewArrayInit([object], [Linq.Expressions.Expression[]]@($Node.Right.Elements | ForEach-Object { $et::Convert((Convert-AstExpression -Node $_ -Scope $Scope), [object]) }))
+                $et::NewArrayInit([object], [Linq.Expressions.Expression[]]@(foreach ($element in $Node.Right.Elements) { $et::Convert((Convert-AstExpression -Node $element -Scope $Scope), [object]) }))
             }
             elseif ($right.Type -eq [object[]]) { $right }
             elseif ($right.Type -eq [object]) { $et::Call((Get-PscSemanticsMethod -Name 'FormatArguments' -ParameterTypes @([object])), $right) }
@@ -20351,10 +20379,11 @@ function Convert-AstExpression {
             # lowered below, after these).
             # Built as HasValue tests rather than a lifted operator: against $null, no value; against a T, a value equal
             # to it.
-            $nullable = { param([Type] $t) $t.IsGenericType -and $t.GetGenericTypeDefinition() -eq [Nullable`1] }
+            $leftNullable = $left.Type.IsGenericType -and $left.Type.GetGenericTypeDefinition() -eq [Nullable`1]
+            $rightNullable = $right.Type.IsGenericType -and $right.Type.GetGenericTypeDefinition() -eq [Nullable`1]
             $held = $null; $other = $null
-            if ((& $nullable $left.Type) -and -not (& $nullable $right.Type)) { $held = $left; $other = $right }
-            elseif ((& $nullable $right.Type) -and -not (& $nullable $left.Type)) { $held = $right; $other = $left }
+            if ($leftNullable -and !$rightNullable) { $held = $left; $other = $right }
+            elseif ($rightNullable -and !$leftNullable) { $held = $right; $other = $left }
             if ($null -ne $held) {
                 $et = [Linq.Expressions.Expression]
                 $value = $et::Variable($held.Type, 'compared' + $Scope.DeclaredLocals.Count)
@@ -20378,10 +20407,8 @@ function Convert-AstExpression {
             [System.Management.Automation.Language.TokenKind]::Ilt, [System.Management.Automation.Language.TokenKind]::Ile, [System.Management.Automation.Language.TokenKind]::Igt, [System.Management.Automation.Language.TokenKind]::Ige,
             [System.Management.Automation.Language.TokenKind]::Clt, [System.Management.Automation.Language.TokenKind]::Cle, [System.Management.Automation.Language.TokenKind]::Cgt, [System.Management.Automation.Language.TokenKind]::Cge)
         if ($Node.Operator -in $ordering) {
-            $nullableNumber = { param([Type] $t) $t.IsGenericType -and $t.GetGenericTypeDefinition() -eq [Nullable`1] -and ($t.GetGenericArguments()[0] -in $script:IntegralTypes -or $t.GetGenericArguments()[0] -in $script:FloatingTypes) }
-            $number = { param([Type] $t) $t -in $script:IntegralTypes -or $t -in $script:FloatingTypes }
-            $heldLeft = (& $nullableNumber $left.Type) -and (& $number $right.Type)
-            $heldRight = (& $nullableNumber $right.Type) -and (& $number $left.Type)
+            $heldLeft = (Test-PscNullableNumber $left.Type) -and ($right.Type -in $script:IntegralTypes -or $right.Type -in $script:FloatingTypes)
+            $heldRight = (Test-PscNullableNumber $right.Type) -and ($left.Type -in $script:IntegralTypes -or $left.Type -in $script:FloatingTypes)
             if ($heldLeft -or $heldRight) {
                 $et = [Linq.Expressions.Expression]
                 $nullable = if ($heldLeft) { $left } else { $right }
@@ -20414,10 +20441,8 @@ function Convert-AstExpression {
         $zeroed = [System.Management.Automation.Language.TokenKind]::Plus, [System.Management.Automation.Language.TokenKind]::Minus, [System.Management.Automation.Language.TokenKind]::Divide, [System.Management.Automation.Language.TokenKind]::Rem
         $nullableLeft = $left.Type.IsGenericType -and $left.Type.GetGenericTypeDefinition() -eq [Nullable`1]
         if ($Node.Operator -in $zeroed -or ($Node.Operator -eq [System.Management.Automation.Language.TokenKind]::Multiply -and -not $nullableLeft)) {
-            $nullableNumber = { param([Type] $t) $t.IsGenericType -and $t.GetGenericTypeDefinition() -eq [Nullable`1] -and ($t.GetGenericArguments()[0] -in $script:IntegralTypes -or $t.GetGenericArguments()[0] -in $script:FloatingTypes) }
-            $number = { param([Type] $t) $t -in $script:IntegralTypes -or $t -in $script:FloatingTypes }
-            $heldLeft = (& $nullableNumber $left.Type) -and (& $number $right.Type)
-            $heldRight = (& $nullableNumber $right.Type) -and (& $number $left.Type)
+            $heldLeft = (Test-PscNullableNumber $left.Type) -and ($right.Type -in $script:IntegralTypes -or $right.Type -in $script:FloatingTypes)
+            $heldRight = (Test-PscNullableNumber $right.Type) -and ($left.Type -in $script:IntegralTypes -or $left.Type -in $script:FloatingTypes)
             if ($heldLeft -or $heldRight) {
                 $et = [Linq.Expressions.Expression]
                 $other = if ($heldLeft) { $right.Type } else { $left.Type }
@@ -20627,7 +20652,7 @@ function Convert-AstExpression {
             if ($dynamicContext) {
                 if ($Node.NullConditional -or $byReference.Count -or ($null -ne $Node.GenericTypeArguments -and $Node.GenericTypeArguments.Count)) { throw 'Null-conditional, by-reference and explicit generic dynamic calls are not admitted.' }
                 $nameExpr = Get-PscDynamicObjectName $Node.Member $Scope
-                $boxed = [Linq.Expressions.Expression[]]@($argExprs | ForEach-Object { [Linq.Expressions.Expression]::Convert($_,[object]) })
+                $boxed = [Linq.Expressions.Expression[]]@(foreach ($argumentExpression in $argExprs) { [Linq.Expressions.Expression]::Convert($argumentExpression,[object]) })
                 $arguments = [Linq.Expressions.Expression]::NewArrayInit([object],$boxed)
                 return New-PscDynamicObjectCall 'Invoke' @($dynamicContext,$targetExpr,$nameExpr,$arguments)
             }
