@@ -206,6 +206,8 @@ PSC-specific terms retain their distinct meanings:
 | UnCollate / Collate | Project canonical source into ordered, editable units / validate and reconstruct a single-file candidate. |
 | Consolidate | Follow admitted source-inclusion relationships to form a single script; not the inverse of UnCollate. |
 | Faculty | Named, independently realizable runtime/compiler capability with declared dependencies. |
+| STS | ScriptType System; PSC's semantic authority for type definition, identity, composition and binding. |
+| SMA | System.Management.Automation; the PowerShell authoring and source-evidence substrate. |
 | HandleNode | An independently operating handle domain with local identity, authority, storage and reclamation. Planned. |
 | HandlePeer | An explicitly authorized relationship with another HandleNode, supporting negotiated discovery, acquisition and invocation. Planned. |
 | Realization | An executable representation of admitted source, such as a managed assembly or native image. |
@@ -223,6 +225,18 @@ PSC-specific terms retain their distinct meanings:
 | Admission | An explicit decision under a stated policy and authority; not a consequence of discovery alone. |
 
 Use these terms consistently in code, help, results and development discussion. Keep source identity, assessment criteria, observation, outcome and authorization distinct. A successful partial assessment must not be described as complete; an unknown must not be described as absent. Preserve established PSC operation names unless their semantics change.
+
+| Term | Meaning in PSC |
+|---|---|
+| Identity | What distinguishes a referent; not its current storage, name or representation. |
+| Definition | A retained description of a referent's structure and behavior. |
+| Contract | Conditions governing admissible structure, behavior and interaction. |
+| Revision | A retained developmental state of a definition or source. |
+| Representation | How a referent is expressed within a particular environment. |
+| Handle | Mediated operational access to a referent; not the referent or its durable identity. |
+| Lifetime | Conditions governing existence, admission, ownership, retention, withdrawal and reclamation. |
+| Succession | Explicit transfer of admitted responsibilities with continuity governed by the applicable contract. |
+| Loaded does not mean admitted | A host-loaded assembly or command confers no implicit authority in PSC's interactive binding surface. |
 
 ## Integration roadmap
 

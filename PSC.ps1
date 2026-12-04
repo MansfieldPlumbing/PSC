@@ -1,298 +1,255 @@
-
 <#
-PSC consolidated distribution notices
+PSC | PowerShell Compiler
+STS: ScriptType System | SMA: System.Management.Automation
 
-THIRD-PARTY-NOTICES.txt
-PowerShell conversion ranking and overload selection
-Source references: PowerShell/PowerShell, src/System.Management.Automation/engine/CoreAdapter.cs and LanguagePrimitives.cs.
-The independently implemented faculty is informed by those MIT-licensed semantics.
+  ./PSC.ps1 -Interactive        Enter the resident PSC session
+  $psc = & ./PSC.ps1            Acquire the typed API without activation
+  $psc.EnterSession($true)     Ask before taking control of the console
 
-Copyright (c) Microsoft Corporation.
+♠ MODULES       ♣ FUNCTIONS     ♦ DATA          ♥ LIFETIME
+  Organization    Behavior        Representation  Existence
 
-MIT License
+  Name                         Navigate within the current scope
+  Name ?                       Inspect a declaration or faculty
+  ?                            Inspect current faculty relationships
+  Find *name*                  Discover matching semantic identities
+  Read Name                    Read an unambiguous source declaration
+  Tab                          Complete visible identities
+  ..                           Ascend
+  C:\Dev                       Navigate directly to a directory
+  Settings LineNumbers On      Set source coordinate display
+  Glossary [pattern]           Read invariant definitions
+  PS Get-Location              Invoke a native PowerShell command
+  Exit                         Return to the host; retained API can resume
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+  Names are resolved against retained PSC declarations. Loaded does not mean
+  admitted. Compiler operations are described, not invoked, by bare navigation.
+  Find and Read preserve canonical names and revision-bound source coordinates.
+  API: Modes, Describe(), Guide(), OpenDocument(), SourceIndex(), RefreshHeader().
+  The generated index follows. Glossary, attribution and licenses are at the end.
+#>
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+<# PSC GENERATED INDEX
+WHAT'S NEW | retained change history (not release qualification)
+  033bed8 Record Android device and Windows product checkpoint evidence
+  449acfa Acquire typed JNI slot addressing for the Android product checkpoint
+  1ab031c Prioritize complete Kokoroku acquisition and separate semantic contracts from traversal
+  1f37f41 Make HandleTable authoritative for every admitted type definition
+  20289c8 Harden scalar and indexed lowering, inspection and MVID coordinates
 
-THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-PSC native faculty donor sources (modified ports, not verbatim complete copies)
-- Pwsh setup.ps1, commit 515a49aebd6c7494fd27f7a9d0459ecd4f247470:
-  MIT, copyright 2026 Scott Mansfield. See licenses/Pwsh-MIT.txt.
-- Kokoroku Invoke-HexagonDevelopment.ps1, commit
-  690c81bfe84882338a41ff1486eda1fb97d9fb82:
-  Apache-2.0, copyright 2026 Scott Mansfield. See
-  licenses/Kokoroku-Apache-2.0.txt and licenses/Kokoroku-NOTICE.txt.
-  The four SDK reference instruction words come from the donor source's
-  recorded comparisons; no Qualcomm SDK files are redistributed. Clang and
-  readelf are optional external test oracles, not production dependencies.
-
-
-Kokoroku-Apache-2.0.txt
-
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-
-
-Kokoroku-NOTICE.txt
-Kokoro-Hexagon
-Copyright 2026 Scott Mansfield
-
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
-
-The Android host base is obtained from Pwsh
-(https://github.com/MansfieldPlumbing/Pwsh) at the immutable revision recorded
-in lib/manifest.json. Kokoro-Hexagon is a separately maintained downstream TTS
-engine, not an official Pwsh release.
-
-Model variants built from Kokoro-82M use source, weights, and voices by hexgrad
-under Apache-2.0:
-https://github.com/hexgrad/kokoro and https://huggingface.co/hexgrad/Kokoro-82M
-Embedded tensor and voice resources in a model DLL are derived from those
-weights and retain the applicable notice.
-
-See THIRD_PARTY_NOTICES.md.
-
-PSC iteration 16 adaptation: only the generic instruction form/field engine
-and selected test patterns are adapted here. No model weights, voices, Android
-host payload or Qualcomm SDK toolchain are included by this adaptation.
-
-
-Pwsh-MIT.txt
-MIT License
-
-Copyright (c) 2026 Scott Mansfield
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
+SOURCE INDEX | A-Z | absolute line numbers | full canonical names
+♠ MODULES (declared faculties; coordinates identify primary types)
+011050 ♠ AndroidInterop                     009236 ♠ DiscoveryMechanisms                011108 ♠ ElfEncoding
+008165 ♠ HandleTable                        010438 ♠ NativeEncoding                     010292 ♠ ObjectDispatch
+026901 ♠ PieceTable                         009798 ♠ PrimitiveConversion                009490 ♠ ScriptType
+♣ FUNCTIONS (public compiler modes; dispatcher coordinates)
+031974 ♣ AnalyzeCilIr                       031879 ♣ Api                                031905 ♣ BuildFaculty
+031913 ♣ BuildRuntime                       031980 ♣ Capability                         031889 ♣ Collate
+031916 ♣ Compile                            032029 ♣ Conform                            032039 ♣ Consolidate
+031900 ♣ Diff                               031880 ♣ Edit                               031970 ♣ Expression
+031981 ♣ Graph                              032001 ♣ Guard                              031978 ♣ ImportCil
+031977 ♣ ImportCilIr                        031979 ♣ Inspect                            032043 ♣ Investigate
+032061 ♣ Link                               031992 ♣ Lint                               031976 ♣ NativeCil
+031915 ♣ PowerShell                         032022 ♣ Profile                            031914 ♣ Query
+032056 ♣ Readme                             032047 ♣ Records                            032023 ♣ Report
+032051 ♣ Run                                031893 ♣ Status                             031884 ♣ UnCollate
+032028 ♣ Verify                             032035 ♣ VerifyConformance                  031975 ♣ VerifyNativeLeaf
+DECLARATIONS | A-Z; methods and fields available through Read and ?
+018524 ♣ Add-GenericInference               016107 ♣ Add-NativeImportMethod             029958 ♣ Add-PscCoffLibrary
+029971 ♣ Add-PscCoffObject                  030163 ♣ Add-PscCoffReachableTarget         030108 ♣ Add-PscCoffSyntheticContribution
+019168 ♣ Add-PscDefaultArguments            031658 ♣ Add-PscFoldedScript                016600 ♣ Add-PscSemanticsToSession
+000664 ♣ Add-PscTreeDeclarations            000636 ♣ Add-PscTreeUnit                    029072 ♣ Add-PscX64IrEdge
+029065 ♣ Add-PscX64IrLabel                  029066 ♣ Add-PscX64IrLoad                   029062 ♣ Add-PscX64IrStep
+029069 ♣ Add-PscX64IrStore                  014751 ♣ Add-SmaGraphSource                 013786 ♣ Add-SmaGuardFindings
+030693 ♦ AddTypeCommands                    030702 ♦ AddTypeSourceText                  015216 ♦ ApplicationIcon
+028724 ♣ Assert-PscCilType                  013957 ♣ Assert-PscGitEnvironment           015628 ♣ Assert-PscInlineOverrides
+028890 ♣ Assert-PscIrAssignment             014257 ♣ Assert-PscProcessHostIdentity      013949 ♣ Assert-PscRunnerIdentity
+029003 ♣ Assert-PscScalarIr                 026205 ♣ Assert-PscSelectedTypeReference    013963 ♣ Assert-PscStandaloneGitContext
+012492 ♣ Build-PscFaculty                   012599 ♣ Build-PscRuntime                   030755 ♦ CommandsNamedByOtherExpression
+030747 ♦ CommandsNamedByVariable            031448 ♣ Compare-PscOperandBinding          000785 ♣ Compare-PscSourceTree
+015013 ♣ Compare-SmaRuntimeGraph            031784 ♦ CompareInstrument                  016293 ♣ Complete-PscProjectionType
+025894 ♣ Complete-PscStaticGraph            019834 ♣ Convert-AstExpression              018229 ♣ Convert-AstExpressionAs
+021080 ♣ Convert-AstStatement               021906 ♣ Convert-InitializersToLambda       021834 ♣ Convert-MethodAstToLambda
+016190 ♣ Convert-NativeAddressExpression    020782 ♣ Convert-PredicateSwitch            018198 ♣ Convert-PscStaticDelegate
+017817 ♣ ConvertTo-IntegralQuotient         017560 ♣ ConvertTo-PowerShellType           012028 ♣ ConvertTo-PscBindingReference
+028897 ♣ ConvertTo-PscIr
+024517 ♣ ConvertTo-PscLeasedStructuralSource
+025770 ♣ ConvertTo-PscMarkdownCell          025780 ♣ ConvertTo-PscMarkdownTable         019821 ♣ ConvertTo-PscMatchText
+012069 ♣ ConvertTo-PscMaterializedSignatureType
+025793 ♣ ConvertTo-PscReadme                017325 ♣ ConvertTo-PscRecordSource          031535 ♣ ConvertTo-PscSingleScript
+024322 ♣ ConvertTo-PscStructuralSource      029192 ♣ ConvertTo-PscX64IrBytes            029080 ♣ ConvertTo-PscX64IrPlan
+025932 ♣ ConvertTo-StaticDataExpression     025833 ♣ ConvertTo-TypedExpression          031267 ♦ DerivedCheckInstrument
+013685 ♣ Edit-SmaLintFinding                015801 ♣ Enter-LoweringKeywords             019748 ♣ Enter-PscRefinedReads
+030813 ♦ ExpandableTexts                    026095 ♣ Export-LoweredAssembly             026674 ♣ Export-NativeImage
+029871 ♣ Export-PscWin64ImportControl       029849 ♣ Find-CoffLibrary                   030945 ♣ Find-PscAssignment
+031391 ♣ Find-PscEffect                     018659 ♣ Find-PscPersistedDeclarationOwner  017507 ♣ Find-ScriptFunction
+016042 ♣ Format-PscNativeImportDiagnostic   026623 ♣ Get-AssemblyReferenceIdentity      016022 ♣ Get-AttributeArgumentValue
+016238 ♣ Get-ClassModel                     016581 ♣ Get-ClrTypeProjection              029839 ♣ Get-CoffArchiveMember
+030082 ♣ Get-CoffSectionDefinitions         016528 ♣ Get-DeclarationScope               022362 ♣ Get-IlMember
+022343 ♣ Get-IlType                         018180 ♣ Get-IntIndexer                     018167 ♣ Get-KeyIndexer
+025809 ♣ Get-LoweringCapability             015784 ♣ Get-LoweringKeywords               016048 ♣ Get-NativeImport
+016143 ♣ Get-NativeMethodContract           026638 ♣ Get-NativeReferenceClosure         026564 ♣ Get-NativeToolset
+016277 ♣ Get-ParameterType                  016285 ♣ Get-ParameterTypes                 023433 ♣ Get-PinnedPowerShell
+018338 ♣ Get-PowerShellNoteProperty         015325 ♣ Get-ProgramIcon                    012992 ♣ Get-ProjectRemote
+013002 ♣ Get-Projects                       025668 ♣ Get-PscApi                         025732 ♣ Get-PscApiParameter
+007713 ♣ Get-PscCallParameters              030104 ♣ Get-PscCoffAlignedSize             030191 ♣ Get-PscCoffDirectoryRva
+030118 ♣ Get-PscCoffOutputAtRva             030106 ♣ Get-PscCoffOutputName              030177 ♣ Get-PscCoffTargetRva
+014317 ♣ Get-PscConformanceResources        031056 ♣ Get-PscDerivedCheck                019726 ♣ Get-PscDynamicObjectContext
+019733 ♣ Get-PscDynamicObjectName           000844 ♣ Get-PscEmbeddedSources             007752 ♣ Get-PscFacultyDeclarations
+012440 ♣ Get-PscFacultyInventory            012420 ♣ Get-PscFacultyUnits                031577 ♣ Get-PscFixedPath
+031617 ♣ Get-PscFixedVariable               017479 ♣ Get-PscFunctionDeclaration         016983 ♣ Get-PscFunctionOutputType
+017467 ♣ Get-PscFunctionSource              017177 ♣ Get-PscInferredType                017339 ♣ Get-PscInferredTypeName
+030928 ♣ Get-PscInnerExpression             028878 ♣ Get-PscIrConstant                  028872 ♣ Get-PscIrIndex
+028866 ♣ Get-PscIrStorageType               020922 ♣ Get-PscLocalRegions                020875 ♣ Get-PscLocalWriteType
+015197 ♣ Get-PscNonAttributeClasses         030963 ♣ Get-PscOperand                     016479 ♣ Get-PscOperationalScope
+008095 ♣ Get-PscOtherFacultyDeclarations    015437 ♣ Get-PscPeResource                  015418 ♣ Get-PscPeResourceBytes
+031022 ♣ Get-PscPredicate                   025760 ♣ Get-PscPresentedProperty           007706 ♣ Get-PscReceiverParameter
+017197 ♣ Get-PscRecord                      018589 ♣ Get-PscResidentOwnerMap            000641 ♣ Get-PscResourceUnits
+014138 ♣ Get-PscRuntimeInventory            031647 ♣ Get-PscScriptDifference            017526 ♣ Get-PscSemanticsClass
+016591 ♣ Get-PscSemanticsMethod             025919 ♣ Get-PscStaticGraphPrologue         025877 ♣ Get-PscStaticInstance
+024279 ♣ Get-PscStructuralMembers           000701 ♣ Get-PscTreeProjection              018552 ♣ Get-PscVisibleDeclarationScopes
+026003 ♣ Get-RequiredClassMethods           017459 ♣ Get-ScriptField                    016625 ♣ Get-ScriptFunctionClass
+011991 ♣ Get-ScriptTypeContract             017400 ♣ Get-ScriptVariable                 013779 ♣ Get-SmaChecker
+013168 ♣ Get-SmaCheckOnly                   014903 ♣ Get-SmaEncodedSourceOrigins        014944 ♣ Get-SmaGraph
+013795 ♣ Get-SmaGuardResources              014731 ♣ Get-SmaLexicalScope                013248 ♣ Get-SmaLint
+014742 ♣ Get-SmaOwner                       013191 ♣ Get-SmaReport                      014897 ♣ Get-SmaSourceFiles
+013150 ♣ Get-SmaUnits                       017162 ♣ Get-SmaVariableName                013027 ♣ Get-UnitProfile
+017154 ♣ Get-VariableName                   009153 ♦ HandleCleanupContext               008843 ♦ HandleCollector
+009191 ♦ HandleOperationAdmission           009025 ♦ HandleProcess                      008977 ♦ HandleProcessWindows
+008165 ♦ HandleTable                        008108 ♦ HandleTableCell                    008937 ♦ HandleTableFence
+008137 ♦ HandleTableInfo                    008154 ♦ HandleTableLease                   008160 ♦ HandleTablePairLease
+008103 ♦ HandleTableRetention               008100 ♦ HandleTableState                   030780 ♦ HashtableLiterals
+030786 ♦ HashtableRecords                   030733 ♦ HereStrings                        010752 ♦ HexagonDecoded
+010738 ♦ HexagonFields                      010718 ♦ HexagonForm                        010757 ♦ HexagonPatternEncoder
+029306 ♣ Import-PscCilAssembly              009206 ♦ InquiryAxis                        009223 ♦ InquiryBlock
+009236 ♦ InquiryCase                        009258 ♦ InquiryExecutionTier               009273 ♦ InquiryJudgment
+009218 ♦ InquiryOrigin                      009213 ♦ InquiryPredictiveScalar            009229 ♦ InquiryReading
+009260 ♦ InquiryReliance                    009250 ♦ InquirySemanticAttachment          009197 ♦ InquirySourceCleanReference
+009262 ♦ InquiryWhenClause                  031771 ♦ InterpretInstrument                026530 ♣ Invoke-PscCompile
+014367 ♣ Invoke-PscConformance              014266 ♣ Invoke-PscConformanceStage         014005 ♣ Invoke-PscGitRead
+031299 ♣ Invoke-PscInvestigation            017268 ♣ Invoke-PscRun                      015054 ♣ Invoke-SmaObservedOperation
+013093 ♣ Invoke-SmaProfile                  030713 ♦ InvokeExpressionCommands           018566 ♣ Join-PscResidentDeclarationScopes
+000801 ♣ Join-PscSourceTree                 031738 ♦ LowerInstrument                    016877 ♣ Measure-PscOutputPaths
+016736 ♣ Measure-PscOutputStatement         031259 ♦ MeasureInstrument                  030763 ♦ MemberLookupsByText
+031713 ♦ MemberLoweringInstrument           030820 ♦ NamespaceUsings                    016316 ♣ New-ClrDeclarationProjection
+021933 ♣ New-LoweredBody                    018388 ♣ New-MemberAccess                   016690 ♣ New-OutputBlock
+016718 ♣ New-OutputWrite                    022208 ♣ New-PersistedAssemblySession       017737 ♣ New-PowerShellArithmetic
+018112 ♣ New-PowerShellArrayIndex           018311 ♣ New-PowerShellCustomObject         018344 ♣ New-PowerShellNotePropertyRead
+017703 ♣ New-PowerShellStringComparison     018269 ♣ New-PowerShellTableObject          020735 ♣ New-PredicateTruth
+028528 ♣ New-PscAstPredicateEdit            019816 ♣ New-PscCollectedValue              019741 ♣ New-PscDynamicObjectCall
+015386 ♣ New-PscEntryFixtureAst             028575 ♣ New-PscInstanceParticipantEdit     017724 ♣ New-PscOrderingComparison
+018614 ♣ New-PscPersistedDeclarationScope   028664 ♣ New-PscReceiverStorageEdit         000728 ♣ New-PscSourceTree
+024433 ♣ New-PscStructuralThunkSource       029859 ♣ New-PscWin64CodeImport             017101 ♣ New-ScriptFunctionCall
+018088 ♣ New-TypedArrayLiteral              018427 ♣ Open-PscApplicationReferences      012957 ♣ Open-PscRuntimeSelection
+031255 ♦ ParseErrorInstrument               031245 ♦ ParseInstrument                    028884 ♣ Pop-PscIrValues
+019649 ♦ PowerShellNumericOperands          019309 ♦ PowerShellSemantics                024728 ♦ PscApi
+018415 ♦ PscApplicationReference            018421 ♦ PscApplicationSource               029395 ♦ PscAssemblyInspection
+028267 ♦ PscAstPredicate                    028412 ♦ PscAstPredicateBinding             028520 ♦ PscAstPredicateEdit
+028430 ♦ PscAstPredicateKind                028454 ♦ PscAstPredicateShape               023490 ♦ PscAstRebuild
+021927 ♦ PscBaseConstructorInvocation       019522 ♦ PscBinding                         031433 ♦ PscBindingEvaluation
+019519 ♦ PscBindingTarget                   031185 ♦ PscBlocked                         019624 ♦ PscBoundOperands
+027305 ♦ PscCatalogIdentity                 027782 ♦ PscCatalogIdentityReader           019530 ♦ PscCharacterLiteral
+027227 ♦ PscCilByteCursor                   028243 ♦ PscCilFinallyRegion                026728 ♦ PscCilInstruction
+028260 ♦ PscCilMethod                       028249 ♦ PscCilMethodShape                  016222 ♦ PscClassModel
+026065 ♦ PscClassPlan                       027370 ♦ PscCliAcquisition                  027337 ♦ PscCliFieldDeclaration
+027360 ♦ PscCliMemberOperand                027319 ♦ PscCliMethodDeclaration            027345 ♦ PscCliTypeDeclaration
+027312 ♦ PscCliTypeSignature                029574 ♦ PscCoffArchive                     029565 ♦ PscCoffArchiveMember
+029618 ♦ PscCoffContribution                029496 ♦ PscCoffDirective                   029691 ♦ PscCoffImage
+029683 ♦ PscCoffImageImport                 029676 ♦ PscCoffImageSection                029512 ♦ PscCoffImport
+029503 ♦ PscCoffInput                       029509 ♦ PscCoffLinkerDefined               029548 ♦ PscCoffObject
+029662 ♦ PscCoffOutputSection               029594 ♦ PscCoffResolution                  029584 ♦ PscCoffResolvedImport
+029525 ♦ PscCoffSection                     029610 ♦ PscCoffSectionDefinition           029559 ♦ PscCoffSpan
+029536 ♦ PscCoffSymbol                      029651 ♦ PscCoffTarget                      029639 ♦ PscCoffTargetKind
+013914 ♦ PscCommittedSource                 031371 ♦ PscComparison                      030911 ♦ PscCondition
+014061 ♦ PscConformanceProvenance           014161 ♦ PscConformanceReport               014066 ♦ PscConformanceRequirement
+014147 ♦ PscConformanceStage                031520 ♦ PscConsolidation                   031565 ♦ PscConsolidationState
+007730 ♦ PscDeclarationScope                007725 ♦ PscDefinitionRevision              030917 ♦ PscDerivedCheck
+024606 ♦ PscDevelopment                     024596 ♦ PscDevelopmentImpact               017843 ♦ PscDifferential
+027008 ♦ PscDocument                        026886 ♦ PscDocumentEdit                    026894 ♦ PscDocumentGroup
+026878 ♦ PscDocumentPiece                   011184 ♦ PscElfCodeLibrary                  011108 ♦ PscElfEncoding
+011179 ♦ PscElfExport                       011298 ♦ PscElfImageReader                  011288 ♦ PscElfImageRecord
+011072 ♦ PscElfLayout                       011259 ♦ PscElfProgramRecord                011268 ♦ PscElfSectionRecord
+011091 ♦ PscElfStringTable                  011281 ♦ PscElfSymbolRecord                 015361 ♦ PscEntryFixture
+019550 ♦ PscEnvironment                     012433 ♦ PscFacultyInventory                012411 ♦ PscFacultyUnit
+025850 ♦ PscFieldData                       023914 ♦ PscFixedParameters                 013878 ♦ PscGitExecutable
+013977 ♦ PscGitRead                         030852 ♦ PscGuard                           013761 ♦ PscGuardVerdict
+015231 ♦ PscIcon                            015222 ♦ PscIconImage                       031511 ♦ PscIncludedScript
+014668 ♦ PscIndexedSource                   015206 ♦ PscInline                          015719 ♦ PscInlineLoop
+015727 ♦ PscInlineOverride                  028567 ♦ PscInstanceParticipantEdit         031225 ♦ PscInstrument
+031196 ♦ PscInvestigation                   028853 ♦ PscIrBlock                         028849 ♦ PscIrEdge
+028841 ♦ PscIrInstruction                   028860 ♦ PscIrMethod                        011050 ♦ PscJniFunctionTable
+010818 ♦ PscJniSlot                         024495 ♦ PscLeasedStructuralRewrite         020865 ♦ PscLocalRegion
+026080 ♦ PscLoweredAssembly                 026046 ♦ PscLoweringSource                  018193 ♦ PscManagedDelegatePlan
+026740 ♦ PscMatch                           008084 ♦ PscMaterializedSignature           030571 ♦ PscMeasure
+030629 ♦ PscMeasurementMethod               031703 ♦ PscMemberLowering                  026059 ♦ PscMemberPlan
+025986 ♦ PscMethodClosure                   029385 ♦ PscMethodInspection                019542 ♦ PscMutation
+019520 ♦ PscMutationState                   023737 ♦ PscNativeCalls                     010438 ♦ PscNativeEncoding
+023721 ♦ PscNativeEntry                     016035 ♦ PscNativeImportDefinition          016217 ♦ PscNativeImportMember
+010417 ♦ PscNativeInstruction               023805 ♦ PscNativeStubFill                  031382 ♦ PscNotExecuted
+031190 ♦ PscObservation                     030879 ♦ PscOperand                         019630 ♦ PscOperandBinding
+030865 ♦ PscOperandOrigin                   023477 ♦ PscOperation                       019621 ♦ PscOperatorKind
+023868 ♦ PscOperatorRebinding               031348 ♦ PscOutcome                         016915 ♦ PscOutputOrigin
+016731 ♦ PscOutputPath                      023466 ♦ PscParameter                       015430 ♦ PscPeResource
+026901 ♦ PscPieceTable                      030888 ♦ PscPredicate                       030857 ♦ PscPredicateKind
+015608 ♦ PscProgramMetadataVerdict          026762 ♦ PscQueryCoverage                   028049 ♦ PscQueryCursor
+026739 ♦ PscQueryKind                       028191 ♦ PscQueryLease                      026783 ♦ PscQuerySpec
+024158 ♦ PscReachability                    007701 ♦ PscReceiver                        011754 ♦ PscReceiverDeclaration
+028656 ♦ PscReceiverStorageEdit             028652 ♦ PscReceiverStorageUse              023898 ♦ PscRecord
+024209 ♦ PscRecordRewrite                   023891 ♦ PscRecordSlot                      031362 ♦ PscRelation
+011421 ♦ PscResidentDeclarationGraph        015229 ♦ PscResourceType                    024715 ♦ PscRoadmapAssessment
+024697 ♦ PscRoadmapObjective                024691 ♦ PscRoadmapState                    014077 ♦ PscRuntimeFile
+014082 ♦ PscRuntimeInventory                012687 ♦ PscRuntimeSelection                011801 ♦ PscScriptTypeAcquisition
+014686 ♦ PscSemanticIndex                   026073 ♦ PscSemanticsPlan                   030578 ♦ PscSource
+024554 ♦ PscSourceFormat                    026801 ♦ PscSourceQueryVisitor              000565 ♦ PscSourceResource
+026052 ♦ PscStaticDataField                 025863 ♦ PscStaticGraph                     024255 ♦ PscStructuralRewrite
+015658 ♦ PscTableAssignment                 015653 ♦ PscTableElement                    000558 ♦ PscTreeDelta
+000547 ♦ PscTreeSnapshot                    000570 ♦ PscTreeText                        000533 ♦ PscTreeUnit
+015708 ♦ PscTypedArrayVerdict               013701 ♦ PscVerify                          029055 ♦ PscX64IrPlan
+029050 ♦ PscX64IrStep                       029201 ♦ PscX64LeafState                    030803 ♦ QuotedTextConstants
+029807 ♣ Read-CoffArchive                   029734 ♣ Read-CoffImportObject              029701 ♣ Read-CoffName
+029752 ♣ Read-CoffObject                    029707 ♣ Read-CoffStringAt                  018488 ♣ Read-PowerShellClass
+018457 ♣ Read-PowerShellSource              018450 ♣ Read-PscApplicationSource          028763 ♣ Read-PscCilInstructions
+028729 ♣ Read-PscCilMethod                  028811 ♣ Read-PscCliScalarMethod            014015 ♣ Read-PscCommittedSource
+012962 ♣ Read-PscContractInputs             014010 ♣ Read-PscGitBytes                   000749 ♣ Read-PscSourceTree
+000624 ♣ Read-PscTreeAst                    031277 ♦ ReferenceInstrument                030830 ♦ RegexUses
+012477 ♣ Remove-PscUnusedFacultyScopes      015819 ♣ Resolve-AstType                    030007 ♣ Resolve-CoffLink
+019106 ♣ Resolve-MatchingConstructor        019274 ♣ Resolve-MatchingMember             018874 ♣ Resolve-MatchingMethod
+030120 ♣ Resolve-PscCoffNameTarget          030145 ♣ Resolve-PscCoffSymbolTarget        016465 ♣ Resolve-PscDeclarationRoot
+018669 ♣ Resolve-PscEnumLiteral             013909 ♣ Resolve-PscGitExecutable           031140 ♣ Resolve-PscPathExpression
+031635 ♣ Resolve-PscScriptInvocation        019210 ♣ Resolve-PscSourceField             018707 ♣ Resolve-PscSourceOperation
+014854 ♣ Resolve-SmaEdges                   022230 ♣ Save-PersistedAssemblySession      030722 ♦ ScriptBlockCreateCalls
+030743 ♦ ScriptBlockExpressions             030751 ♦ ScriptBlockLiteralsInvoked         007839 ♦ ScriptTypeBinding
+009337 ♦ ScriptTypeBindingExtension         009293 ♦ ScriptTypeCall                     009785 ♦ ScriptTypeCatalog
+007845 ♦ ScriptTypeContract                 007779 ♦ ScriptTypeMember                   010292 ♦ ScriptTypeObjectDispatch
+009798 ♦ ScriptTypePrimitiveConversion      009432 ♦ ScriptTypeRealization              007761 ♦ ScriptTypeReference
+007758 ♦ ScriptTypeReferenceKind            009490 ♦ ScriptTypeReflection               009484 ♦ ScriptTypeRole
+009330 ♦ ScriptTypeSelectionMemo            009401 ♦ ScriptTypeSmaSelector              018836 ♣ Select-PscCtsNumericOperation
+024314 ♣ Select-PscStructuralNumericOverload
+022125 ♣ Set-DeterministicMvid              016181 ♣ Set-NativeCallbackAttribute        015343 ♣ Set-ProgramEntryAttributes
+015211 ♦ SingleThreadedApartment            014480 ♦ SmaAbsence                         014484 ♦ SmaChange
+014475 ♦ SmaCoverage                        014462 ♦ SmaEdge                            013752 ♦ SmaLintConversion
+013704 ♦ SmaLintEdit                        013724 ♦ SmaLintEditedFile                  013746 ♦ SmaLintEnumFit
+013739 ♦ SmaLintEnumSource                  013712 ♦ SmaLintFinding                     013731 ♦ SmaLintRebinding
+014531 ♦ SmaProject                         014510 ♦ SmaRedundancyFinding               014488 ♦ SmaRedundancyProfile
+014519 ♦ SmaRedundancyReport                014469 ♦ SmaSource                          014455 ♦ SmaUnit
+029713 ♣ Split-CoffDirectives               015931 ♣ Test-AstAdmitted                   015182 ♣ Test-AttributeClass
+013021 ♣ Test-DriveRooted                   029406 ♣ Test-LoweredAssembly               014050 ♣ Test-PscCandidateGuard
+030005 ♣ Test-PscCoffResolvedName           014337 ♣ Test-PscConformanceInputs          014327 ♣ Test-PscConformanceResources
+018856 ♣ Test-PscCtsConversionReachable     018356 ♣ Test-PscDynamicMemberTarget        016919 ♣ Test-PscExactOutputConstruction
+015714 ♣ Test-PscInline                     015619 ♣ Test-PscInlineMethod               019827 ♣ Test-PscNullableNumber
+017491 ♣ Test-PscProgramEntry               015468 ♣ Test-PscProgramMetadata            014356 ♣ Test-PscResourceInventory
+019807 ♣ Test-PscSinglePipelineBranches     016927 ♣ Test-PscStaticOutputOrigin         018361 ♣ Test-PscStrictMode
+015683 ♣ Test-PscTypedArrayAssignment       016712 ♣ Test-PscWrittenWhole               029218 ♣ Test-PscX64LeafAbi
+018331 ♣ Test-PSObjectView                  013287 ♣ Test-QualifiedReceiver             017499 ♣ Test-ScriptFunctionMember
+015068 ♣ Test-SmaGraph                      013805 ♣ Test-SmaGuard                      016497 ♣ Use-DeclarationScope
+030195 ♣ Write-CoffImage                    022490 ♣ Write-IlArgumentLoad               022504 ♣ Write-IlArgumentStore
+022542 ♣ Write-IlArrayLoad                  022556 ♣ Write-IlArrayStore                 022774 ♣ Write-IlAssign
+022570 ♣ Write-IlConstant                   022670 ♣ Write-IlConversion                 022759 ♣ Write-IlDiscarded
+022845 ♣ Write-IlExpression                 023352 ♣ Write-IlFieldDataArray             022479 ♣ Write-IlInstanceCall
+022512 ♣ Write-IlLocalLoad                  022527 ♣ Write-IlLocalStore                 023376 ♣ Write-IlMethodBody
+022421 ♣ Write-IlReceiver                   022829 ♣ Write-IlStoredValue                029268 ♣ Write-PscAcquiredCil
+029011 ♣ Write-PscIrEdge                    012935 ♣ Write-PscRuntimeSelectionRecord    029016 ♣ Write-PscScalarIr
+000826 ♣ Write-PscSourceTree                016385 ♣ Write-ThrowBody
 #>
 
 <#
@@ -452,6 +409,8 @@ SOFTWARE.
     Declared leaf return kind: I32, F32, F64 or Void.
 .PARAMETER TreeDirectory
     Ordered projection directory used by UnCollate, Collate, Status and Diff.
+.PARAMETER Interactive
+    Explicitly activates the resident PSC console. Cannot be combined with compiler arguments.
 .PARAMETER Help
     Displays full script help without compiling.
 .EXAMPLE
@@ -563,6 +522,7 @@ param(
     [string[]] $ContractPaths = @(),
     [string[]] $ContractReferences = @(),
     [string] $ContractInputsPath,
+    [switch] $Interactive,
     [switch] $Help
 )
 
@@ -722,7 +682,7 @@ function Add-PscTreeDeclarations {
         } elseif($node -is [System.Management.Automation.Language.TypeDefinitionAst]){
             $path='Compiler/Types/'+$node.Name+'.ps1'
             if($Scope -ceq 'Application'){$path='Source/Types/'+$node.Name+'.ps1'}
-            elseif($Faculties.ContainsKey($node.Name) -and $Scope -cne 'Compiler'){$path='Faculties/'+$Faculties[$node.Name]+'/'+$node.Name+'.ps1'}
+            elseif($Faculties.ContainsKey($node.Name)){$path='Faculties/'+$Faculties[$node.Name]+'/'+$node.Name+'.ps1'}
             Add-PscTreeUnit $Units 'Fragment' $path $at $limit
             $Units[$Units.Count-1].DeclarationStart=$node.Extent.StartOffset
         } elseif($node -is [System.Management.Automation.Language.FunctionDefinitionAst]){
@@ -12468,6 +12428,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
+    [PscFacultyUnit]::new('PieceTable','PscPieceTable',@('PscDocumentPiece','PscDocumentEdit','PscDocumentGroup','PscPieceTable'),@())
 }
 class PscFacultyInventory {
     [PscSource] $Source
@@ -12491,18 +12452,23 @@ function Get-PscFacultyInventory {
     # including its nested declaration scopes. No serialization or executable AST is needed.
     $definitions=[Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]::new()
     $byName=[Collections.Generic.Dictionary[string,System.Management.Automation.Language.TypeDefinitionAst]]::new([StringComparer]::OrdinalIgnoreCase)
+    $units=[PscFacultyUnit[]]@(Get-PscFacultyUnits -IncludeCompiler)
+    $admitted=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($unit in $units){foreach($name in $unit.Declarations){if(!$admitted.Add($name)){throw "Duplicate faculty admission: $name"}}}
     foreach($site in $Source.Declarations('')){
         $definition=$site.Target
         if($definition -isnot [System.Management.Automation.Language.TypeDefinitionAst]){continue}
         $ancestor=$definition.Parent
         while($null -ne $ancestor -and ![object]::ReferenceEquals($ancestor,$holder.Body)){$ancestor=$ancestor.Parent}
-        if($null -eq $ancestor){continue}
+        if($null -eq $ancestor){
+            if(!$admitted.Contains($definition.Name) -or ![object]::ReferenceEquals($definition.Parent,$Source.Ast.BeginBlock)){continue}
+        }
         if(!$byName.TryAdd($definition.Name,$definition)){throw "Ambiguous faculty declaration: $($definition.Name)"}
         $definitions.Add($definition)
     }
     $inventory=[PscFacultyInventory]::new()
     $inventory.Source=$Source;$inventory.Holder=$holder;$inventory.Definitions=$definitions.ToArray();$inventory.ByName=$byName
-    $inventory.Units=@(Get-PscFacultyUnits -IncludeCompiler)
+    $inventory.Units=$units
     return $inventory
 }
 
@@ -12541,6 +12507,21 @@ function Build-PscFaculty {
     $unit = @($units | Where-Object Name -ceq $Faculty)
     if ($unit.Count -ne 1) { throw "Unknown PSC faculty: $Faculty" }
     $unit = $unit[0]
+    # Faculty admission can select a source declaration from the named holder or
+    # the root begin block. Preserve the narrow holder scope for existing units.
+    $scopeRoot=$holder
+    foreach($name in $unit.Declarations){
+        if(!$byName.ContainsKey($name)){throw "Missing faculty declaration: $name"}
+        $ancestor=$byName[$name].Parent
+        while($null -ne $ancestor -and ![object]::ReferenceEquals($ancestor,$holder)){$ancestor=$ancestor.Parent}
+        if($null -eq $ancestor){$scopeRoot=$source.Ast;break}
+    }
+    $visible=[Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]::new()
+    foreach($definition in $definitions){
+        $ancestor=$definition.Parent
+        while($null -ne $ancestor -and ![object]::ReferenceEquals($ancestor,$scopeRoot)){$ancestor=$ancestor.Parent}
+        if($null -ne $ancestor){$visible.Add($definition)}
+    }
     $imports=[PscDeclarationScope]::new()
     $importedClasses=[Collections.Generic.List[System.Management.Automation.Language.TypeDefinitionAst]]::new()
     $dependencyScopes=[Collections.Generic.List[PscDeclarationScope]]::new()
@@ -12593,7 +12574,7 @@ function Build-PscFaculty {
     $output=[PscRuntimeSelection]::ArtifactPath($RuntimeDirectory,$Faculty)
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($output)))
     $scope=$null
-    Export-LoweredAssembly -RealizedScope ([ref]$scope) -SourceAst $holder -DeclarationsOnly -ClassName $unit.Primary -ClassNames $unit.Declarations -ScopeDeclarations $definitions -DependencyScope $imports -StaticData $data -OutputPath $output -Deterministic -RuntimeSelection $RuntimeSelection
+    Export-LoweredAssembly -RealizedScope ([ref]$scope) -SourceAst $scopeRoot -DeclarationsOnly -ClassName $unit.Primary -ClassNames $unit.Declarations -ScopeDeclarations $visible.ToArray() -DependencyScope $imports -StaticData $data -OutputPath $output -Deterministic -RuntimeSelection $RuntimeSelection
     if($null -ne $RetainedScopes){
         if($null -eq $scope){throw 'Faculty realization returned no declaration scope.'}
         if($null -ne $RuntimeSelection){
@@ -15170,7 +15151,7 @@ Entry
 
 # Validate the invocation before parsing source or constructing an assembly. With no arguments the script
 # describes its own API (the process block), so there is nothing to validate.
-if (-not $Help -and $PSBoundParameters.Count) {
+if (-not $Help -and -not $Interactive -and $PSBoundParameters.Count) {
     switch ($Mode) {
         'Compile' {
             if ([string]::IsNullOrEmpty($SourcePath) -and $null -eq $SourceAst) { throw 'Compile requires -SourcePath or -SourceAst.' }
@@ -25119,51 +25100,7 @@ PSC authoring requires a trusted PowerShell session with the required language c
 
 Microsoft guidance: [script injection](https://learn.microsoft.com/en-us/powershell/scripting/security/preventing-script-injection), [PowerShell security](https://learn.microsoft.com/en-us/powershell/scripting/security/security-features), [unsafe deserialization](https://learn.microsoft.com/en-us/dotnet/standard/serialization/binaryformatter-security-guide).
 
-## Vocabulary and change control
-
-PSC uses established configuration-management and software-assurance terminology where it fits. The following is a project vocabulary, not a claim of NIST compliance. References: [NIST SP 800-128](https://csrc.nist.gov/glossary/term/baseline_configuration), [NIST SP 800-218 (SSDF 1.1)](https://csrc.nist.gov/pubs/sp/800/218/final), and the [NIST CSRC glossary](https://csrc.nist.gov/glossary).
-
-| Term | Meaning in PSC |
-|---|---|
-| Canonical source | The authoritative maintained PSC source, not a projection or compiled artifact. |
-| Baseline | An approved revision with known identity; Git HEAD is a comparison point, not inherently approval. |
-| Candidate | A proposed new canonical source or artifact, not yet accepted. |
-| Configuration item | An independently controlled source, toolchain, policy or release artifact. A projected unit need not be a separate configuration item. |
-| Drift | An unintended discrepancy from a specified baseline, requirement or documented contract. An intentional proposed change is not inherently drift. |
-| Manifest | Ordered inventory and identities of projected units; not an approval or signature. |
-| Provenance | Origin and transformation history of an artifact or observation. |
-| Integrity verification | Compare bytes or a digest against an independently trusted expected value; not publisher authentication. |
-| Finding | A diagnostic against a stated criterion, not necessarily a vulnerability. |
-| Verification | Objective evidence that specified requirements are met. |
-| Validation | Evidence of fitness for a specific intended use and operating environment. |
-| Conformance | Assessment against declared criteria and explicit scope; not a security certification. |
-| Assurance | Justified confidence supported by evidence, not a synonym for a passing test. |
-| Coverage | What was examined or exercised, with omissions and unresolved cases distinguished. |
-
-PSC-specific terms retain their distinct meanings:
-
-| Term | Meaning in PSC |
-|---|---|
-| UnCollate / Collate | Project canonical source into ordered, editable units / validate and reconstruct a single-file candidate. |
-| Consolidate | Follow admitted source-inclusion relationships to form a single script; not the inverse of UnCollate. |
-| Faculty | Named, independently realizable runtime/compiler capability with declared dependencies. |
-| HandleNode | An independently operating handle domain with local identity, authority, storage and reclamation. Planned. |
-| HandlePeer | An explicitly authorized relationship with another HandleNode, supporting negotiated discovery, acquisition and invocation. Planned. |
-| Realization | An executable representation of admitted source, such as a managed assembly or native image. |
-| Referent | The structural entity identified by a reference; for an AST match, the Target is its referent. |
-| Reference | A typed source- or artifact-bound reference to a referent, including identity and extent. It does not establish arbitrary runtime binding. |
-| Result | A typed record of an operation's outcome, scope and relevant evidence; not approval or an independently signed attestation. |
-| Guard | Candidate admission policy against a committed comparison source and protected checker. |
-| Conform | Orchestrate scoped verification and record its results; acceptance and promotion remain explicit decisions. |
-| Appliance | A one-shot executable unit in source form (.sexe). |
-| Observation | A recorded result of examining or executing against a referent under stated conditions; not a general conclusion. |
-| Percept | A retained, typed recognition of a relationship, grounded in observations with explicit scope and validity; distinct from an executable capability or authority. |
-| Proposal | A candidate explanation, change, or operation to assess; Propose does not establish correctness. |
-| Prediction | An expected observation derived from a proposal before assessment of its outcome. |
-| Assessment | Evaluation of evidence against declared criteria; distinct from admission. |
-| Admission | An explicit decision under a stated policy and authority; not a consequence of discovery alone. |
-
-Use these terms consistently in code, help, results and development discussion. Keep source identity, assessment criteria, observation, outcome and authorization distinct. A successful partial assessment must not be described as complete; an unknown must not be described as absent. Preserve established PSC operation names unless their semantics change.
+@@GLOSSARY@@
 
 ## Integration roadmap
 
@@ -25253,7 +25190,7 @@ Scalar exact switch lowering accepts the SMA CaseSensitive flag, using the exist
 
 The API retains the acquired source revision. LowerDeclarations(names) compiles an explicitly selected set of top-level classes and enums, including those in PSC's begin block; LowerDeclarations(ast,names) accepts a donor source AST, including the original body of a named declaration scope when the selection is contained in that body. It compiles the selected original declarations directly, retaining their parser-owned AST identities without synthesizing or executing an enclosing script. Include required source types in the selection; program compilation is a separate operation. Fixed-parameter specialization prunes unreachable execution but preserves script-owned class and enum declarations after a terminating statement in the script named block. Fixed-parameter substitution uses original AST scope: script reads and explicit script-qualified reads are specialized; same-name method locals, function parameters and proven direct function-local assignments are preserved. Unqualified reads in a directly script-owned function can capture a fixed script parameter when the original source has no competing same-name parameter declarations, assignments, splats or direct reference escapes; function defaults, possible shadowing and uncertain writes still refuse. This deliberately conservative whole-source proof does not implement general PowerShell dynamic scope, indirect mutation or call-graph-sensitive shadow analysis. `Tests/Test-CompilerCaptureConjunction.ps1` compares stock execution with the compiled profile, including empty and nonempty capture and caller-shadow refusals. The historical `Tests/Test-FixedParameterScope.ps1` is retained unchanged: its old blanket unqualified-read refusal is superseded by this expanded profile and is not counted as passing. Their forward references and base-constructor operands survive structural rebuilding. `Tests/Test-Specialization.ps1` compares both specialized paths with independent SMA execution, including retained declaration identities in emitted images. Managed declaration lowering supports one selected source-owned base class, including forward references, inherited fields and virtual methods, and base construction. Explicit base operands select a local source-owned constructor through the admitted exact and closed numeric STS binding profile, lower operands once in source order after derived field initialization, and emit a direct call on the existing instance. Explicit parameterless, implicit and generated source-base calls occupy the same position after derived field initialization. A declared parameterless constructor binds through STS; only semantic absence of all declared constructors permits realization of the language-generated default. The emitter does not perform source-base overload selection. Authoring and resident paths share this operation; unsupported conversion profiles are refused, not redirected to CLR overload selection. External base classes, interfaces and MethodNames selection with inheritance remain unsupported. The supplementary projected `Tests/Test-BaseConstructor.ps1 -Compiler ./PSC.ps1` compares ordinary SMA, authoring, resident and borrowed graph execution, including projection and withdrawal refusals. Eligible queries reuse its AST after byte-identity verification; declaration queries share the roadmap declaration inventory and use an ordinal-ignore-case name index. IndexedArtifacts counts indexed source artifacts; SitesExamined counts candidate declarations actually tested, and VisitorCallbacks counts visits in the query itself. Pull windows advance through retained declaration sites without replay; other source kinds still traverse the AST. Measurements are acquired only on the first Measures() call. ReadSource(path) still acquires all measurements. The API is derived from the running script, so mode names and parameter evidence do not depend on a previous session's notes. Use `Describe(mode)` for dispatcher extents and associated definitions. CLI inventory below is generated; source hash, local paths, runtime and measurement values are available from the live API rather than frozen into the README. Regenerate with `& ./PSC.ps1 -Mode Readme`.
 '@
-        return $guideText.Replace('@@TYPESYSTEM@@',$this.TypeSystemContract).Replace('@@FORMATS@@',($formatRows -join "`n")).Replace('@@ROADMAP@@',$this.RoadmapMarkdown())
+        return $guideText.Replace('@@TYPESYSTEM@@',$this.TypeSystemContract).Replace('@@FORMATS@@',($formatRows -join "`n")).Replace('@@ROADMAP@@',$this.RoadmapMarkdown()).Replace('@@GLOSSARY@@',$this.GlossaryText())
     }
     [PscSourceFormat[]] $SourceFormats = [PscSourceFormat]::SmFormats()
     [string[]] $SourceExtensions = [PscSourceFormat]::Extensions()
@@ -25285,6 +25222,7 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
     [string] $TypeSystemContract = 'PSC owns first-class typed representations of the ScriptType System (STS) and the Common Type System (CTS). STS supports independently acquired structural contracts, identity, composition, binding, refinement and realization; CTS preserves faithful CLI interoperability. Semantic analysis must not require runtime materialization. Mappings between STS and CTS are explicit, typed and reversible where representable. SMA is the authoring and source-evidence substrate. Managed CLI, NativeAOT and independent native ISA are supported realization paths; neither CLR nor the C runtime is intrinsic to STS. Independent native realization shall support explicit static, dynamic or absent C runtime linkage. Source, semantic and realization retention are explicit artifact requirements, independent of execution dependencies.'
     [string] $SourceExecutionContract = 'PSC realizes SM source; realized execution is SMA-free. File roles do not prohibit execution. Stock pwsh execution is not a compatibility requirement.'
     [PscSemanticIndex] OpenSemanticIndex([string]$root){return [PscSemanticIndex]::new($this.Script,$root)}
+    [PscPieceTable] OpenPieceTable([long]$length){return [PscPieceTable]::new($length)}
     [PscDocument] OpenDocument([string]$path){return [PscDocument]::new($path)}
     [PscQueryCursor] OpenQuery([string[]]$paths,[PscQueryKind]$kind,[string]$name,[string]$owner,[string]$literal,[int]$take){
         if($literal -and $kind -in [PscQueryKind]::CilMethod,[PscQueryKind]::CilOp){throw 'Literal containment requires a source query.'}
@@ -25397,7 +25335,335 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
     [System.Management.Automation.Language.ScriptBlockAst] BindOperators([System.Management.Automation.Language.ScriptBlockAst] $source, [System.Collections.Generic.Dictionary[System.Management.Automation.Language.TokenKind, System.Reflection.MethodInfo]] $methods) {
         return [PscOperatorRebinding]::new($methods).Rebuild($source)
     }
+
+    # The source index is a projection of retained declarations and dispatcher extents.
+    # Coordinates are absolute; the second pass accounts for the index's own height.
+    hidden static [string[]] IndexColumns([string[]]$entries){
+        $rows=[Collections.Generic.List[string]]::new();$row=[Text.StringBuilder]::new();$columns=0
+        # Order by full canonical label, retaining every coordinate and resolving
+        # equal labels deterministically by the original entry text.
+        $ordered=[string[]]$entries.Clone()
+        $keys=[string[]]::new($ordered.Length)
+        for($i=0;$i -lt $ordered.Length;$i++){
+            $entry=$ordered[$i]
+            $nameStart=$entry.IndexOf(' ',$entry.IndexOf(' ')+1)+1
+            $keys[$i]=$entry.Substring($nameStart)+[char]0+$entry
+        }
+        [Array]::Sort($keys,$ordered,[StringComparer]::OrdinalIgnoreCase)
+        foreach($entry in $ordered){
+            if($entry.Contains('#>') -or $entry.Contains("`n") -or $entry.Contains("`r")){throw 'Invalid source index entry.'}
+            if($entry.Length -gt 43){if($columns){$rows.Add($row.ToString().TrimEnd());[void]$row.Clear();$columns=0};$rows.Add($entry);continue}
+            [void]$row.Append($entry.PadRight(44));$columns++
+            if($columns -eq 3){$rows.Add($row.ToString().TrimEnd());[void]$row.Clear();$columns=0}
+        }
+        if($columns){$rows.Add($row.ToString().TrimEnd())}
+        return $rows.ToArray()
+    }
+    [string[]] SourceIndex([int]$shift){
+        $rows=[Collections.Generic.List[string]]::new()
+        $rows.Add('SOURCE INDEX | A-Z | absolute line numbers | full canonical names')
+        $rows.Add('♠ MODULES (declared faculties; coordinates identify primary types)')
+        $entries=[Collections.Generic.List[string]]::new()
+        foreach($faculty in $this.FacultyUnits){
+            foreach($hit in $this.Source.Declarations($faculty.Primary)){
+                if($hit.Target -is [System.Management.Automation.Language.TypeDefinitionAst]){$entries.Add(('{0:D6} ♠ {1}' -f ($hit.Line+$shift),$faculty.Name));break}
+            }
+        }
+        $rows.AddRange([PscApi]::IndexColumns($entries.ToArray()));$entries.Clear()
+        $rows.Add('♣ FUNCTIONS (public compiler modes; dispatcher coordinates)')
+        foreach($mode in $this.Modes){$entries.Add(('{0:D6} ♣ {1}' -f ($mode.DispatchExtent.StartLineNumber+$shift),$mode.Mode))}
+        $rows.AddRange([PscApi]::IndexColumns($entries.ToArray()));$entries.Clear()
+        $rows.Add('DECLARATIONS | A-Z; methods and fields available through Read and ?')
+        foreach($hit in $this.Source.Declarations('')){
+            if($hit.Target -is [System.Management.Automation.Language.TypeDefinitionAst]){$entries.Add(('{0:D6} ♦ {1}' -f ($hit.Line+$shift),$hit.Name))}
+            elseif($hit.Target -is [System.Management.Automation.Language.FunctionDefinitionAst]){$entries.Add(('{0:D6} ♣ {1}' -f ($hit.Line+$shift),$hit.Name))}
+        }
+        $rows.AddRange([PscApi]::IndexColumns($entries.ToArray()))
+        return $rows.ToArray()
+    }
+    hidden [System.Management.Automation.Language.Token] SourceComment([string]$marker){
+        [System.Management.Automation.Language.Token]$found=$null
+        foreach($token in $this.Source.Tokens){
+            if($token.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment -or !$token.Text.StartsWith($marker,[StringComparison]::Ordinal)){continue}
+            if($null -ne $found){throw 'Ambiguous source comment marker.'};$found=$token
+        }
+        if($null -eq $found){throw 'Required source comment marker is absent.'}
+        return $found
+    }
+    hidden [string[]] HeaderRows([string[]]$recent,[int]$shift){
+        $rows=[Collections.Generic.List[string]]::new();$rows.Add('<# PSC GENERATED INDEX');$rows.Add('WHAT''S NEW | retained change history (not release qualification)')
+        $count=0
+        foreach($entry in $recent){
+            if($count -ge 5){break}
+            if([string]::IsNullOrWhiteSpace($entry)){continue}
+            if($entry.Contains('#>') -or $entry.Contains("`n") -or $entry.Contains("`r")){throw 'Change history must contain one safe line per entry.'}
+            $rows.Add('  '+$entry);$count++
+        }
+        if(!$count){$rows.Add('  No change history supplied for this projection.')}
+        $rows.Add('');$rows.AddRange($this.SourceIndex($shift));$rows.Add('#>')
+        return $rows.ToArray()
+    }
+    [void] RefreshHeader([PscDocument]$document,[string[]]$recent){
+        $root=$document.Root()
+        if($root.ArtifactSha256 -cne $this.Source.Sha256 -or $root.ArtifactPath -cne $this.Source.Path){throw 'Header refresh requires the current acquired source revision.'}
+        $comment=$this.SourceComment('<# PSC GENERATED INDEX');$extent=$comment.Extent
+        $first=$this.HeaderRows($recent,0);$shift=$first.Length-($extent.EndLineNumber-$extent.StartLineNumber+1)
+        $second=$this.HeaderRows($recent,$shift)
+        if($first.Length -ne $second.Length){throw 'Source index line count changed between coordinate passes.'}
+        $text=$document.Text();$header=[string]::Join("`n",$second)
+        $document.Replace($root,$text.Substring(0,$extent.StartOffset)+$header+$text.Substring($extent.EndOffset))
+    }
+    hidden [PscSource] $GlossarySource
+    hidden [string] $RetainedGlossary
+    [string] GlossaryText(){
+        if(![object]::ReferenceEquals($this.GlossarySource,$this.Source)){
+            $comment=$this.SourceComment('<# PSC GLOSSARY');$text=$comment.Text
+            $this.RetainedGlossary=$text.Substring('<# PSC GLOSSARY'.Length,$text.Length-'<# PSC GLOSSARY'.Length-2).Trim()
+            $this.GlossarySource=$this.Source
+        }
+        return $this.RetainedGlossary
+    }
+    [string[]] Glossary([string]$pattern){
+        $rows=[Collections.Generic.List[string]]::new();$reader=[IO.StringReader]::new($this.GlossaryText())
+        try{
+            while($null -ne ($line=$reader.ReadLine())){
+                if(!$line.StartsWith('| ',[StringComparison]::Ordinal)){continue}
+                $parts=$line.Split('|');if($parts.Length -ne 4){continue};$term=$parts[1].Trim();if($term -eq 'Term'){continue}
+                if($term -like $pattern){$rows.Add($term+' — '+$parts[2].Trim())}
+            }
+        }finally{$reader.Dispose()}
+        return $rows.ToArray()
+    }
+
+    # Resident console projection. The acquired source remains the semantic authority.
+    hidden [string] $SessionFaculty = ''
+    hidden [PscMatch] $SessionSelection
+    hidden [Collections.Generic.List[PscMatch]] $SessionParents = [Collections.Generic.List[PscMatch]]::new()
+    hidden [string] $SessionDirectory = ''
+    [bool] $SessionLineNumbers = $true
+    hidden [bool] $SessionActive
+    [string] SessionPrompt(){
+        if($this.SessionDirectory){return 'PSC > '+$this.SessionDirectory+' > '}
+        $path='PSC > '
+        if($this.SessionFaculty){$path+=$this.SessionFaculty+' > '}
+        foreach($ancestor in $this.SessionParents){$path+=$ancestor.Name+' > '}
+        if($null -ne $this.SessionSelection){$path+=$this.SessionSelection.Name+' > '}
+        return $path
+    }
+    # Loaded does not mean admitted. Session identities originate in the retained
+    # source revision, never in the host command table, type accelerators or loaded
+    # assemblies. PS is the explicit host invocation boundary. Compiler CTS
+    # realization and explicit CLI metadata acquisition retain their own contracts.
+    hidden [PscFacultyUnit] SessionFacultyUnit(){
+        foreach($unit in $this.FacultyUnits){if($unit.Name -eq $this.SessionFaculty){return $unit}}
+        return $null
+    }
+    hidden [bool] SessionContains([PscMatch]$hit,[PscFacultyUnit]$faculty){
+        if($hit.Domain -cne 'SourceAst' -or $hit.ArtifactSha256 -cne $this.Source.Sha256 -or $hit.ParseIncomplete){return $false}
+        if($null -ne $this.SessionSelection){return $hit.StartOffset -ge $this.SessionSelection.StartOffset -and $hit.EndOffset -le $this.SessionSelection.EndOffset}
+        if($null -ne $faculty){return $hit.Name -in $faculty.Declarations -or $hit.Owner -in $faculty.Declarations}
+        return $true
+    }
+    [PscMatch[]] SessionResolve([string]$name){
+        $results=[Collections.Generic.List[PscMatch]]::new()
+        if([string]::IsNullOrWhiteSpace($name)){return $results.ToArray()}
+        $faculty=$this.SessionFacultyUnit()
+        $member=$name;$owner=''
+        $separator=$name.LastIndexOf('.')
+        if($separator -ge 0){$owner=$name.Substring(0,$separator);$member=$name.Substring($separator+1)}
+        if(!$member){return $results.ToArray()}
+        foreach($hit in $this.Source.Declarations($member)){
+            if($this.SessionContains($hit,$faculty) -and (!$owner -or [string]::Equals($owner,$hit.Owner,[StringComparison]::OrdinalIgnoreCase))){$results.Add($hit.Copy())}
+        }
+        return $results.ToArray()
+    }
+    [PscMatch[]] SessionFind([string]$pattern){
+        $results=[Collections.Generic.List[PscMatch]]::new()
+        $faculty=$this.SessionFacultyUnit()
+        foreach($hit in $this.Source.Declarations('')){
+            if($this.SessionContains($hit,$faculty) -and ($hit.Name -like $pattern -or ($hit.Owner+'.'+$hit.Name) -like $pattern)){$results.Add($hit.Copy())}
+        }
+        return $results.ToArray()
+    }
+    hidden [string[]] SessionWords([string]$line){
+        $words=[Collections.Generic.List[string]]::new();$word=[Text.StringBuilder]::new();$quote=[char]0
+        foreach($ch in $line.ToCharArray()){
+            if($quote -ne [char]0){if($ch -eq $quote){$quote=[char]0}else{[void]$word.Append($ch)};continue}
+            if($ch -eq [char]34 -or $ch -eq [char]39){$quote=$ch;continue}
+            if([char]::IsWhiteSpace($ch)){if($word.Length){$words.Add($word.ToString());[void]$word.Clear()};continue}
+            [void]$word.Append($ch)
+        }
+        if($quote -ne [char]0){throw 'Unclosed quotation.'}
+        if($word.Length){$words.Add($word.ToString())};return $words.ToArray()
+    }
+    hidden [string] SessionCoordinate([PscMatch]$hit){return $hit.Owner+'.'+$hit.Name+' '+$hit.Line+':'+$hit.Column}
+    hidden [string[]] SessionRows([PscMatch[]]$hits){
+        $rows=[Collections.Generic.List[string]]::new();$shown=0
+        foreach($hit in $hits){
+            if($shown -ge 40){break}
+            $suit='♣';if($hit.Target -is [System.Management.Automation.Language.TypeDefinitionAst]){$suit='♦'}
+            $rows.Add($suit+' '+$this.SessionCoordinate($hit));$shown++
+        }
+        if($hits.Length -gt $shown){$rows.Add('Showing '+$shown+' of '+$hits.Length+'; refine Find or use SessionFind().')}
+        if(!$hits.Length){$rows.Add('No matching declarations in acquired scope.')}
+        return $rows.ToArray()
+    }
+    hidden [string[]] SessionView(){
+        $modules=[Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $functionNames=[Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $data=[Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $life=[Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        if($this.SessionDirectory){
+            foreach($path in [IO.Directory]::EnumerateFileSystemEntries($this.SessionDirectory)){
+                $name=[IO.Path]::GetFileName($path);if([IO.Directory]::Exists($path)){$null=$modules.Add($name)}else{$null=$data.Add($name)}
+            }
+        }else{
+            if(!$this.SessionFaculty -and $null -eq $this.SessionSelection){
+                foreach($unit in $this.FacultyUnits){$null=$modules.Add($unit.Name)}
+                foreach($operation in $this.Modes){$null=$functionNames.Add($operation.Mode)}
+            }
+            foreach($hit in $this.SessionFind('*')){
+                if($hit.Target -is [System.Management.Automation.Language.TypeDefinitionAst]){
+                    if($null -eq $this.SessionSelection){$null=$data.Add($hit.Name)}
+                    elseif($hit.StartOffset -eq $this.SessionSelection.StartOffset){
+                        foreach($member in $hit.Target.Members){if($member -is [System.Management.Automation.Language.PropertyMemberAst]){$null=$data.Add($member.Name)}}
+                    }
+                }elseif($null -ne $this.SessionSelection){$null=$functionNames.Add($hit.Name)}
+            }
+            if($this.SessionActive){$null=$life.Add('Session active')}
+        }
+        $columns=[string[][]]@([string[]]@($modules),[string[]]@($functionNames),[string[]]@($data),[string[]]@($life))
+        $headers=[string[]]@('♠ MODULES','♣ FUNCTIONS','♦ DATA','♥ LIFETIME')
+        $rows=[Collections.Generic.List[string]]::new();$height=0
+        $terminal=80;if(![Console]::IsOutputRedirected){$terminal=[Console]::WindowWidth}
+        # Reuse the module column when the breadcrumb identifies the scope and
+        # there are no child modules to display.
+        $first=0
+        if($modules.Count -eq 0 -and ($this.SessionFaculty -or $null -ne $this.SessionSelection)){$first=1}
+        $count=4-$first
+        $width=16
+        if($first -eq 1){$width=[Math]::Max(16,[int][Math]::Floor($terminal/3.0))}
+        if($terminal -ge 16*$count){
+            $short=[string[][]]::new($count);$overflow=[Collections.Generic.List[string]]::new()
+            for($i=$first;$i -lt 4;$i++){
+                $entries=[Collections.Generic.List[string]]::new()
+                for($j=0;$j -lt [Math]::Min(10,$columns[$i].Length);$j++){
+                    $value=$columns[$i][$j]
+                    if($value.Length -le $width-2){$entries.Add('  '+$value)}else{$overflow.Add($headers[$i].Substring(0,1)+' '+$value)}
+                }
+                $short[$i-$first]=$entries.ToArray();$height=[Math]::Max($height,$entries.Count)
+            }
+            $header=[Text.StringBuilder]::new();for($i=$first;$i -lt 4;$i++){[void]$header.Append($headers[$i].PadRight($width))};$rows.Add($header.ToString().TrimEnd())
+            for($i=0;$i -lt $height;$i++){$row=[Text.StringBuilder]::new();foreach($column in $short){$value='';if($i -lt $column.Length){$value=$column[$i]};[void]$row.Append($value.PadRight($width))};$rows.Add($row.ToString().TrimEnd())}
+            $rows.AddRange($overflow)
+        }else{
+            for($i=$first;$i -lt 4;$i++){if(!$columns[$i].Length){continue};$limit=[Math]::Min(10,$columns[$i].Length);$rows.Add($headers[$i]);for($j=0;$j -lt $limit;$j++){$rows.Add('  '+$columns[$i][$j])}}
+        }
+        for($i=$first;$i -lt 4;$i++){if($columns[$i].Length -gt 10){$rows.Add($headers[$i]+': 10 of '+$columns[$i].Length)}}
+        $rows.Add('Find *name*   Read name   ?   ..   Settings   Glossary   PS command   Exit')
+        return $rows.ToArray()
+    }
+    [string[]] SessionComplete([string]$prefix){
+        $names=[Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $head='';$argument=$false
+        $separator=$prefix.IndexOf(' ')
+        if($separator -ge 0){
+            $command=$prefix.Substring(0,$separator)
+            if($command -notin 'Find','Read'){return @()}
+            $argument=$true;$head=$prefix.Substring(0,$separator+1);$prefix=$prefix.Substring($separator+1)
+        }
+        if(!$argument){foreach($name in 'Find','Read','?','..','Settings','Glossary','PS','Exit'){$null=$names.Add($name)}}
+        if(!$this.SessionDirectory){
+            if(!$argument -and !$this.SessionFaculty -and $null -eq $this.SessionSelection){foreach($unit in $this.FacultyUnits){$null=$names.Add($unit.Name)};foreach($operation in $this.Modes){$null=$names.Add($operation.Mode)}}
+            foreach($hit in $this.SessionFind('*')){$null=$names.Add($hit.Name)}
+        }else{foreach($path in [IO.Directory]::EnumerateFileSystemEntries($this.SessionDirectory)){$null=$names.Add([IO.Path]::GetFileName($path))}}
+        $result=[Collections.Generic.List[string]]::new();foreach($name in $names){if($name.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){$result.Add($head+$name)}};return $result.ToArray()
+    }
+    hidden [string[]] SessionRead([PscMatch]$hit){
+        $rows=[Collections.Generic.List[string]]::new();$rows.Add($this.SessionCoordinate($hit)+' '+$hit.ArtifactSha256)
+        $reader=[IO.StringReader]::new($hit.Target.Extent.Text);$line=$hit.Line;$count=0
+        try{while($null -ne ($text=$reader.ReadLine())){if($count -ge 100){$rows.Add('Output bounded at 100 lines; inspect the retained reference for the complete extent.');break};if($this.SessionLineNumbers){$rows.Add(('{0,6} {1}' -f $line,$text))}else{$rows.Add($text)};$line++;$count++}}finally{$reader.Dispose()};return $rows.ToArray()
+    }
+    [string[]] SessionStep([string]$line){
+        $words=$this.SessionWords($line);if(!$words.Length){return $this.SessionView()};$name=$words[0]
+        if($name -eq 'Exit' -and $words.Length -eq 1){$this.SessionActive=$false;return @()}
+        if($name -eq '..' -and $words.Length -eq 1){
+            if($this.SessionDirectory){$parent=[IO.Directory]::GetParent($this.SessionDirectory);$this.SessionDirectory='';if($null -ne $parent){$this.SessionDirectory=$parent.FullName}}
+            elseif($null -ne $this.SessionSelection){$this.SessionSelection=$null;if($this.SessionParents.Count){$index=$this.SessionParents.Count-1;$this.SessionSelection=$this.SessionParents[$index];$this.SessionParents.RemoveAt($index)}}else{$this.SessionFaculty=''};return $this.SessionView()
+        }
+        if($name -eq 'Glossary'){
+            if($words.Length -eq 1){return $this.Glossary('*')};if($words.Length -eq 2){return $this.Glossary($words[1])};throw 'Glossary [pattern]'
+        }
+        if($name -eq 'Settings'){
+            if($words.Length -eq 3 -and $words[1] -eq 'LineNumbers' -and $words[2] -in 'On','Off'){$this.SessionLineNumbers=$words[2] -eq 'On'}elseif($words.Length -ne 1){throw 'Settings LineNumbers On|Off'}
+            return @('♦ LineNumbers '+$this.SessionLineNumbers)
+        }
+        if($name -eq 'PS'){
+            if($words.Length -lt 2){throw 'PS requires a native command name.'}
+            # Explicit native command escape. No expression evaluator or implicit fallback.
+            $command=$words[1]
+            $arguments=[string[]]@();if($words.Length -gt 2){$arguments=$words[2..($words.Length-1)]}
+            return [string[]]@((& $command @arguments | Out-String).TrimEnd())
+        }
+        if($name -eq 'Find'){
+            if($words.Length -ne 2){throw 'Find requires one wildcard expression.'};return $this.SessionRows($this.SessionFind($words[1]))
+        }
+        if($name -eq 'Read'){
+            if($words.Length -eq 1 -and $null -ne $this.SessionSelection){return $this.SessionRead($this.SessionSelection)}
+            if($words.Length -ne 2){throw 'Read requires one declaration name.'};$hits=$this.SessionFind($words[1]);if($hits.Length -ne 1){return $this.SessionRows($hits)};return $this.SessionRead($hits[0])
+        }
+        if($name -eq '?' -and $words.Length -eq 1){
+            $rows=[Collections.Generic.List[string]]::new()
+            foreach($unit in $this.FacultyUnits){if(!$this.SessionFaculty -or $unit.Name -eq $this.SessionFaculty){$rows.Add('♠ '+$unit.Name);foreach($dependency in $unit.Dependencies){$rows.Add('  depends on ♠ '+$dependency)}}}
+            if($null -ne $this.SessionSelection){$rows.AddRange($this.SessionRows($this.SessionFind('*')))};return $rows.ToArray()
+        }
+        if($words.Length -eq 2 -and $words[1] -eq '?'){
+            foreach($unit in $this.FacultyUnits){if($unit.Name -eq $name){$rows=[Collections.Generic.List[string]]::new();$rows.Add('♠ '+$unit.Name);foreach($dependency in $unit.Dependencies){$rows.Add('  depends on ♠ '+$dependency)};foreach($other in $this.FacultyUnits){if($unit.Name -in $other.Dependencies){$rows.Add('  consumed by ♠ '+$other.Name)}};foreach($definition in $unit.Declarations){$rows.Add('  ♦ '+$definition)};return $rows.ToArray()}}
+            return $this.SessionRows($this.SessionResolve($name))
+        }
+        if($words.Length -ne 1){throw 'Unbound input; use a displayed identity, Find, Read or ?.'}
+        $path=$name;if($this.SessionDirectory -and ![IO.Path]::IsPathRooted($path)){$path=[IO.Path]::Combine($this.SessionDirectory,$path)}
+        if(($this.SessionDirectory -or [IO.Path]::IsPathRooted($path) -or $path.StartsWith('.')) -and [IO.Directory]::Exists($path)){$this.SessionDirectory=[IO.Path]::GetFullPath($path);$this.SessionFaculty='';$this.SessionSelection=$null;$this.SessionParents.Clear();return $this.SessionView()}
+        if(!$this.SessionFaculty -and $null -eq $this.SessionSelection){foreach($unit in $this.FacultyUnits){if($unit.Name -eq $name){$this.SessionFaculty=$unit.Name;$this.SessionSelection=$null;$this.SessionParents.Clear();$this.SessionDirectory='';return $this.SessionView()}}}
+        $hits=$this.SessionResolve($name)
+        if($hits.Length -eq 1){if($null -ne $this.SessionSelection -and $this.SessionSelection.StartOffset -ne $hits[0].StartOffset){$this.SessionParents.Add($this.SessionSelection)};$this.SessionSelection=$hits[0];$this.SessionDirectory='';return $this.SessionView()}
+        if($hits.Length -gt 1){return $this.SessionRows($hits)}
+        foreach($operation in $this.Modes){if($operation.Mode -eq $name){return @('♣ '+$operation.Mode,'Parameters: '+[string]::Join(', ',[string[]]$operation.Parameters.Name),'Compiler invocation is not admitted by this console prototype.')}}
+        throw 'Unknown PSC identity; use Find or Tab. Loaded does not mean admitted. PS command uses host resolution.'
+    }
+    hidden [object] SessionInput(){
+        [Console]::Write($this.SessionPrompt())
+        if([Console]::IsInputRedirected -or [Console]::IsOutputRedirected){return [Console]::ReadLine()}
+        $buffer=[Text.StringBuilder]::new()
+        while($true){
+            $key=[Console]::ReadKey($true)
+            if($key.Key -eq [ConsoleKey]::Enter){[Console]::WriteLine();return $buffer.ToString()}
+            if($key.Key -eq [ConsoleKey]::Backspace){if($buffer.Length){$buffer.Length--;[Console]::Write("`b `b")};continue}
+            if($key.Key -eq [ConsoleKey]::Tab){
+                $prefix=$buffer.ToString();$matches=$this.SessionComplete($prefix)
+                if($matches.Length -eq 1){$tail=$matches[0].Substring($prefix.Length);[void]$buffer.Append($tail);[Console]::Write($tail)}
+                elseif($matches.Length -gt 1){[Console]::WriteLine();[Console]::WriteLine([string]::Join('  ',$matches));[Console]::Write($this.SessionPrompt()+$buffer.ToString())}
+                continue
+            }
+            if(![char]::IsControl($key.KeyChar)){[void]$buffer.Append($key.KeyChar);[Console]::Write($key.KeyChar)}
+        }
+        return ''
+    }
+    [void] EnterSession([bool]$confirm){
+        if($this.SessionActive){throw 'PSC session already active.'}
+        [Console]::WriteLine('PSC | ♠ Modules  ♣ Functions  ♦ Data  ♥ Lifetime')
+        if($confirm){[Console]::Write('Initialize PSC? [y/N] ');$answer=[Console]::ReadLine();if($answer -notin 'y','yes'){return}}
+        $this.SessionActive=$true
+        try{
+            foreach($row in $this.SessionView()){[Console]::WriteLine($row)}
+            while($this.SessionActive){
+                $line=$this.SessionInput();if($null -eq $line){break}
+                try{foreach($row in $this.SessionStep($line)){[Console]::WriteLine($row)}}catch{[Console]::WriteLine($_.Exception.Message)}
+            }
+        }finally{$this.SessionActive=$false}
+    }
 }
+
 
 function Get-PscApi {
     [CmdletBinding()]
@@ -26611,23 +26877,134 @@ class PscSourceQueryVisitor : System.Management.Automation.Language.AstVisitor2 
 # The search/UI layer is not imported. A replacement consumes structural references of this revision.
 class PscDocumentPiece {
     [int] $Buffer
-    [int] $Start
-    [int] $Length
-    PscDocumentPiece([int]$buffer,[int]$start,[int]$length){
+    [long] $Start
+    [long] $Length
+    PscDocumentPiece([int]$buffer,[long]$start,[long]$length){
         $this.Buffer=$buffer; $this.Start=$start; $this.Length=$length
     }
 }
 class PscDocumentEdit {
-    [int] $Position
+    [long] $Position
     [PscDocumentPiece[]] $Removed
     [PscDocumentPiece[]] $Inserted
-    PscDocumentEdit([int]$position,[PscDocumentPiece[]]$removed,[PscDocumentPiece[]]$inserted){
+    PscDocumentEdit([long]$position,[PscDocumentPiece[]]$removed,[PscDocumentPiece[]]$inserted){
         $this.Position=$position; $this.Removed=$removed; $this.Inserted=$inserted
     }
 }
 class PscDocumentGroup {
     [Collections.Generic.List[PscDocumentEdit]] $Edits = [Collections.Generic.List[PscDocumentEdit]]::new()
 }
+# Shared sequence geometry, acquired from Notepad 17b76e2 and PowerPad's
+# current piece-table model (blob eaff296122e0875837d02cbbc5fceb1b759901b1).
+# Buffer identities and coordinate units belong to the consumer. This faculty
+# owns ordered spans and grouped history, not the media or text they refer to.
+class PscPieceTable {
+    hidden [Collections.Generic.List[PscDocumentPiece]] $Pieces = [Collections.Generic.List[PscDocumentPiece]]::new()
+    hidden [Collections.Generic.List[PscDocumentGroup]] $Journal = [Collections.Generic.List[PscDocumentGroup]]::new()
+    hidden [int] $JournalPosition
+    hidden [long] $Length
+    hidden [int] $Revision
+    PscPieceTable([long]$removeCount){
+        if($removeCount -lt 0){throw [ArgumentOutOfRangeException]::new('length')}
+        $this.Length=$removeCount
+        if($removeCount){$this.Pieces.Add([PscDocumentPiece]::new(0,0,$removeCount))}
+    }
+    [long] Size(){return $this.Length}
+    [int] Version(){return $this.Revision}
+    [PscDocumentPiece[]] Snapshot(){
+        $copy=[Collections.Generic.List[PscDocumentPiece]]::new()
+        foreach($piece in $this.Pieces){$copy.Add([PscDocumentPiece]::new($piece.Buffer,$piece.Start,$piece.Length))}
+        return $copy.ToArray()
+    }
+    hidden [int] SplitAt([long]$position){
+        [long]$offset=0
+        for($i=0;$i -lt $this.Pieces.Count;$i++){
+            $piece=$this.Pieces[$i]
+            if($position -eq $offset){return $i}
+            if($position -lt $offset+$piece.Length){
+                $left=$position-$offset
+                $this.Pieces[$i]=[PscDocumentPiece]::new($piece.Buffer,$piece.Start,$left)
+                $this.Pieces.Insert($i+1,[PscDocumentPiece]::new($piece.Buffer,$piece.Start+$left,$piece.Length-$left))
+                return $i+1
+            }
+            $offset+=$piece.Length
+        }
+        return $this.Pieces.Count
+    }
+    hidden static [long] PiecesLength([PscDocumentPiece[]]$pieces){
+        [long]$total=0
+        foreach($piece in $pieces){
+            if($null -eq $piece -or $piece.Buffer -lt 0 -or $piece.Start -lt 0 -or $piece.Length -le 0 -or $piece.Start -gt [long]::MaxValue-$piece.Length -or $total -gt [long]::MaxValue-$piece.Length){throw 'Invalid source piece extent.'}
+            $total+=$piece.Length
+        }
+        return $total
+    }
+    hidden [PscDocumentPiece[]] ReplacePieces([long]$position,[long]$removeCount,[PscDocumentPiece[]]$inserted){
+        $first=$this.SplitAt($position);$last=$this.SplitAt($position+$removeCount)
+        $removed=$this.Pieces.GetRange($first,$last-$first).ToArray()
+        $this.Pieces.RemoveRange($first,$last-$first);$this.Pieces.InsertRange($first,$inserted)
+        # Coalesce only the edited neighborhood; never mutate a journal span.
+        $at=[Math]::Max(0,$first-1);$end=[Math]::Min($this.Pieces.Count-1,$first+$inserted.Length)
+        while($at -lt $end){
+            $left=$this.Pieces[$at];$right=$this.Pieces[$at+1]
+            if($left.Buffer -eq $right.Buffer -and $left.Start+$left.Length -eq $right.Start){
+                $this.Pieces[$at]=[PscDocumentPiece]::new($left.Buffer,$left.Start,$left.Length+$right.Length)
+                $this.Pieces.RemoveAt($at+1);$end--
+            }else{$at++}
+        }
+        $this.Length=$this.Length-$removeCount+[PscPieceTable]::PiecesLength($inserted)
+        return $removed
+    }
+    hidden [void] RequireRevision(){if($this.Revision -eq [int]::MaxValue){throw 'Piece table revision exhausted.'}}
+    [void] Replace([long]$position,[long]$removeCount,[PscDocumentPiece[]]$inserted){
+        $positions=[long[]]@($position);$lengths=[long[]]@($removeCount)
+        $groups=[PscDocumentPiece[][]]::new(1);$groups[0]=$inserted
+        $this.Apply($positions,$lengths,$groups)
+    }
+    # Each group is expressed in coordinates of the same initial revision,
+    # strictly descending by position. Validate and copy all descriptors first.
+    [void] Apply([long[]]$positions,[long[]]$lengths,[PscDocumentPiece[][]]$insertions){
+        if(!$positions.Length -or $positions.Length -ne $lengths.Length -or $positions.Length -ne $insertions.Length){throw 'Piece edits require matching position, length and insertion arrays.'}
+        $this.RequireRevision()
+        [long]$previous=$this.Length;[long]$total=$this.Length
+        $copies=[PscDocumentPiece[][]]::new($positions.Length)
+        $changed=$false
+        for($i=0;$i -lt $positions.Length;$i++){
+            $position=$positions[$i];$removeCount=$lengths[$i]
+            if($position -lt 0 -or $removeCount -lt 0 -or $position -gt $previous -or $removeCount -gt $previous-$position -or ($i -gt 0 -and $position -eq $previous)){throw 'Piece edits overlap or are outside the original sequence.'}
+            $previous=$position
+            if($null -eq $insertions[$i]){throw 'Missing insertion sequence.'}
+            $insertLength=[PscPieceTable]::PiecesLength($insertions[$i])
+            if($total-$removeCount -gt [long]::MaxValue-$insertLength){throw 'Piece table length exhausted.'}
+            $total=$total-$removeCount+$insertLength
+            $copy=[PscDocumentPiece[]]::new($insertions[$i].Length)
+            for($j=0;$j -lt $copy.Length;$j++){$p=$insertions[$i][$j];$copy[$j]=[PscDocumentPiece]::new($p.Buffer,$p.Start,$p.Length)}
+            $copies[$i]=$copy
+            if($removeCount -or $insertLength){$changed=$true}
+        }
+        if(!$changed){return}
+        $group=[PscDocumentGroup]::new()
+        for($i=0;$i -lt $positions.Length;$i++){
+            $removed=$this.ReplacePieces($positions[$i],$lengths[$i],$copies[$i])
+            $group.Edits.Add([PscDocumentEdit]::new($positions[$i],$removed,$copies[$i]))
+        }
+        if($this.JournalPosition -lt $this.Journal.Count){$this.Journal.RemoveRange($this.JournalPosition,$this.Journal.Count-$this.JournalPosition)}
+        $this.Journal.Add($group);$this.JournalPosition=$this.Journal.Count;$this.Revision++
+    }
+    [bool] Undo(){
+        if(!$this.JournalPosition){return $false};$this.RequireRevision()
+        $this.JournalPosition--;$group=$this.Journal[$this.JournalPosition]
+        for($i=$group.Edits.Count-1;$i -ge 0;$i--){$edit=$group.Edits[$i];$null=$this.ReplacePieces($edit.Position,[PscPieceTable]::PiecesLength($edit.Inserted),$edit.Removed)}
+        $this.Revision++;return $true
+    }
+    [bool] Redo(){
+        if($this.JournalPosition -eq $this.Journal.Count){return $false};$this.RequireRevision()
+        $group=$this.Journal[$this.JournalPosition]
+        foreach($edit in $group.Edits){$null=$this.ReplacePieces($edit.Position,[PscPieceTable]::PiecesLength($edit.Removed),$edit.Inserted)}
+        $this.JournalPosition++;$this.Revision++;return $true
+    }
+}
+
 class PscDocument {
     hidden [int] $TextRevision = -1
     hidden [string] $RevisionText
@@ -26645,25 +27022,76 @@ class PscDocument {
         if(!$parsed.UsingStatements.Count -and $null -eq $parsed.ScriptRequirements){$this.RevisionAst=$parsed}
         return $parsed
     }
+    # PowerPad's per-buffer break inventory (eaff296122e0875837d02cbbc5fceb1b759901b1).
+    # PSC retains the original source bytes and recognizes CR, LF and CRLF, including
+    # a CRLF assembled across two pieces. No separate text store or editor journal.
+    hidden [Collections.Generic.List[int]] $OriginalBreaks = [Collections.Generic.List[int]]::new()
+    hidden [Collections.Generic.List[int]] $AddedBreaks = [Collections.Generic.List[int]]::new()
+    hidden [int] $LineRevision = -1
+    hidden static [void] IndexBreaks([string]$text,[int]$base,[Collections.Generic.List[int]]$breaks){
+        $chars=[char[]]@(13,10);$at=$text.IndexOfAny($chars)
+        while($at -ge 0){$breaks.Add($base+$at);$at=$text.IndexOfAny($chars,$at+1)}
+    }
+    hidden static [int] BreakInsertionPoint([Collections.Generic.List[int]]$breaks,[int]$position){
+        $slot=$breaks.BinarySearch($position);if($slot -lt 0){return -1-$slot};return $slot
+    }
+    hidden [int] AppendText([string]$text){
+        $start=$this.Added.Length
+        [void]$this.Added.Append($text)
+        [PscDocument]::IndexBreaks($text,$start,$this.AddedBreaks)
+        return $start
+    }
     hidden [int[]] Lines(){
-        $text=$this.Text()
-        if($null -eq $this.RevisionLines){
-            $lines=[Collections.Generic.List[int]]::new();$lines.Add(0)
-            $breaks=[char[]]@(13,10);$at=$text.IndexOfAny($breaks)
-            while($at -ge 0){
-                if($text[$at] -eq [char]13 -and $at+1 -lt $text.Length -and $text[$at+1] -eq [char]10){$at++}
-                $lines.Add($at+1);$at=$text.IndexOfAny($breaks,$at+1)
+        if($this.LineRevision -eq $this.Revision){return $this.RevisionLines}
+        $lines=[Collections.Generic.List[int]]::new();$lines.Add(0)
+        $offset=0;$previous=-2;$previousCr=$false
+        foreach($piece in $this.Table.Pieces){
+            $breaks=$this.OriginalBreaks;if($piece.Buffer -ne 0){$breaks=$this.AddedBreaks}
+            $first=[PscDocument]::BreakInsertionPoint($breaks,$piece.Start)
+            $last=[PscDocument]::BreakInsertionPoint($breaks,$piece.Start+$piece.Length)
+            for($i=$first;$i -lt $last;$i++){
+                $at=$breaks[$i];$position=$offset+$at-$piece.Start
+                $ch=[char]0;if($piece.Buffer -eq 0){$ch=$this.Original[$at]}else{$ch=$this.Added[$at]}
+                if($ch -eq [char]10 -and $previousCr -and $position -eq $previous+1){$lines[$lines.Count-1]=$position+1}else{$lines.Add($position+1)}
+                $previous=$position;$previousCr=$ch -eq [char]13
             }
-            $this.RevisionLines=$lines.ToArray()
+            $offset+=$piece.Length
         }
+        $this.RevisionLines=$lines.ToArray();$this.LineRevision=$this.Revision
         return $this.RevisionLines
+    }
+    [int] LineOf([int]$offset){
+        if($offset -lt 0 -or $offset -gt $this.Length){throw [ArgumentOutOfRangeException]::new('offset')}
+        $lines=$this.Lines();$slot=[Array]::BinarySearch($lines,$offset)
+        if($slot -lt 0){return -1-$slot};return $slot+1
+    }
+    [string] GetText([int]$offset,[int]$length){
+        if($offset -lt 0 -or $length -lt 0 -or $offset -gt $this.Length-$length){throw [ArgumentOutOfRangeException]::new('offset')}
+        $builder=[Text.StringBuilder]::new($length);$at=0;$end=$offset+$length
+        foreach($piece in $this.Table.Pieces){
+            if($at -ge $end){break}
+            $next=$at+$piece.Length
+            if($next -gt $offset){
+                $start=[Math]::Max($offset,$at);$count=[Math]::Min($end,$next)-$start
+                if($count -gt 0){$index=$piece.Start+$start-$at;if($piece.Buffer -eq 0){[void]$builder.Append($this.Original,$index,$count)}else{[void]$builder.Append($this.Added.ToString($index,$count))}}
+            }
+            $at=$next
+        }
+        return $builder.ToString()
+    }
+    [PscMatch] Root(){
+        $ast=$this.CurrentAst();$text=$this.Text();$extent=$ast.Extent
+        if($extent.StartOffset -ne 0 -or $extent.EndOffset -ne $text.Length -or !$text.Length){throw 'Document root does not cover the complete source.'}
+        $hit=[PscMatch]::new();$hit.Domain='SourceAst';$hit.ArtifactPath=$this.Path;$hit.ArtifactSha256=$this.Digest();$hit.Name='Root';$hit.Kind=[PscQueryKind]::Declaration
+        $hit.StartOffset=0;$hit.EndOffset=$text.Length;$hit.Line=1;$hit.Column=1;$hit.Target=$ast;$hit.SourceRevision=$this.Revision;$hit.DocumentIdentity=$this.Identity
+        return $hit
     }
     [int] LineCount(){return $this.Lines().Length}
     [int] LineStart([int]$line){
         $lines=$this.Lines();if($line -lt 1 -or $line -gt $lines.Length){throw [ArgumentOutOfRangeException]::new('line')}
         return $lines[$line-1]
     }
-    [string] GetText([int]$offset,[int]$length){return $this.Text().Substring($offset,$length)}
+
     [PscMatch] DeclarationAt([int]$line,[int]$column){
         $start=$this.LineStart($line);$end=$this.Length
         if($line -lt $this.LineCount()){$end=$this.LineStart($line+1)}
@@ -26685,27 +27113,25 @@ class PscDocument {
     [int] $Length
     hidden [string] $Original
     hidden [Text.StringBuilder] $Added = [Text.StringBuilder]::new()
-    hidden [Collections.Generic.List[PscDocumentPiece]] $Pieces = [Collections.Generic.List[PscDocumentPiece]]::new()
-    hidden [Collections.Generic.List[PscDocumentGroup]] $Journal = [Collections.Generic.List[PscDocumentGroup]]::new()
-    hidden [int] $JournalPosition
+    hidden [PscPieceTable] $Table
     hidden [string] $SavedHash
     hidden [Guid] $Identity = [Guid]::NewGuid()
     PscDocument([string]$path){
         $this.Path=[PscTreeText]::FullPath($path)
         $this.Original=[PscTreeText]::Read($this.Path); $this.Length=$this.Original.Length
-        $this.SavedHash=[PscTreeText]::Hash($this.Original)
-        if($this.Length){$this.Pieces.Add([PscDocumentPiece]::new(0,0,$this.Length))}
+        $this.SavedHash=[PscTreeText]::Hash($this.Original);[PscDocument]::IndexBreaks($this.Original,0,$this.OriginalBreaks)
+        $this.Table=[PscPieceTable]::new($this.Length)
     }
     [string] Text(){
         if($this.TextRevision -eq $this.Revision){return $this.RevisionText}
         $builder=[Text.StringBuilder]::new($this.Length)
-        foreach($piece in $this.Pieces){
+        foreach($piece in $this.Table.Pieces){
             if($piece.Buffer -eq 0){[void]$builder.Append($this.Original,$piece.Start,$piece.Length)}
             else{[void]$builder.Append($this.Added.ToString($piece.Start,$piece.Length))}
         }
         $this.RevisionText=$builder.ToString();$this.TextRevision=$this.Revision
         $this.RevisionDigest=[PscTreeText]::Hash($this.RevisionText)
-        $this.RevisionAst=$null;$this.RevisionLines=$null
+        $this.RevisionAst=$null
         return $this.RevisionText
     }
     [bool] Modified(){return $this.Digest() -cne $this.SavedHash}
@@ -26739,32 +27165,6 @@ class PscDocument {
         foreach($hit in $visitor.Hits){$hit.SourceRevision=$this.Revision;$hit.DocumentIdentity=$this.Identity}
         return $visitor.Hits.ToArray()
     }
-    hidden [int] SplitAt([int]$position){
-        $offset=0
-        for($i=0;$i -lt $this.Pieces.Count;$i++){
-            $piece=$this.Pieces[$i]
-            if($position -eq $offset){return $i}
-            if($position -lt $offset+$piece.Length){
-                $left=$position-$offset
-                $this.Pieces[$i]=[PscDocumentPiece]::new($piece.Buffer,$piece.Start,$left)
-                $this.Pieces.Insert($i+1,[PscDocumentPiece]::new($piece.Buffer,$piece.Start+$left,$piece.Length-$left))
-                return $i+1
-            }
-            $offset+=$piece.Length
-        }
-        return $this.Pieces.Count
-    }
-    hidden [int] PiecesLength([PscDocumentPiece[]]$pieces){
-        $total=0; foreach($piece in $pieces){$total+=$piece.Length}; return $total
-    }
-    hidden [PscDocumentPiece[]] ReplacePieces([int]$position,[int]$length,[PscDocumentPiece[]]$inserted){
-        if($position -lt 0 -or $length -lt 0 -or $position -gt $this.Length-$length){throw 'Invalid document extent.'}
-        $first=$this.SplitAt($position); $last=$this.SplitAt($position+$length)
-        $removed=$this.Pieces.GetRange($first,$last-$first).ToArray()
-        $this.Pieces.RemoveRange($first,$last-$first); $this.Pieces.InsertRange($first,$inserted)
-        $this.Length=$this.Length-$length+$this.PiecesLength($inserted)
-        return $removed
-    }
     [void] Replace([PscMatch]$match,[string]$replacement){$this.Replace([PscMatch[]]@($match),[string[]]@($replacement))}
     [void] Replace([PscMatch[]]$matches,[string[]]$replacements){
         if(!$matches.Length -or $matches.Length -gt 256 -or $matches.Length -ne $replacements.Length){throw 'Replacement requires 1..256 paired references and payloads.'}
@@ -26791,31 +27191,23 @@ class PscDocument {
         if($nextText -ceq $text){return}
         $nextAst=$this.Parse($nextText)
         # Only after the complete candidate has passed admission is the journal modified.
-        $group=[PscDocumentGroup]::new()
+        $positions=[long[]]::new($keys.Length);$lengths=[long[]]::new($keys.Length)
+        $insertions=[PscDocumentPiece[][]]::new($keys.Length)
         for($k=$keys.Length-1;$k -ge 0;$k--){
-            $i=$order[$keys[$k]]; $hit=$matches[$i]; $replacement=$replacements[$i]
-            $inserted=[PscDocumentPiece[]]::new(0)
-            if($replacement.Length){$start=$this.Added.Length;[void]$this.Added.Append($replacement);$inserted=[PscDocumentPiece[]]@([PscDocumentPiece]::new(1,$start,$replacement.Length))}
-            $removed=$this.ReplacePieces($hit.StartOffset,$hit.EndOffset-$hit.StartOffset,$inserted)
-            $group.Edits.Add([PscDocumentEdit]::new($hit.StartOffset,$removed,$inserted))
+            $i=$order[$keys[$k]];$hit=$matches[$i];$replacement=$replacements[$i];$slot=$keys.Length-1-$k
+            $positions[$slot]=$hit.StartOffset;$lengths[$slot]=$hit.EndOffset-$hit.StartOffset
+            $insertions[$slot]=[PscDocumentPiece[]]::new(0)
+            if($replacement.Length){$start=$this.AppendText($replacement);$insertions[$slot]=[PscDocumentPiece[]]@([PscDocumentPiece]::new(1,$start,$replacement.Length))}
         }
-        if($this.JournalPosition -lt $this.Journal.Count){$this.Journal.RemoveRange($this.JournalPosition,$this.Journal.Count-$this.JournalPosition)}
-        $this.Journal.Add($group);$this.JournalPosition=$this.Journal.Count;$this.Revision++
-        $this.TextRevision=$this.Revision;$this.RevisionText=$nextText;$this.RevisionDigest=[PscTreeText]::Hash($nextText);$this.RevisionAst=$null;$this.RevisionLines=$null
+        $this.Table.Apply($positions,$lengths,$insertions);$this.SyncGeometry()
+        $this.TextRevision=$this.Revision;$this.RevisionText=$nextText;$this.RevisionDigest=[PscTreeText]::Hash($nextText);$this.RevisionAst=$null
         if(!$nextAst.UsingStatements.Count -and $null -eq $nextAst.ScriptRequirements){$this.RevisionAst=$nextAst}
     }
-    [bool] Undo(){
-        if(!$this.JournalPosition){return $false}
-        $this.JournalPosition--; $group=$this.Journal[$this.JournalPosition]
-        for($i=$group.Edits.Count-1;$i -ge 0;$i--){$edit=$group.Edits[$i];$null=$this.ReplacePieces($edit.Position,$this.PiecesLength($edit.Inserted),$edit.Removed)}
-        $this.Revision++;return $true
+    hidden [void] SyncGeometry(){
+        $this.Length=[int]$this.Table.Size();$this.Revision=$this.Table.Version()
     }
-    [bool] Redo(){
-        if($this.JournalPosition -eq $this.Journal.Count){return $false}
-        $group=$this.Journal[$this.JournalPosition]
-        foreach($edit in $group.Edits){$null=$this.ReplacePieces($edit.Position,$this.PiecesLength($edit.Removed),$edit.Inserted)}
-        $this.JournalPosition++;$this.Revision++;return $true
-    }
+    [bool] Undo(){if(!$this.Table.Undo()){return $false};$this.SyncGeometry();return $true}
+    [bool] Redo(){if(!$this.Table.Redo()){return $false};$this.SyncGeometry();return $true}
     [void] Save(){
         $text=$this.Text();$null=$this.CurrentAst()
         if([PscTreeText]::Hash([PscTreeText]::Read($this.Path)) -cne $this.SavedHash){throw 'Document save conflict: file changed since opening or saving.'}
@@ -31451,6 +31843,12 @@ class CompareInstrument : PscInstrument {
 }
 
 process {
+    if ($Interactive) {
+        if ($PSBoundParameters.Count -ne 1) { throw 'Interactive cannot be combined with compiler arguments.' }
+        [Console]::WriteLine('PSC Starting...')
+        (Get-PscApi).EnterSession($false)
+        return
+    }
     if ($Help) {
         [Console]::WriteLine(@"
 PSC development workflow (typed API; no raw line editing required)
@@ -31668,3 +32066,395 @@ Full command help and live mode inventory follow.
         }
     }
 }
+
+
+<# PSC GLOSSARY
+## Vocabulary and change control
+
+PSC uses established configuration-management and software-assurance terminology where it fits. The following is a project vocabulary, not a claim of NIST compliance. References: [NIST SP 800-128](https://csrc.nist.gov/glossary/term/baseline_configuration), [NIST SP 800-218 (SSDF 1.1)](https://csrc.nist.gov/pubs/sp/800/218/final), and the [NIST CSRC glossary](https://csrc.nist.gov/glossary).
+
+| Term | Meaning in PSC |
+|---|---|
+| Canonical source | The authoritative maintained PSC source, not a projection or compiled artifact. |
+| Baseline | An approved revision with known identity; Git HEAD is a comparison point, not inherently approval. |
+| Candidate | A proposed new canonical source or artifact, not yet accepted. |
+| Configuration item | An independently controlled source, toolchain, policy or release artifact. A projected unit need not be a separate configuration item. |
+| Drift | An unintended discrepancy from a specified baseline, requirement or documented contract. An intentional proposed change is not inherently drift. |
+| Manifest | Ordered inventory and identities of projected units; not an approval or signature. |
+| Provenance | Origin and transformation history of an artifact or observation. |
+| Integrity verification | Compare bytes or a digest against an independently trusted expected value; not publisher authentication. |
+| Finding | A diagnostic against a stated criterion, not necessarily a vulnerability. |
+| Verification | Objective evidence that specified requirements are met. |
+| Validation | Evidence of fitness for a specific intended use and operating environment. |
+| Conformance | Assessment against declared criteria and explicit scope; not a security certification. |
+| Assurance | Justified confidence supported by evidence, not a synonym for a passing test. |
+| Coverage | What was examined or exercised, with omissions and unresolved cases distinguished. |
+
+PSC-specific terms retain their distinct meanings:
+
+| Term | Meaning in PSC |
+|---|---|
+| UnCollate / Collate | Project canonical source into ordered, editable units / validate and reconstruct a single-file candidate. |
+| Consolidate | Follow admitted source-inclusion relationships to form a single script; not the inverse of UnCollate. |
+| Faculty | Named, independently realizable runtime/compiler capability with declared dependencies. |
+| STS | ScriptType System; PSC's semantic authority for type definition, identity, composition and binding. |
+| SMA | System.Management.Automation; the PowerShell authoring and source-evidence substrate. |
+| HandleNode | An independently operating handle domain with local identity, authority, storage and reclamation. Planned. |
+| HandlePeer | An explicitly authorized relationship with another HandleNode, supporting negotiated discovery, acquisition and invocation. Planned. |
+| Realization | An executable representation of admitted source, such as a managed assembly or native image. |
+| Referent | The structural entity identified by a reference; for an AST match, the Target is its referent. |
+| Reference | A typed source- or artifact-bound reference to a referent, including identity and extent. It does not establish arbitrary runtime binding. |
+| Result | A typed record of an operation's outcome, scope and relevant evidence; not approval or an independently signed attestation. |
+| Guard | Candidate admission policy against a committed comparison source and protected checker. |
+| Conform | Orchestrate scoped verification and record its results; acceptance and promotion remain explicit decisions. |
+| Appliance | A one-shot executable unit in source form (.sexe). |
+| Observation | A recorded result of examining or executing against a referent under stated conditions; not a general conclusion. |
+| Percept | A retained, typed recognition of a relationship, grounded in observations with explicit scope and validity; distinct from an executable capability or authority. |
+| Proposal | A candidate explanation, change, or operation to assess; Propose does not establish correctness. |
+| Prediction | An expected observation derived from a proposal before assessment of its outcome. |
+| Assessment | Evaluation of evidence against declared criteria; distinct from admission. |
+| Admission | An explicit decision under a stated policy and authority; not a consequence of discovery alone. |
+
+Use these terms consistently in code, help, results and development discussion. Keep source identity, assessment criteria, observation, outcome and authorization distinct. A successful partial assessment must not be described as complete; an unknown must not be described as absent. Preserve established PSC operation names unless their semantics change.
+
+| Term | Meaning in PSC |
+|---|---|
+| Identity | What distinguishes a referent; not its current storage, name or representation. |
+| Definition | A retained description of a referent's structure and behavior. |
+| Contract | Conditions governing admissible structure, behavior and interaction. |
+| Revision | A retained developmental state of a definition or source. |
+| Representation | How a referent is expressed within a particular environment. |
+| Handle | Mediated operational access to a referent; not the referent or its durable identity. |
+| Lifetime | Conditions governing existence, admission, ownership, retention, withdrawal and reclamation. |
+| Succession | Explicit transfer of admitted responsibilities with continuity governed by the applicable contract. |
+| Loaded does not mean admitted | A host-loaded assembly or command confers no implicit authority in PSC's interactive binding surface. |
+#>
+
+<#
+MIT License
+
+Copyright (c) 2026 Scott Mansfield
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+#>
+
+<#
+PSC consolidated distribution notices
+
+THIRD-PARTY-NOTICES.txt
+PowerShell conversion ranking and overload selection
+Source references: PowerShell/PowerShell, src/System.Management.Automation/engine/CoreAdapter.cs and LanguagePrimitives.cs.
+The independently implemented faculty is informed by those MIT-licensed semantics.
+
+Copyright (c) Microsoft Corporation.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+PSC native faculty donor sources (modified ports, not verbatim complete copies)
+- Pwsh setup.ps1, commit 515a49aebd6c7494fd27f7a9d0459ecd4f247470:
+  MIT, copyright 2026 Scott Mansfield. See licenses/Pwsh-MIT.txt.
+- Kokoroku Invoke-HexagonDevelopment.ps1, commit
+  690c81bfe84882338a41ff1486eda1fb97d9fb82:
+  Apache-2.0, copyright 2026 Scott Mansfield. See
+  licenses/Kokoroku-Apache-2.0.txt and licenses/Kokoroku-NOTICE.txt.
+  The four SDK reference instruction words come from the donor source's
+  recorded comparisons; no Qualcomm SDK files are redistributed. Clang and
+  readelf are optional external test oracles, not production dependencies.
+
+
+Kokoroku-Apache-2.0.txt
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+
+Kokoroku-NOTICE.txt
+Kokoro-Hexagon
+Copyright 2026 Scott Mansfield
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Android host base is obtained from Pwsh
+(https://github.com/MansfieldPlumbing/Pwsh) at the immutable revision recorded
+in lib/manifest.json. Kokoro-Hexagon is a separately maintained downstream TTS
+engine, not an official Pwsh release.
+
+Model variants built from Kokoro-82M use source, weights, and voices by hexgrad
+under Apache-2.0:
+https://github.com/hexgrad/kokoro and https://huggingface.co/hexgrad/Kokoro-82M
+Embedded tensor and voice resources in a model DLL are derived from those
+weights and retain the applicable notice.
+
+See THIRD_PARTY_NOTICES.md.
+
+PSC iteration 16 adaptation: only the generic instruction form/field engine
+and selected test patterns are adapted here. No model weights, voices, Android
+host payload or Qualcomm SDK toolchain are included by this adaptation.
+
+
+Pwsh-MIT.txt
+MIT License
+
+Copyright (c) 2026 Scott Mansfield
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+#>
+
+<#
+MansfieldPlumbing
+Copyright (c) 2026 Scott Mansfield · MIT License
+
+https://github.com/mansfieldplumbing
+https://youtube.com/hacktheplanet
+https://mansfieldplumbing.dev
+#>
