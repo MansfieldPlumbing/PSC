@@ -408,7 +408,7 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
 | Investigate | InvestigatePath | Invoke-PscInvestigation |
 | Records | SourceAst | Get-PscRecord |
 | Run | RunParameters, SourceAst, SourcePath | Invoke-PscRun |
-| Readme |  | ConvertTo-PscReadme, Get-PscApi |
+| Readme |  | ConvertTo-Readme, Get-PscApi |
 | Link | DefaultLibrary, EntrySymbol, LibraryDirectory, LinkInput, LinkMerge, NoDefaultLibrary, OutputPath, ResolveOnly, StackReserve, Subsystem | Resolve-CoffLink, Write-CoffImage |
 
 </details>
