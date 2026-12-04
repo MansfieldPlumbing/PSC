@@ -20478,40 +20478,31 @@ function Convert-AstExpression {
         $caseSensitive = $Node.Operator -in [System.Management.Automation.Language.TokenKind]::Ceq, [System.Management.Automation.Language.TokenKind]::Cne, [System.Management.Automation.Language.TokenKind]::Clt, [System.Management.Automation.Language.TokenKind]::Cle, [System.Management.Automation.Language.TokenKind]::Cgt, [System.Management.Automation.Language.TokenKind]::Cge
         if ($left.Type -eq [string] -and ($caseSensitive -or $Node.Operator -in [System.Management.Automation.Language.TokenKind]::Ieq, [System.Management.Automation.Language.TokenKind]::Ine, [System.Management.Automation.Language.TokenKind]::Ilt, [System.Management.Automation.Language.TokenKind]::Ile, [System.Management.Automation.Language.TokenKind]::Igt, [System.Management.Automation.Language.TokenKind]::Ige)) {
             $compared = New-PowerShellStringComparison -Left $left -Right $right -CaseSensitive $caseSensitive
-            $zero = [Linq.Expressions.Expression]::Constant(0)
-            switch ($Node.Operator) {
-                { $_ -in [System.Management.Automation.Language.TokenKind]::Ieq, [System.Management.Automation.Language.TokenKind]::Ceq } { return [Linq.Expressions.Expression]::Equal($compared, $zero) }
-                { $_ -in [System.Management.Automation.Language.TokenKind]::Ine, [System.Management.Automation.Language.TokenKind]::Cne } { return [Linq.Expressions.Expression]::NotEqual($compared, $zero) }
-                { $_ -in [System.Management.Automation.Language.TokenKind]::Ilt, [System.Management.Automation.Language.TokenKind]::Clt } { return [Linq.Expressions.Expression]::LessThan($compared, $zero) }
-                { $_ -in [System.Management.Automation.Language.TokenKind]::Ile, [System.Management.Automation.Language.TokenKind]::Cle } { return [Linq.Expressions.Expression]::LessThanOrEqual($compared, $zero) }
-                { $_ -in [System.Management.Automation.Language.TokenKind]::Igt, [System.Management.Automation.Language.TokenKind]::Cgt } { return [Linq.Expressions.Expression]::GreaterThan($compared, $zero) }
-                { $_ -in [System.Management.Automation.Language.TokenKind]::Ige, [System.Management.Automation.Language.TokenKind]::Cge } { return [Linq.Expressions.Expression]::GreaterThanOrEqual($compared, $zero) }
-            }
+            $left = $compared
+            $right = [Linq.Expressions.Expression]::Constant(0)
         }
 
-        switch ($Node.Operator) {
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Plus, [System.Management.Automation.Language.TokenKind]::Minus, [System.Management.Automation.Language.TokenKind]::Multiply, [System.Management.Automation.Language.TokenKind]::Divide, [System.Management.Automation.Language.TokenKind]::Rem } { return New-PowerShellArithmetic -Operator $Node.Operator -Left $left -Right $right }
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Band, [System.Management.Automation.Language.TokenKind]::Bor, [System.Management.Automation.Language.TokenKind]::Bxor } {
-                if ($left.Type -notin $script:IntegralTypes) {
-                    throw "[{0}:{1}] -{2} requires integral operands, got '{3}'." -f $Node.Extent.StartLineNumber, $Node.Extent.StartColumnNumber, $Node.Operator.ToString().ToLowerInvariant(), $left.Type.FullName
-                }
-                switch ($Node.Operator) {
-                    ([System.Management.Automation.Language.TokenKind]::Band) { return [Linq.Expressions.Expression]::And($left, $right) }
-                    ([System.Management.Automation.Language.TokenKind]::Bor)  { return [Linq.Expressions.Expression]::Or($left, $right) }
-                    ([System.Management.Automation.Language.TokenKind]::Bxor) { return [Linq.Expressions.Expression]::ExclusiveOr($left, $right) }
-                }
+        if ($kind -eq [PscOperatorKind]::Arithmetic) {
+            return New-PowerShellArithmetic -Operator $Node.Operator -Left $left -Right $right
+        }
+        if ($kind -eq [PscOperatorKind]::Bitwise) {
+            if ($left.Type -notin $script:IntegralTypes) {
+                throw "[{0}:{1}] -{2} requires integral operands, got '{3}'." -f $Node.Extent.StartLineNumber, $Node.Extent.StartColumnNumber, $Node.Operator.ToString().ToLowerInvariant(), $left.Type.FullName
             }
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Ieq, [System.Management.Automation.Language.TokenKind]::Ceq } { return [Linq.Expressions.Expression]::Equal($left, $right) }
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Ine, [System.Management.Automation.Language.TokenKind]::Cne } { return [Linq.Expressions.Expression]::NotEqual($left, $right) }
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Ilt, [System.Management.Automation.Language.TokenKind]::Clt } { return [Linq.Expressions.Expression]::LessThan($left, $right) }
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Ile, [System.Management.Automation.Language.TokenKind]::Cle } { return [Linq.Expressions.Expression]::LessThanOrEqual($left, $right) }
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Igt, [System.Management.Automation.Language.TokenKind]::Cgt } { return [Linq.Expressions.Expression]::GreaterThan($left, $right) }
-            { $_ -in [System.Management.Automation.Language.TokenKind]::Ige, [System.Management.Automation.Language.TokenKind]::Cge } { return [Linq.Expressions.Expression]::GreaterThanOrEqual($left, $right) }
-            default {
-                throw "[{0}:{1}] Unsupported binary operator '{2}'." -f `
-                    $Node.Extent.StartLineNumber, $Node.Extent.StartColumnNumber, $Node.Operator
+            switch ($Node.Operator) {
+                ([System.Management.Automation.Language.TokenKind]::Band) { return [Linq.Expressions.Expression]::And($left, $right) }
+                ([System.Management.Automation.Language.TokenKind]::Bor)  { return [Linq.Expressions.Expression]::Or($left, $right) }
+                ([System.Management.Automation.Language.TokenKind]::Bxor) { return [Linq.Expressions.Expression]::ExclusiveOr($left, $right) }
             }
         }
+        if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Ieq, [System.Management.Automation.Language.TokenKind]::Ceq) { return [Linq.Expressions.Expression]::Equal($left, $right) }
+        if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Ine, [System.Management.Automation.Language.TokenKind]::Cne) { return [Linq.Expressions.Expression]::NotEqual($left, $right) }
+        if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Ilt, [System.Management.Automation.Language.TokenKind]::Clt) { return [Linq.Expressions.Expression]::LessThan($left, $right) }
+        if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Ile, [System.Management.Automation.Language.TokenKind]::Cle) { return [Linq.Expressions.Expression]::LessThanOrEqual($left, $right) }
+        if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Igt, [System.Management.Automation.Language.TokenKind]::Cgt) { return [Linq.Expressions.Expression]::GreaterThan($left, $right) }
+        if ($Node.Operator -in [System.Management.Automation.Language.TokenKind]::Ige, [System.Management.Automation.Language.TokenKind]::Cge) { return [Linq.Expressions.Expression]::GreaterThanOrEqual($left, $right) }
+        throw "[{0}:{1}] Unsupported binary operator '{2}'." -f `
+            $Node.Extent.StartLineNumber, $Node.Extent.StartColumnNumber, $Node.Operator
     }
 
     # 9. Array index read: $arr[$i]
