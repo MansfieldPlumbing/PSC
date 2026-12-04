@@ -18184,7 +18184,7 @@ function New-PowerShellArrayIndex {
 # A type's default indexer (Item) taking one key that the index converts to: exact type first, then any
 # integer-to-integer match. $null when the type has none.
 function Get-KeyIndexer([Type] $Type, [Type] $IndexType) {
-    $candidates = @($Type.GetProperties() | Where-Object { $_.Name -eq 'Item' -and $_.GetIndexParameters().Count -eq 1 })
+    [Reflection.PropertyInfo[]]$candidates = @(foreach($property in $Type.GetProperties()){if($property.Name -eq 'Item' -and $property.GetIndexParameters().Count -eq 1){$property}})
     foreach ($property in $candidates) { if ($property.GetIndexParameters()[0].ParameterType.IsAssignableFrom($IndexType)) { return $property } }
     foreach ($property in $candidates) {
         $parameterType = $property.GetIndexParameters()[0].ParameterType
@@ -18412,7 +18412,7 @@ function New-MemberAccess {
     # PowerShell would read a key of that name first. Other names are keys, read as PowerShell reads them.
     $declared = $null
     if ($null -ne $Target -and $Type -ne [object] -and (Test-PscDynamicMemberTarget $Type)) {
-        $declared = @($Type.GetProperties([Reflection.BindingFlags]'Public,Instance') | Where-Object { $_.Name -eq $Name -and $_.GetIndexParameters().Count -eq 0 }) | Select-Object -First 1
+        foreach($property in $Type.GetProperties([Reflection.BindingFlags]'Public,Instance')){if($property.Name -eq $Name -and $property.GetIndexParameters().Count -eq 0){$declared=$property;break}}
     }
     if ($null -ne $declared) { return [Linq.Expressions.Expression]::Property($Target, [Reflection.PropertyInfo]$declared) }
     if ($null -ne $Target -and (Test-PscDynamicMemberTarget $Type)) {
@@ -18870,6 +18870,26 @@ function Select-PscCtsNumericOperation {
     [int]$index=if($null -ne $RuntimeSelection){[PscRuntimeSelection]::Select($RuntimeSelection,$signatures,$ArgumentTypes)}else{Get-PscFacultyDeclarations -SelectionSignatures $signatures -SelectionSources $ArgumentTypes}
     return $Candidates[$index]
 }
+# CTS boundary: shared legacy conversion reachability. Enum names are
+# deliberately admitted only by the method path.
+function Test-PscCtsConversionReachable {
+    [OutputType([bool])]
+    param([Reflection.MethodBase]$Candidate,[type[]]$ArgumentTypes,[type[]]$NumericTypes,[bool]$AllowEnumName)
+    if($Candidate -is [Reflection.MethodInfo] -and $Candidate.ContainsGenericParameters){return $false}
+    $parameters=$Candidate.GetParameters()
+    if($parameters.Length -ne $ArgumentTypes.Length){return $false}
+    for([int]$i=0;$i -lt $parameters.Length;$i++){
+        [type]$wanted=$parameters[$i].ParameterType
+        [type]$given=$ArgumentTypes[$i]
+        if($wanted.IsAssignableFrom($given)){continue}
+        if($wanted -in $NumericTypes -and $given -in $NumericTypes){continue}
+        if($given -eq [object]){continue}
+        if($given -eq [string] -and ($wanted -eq [char] -or ($AllowEnumName -and $wanted.IsEnum))){continue}
+        return $false
+    }
+    return $true
+}
+
 function Resolve-MatchingMethod {
     param(
         [Parameter(Mandatory)][Type] $TargetType,
@@ -19002,8 +19022,8 @@ function Resolve-MatchingMethod {
     }
 
     # 2. Compatible match
-    $all = @($searched | ForEach-Object { $_.GetMethods($flags) } | Where-Object {
-        $_.Name -eq $MethodName -and $_.GetParameters().Length -eq $ArgumentTypes.Length
+    [Reflection.MethodInfo[]]$all = @(foreach($candidate in $named){
+        if($candidate.GetParameters().Length -eq $ArgumentTypes.Length){$candidate}
     })
 
     foreach ($candidate in $all) {
@@ -19024,16 +19044,8 @@ function Resolve-MatchingMethod {
     # [object] argument, whose type PowerShell only learns when the call runs, converts to the parameter's type then.
     # An open generic definition is never callable as it stands; step 4 closes it or rejects it.
     $numeric = [Type[]]@($script:IntegralTypes + $script:FloatingTypes)
-    $reachable = @($all | Where-Object {
-        if ($_.ContainsGenericParameters) { return $false }
-        $params = $_.GetParameters()
-        for ($i = 0; $i -lt $params.Length; $i++) {
-            $wanted = $params[$i].ParameterType
-            $given = $ArgumentTypes[$i]
-            # A one-character string converts to [char], as PowerShell converts '#' for TrimStart.
-            if (-not $wanted.IsAssignableFrom($given) -and -not ($wanted -in $numeric -and $given -in $numeric) -and $given -ne [object] -and -not (($wanted -eq [char] -or $wanted.IsEnum) -and $given -eq [string])) { return $false }
-        }
-        $true
+    [Reflection.MethodInfo[]]$reachable = @(foreach($candidate in $all){
+        if(Test-PscCtsConversionReachable $candidate $ArgumentTypes $numeric $true){$candidate}
     })
     if ($reachable.Count -eq 1) { return $reachable[0] }
     # Several reachable: the closest, as PowerShell ranks them. A parameter of the argument's own type ranks above one
@@ -19058,7 +19070,7 @@ function Resolve-MatchingMethod {
     # whose remaining parameters all have defaults ("a`nb".Split("`n") is Split(string, StringSplitOptions = None)).
     # The call site supplies the defaults (Add-PscDefaultArguments).
     $optional = [System.Collections.Generic.List[System.Reflection.MethodInfo]]::new()
-    foreach ($candidate in @($searched | ForEach-Object { $_.GetMethods($flags) })) {
+    foreach ($candidate in $named) {
         if ($candidate.Name -ne $MethodName -or $candidate.ContainsGenericParameters) { continue }
         $parameters = $candidate.GetParameters()
         if ($parameters.Length -le $ArgumentTypes.Length) { continue }
@@ -19074,7 +19086,7 @@ function Resolve-MatchingMethod {
     $failure = "Could not resolve method '$MethodName' with argument types ($($ArgumentTypes -join ', ')) on '$($TargetType.FullName)'."
     # 4. Static generic method definitions, closed by structural inference from the argument types. The
     # non-generic binder above and its diagnostics are unchanged; this runs only when it found nothing.
-    $genericCandidates = @($all | Where-Object { $IsStatic -and $_.IsGenericMethodDefinition })
+    [Reflection.MethodInfo[]]$genericCandidates = @(foreach($candidate in $all){if($IsStatic -and $candidate.IsGenericMethodDefinition){$candidate}})
     if ($genericCandidates.Count -eq 0) { throw $failure }
     $tried = [Collections.Generic.List[string]]::new()
     $applicable = [Collections.Generic.List[object]]::new()
@@ -19085,7 +19097,7 @@ function Resolve-MatchingMethod {
         for ($i = 0; $i -lt $parameters.Length; $i++) {
             if (-not (Add-GenericInference $parameters[$i].ParameterType $ArgumentTypes[$i] $bindings)) { $inferred = $false; break }
         }
-        $typeArguments = [Type[]]@($candidate.GetGenericArguments() | ForEach-Object { $bindings[$_] })
+        $typeArguments = [Type[]]@(foreach($parameter in $candidate.GetGenericArguments()){$bindings[$parameter]})
         if (-not $inferred -or $typeArguments -contains $null) {
             $tried.Add("${candidate}: conflicting or uninferred type parameters")
             continue
@@ -19127,8 +19139,8 @@ function Resolve-MatchingConstructor {
     if ($null -ne $exact) { return $exact }
 
     # 2. Compatible match
-    $all = @($TargetType.GetConstructors() | Where-Object {
-        $_.GetParameters().Length -eq $ArgumentTypes.Length
+    [Reflection.ConstructorInfo[]]$all = @(foreach($candidate in $TargetType.GetConstructors()){
+        if($candidate.GetParameters().Length -eq $ArgumentTypes.Length){$candidate}
     })
 
     foreach ($candidate in $all) {
@@ -19147,14 +19159,8 @@ function Resolve-MatchingConstructor {
     # number converting to any numeric parameter and an [object] argument to the parameter's type when the call runs;
     # of several, the closest. The call site converts each argument with ConvertTo-PowerShellType.
     $numeric = [Type[]]@($script:IntegralTypes + $script:FloatingTypes)
-    $reachable = @($all | Where-Object {
-        $params = $_.GetParameters()
-        for ($i = 0; $i -lt $params.Length; $i++) {
-            $wanted = $params[$i].ParameterType
-            $given = $ArgumentTypes[$i]
-            if (-not $wanted.IsAssignableFrom($given) -and -not ($wanted -in $numeric -and $given -in $numeric) -and $given -ne [object] -and -not ($wanted -eq [char] -and $given -eq [string])) { return $false }
-        }
-        $true
+    [Reflection.ConstructorInfo[]]$reachable = @(foreach($candidate in $all){
+        if(Test-PscCtsConversionReachable $candidate $ArgumentTypes $numeric $false){$candidate}
     })
     if ($reachable.Count -eq 1) { return [System.Reflection.ConstructorInfo]$reachable[0] }
     if ($reachable.Count -gt 1) {
@@ -29650,12 +29656,14 @@ function Resolve-CoffLink {
         $name
     })
     $unresolved = @($open | Sort-Object -Unique)
-    $imports = @($loaded | Where-Object { $_ -is [PscCoffImport] } | Where-Object { $referenced.Contains('__imp_' + $_.Symbol) -or $referenced.Contains($_.Symbol) })
+    [PscCoffImport[]]$imports = @(foreach($inputRecord in $loaded){
+        if($inputRecord -is [PscCoffImport] -and ($referenced.Contains('__imp_' + $inputRecord.Symbol) -or $referenced.Contains($inputRecord.Symbol))){$inputRecord}
+    })
     [PscCoffResolution]@{
-        Objects = @($loaded | Where-Object { $_ -is [PscCoffObject] } | ForEach-Object { $_.Origin })
-        Libraries = @($libraries | ForEach-Object { $_.Path })
+        Objects = @(foreach($inputRecord in $loaded){if($inputRecord -is [PscCoffObject]){$inputRecord.Origin}})
+        Libraries = @(foreach($library in $libraries){$library.Path})
         MissingLibraries = $missingLibraries.ToArray()
-        Imports = @($imports | Sort-Object Dll, ImportName | ForEach-Object { [PscCoffResolvedImport]@{ Dll = $_.Dll; Name = $_.ImportName; Symbol = $_.Symbol; Kind = $_.ImportKind; ByOrdinal = $_.ByOrdinal; Hint = $_.OrdinalOrHint } })
+        Imports = @(foreach($import in ($imports | Sort-Object Dll, ImportName)){ [PscCoffResolvedImport]@{ Dll = $import.Dll; Name = $import.ImportName; Symbol = $import.Symbol; Kind = $import.ImportKind; ByOrdinal = $import.ByOrdinal; Hint = $import.OrdinalOrHint } })
         Unresolved = $unresolved
         Loaded = $loaded.ToArray()
         Defined = $defined; DefinedSymbol = $definedSymbol; Alternate = $alternate; WeakDefault = $weakDefault; Entry = $Entry
@@ -29694,7 +29702,7 @@ function Write-CoffImage {
     $imageBase = [long]0x140000000
     $fileAlignment = 0x200; $sectionAlignment = 0x1000
     $alignUp = { param([long] $value, [long] $alignment) [long]([Math]::Ceiling($value / $alignment) * $alignment) }
-    $objects = @($Resolution.Loaded | Where-Object { $_ -is [PscCoffObject] })
+    [PscCoffObject[]]$objects = @(foreach($inputRecord in $Resolution.Loaded){if($inputRecord -is [PscCoffObject]){$inputRecord}})
     $id = 0; foreach ($o in $Resolution.Loaded) { $o.Id = $id; $id++ }
     $errors = [Collections.Generic.List[string]]::new()
 
@@ -29857,10 +29865,10 @@ function Write-CoffImage {
 
     # 5. Layout: output sections in link.exe's order; within one, initialized before uninitialized, then by input
     # group (first appearance), full section name (ordinal), and input order.
-    $live = @($all | Where-Object { $_.Live })
+    $live = @(foreach($contribution in $all){if($contribution.Live){$contribution}})
     $groupOrder = @{}; foreach ($c in $live) { if (-not $groupOrder.ContainsKey($c.Group)) { $groupOrder[$c.Group] = $groupOrder.Count } }
     $outputNames = [Collections.Generic.List[string]]::new()
-    foreach ($name in '.text', '.rdata', '.data', '.pdata') { if (@($live | Where-Object { $_.Output -eq $name }).Count) { $outputNames.Add($name) } }
+    foreach ($name in '.text', '.rdata', '.data', '.pdata') { foreach($contribution in $live){if($contribution.Output -eq $name){$outputNames.Add($name);break}} }
     foreach ($c in $live) { if (-not $outputNames.Contains($c.Output)) { $outputNames.Add($c.Output) } }
     $known = @{ '.text' = 0x60000020; '.rdata' = 0x40000040; '.data' = [int]-1073741760; '.pdata' = 0x40000040 }   # .data: 0xC0000040
     $outputs = [Collections.Generic.List[object]]::new()
@@ -30104,8 +30112,8 @@ function Write-CoffImage {
             $w.Flush()
             $bytes = $stream.ToArray()
             $receipt = [PscCoffImage]@{
-                Path = $Path; Size = $stream.Length; Sections = @($outputs | ForEach-Object { [PscCoffImageSection]@{ Name = $_.Name; Rva = $_.Rva; VirtualSize = $_.VirtualSize; RawSize = $_.RawSize } })
-                Imports = @($usedImports.Values | ForEach-Object { [PscCoffImageImport]@{ Dll = $_.Dll; Name = $_.ImportName; ByOrdinal = $_.ByOrdinal; Hint = $_.OrdinalOrHint } })
+                Path = $Path; Size = $stream.Length; Sections = @(foreach($section in $outputs){ [PscCoffImageSection]@{ Name = $section.Name; Rva = $section.Rva; VirtualSize = $section.VirtualSize; RawSize = $section.RawSize } })
+                Imports = @(foreach($import in $usedImports.Values){ [PscCoffImageImport]@{ Dll = $import.Dll; Name = $import.ImportName; ByOrdinal = $import.ByOrdinal; Hint = $import.OrdinalOrHint } })
                 Kept = $live.Count; Discarded = ($all.Count - $live.Count); BaseRelocations = $sorted.Count
             }
         } finally { $w.Dispose() }
