@@ -15992,16 +15992,20 @@ function Test-AstAdmitted {
     $sourceRoot = Resolve-PscDeclarationRoot $Ast
     $usesSeparator = $null -ne $sourceRoot.Find([PscAstPredicateBinding]::VariableNamed('OFS'), $true)
     # Disallowed AST node types in compiled methods
-    $disallowed = $Ast.FindAll({
-        param($node)
-        ($node -is [System.Management.Automation.Language.CommandAst] -and $null -eq (Find-ScriptFunction $node)) -or
-        ($node -is [System.Management.Automation.Language.PipelineAst] -and $node.PipelineElements.Count -gt 1) -or
-        ($node -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -and
-            $node.Parent -isnot [System.Management.Automation.Language.DynamicKeywordStatementAst] -and
-            -not ($node.Parent -is [System.Management.Automation.Language.SwitchStatementAst] -and
-                @($node.Parent.Clauses | Where-Object { [object]::ReferenceEquals($_.Item1, $node) }).Count -eq 1)) -or
-        ($node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $usesSeparator)
-    }, $true)
+    $disallowed = foreach($node in $Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Any),$true)){
+        if($node -is [System.Management.Automation.Language.CommandAst]){
+            if($null -eq (Find-ScriptFunction $node)){$node}
+        } elseif($node -is [System.Management.Automation.Language.PipelineAst]){
+            if($node.PipelineElements.Count -gt 1){$node}
+        } elseif($node -is [System.Management.Automation.Language.ScriptBlockExpressionAst]){
+            if($node.Parent -is [System.Management.Automation.Language.DynamicKeywordStatementAst]){continue}
+            [int]$clauseCount=0
+            if($node.Parent -is [System.Management.Automation.Language.SwitchStatementAst]){
+                foreach($clause in $node.Parent.Clauses){if([object]::ReferenceEquals($clause.Item1,$node)){$clauseCount++}}
+            }
+            if($clauseCount -ne 1){$node}
+        } elseif($node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $usesSeparator){$node}
+    }
 
     foreach ($bad in $disallowed) {
         $reason = switch ($bad.GetType().Name) {
@@ -16023,8 +16027,8 @@ function Test-AstAdmitted {
     }
 
     if ($violations.Count -gt 0) {
-        $msg = ($violations | ForEach-Object {
-            "[{0}:{1}] {2} (near '{3}')" -f $_.Line, $_.Column, $_.Reason, $_.Text
+        $msg = @(foreach($violation in $violations){
+            "[{0}:{1}] {2} (near '{3}')" -f $violation.Line, $violation.Column, $violation.Reason, $violation.Text
         }) -join "`n"
         throw "AST admission failed:`n$msg"
     }
@@ -16653,7 +16657,7 @@ function Get-ScriptFunctionClass {
     $functions = @($Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TopLevelFunction), $true))
     if ($functions.Count -eq 0 -and -not $Program) { $script:ScriptFunctionClasses.AddOrUpdate($Root,$null); return $null }
     $stem = [IO.Path]::GetFileNameWithoutExtension([string]$Root.Extent.File)
-    $name = -join @($stem.ToCharArray() | Where-Object { [char]::IsLetterOrDigit($_) -or $_ -eq [char]'_' })
+    $name = -join @(foreach($character in $stem.ToCharArray()){if([char]::IsLetterOrDigit($character) -or $character -eq [char]'_'){$character}})
     if (-not $name -or [char]::IsDigit($name[0])) { $name = 'Script' + $name }
     $taken = @($Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TypeDefinition), $true) | ForEach-Object Name)
     while ($name -in $taken) { $name += 'Script' }
@@ -17213,11 +17217,12 @@ function Get-PscRecord {
     [CmdletBinding()]
     [OutputType([PscRecord])]
     param([Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst] $Root)
-    $inCode = { param($n) for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TypeDefinitionAst] -or $p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true } }; $false }
     $candidates = foreach ($statement in $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableEqualsAssignment), $true)) {
-        if (& $inCode $statement) { continue }
+        if ([PscAstPredicate]::NestedCode($statement)) { continue }
         if ($statement.Right -isnot [System.Management.Automation.Language.CommandExpressionAst] -or $statement.Right.Expression -isnot [System.Management.Automation.Language.HashtableAst]) { continue }
-        if (@($statement.Right.Expression.KeyValuePairs | Where-Object { $_.Item1 -isnot [System.Management.Automation.Language.StringConstantExpressionAst] }).Count) { continue }
+        [bool]$constantKeys=$true
+        foreach($keyPair in $statement.Right.Expression.KeyValuePairs){if($keyPair.Item1 -isnot [System.Management.Automation.Language.StringConstantExpressionAst]){$constantKeys=$false;break}}
+        if(!$constantKeys){continue}
         $statement
     }
     foreach ($assignment in $candidates) {
@@ -17414,14 +17419,13 @@ function Get-PscInferredTypeName {
 function Get-ScriptVariable {
     param([Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst] $Root)
     $sma = Get-SmaVariableName
-    $inCode = { param($n) for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TypeDefinitionAst] -or $p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true } }; $false }
     $assignments = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[object]]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($statement in $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::AssignmentStatement), $true)) {
         $left = $statement.Left
         $declared = $null
         if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $declared = $left.Type.TypeName; $left = $left.Child }
         if ($left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { continue }
-        if (-not $left.VariablePath.IsScript -and (& $inCode $statement)) { continue }
+        if (-not $left.VariablePath.IsScript -and [PscAstPredicate]::NestedCode($statement)) { continue }
         $name = Get-VariableName $left.VariablePath
         if ($sma.Contains($name)) { continue }
         if (-not $assignments.ContainsKey($name)) { $assignments[$name] = [System.Collections.Generic.List[object]]::new() }
@@ -17455,14 +17459,14 @@ function Get-ScriptVariable {
     }
     foreach ($name in $assignments.Keys) {
         $all = $assignments[$name]
-        $declared = @($all | Where-Object { $null -ne $_.Declared } | Select-Object -First 1)
+        $declared = @(foreach($item in $all){if($null -ne $item.Declared){$item;break}})
         # A declared type stays a name: it may be one of the source's own classes, which the source's declaration scope resolves.
         $typeName = if ($declared.Count) { $declared[0].Declared }
-            elseif ($all.Count -and @($all | Where-Object { $_.Value -isnot [System.Management.Automation.Language.CommandExpressionAst] -or $_.Value.Expression -isnot [System.Management.Automation.Language.HashtableAst] }).Count -eq 0) { [System.Management.Automation.Language.ReflectionTypeName]::new([hashtable]) }
+            elseif ($all.Count -and @(foreach($item in $all){if($item.Value -isnot [System.Management.Automation.Language.CommandExpressionAst] -or $item.Value.Expression -isnot [System.Management.Automation.Language.HashtableAst]){$item;break}}).Count -eq 0) { [System.Management.Automation.Language.ReflectionTypeName]::new([hashtable]) }
             else {
                 $inferred = $null
-                if (@($all | Where-Object { $_.Value.Parent.Operator -ne [System.Management.Automation.Language.TokenKind]::Equals }).Count -eq 0) {
-                    $inferred = Get-PscInferredTypeName -Root $Root -DeclaredStorage $storage -AssignedValues ([System.Management.Automation.Language.Ast[]]@($all | ForEach-Object { $_.Value }))
+                if (@(foreach($item in $all){if($item.Value.Parent.Operator -ne [System.Management.Automation.Language.TokenKind]::Equals){$item;break}}).Count -eq 0) {
+                    $inferred = Get-PscInferredTypeName -Root $Root -DeclaredStorage $storage -AssignedValues ([System.Management.Automation.Language.Ast[]]@(foreach($item in $all){$item.Value}))
                 }
                 if ($null -ne $inferred) { $inferred } else { [System.Management.Automation.Language.ReflectionTypeName]::new([object]) }
             }
@@ -17742,12 +17746,10 @@ function New-PscOrderingComparison {
         [Parameter(Mandatory)][Linq.Expressions.Expression] $Left,
         [Parameter(Mandatory)][Linq.Expressions.Expression] $Right
     )
-    switch ($Operator) {
-        { $_ -in [System.Management.Automation.Language.TokenKind]::Ilt, [System.Management.Automation.Language.TokenKind]::Clt } { return [Linq.Expressions.Expression]::LessThan($Left, $Right) }
-        { $_ -in [System.Management.Automation.Language.TokenKind]::Ile, [System.Management.Automation.Language.TokenKind]::Cle } { return [Linq.Expressions.Expression]::LessThanOrEqual($Left, $Right) }
-        { $_ -in [System.Management.Automation.Language.TokenKind]::Igt, [System.Management.Automation.Language.TokenKind]::Cgt } { return [Linq.Expressions.Expression]::GreaterThan($Left, $Right) }
-        { $_ -in [System.Management.Automation.Language.TokenKind]::Ige, [System.Management.Automation.Language.TokenKind]::Cge } { return [Linq.Expressions.Expression]::GreaterThanOrEqual($Left, $Right) }
-    }
+    if ($Operator -in [System.Management.Automation.Language.TokenKind]::Ilt, [System.Management.Automation.Language.TokenKind]::Clt) { return [Linq.Expressions.Expression]::LessThan($Left, $Right) }
+    if ($Operator -in [System.Management.Automation.Language.TokenKind]::Ile, [System.Management.Automation.Language.TokenKind]::Cle) { return [Linq.Expressions.Expression]::LessThanOrEqual($Left, $Right) }
+    if ($Operator -in [System.Management.Automation.Language.TokenKind]::Igt, [System.Management.Automation.Language.TokenKind]::Cgt) { return [Linq.Expressions.Expression]::GreaterThan($Left, $Right) }
+    if ($Operator -in [System.Management.Automation.Language.TokenKind]::Ige, [System.Management.Automation.Language.TokenKind]::Cge) { return [Linq.Expressions.Expression]::GreaterThanOrEqual($Left, $Right) }
     throw "'$Operator' is not an ordering operator."
 }
 
@@ -27840,6 +27842,13 @@ class PscCilMethod {
 # Predicates at the SMA discovery boundary. Each operation receives the node
 # from FindAll and returns one Boolean without invocation state or captures.
 class PscAstPredicate {
+    # Nested code does not declare ordinary script-level storage.
+    static [bool] NestedCode([System.Management.Automation.Language.Ast]$Node){
+        for($parent=$Node.Parent;$null -ne $parent;$parent=$parent.Parent){
+            if($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $parent -is [System.Management.Automation.Language.TypeDefinitionAst] -or $parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst]){return $true}
+        }
+        return $false
+    }
     static [bool] NonDeclarationStatement([System.Management.Automation.Language.Ast]$Node){
         return $Node -is [System.Management.Automation.Language.StatementAst] -and $Node -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node -isnot [System.Management.Automation.Language.TypeDefinitionAst]
     }
