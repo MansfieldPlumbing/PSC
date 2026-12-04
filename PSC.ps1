@@ -13087,7 +13087,7 @@ function Get-UnitProfile($project, [string] $file, $node) {
     # Statement structure: each statement of at least 12 nodes as a preorder of node kinds and operators, with every
     # name and literal value removed. Equal hashes in different units are shared structure, whatever the spelling.
     $subtrees = [Collections.Generic.HashSet[string]]::new()
-    foreach ($statement in $node.Body.FindAll({ $args[0] -is [System.Management.Automation.Language.StatementAst] -and $args[0] -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0] -isnot [System.Management.Automation.Language.TypeDefinitionAst] }, $true)) {
+    foreach ($statement in $node.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::NonDeclarationStatement), $true)) {
         $kinds = [Collections.Generic.List[string]]::new()
         foreach ($n in $statement.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Any), $true)) {
             $nodeKind = $n.GetType().Name
@@ -13120,7 +13120,7 @@ function Invoke-SmaProfile {
             $path = Join-Path $project.Path $rel; if (-not (Test-Path -LiteralPath $path)) { continue }
             $tokens = $errors = $null
             $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
-            foreach ($node in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionMemberAst] -or ($args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Parent -isnot [System.Management.Automation.Language.FunctionMemberAst]) }, $true)) {
+            foreach ($node in $ast.FindAll([PscAstPredicateBinding]::AnyOf([Func[System.Management.Automation.Language.Ast,bool][]]@([PscAstPredicate]::FunctionMember,[PscAstPredicate]::NamedFunctionDeclaration)), $true)) {
                 $units.Add((Get-UnitProfile $project $rel $node))
             }
         }
@@ -14920,7 +14920,7 @@ function Get-SmaSourceFiles {
 }
 
 function Get-SmaEncodedSourceOrigins($Ast, [string]$SourceIdentity) {
-    $assignments=@($Ast.FindAll({$args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left -is [System.Management.Automation.Language.VariableExpressionAst]},$true))
+    $assignments=@($Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableAssignment),$true))
     $unwrap={param($node)
         while($true){
             if($node -is [System.Management.Automation.Language.CommandExpressionAst]){$node=$node.Expression;continue}
@@ -14995,7 +14995,7 @@ function Get-SmaGraph {
             $encodedOrigins=@(Get-SmaEncodedSourceOrigins $ast $identity)
             foreach($origin in $encodedOrigins){$project.Relationships.Add([pscustomobject]@{Kind='ExecutableSourceBoundary';File=$relative;Line=$origin.Literal.Extent.StartLineNumber;Source=$origin.Literal;Consumer=$origin.Consumer;Transform=$origin.Transform;Target=$origin.Target;Resolution='Structurally established source construction; execution not observed'})}
             # String literals long enough to be source: parse each; PowerShell with definitions is Embedded, the rest Foreign.
-            $literals=@($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $args[0].Value.Length -ge 400 -and $args[0].Value.Contains("`n") }, $true))
+            $literals=@($ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::MultilineSourceCandidate), $true))
             foreach($origin in $encodedOrigins){if(-not @($literals | Where-Object {[object]::ReferenceEquals($_,$origin.Literal)}).Count){$literals+= $origin.Literal}}
             foreach ($literal in $literals) {
                 $innerTokens = $innerErrors = $null
@@ -15972,10 +15972,7 @@ function Test-AstAdmitted {
                     throw "[$($catchType.Extent.File):$($catchType.Extent.StartLineNumber)] ClrOnly catch cannot filter on an SMA exception type."
                 }
             }
-            foreach ($read in $catchAst.Body.FindAll({ param($n)
-                ($n -is [System.Management.Automation.Language.MemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -eq 'ErrorRecord') -or
-                ($n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -in '_', 'PSItem', 'Error', 'ErrorRecord')
-            }, $true)) {
+            foreach ($read in $catchAst.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::CatchInspectionReference), $true)) {
                 # $_.Exception is the exception caught, which the CLR's catch has.
                 if ($read -is [System.Management.Automation.Language.VariableExpressionAst] -and $read.VariablePath.UserPath -in '_', 'PSItem' -and
                     $read.Parent -is [System.Management.Automation.Language.MemberExpressionAst] -and -not $read.Parent.Static -and
@@ -16653,12 +16650,7 @@ function Get-ScriptFunctionClass {
         if(!$Program){return $class}
         if($null -ne $class){foreach($member in $class.Members){if($member -is [System.Management.Automation.Language.FunctionMemberAst] -and (Test-PscProgramEntry -Member $member)){return $class}}}
     }
-    $functions = @($Root.FindAll({ param($n)
-        if ($n -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
-        for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) {
-            if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TypeDefinitionAst]) { return $false }
-        }
-        $true }, $true))
+    $functions = @($Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::TopLevelFunction), $true))
     if ($functions.Count -eq 0 -and -not $Program) { $script:ScriptFunctionClasses.AddOrUpdate($Root,$null); return $null }
     $stem = [IO.Path]::GetFileNameWithoutExtension([string]$Root.Extent.File)
     $name = -join @($stem.ToCharArray() | Where-Object { [char]::IsLetterOrDigit($_) -or $_ -eq [char]'_' })
@@ -17222,7 +17214,7 @@ function Get-PscRecord {
     [OutputType([PscRecord])]
     param([Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst] $Root)
     $inCode = { param($n) for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.TypeDefinitionAst] -or $p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true } }; $false }
-    $candidates = foreach ($statement in $Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Operator -eq [System.Management.Automation.Language.TokenKind]::Equals -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+    $candidates = foreach ($statement in $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableEqualsAssignment), $true)) {
         if (& $inCode $statement) { continue }
         if ($statement.Right -isnot [System.Management.Automation.Language.CommandExpressionAst] -or $statement.Right.Expression -isnot [System.Management.Automation.Language.HashtableAst]) { continue }
         if (@($statement.Right.Expression.KeyValuePairs | Where-Object { $_.Item1 -isnot [System.Management.Automation.Language.StringConstantExpressionAst] }).Count) { continue }
@@ -17323,7 +17315,7 @@ function Invoke-PscRun {
     $fill = [PscNativeStubFill]::new($stubs)
     foreach ($member in $callbacks.Keys) { $null = $fill.Callbacks.Add($member) }
     # Each address taken of a callback, in the form PSC lowers: [C].GetMethod('M').MethodHandle.GetFunctionPointer().
-    foreach ($node in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and -not $n.Static -and $n.Member.Extent.Text -ceq 'GetFunctionPointer' }, $true)) {
+    foreach ($node in $ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::FunctionPointerInvocation), $true)) {
         $handle = $node.Expression
         if ($handle -isnot [System.Management.Automation.Language.MemberExpressionAst] -or $handle.Member.Extent.Text -cne 'MethodHandle') { continue }
         $lookup = $handle.Expression
@@ -20820,8 +20812,7 @@ function Convert-PredicateSwitch {
                     $predicate.EndBlock.Statements[0] -isnot [System.Management.Automation.Language.PipelineAst]) {
                     throw "[$($predicate.Extent.StartLineNumber):$($predicate.Extent.StartColumnNumber)] Predicate must contain one typed expression."
                 }
-                if ($predicate.Find({ param($n) $n -is [System.Management.Automation.Language.UnaryExpressionAst] -and
-                    $n.TokenKind -in [System.Management.Automation.Language.TokenKind]::PostfixPlusPlus,[System.Management.Automation.Language.TokenKind]::PlusPlus,[System.Management.Automation.Language.TokenKind]::PostfixMinusMinus,[System.Management.Automation.Language.TokenKind]::MinusMinus }, $true)) {
+                if ($predicate.Find(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::IncrementOrDecrement), $true)) {
                     throw "[$($predicate.Extent.StartLineNumber):$($predicate.Extent.StartColumnNumber)] Predicate local variable mutation is not admitted."
                 }
                 $value = Convert-AstExpression -Node $predicate.EndBlock.Statements[0] -Scope $Scope
@@ -27858,6 +27849,44 @@ class PscCilMethod {
 # Predicates at the SMA discovery boundary. Each operation receives the node
 # from FindAll and returns one Boolean without invocation state or captures.
 class PscAstPredicate {
+    static [bool] NonDeclarationStatement([System.Management.Automation.Language.Ast]$Node){
+        return $Node -is [System.Management.Automation.Language.StatementAst] -and $Node -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node -isnot [System.Management.Automation.Language.TypeDefinitionAst]
+    }
+    static [bool] VariableAssignment([System.Management.Automation.Language.Ast]$Node){
+        return $Node -is [System.Management.Automation.Language.AssignmentStatementAst] -and ([System.Management.Automation.Language.AssignmentStatementAst]$Node).Left -is [System.Management.Automation.Language.VariableExpressionAst]
+    }
+    static [bool] VariableEqualsAssignment([System.Management.Automation.Language.Ast]$Node){
+        return [PscAstPredicate]::VariableAssignment($Node) -and ([System.Management.Automation.Language.AssignmentStatementAst]$Node).Operator -eq [System.Management.Automation.Language.TokenKind]::Equals
+    }
+    static [bool] MultilineSourceCandidate([System.Management.Automation.Language.Ast]$Node){
+        if($Node -isnot [System.Management.Automation.Language.StringConstantExpressionAst]){return $false}
+        [string]$value=([System.Management.Automation.Language.ConstantExpressionAst]$Node).Value
+        return $value.Length -ge 400 -and $value.Contains("`n")
+    }
+    static [bool] CatchInspectionReference([System.Management.Automation.Language.Ast]$Node){
+        if($Node -is [System.Management.Automation.Language.MemberExpressionAst]){
+            $member=([System.Management.Automation.Language.MemberExpressionAst]$Node).Member
+            return $member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and [string]([System.Management.Automation.Language.ConstantExpressionAst]$member).Value -eq 'ErrorRecord'
+        }
+        return $Node -is [System.Management.Automation.Language.VariableExpressionAst] -and ([System.Management.Automation.Language.VariableExpressionAst]$Node).VariablePath.UserPath -in '_','PSItem','Error','ErrorRecord'
+    }
+    static [bool] TopLevelFunction([System.Management.Automation.Language.Ast]$Node){
+        if($Node -isnot [System.Management.Automation.Language.FunctionDefinitionAst]){return $false}
+        for($parent=$Node.Parent;$null -ne $parent;$parent=$parent.Parent){
+            if($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $parent -is [System.Management.Automation.Language.TypeDefinitionAst]){return $false}
+        }
+        return $true
+    }
+    static [bool] FunctionPointerInvocation([System.Management.Automation.Language.Ast]$Node){
+        if($Node -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst]){return $false}
+        $invocation=[System.Management.Automation.Language.InvokeMemberExpressionAst]$Node
+        return !$invocation.Static -and $invocation.Member.Extent.Text -ceq 'GetFunctionPointer'
+    }
+    static [bool] IncrementOrDecrement([System.Management.Automation.Language.Ast]$Node){
+        if($Node -isnot [System.Management.Automation.Language.UnaryExpressionAst]){return $false}
+        $kind=([System.Management.Automation.Language.UnaryExpressionAst]$Node).TokenKind
+        return $kind -eq [System.Management.Automation.Language.TokenKind]::PostfixPlusPlus -or $kind -eq [System.Management.Automation.Language.TokenKind]::PlusPlus -or $kind -eq [System.Management.Automation.Language.TokenKind]::PostfixMinusMinus -or $kind -eq [System.Management.Automation.Language.TokenKind]::MinusMinus
+    }
     static [bool] AssignmentStatement([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.AssignmentStatementAst]}
     static [bool] BinaryExpression([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.BinaryExpressionAst]}
     static [bool] CatchClause([System.Management.Automation.Language.Ast]$Node){return $Node -is [System.Management.Automation.Language.CatchClauseAst]}
@@ -31117,7 +31146,7 @@ function Get-PscFixedPath {
 function Get-PscFixedVariable {
     param([Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst] $Ast, [Parameter(Mandatory)][string] $Directory)
     $counts = @{}
-    foreach ($assignment in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+    foreach ($assignment in $Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::VariableAssignment), $true)) {
         $counts[$assignment.Left.VariablePath.UserPath] = 1 + [int]$counts[$assignment.Left.VariablePath.UserPath]
     }
     $fixed = @{}
