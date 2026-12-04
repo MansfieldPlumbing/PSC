@@ -29563,6 +29563,55 @@ function Export-PscWin64ImportControl {
     return Write-CoffImage -Resolution $resolution -Path ([PscTreeText]::FullPath($OutputPath)) -Subsystem 3
 }
 
+function Add-PscCoffLibrary {
+    [OutputType([void])]
+    param([string] $name, [bool] $fromDirective, [string[]] $LibraryDirectories,
+        [bool] $ignoreAll, [Collections.Generic.HashSet[string]] $ignored,
+        [Collections.Generic.HashSet[string]] $libraryPaths, [Collections.Generic.List[PscCoffArchive]] $libraries,
+        [Collections.Generic.List[string]] $missingLibraries)
+    $stem = [IO.Path]::GetFileNameWithoutExtension($name)
+    if ($fromDirective -and ($ignoreAll -or $ignored.Contains($stem))) { return }
+    $path = Find-CoffLibrary $name $LibraryDirectories
+    if ($null -eq $path) { if (-not $missingLibraries.Contains($name)) { $missingLibraries.Add($name) }; return }
+    if ($libraryPaths.Add($path)) { $libraries.Add((Read-CoffArchive $path)) }
+}
+
+function Add-PscCoffObject {
+    [OutputType([void])]
+    param([PscCoffInput] $object, [Collections.Generic.List[PscCoffInput]] $loaded,
+        [Collections.Generic.Dictionary[string,PscCoffInput]] $defined, [Collections.Generic.Dictionary[string,PscCoffSymbol]] $definedSymbol,
+        [Collections.Generic.HashSet[string]] $referenced, [Collections.Generic.Dictionary[string,string]] $weakDefault,
+        [Collections.Generic.Dictionary[string,string]] $alternate, [string[]] $LibraryDirectories,
+        [bool] $ignoreAll, [Collections.Generic.HashSet[string]] $ignored,
+        [Collections.Generic.HashSet[string]] $libraryPaths, [Collections.Generic.List[PscCoffArchive]] $libraries,
+        [Collections.Generic.List[string]] $missingLibraries)
+    $loaded.Add($object)
+    if ($object -is [PscCoffImport]) {
+        foreach ($name in $object.Defines) { if (-not $defined.ContainsKey($name)) { $defined[$name] = $object } }
+        return
+    }
+    foreach ($directive in $object.Directives) {
+        switch ($directive.Option) {
+            'DEFAULTLIB' { Add-PscCoffLibrary $directive.Value $true $LibraryDirectories $ignoreAll $ignored $libraryPaths $libraries $missingLibraries }
+            'ALTERNATENAME' { $eq = $directive.Value.IndexOf([char]'='); if ($eq -gt 0) { $from = $directive.Value.Substring(0, $eq); if (-not $alternate.ContainsKey($from)) { $alternate[$from] = $directive.Value.Substring($eq + 1) } } }
+            'INCLUDE' { $null = $referenced.Add($directive.Value) }
+        }
+    }
+    foreach ($symbol in $object.Symbols) {
+        if ($null -eq $symbol -or ($symbol.StorageClass -ne 2 -and $symbol.StorageClass -ne 105)) { continue }
+        if ($symbol.StorageClass -eq 105) {
+            $tag = [int][BitConverter]::ToUInt32($object.Bytes, $symbol.AuxOffset)
+            $weakDefault[$symbol.Name] = $object.Symbols[$tag].Name
+            $null = $referenced.Add($symbol.Name)
+            continue
+        }
+        if ($symbol.Section -ne 0 -or $symbol.Value -ne 0) { if (-not $defined.ContainsKey($symbol.Name)) { $defined[$symbol.Name] = $object; $definedSymbol[$symbol.Name] = $symbol } }
+        else { $null = $referenced.Add($symbol.Name) }
+    }
+}
+
+function Test-PscCoffResolvedName { [OutputType([bool])] param([string] $name,[Collections.Generic.Dictionary[string,PscCoffInput]] $defined,[Collections.Generic.Dictionary[string,string]] $alternate) $defined.ContainsKey($name) -or ($alternate.ContainsKey($name) -and $defined.ContainsKey($alternate[$name])) }
+
 function Resolve-CoffLink {
     param([string[]] $Inputs, [string[]] $LibraryDirectories = @(), [string[]] $DefaultLibraries = @(), [string[]] $IgnoredDefaultLibraries = @(), [string] $Entry, [PscCoffInput[]] $NativeInputs = @())
     $LibraryDirectories = [string[]]@(foreach($directory in $LibraryDirectories){[PscTreeText]::FullPath($directory)})
@@ -29574,45 +29623,13 @@ function Resolve-CoffLink {
     $referenced = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $weakDefault = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     $alternate = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
-    $libraries = [Collections.Generic.List[object]]::new(); $libraryPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $loaded = [Collections.Generic.List[object]]::new(); $loadedMembers = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $libraries = [Collections.Generic.List[PscCoffArchive]]::new(); $libraryPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $loaded = [Collections.Generic.List[PscCoffInput]]::new(); $loadedMembers = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $missingLibraries = [Collections.Generic.List[string]]::new()
 
-    $addLibrary = {
-        param([string] $name, [bool] $fromDirective)
-        $stem = [IO.Path]::GetFileNameWithoutExtension($name)
-        if ($fromDirective -and ($ignoreAll -or $ignored.Contains($stem))) { return }
-        $path = Find-CoffLibrary $name $LibraryDirectories
-        if ($null -eq $path) { if (-not $missingLibraries.Contains($name)) { $missingLibraries.Add($name) }; return }
-        if ($libraryPaths.Add($path)) { $libraries.Add((Read-CoffArchive $path)) }
-    }
-    $addObject = {
-        param($object)
-        $loaded.Add($object)
-        if ($object -is [PscCoffImport]) {
-            foreach ($name in $object.Defines) { if (-not $defined.ContainsKey($name)) { $defined[$name] = $object } }
-            return
-        }
-        foreach ($directive in $object.Directives) {
-            switch ($directive.Option) {
-                'DEFAULTLIB' { & $addLibrary $directive.Value $true }
-                'ALTERNATENAME' { $eq = $directive.Value.IndexOf([char]'='); if ($eq -gt 0) { $from = $directive.Value.Substring(0, $eq); if (-not $alternate.ContainsKey($from)) { $alternate[$from] = $directive.Value.Substring($eq + 1) } } }
-                'INCLUDE' { $null = $referenced.Add($directive.Value) }
-            }
-        }
-        foreach ($symbol in $object.Symbols) {
-            if ($null -eq $symbol -or ($symbol.StorageClass -ne 2 -and $symbol.StorageClass -ne 105)) { continue }
-            if ($symbol.StorageClass -eq 105) {
-                $tag = [int][BitConverter]::ToUInt32($object.Bytes, $symbol.AuxOffset)
-                $weakDefault[$symbol.Name] = $object.Symbols[$tag].Name
-                $null = $referenced.Add($symbol.Name)
-                continue
-            }
-            if ($symbol.Section -ne 0 -or $symbol.Value -ne 0) { if (-not $defined.ContainsKey($symbol.Name)) { $defined[$symbol.Name] = $object; $definedSymbol[$symbol.Name] = $symbol } }
-            else { $null = $referenced.Add($symbol.Name) }
-        }
-    }
-    $isResolved = { param([string] $name) $defined.ContainsKey($name) -or ($alternate.ContainsKey($name) -and $defined.ContainsKey($alternate[$name])) }
+
+
+
     # Symbols the linker itself defines while writing the image (PE/COFF: image base; load-configuration tables).
     $linkerDefined = [PscCoffLinkerDefined]@{ Origin = '(linker)' }
     foreach ($name in '__ImageBase', '__guard_flags', '__guard_fids_table', '__guard_fids_count', '__guard_iat_table', '__guard_iat_count',
@@ -29624,14 +29641,14 @@ function Resolve-CoffLink {
     foreach ($nativeInput in $NativeInputs) {
         if ($nativeInput -isnot [PscCoffObject] -and $nativeInput -isnot [PscCoffImport]) { throw 'Expected an acquired native COFF object or import.' }
         if ($nativeInput.Machine -ne 0x8664) { throw 'Native COFF input must target AMD64.' }
-        & $addObject $nativeInput
+        Add-PscCoffObject $nativeInput $loaded $defined $definedSymbol $referenced $weakDefault $alternate $LibraryDirectories $ignoreAll $ignored $libraryPaths $libraries $missingLibraries
     }
     foreach ($inputPath in $Inputs) {
         $full = [PscTreeText]::FullPath($inputPath)
         if ($full.EndsWith('.lib', [StringComparison]::OrdinalIgnoreCase)) { if ($libraryPaths.Add($full)) { $libraries.Add((Read-CoffArchive $full)) } }
-        else { & $addObject (Read-CoffObject ([IO.File]::ReadAllBytes($full)) (Split-Path -Leaf $full)) }
+        else { Add-PscCoffObject (Read-CoffObject ([IO.File]::ReadAllBytes($full)) (Split-Path -Leaf $full)) $loaded $defined $definedSymbol $referenced $weakDefault $alternate $LibraryDirectories $ignoreAll $ignored $libraryPaths $libraries $missingLibraries }
     }
-    foreach ($name in $DefaultLibraries) { & $addLibrary $name $false }
+    foreach ($name in $DefaultLibraries) { Add-PscCoffLibrary $name $false $LibraryDirectories $ignoreAll $ignored $libraryPaths $libraries $missingLibraries }
 
     # Pull archive members until a full pass over the libraries adds nothing.
     do {
@@ -29639,11 +29656,11 @@ function Resolve-CoffLink {
         for ($l = 0; $l -lt $libraries.Count; $l++) {
             $library = $libraries[$l]
             foreach ($name in @($referenced)) {
-                if (& $isResolved $name) { continue }
+                if (Test-PscCoffResolvedName $name $defined $alternate) { continue }
                 foreach ($candidate in @($name, $(if ($alternate.ContainsKey($name)) { $alternate[$name] } else { $null }))) {
                     if ($null -eq $candidate -or -not $library.SymbolIndex.ContainsKey($candidate)) { continue }
                     $key = $library.Path + '|' + $library.SymbolIndex[$candidate]
-                    if ($loadedMembers.Add($key)) { & $addObject (Get-CoffArchiveMember $library $library.SymbolIndex[$candidate]); $pulled = $true }
+                    if ($loadedMembers.Add($key)) { Add-PscCoffObject (Get-CoffArchiveMember $library $library.SymbolIndex[$candidate]) $loaded $defined $definedSymbol $referenced $weakDefault $alternate $LibraryDirectories $ignoreAll $ignored $libraryPaths $libraries $missingLibraries; $pulled = $true }
                     break
                 }
             }
@@ -29651,8 +29668,8 @@ function Resolve-CoffLink {
     } while ($pulled)
 
     $open = @(foreach ($name in $referenced) {
-        if (& $isResolved $name) { continue }
-        if ($weakDefault.ContainsKey($name) -and (& $isResolved $weakDefault[$name])) { continue }
+        if (Test-PscCoffResolvedName $name $defined $alternate) { continue }
+        if ($weakDefault.ContainsKey($name) -and (Test-PscCoffResolvedName $weakDefault[$name] $defined $alternate)) { continue }
         $name
     })
     $unresolved = @($open | Sort-Object -Unique)
@@ -29692,16 +29709,107 @@ function Get-CoffSectionDefinitions($Object) {
     $definitions
 }
 
+function Get-PscCoffAlignedSize { [OutputType([long])] param([long] $value, [long] $alignment) [long]([Math]::Ceiling($value / $alignment) * $alignment) }
+
+function Get-PscCoffOutputName { [OutputType([string])] param([string] $group,[hashtable] $mergeMap) $name = $group; for ($k = 0; $k -lt 16 -and $mergeMap.ContainsKey($name); $k++) { $name = $mergeMap[$name] }; $name }
+
+function Add-PscCoffSyntheticContribution {
+    [OutputType([PscCoffContribution])] param([string] $kind, [string] $output, [long] $size, [int] $align, [bool] $code, [bool] $uninitialized, [Collections.Generic.List[PscCoffContribution]] $all)
+    $c = [PscCoffContribution]@{
+        Sequence = $all.Count; Object = $null; Section = $null; Name = $output; Group = $output; Output = $output
+        Comdat = $false; Associated = 0; Code = $code; Uninitialized = $uninitialized; Characteristics = [long]0
+        Size = $size; Align = $align; Live = $true; Rva = [long]-1; Children = $null; Synthetic = $kind
+    }
+    $all.Add($c); $c
+}
+
+function Get-PscCoffOutputAtRva { [OutputType([PscCoffOutputSection])] param([long] $r,[Collections.Generic.List[PscCoffOutputSection]] $outputs) foreach ($s in $outputs) { if ($r -ge $s.Rva -and $r -lt $s.Rva + [Math]::Max($s.VirtualSize, 1)) { return $s } }; $null }
+
+function Resolve-PscCoffNameTarget {
+    [OutputType([PscCoffTarget])]
+    param([string] $name,[PscCoffResolution] $Resolution,[PscCoffContribution[][]] $contributions,
+        [Collections.Generic.Dictionary[string,PscCoffTarget]] $nameTargets)
+    if ($nameTargets.ContainsKey($name)) { return $nameTargets[$name] }
+    $n = $name
+    if (-not $Resolution.Defined.ContainsKey($n) -and $Resolution.Alternate.ContainsKey($n)) { $n = $Resolution.Alternate[$n] }
+    $t = $null
+    if ($Resolution.Defined.ContainsKey($n)) {
+        $d = $Resolution.Defined[$n]
+        if ($d -is [PscCoffLinkerDefined]) {
+            $t = if ($n -eq '__ImageBase') { [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Base } } else { [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Absolute; Value = [long]$(if ($n -eq '__guard_flags') { 0x100 } else { 0 }) } }
+        }
+        elseif ($d -is [PscCoffImport]) { $t = [PscCoffTarget]@{ Kind = $(if ($n.StartsWith('__imp_')) { [PscCoffTargetKind]::Slot } else { [PscCoffTargetKind]::Thunk }); Import = $d } }
+        elseif ($d -is [PscCoffObject]) {
+            $s = $Resolution.DefinedSymbol[$n]
+            if ($s.Section -gt 0) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Section; Contribution = $contributions[$d.Id][$s.Section]; Offset = [long]$s.Value; Name = $n } }
+            elseif ($s.Section -eq -1) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Absolute; Value = [long]$s.Value } }
+            else { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Common; Name = $n; Size = [long]$s.Value } }
+        }
+    }
+    $nameTargets[$name] = $t
+    $t
+}
+
+function Resolve-PscCoffSymbolTarget {
+    [OutputType([PscCoffTarget])]
+    param([PscCoffObject] $o,[int] $index,[PscCoffResolution] $Resolution,[PscCoffContribution[][]] $contributions,
+        [Collections.Generic.Dictionary[string,PscCoffTarget]] $nameTargets,[PscCoffTarget[][]] $symbolTargets)
+    $cache = $symbolTargets[$o.Id]; if ($null -eq $cache) { $cache = [PscCoffTarget[]]::new($o.Symbols.Count); $symbolTargets[$o.Id] = $cache }
+    if ($null -ne $cache[$index]) { return $cache[$index] }
+    $s = $o.Symbols[$index]; $t = $null
+    if ($s.StorageClass -eq 105) {
+        $t = Resolve-PscCoffNameTarget $s.Name $Resolution $contributions $nameTargets
+        if ($null -eq $t) { $t = Resolve-PscCoffSymbolTarget $o ([int][BitConverter]::ToUInt32($o.Bytes, $s.AuxOffset)) $Resolution $contributions $nameTargets $symbolTargets }
+    } elseif ($s.StorageClass -eq 2) { $t = Resolve-PscCoffNameTarget $s.Name $Resolution $contributions $nameTargets }
+    elseif ($s.Section -gt 0) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Section; Contribution = $contributions[$o.Id][$s.Section]; Offset = [long]$s.Value; Name = $s.Name } }
+    elseif ($s.Section -eq -1) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Absolute; Value = [long]$s.Value } }
+    if ($null -eq $t) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Unresolved; Name = $s.Name } }
+    $cache[$index] = $t
+    $t
+}
+
+function Add-PscCoffReachableTarget {
+    [OutputType([void])]
+    param([PscCoffTarget] $t,[string] $where,[Collections.Generic.List[string]] $errors,
+        [Collections.Generic.Stack[PscCoffContribution]] $work,[Collections.Generic.Dictionary[string,PscCoffImport]] $usedImports,
+        [Collections.Generic.Dictionary[string,PscCoffImport]] $usedThunks,[Collections.Generic.Dictionary[string,PscCoffTarget]] $usedCommon)
+    switch ($t.Kind) {
+        ([PscCoffTargetKind]::Section) { if ($null -eq $t.Contribution) { $errors.Add("$where references $($t.Name) in a discarded section.") } elseif (-not $t.Contribution.Live) { $t.Contribution.Live = $true; $work.Push($t.Contribution) } }
+        ([PscCoffTargetKind]::Slot) { $usedImports[$t.Import.Symbol] = $t.Import }
+        ([PscCoffTargetKind]::Thunk) { $usedImports[$t.Import.Symbol] = $t.Import; $usedThunks[$t.Import.Symbol] = $t.Import }
+        ([PscCoffTargetKind]::Common) { if (-not $usedCommon.ContainsKey($t.Name)) { $usedCommon[$t.Name] = $t } }
+        ([PscCoffTargetKind]::Unresolved) { $errors.Add("$where references unresolved $($t.Name).") }
+    }
+}
+
+function Get-PscCoffTargetRva {
+    [OutputType([long])]
+    param([PscCoffTarget] $t,[PscCoffContribution] $iat,[hashtable] $slotOffset,
+        [PscCoffContribution] $thunks,[hashtable] $thunkOffset,[hashtable] $commonContribution)
+    switch ($t.Kind) {
+        ([PscCoffTargetKind]::Section) { return $t.Contribution.Rva + $t.Offset }
+        ([PscCoffTargetKind]::Slot) { return $iat.Rva + $slotOffset[$t.Import.Symbol] }
+        ([PscCoffTargetKind]::Thunk) { return $thunks.Rva + $thunkOffset[$t.Import.Symbol] }
+        ([PscCoffTargetKind]::Common) { return $commonContribution[$t.Name].Rva }
+        ([PscCoffTargetKind]::Base) { return [long]0 }
+    }
+    throw "no address for target kind $($t.Kind)."
+}
+
+function Get-PscCoffDirectoryRva { [OutputType([long])] param([string] $name,[PscCoffResolution] $Resolution,[PscCoffContribution[][]] $contributions,
+        [Collections.Generic.Dictionary[string,PscCoffTarget]] $nameTargets,[PscCoffContribution] $iat,[hashtable] $slotOffset,
+        [PscCoffContribution] $thunks,[hashtable] $thunkOffset,[hashtable] $commonContribution) if ($Resolution.Defined.ContainsKey($name)) { Get-PscCoffTargetRva (Resolve-PscCoffNameTarget $name $Resolution $contributions $nameTargets) $iat $slotOffset $thunks $thunkOffset $commonContribution } else { [long]0 }}
+
 function Write-CoffImage {
     # Writes a PE32+ image from a resolution: keeps the sections link.exe keeps (/OPT:REF over COMDATs), lays out
     # output sections by name before '$' with the suffix as the sort key, builds the import table and jump thunks,
     # applies AMD64 relocations, sorts the function table and writes base relocations. Reference: PE/COFF
     # specification sections 3, 4, 5 and 6.
-    param($Resolution, [string] $Path, [string[]] $Merges = @(), [int] $Subsystem = 3, [long] $StackReserve = 0x100000, [PscIcon] $ApplicationIcon)
+    param([PscCoffResolution] $Resolution, [string] $Path, [string[]] $Merges = @(), [int] $Subsystem = 3, [long] $StackReserve = 0x100000, [PscIcon] $ApplicationIcon)
     $Path = [PscTreeText]::FullPath($Path)
     $imageBase = [long]0x140000000
     $fileAlignment = 0x200; $sectionAlignment = 0x1000
-    $alignUp = { param([long] $value, [long] $alignment) [long]([Math]::Ceiling($value / $alignment) * $alignment) }
+
     [PscCoffObject[]]$objects = @(foreach($inputRecord in $Resolution.Loaded){if($inputRecord -is [PscCoffObject]){$inputRecord}})
     $id = 0; foreach ($o in $Resolution.Loaded) { $o.Id = $id; $id++ }
     $errors = [Collections.Generic.List[string]]::new()
@@ -29712,16 +29820,16 @@ function Write-CoffImage {
     foreach ($o in $objects) { foreach ($d in $o.Directives) { if ($d.Option -eq 'MERGE') { $mergeValues.Add($d.Value) } } }
     foreach ($m in $Merges) { $mergeValues.Add($m) }
     foreach ($m in $mergeValues) { $eq = $m.IndexOf([char]'='); if ($eq -gt 0) { $mergeMap[$m.Substring(0, $eq)] = $m.Substring($eq + 1) } }
-    $outputOf = { param([string] $group) $name = $group; for ($k = 0; $k -lt 16 -and $mergeMap.ContainsKey($name); $k++) { $name = $mergeMap[$name] }; $name }
+
     # Sections the linker consumes rather than places (debug records, guard and volatile-access tables, checksums).
     $consumed = [Collections.Generic.HashSet[string]]::new([string[]]@('.drectve', '.debug', '.gfids', '.giats', '.gljmp', '.gehcont', '.gssep', '.gsspr', '.chks64', '.voltbl'), [StringComparer]::Ordinal)
 
     # 1. Contributions: one per kept input section.
-    $contributions = [object[]]::new($Resolution.Loaded.Count)
-    $all = [Collections.Generic.List[object]]::new(); $sequence = 0
+    $contributions = [PscCoffContribution[][]]::new($Resolution.Loaded.Count)
+    $all = [Collections.Generic.List[PscCoffContribution]]::new(); $sequence = 0
     foreach ($o in $objects) {
         $definitions = Get-CoffSectionDefinitions $o
-        $list = [object[]]::new($o.Sections.Count + 1)
+        $list = [PscCoffContribution[]]::new($o.Sections.Count + 1)
         foreach ($section in $o.Sections) {
             $ch = [long]$section.Characteristics
             $dollar = $section.Name.IndexOf([char]'$'); $group = if ($dollar -ge 0) { $section.Name.Substring(0, $dollar) } else { $section.Name }
@@ -29735,7 +29843,7 @@ function Write-CoffImage {
             }
             $alignBits = [int](($ch -shr 20) -band 0xF)
             $list[$section.Number] = [PscCoffContribution]@{
-                Sequence = $sequence++; Object = $o; Section = $section; Name = $section.Name; Group = $group; Output = (& $outputOf $group)
+                Sequence = $sequence++; Object = $o; Section = $section; Name = $section.Name; Group = $group; Output = (Get-PscCoffOutputName $group $mergeMap)
                 Comdat = $comdat; Associated = $(if ($comdat -and $null -ne $definition -and $definition.Selection -eq 5) { $definition.Associated } else { 0 })
                 Code = ($ch -band 0x20) -ne 0; Uninitialized = ($ch -band 0x80) -ne 0; Characteristics = $ch
                 Size = [long]$section.RawSize; Align = $(if ($alignBits -gt 0) { 1 -shl ($alignBits - 1) } else { 16 })
@@ -29752,77 +29860,33 @@ function Write-CoffImage {
     }
 
     # 2. Symbol targets: a kept contribution and offset, an absolute value, an import slot or thunk, a common block.
-    $nameTargets = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-    $symbolTargets = [object[]]::new($Resolution.Loaded.Count)
-    $resolveName = {
-        param([string] $name)
-        if ($nameTargets.ContainsKey($name)) { return $nameTargets[$name] }
-        $n = $name
-        if (-not $Resolution.Defined.ContainsKey($n) -and $Resolution.Alternate.ContainsKey($n)) { $n = $Resolution.Alternate[$n] }
-        $t = $null
-        if ($Resolution.Defined.ContainsKey($n)) {
-            $d = $Resolution.Defined[$n]
-            if ($d -is [PscCoffLinkerDefined]) {
-                $t = if ($n -eq '__ImageBase') { [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Base } } else { [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Absolute; Value = [long]$(if ($n -eq '__guard_flags') { 0x100 } else { 0 }) } }
-            }
-            elseif ($d -is [PscCoffImport]) { $t = [PscCoffTarget]@{ Kind = $(if ($n.StartsWith('__imp_')) { [PscCoffTargetKind]::Slot } else { [PscCoffTargetKind]::Thunk }); Import = $d } }
-            elseif ($d -is [PscCoffObject]) {
-                $s = $Resolution.DefinedSymbol[$n]
-                if ($s.Section -gt 0) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Section; Contribution = $contributions[$d.Id][$s.Section]; Offset = [long]$s.Value; Name = $n } }
-                elseif ($s.Section -eq -1) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Absolute; Value = [long]$s.Value } }
-                else { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Common; Name = $n; Size = [long]$s.Value } }
-            }
-        }
-        $nameTargets[$name] = $t
-        $t
-    }
-    $symbolTarget = {
-        param($o, [int] $index)
-        $cache = $symbolTargets[$o.Id]; if ($null -eq $cache) { $cache = [object[]]::new($o.Symbols.Count); $symbolTargets[$o.Id] = $cache }
-        if ($null -ne $cache[$index]) { return $cache[$index] }
-        $s = $o.Symbols[$index]; $t = $null
-        if ($s.StorageClass -eq 105) {
-            $t = & $resolveName $s.Name
-            if ($null -eq $t) { $t = & $symbolTarget $o ([int][BitConverter]::ToUInt32($o.Bytes, $s.AuxOffset)) }
-        } elseif ($s.StorageClass -eq 2) { $t = & $resolveName $s.Name }
-        elseif ($s.Section -gt 0) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Section; Contribution = $contributions[$o.Id][$s.Section]; Offset = [long]$s.Value; Name = $s.Name } }
-        elseif ($s.Section -eq -1) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Absolute; Value = [long]$s.Value } }
-        if ($null -eq $t) { $t = [PscCoffTarget]@{ Kind = [PscCoffTargetKind]::Unresolved; Name = $s.Name } }
-        $cache[$index] = $t
-        $t
-    }
+    $nameTargets = [Collections.Generic.Dictionary[string,PscCoffTarget]]::new([StringComparer]::Ordinal)
+    $symbolTargets = [PscCoffTarget[][]]::new($Resolution.Loaded.Count)
+
+
 
     # 3. Reachability (/OPT:REF): non-COMDAT sections, the entry point, the TLS and load-configuration records and
     # /INCLUDE names are roots; a live section makes its relocation targets and its associated sections live.
-    $usedImports = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-    $usedThunks = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-    $usedCommon = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-    $work = [Collections.Generic.Stack[object]]::new()
-    $markTarget = {
-        param($t, [string] $where)
-        switch ($t.Kind) {
-            ([PscCoffTargetKind]::Section) { if ($null -eq $t.Contribution) { $errors.Add("$where references $($t.Name) in a discarded section.") } elseif (-not $t.Contribution.Live) { $t.Contribution.Live = $true; $work.Push($t.Contribution) } }
-            ([PscCoffTargetKind]::Slot) { $usedImports[$t.Import.Symbol] = $t.Import }
-            ([PscCoffTargetKind]::Thunk) { $usedImports[$t.Import.Symbol] = $t.Import; $usedThunks[$t.Import.Symbol] = $t.Import }
-            ([PscCoffTargetKind]::Common) { if (-not $usedCommon.ContainsKey($t.Name)) { $usedCommon[$t.Name] = $t } }
-            ([PscCoffTargetKind]::Unresolved) { $errors.Add("$where references unresolved $($t.Name).") }
-        }
-    }
+    $usedImports = [Collections.Generic.Dictionary[string,PscCoffImport]]::new([StringComparer]::Ordinal)
+    $usedThunks = [Collections.Generic.Dictionary[string,PscCoffImport]]::new([StringComparer]::Ordinal)
+    $usedCommon = [Collections.Generic.Dictionary[string,PscCoffTarget]]::new([StringComparer]::Ordinal)
+    $work = [Collections.Generic.Stack[PscCoffContribution]]::new()
+
     foreach ($c in $all) { if (-not $c.Comdat) { $c.Live = $true; $work.Push($c) } }
     $rootNames = [Collections.Generic.List[string]]::new()
     if ($Resolution.Entry) { $rootNames.Add($Resolution.Entry) }
     foreach ($name in '_tls_used', '_load_config_used') { if ($Resolution.Defined.ContainsKey($name)) { $rootNames.Add($name) } }
     foreach ($o in $objects) { foreach ($d in $o.Directives) { if ($d.Option -eq 'INCLUDE') { $rootNames.Add($d.Value) } } }
     foreach ($name in $rootNames) {
-        $t = & $resolveName $name
-        if ($null -eq $t) { $errors.Add("root $name is unresolved.") } else { & $markTarget $t '(root)' }
+        $t = Resolve-PscCoffNameTarget $name $Resolution $contributions $nameTargets
+        if ($null -eq $t) { $errors.Add("root $name is unresolved.") } else { Add-PscCoffReachableTarget $t '(root)' $errors $work $usedImports $usedThunks $usedCommon }
     }
     while ($work.Count) {
         $c = $work.Pop(); $o = $c.Object; $bytes = $o.Bytes
         for ($i = 0; $i -lt $c.Section.RelocationCount; $i++) {
             $at = $c.Section.RelocationOffset + 10 * $i
-            $t = & $symbolTarget $o ([int][BitConverter]::ToUInt32($bytes, $at + 4))
-            & $markTarget $t "$($o.Origin)($($c.Name))"
+            $t = Resolve-PscCoffSymbolTarget $o ([int][BitConverter]::ToUInt32($bytes, $at + 4)) $Resolution $contributions $nameTargets $symbolTargets
+            Add-PscCoffReachableTarget $t "$($o.Origin)($($c.Name))" $errors $work $usedImports $usedThunks $usedCommon
         }
         foreach ($child in $c.Children) { if (-not $child.Live) { $child.Live = $true; $work.Push($child) } }
     }
@@ -29835,32 +29899,24 @@ function Write-CoffImage {
         $key = $import.Dll.ToLowerInvariant(); if (-not $byDll.Contains($key)) { $byDll[$key] = [Collections.Generic.List[object]]::new() }
         $byDll[$key].Add($import)
     }
-    $newSynthetic = {
-        param([string] $kind, [string] $output, [long] $size, [int] $align, [bool] $code, [bool] $uninitialized)
-        $c = [PscCoffContribution]@{
-            Sequence = $all.Count; Object = $null; Section = $null; Name = $output; Group = $output; Output = $output
-            Comdat = $false; Associated = 0; Code = $code; Uninitialized = $uninitialized; Characteristics = [long]0
-            Size = $size; Align = $align; Live = $true; Rva = [long]-1; Children = $null; Synthetic = $kind
-        }
-        $all.Add($c); $c
-    }
+
     $slotOffset = @{}; $iatSize = [long]0
     foreach ($key in $byDll.Keys) { foreach ($import in $byDll[$key]) { $slotOffset[$import.Symbol] = $iatSize; $iatSize += 8 }; $iatSize += 8 }
-    $iat = & $newSynthetic 'ImportAddressTable' '.rdata' $iatSize 8 $false $false
+    $iat = Add-PscCoffSyntheticContribution 'ImportAddressTable' '.rdata' $iatSize 8 $false $false $all
     $iat.Sequence = -1   # first in .rdata, as link.exe places it
     $thunkOffset = @{}; $n = 0; foreach ($symbol in @($usedThunks.Keys | Sort-Object)) { $thunkOffset[$symbol] = [long]8 * $n; $n++ }
-    $thunks = if ($n) { & $newSynthetic 'Thunks' '.text' ([long]8 * $n) 16 $true $false } else { $null }
+    $thunks = if ($n) { Add-PscCoffSyntheticContribution 'Thunks' '.text' ([long]8 * $n) 16 $true $false $all } else { $null }
     $descriptorSize = [long]20 * ($byDll.Count + 1)
-    $lookupAt = & $alignUp $descriptorSize 8
+    $lookupAt = Get-PscCoffAlignedSize $descriptorSize 8
     $hintAt = @{}; $p = $lookupAt + $iatSize
-    foreach ($key in $byDll.Keys) { foreach ($import in $byDll[$key]) { if (-not $import.ByOrdinal) { $hintAt[$import.Symbol] = $p; $p += & $alignUp (2 + [Text.Encoding]::ASCII.GetByteCount($import.ImportName) + 1) 2 } } }
+    foreach ($key in $byDll.Keys) { foreach ($import in $byDll[$key]) { if (-not $import.ByOrdinal) { $hintAt[$import.Symbol] = $p; $p += Get-PscCoffAlignedSize (2 + [Text.Encoding]::ASCII.GetByteCount($import.ImportName) + 1) 2 } } }
     $dllNameAt = @{}; foreach ($key in $byDll.Keys) { $dllNameAt[$key] = $p; $p += [Text.Encoding]::ASCII.GetByteCount($byDll[$key][0].Dll) + 1 }
-    $importData = & $newSynthetic 'ImportData' '.rdata' $p 8 $false $false
-    $debug = & $newSynthetic 'Debug' '.rdata' 32 4 $false $false
+    $importData = Add-PscCoffSyntheticContribution 'ImportData' '.rdata' $p 8 $false $false $all
+    $debug = Add-PscCoffSyntheticContribution 'Debug' '.rdata' 32 4 $false $false $all
     $commonContribution = @{}
     foreach ($entry in @($usedCommon.Values | Sort-Object Name)) {
         $align = 1; while ($align -lt $entry.Size -and $align -lt 16) { $align *= 2 }
-        $commonContribution[$entry.Name] = & $newSynthetic 'Common' '.data' $entry.Size $align $false $true
+        $commonContribution[$entry.Name] = Add-PscCoffSyntheticContribution 'Common' '.data' $entry.Size $align $false $true $all
     }
 
     # 5. Layout: output sections in link.exe's order; within one, initialized before uninitialized, then by input
@@ -29871,7 +29927,7 @@ function Write-CoffImage {
     foreach ($name in '.text', '.rdata', '.data', '.pdata') { foreach($contribution in $live){if($contribution.Output -eq $name){$outputNames.Add($name);break}} }
     foreach ($c in $live) { if (-not $outputNames.Contains($c.Output)) { $outputNames.Add($c.Output) } }
     $known = @{ '.text' = 0x60000020; '.rdata' = 0x40000040; '.data' = [int]-1073741760; '.pdata' = 0x40000040 }   # .data: 0xC0000040
-    $outputs = [Collections.Generic.List[object]]::new()
+    $outputs = [Collections.Generic.List[PscCoffOutputSection]]::new()
     $rva = [long]$sectionAlignment
     foreach ($name in $outputNames) {
         $memberList = [Collections.Generic.List[object]]::new(); foreach ($c in $live) { if ($c.Output -eq $name) { $memberList.Add($c) } }
@@ -29888,7 +29944,7 @@ function Write-CoffImage {
         $members = $memberList.ToArray()
         $offset = [long]0; $initializedEnd = [long]0; $code = $false; $flags = [long]0
         foreach ($c in $members) {
-            $offset = & $alignUp $offset $c.Align
+            $offset = Get-PscCoffAlignedSize $offset $c.Align
             $c.Rva = $rva + $offset; $offset += $c.Size
             if (-not $c.Uninitialized) { $initializedEnd = $offset }
             if ($c.Code) { $code = $true }
@@ -29898,21 +29954,11 @@ function Write-CoffImage {
             $f = $flags -band 0xFE0000E0; if ($initializedEnd -gt 0) { $f = $f -band (-bnot 0x80) }; [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$f), 0)
         }
         $outputs.Add([PscCoffOutputSection]@{ Name = $name; Rva = $rva; VirtualSize = $offset; InitializedSize = $initializedEnd; Code = $code; Characteristics = $characteristics; Members = $members; Data = $null; FileOffset = [long]0; RawSize = [long]0 })
-        $rva = & $alignUp ($rva + [Math]::Max($offset, 1)) $sectionAlignment
+        $rva = Get-PscCoffAlignedSize ($rva + [Math]::Max($offset, 1)) $sectionAlignment
     }
     $outputIndex = @{}; for ($i = 0; $i -lt $outputs.Count; $i++) { $outputIndex[$outputs[$i].Name] = $i }
-    $outputOfRva = { param([long] $r) foreach ($s in $outputs) { if ($r -ge $s.Rva -and $r -lt $s.Rva + [Math]::Max($s.VirtualSize, 1)) { return $s } }; $null }
-    $targetRva = {
-        param($t)
-        switch ($t.Kind) {
-            ([PscCoffTargetKind]::Section) { return $t.Contribution.Rva + $t.Offset }
-            ([PscCoffTargetKind]::Slot) { return $iat.Rva + $slotOffset[$t.Import.Symbol] }
-            ([PscCoffTargetKind]::Thunk) { return $thunks.Rva + $thunkOffset[$t.Import.Symbol] }
-            ([PscCoffTargetKind]::Common) { return $commonContribution[$t.Name].Rva }
-            ([PscCoffTargetKind]::Base) { return [long]0 }
-        }
-        throw "no address for target kind $($t.Kind)."
-    }
+
+
 
     # 6. Section contents and relocations.
     foreach ($s in $outputs) {
@@ -29933,10 +29979,10 @@ function Write-CoffImage {
                 $offset = [long][BitConverter]::ToUInt32($bytes, $at)
                 $type = [int][BitConverter]::ToUInt16($bytes, $at + 8)
                 if ($type -eq 0) { continue }
-                $t = & $symbolTarget $o ([int][BitConverter]::ToUInt32($bytes, $at + 4))
+                $t = Resolve-PscCoffSymbolTarget $o ([int][BitConverter]::ToUInt32($bytes, $at + 4)) $Resolution $contributions $nameTargets $symbolTargets
                 $place = $c.Rva + $offset; $here = [int]($place - $s.Rva)
                 $absolute = $t.Kind -eq [PscCoffTargetKind]::Absolute
-                $targetAddress = if ($absolute) { $t.Value } else { & $targetRva $t }
+                $targetAddress = if ($absolute) { $t.Value } else { Get-PscCoffTargetRva $t $iat $slotOffset $thunks $thunkOffset $commonContribution }
                 switch ($type) {
                     1 { # ADDR64
                         $value = [BitConverter]::ToInt64($data, $here) + $(if ($absolute) { $targetAddress } else { $imageBase + $targetAddress })
@@ -29955,11 +30001,11 @@ function Write-CoffImage {
                         [BitConverter]::GetBytes([int]$value).CopyTo($data, $here)
                     }
                     10 { # SECTION
-                        $owner = & $outputOfRva $targetAddress
+                        $owner = Get-PscCoffOutputAtRva $targetAddress $outputs
                         [BitConverter]::GetBytes([uint16]($outputIndex[$owner.Name] + 1)).CopyTo($data, $here)
                     }
                     11 { # SECREL: from the TLS template's start for thread-local data, else from the output section's
-                        $origin = if ($t.Kind -eq [PscCoffTargetKind]::Section -and $t.Contribution.Group -eq '.tls') { $tlsStart } else { (& $outputOfRva $targetAddress).Rva }
+                        $origin = if ($t.Kind -eq [PscCoffTargetKind]::Section -and $t.Contribution.Group -eq '.tls') { $tlsStart } else { (Get-PscCoffOutputAtRva $targetAddress $outputs).Rva }
                         $value = [long][BitConverter]::ToInt32($data, $here) + $targetAddress - $origin
                         [Array]::Copy([BitConverter]::GetBytes([long]$value), 0, $data, $here, 4)
                     }
@@ -30030,7 +30076,7 @@ function Write-CoffImage {
             $relocWriter.Flush()
             if ($relocStream.Length) {
                 $outputs.Add([PscCoffOutputSection]@{ Name = '.reloc'; Rva = $rva; VirtualSize = $relocStream.Length; InitializedSize = $relocStream.Length; Code = $false; Characteristics = 0x42000040; Members = @(); Data = $relocStream.ToArray(); FileOffset = [long]0; RawSize = [long]0 })
-                $rva = & $alignUp ($rva + $relocStream.Length) $sectionAlignment
+                $rva = Get-PscCoffAlignedSize ($rva + $relocStream.Length) $sectionAlignment
             }
 
         } finally { $relocWriter.Dispose() }
@@ -30052,9 +30098,9 @@ function Write-CoffImage {
     }
 
     # 10. File layout, debug directory, headers.
-    $headerSize = & $alignUp (0x40 + 4 + 20 + 240 + 40 * $outputs.Count) $fileAlignment
+    $headerSize = Get-PscCoffAlignedSize (0x40 + 4 + 20 + 240 + 40 * $outputs.Count) $fileAlignment
     $fileOffset = $headerSize
-    foreach ($s in $outputs) { $s.RawSize = & $alignUp $s.InitializedSize $fileAlignment; $s.FileOffset = $(if ($s.RawSize) { $fileOffset } else { 0 }); $fileOffset += $s.RawSize }
+    foreach ($s in $outputs) { $s.RawSize = Get-PscCoffAlignedSize $s.InitializedSize $fileAlignment; $s.FileOffset = $(if ($s.RawSize) { $fileOffset } else { 0 }); $fileOffset += $s.RawSize }
     $debugHere = [int]($debug.Rva - $rdata.Rva)
     $debugFile = $rdata.FileOffset + $debugHere
     [BitConverter]::GetBytes([uint32]20).CopyTo($rdata.Data, $debugHere + 12)                 # IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS
@@ -30063,12 +30109,12 @@ function Write-CoffImage {
     [BitConverter]::GetBytes([uint32]($debugFile + 28)).CopyTo($rdata.Data, $debugHere + 24)
     [BitConverter]::GetBytes([uint32]1).CopyTo($rdata.Data, $debugHere + 28)                  # CET compatible
 
-    $entryTarget = & $resolveName $Resolution.Entry
-    $directoryOf = { param([string] $name) if ($Resolution.Defined.ContainsKey($name)) { & $targetRva (& $resolveName $name) } else { [long]0 } }
-    $tlsRva = & $directoryOf '_tls_used'
-    $loadConfigRva = & $directoryOf '_load_config_used'
+    $entryTarget = Resolve-PscCoffNameTarget $Resolution.Entry $Resolution $contributions $nameTargets
+
+    $tlsRva = Get-PscCoffDirectoryRva '_tls_used' $Resolution $contributions $nameTargets $iat $slotOffset $thunks $thunkOffset $commonContribution
+    $loadConfigRva = Get-PscCoffDirectoryRva '_load_config_used' $Resolution $contributions $nameTargets $iat $slotOffset $thunks $thunkOffset $commonContribution
     $loadConfigSize = [long]0
-    if ($loadConfigRva) { $owner = & $outputOfRva $loadConfigRva; $loadConfigSize = [BitConverter]::ToUInt32($owner.Data, [int]($loadConfigRva - $owner.Rva)) }
+    if ($loadConfigRva) { $owner = Get-PscCoffOutputAtRva $loadConfigRva $outputs; $loadConfigSize = [BitConverter]::ToUInt32($owner.Data, [int]($loadConfigRva - $owner.Rva)) }
     $reloc = $null
     foreach ($outputSection in $outputs) { if ($outputSection.Name -eq '.reloc') { $reloc = $outputSection } }
     $directories = @(
@@ -30094,7 +30140,7 @@ function Write-CoffImage {
             $w.Write([uint16]240); $w.Write([uint16]0x22)                                         # executable, large address aware
             $w.Write([uint16]0x20B); $w.Write([byte]14); $w.Write([byte]0)
             $w.Write([uint32]$codeSize); $w.Write([uint32]$dataSize); $w.Write([uint32]0)
-            $w.Write([uint32](& $targetRva $entryTarget)); $w.Write([uint32]$outputs[0].Rva)
+            $w.Write([uint32](Get-PscCoffTargetRva $entryTarget $iat $slotOffset $thunks $thunkOffset $commonContribution)); $w.Write([uint32]$outputs[0].Rva)
             $w.Write([uint64]$imageBase); $w.Write([uint32]$sectionAlignment); $w.Write([uint32]$fileAlignment)
             $w.Write([uint16]6); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]6); $w.Write([uint16]0)
             $w.Write([uint32]0); $w.Write([uint32]$rva); $w.Write([uint32]$headerSize); $w.Write([uint32]0)
