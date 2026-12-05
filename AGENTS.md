@@ -301,6 +301,20 @@ Keep the useful dependency verification and traversal semantics. Remove the sour
 
 The intended separation is authoritative. Specific graph algorithms, relationship names, diagnostic codes and commands remain deliberative. This section does not authorize deleting the existing module parser, removing required compiler functionality, or implementing a new graph system without examining the actual code and obtaining direction.
 
+## Bootstrap: competency and write authority
+
+The first working Remedy slice is the admission boundary of the persistent PSC runspace. Remedy must greet agents with the applicable operating discipline, establish their authority and prevent unauthorized or inadmissible publication. The emitted NativeAOT console host is the target realization; PSC.Remedy.dll remains a possible intermediate or associated realization. Neither the ledger nor a ticket system is a prerequisite for proving admission.
+
+Agent participation, proposals, examination, admission, withdrawal and reclamation have real lifecycles. Keep the operational relationships resident in the host and use the existing object model. Do not persist every live object or introduce a ticket administration system. The optional append-only fixed-offset .rem ledger retains significant evidence of conduct and disposition; it need not reconstruct the complete execution state after restart. This supersedes any earlier implication that all operational state must be reconstructed from a ledger.
+
+Competency is a prerequisite for write authority. Investigate NIST's NICE Framework and its Task, Knowledge and Skill statements, competency areas and applicable assessment guidance as evidence for a PSC-specific qualification model. Do not claim NIST certification or invent NIST proficiency levels. Qualification must be granular, demonstrable and applicable to the work in question.
+
+Remedy may detect a violation during ordinary interaction or through ambient examination. A confirmed violation must revoke the applicable write privilege before subsequent publication. Inspection, skill acquisition and demonstration remain available. Acquiring or repeating a clause is not evidence of competence. Restoration requires a successful demonstration against applicable criteria, such as correcting a rejected proposal under restricted conditions. Distinguish detection, finding, qualification, authorization and restoration. Prevent an agent from granting its own authority by editing policy, skills, or evaluation evidence. The exact scope of suspension, assessment method and initial qualification policy remain deliberative; the requirement for effective revocation and demonstrated restoration is settled.
+
+The skill source should be human-readable, granular, structurally addressable and attributable to its governing evidence. The previous fixed-offset .skill proposal is a candidate representation, not a requirement to create a second database or server. Use existing relationships, bindings and lifecycle facilities; do not introduce a separate competency manager. Research should distinguish external source terminology and normative claims from PSC-specific skill statements, tasks, demonstrations and authorization criteria.
+
+AGENTS.md is the cold-start architectural authority while the native enforcement environment is being built. Its purpose is to prevent transitional scaffolding from contradicting the target system. As individual requirements become demonstrably enforced by PSC, their redundant instructional text may be retired with the owner's authorization. Do not delete design rationale, unresolved intent, or requirements that have not been proven enforceable. Do not create a manual service-request or ticket lifecycle merely to track this transition.
+
 ## Current priority
 
 The development entrance and its governance are under active deliberation. Establish the useful agent toolkit and the means by which the architectural intent is conveyed and enforced before resuming broad parallel acquisition. The owner will decide what to implement, in which order, and which candidate vocabulary survives.
