@@ -315,6 +315,40 @@ The skill source should be human-readable, granular, structurally addressable an
 
 AGENTS.md is the cold-start architectural authority while the native enforcement environment is being built. Its purpose is to prevent transitional scaffolding from contradicting the target system. As individual requirements become demonstrably enforced by PSC, their redundant instructional text may be retired with the owner's authorization. Do not delete design rationale, unresolved intent, or requirements that have not been proven enforceable. Do not create a manual service-request or ticket lifecycle merely to track this transition.
 
+## Automatic failure acquisition and admission enforcement
+
+A critical failure is an operational constraint, not merely diagnostic output. An agent must not declare success, publish unrelated modifications or continue unrelated development while an applicable critical finding remains unresolved. The host acquires evidence automatically; the agent must not have to request the initial diagnostics or be prompted to investigate their existence.
+
+Use PSC's existing object model, relationships, authority, lifetime and execution capabilities. A detection, exception, implicated operation, artifact, revision and finding are objects and relationships already expressible in that model. Exercise the implementation before claiming a deficiency. Do not introduce another vocabulary, diagnostic framework, event framework, registry, manager or ticket system.
+
+### Failure acquisition
+
+Integrate acquisition into the actual execution, verification and admission boundaries. A compiler fault, failed invariant, security detection or prohibited operation must establish the appropriate finding and retain its available typed evidence. Severity and applicability follow the governing contract; not every ordinary failure requires suspension of all development.
+
+For Windows Defender and AMSI, use both the synchronous failure path and ambient environmental evidence acquisition:
+
+- On a relevant PowerShell exception or diagnostic, suspend the implicated operation immediately and acquire available Defender evidence automatically. Retain typed results from Get-MpThreatDetection and Get-MpThreat where available during migration.
+- Correlate evidence with the actual process, operation, artifact, source revision and execution interval. Do not arbitrarily associate the latest system-wide detection with the failed operation. If evidence is delayed, inaccessible or ambiguous, retain that uncertainty and the applicable restriction rather than manufacture a resolution.
+- Subscribe to relevant Windows Defender operational events independently of the active operation. Native EvtSubscribe is a candidate for the emitted NativeAOT host. Detection event 1116 and protective-action event 1117 are initial candidates. Verify the actual channel, event schema, permissions, subscription lifetime, ordering, disposal and native interoperability. A CIM intrinsic event subscription using WITHIN is polling, not a guaranteed instantaneous push.
+- Acquire and reconcile evidence arriving through multiple paths without creating duplicate findings. A detection may arrive outside the execution catch path, or before or after the corresponding exception. Handle these ordering differences using existing PSC semantics.
+- Do not elevate the entire development host merely to acquire diagnostic evidence. Do not assume the necessary diagnostic access is available without elevation. Report and handle acquisition failures explicitly.
+
+The December 4, 2026 incident is an initial acceptance case: ThreatID 2147805219, VirTool:PowerShell/MaleficAms, SeverityID 5, two detections at 21:36:02 and 21:49:53 associated with C:\bin\pwsh\pwsh.exe and the same psc-inspect temporary copy of PSC.ps1. The actual trigger is unresolved. Private reflection on ExpandableStringExpressionAst.FormatExpression is a legitimate subject of investigation, not an established cause. Preserve security guidance; do not remove security-related wording, fragment execution, disable protection or introduce exclusions to obtain a clean result. Use retained detection records and synthetic diagnostic fixtures to exercise acquisition and admission without deliberately reproducing a security detection.
+
+### Admission and persistence
+
+Withdraw applicable write authority independently of notification delivery, before subsequent publication. Preserve inspection, learning, reassessment and explicitly authorized corrective work. A finding must remain operationally consequential until its resolution is established by applicable evidence. An unrelated passing test, a change of subject, a new agent or a restarted host does not resolve it.
+
+Resident participation and operational relationships need not be persisted in their entirety. Significant unresolved critical findings and dispositions must survive host termination. The proposed append-only fixed-offset columnar .rem representation may retain the necessary evidence and dispositions; use existing storage, acquisition and presentation capabilities rather than inventing another persistence system. Restoration of competency-based authority remains subject to the demonstrated qualification requirements above.
+
+### Interaction and native realization
+
+Present a compact, useful Remedy diagnostic identifying the actual finding, implicated objects, authority, available evidence and the legitimate corrective path. The host should acquire initial evidence without a lengthy manual forensic assignment.
+
+The MCP entrance may communicate findings through conformant server notifications and subsequent tool responses. Notification delivery does not establish that an agent has received the finding or interrupted its current inference. Actual authorization must be enforced at the mutation boundary irrespective of presentation. Do not emit ad hoc non-protocol text into MCP stdout. Keep JSON at the transport edge and retain typed evidence internally. Do not introduce a global queue of formatted strings or a separate PowerShell background runspace merely to transport findings.
+
+Prove automatic acquisition, correlation, applicable privilege withdrawal, refusal of unrelated modifications, permitted inspection and corrective work, recovery of unresolved critical findings after restart, and preservation of compiler conformance. Verify native emission and the relevant Windows behavior using existing PSC capabilities. These are implementation acceptance requirements; exact hook placement, event subscription realization, ledger layout and diagnostic presentation remain deliberative. Do not substitute a new specification, forensic essay or naming exercise for working code.
+
 ## Current priority
 
 The development entrance and its governance are under active deliberation. Establish the useful agent toolkit and the means by which the architectural intent is conveyed and enforced before resuming broad parallel acquisition. The owner will decide what to implement, in which order, and which candidate vocabulary survives.
