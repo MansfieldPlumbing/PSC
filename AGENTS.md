@@ -267,6 +267,40 @@ Reuse PSC's existing lexer, structural search, inspection, span and storage faci
 
 The goal is to deliver the relevant knowledge directly into the agent's existing object-oriented interaction, keeping context economical and the corrective behavior consistent across agents. The .skill format, clause schema, indexing strategy, injection policy, rule acquisition and emitted realization remain deliberative. Establish their need against PSC's existing capabilities before implementation.
 
+## Dependency verification without a source-editing backdoor — candidate
+
+Retain dependency-graph verification while removing text extraction, file slicing, source-tree projection and file rewriting as capabilities of the dependency verifier. Its purpose is to establish the validity of actual dependency relationships, not to provide an alternate way to disassemble or edit PSC.ps1. A dependency graph is a projection of relationships already established by the object model, not a competing source of semantic authority.
+
+### Live relationships
+
+The candidate verifier operates on resident typed referents and their applicable relationships, including HandleTable interests where operational references are required. DependsOn and Composes are illustrative relationship names, not declarations to introduce automatically. Examine the existing relationship and binding semantics before adding anything.
+
+Do not expose source text, file offsets, line ranges, edit spans or filesystem mutation through this operation. The absence of source-editing authority is a semantic restriction, not simply the omission of a displayed column. A read-only graph result must not confer authority to modify its referents. Legitimate source inspection and editing remain available through their respective PSC operations.
+
+Apply acyclicity only to relationships whose contracts require it, such as strict execution prerequisites or an explicitly acyclic composition. General object relationships, recursive type references, mutually referring objects and legitimate feedback relationships are not universally DAGs. Do not reject an otherwise valid independent object merely because it is unreachable from an arbitrarily selected root. Define required reachability, dangling references and orphan conditions relative to the actual contract, ownership or admission scope. A relationship's lifetime semantics must not be confused with its execution ordering semantics.
+
+### Automatic verification on admission
+
+Integrate dependency validation into the existing structural modification and admission path. Do not require an agent to invoke a separate validator after publishing a modification.
+
+For a proposed edit, establish the affected candidate definitions and their actual dependency relationships without mutating the admitted state. Examine applicable cycles, required reachability, unresolved references and other relevant contract violations. A depth-first traversal or topological ordering is a candidate algorithm for the relevant acyclic relationship projection; reuse PSC's existing traversal capabilities where suitable.
+
+Reject an inadmissible candidate before publication and leave the previously admitted composition intact. Remedy should identify the violated contract, involved referents and actionable evidence, and retain the disposition through its proposed proceedings mechanism. REJECTED / CYCLIC_DEPENDENCY is an illustrative ledger disposition, not an adopted event vocabulary. Admission must account for revision changes and concurrent modifications rather than validate one graph and publish another.
+
+The proposed >Patch step in the discussion denotes the structural edit admission boundary. Patch is not an approved additional command. Use the actual editing primitives once their semantics and names are settled. Do not reintroduce text-based patching or arbitrary line-range edits.
+
+### Read-only graph inspection
+
+A candidate interaction is 'Graph <Symbol>', presenting the resolved object's relevant dependency relationships and, where defined, topological ordering in the shared columnar format. The result should retain typed relationship information and avoid attaching raw source or edit authority. Its presentation is a projection, not an independent graph inventory.
+
+Determine whether Graph is a necessary operation, an object or a presentation of Inspect or Search before introducing it. Graph verification should remain available to admission irrespective of the eventual interactive vocabulary.
+
+### Disposition
+
+Keep the useful dependency verification and traversal semantics. Remove the source-slicing, extraction and rewriting responsibilities from the dependency verification path. Inspect actual production consumers before retiring existing implementations; preserve any genuinely distinct compiler requirements and migrate them through the appropriate PSC capabilities.
+
+The intended separation is authoritative. Specific graph algorithms, relationship names, diagnostic codes and commands remain deliberative. This section does not authorize deleting the existing module parser, removing required compiler functionality, or implementing a new graph system without examining the actual code and obtaining direction.
+
 ## Current priority
 
 The development entrance and its governance are under active deliberation. Establish the useful agent toolkit and the means by which the architectural intent is conveyed and enforced before resuming broad parallel acquisition. The owner will decide what to implement, in which order, and which candidate vocabulary survives.
