@@ -1,0 +1,217 @@
+# PSC
+
+PSC is a single-file PowerShell development system for typed object composition, reflection, compilation, and execution across managed, native, and distributed environments.
+
+PSC is a proper name. Do not expand it as an acronym.
+
+## Object Model
+
+PSC adopts a recursively compositional object model. Objects are composed of objects. A composition is itself an object, governed by the same semantic rules as its constituents. No abstraction level is exempt from these principles.
+
+Identity, definition, contract, revision, instance, realization, representation and operational reference are distinct. A handle is not its referent. A name is not an identity. A representation is not the thing represented. Equivalent representations do not necessarily identify the same object; changing representation does not necessarily change identity.
+
+Names facilitate discovery and human interaction. Once a referent is resolved, preserve the typed relationship to it. Do not reduce objects to textual identifiers and repeatedly reconstruct information already possessed. Strings are legitimate data and external representations, not the connective tissue of PSC.
+
+### Composition and interaction
+
+Every object is the center of its own universe. Objects may participate in multiple compositions, hierarchies and relationships while retaining independent identity and agency. Composition does not inherently imply exclusive ownership, inheritance, physical containment, colocation or synchronous execution.
+
+A composition may possess capabilities that none of its constituents possesses independently. Its semantic structure, contracts and relationships determine which operations are applicable. Think of a sorting bay: the shape of the composed object determines which openings it fits. The openings need not know every possible object in advance, and the object need not know a predetermined destination. Applicability to multiple operations may permit fan-out rather than constitute ambiguity. Applicability alone does not authorize execution or mutation.
+
+Results are objects subject to the same semantics. The value of a new primitive includes all the compositions it makes possible, not merely its immediate application.
+
+ScriptType (STS) is the semantic authority for definitions, member contracts, composition, compatibility, binding and reflection. Nominal identity, structural compatibility, behavioral contract and authority remain distinguishable. Similar structure alone does not guarantee interchangeable behavior.
+
+Relationships are meaningful in their own right. They may establish access, authority, retention, ownership, containment, succession, ordering or cooperation. Authority belongs to the applicable relationship. Knowing an identity does not itself confer authority over the referent. Hierarchies are legitimate where the relationship is hierarchical; no single hierarchy governs all interactions.
+
+Execution dependencies follow from actual requirements, such as data availability and ordering. They need not be prescribed in an independently authored graph before objects can interact. Preserve local autonomy and direct producer-consumer relationships. Do not replace them with compulsory centralized orchestration.
+
+### Lifetime and distribution
+
+Identity, accessibility, active use, ownership, retention, withdrawal and physical reclamation are separate concerns. HandleTable and HandleCollector establish operational references, lifetime interests and reclamation. Ordinary values do not require handles merely to exist. Avoid unnecessary registration, allocation, repeated lookup and mediation.
+
+Objects may be shared across independent participants, runspaces, address spaces, processors and devices. Sharing is not necessarily copying. Acquiring a representation does not automatically confer authority over its referent. Withdrawal of one relationship must not invalidate unrelated valid relationships.
+
+The distributed model should preserve the same semantics locally and remotely without a compulsory global allocator, registry or serialized execution. Local handles, peer interests, publication, acquisition, retention, revocation, succession and independent continuation are relevant concepts. A participant should be able to preserve or branch from an appropriately acquired state without remaining indefinitely dependent on its original publisher.
+
+An earlier candidate is a voluntarily published, read-only public collection with a withdrawal grace period during which participants may preserve state under their own interests. This is not a mandate to implement a DHT, torrent protocol or new lifetime mechanism. Physical locality, transport, memory ordering, partial failure and synchronization impose real constraints that the implementation must respect.
+
+### Realization
+
+Semantic definitions are independent of their physical and executable realizations. Managed assemblies, native instructions, platform interfaces, storage layouts and distributed representations do not constitute competing object models. Multiple realizations may coexist where their contracts permit; selection must preserve the relevant observable semantics.
+
+PSC derives expressive power from a limited number of robust, composable primitives. Specialization must follow substantive semantic or physical requirements, not application labels or inherited programming conventions. The objective is greater expressive power with less incidental machinery, at every level of the system.
+
+## Migration and development discipline
+
+This document is presently the project's deliberation space. The object model, purpose and explicit development restrictions are settled intent. Candidate names, proposed reductions, interface details, transport designs and realization strategies below remain open to scrutiny. They are not an implementation assignment or permission to redesign the system unilaterally. Do not confuse an illustrative command with an existing command, an aspiration with an implemented capability, or an example with a universal requirement.
+
+PSC is migrating from its original compiler implementation toward an independent development and execution system. It must progressively own its semantics and lowering, reduce dependence on SMA, CoreCLR, ILC and the C runtime, and retain compatibility with managed assemblies and applicable platform interfaces. Binary compatibility is not implementation dependency. Existing dependencies needed during migration are not permanent architectural requirements.
+
+The intended source language is PowerShell. PSC is not an SMA or CoreCLR fork. Do not implement missing capabilities by introducing C#, C, C++, Rust, Python, JavaScript, TypeScript or another implementation language. External specifications, existing binaries, native ABIs and donor implementations may inform acquisition; they do not authorize transplanting their architectural conventions. Native machine instructions and CLI artifacts are legitimate realizations.
+
+PSC is the integration destination for reusable capabilities from Pwsh, PowerPad, PSNES, Kokoroku and other associated projects and earlier work. Acquire underlying capabilities, not entire application architectures. Downstream applications should increasingly consume PSC. Preserve genuine platform and domain semantics rather than homogenizing them by naming or superficial similarity.
+
+The purpose of the development environment is to force-multiply agent contributions. Ten additions should give the next agent more than ten isolated capabilities through their possible compositions. Agents trained on conventional Unix, web, enterprise .NET and other ecosystems must not reproduce those ecosystems inside PSC simply because those patterns are familiar. The problem is architectural ethos, not a thesaurus problem.
+
+### Governing restrictions
+
+Agents may read AGENTS.md directly. **Use PSC's API for all subsequent inspection, navigation, discovery, modification and verification of PSC.ps1.**
+
+- Do not use external file readers, file editors, patch tools, source search tools, direct filesystem source access, arbitrary line slicing, regular expressions, independent AST traversal or text substitution to circumvent PSC.
+- Do not split PSC.ps1 into files, directories, modules, temporary worktrees, source projections or scratch fragments in order to work on it. PSC.ps1 is the canonical single-file implementation.
+- Do not create auxiliary scripts, inventories, generators or disposable artifacts to replace missing PSC capabilities.
+- Do not introduce new scriptblock-based dynamic execution, Add-Type, regular-expression-based processing, PSCustomObject-shaped contracts, CLIXML or internal JSON serialization as substitutes for typed semantics. Existing occurrences are migration evidence, not precedent.
+- Do not introduce new permanent SMA, CoreCLR, ILC or C-runtime dependencies. Do not introduce Newtonsoft.Json bindings. JSON required by an external protocol is a boundary representation only.
+- Do not introduce CSS or HTML as an internal graphics, layout or color representation. Support for an external document format is a separate, legitimate requirement.
+- Do not introduce independent type, discovery, identity, dispatch, lifetime or coordination systems to work around shortcomings of the existing foundation.
+- Do not introduce or preserve redundant implementations merely because a domain has different terminology.
+
+An insufficient API is a deficiency in PSC, not permission to circumvent it. Report the actual missing capability. Obtain explicit authorization for a bounded bootstrap exception when the capability cannot yet be repaired through PSC. Do not make an exception a second development path. This document does not itself authorize bootstrap implementation.
+
+The restrictions concern the agents' development conduct now. The detailed shell grammar, primitive names and enforcement realization remain under deliberation. Do not silently translate this document into a large new architecture or initiate a mass renaming campaign. Do not modify this document, relax a restriction or decide a candidate on the owner's behalf.
+
+### Naming as architectural evidence
+
+Use simple, honest names that identify actual objects and operations. Avoid verb-noun command proliferation, project prefixes where context establishes identity, managerial nouns, decorative terminology and inherited vocabulary that hides duplicate responsibilities. Preserve exact external names where an ABI, instruction set or compatibility requirement demands it.
+
+The point is to reveal, not rename away, duplication. If two implementations honestly have the same name, investigate their semantics. Similar names do not prove equivalence, and differing names do not justify independent implementations.
+
+Compare is the intended general operation for determining similarities and differences. Do not introduce Diff as a separate PSC concept; retain external compatibility terminology only where required. Do not use Record as a generic noun or substitute it for an honest operation such as Write. Inspect is currently favored for structural examination; Read may still describe genuine memory, stream or storage acquisition. Do not mechanically rename every Read before its actual semantics are understood.
+
+## Runspace and interaction
+
+The persistent runspace is the environment through which agents perceive and contextualize PSC. It must make the object model accessible without requiring agents to reconstruct meaning from raw source text, file paths or terminal output.
+
+Distinguish the interactive shell from the execution runspace and from the console. The shell establishes interaction, contextual navigation and invocation. The runspace retains semantic state and performs execution. The console provides input and presentation. These are responsibilities, not a demand for three classes, processes or independent implementations.
+
+The target experience is a single-pane persistent scrolling transcript, with compact, informative, fixed-width columnar output comparable to a hospital admissions terminal. No multipane dashboard or full-screen redraw requirement. Commands and responses appear in continuous scrollback. The prompt remains at the active end of the transcript.
+
+Presentation is the last step. Operations return or retain typed objects; the console projects those objects. Agents must never scrape their own preceding formatted output to recover an object already present in the runspace.
+
+The established interaction direction:
+
+- Launching PSC establishes a resident PSC context, with a compact masthead and useful guidance.
+- Navigation is recursive. The same interaction principles apply to a directory, assembly, script, type, member, instruction sequence, tensor or any other meaningful composition.
+- Bare names establish context or expose the named object as appropriate; navigation is not arbitrary execution. Direct directory names should work without cd. Parent navigation is represented by '..'.
+- '?' describes the current context, available objects, applicable operations and usage. Information derives from the actual resident objects and operation contracts rather than a second manually maintained help system.
+- Contextual completion is intended, including the previously discussed two-tab interaction.
+- The four-column upper-level presentation uses the established categories ♠ Modules, ♣ Functions, ♦ Data and ♥ Lifetime. Categories are projections of actual objects, not separate architectural universes or immutable classification machinery.
+- Upper-level canonical names should be simple and naturally fit the 14-character convention. These are actual names, not shortened display labels. The lower plumbing presentation uses three columns, allowing longer precise names.
+- Inspection should expose complete useful declarations and structural relationships rather than arbitrary slices of a source file. The agent should be able to descend into a result without reacquiring it.
+- An unrestricted PowerShell escape is not an acceptable way around agent restrictions. Whether and how ordinary PowerShell execution is exposed to an authorized human remains open.
+
+Candidate canonical operations include Inspect, Search, Resolve, Compare, Write, Replace, Move, Copy, Remove, Run, Stop, Wait, Import, Export, Undo and Redo. Read, Open, View and Graph have been discussed and must be evaluated by their actual semantics. This is not a command inventory to implement or a mandate to preserve all these distinctions. Inspect is favored over Read as the human and agent entrance to structural examination; Search should apply recursively and need not imply string matching; Resolve establishes a referent; Compare should not depend on a particular domain.
+
+Import and Export should stand independently of Assemble and Disassemble. Assemblers may consume those primitives, not own them. A source projection or roundtrip check is not a normal development workflow.
+
+The eventual README should derive from PSC's live capabilities and canonical source. Export Readme is a candidate presentation operation, not a separate documentation engine. What's New should derive from comparison of actual revisions, not another manually maintained history. The retained revision previously examined had a partly dynamic README generator, static guide and roadmap material, and no What's New section. Verify the current implementation before acting on that evidence.
+
+### Transitional realization
+
+An initial shell can be written in PowerShell while SMA executes its implementation underneath. It need not submit interactive input as arbitrary PowerShell scriptblocks. It should resolve operations and operands through PSC's semantic contracts. Reuse existing lexer, parser, binding and invocation capabilities wherever appropriate; do not construct an independent reflection router or command registry merely to navigate the object system.
+
+An explicitly populated SMA runspace is feasible. In the retained PowerShell 7.7 experiment, InitialSessionState.Create() provided no initial command, provider, type or format entries, yet typed arithmetic executed after opening it in FullLanguage mode. CreateDefault and CreateDefault2 supplied larger inherited inventories. This demonstrates an available hosting direction, not that the entire current PSC runs in the empty environment.
+
+Consider restricting command availability, disabling automatic module loading and controlling applicable bindings. Microsoft.PowerShell.Commands.Utility, Management, ConsoleHost and PSReadLine are not inherently required to define PSC's interactive semantics. SMA itself references dependencies including Newtonsoft.Json, CIM infrastructure and dynamic binding components. Excluding commands, refusing new bindings and preventing physical assembly loading are different engineering problems. Do not claim an already-loaded default-context assembly can simply be unloaded. Command restrictions in FullLanguage mode are not a security sandbox.
+
+Newtonsoft.Json is the first explicit target for refusing new bindings. Investigate actual dependency provenance, not just spelling. Do not substitute another internal JSON architecture. Physical removal from the execution substrate requires a separate migration.
+
+PSC.exe is a possible emitted shell realization. It need not impersonate pwsh.exe or become a prerequisite for governing agents. The interactive semantics should survive the transition from interpreted PowerShell through managed emission and NativeAOT to PSC's own realization. No C# bootstrap shell.
+
+## Remedy
+
+Remedy is the historical and contextual name for the ambient protection and corrective behavior of the PSC runspace. It is the experience that greets an agent on entry. It is not another manager, service, registry, committee implementation or independent object model.
+
+Remedy should feel like an exceedingly formal corporate institution: consistent, deadpan, authoritative, precise. That character is presentation. The underlying behavior must emerge from ordinary PSC objects and their applicable contracts and relationships.
+
+Remedy should use the existing Lint operation, semantic binding, inspection, comparison and editing capabilities. Do not maintain a second independent checker merely to enforce their results. Retain useful existing checks while retiring redundant machinery. The historical Guard implementation is migration evidence, not the desired architecture.
+
+Remedy is active, not merely retrospective. It should use available computational cycles to examine the resident system for structural and semantic duplication, loss and reconstruction of typed information, string-based keys and selectors, unnecessary CSS and other textual conventions, prohibited bindings, redundant abstractions and missed opportunities for generalization. It should accumulate evidence that improves the next interaction. Expensive analysis should not needlessly block ordinary development; findings with uncertain equivalence should remain findings rather than become automatic destructive changes.
+
+Admission should occur before a proposed modification is published to PSC.ps1. A candidate should be examined structurally and semantically using the existing object model, not merely scanned for forbidden spellings. A prohibited binding remains prohibited if reached through reflection, dynamically constructed names or an alternate entry point. An agent must receive useful evidence and a legitimate alternative, not merely an opaque refusal. Publication must account for concurrent revision changes.
+
+Foreign commands are refused, not aliased. Do not map cat to Inspect or Read. The intended experience is exemplified by:
+
+    PSC> cat Tensor
+
+    R E M E D Y
+    REQUEST REFUSED
+    'cat' is prohibited by AGENTS.md:<actual line>.
+    Did you mean 'Inspect'? Type 'Inspect Tensor'.
+
+    PSC>
+
+This is illustrative. The rule reference must identify the actual governing instruction at its current location; corrective syntax should derive from the applicable operation's contract. Avoid manually duplicated help or hardcoded line numbers. Do not assume every foreign command has a one-to-one equivalent.
+
+Remedy should be emitted by PSC rather than depend exclusively on an easily bypassed interpreted convention. PSC.Remedy.dll is a candidate realization of the ambient behavior, not a commitment to a separate executable or organizational component. The appropriate realization and trust boundary remain open.
+
+### Proceedings and persistence — candidate
+
+A fixed-offset, append-only, human-readable columnar ledger, tentatively remedy.rem, has been discussed to retain proceedings across runspaces. It would be one durable representation of events from which typed resident state can be reconstructed, rather than a report synchronized with another database.
+
+Illustrative layout, not a finalized file format:
+
+    Timestamp             Case    Event        Disposition  Actor         Payload
+    2026-12-05T07:11:00Z | SR-0001 | OPENED      | NEW          | system       | ...
+    2026-12-05T07:12:15Z | SR-0001 | CLAIMED     | IN-PROGRESS  | agent-codex  | ...
+
+The candidate byte offsets are timestamp 0 (20 bytes), case 23 (7), event 33 (11), disposition 47 (12), actor 62 (12), payload 77 (variable). Fixed fields would require explicit ASCII and width validation. PowerShell alignment formatting sets minimum character widths, not maximum byte widths. Encoding, line endings, payload framing, event vocabulary, identifier capacity, recovery and concurrency are unresolved. Memory mapping and span-based acquisition are candidates, not guarantees of allocation-free execution, zero-copy reconstruction or a particular latency. Avoid an invented ticket database or corporate object hierarchy. No ledger implementation is authorized merely by this discussion.
+
+## Agent entrance — candidate
+
+The goal is for Codex and Gemini to participate through PSC rather than carry their independent file and shell toolkits into the canonical source.
+
+A single MCP tool with one command argument is a promising entrance. The external JSON-RPC envelope carries the command into the persistent PSC interaction context; it does not define PSC's object model. Results are presented compactly for the agent while actual referents and context remain resident. The console, MCP connection and eventual emitted shell should exercise the same semantics.
+
+The intent is to minimize the agent-facing tool inventory and provide the useful equivalents of ordinary agent file inspection, search, modification, execution and navigation through PSC. The single-tool schema, command grammar and process lifetime remain candidates. Prove persistence across calls, context isolation where required, and the actual available tool inventory.
+
+Codex and Gemini CLI support MCP and have mechanisms for restricting or intercepting some tools. Codex PreToolUse and Gemini CLI BeforeTool/BeforeToolSelection are relevant candidates. Exact configuration, version-specific coverage and independent patch/exec tools require verification. Do not assume Gemini AI Studio has identical controls. A shell restriction alone does not prevent independent tools, and a tool hook is not inherently a security sandbox.
+
+If supported, expose only the PSC entrance, with the agent reading AGENTS.md as its initial exception. Otherwise establish equivalent host restrictions and admission at the actual mutation boundary. An agent may construct commands indirectly; semantic admission must not rely on keyword matching alone.
+
+Use a conformant protocol implementation. JSON is incidental and confined to the transport boundary. System.Text.Json is a possible transitional codec where needed; do not introduce Newtonsoft.Json, regex-based JSON extraction, handwritten escaping or a second semantic representation. PSC's own eventual protocol realization is a candidate. No separate tunnel script is authorized as a permanent implementation. Stdout framing, diagnostics, protocol initialization, error handling, concurrent requests, cancellation and reconnection need actual validation.
+
+## Deliberation: compositional reduction
+
+The following are acquisition questions, not a fixed inventory of new types or instructions to implement all of them. Inspect what PSC already owns before proposing anything. The goal is to recognize recurring mathematical and structural capabilities beneath application boundaries, not to force every domain into a fashionable universal abstraction.
+
+### Presentation, sequence and geometry
+
+One Bezier evaluation primitive is the design constraint for PSC-owned curve evaluation and motion interpolation. A variety of appearances should emerge from composition and parameters rather than multiple unrelated curve helpers. Exact circles, rasterization, platform geometry calls and other operations with distinct semantics should not be misrepresented as identical to cubic Bezier approximation.
+
+Consider common typed spans and ranges, backing storage relationships, ordered compositions, grouped editing history, geometry, bounds, insets, arrangement, colors, palettes, surfaces, text layout, input and selection. A piece table describes a logical sequence of potentially discontiguous pieces; it is not simply one contiguous buffer or tensor. Storage, views and presentation must remain independently composable.
+
+Column sizing and alignment are not inherently console, Markdown or editor capabilities. A table should retain typed cells, rows, columns and relationships before realization. Investigate a shared arrangement primitive capable of cell-based and graphical coordinates, with unit conversion, rounding and clipping at the appropriate boundary. Do not require text wrapping, pixel layout, virtual scrolling and physical storage to be identical algorithms.
+
+Consider shared revision and change semantics, ranges and rectangles, invalidation, comparisons and incremental presentation. A generation counter is not a universal clock or proof of synchronization. Time, mutation, publication and rendering completion are distinct. Preserve local clocks, independent producers and explicit ordering guarantees. Do not introduce one compulsory scheduler for all execution.
+
+Semantic annotations over a range may serve lexing, syntax presentation, diagnostics and editing. Theme color is not the same semantic relationship as a prohibited member binding. Use PSC's lexer where its grammar and contract apply; a lexer alone cannot replace parsing, scope resolution or binding. An incremental lexer must account for context and state propagation beyond a changed range. Do not invent secondary scanners when the existing lexer and semantic facilities suffice.
+
+### Numerical and execution foundations
+
+Typed multidimensional strided storage, spans, shapes, layouts, tiles, palette lookup, conversion, interpolation, convolution, reduction, permutation, synchronization and publication are recurring candidates across graphics, audio, inference and emulation.
+
+Tensor and tensor-view semantics are useful for multidimensional numerical data. Do not make every object, piece table, instruction or ledger a tensor. Preserve storage provenance, locality, element type, alignment, lifetime and device-access constraints. Zero-copy access is possible only where those constraints permit it.
+
+Investigate common numerical and instruction semantics using PSC's existing emitters and lowering. Do not introduce a generic KernelOp IR without establishing what current instruction and graph representations cannot express. Scalar, SIMD, HVX and HMX realization can share mathematical intent while requiring distinct layouts, scheduling and instructions. A box blur and neural convolution share mathematics but are not necessarily interchangeable kernels.
+
+Preserve long-lived producer-consumer relationships, local autonomy, tile-level granularity, publication and real hardware constraints. The Kokoroku generator's crouton-level operation and Hexagon scheduling are useful evidence, not a model to impose on every application. NES CPU/PPU timing, DSP execution and graphical presentation have different ordering and precision requirements. NativeAOT and Hexagon realization are not assumed interchangeable.
+
+### Concrete evidence from inspected revisions
+
+These are read-only findings from prior inquiry. They are evidence for investigation, not authorization to modify the donors or claims about all later revisions.
+
+- PSC uploaded revision: SessionView and IndexColumns separately calculate widths, padding, rows and overflow. IndexColumns recovers sort names from already formatted strings. ConvertTo-MarkdownTable implements another tabular projection, and Get-SmaReport hand-aligns reports. SessionReadRange provides another source presentation path. Determine the true common primitive; do not merely rename these paths.
+- Pwsh main 14c46662a941f024bf0b12480a7401104d47a057: modules/Console.psm1 contains the console's cell representation, Unicode widths, ANSI processing, transcript, editing, reflow, history, selection, comparison and shared-memory frame publication. Its ConsoleDiff converts three style integers into a comma-separated key and later splits it back into numbers. scripts/console/Start-Console.ps1 hands input to ScriptBlock.Create and stringifies results. Its original console-host design already separates the console from SMA. Acquire the useful operations without preserving the arbitrary-execution and stringification path. The existing frame ring explicitly lacks proven interthread/interprocess ordering in its interpreted reference.
+- PSNES main 093d26255b6bc0b1009b20b05991efc507334863: NesBlit provides palette conversion, frame comparison with changed bounds, scale/blur/attenuation and separable box filtering. Several operations are artificially restricted by NES dimensions. NesWindow uses three pinned frame buffers, changed-region GDI presentation and screen sampling to detect corruption. Its three-frame history is not the same contract as Pwsh's three-slot concurrent publication protocol. Share mathematical and storage capabilities where justified, not an arbitrary ring abstraction.
+- PowerPad main cf51b1d7373dfe41e2297a70752bb13d7377e9f7: PowerPadGraphics provides Direct2D/DirectWrite realization, geometry, brushes, clipping, gradients, text measurement and resource lifetime. FluentColor already has typed RGBA channels, but CssText converts them into CSS strings subsequently parsed by Brush. Font and gradient resource keys also use concatenated strings. PowerPadTableRow and PowerPadTableView independently parse Markdown and calculate column widths and alignment. These are concrete instances of typed knowledge being discarded or common responsibilities being reimplemented. Retain distinct parsing and native rendering requirements.
+- The shared PieceTable prior in PSC already recognizes that buffer identity and coordinate units belong to the consumer. Investigate the existing general semantics before introducing media-specific variants or new storage mechanisms.
+
+The guiding question is always what existing object can already express the requirement, what actual semantic deficiency remains, and how correcting it makes subsequent compositions more capable. Do not make a new module, layer or vocabulary merely to answer a question.
+
+## Current priority
+
+The development entrance and its governance are under active deliberation. Establish the useful agent toolkit and the means by which the architectural intent is conveyed and enforced before resuming broad parallel acquisition. The owner will decide what to implement, in which order, and which candidate vocabulary survives.
+
+Do not take this document as a task to implement every candidate, rename the repository, recreate removed documentation, or generate a new roadmap. No claims of implementation or conformance are made by the presence of a proposal here.
