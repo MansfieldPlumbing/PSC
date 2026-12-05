@@ -210,6 +210,63 @@ These are read-only findings from prior inquiry. They are evidence for investiga
 
 The guiding question is always what existing object can already express the requirement, what actual semantic deficiency remains, and how correcting it makes subsequent compositions more capable. Do not make a new module, layer or vocabulary merely to answer a question.
 
+## Contextual skill delivery — candidate
+
+As PSC grows toward 100,000 or more lines, agents should not have to load an ever-growing rule document into their working context on every interaction. The intended capability is precise, economical delivery of applicable architectural knowledge through the same persistent PSC entrance.
+
+AGENTS.md remains the current deliberation and governing document. A future fixed-offset columnar skill representation, tentatively psc.skill, may make individual clauses independently addressable. It should derive from the governing authority rather than become a competing manually maintained rule inventory. No additional agent-facing server or separate skill subsystem is implied.
+
+### Representation and acquisition
+
+Consider a human-readable table with fixed-width ASCII header fields identifying a clause, its applicability, candidate triggers and structural scope, followed by its payload. The proposed skill representation and remedy.rem ledger can consume common byte-range, storage, columnar and acquisition primitives where their contracts coincide. Their respective semantics remain distinct.
+
+Illustrative clauses (not adopted identifiers, commands, trigger rules or source coordinates):
+
+    CLAUSE-ID | ZONE         | TRIGGER-TOKEN   | LINES    | PAYLOAD
+    01.a      | *            | cat;grep;sed    | 1-2      | Use structural inspection and search. Stream utilities prohibited.
+    04.b      | UI.Mica      | backdrop-filter | 45000+   | Compose typed surface and material objects. Do not serialize and parse CSS strings.
+    12.c      | Core.Hexagon | Add-Type        | 78000+   | Use PSC's applicable native lowering. C# compilation prohibited.
+    48.b      | *            | ConvertTo-Json  | 1-100000 | Retain typed relationships. Serialize only at a legitimate external boundary.
+
+The sample is a presentation, not a finalized byte format. Clause identity must remain stable independently of the current line number. A zone should denote an actual structural referent or applicability relationship, not a hardcoded application taxonomy. The displayed LINES field, if retained, should be derived from the current source revision and structural index, never serve as the durable binding. Inserting thousands of lines must not invalidate a clause's semantic scope. Changes to the skill representation itself must invalidate or update its byte-offset references.
+
+A candidate lowered implementation could acquire immutable skill revisions using memory-mapped storage (where supported), with a small index mapping clause identity to byte offset and length. A lookup then acquires only the relevant payload span. Header widths, encoding, delimiters, overflow, payload framing, mapped lifetime, concurrent replacement and revision consistency require an explicit contract. The fixed-width prefix must be validated in bytes, not inferred from PowerShell's minimum-width character formatting. Embedded trigger separators and payload characters must be unambiguous. Memory mapping is a realization option, not a requirement to use a Unix API.
+
+An initial linear scan can build an index; indexed lookup may be constant-time with respect to the number of clauses under suitable assumptions. A proposed one-millisecond startup, constant total memory, zero allocation and fixed token counts are unverified performance aspirations, not guarantees. Resident source, indexes, caches and mapped pages have actual costs. The useful property is bounded acquisition and delivery of the relevant clauses, independent of unnecessary full-document transfer.
+
+### Contextual delivery and intervention
+
+Skill delivery is a capability of the existing PSC interaction and Remedy, not another agent tool. The candidate workflow is:
+
+1. Resolve the operation's actual operands and structural context. Determine applicable global and scoped clauses.
+2. Examine the proposed interaction or modification before admission. Lexical triggers can provide inexpensive candidates, but semantic binding and structural evidence establish whether a restriction actually applies. A literal, comment or legitimate external format is not necessarily a prohibited binding. Indirect invocation must not escape scrutiny.
+3. If refused, retain the applicable finding and authority through Remedy's established proceedings. Return a compact diagnostic identifying the relevant clause, the actual evidence, and a legitimate corrective operation.
+4. Permit direct inspection of the clause without delivering the entire rule collection. A candidate interaction is 'Inspect Skill 04.b', provided Skill and Inspect prove to be honest, necessary concepts within the existing object model.
+5. Consider proactively appending the small set of applicable clauses when an agent inspects a relevant object, before an inadmissible modification is attempted. Avoid repeating unrelated or already delivered text unnecessarily; current revision and context govern applicability.
+
+Illustrative interaction:
+
+    R E M E D Y
+    REQUEST REFUSED [04.b]
+    Proposed CSS representation conflicts with the applicable typed-color contract.
+    Authority: AGENTS.md:<current line>
+    Next: Inspect Skill 04.b
+
+    PSC> Inspect Skill 04.b
+    CLAUSE-ID  ZONE     PAYLOAD
+    04.b       UI.Mica  Compose typed surface and material objects.
+                        Do not serialize and parse CSS strings.
+
+The clause identifier complements, rather than replaces, the actual governing instruction and corrective guidance. The default response should remain useful without requiring an additional tool call for every refusal. Proactive scoped guidance is a candidate for reducing such round trips.
+
+### Constraints and open questions
+
+The per-clause acquisition operation may be stateless with respect to a particular request, but the PSC runspace, Remedy's knowledge, structural scope and revision-aware indexes remain resident state. Do not turn this proposal into another independent stateless server or discard retained object relationships between agent calls.
+
+Reuse PSC's existing lexer, structural search, inspection, span and storage facilities where applicable. Common byte acquisition does not imply that PowerShell source, skill clauses and ledger events share one grammar. Do not introduce Query, Patch, KernelOp, a new registry or an independent parsing system merely because those names appeared in an example. A short code excerpt may be a useful projection of an already resolved declaration; it does not authorize arbitrary line-range reading, line-based patching or splitting the canonical source. Inspect should continue to expose complete meaningful objects when needed.
+
+The goal is to deliver the relevant knowledge directly into the agent's existing object-oriented interaction, keeping context economical and the corrective behavior consistent across agents. The .skill format, clause schema, indexing strategy, injection policy, rule acquisition and emitted realization remain deliberative. Establish their need against PSC's existing capabilities before implementation.
+
 ## Current priority
 
 The development entrance and its governance are under active deliberation. Establish the useful agent toolkit and the means by which the architectural intent is conveyed and enforced before resuming broad parallel acquisition. The owner will decide what to implement, in which order, and which candidate vocabulary survives.
