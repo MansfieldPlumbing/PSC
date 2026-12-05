@@ -25621,7 +25621,12 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
         foreach($mode in $this.Modes){$entries.Add(('{0:D6} ♣ {1}' -f ($mode.DispatchExtent.StartLineNumber+$shift),$mode.Mode))}
         $rows.AddRange([PscApi]::IndexColumns($entries.ToArray()));$entries.Clear()
         $rows.Add('DECLARATIONS | A-Z; methods and fields available through Read and ?')
-        foreach($hit in $this.Source.Declarations('')){
+        $rows.AddRange([PscApi]::DeclarationRows($this.Source.Declarations(''),$shift))
+        return $rows.ToArray()
+    }
+    hidden static [string[]] DeclarationRows([PscMatch[]]$declarations,[int]$shift){
+        $entries=[Collections.Generic.List[string]]::new()
+        foreach($hit in $declarations){
             if($hit.Target -is [System.Management.Automation.Language.TypeDefinitionAst]){$entries.Add(('{0:D6} ♦ {1}' -f ($hit.Line+$shift),$hit.Name))}
             elseif($hit.Target -is [System.Management.Automation.Language.FunctionDefinitionAst]){
                 $label=$hit.Name
@@ -25633,8 +25638,76 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
                 $entries.Add(('{0:D6} ♣ {1}' -f ($hit.Line+$shift),$label))
             }
         }
-        $rows.AddRange([PscApi]::IndexColumns($entries.ToArray()))
+        return [PscApi]::IndexColumns($entries.ToArray())
+    }
+    # External source presentation is a comment projection, not a new runtime or a source rewrite.
+    # Preserve every byte outside the generated span, including a legacy UTF-8 BOM.
+    hidden static [string[]] PresentationRows([PscMatch[]]$declarations,[string]$title,[int]$line,[int]$shift){
+        $rows=[Collections.Generic.List[string]]::new()
+        $rows.Add('<# PSC SOURCE PRESENTATION')
+        $rows.Add('TITLE | '+$title)
+        $rows.Add('♣ Functions   ♦ Types   |   Inspect and extract with PSC')
+        $rows.Add('')
+        $rows.Add('SOURCE INDEX | A-Z | absolute line numbers | canonical declaration names')
+        $rows.AddRange([PscApi]::DeclarationRows($declarations,$shift))
+        $rows.Add('#>')
+        $rows[0]+=(' | INDEX {0}-{1}' -f ($line+4),($line+$rows.Count-2))
         return $rows.ToArray()
+    }
+    [byte[]] PresentSource([string]$path,[string]$title){
+        if([string]::IsNullOrWhiteSpace($title) -or $title.Contains('#>') -or $title.Contains("`r") -or $title.Contains("`n")){throw 'Source title must be one safe nonempty line.'}
+        $inputSource=[PscSource]::new($path,$false)
+        if($inputSource.ParseErrors.Count){throw 'Source presentation requires a complete parse.'}
+        $bytes=[IO.File]::ReadAllBytes($inputSource.Path)
+        if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $inputSource.Sha256){throw 'Source changed during presentation acquisition.'}
+        $encoding=[Text.UTF8Encoding]::new($false,$true)
+        $bom=$bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191
+        $offset=0;if($bom){$offset=3}
+        $text=$encoding.GetString($bytes,$offset,$bytes.Length-$offset)
+        if(!$text.Length -or $inputSource.Ast.Extent.Text -cne $text){throw 'Source presentation requires nonempty UTF-8 source with an exact root extent.'}
+        $newline="`n";$firstBreak=$text.IndexOfAny([char[]]@(13,10))
+        if($firstBreak -ge 0){$newline=[string]$text[$firstBreak];if($newline -eq "`r" -and $firstBreak+1 -lt $text.Length -and $text[$firstBreak+1] -eq [char]10){$newline="`r`n"}}
+        $start=0;$line=1
+        if($text.StartsWith('#!',[StringComparison]::Ordinal)){
+            if($firstBreak -lt 0){throw 'A shebang requires a line terminator.'}
+            $start=$firstBreak+$newline.Length;$line=2
+        }
+        $marker='<# PSC SOURCE PRESENTATION';$existing=$null
+        foreach($token in $inputSource.Tokens){
+            if($token.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment){continue}
+            if($token.Text.TrimStart().StartsWith('# SIG # Begin signature block',[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing to change signed source.'}
+            if($token.Text.StartsWith('<# PSC GENERATED INDEX',[StringComparison]::Ordinal)){throw 'Use the existing PSC header refresh operation for this source.'}
+            if(!$token.Text.StartsWith($marker,[StringComparison]::Ordinal)){continue}
+            if($null -ne $existing -or $token.Extent.StartOffset -ne $start){throw 'Ambiguous source presentation marker.'}
+            $existing=$token
+        }
+        $end=$start;$oldLines=0
+        if($null -ne $existing){
+            $end=$existing.Extent.EndOffset+2*$newline.Length
+            if($end -gt $text.Length -or $text.Substring($existing.Extent.EndOffset,2*$newline.Length) -cne ($newline+$newline)){throw 'Invalid generated source presentation boundary.'}
+            $oldLines=$existing.Extent.EndLineNumber-$existing.Extent.StartLineNumber+2
+        }
+        $declarations=$inputSource.Declarations('')
+        $first=[PscApi]::PresentationRows($declarations,$title,$line,0)
+        $shift=$first.Length+1-$oldLines
+        $second=[PscApi]::PresentationRows($declarations,$title,$line,$shift)
+        if($first.Length -ne $second.Length){throw 'Source presentation line count changed between coordinate passes.'}
+        $header=[string]::Join($newline,$second)+$newline+$newline
+        $candidate=$text.Substring(0,$start)+$header+$text.Substring($end)
+        $tokens=$null;$errors=$null
+        $null=[System.Management.Automation.Language.Parser]::ParseInput($candidate,$inputSource.Path,[ref]$tokens,[ref]$errors)
+        if($errors.Count){throw 'Source presentation introduced parse errors.'}
+        # Compare all tokens outside the generated spans; no application token is rewritten.
+        $before=[Collections.Generic.List[System.Management.Automation.Language.Token]]::new()
+        foreach($token in $inputSource.Tokens){if($token.Extent.StartOffset -lt $start -or $token.Extent.StartOffset -ge $end){$before.Add($token)}}
+        $after=[Collections.Generic.List[System.Management.Automation.Language.Token]]::new()
+        foreach($token in $tokens){if($token.Extent.StartOffset -lt $start -or $token.Extent.StartOffset -ge $start+$header.Length){$after.Add($token)}}
+        if($before.Count -ne $after.Count){throw 'Source presentation changed application token count.'}
+        for($i=0;$i -lt $before.Count;$i++){
+            if($before[$i].Kind -ne $after[$i].Kind -or $before[$i].Text -cne $after[$i].Text){throw 'Source presentation changed an application token.'}
+        }
+        if($bom){$candidate=([string][char]0xfeff)+$candidate}
+        return $encoding.GetBytes($candidate)
     }
     hidden [System.Management.Automation.Language.Token] SourceComment([string]$marker){
         [System.Management.Automation.Language.Token]$found=$null
