@@ -53,7 +53,7 @@ $psc.Breadcrumbs() | Select-Object Name, File, Line
 [object]::ReferenceEquals($curve, $reached)
 ~~~
 
-Opening a project builds a semantic graph, including lint and embedded source discovery. Large files can take minutes. Reopening the same path reuses the snapshot. After edits call `$psc.RefreshProject()` and reselect units. An unresolved site has no bound destination. Inspect its Reason before drawing conclusions.
+Opening a project builds a semantic graph, including embedded source discovery. Interactive lint starts as **Unexamined**. Use `Lint` or `$psc.LintProject()` to run it once for the current snapshot. Check `$project.LintStatus()` before interpreting an empty list. Direct semantic index refresh and audits still run lint eagerly. Large files can take minutes. Reopening the same path reuses the snapshot. After edits call `$psc.RefreshProject()` and reselect units. An unresolved site has no bound destination. Inspect its Reason before drawing conclusions.
 
 ### Compose an STS contract
 

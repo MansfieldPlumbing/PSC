@@ -35,6 +35,8 @@ try {
 
 Follow only bound endpoints. Use `$psc.Follow($site, $false)` for an outgoing site or `$psc.Follow($site, $true)` for an incoming site. A route belongs to its traversal. Multiple routes can reach the same unit. Keep the snapshot alive while querying sites. Names, coordinates and formatted signatures alone do not establish identity.
 
+Interactive `EnterProject()` and `RefreshProject()` defer lint. Within the session call `$psc.LintProject()` or enter `Lint` at the project prompt. Read `$project.LintStatus()` before interpreting the findings. An empty collection can mean unexamined or failed. Results belong to the retained revision. Refresh after edits. Parse errors and graph diagnostics remain separate. Direct `OpenSemanticIndex(...).Refresh()` still acquires lint eagerly. Always run the applicable audit and Guard checks independently.
+
 For an interactive transcript use `$psc.EnterSession($false)`, then `?` for guidance. The host escape runs PowerShell and is subject to the same development restrictions. Full `Investigate` can compile and write artifacts. It is expensive and unsuitable for routine declaration lookup. Contract inspection alone establishes no lowering or execution guarantee.
 
 ### Evidence and handoff
