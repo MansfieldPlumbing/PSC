@@ -4,6 +4,45 @@ PSC is a single-file PowerShell development system for typed object composition,
 
 PSC is a proper name. Do not expand it as an acronym.
 
+## Start here
+
+Read the governing restrictions below before working. From the checkout in PowerShell 7.7, retain one API object in a clean runspace. These examples use ordinary PowerShell values. You do not need to dot-source the compiler, inspect its assembly or construct internal types.
+
+```powershell
+$psc = & ./PSC.ps1 -Mode Api
+$psc.Describe('Compile').Parameters.Name
+$hit = $psc.Find('Get-SmaGraph').Pull(1)[0]
+$hit.Name, $hit.Line
+$doc = $psc.OpenDocument($psc.Script)
+$doc.Query('Declaration', 'SessionPrompt', 'PscApi', 1)[0].Target
+```
+
+Use a bounded declaration query first. For a cursor over a specific file use `$psc.OpenQuery(@($psc.Script), 'Declaration', 'Get-SmaGraph', '', '', 1).Pull(1)`. Retain the returned matches for navigation. Use the document's own current matches for edits. Never reconstruct an edit from rendered rows, line numbers or an earlier revision.
+
+Pay for a semantic graph when you need relationships. Opening PSC itself can take minutes. A file path limits acquisition to that file. A directory includes its source inventory. Reopening the same path in this API session returns the retained snapshot. After a source change use `RefreshProject()` and acquire fresh units. After changing the compiler start a fresh PowerShell process.
+
+```powershell
+$project = $psc.EnterProject($psc.Script)
+try {
+    $unit = $psc.SelectUnit('Get-SmaGraph')
+    $psc.Visit($unit)
+    $unit.Callees() | Select-Object To, Resolution, Reason
+    $psc.Breadcrumbs() | Select-Object Name, File, Line
+} finally {
+    $psc.CloseSession()
+}
+```
+
+Follow only bound endpoints. Use `$psc.Follow($site, $false)` for an outgoing site or `$psc.Follow($site, $true)` for an incoming site. A route belongs to its traversal. Multiple routes can reach the same unit. Keep the snapshot alive while querying sites. Names, coordinates and formatted signatures alone do not establish identity.
+
+For an interactive transcript use `$psc.EnterSession($false)`, then `?` for guidance. The host escape runs PowerShell and is subject to the same development restrictions. Full `Investigate` can compile and write artifacts. It is expensive and unsuitable for routine declaration lookup. Contract inspection alone establishes no lowering or execution guarantee.
+
+### Evidence and handoff
+
+Record the exact commit, host, PowerShell version, bounded question and reproducible calls. Distinguish observed behavior, hypotheses and verified equivalence. Include counterexamples, refusals and untested cases. Identify which work a timing covers, and separate cold acquisition, refresh and retained lookup. A missing toolchain is a blocked check. Never report it as a pass. Preserve user work and remove your own disposable artifacts.
+
+Use `$psc.Verify()` for compiler checks and exercise the changed path separately. When the public surface changes, regenerate `README.md` with `& ./PSC.ps1 -Mode Readme` from the checkout and verify its examples in a fresh host. Keep changes to the generator in PSC.ps1. Do not hand-edit its output.
+
 ## Object Model
 
 PSC adopts a recursively compositional object model. Objects are composed of objects. A composition is itself an object, governed by the same semantic rules as its constituents. No abstraction level is exempt from these principles.
@@ -105,7 +144,7 @@ Candidate canonical operations include Inspect, Search, Resolve, Compare, Write,
 
 Import and Export should stand independently of Assemble and Disassemble. Assemblers may consume those primitives, not own them. A source projection or roundtrip check is not a normal development workflow.
 
-The eventual README should derive from PSC's live capabilities and canonical source. Export Readme is a candidate presentation operation, not a separate documentation engine. What's New should derive from comparison of actual revisions, not another manually maintained history. The retained revision previously examined had a partly dynamic README generator, static guide and roadmap material, and no What's New section. Verify the current implementation before acting on that evidence.
+The generated README derives from PSC's live capabilities and canonical source. Keep What's New tied to actual revisions. Use the existing Readme mode and the live API rather than maintaining a second inventory.
 
 ### Transitional realization
 
