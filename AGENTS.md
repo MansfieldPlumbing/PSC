@@ -87,6 +87,19 @@ PSC derives expressive power from a limited number of robust, composable primiti
 
 ### STS and self-hosting
 
+STS is PSC's foundational type system and object model. Its runtime must progressively take over the foundational services PSC currently obtains from System.Private.CoreLib. CoreLib is a bootstrap dependency and a compatibility target. STS owns the meaning of a primitive even when a managed implementation supplies its storage or arithmetic. Map external identities at acquisition and realization boundaries. Preserve exact foreign identity where interoperability requires it.
+
+Use the smallest bootstrap that can describe and operate on its own definitions. Establish primitive values, layout and typed references, then the storage, leases and reclamation required to keep definitions and instances alive. Admit further faculties through those contracts as needed. Document every remaining host obligation and the operation that needs it. NativeAOT deployment alone does not demonstrate independence from CoreLib.
+
+#### First acceptance case for CoreLib independence
+
+Start with the existing signed scalar storage path. This is an implementation target. At revision `10ac031`, `ScriptTypeContract.ScalarStorageWidth` and `ScriptTypeReflection.ExactI32Reference` still recognize scalars through CLR assembly-qualified names.
+
+1. Represent signed I32 and I64 in STS itself. Acquire them directly and through the CLR adapter. After acquisition, require the same binding, range and layout decisions with CLR name resolution unavailable. Reject unresolved, unsigned and same-spelling impostors. Preserve exact CLR signature checks at the compatibility boundary.
+2. Exercise `SealStorageLayout` and `AllocateInstance` on fields I32, I64, I32 in that order. The existing four-byte slot layout requires offsets 0, 2, 4 and six slots including padding. Verify zero initialization, signed limits, overflow refusal without mutation, and rejection of a different definition with identical layout.
+3. Use the existing HandleTable and HandleCollector. Verify that withdrawal blocks new access, admitted use drains before reclamation, cleanup occurs once and a stale reference cannot access a reused slot. Keep generation encoding separate from semantic identity. Use Subsystem VOM and Revoke as prior art for these tests.
+4. Distinguish the managed proof from the independent proof. First demonstrate identical decisions without consulting CLR type names. Then run the same cases in a native realization without CoreLib, SMA, CoreCLR or ILC. Account for allocation, synchronization, error handling and cleanup supplied by the host. Preserve the managed compatibility tests.
+
 Use STS as the semantic authority, including when PSC examines itself. Acquire a declaration once, retain its relationships, and make each applicable operation independently available. Keep SMA syntax at the acquisition boundary as that migration proceeds. A managed assembly is a realization. Its file extension and metadata alone do not establish its authoring language or compiler.
 
 For a function projected by `$runtime.Compose($project, $name, $units)`, use `$project.SourceOf($member)` to recover the exact retained unit. Keep the project alive. The relative source file, file digest and declaration offset on the member identify a source coordinate within the project. They cannot grant access to a new snapshot or prove semantic equivalence. Do not construct or execute ad hoc inline ASTs to test lowering. Use PSC's admitted API and build paths. Report a missing entrance instead of bypassing it.
