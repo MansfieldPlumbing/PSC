@@ -85,6 +85,35 @@ PSC derives expressive power from a limited number of robust, composable primiti
 
 ## Migration and development discipline
 
+### STS and self-hosting
+
+Use STS as the semantic authority, including when PSC examines itself. Acquire a declaration once, retain its relationships, and make each applicable operation independently available. Keep SMA syntax at the acquisition boundary as that migration proceeds. A managed assembly is a realization. Its file extension and metadata alone do not establish its authoring language or compiler.
+
+For a function projected by `$runtime.Compose($project, $name, $units)`, use `$project.SourceOf($member)` to recover the exact retained unit. Keep the project alive. The relative source file, file digest and declaration offset on the member identify a source coordinate within the project. They cannot grant access to a new snapshot or prove semantic equivalence. Do not construct or execute ad hoc inline ASTs to test lowering. Use PSC's admitted API and build paths. Report a missing entrance instead of bypassing it.
+
+Retire transitional classes by moving behavior into reusable operations and qualifying their compositions. Preserve the ability to consume and emit classes for compatibility. Renaming a class does not retire it. Keep `-Mode` compatible for existing callers while moving operations out of exclusive dependence on the dispatcher. A newly acquired procedure must be usable without adding another centrally registered mode.
+
+Exercise this directly in the checkout with a matching runtime directory from the README. The selected compiler function is inspected without invoking it. Both checks should return True.
+
+```powershell
+$psc = & ./PSC.ps1
+$project = $psc.EnterProject($psc.Script)
+$unit = $psc.SelectUnit('Get-PscCoffAlignedSize')
+$runtime = $psc.OpenRuntime($directory)
+try {
+    $one = $runtime.Compose($project, 'Coff', @($unit)).Members[0]
+    $two = $runtime.Compose($project, 'Layout', @($unit)).Members[0]
+    [object]::ReferenceEquals($project.SourceOf($one), $unit)
+    $memberType = $one.GetType()
+} finally {
+    $runtime.Close()
+    $psc.CloseSession()
+}
+$memberType::SameSource($one, $two)
+```
+
+Keep separate evidence for compiling a faculty, rebuilding the complete compiler with PSC, running the rebuilt compiler without SMA, and bootstrapping without CoreCLR or ILC. For self-hosting, require the rebuilt compiler to build the next generation and pass conformance. Do not infer any of these milestones from another.
+
 This document is presently the project's deliberation space. The object model, purpose and explicit development restrictions are settled intent. Candidate names, proposed reductions, interface details, transport designs and realization strategies below remain open to scrutiny. They are not an implementation assignment or permission to redesign the system unilaterally. Do not confuse an illustrative command with an existing command, an aspiration with an implemented capability, or an example with a universal requirement.
 
 PSC is migrating from its original compiler implementation toward an independent development and execution system. It must progressively own its semantics and lowering, reduce dependence on SMA, CoreCLR, ILC and the C runtime, and retain compatibility with managed assemblies and applicable platform interfaces. Binary compatibility is not implementation dependency. Existing dependencies needed during migration are not permanent architectural requirements.
