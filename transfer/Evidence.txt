@@ -1,0 +1,3 @@
+PASS fresh typed graph, original payloads, scope, common source, competing estimates, supersession and expired lease
+PASS obsolete projection refused against live evidence, correction applies to held-out sample
+PASS truncated image, missing definition, foreign root and stale selection refused before replacement

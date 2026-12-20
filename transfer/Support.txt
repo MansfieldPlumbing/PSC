@@ -1,0 +1,3 @@
+PASS scope isolation, duplicate measurement refusal and withdrawal of the projection target
+PASS supplier dependencies, cycles, withdrawal, independent support, insufficient evidence and guarded projection
+PASS fresh process restored history, refused obsolete projection and used the same observations for a competing explanation

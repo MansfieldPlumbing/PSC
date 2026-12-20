@@ -1,0 +1,14 @@
+Base aafdec7 336 revised 336, differences 0 by Identity,Rule,Scope,Extent
+
+Count Name
+----- ----
+   27 CaselessSymbol
+    5 CaseSpelledTwoWays
+    3 CommaBindsFirst
+    6 EnumNameAsString
+    1 EnumNameByPattern
+    4 ExecutableAstMaterialization
+    1 LocalShadowsProperty
+  203 ScriptBlockExpression
+   83 ScriptBlockType
+    3 VariableClobbered

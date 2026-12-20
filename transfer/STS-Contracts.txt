@@ -1,0 +1,8 @@
+PASS 8 graphics contracts, array rank, receiver, sibling identity, stale and non-type rejection
+PASS inert acquisition after source removal, enum identity and duplicate rejection
+PASS STS I32/I64 identity, alignment, limits, overflow, definition checks and withdrawal without CLR names
+PASS STS source coordinates, exact reverse lookup, same-name separation and stale rejection
+PASS cross-file function composition, reuse, typed signatures, snapshot, collision and filter checks
+PASS existing console settings operations and hit coordinates
+PASS closed runtime refused acquisition
+PASS project prompts, single-file acquisition, navigation, completion, STS, switching, refresh and exit

@@ -1,0 +1,20 @@
+Guard messages containing finding at line, base 366 revised 366
+Differences after removing primary line positions and formatting spaces
+
+InputObject   : (script/function:Test-PscStaticOutputOrigin):$hasconstructioninTest-PscStaticOutputOrigin:setattoplevel,reassignedintheloopatline17876,readafteritatline17916;VariableClobbered:
+SideIndicator : =>
+
+InputObject   : (script/function:Get-PscFunctionOutputType):$hasvalueinGet-PscFunctionOutputType:setattoplevel,reassignedintheloopatline17967,readafteritatline17972;VariableClobbered:
+SideIndicator : =>
+
+InputObject   : (script/function:Export-LoweredAssembly):$nullinExport-LoweredAssembly:setattoplevel,reassignedintheloopatline28061,readafteritatline28138;CommaBindsFirst:
+SideIndicator : =>
+
+InputObject   : (script/function:Test-PscStaticOutputOrigin):$hasconstructioninTest-PscStaticOutputOrigin:setattoplevel,reassignedintheloopatline17743,readafteritatline17783;VariableClobbered:
+SideIndicator : <=
+
+InputObject   : (script/function:Get-PscFunctionOutputType):$hasvalueinGet-PscFunctionOutputType:setattoplevel,reassignedintheloopatline17834,readafteritatline17839;VariableClobbered:
+SideIndicator : <=
+
+InputObject   : (script/function:Export-LoweredAssembly):$nullinExport-LoweredAssembly:setattoplevel,reassignedintheloopatline27928,readafteritatline28005;CommaBindsFirst:
+SideIndicator : <=

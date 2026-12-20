@@ -1,0 +1,2 @@
+PASS retained unresolved site and two candidate contracts. One arity mismatch, one unresolved. Target requires binding or runtime observation.
+REPRO known PSC receiver with ZIP faculty declarations still loses nested scope
