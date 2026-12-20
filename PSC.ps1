@@ -7936,11 +7936,13 @@ class ScriptTypeReference {
         throw [ArgumentOutOfRangeException]::new('Bits')
     }
     # The adapter alone maps managed types. Source names never select a scalar.
-    static [ScriptTypeReferenceKind] ManagedKind([type]$Type){
-        if([object]::ReferenceEquals($Type,[int])){return [ScriptTypeReferenceKind]::I32}
-        if([object]::ReferenceEquals($Type,[long])){return [ScriptTypeReferenceKind]::I64}
-        if($null -eq $Type){return [ScriptTypeReferenceKind]::Unresolved}
-        return [ScriptTypeReferenceKind]::Clr
+    static [void] AcquireManaged([ScriptTypeReference]$Reference,[type]$Type){
+        if($null -eq $Type){return}
+        $Reference.ClrIdentity=$Type.AssemblyQualifiedName
+        if($Reference.Kind -ne [ScriptTypeReferenceKind]::Unresolved){return}
+        if([object]::ReferenceEquals($Type,[int])){$Reference.Kind=[ScriptTypeReferenceKind]::I32}
+        elseif([object]::ReferenceEquals($Type,[long])){$Reference.Kind=[ScriptTypeReferenceKind]::I64}
+        else{$Reference.Kind=[ScriptTypeReferenceKind]::Clr}
     }
     static [type] ManagedScalar([ScriptTypeReference]$Reference){
         if($null -eq $Reference){return $null}
@@ -11966,7 +11968,8 @@ class PscResidentDeclarationGraph {
             $reference.Kind=[ScriptTypeReferenceKind]::Generic
             [type]$generic=$Type.GetGenericTypeDefinition()
             if($generic.Assembly.IsDynamic){return $null}
-            $reference.Element=[ScriptTypeReference]::new();$reference.Element.Kind=[ScriptTypeReferenceKind]::Clr;$reference.Element.Spelling=$generic.FullName;$reference.Element.ClrIdentity=$generic.AssemblyQualifiedName
+            $reference.Element=[ScriptTypeReference]::new();$reference.Element.Spelling=$generic.FullName
+            [ScriptTypeReference]::AcquireManaged($reference.Element,$generic)
             [type[]]$arguments=$Type.GetGenericArguments();$reference.Arguments=[ScriptTypeReference[]]::new($arguments.Length)
             for([int]$i=0;$i -lt $arguments.Length;$i++){
                 $reference.Arguments[$i]=[PscResidentDeclarationGraph]::Reference($arguments[$i],$Owners)
@@ -11982,7 +11985,7 @@ class PscResidentDeclarationGraph {
             $reference.Kind=[ScriptTypeReferenceKind]::Source;$reference.Definition=$contracts[$slot.Item2];return $reference
         }
         if($Type.Assembly.IsDynamic){return $null}
-        $reference.Kind=[ScriptTypeReference]::ManagedKind($Type);$reference.ClrIdentity=$Type.AssemblyQualifiedName
+        [ScriptTypeReference]::AcquireManaged($reference,$Type)
         if([string]::IsNullOrEmpty($reference.ClrIdentity)){return $null};return $reference
     }
     # 0 absent, 1 found, 3 ambiguous, 4 invalid. The member slot refers to
@@ -12307,7 +12310,7 @@ class PscScriptTypeAcquisition {
     static [ScriptTypeReference] Reference([System.Management.Automation.Language.ITypeName]$Name,[Collections.Generic.Dictionary[string,ScriptTypeContract]]$Catalog,[type]$DefaultType){
         [ScriptTypeReference]$reference=[ScriptTypeReference]::new()
         $reference.Arguments=[ScriptTypeReference[]]::new(0)
-        if($null -eq $Name){$reference.Kind=[ScriptTypeReference]::ManagedKind($DefaultType);$reference.Spelling=$DefaultType.FullName;$reference.ClrIdentity=$DefaultType.AssemblyQualifiedName;return $reference}
+        if($null -eq $Name){[ScriptTypeReference]::AcquireManaged($reference,$DefaultType);$reference.Spelling=$DefaultType.FullName;return $reference}
         $reference.Spelling=$Name.FullName
         if([string]::IsNullOrEmpty($Name.AssemblyName) -and $Catalog.ContainsKey($Name.FullName)){$reference.Kind=[ScriptTypeReferenceKind]::Source;$reference.Definition=$Catalog[$Name.FullName];return $reference}
         if($Name -is [System.Management.Automation.Language.ArrayTypeName]){
@@ -12326,11 +12329,10 @@ class PscScriptTypeAcquisition {
         }
         [type]$resolved=$Name.GetReflectionType()
         if($null -ne $resolved){
-            $reference.ClrIdentity=$resolved.AssemblyQualifiedName
+            [ScriptTypeReference]::AcquireManaged($reference,$resolved)
             if($reference.Kind -eq [ScriptTypeReferenceKind]::Generic -and $resolved.IsGenericType){
-                $reference.Element.Kind=[ScriptTypeReferenceKind]::Clr;$reference.Element.ClrIdentity=$resolved.GetGenericTypeDefinition().AssemblyQualifiedName
+                [ScriptTypeReference]::AcquireManaged($reference.Element,$resolved.GetGenericTypeDefinition())
             }
-            if($reference.Kind -eq [ScriptTypeReferenceKind]::Unresolved){$reference.Kind=[ScriptTypeReference]::ManagedKind($resolved)}
         }
         return $reference
     }
@@ -12535,7 +12537,8 @@ function Get-ScriptTypeContract {
             $reference.Kind=[ScriptTypeReferenceKind]::Generic
             $generic=$Type.GetGenericTypeDefinition()
             if($generic.Assembly.IsDynamic){return $null}
-            $reference.Element=[ScriptTypeReference]::new();$reference.Element.Kind=[ScriptTypeReferenceKind]::Clr;$reference.Element.Spelling=$generic.FullName;$reference.Element.ClrIdentity=$generic.AssemblyQualifiedName
+            $reference.Element=[ScriptTypeReference]::new();$reference.Element.Spelling=$generic.FullName
+            [ScriptTypeReference]::AcquireManaged($reference.Element,$generic)
             $arguments=$Type.GetGenericArguments();$reference.Arguments=[ScriptTypeReference[]]::new($arguments.Length)
             for($i=0;$i -lt $arguments.Length;$i++){
                 $reference.Arguments[$i]=ConvertTo-PscBindingReference $arguments[$i] $Scopes
@@ -12555,7 +12558,7 @@ function Get-ScriptTypeContract {
             }
         }
         if($Type.Assembly.IsDynamic){return $null}
-        $reference.Kind=[ScriptTypeReference]::ManagedKind($Type);$reference.ClrIdentity=$Type.AssemblyQualifiedName
+        [ScriptTypeReference]::AcquireManaged($reference,$Type)
         if(!$reference.ClrIdentity){return $null};return $reference
     }
     # This is a CLR realization adapter, not a semantic binding operation. Only
