@@ -1,5 +1,8 @@
 #requires -Version 7.7
-param([Parameter(Mandatory)][string] $RuntimeDirectory)
+param(
+    [Parameter(Mandatory)][string] $RuntimeDirectory,
+    [string] $Compiler
+)
 
 $ErrorActionPreference = 'Stop'
 $image = (Resolve-Path -LiteralPath (Join-Path $RuntimeDirectory DiscoveryMechanisms.dll)).Path
@@ -118,3 +121,160 @@ if (![InquiryOrigin]::Supported($live).Contains($cycle) -or
     throw 'A cycle failed to propagate external support or supplied its own justification'
 }
 'PASS alternative derivations, transitive support, withdrawal and readmission, independent origins, missing or substituted suppliers, and cycles'
+
+$incidence = [InquiryOrigin]::Dependents($live)
+$admitted = [InquiryOrigin]::Establish($incidence)
+if (!$admitted.SetEquals([InquiryOrigin]::Supported($live))) { throw 'Initial support differs from the complete path' }
+$before = [InquiryJudgment]::Compare($scope,$expected,$candidate,$samples,$live,$null)
+$independentSample = [InquiryCase]::new()
+$independentSample.Referent = [object]::new()
+$independentSample.Context = $scope
+$independentSample.Block = [InquiryBlock]::new()
+$independentSample.Block.Owner = $independentSample.Referent
+$independentSample.Block.Roots = @($independent)
+$independentSample.Readings = foreach ($axis in $expected,$candidate) {
+    $reading = [InquiryReading]::new()
+    $reading.Axis = $axis
+    $reading.Observation = $independentSample.Referent
+    $reading.Value = 3
+    $reading
+}
+$unrelated = [InquiryJudgment]::Compare($scope,$expected,$candidate,@($samples[1],$independentSample),$live,$null)
+if ($unrelated.Reliance -ne 'ObservedScope') { throw 'The independent inquiry was not established' }
+
+# The cyclic alternative was sustained by the first derivation. Removing
+# that source cannot let the cycle and its earlier result justify each other.
+$recording.Suspended = $true
+$changed = [InquiryOrigin]::Reconsider($incidence,$admitted,@($recording))
+$cycleDependents = [InquiryOrigin[]]@($recording,$first,$result,$downstream,$cycle)
+if (!$changed.SetEquals($cycleDependents) -or !$admitted.Contains($independent) -or
+    !$admitted.SetEquals([InquiryOrigin]::Supported($live))) {
+    throw 'Incremental withdrawal retained the cycle or affected unrelated support'
+}
+$blocked = [InquiryJudgment]::ReconsiderSupport($before,$admitted,$changed)
+if ($blocked.Reliance -ne 'Insufficient' -or $blocked.Evidence.Length -ne 1 -or
+    ![object]::ReferenceEquals($blocked.Evidence[0],$samples[1]) -or
+    ![object]::ReferenceEquals($blocked.Trigger,$before) -or
+    ![object]::ReferenceEquals([InquiryJudgment]::ReconsiderSupport($unrelated,$admitted,$changed),$unrelated)) {
+    throw 'The independent observation or judgment history was lost'
+}
+
+$recording.Suspended = $false
+$changed = [InquiryOrigin]::Reconsider($incidence,$admitted,@($recording,$recording))
+if (!$changed.SetEquals($cycleDependents) -or !$admitted.SetEquals([InquiryOrigin]::Supported($live))) {
+    throw 'Readmission did not recover the same support'
+}
+$restored = [InquiryJudgment]::ReconsiderSupport($blocked,$admitted,$changed)
+if ($restored.Reliance -ne 'ObservedScope' -or $restored.Version -ne 3 -or
+    ![object]::ReferenceEquals($restored.Evidence[0],$samples[0])) {
+    throw 'The inquiry did not recover its original observation'
+}
+try {
+    $null = [InquiryJudgment]::Reconsider($before,$samples,$admitted)
+    throw 'A superseded conclusion became current again'
+} catch {
+    if ($_.Exception.GetBaseException() -isnot [ArgumentException]) { throw }
+}
+
+# Replacing one path with its independent alternative does not change the
+# conclusion or propagate a withdrawal to the relationships depending on it.
+$transcript.Suspended = $false
+$recording.Suspended = $true
+$changed = [InquiryOrigin]::Reconsider($incidence,$admitted,@($recording,$transcript))
+if (!$changed.SetEquals([InquiryOrigin[]]@($recording,$first,$transcript,$second)) -or
+    !$admitted.SetEquals([InquiryOrigin]::Supported($live)) -or
+    ![object]::ReferenceEquals([InquiryJudgment]::ReconsiderSupport($restored,$admitted,$changed),$restored) -or
+    ![object]::ReferenceEquals([InquiryJudgment]::Read($restored,$target,$samples,$live),$target.Readings[1])) {
+    throw 'Switching the supporting path invalidated a still-justified result'
+}
+
+$target.Readings[1].Value = 4
+$challenged = [InquiryJudgment]::Reconsider($restored,($samples + $target),$admitted)
+if ($challenged.Reliance -ne 'Demoted' -or $challenged.Losses -ne 1 -or
+    ![object]::ReferenceEquals($challenged.Evidence[2],$target)) {
+    throw 'A new contradictory observation did not supersede the conclusion'
+}
+'PASS retained incidence, incremental withdrawal and readmission, unchanged observations, judgment history, and live contradiction'
+
+if ($Compiler) {
+    $dir = [IO.Directory]::CreateTempSubdirectory('psc-inquiry-source-')
+    $path = Join-Path $dir.FullName 'Calls.ps1'
+    $api = & $Compiler -Mode Api
+    $runtime = $null
+    try {
+        [IO.File]::WriteAllText($path,@'
+function FirstLeaf { 1 }
+function SecondLeaf { 2 }
+function CallFirst { FirstLeaf }
+function CallSecond { SecondLeaf }
+function CallBoth { FirstLeaf; SecondLeaf }
+'@)
+        $project = $api.EnterProject($path)
+        $runtime = $api.OpenRuntime((Resolve-Path -LiteralPath $RuntimeDirectory).Path)
+        $units = @($api.SelectUnit('CallFirst'),$api.SelectUnit('CallSecond'),$api.SelectUnit('CallBoth'))
+        $contract = $runtime.Compose($project,'Calls',$units)
+        $declared = [InquiryAxis]::new()
+        $declared.SemanticMember = $contract
+        $measured = [InquiryAxis]::new()
+        $measured.SemanticMember = $project
+        $roots = [Collections.Generic.List[InquiryOrigin]]::new()
+        $observations = for ($i = 0; $i -lt $contract.Members.Length; $i++) {
+            $member = $contract.Members[$i]
+            $unit = $project.SourceOf($member)
+            if (!$member.Operation -or ![object]::ReferenceEquals($unit,$units[$i])) {
+                throw 'The observation lost its retained STS declaration'
+            }
+            $calls = $unit.Callees()
+            foreach ($call in $calls) {
+                $api.Visit($unit)
+                if ($null -eq $api.Follow($call,$false)) { throw 'Expected a bound call witness' }
+            }
+            $origin = [InquiryOrigin]::new()
+            $origin.Source = $unit
+            $roots.Add($origin)
+            $observation = [InquiryCase]::new()
+            $observation.Referent = $unit
+            $observation.Context = $project
+            $observation.Block = [InquiryBlock]::new()
+            $observation.Block.Owner = $unit
+            $observation.Block.Roots = @($origin)
+            $claim = [InquiryReading]::new()
+            $claim.Axis = $declared
+            $claim.Observation = $member
+            $claim.Value = 1
+            $witness = [InquiryReading]::new()
+            $witness.Axis = $measured
+            $witness.Observation = $unit
+            $witness.Coordinate = $calls
+            $witness.Value = $calls.Length
+            $observation.Readings = @($claim,$witness)
+            $observation
+        }
+        $counterexample = $roots[2]
+        $counterexample.Suspended = $true
+        $topology = [InquiryOrigin]::Dependents($roots.ToArray())
+        $support = [InquiryOrigin]::Establish($topology)
+        $oneCall = [InquiryJudgment]::Compare($project,$declared,$measured,$observations,$roots.ToArray(),$null)
+        if ($oneCall.Reliance -ne 'ObservedScope') { throw 'Two observed declarations did not corroborate the claim' }
+        $counterexample.Suspended = $false
+        $delta = [InquiryOrigin]::Reconsider($topology,$support,@($counterexample))
+        $refuted = [InquiryJudgment]::ReconsiderSupport($oneCall,$support,$delta)
+        if ($refuted.Reliance -ne 'Demoted' -or
+            ![object]::ReferenceEquals($refuted.Evidence[0],$oneCall.Evidence[0]) -or
+            ![object]::ReferenceEquals($refuted.Evidence[2].Referent,$units[2])) {
+            throw 'The retained inquiry lost independent evidence or ignored the competing declaration'
+        }
+        $counterexample.Suspended = $true
+        $delta = [InquiryOrigin]::Reconsider($topology,$support,@($counterexample))
+        $reopened = [InquiryJudgment]::ReconsiderSupport($refuted,$support,$delta)
+        if ($reopened.Reliance -ne 'ObservedScope' -or $reopened.Version -ne 3) {
+            throw 'Withdrawing the competing evidence did not restore the applicable conclusion'
+        }
+        'PASS retained PSC call witnesses, STS declaration identity, incremental contradiction, and retained independent observations'
+    } finally {
+        if ($null -ne $runtime) { $runtime.Close() }
+        $api.CloseSession()
+        [IO.File]::Delete($path)
+        $dir.Delete()
+    }
+}

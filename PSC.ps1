@@ -9440,30 +9440,87 @@ class InquiryOrigin {
     [InquiryOrigin[]] $Derivations
     [bool] $Suspended
 
-    # A cycle alone cannot establish support. Only supplied live origins
-    # participate, including when a previously known supplier is absent.
-    static [Collections.Generic.HashSet[InquiryOrigin]] Supported([InquiryOrigin[]]$Origins){
-        [Collections.Generic.HashSet[InquiryOrigin]]$admitted=[Collections.Generic.HashSet[InquiryOrigin]]::new()
-        [bool]$changed=$true
-        while($changed){
-            $changed=$false
-            foreach($item in $Origins){
-                if($null -eq $item -or $null -eq $item.Source -or $item.Suspended -or $null -eq $item.Requires -or $admitted.Contains($item)){continue}
-                [bool]$ready=$true
-                foreach($dependency in $item.Requires){
-                    if(!$admitted.Contains($dependency)){$ready=$false;break}
-                }
-                if(!$ready){continue}
-                if($null -ne $item.Derivations){
-                    $ready=$false
-                    foreach($path in $item.Derivations){
-                        if($admitted.Contains($path)){$ready=$true;break}
-                    }
-                }
-                if($ready){$null=$admitted.Add($item);$changed=$true}
+    # Retain incidence for this live topology. Absent suppliers stay absent.
+    static [Collections.Generic.Dictionary[InquiryOrigin,Collections.Generic.List[InquiryOrigin]]] Dependents([InquiryOrigin[]]$Origins){
+        [Collections.Generic.Dictionary[InquiryOrigin,Collections.Generic.List[InquiryOrigin]]]$index=[Collections.Generic.Dictionary[InquiryOrigin,Collections.Generic.List[InquiryOrigin]]]::new()
+        foreach($origin in $Origins){
+            if($null -ne $origin -and !$index.ContainsKey($origin)){
+                $index.Add($origin,[Collections.Generic.List[InquiryOrigin]]::new())
             }
         }
+        foreach($origin in $index.Keys){
+            [InquiryOrigin]::Link($index,$origin,$origin.Requires)
+            [InquiryOrigin]::Link($index,$origin,$origin.Derivations)
+        }
+        return $index
+    }
+
+    hidden static [void] Link([Collections.Generic.Dictionary[InquiryOrigin,Collections.Generic.List[InquiryOrigin]]]$Index,[InquiryOrigin]$Origin,[InquiryOrigin[]]$Suppliers){
+        if($null -eq $Suppliers){return}
+        foreach($supplier in $Suppliers){
+            if($null -ne $supplier -and $Index.ContainsKey($supplier)){$Index[$supplier].Add($Origin)}
+        }
+    }
+
+    hidden static [bool] Justified([InquiryOrigin]$Origin,[Collections.Generic.HashSet[InquiryOrigin]]$Admitted){
+        if($null -eq $Origin.Source -or $Origin.Suspended -or $null -eq $Origin.Requires){return $false}
+        foreach($supplier in $Origin.Requires){if(!$Admitted.Contains($supplier)){return $false}}
+        if($null -eq $Origin.Derivations){return $true}
+        foreach($path in $Origin.Derivations){if($Admitted.Contains($path)){return $true}}
+        return $false
+    }
+
+    hidden static [void] Admit([Collections.Generic.Queue[InquiryOrigin]]$Pending,[Collections.Generic.Dictionary[InquiryOrigin,Collections.Generic.List[InquiryOrigin]]]$Index,[Collections.Generic.HashSet[InquiryOrigin]]$Admitted){
+        while($Pending.Count -gt 0){
+            [InquiryOrigin]$origin=$Pending.Dequeue()
+            if($Admitted.Contains($origin) -or ![InquiryOrigin]::Justified($origin,$Admitted)){continue}
+            $null=$Admitted.Add($origin)
+            foreach($dependent in $Index[$origin]){
+                if(!$Admitted.Contains($dependent)){$Pending.Enqueue($dependent)}
+            }
+        }
+    }
+
+    static [Collections.Generic.HashSet[InquiryOrigin]] Supported([InquiryOrigin[]]$Origins){
+        return [InquiryOrigin]::Establish([InquiryOrigin]::Dependents($Origins))
+    }
+
+    static [Collections.Generic.HashSet[InquiryOrigin]] Establish([Collections.Generic.Dictionary[InquiryOrigin,Collections.Generic.List[InquiryOrigin]]]$Index){
+        [Collections.Generic.HashSet[InquiryOrigin]]$admitted=[Collections.Generic.HashSet[InquiryOrigin]]::new()
+        [Collections.Generic.Queue[InquiryOrigin]]$pending=[Collections.Generic.Queue[InquiryOrigin]]::new()
+        foreach($origin in $Index.Keys){$pending.Enqueue($origin)}
+        [InquiryOrigin]::Admit($pending,$Index,$admitted)
         return $admitted
+    }
+
+    # Account for availability changes on one retained topology. Reacquire
+    # incidence when its membership or supplier relationships change.
+    # Clear the affected closure before starting it again so an old cycle
+    # cannot retain support after the last independent path is withdrawn.
+    static [Collections.Generic.HashSet[InquiryOrigin]] Reconsider([Collections.Generic.Dictionary[InquiryOrigin,Collections.Generic.List[InquiryOrigin]]]$Index,[Collections.Generic.HashSet[InquiryOrigin]]$Admitted,[InquiryOrigin[]]$Changed){
+        [Collections.Generic.HashSet[InquiryOrigin]]$affected=[Collections.Generic.HashSet[InquiryOrigin]]::new()
+        [Collections.Generic.Queue[InquiryOrigin]]$pending=[Collections.Generic.Queue[InquiryOrigin]]::new()
+        foreach($origin in $Changed){
+            if($null -eq $origin -or !$Index.ContainsKey($origin)){throw [ArgumentException]::new('Changed origin is outside the retained topology')}
+            if($affected.Add($origin)){$pending.Enqueue($origin)}
+        }
+        while($pending.Count -gt 0){
+            foreach($dependent in $Index[$pending.Dequeue()]){
+                if($affected.Add($dependent)){$pending.Enqueue($dependent)}
+            }
+        }
+
+        [Collections.Generic.HashSet[InquiryOrigin]]$prior=[Collections.Generic.HashSet[InquiryOrigin]]::new()
+        foreach($origin in $affected){
+            if($Admitted.Remove($origin)){$null=$prior.Add($origin)}
+            $pending.Enqueue($origin)
+        }
+        [InquiryOrigin]::Admit($pending,$Index,$Admitted)
+        [Collections.Generic.HashSet[InquiryOrigin]]$difference=[Collections.Generic.HashSet[InquiryOrigin]]::new()
+        foreach($origin in $affected){
+            if($prior.Contains($origin) -ne $Admitted.Contains($origin)){$null=$difference.Add($origin)}
+        }
+        return $difference
     }
 }
 
@@ -9554,22 +9611,50 @@ class InquiryJudgment {
     [InquiryAxis] $Observed
     [InquiryAxis] $Candidate
     hidden [bool] $Superseded
+
+    static [InquiryJudgment] Compare([object]$Context,[InquiryAxis]$Expected,[InquiryAxis]$Alternative,[InquiryCase[]]$Cases,[InquiryOrigin[]]$Live,[InquiryJudgment]$Prior){
+        return [InquiryJudgment]::CompareSupported($Context,$Expected,$Alternative,$Cases,[InquiryOrigin]::Supported($Live),$Prior)
+    }
+
+    # Use the current support of the retained inquiry and the caller's current cases.
+    static [InquiryJudgment] Reconsider([InquiryJudgment]$Prior,[InquiryCase[]]$Cases,[Collections.Generic.HashSet[InquiryOrigin]]$Available){
+        if($null -eq $Prior -or $Prior.Superseded -or $null -eq $Available){throw [ArgumentException]::new('A current inquiry and its live support are required')}
+        return [InquiryJudgment]::CompareSupported($Prior.Scope,$Prior.Observed,$Prior.Candidate,$Cases,$Available,$Prior)
+    }
+
+    # The cases and measurements are retained for a support-only update.
+    # An unavailable case may become live, so test all candidates.
+    static [InquiryJudgment] ReconsiderSupport([InquiryJudgment]$Prior,[Collections.Generic.HashSet[InquiryOrigin]]$Available,[Collections.Generic.HashSet[InquiryOrigin]]$Changed){
+        if($null -eq $Prior -or $Prior.Superseded -or $null -eq $Available -or $null -eq $Changed){throw [ArgumentException]::new('A current inquiry and its support change are required')}
+        if($Changed.Count -eq 0){return $Prior}
+        foreach($sample in $Prior.Cases){
+            if($null -eq $sample -or $sample.Synthetic -or ![object]::ReferenceEquals($sample.Context,$Prior.Scope)){continue}
+            if($null -eq $sample.Block -or $null -eq $sample.Block.Roots){continue}
+            foreach($root in $sample.Block.Roots){
+                if($Changed.Contains($root)){return [InquiryJudgment]::Reconsider($Prior,$Prior.Cases,$Available)}
+            }
+        }
+        return $Prior
+    }
+
     # Exact agreement in one observed scope. Replays cannot corroborate
     # their sampling unit. Any live contradiction defeats exact agreement.
-    static [InquiryJudgment] Compare([object]$Context,[InquiryAxis]$Expected,[InquiryAxis]$Alternative,[InquiryCase[]]$Cases,[InquiryOrigin[]]$Live,[InquiryJudgment]$Prior){
+    hidden [InquiryCase[]] $Cases = @()
+
+    hidden static [InquiryJudgment] CompareSupported([object]$Context,[InquiryAxis]$Expected,[InquiryAxis]$Alternative,[InquiryCase[]]$Cases,[Collections.Generic.HashSet[InquiryOrigin]]$Available,[InquiryJudgment]$Prior){
         if($null -eq $Context -or $null -eq $Expected -or $null -eq $Alternative -or [object]::ReferenceEquals($Expected,$Alternative)){throw [ArgumentException]::new('Distinct axes and a scope are required')}
         [InquiryJudgment]$next=[InquiryJudgment]::new()
+        if($null -ne $Cases){$next.Cases=[InquiryCase[]]$Cases.Clone()}
         $next.Scope=$Context;$next.Observed=$Expected;$next.Candidate=$Alternative
         $next.At=[datetime]::UtcNow;$next.Version=1
         if($null -ne $Prior){
             if(![object]::ReferenceEquals($Context,$Prior.Scope) -or ![object]::ReferenceEquals($Expected,$Prior.Observed) -or ![object]::ReferenceEquals($Alternative,$Prior.Candidate)){throw [ArgumentException]::new('Different inquiry')}
             $next.Trigger=$Prior;$next.Version=$Prior.Version+1
         }
-        [Collections.Generic.HashSet[InquiryOrigin]]$available=[InquiryOrigin]::Supported($Live)
         [Collections.Generic.List[InquiryCase]]$used=[Collections.Generic.List[InquiryCase]]::new()
-        [Collections.Generic.HashSet[object]]$owners=[Collections.Generic.HashSet[object]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)
-        foreach($sample in $Cases){
-            if(![InquiryCase]::Available($sample,$Context,$available)){continue}
+        [Collections.Generic.HashSet[object]]$owners=[Collections.Generic.HashSet[object]]::new([System.Collections.Generic.ReferenceEqualityComparer]::Instance)
+        foreach($sample in $next.Cases){
+            if(![InquiryCase]::Available($sample,$Context,$Available)){continue}
             $used.Add($sample)
             [InquiryReading]$left=[InquiryCase]::Measurement($sample,$Expected)
             [InquiryReading]$right=[InquiryCase]::Measurement($sample,$Alternative)
@@ -9585,13 +9670,15 @@ class InquiryJudgment {
         if($null -ne $Prior){$Prior.Superseded=$true}
         return $next
     }
+
     # Recheck even a previously successful judgment against the caller's
     # current evidence. This projection does not authorize a compiler binding.
     static [InquiryReading] Read([InquiryJudgment]$Proposal,[InquiryCase]$Target,[InquiryCase[]]$Cases,[InquiryOrigin[]]$Live){
         if($null -eq $Proposal -or $Proposal.Superseded -or $Proposal.Reliance -ne [InquiryReliance]::ObservedScope){throw [InvalidOperationException]::new('Current justification required')}
-        [InquiryJudgment]$current=[InquiryJudgment]::Compare($Proposal.Scope,$Proposal.Observed,$Proposal.Candidate,$Cases,$Live,$null)
+        [Collections.Generic.HashSet[InquiryOrigin]]$available=[InquiryOrigin]::Supported($Live)
+        [InquiryJudgment]$current=[InquiryJudgment]::CompareSupported($Proposal.Scope,$Proposal.Observed,$Proposal.Candidate,$Cases,$available,$null)
         if($current.Reliance -ne [InquiryReliance]::ObservedScope){throw [InvalidOperationException]::new($current.Reason)}
-        if(![InquiryCase]::Available($Target,$current.Scope,[InquiryOrigin]::Supported($Live))){throw [InvalidOperationException]::new('Target outside live scope')}
+        if(![InquiryCase]::Available($Target,$current.Scope,$available)){throw [InvalidOperationException]::new('Target outside live scope')}
         [InquiryReading]$reading=[InquiryCase]::Measurement($Target,$current.Candidate)
         if($null -eq $reading){throw [InvalidOperationException]::new('Missing candidate reading')}
         return $reading

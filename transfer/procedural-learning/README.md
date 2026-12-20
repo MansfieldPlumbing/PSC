@@ -37,7 +37,7 @@ Git verified the existing `Complete.bundle` in the local evidence directory `C:/
 | Donor operation family | Destination and remaining qualification |
 |---|---|
 | Canonical source or execution bearings, indexed incidence and bound navigation | PSC already possesses snapshot-owned semantic units and bound call traversal. Extend that capability where a typed relation belongs to runtime observations or evidence. The Alice comparison requires preserving four alternative intervals and following only separating references, then keeping support blocked until the live alternatives are reacquired. Source navigation alone covers a different contract. |
-| Supplier withdrawal, re-evaluation and readmission | PSC already possesses conjunctive support over live origins, including refusals for unsupported cycles. A derivation can use any established observation path, with conjunctive requirements inside each path. The [derivation fixture](Test-Derivation.ps1) covers typed alternative paths, loss of a shared supplier, absent sources, identity and cycles. Providence also caches support and invalidates the cache on changes, maintains live judgments, and reschedules work. Those contracts require further qualification. |
+| Supplier withdrawal, re-evaluation and readmission | PSC retains reverse incidence for a live topology. A support update re-establishes the affected closure and returns the origins whose support changed. Judgments that use none of those origins retain their identity. The [derivation fixture](Test-Derivation.ps1) covers alternate paths, cycles, independent judgments and support changes to retained PSC call evidence. Topology changes still require fresh incidence. Providence still owns observation dispatch, further work selection and its historical archive lifecycle. |
 | Comparison, corroboration, alternatives and supersession | DiscoveryMechanisms owns scoped measurement agreement and live contradiction. Extend structural comparison for readable slots, shared object identity, newly allocated values, and distinct candidate partitions. Preserve the first-match failure, duplicate readings, repeat-owner control, scope isolation and Unicode contradiction. |
 | Applicability and dispatch of published observations | STS owns managed acquisition, binding and applicable contracts. Existing PSC composition can retain the contract and canonical receiver. Receiver-specific dependency selection, wrong-execution refusal, reuse of shared clocks, failure and retry, and counters used to prove avoided invocation require qualification on the same contract. CLR name prefixes and parallel type/key indexes are retirement candidates once that path passes. |
 | Scheduling and investigative direction | Extend existing capabilities for dependency readiness and bounded delivery of work with reconsideration. Preserve observation deduplication, retry after readmission, separate structural and focused work, and pending work that resumes only when its owner returns. Recorded disagreement-based probe selection and frozen prospective probes in the entity and acoustic inquiries are qualification evidence. |
@@ -59,11 +59,13 @@ $compiler = (Resolve-Path ./PSC.ps1).Path
 $runtime = [IO.Directory]::CreateTempSubdirectory('psc-retirement-').FullName
 pwsh -NoProfile -File $compiler -Mode BuildRuntime -RuntimeDirectory $runtime
 if ($LASTEXITCODE) { throw 'Runtime build failed' }
-pwsh -NoProfile -File ./transfer/procedural-learning/Test-Derivation.ps1 -RuntimeDirectory $runtime
+pwsh -NoProfile -File ./transfer/procedural-learning/Test-Derivation.ps1 -RuntimeDirectory $runtime -Compiler $compiler
 if ($LASTEXITCODE) { throw 'Derivation qualification failed' }
 pwsh -NoProfile -File ./transfer/procedural-learning/Test-ProvidenceEvidence.ps1 -Compiler $compiler -RuntimeDirectory $runtime
 if ($LASTEXITCODE) { throw 'Evidence restoration qualification failed' }
 ~~~
+
+The incremental support qualification ran on Windows x64 NT 10.0.28000.0 with PowerShell 7.7.0 and .NET 11.0.0. In a fresh process PSC composed retained STS declarations, compared two corroborating call witnesses, admitted a contradictory declaration, and reconsidered the claim while retaining the original observations. Withdrawing the contradictory evidence restored the claim. The typed graph restoration regression and Pwsh's signed-storage and lifetime checks also passed. Support updates in this check are sequential and use fixed supplier relationships within each topology.
 
 ## Qualification of alternative derivations
 
