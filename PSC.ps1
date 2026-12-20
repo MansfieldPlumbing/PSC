@@ -9432,8 +9432,28 @@ class InquiryPredictiveScalar {
 }
 
 class InquiryOrigin {
-    [object] $Source               # Actual source object/identity (not a copy of its values)
-    [object] $EvidenceFamily       # audited shared provenance identity; not a sampling block
+    [object] $Source
+    [object] $EvidenceFamily
+    [InquiryOrigin[]] $Requires = @()
+    [bool] $Suspended
+    # A cycle alone cannot establish support. Only the supplied live origins
+    # participate, including when a previously known supplier is absent.
+    static [Collections.Generic.HashSet[InquiryOrigin]] Supported([InquiryOrigin[]]$Origins){
+        [Collections.Generic.HashSet[InquiryOrigin]]$admitted=[Collections.Generic.HashSet[InquiryOrigin]]::new()
+        [bool]$changed=$true
+        while($changed){
+            $changed=$false
+            foreach($item in $Origins){
+                if($null -eq $item -or $null -eq $item.Source -or $item.Suspended -or $null -eq $item.Requires -or $admitted.Contains($item)){continue}
+                [bool]$ready=$true
+                foreach($dependency in $item.Requires){
+                    if(!$admitted.Contains($dependency)){$ready=$false;break}
+                }
+                if($ready){$null=$admitted.Add($item);$changed=$true}
+            }
+        }
+        return $admitted
+    }
 }
 
 class InquiryBlock {
@@ -9451,7 +9471,7 @@ class InquiryReading {
 
 class InquiryCase {
     [object] $Referent
-    [object] $Context              # typed identity, e.g. acquired context / CLR enum value
+    [object] $Context
     [InquiryBlock] $Block
     [InquiryReading[]] $Readings = @()
     [bool] $Synthetic
@@ -9460,6 +9480,22 @@ class InquiryCase {
             if ([object]::ReferenceEquals($reading.Axis, $Axis)) { return $reading }
         }
         return $null
+    }
+    static [bool] Available([InquiryCase]$Case,[object]$Scope,[Collections.Generic.HashSet[InquiryOrigin]]$Supported){
+        if($null -eq $Case -or $Case.Synthetic -or ![object]::ReferenceEquals($Case.Context,$Scope)){return $false}
+        [InquiryBlock]$unit=$Case.Block
+        if($null -eq $unit -or $null -eq $unit.Owner -or $null -eq $unit.Roots -or $unit.Roots.Length -eq 0){return $false}
+        foreach($root in $unit.Roots){if(!$Supported.Contains($root)){return $false}}
+        return $true
+    }
+    static [InquiryReading] Measurement([InquiryCase]$Case,[InquiryAxis]$Axis){
+        [InquiryReading]$result=$null
+        foreach($item in $Case.Readings){
+            if($null -eq $item -or ![object]::ReferenceEquals($item.Axis,$Axis)){continue}
+            if($null -ne $result -or ![double]::IsFinite($item.Value)){return $null}
+            $result=$item
+        }
+        return $result
     }
 }
 
@@ -9503,6 +9539,52 @@ class InquiryJudgment {
     [InquiryCase[]] $Evidence = @()
     [string] $Reason
     [InquiryJudgment] $Trigger
+    [object] $Scope
+    [InquiryAxis] $Observed
+    [InquiryAxis] $Candidate
+    hidden [bool] $Superseded
+    # Exact agreement in one observed scope. Replays cannot corroborate
+    # their sampling unit. Any live contradiction defeats exact agreement.
+    static [InquiryJudgment] Compare([object]$Context,[InquiryAxis]$Expected,[InquiryAxis]$Alternative,[InquiryCase[]]$Cases,[InquiryOrigin[]]$Live,[InquiryJudgment]$Prior){
+        if($null -eq $Context -or $null -eq $Expected -or $null -eq $Alternative -or [object]::ReferenceEquals($Expected,$Alternative)){throw [ArgumentException]::new('Distinct axes and a scope are required')}
+        [InquiryJudgment]$next=[InquiryJudgment]::new()
+        $next.Scope=$Context;$next.Observed=$Expected;$next.Candidate=$Alternative
+        $next.At=[datetime]::UtcNow;$next.Version=1
+        if($null -ne $Prior){
+            if(![object]::ReferenceEquals($Context,$Prior.Scope) -or ![object]::ReferenceEquals($Expected,$Prior.Observed) -or ![object]::ReferenceEquals($Alternative,$Prior.Candidate)){throw [ArgumentException]::new('Different inquiry')}
+            $next.Trigger=$Prior;$next.Version=$Prior.Version+1
+        }
+        [Collections.Generic.HashSet[InquiryOrigin]]$available=[InquiryOrigin]::Supported($Live)
+        [Collections.Generic.List[InquiryCase]]$used=[Collections.Generic.List[InquiryCase]]::new()
+        [Collections.Generic.HashSet[object]]$owners=[Collections.Generic.HashSet[object]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)
+        foreach($sample in $Cases){
+            if(![InquiryCase]::Available($sample,$Context,$available)){continue}
+            $used.Add($sample)
+            [InquiryReading]$left=[InquiryCase]::Measurement($sample,$Expected)
+            [InquiryReading]$right=[InquiryCase]::Measurement($sample,$Alternative)
+            if($null -eq $left -or $null -eq $right){$next.MissingOutcomes++;continue}
+            if($left.Value -ne $right.Value){$next.Losses++}
+            elseif($owners.Add($sample.Block.Owner)){$next.Wins++}
+        }
+        $next.Evidence=$used.ToArray()
+        $next.IndependentBlocks=$owners.Count
+        if($next.Losses -gt 0){$next.Reliance=[InquiryReliance]::Demoted;$next.Reason='Contradicted in observed scope'}
+        elseif($next.MissingOutcomes -gt 0 -or $owners.Count -lt 2){$next.Reliance=[InquiryReliance]::Insufficient;$next.Reason='Two complete independent blocks required'}
+        else{$next.Reliance=[InquiryReliance]::ObservedScope;$next.Reason='Exact agreement in observed scope'}
+        if($null -ne $Prior){$Prior.Superseded=$true}
+        return $next
+    }
+    # Recheck even a previously successful judgment against the caller's
+    # current evidence. This projection does not authorize a compiler binding.
+    static [InquiryReading] Read([InquiryJudgment]$Proposal,[InquiryCase]$Target,[InquiryCase[]]$Cases,[InquiryOrigin[]]$Live){
+        if($null -eq $Proposal -or $Proposal.Superseded -or $Proposal.Reliance -ne [InquiryReliance]::ObservedScope){throw [InvalidOperationException]::new('Current justification required')}
+        [InquiryJudgment]$current=[InquiryJudgment]::Compare($Proposal.Scope,$Proposal.Observed,$Proposal.Candidate,$Cases,$Live,$null)
+        if($current.Reliance -ne [InquiryReliance]::ObservedScope){throw [InvalidOperationException]::new($current.Reason)}
+        if(![InquiryCase]::Available($Target,$current.Scope,[InquiryOrigin]::Supported($Live))){throw [InvalidOperationException]::new('Target outside live scope')}
+        [InquiryReading]$reading=[InquiryCase]::Measurement($Target,$current.Candidate)
+        if($null -eq $reading){throw [InvalidOperationException]::new('Missing candidate reading')}
+        return $reading
+    }
 }
 
 # Faculty: ScriptType.psm1
