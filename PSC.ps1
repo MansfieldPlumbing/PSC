@@ -9986,6 +9986,10 @@ class ScriptTypeReflection {
 
     # Invoke a reflected semantic member without rediscovery by name or runtime overload selection.
     static [object] InvokeBound([ScriptTypeRole]$Role,[ScriptTypeBinding]$Binding,[object[]]$Arguments){
+        return [ScriptTypeReflection]::InvokeBound($Role,$Binding,$Arguments,$null)
+    }
+
+    static [object] InvokeBound([ScriptTypeRole]$Role,[ScriptTypeBinding]$Binding,[object[]]$Arguments,[object]$Receiver){
         if($null -eq $Role -or $null -eq $Binding -or $null -eq $Binding.Owner -or $null -eq $Binding.Member -or $null -eq $Arguments){throw [ArgumentNullException]::new('Role, binding or arguments')}
         [ScriptTypeMember]$member=$Binding.Member
         if(!$member.Operation -or $member.Static -or $member.Constructor -or $null -eq $Binding.Arguments -or $null -eq $member.ParameterReferences -or $Binding.Arguments.Length -ne $Arguments.Length -or $member.ParameterReferences.Length -ne $Arguments.Length){throw [ArgumentException]::new('Invalid bound instance operation')}
@@ -10003,6 +10007,7 @@ class ScriptTypeReflection {
             [HandleTablePairLease]$dependencies=[HandleTable]::OpenPair($space, $realization.ContractHandle,[ScriptTypeContract],$realization.ReceiverHandle,[object])
             try{
                 if(![object]::ReferenceEquals($Binding.Owner,$dependencies.First)){throw [InvalidOperationException]::new('Role does not realize the bound source contract')}
+                if($null -ne $Receiver -and ![object]::ReferenceEquals($Receiver,$dependencies.Second)){throw [InvalidOperationException]::new('Role does not realize the observed receiver')}
                 [ScriptTypeCall]$selected=$null
                 foreach($call in $realization.Calls){
                     if(![object]::ReferenceEquals($call.Member,$member)){continue}
@@ -10687,6 +10692,12 @@ class ScriptTypePrimitiveConversion {
 # The role argument supplies the owner and space for raw CLR objects; its Name is not used.
 # Reflection is the invocation boundary for previously unknown CLR methods, not an SMA fallback.
 class ScriptTypeObjectDispatch {
+    static [object] Observe([InquiryCase]$Case,[object]$Scope,[Collections.Generic.HashSet[InquiryOrigin]]$Supported,[ScriptTypeRole]$Role,[ScriptTypeBinding]$Binding,[object[]]$Arguments){
+        if($null -eq $Scope -or $null -eq $Supported){throw [ArgumentNullException]::new('Observation scope or support')}
+        if(![InquiryCase]::Available($Case,$Scope,$Supported) -or $null -eq $Case.Referent){throw [InvalidOperationException]::new('Observation has no live referent in scope')}
+        return [ScriptTypeReflection]::InvokeBound($Role,$Binding,$Arguments,$Case.Referent)
+    }
+
     static [object] ConvertArgument([ScriptTypeBindingExtension]$Extension,[object]$Value,[type]$Target){
         if($null -ne $Value -and $Value.GetType() -eq $Target){return $Value}
         return $Extension.Convert.Invoke($Value,$Target)

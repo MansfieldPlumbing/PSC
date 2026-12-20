@@ -199,8 +199,11 @@ if ($challenged.Reliance -ne 'Demoted' -or $challenged.Losses -ne 1 -or
 if ($Compiler) {
     $dir = [IO.Directory]::CreateTempSubdirectory('psc-inquiry-source-')
     $path = Join-Path $dir.FullName 'Calls.ps1'
+    $providerImage = Join-Path $dir.FullName 'Observation.dll'
     $api = & $Compiler -Mode Api
     $runtime = $null
+    $space = $null
+    $handleType = $null
     try {
         [IO.File]::WriteAllText($path,@'
 function FirstLeaf { 1 }
@@ -208,6 +211,18 @@ function SecondLeaf { 2 }
 function CallFirst { FirstLeaf }
 function CallSecond { SecondLeaf }
 function CallBoth { FirstLeaf; SecondLeaf }
+
+class ObservationFixture {
+    [int] $Calls
+    [int] Measure([int] $Offset) {
+        $this.Calls++
+        return 7 + $Offset
+    }
+    static [object] Invoke([object] $Receiver, [object[]] $Arguments) {
+        [ObservationFixture] $target = $Receiver
+        return $target.Measure([int]$Arguments[0])
+    }
+}
 '@)
         $project = $api.EnterProject($path)
         $runtime = $api.OpenRuntime((Resolve-Path -LiteralPath $RuntimeDirectory).Path)
@@ -271,9 +286,114 @@ function CallBoth { FirstLeaf; SecondLeaf }
             throw 'Withdrawing the competing evidence did not restore the applicable conclusion'
         }
         'PASS retained PSC call witnesses, STS declaration identity, incremental contradiction, and retained independent observations'
+
+        $providerUnit = $api.SelectUnit('ObservationFixture')
+        $providerContract = $runtime.Contracts($project,@($providerUnit))[0]
+        $member = $providerContract.Members.Where({$_.Name -ceq 'Measure'})[0]
+        $contractType = $providerContract.GetType()
+        $sts = $contractType.Assembly
+        $bindingType = $sts.GetType('ScriptTypeBinding',$true)
+        $callType = $sts.GetType('ScriptTypeCall',$true)
+        $realizationType = $sts.GetType('ScriptTypeRealization',$true)
+        $roleType = $sts.GetType('ScriptTypeRole',$true)
+        $reflection = $sts.GetType('ScriptTypeReflection',$true)
+        $handleType = $roleType.GetMethod('Create').GetParameters()[0].ParameterType
+        $binding = $bindingType::Create($providerContract,$member,$member.ParameterReferences)
+        $null = & ([Environment]::ProcessPath) -NoProfile -File $Compiler -Mode Compile -SourcePath $path -ClassName ObservationFixture -DeclarationsOnly -Deterministic -OutputPath $providerImage
+        if ($LASTEXITCODE) { throw 'Observation provider did not compile' }
+        $provider = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($providerImage)).GetType('ObservationFixture',$true)
+        $reader = $provider.GetMethod('Invoke').CreateDelegate([Func[object,object[],object]])
+        $call = $callType::Create($member,[type[]]@([int]),$reader)
+        $loadContext = [Runtime.Loader.AssemblyLoadContext]::GetLoadContext($sts)
+        $dispatchImage = $loadContext.LoadFromAssemblyPath((Join-Path (Resolve-Path -LiteralPath $RuntimeDirectory).Path 'ObjectDispatch.dll'))
+        $dispatch = $dispatchImage.GetType('ScriptTypeObjectDispatch',$true)
+        $caseType = $dispatch.GetMethod('Observe').GetParameters()[0].ParameterType
+        $originType = $caseType.Assembly.GetType('InquiryOrigin',$true)
+        $blockType = $caseType.Assembly.GetType('InquiryBlock',$true)
+
+        $space = $handleType::Create(8)
+        $contractHandle = $handleType::Register($space,0,$providerContract,$contractType,$null)
+        $receiver = [Activator]::CreateInstance($provider)
+        $replacement = [Activator]::CreateInstance($provider)
+        $published = foreach ($instance in $receiver,$replacement) {
+            $realization = $realizationType::new()
+            $realization.ContractHandle = $contractHandle
+            $realization.ReceiverHandle = $handleType::Register($space,0,$instance,$provider,$null)
+            $realization.Calls = @($call)
+            $handleType::Register($space,0,$realization,$realizationType,$null)
+        }
+        $handleType::Rebind($space,0,'Measurement',0,$published[0])
+        $role = $roleType::Create($space,0,'Measurement')
+        $origin = $originType::new()
+        $origin.Source = $providerUnit
+        $case = $caseType::new()
+        $case.Context = $project
+        $case.Referent = $receiver
+        $case.Block = $blockType::new()
+        $case.Block.Owner = $receiver
+        $case.Block.Roots = @($origin)
+        $incidence = $originType::Dependents(@($origin))
+        $supported = $originType::Establish($incidence)
+        $value = $dispatch::Observe($case,$project,$supported,$role,$binding,@(2))
+        if ($value -ne 9 -or $receiver.Calls -ne 1) { throw 'The compiled bound observation did not execute' }
+
+        try {
+            $null = $dispatch::Observe($case,[object]::new(),$supported,$role,$binding,@(2))
+            throw 'A foreign scope acquired an observation'
+        } catch {
+            if (!$_.Exception.GetBaseException().Message.Contains('no live referent in scope')) { throw }
+        }
+        try {
+            $null = $dispatch::Observe($case,$project,$supported,$role,$binding,@('2'))
+            throw 'A different argument representation was coerced'
+        } catch {
+            if (!$_.Exception.GetBaseException().Message.Contains('exact admitted argument representations')) { throw }
+        }
+        $memberType = $member.GetType()
+        $sameName = $memberType::new()
+        $sameName.Name = $member.Name
+        $sameName.Operation = $true
+        $sameName.ParameterReferences = $member.ParameterReferences
+        $sameName.ParameterTypeIdentities = $member.ParameterTypeIdentities
+        $unbound = $bindingType::Create($providerContract,$sameName,$sameName.ParameterReferences)
+        try {
+            $null = $dispatch::Observe($case,$project,$supported,$role,$unbound,@(2))
+            throw 'An operation with a matching name displaced the retained member'
+        } catch {
+            if (!$_.Exception.GetBaseException().Message.Contains('not uniquely declared by the bound contract')) { throw }
+        }
+        $origin.Suspended = $true
+        $null = $originType::Reconsider($incidence,$supported,@($origin))
+        try {
+            $null = $dispatch::Observe($case,$project,$supported,$role,$binding,@(2))
+            throw 'Withdrawn evidence dispatched an observation'
+        } catch {
+            if (!$_.Exception.GetBaseException().Message.Contains('no live referent in scope')) { throw }
+        }
+        if ($receiver.Calls -ne 1) { throw 'A refused operation changed the receiver' }
+
+        $origin.Suspended = $false
+        $null = $originType::Reconsider($incidence,$supported,@($origin))
+        if ($dispatch::Observe($case,$project,$supported,$role,$binding,@(2)) -ne 9 -or $receiver.Calls -ne 2) {
+            throw 'Readmission failed to restore observation dispatch'
+        }
+        $handleType::Rebind($space,0,'Measurement',$published[0],$published[1])
+        try {
+            $null = $dispatch::Observe($case,$project,$supported,$role,$binding,@(2))
+            throw 'A matching contract substituted a different receiver'
+        } catch {
+            if (!$_.Exception.GetBaseException().Message.Contains('observed receiver')) { throw }
+        }
+        if ($receiver.Calls -ne 2 -or $replacement.Calls -ne 0) { throw 'The substituted role executed despite refusal' }
+        if ($reflection::InvokeBound($role,$binding,@(2)) -ne 9 -or $replacement.Calls -ne 1) {
+            throw 'Existing bound invocation did not reach the newly published instance'
+        }
+        'PASS compiled STS observation, scope and signature refusals, withdrawal and readmission, and exact receiver after succession'
     } finally {
+        if ($null -ne $space) { $handleType::Shutdown($space) }
         if ($null -ne $runtime) { $runtime.Close() }
         $api.CloseSession()
+        [IO.File]::Delete($providerImage)
         [IO.File]::Delete($path)
         $dir.Delete()
     }
