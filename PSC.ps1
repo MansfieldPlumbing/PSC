@@ -9435,8 +9435,12 @@ class InquiryOrigin {
     [object] $Source
     [object] $EvidenceFamily
     [InquiryOrigin[]] $Requires = @()
+    # Null marks an independent source. A derived source needs at least one
+    # admitted observation path, each with its own required suppliers.
+    [InquiryOrigin[]] $Derivations
     [bool] $Suspended
-    # A cycle alone cannot establish support. Only the supplied live origins
+
+    # A cycle alone cannot establish support. Only supplied live origins
     # participate, including when a previously known supplier is absent.
     static [Collections.Generic.HashSet[InquiryOrigin]] Supported([InquiryOrigin[]]$Origins){
         [Collections.Generic.HashSet[InquiryOrigin]]$admitted=[Collections.Generic.HashSet[InquiryOrigin]]::new()
@@ -9448,6 +9452,13 @@ class InquiryOrigin {
                 [bool]$ready=$true
                 foreach($dependency in $item.Requires){
                     if(!$admitted.Contains($dependency)){$ready=$false;break}
+                }
+                if(!$ready){continue}
+                if($null -ne $item.Derivations){
+                    $ready=$false
+                    foreach($path in $item.Derivations){
+                        if($admitted.Contains($path)){$ready=$true;break}
+                    }
                 }
                 if($ready){$null=$admitted.Add($item);$changed=$true}
             }
