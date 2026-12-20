@@ -13442,6 +13442,57 @@ class PscRuntimeSelection {
             return $this.ContractReader.Invoke($definitions)
         } finally { [Threading.Monitor]::Exit($this) }
     }
+    # The digest must come from the trusted producer. A static initializer is
+    # executable. Check every selected storage contract before reading the root.
+    [object] Restore([SmaProject]$project,[SmaUnit[]]$units,[string]$fieldName,[byte[]]$image,[byte[]]$trustedSha256){
+        [Threading.Monitor]::Enter($this)
+        try {
+            if(!$image.Length -or $trustedSha256.Length -ne 32){throw 'A complete trusted static image is required.'}
+            $copy=[byte[]]$image.Clone()
+            if(![Linq.Enumerable]::SequenceEqual([Security.Cryptography.SHA256]::HashData($copy),$trustedSha256)){throw 'Static image digest mismatch.'}
+            $contracts=$this.Contracts($project,$units)
+            $assembly=[Reflection.Assembly]::Load($copy)
+            $types=[Collections.Generic.Dictionary[object,type]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)
+            foreach($contract in $contracts){
+                $type=$assembly.GetType($contract.Name,$false,$false)
+                if($null -eq $type -or ![object]::ReferenceEquals($type.Assembly,$assembly) -or $type.BaseType -ne [object] -or $contract.IsEnum -or $contract.BaseReferences.Length){throw 'Expected a selected static data class.'}
+                $types.Add($contract,$type)
+            }
+            $root=$null
+            $flags=[Reflection.BindingFlags]::DeclaredOnly -bor [Reflection.BindingFlags]::Instance -bor [Reflection.BindingFlags]::Static -bor [Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::NonPublic
+            foreach($contract in $contracts){
+                $owner=$types[$contract]
+                $count=0
+                foreach($slot in $owner.GetFields($flags)){
+                    # Write-IlFieldDataArray stores chunks in private static RVA fields.
+                    if($slot.IsPrivate -and $slot.IsStatic -and ($slot.Attributes -band [Reflection.FieldAttributes]::HasFieldRVA)){continue}
+                    $count++
+                }
+                if($count -ne $contract.Members.Length){throw "Static data member count differs for $($contract.Name)."}
+                foreach($member in $contract.Members){
+                    $field=$owner.GetField($member.Name,$flags)
+                    if($member.Operation -or $null -eq $field -or $field.IsStatic -ne $member.Static -or ($field.Attributes -band [Reflection.FieldAttributes]::HasFieldRVA)){throw 'Static data field differs.'}
+                    $reference=$member.ResultReference
+                    $actual=$field.FieldType
+                    while($null -ne $reference.Element -and $reference.Rank -eq 1 -and $actual.IsSZArray){
+                        $reference=$reference.Element
+                        $actual=$actual.GetElementType()
+                    }
+                    if($null -ne $reference.Element -or $actual.IsArray){throw 'Unsupported static data shape.'}
+                    if($null -ne $reference.Definition){
+                        if($actual -ne $types[$reference.Definition]){throw 'Static data source reference differs.'}
+                    }elseif((!$actual.IsPrimitive -and $actual -ne [string] -and $actual -ne [decimal]) -or $actual -eq [IntPtr] -or $actual -eq [UIntPtr] -or $actual.AssemblyQualifiedName -cne $reference.ClrIdentity){
+                        throw 'Static data scalar differs.'
+                    }
+                    if([object]::ReferenceEquals($contracts[0],$contract) -and $field.IsStatic -and $field.IsPublic -and $field.Name -ceq $fieldName){$root=$field}
+                }
+            }
+            if($null -eq $root){throw 'Missing public static root on the first selected declaration.'}
+            $value=$root.GetValue($null)
+            if($null -eq $value){throw 'Empty static root.'}
+            return $value
+        } finally { [Threading.Monitor]::Exit($this) }
+    }
     [object] Compose([SmaProject] $project, [string] $name, [SmaUnit[]] $units){
         [Threading.Monitor]::Enter($this)
         try {
