@@ -9557,13 +9557,45 @@ class InquiryCase {
         return $true
     }
     static [InquiryReading] Measurement([InquiryCase]$Case,[InquiryAxis]$Axis){
+        return [InquiryCase]::ReadMeasurement($Case,$Axis,$false)
+    }
+
+    hidden static [InquiryReading] ReadMeasurement([InquiryCase]$Case,[InquiryAxis]$Axis,[bool]$RequireUnique){
         [InquiryReading]$result=$null
         foreach($item in $Case.Readings){
             if($null -eq $item -or ![object]::ReferenceEquals($item.Axis,$Axis)){continue}
-            if($null -ne $result -or ![double]::IsFinite($item.Value)){return $null}
+            if($null -ne $result){
+                if($RequireUnique){throw [ArgumentException]::new('Duplicate prediction for an alternative')}
+                return $null
+            }
             $result=$item
         }
+        if($null -eq $result -or ![double]::IsFinite($result.Value)){return $null}
         return $result
+    }
+
+    # Return the first supported observation with complete, differing predictions.
+    # The returned case is a request to observe, with the original referent intact.
+    static [InquiryCase] Distinguish([object]$Scope,[InquiryAxis[]]$Alternatives,[InquiryCase[]]$Cases,[Collections.Generic.HashSet[InquiryOrigin]]$Supported){
+        if($null -eq $Scope -or $null -eq $Supported -or $null -eq $Alternatives -or $Alternatives.Length -lt 2){throw [ArgumentException]::new('A live scope and two distinct alternatives are required')}
+        [Collections.Generic.HashSet[InquiryAxis]]$unique=[Collections.Generic.HashSet[InquiryAxis]]::new()
+        foreach($axis in $Alternatives){
+            if($null -eq $axis -or !$unique.Add($axis)){throw [ArgumentException]::new('Alternatives must be distinct axes')}
+        }
+        foreach($proposal in $Cases){
+            if(![InquiryCase]::Available($proposal,$Scope,$Supported) -or $null -eq $proposal.Referent){continue}
+            [InquiryReading]$first=$null
+            [bool]$complete=$true
+            [bool]$different=$false
+            foreach($axis in $Alternatives){
+                [InquiryReading]$prediction=[InquiryCase]::ReadMeasurement($proposal,$axis,$true)
+                if($null -eq $prediction){$complete=$false;continue}
+                if($null -eq $first){$first=$prediction}
+                elseif($first.Value -ne $prediction.Value){$different=$true}
+            }
+            if($complete -and $different){return $proposal}
+        }
+        return $null
     }
 }
 

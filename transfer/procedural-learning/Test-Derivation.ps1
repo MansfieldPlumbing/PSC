@@ -310,6 +310,9 @@ class ObservationFixture {
         $caseType = $dispatch.GetMethod('Observe').GetParameters()[0].ParameterType
         $originType = $caseType.Assembly.GetType('InquiryOrigin',$true)
         $blockType = $caseType.Assembly.GetType('InquiryBlock',$true)
+        $axisType = $caseType.Assembly.GetType('InquiryAxis',$true)
+        $readingType = $caseType.Assembly.GetType('InquiryReading',$true)
+        $judgmentType = $caseType.Assembly.GetType('InquiryJudgment',$true)
 
         $space = $handleType::Create(8)
         $contractHandle = $handleType::Register($space,0,$providerContract,$contractType,$null)
@@ -334,8 +337,56 @@ class ObservationFixture {
         $case.Block.Roots = @($origin)
         $incidence = $originType::Dependents(@($origin))
         $supported = $originType::Establish($incidence)
-        $value = $dispatch::Observe($case,$project,$supported,$role,$binding,@(2))
-        if ($value -ne 9 -or $receiver.Calls -ne 1) { throw 'The compiled bound observation did not execute' }
+        $alternatives = @($axisType::new(),$axisType::new())
+        $probes = foreach ($answers in @(9,9),@(9),@([double]::NaN,9),@(8,9),@(8,10)) {
+            $probe = $caseType::new()
+            $probe.Context = $project
+            $probe.Referent = $receiver
+            $probe.Block = $case.Block
+            $probe.Readings = for ($i = 0; $i -lt $answers.Length; $i++) {
+                $prediction = $readingType::new()
+                $prediction.Axis = $alternatives[$i]
+                $prediction.Observation = $providerUnit
+                $prediction.Value = $answers[$i]
+                $prediction
+            }
+            $probe
+        }
+        $selected = $caseType::Distinguish($project,$alternatives,$probes,$supported)
+        if (![object]::ReferenceEquals($selected,$probes[3]) -or $receiver.Calls -ne 0 -or
+            $null -ne $caseType::Distinguish($project,$alternatives,$probes[0..2],$supported)) {
+            throw 'Selecting a distinguishing observation lost order, used incomplete predictions, or executed the provider'
+        }
+        $incomplete = $probes[1].Readings
+        $probes[1].Readings += $incomplete[0]
+        if ($null -ne $caseType::Measurement($probes[1],$alternatives[0])) {
+            throw 'A duplicate ordinary measurement became admissible'
+        }
+        try {
+            $null = $caseType::Distinguish($project,$alternatives,@($probes[1]),$supported)
+            throw 'Duplicate predictions nominated an observation'
+        } catch {
+            if (!$_.Exception.GetBaseException().Message.Contains('Duplicate prediction')) { throw }
+        }
+        $probes[1].Readings = $incomplete
+        $value = $dispatch::Observe($selected,$project,$supported,$role,$binding,@(2))
+        if ($value -ne $selected.Readings[1].Value -or $value -eq $selected.Readings[0].Value -or $receiver.Calls -ne 1) {
+            throw 'The compiled observation did not distinguish the retained predictions'
+        }
+        $observedAxis = $axisType::new()
+        $observedAxis.SemanticMember = $member
+        $actual = $readingType::new()
+        $actual.Axis = $observedAxis
+        $actual.Observation = $value
+        $actual.Coordinate = $binding
+        $actual.Value = $value
+        $selected.Readings += $actual
+        $refuted = $judgmentType::Compare($project,$observedAxis,$alternatives[0],@($selected),@($origin),$null)
+        $consistent = $judgmentType::Compare($project,$observedAxis,$alternatives[1],@($selected),@($origin),$null)
+        if ($refuted.Reliance -ne 'Demoted' -or $consistent.Reliance -ne 'Insufficient' -or
+            $consistent.Wins -ne 1 -or ![object]::ReferenceEquals($consistent.Evidence[0],$selected)) {
+            throw 'The observation failed to refute a prediction or promoted one sample to corroboration'
+        }
 
         try {
             $null = $dispatch::Observe($case,[object]::new(),$supported,$role,$binding,@(2))
@@ -363,7 +414,14 @@ class ObservationFixture {
             if (!$_.Exception.GetBaseException().Message.Contains('not uniquely declared by the bound contract')) { throw }
         }
         $origin.Suspended = $true
-        $null = $originType::Reconsider($incidence,$supported,@($origin))
+        $delta = $originType::Reconsider($incidence,$supported,@($origin))
+        $unavailable = $judgmentType::ReconsiderSupport($refuted,$supported,$delta)
+        if ($unavailable.Reliance -ne 'Insufficient' -or $unavailable.Evidence.Length -ne 0) {
+            throw 'The unavailable observation continued to refute a prediction'
+        }
+        if ($null -ne $caseType::Distinguish($project,$alternatives,$probes,$supported)) {
+            throw 'Withdrawn support left a distinguishing observation applicable'
+        }
         try {
             $null = $dispatch::Observe($case,$project,$supported,$role,$binding,@(2))
             throw 'Withdrawn evidence dispatched an observation'
@@ -373,8 +431,14 @@ class ObservationFixture {
         if ($receiver.Calls -ne 1) { throw 'A refused operation changed the receiver' }
 
         $origin.Suspended = $false
-        $null = $originType::Reconsider($incidence,$supported,@($origin))
-        if ($dispatch::Observe($case,$project,$supported,$role,$binding,@(2)) -ne 9 -or $receiver.Calls -ne 2) {
+        $delta = $originType::Reconsider($incidence,$supported,@($origin))
+        $again = $judgmentType::ReconsiderSupport($unavailable,$supported,$delta)
+        if ($again.Reliance -ne 'Demoted' -or ![object]::ReferenceEquals($again.Evidence[0],$selected) -or $receiver.Calls -ne 1) {
+            throw 'Readmitting evidence did not recover the retained judgment without executing again'
+        }
+        $reselected = $caseType::Distinguish($project,$alternatives,$probes,$supported)
+        if (![object]::ReferenceEquals($reselected,$selected) -or
+            $dispatch::Observe($reselected,$project,$supported,$role,$binding,@(2)) -ne 9 -or $receiver.Calls -ne 2) {
             throw 'Readmission failed to restore observation dispatch'
         }
         $handleType::Rebind($space,0,'Measurement',$published[0],$published[1])
@@ -389,6 +453,7 @@ class ObservationFixture {
             throw 'Existing bound invocation did not reach the newly published instance'
         }
         'PASS compiled STS observation, scope and signature refusals, withdrawal and readmission, and exact receiver after succession'
+        'PASS selected a distinguishing observation before dispatch and retained its predictions and evidence through reconsideration'
     } finally {
         if ($null -ne $space) { $handleType::Shutdown($space) }
         if ($null -ne $runtime) { $runtime.Close() }
