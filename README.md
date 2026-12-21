@@ -99,6 +99,8 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | NativeEncoding | — |
 | ElfEncoding | — |
 | AndroidInterop | — |
+| Surface | — |
+| AndroidSurface | Surface |
 | PieceTable | — |
 | ZipArchive | — |
 | Adb | — |
