@@ -98,6 +98,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | ObjectDispatch | HandleTable, DiscoveryMechanisms, ScriptType |
 | NativeEncoding | — |
 | ElfEncoding | — |
+| PacketIssue | — |
 | AndroidInterop | — |
 | Surface | — |
 | AndroidSurface | Surface |

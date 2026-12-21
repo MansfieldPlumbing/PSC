@@ -1,4 +1,4 @@
-<# PSC | INDEX 37-264 | GLOSSARY 34543-34603 | LICENSES 34605-34923
+<# PSC | INDEX 37-267 | GLOSSARY 35187-35247 | LICENSES 35249-35567
 PSC | PowerShell Compiler | mansfieldplumbing.dev/psc
 A multi-platform, single-file compiler, runtime and structural development environment for PowerShell.
 Contact: scott@mansfieldplumbing.dev
@@ -36,231 +36,234 @@ QUICK START
 
 <# PSC GENERATED INDEX
 WHAT'S NEW | retained change history (not release qualification)
-  Keep explicit Canvas restore levels and saved-level cleanup consistent.
-  Admit single-file SM source through PscSourceFormat in the project and session.
-  97040dc Retain static TypeScript acquisition conformance for STS integration.
-  71d9e4f Admit dependent declarations and acquire reusable Surface faculties.
-  605004d Acquire floating STS scalar identity and typed JNI argument realization.
+  Add PacketIssue: target-neutral packet pipelining with circular register assignment and independent replay.
+  e8b4c4e Balance explicit Canvas restores and admit single SM source files
+  76d20b4 Refresh generated PSC coordinates and faculty guide through the API
+  97040dc Retain static TypeScript acquisition conformance for STS integration
+  71d9e4f Admit dependent declarations and acquire reusable Surface faculties
 
 SOURCE INDEX | A-Z | absolute line numbers | full canonical names
 ♠ MODULES (declared faculties; coordinates identify primary types)
-011661 ♠ Adb                                011504 ♠ AndroidInterop                     013425 ♠ AndroidSurface
-009553 ♠ DiscoveryMechanisms                011589 ♠ ElfEncoding                        008394 ♠ HandleTable
-010891 ♠ NativeEncoding                     010739 ♠ ObjectDispatch                     029342 ♠ PieceTable
-010244 ♠ PrimitiveConversion                009931 ♠ ScriptType                         013287 ♠ Surface
-011719 ♠ ZipArchive
+011774 ♠ Adb                                011617 ♠ AndroidInterop                     014068 ♠ AndroidSurface
+009666 ♠ DiscoveryMechanisms                011702 ♠ ElfEncoding                        008507 ♠ HandleTable
+011004 ♠ NativeEncoding                     010852 ♠ ObjectDispatch                     012346 ♠ PacketIssue
+029986 ♠ PieceTable                         010357 ♠ PrimitiveConversion                010044 ♠ ScriptType
+013930 ♠ Surface                            011832 ♠ ZipArchive
 ♣ FUNCTIONS (public compiler modes; dispatcher coordinates)
-034446 ♣ AnalyzeCilIr                       034351 ♣ Api                                034377 ♣ BuildFaculty
-034385 ♣ BuildRuntime                       034452 ♣ Capability                         034361 ♣ Collate
-034388 ♣ Compile                            034501 ♣ Conform                            034511 ♣ Consolidate
-034372 ♣ Diff                               034352 ♣ Edit                               034442 ♣ Expression
-034453 ♣ Graph                              034473 ♣ Guard                              034450 ♣ ImportCil
-034449 ♣ ImportCilIr                        034451 ♣ Inspect                            034515 ♣ Investigate
-034533 ♣ Link                               034464 ♣ Lint                               034448 ♣ NativeCil
-034387 ♣ PowerShell                         034494 ♣ Profile                            034386 ♣ Query
-034528 ♣ Readme                             034519 ♣ Records                            034495 ♣ Report
-034523 ♣ Run                                034365 ♣ Status                             034356 ♣ UnCollate
-034500 ♣ Verify                             034507 ♣ VerifyConformance                  034447 ♣ VerifyNativeLeaf
+035090 ♣ AnalyzeCilIr                       034995 ♣ Api                                035021 ♣ BuildFaculty
+035029 ♣ BuildRuntime                       035096 ♣ Capability                         035005 ♣ Collate
+035032 ♣ Compile                            035145 ♣ Conform                            035155 ♣ Consolidate
+035016 ♣ Diff                               034996 ♣ Edit                               035086 ♣ Expression
+035097 ♣ Graph                              035117 ♣ Guard                              035094 ♣ ImportCil
+035093 ♣ ImportCilIr                        035095 ♣ Inspect                            035159 ♣ Investigate
+035177 ♣ Link                               035108 ♣ Lint                               035092 ♣ NativeCil
+035031 ♣ PowerShell                         035138 ♣ Profile                            035030 ♣ Query
+035172 ♣ Readme                             035163 ♣ Records                            035139 ♣ Report
+035167 ♣ Run                                035009 ♣ Status                             035000 ♣ UnCollate
+035144 ♣ Verify                             035151 ♣ VerifyConformance                  035091 ♣ VerifyNativeLeaf
 DECLARATIONS | A-Z; methods and fields available through Read and ?
-011661 ♦ AdbHeader                          020174 ♣ Add-GenericInference               017761 ♣ Add-NativeImportMethod
-032430 ♣ Add-PscCoffLibrary                 032443 ♣ Add-PscCoffObject                  032635 ♣ Add-PscCoffReachableTarget
-032580 ♣ Add-PscCoffSyntheticContribution   020818 ♣ Add-PscDefaultArguments            034130 ♣ Add-PscFoldedScript
-018254 ♣ Add-PscSemanticsToSession          000675 ♣ Add-PscTreeDeclarations            000647 ♣ Add-PscTreeUnit
-031544 ♣ Add-PscX64IrEdge                   031537 ♣ Add-PscX64IrLabel                  031538 ♣ Add-PscX64IrLoad
-031534 ♣ Add-PscX64IrStep                   031541 ♣ Add-PscX64IrStore                  016340 ♣ Add-SmaGraphSource
-015230 ♣ Add-SmaGuardFindings 🔒            033165 ♦ AddTypeCommands                    033174 ♦ AddTypeSourceText
-013425 ♦ AndroidCanvasBridge                016870 ♦ ApplicationIcon                    031196 ♣ Assert-PscCilType
-015401 ♣ Assert-PscGitEnvironment           017282 ♣ Assert-PscInlineOverrides          031362 ♣ Assert-PscIrAssignment
-015701 ♣ Assert-PscProcessHostIdentity      015393 ♣ Assert-PscRunnerIdentity           031475 ♣ Assert-PscScalarIr
-028646 ♣ Assert-PscSelectedTypeReference    015407 ♣ Assert-PscStandaloneGitContext     013797 ♣ Build-PscFaculty
-013904 ♣ Build-PscRuntime                   033227 ♦ CommandsNamedByOtherExpression     033219 ♦ CommandsNamedByVariable
-033920 ♣ Compare-PscOperandBinding          000796 ♣ Compare-PscSourceTree              016603 ♣ Compare-SmaRuntimeGraph
-034256 ♦ CompareInstrument                  017947 ♣ Complete-PscProjectionType         028321 ♣ Complete-PscStaticGraph
-021534 ♣ Convert-AstExpression              019879 ♣ Convert-AstExpressionAs            022780 ♣ Convert-AstStatement
-023606 ♣ Convert-InitializersToLambda       023534 ♣ Convert-MethodAstToLambda          017844 ♣ Convert-NativeAddressExpression
-022482 ♣ Convert-PredicateSwitch            019848 ♣ Convert-PscStaticDelegate          019467 ♣ ConvertTo-IntegralQuotient
-028097 ♣ ConvertTo-MarkdownCell             028107 ♣ ConvertTo-MarkdownTable            019210 ♣ ConvertTo-PowerShellType
-012788 ♣ ConvertTo-PscBindingReference      031369 ♣ ConvertTo-PscIr
-026217 ♣ ConvertTo-PscLeasedStructuralSource
-021471 ♣ ConvertTo-PscMatchText
-012830 ♣ ConvertTo-PscMaterializedSignatureType
-018975 ♣ ConvertTo-PscRecordSource          034007 ♣ ConvertTo-PscSingleScript          026022 ♣ ConvertTo-PscStructuralSource
-031664 ♣ ConvertTo-PscX64IrBytes            031552 ♣ ConvertTo-PscX64IrPlan             028120 ♣ ConvertTo-Readme
-028359 ♣ ConvertTo-StaticDataExpression     028260 ♣ ConvertTo-TypedExpression          033739 ♦ DerivedCheckInstrument
-015129 ♣ Edit-SmaLintFinding                017455 ♣ Enter-LoweringKeywords             021398 ♣ Enter-PscRefinedReads
-033285 ♦ ExpandableTexts                    028536 ♣ Export-LoweredAssembly             029115 ♣ Export-NativeImage
-032343 ♣ Export-PscWin64ImportControl       013174 ♦ FacultyKind                        032321 ♣ Find-CoffLibrary
-033417 ♣ Find-PscAssignment                 033863 ♣ Find-PscEffect                     020309 ♣ Find-PscPersistedDeclarationOwner
-019157 ♣ Find-ScriptFunction                017696 ♣ Format-PscNativeImportDiagnostic   029064 ♣ Get-AssemblyReferenceIdentity
-017676 ♣ Get-AttributeArgumentValue         017892 ♣ Get-ClassModel                     018235 ♣ Get-ClrTypeProjection
-032311 ♣ Get-CoffArchiveMember              032554 ♣ Get-CoffSectionDefinitions         018182 ♣ Get-DeclarationScope
-024062 ♣ Get-IlMember                       024043 ♣ Get-IlType                         019830 ♣ Get-IntIndexer
-019817 ♣ Get-KeyIndexer                     028236 ♣ Get-LoweringCapability             017438 ♣ Get-LoweringKeywords
-017702 ♣ Get-NativeImport                   017797 ♣ Get-NativeMethodContract           029079 ♣ Get-NativeReferenceClosure
-029005 ♣ Get-NativeToolset                  017931 ♣ Get-ParameterType                  017939 ♣ Get-ParameterTypes
-025133 ♣ Get-PinnedPowerShell               019988 ♣ Get-PowerShellNoteProperty         028087 ♣ Get-PresentedProperty
-016979 ♣ Get-ProgramIcon                    014436 ♣ Get-ProjectRemote                  014446 ♣ Get-Projects
-027994 ♣ Get-PscApi                         028059 ♣ Get-PscApiParameter                007877 ♣ Get-PscCallParameters
-032576 ♣ Get-PscCoffAlignedSize             032663 ♣ Get-PscCoffDirectoryRva            032590 ♣ Get-PscCoffOutputAtRva
-032578 ♣ Get-PscCoffOutputName              032649 ♣ Get-PscCoffTargetRva               015761 ♣ Get-PscConformanceResources
-033528 ♣ Get-PscDerivedCheck                021376 ♣ Get-PscDynamicObjectContext        021383 ♣ Get-PscDynamicObjectName
-000855 ♣ Get-PscEmbeddedSources             007916 ♣ Get-PscFacultyDeclarations         013745 ♣ Get-PscFacultyInventory
-013719 ♣ Get-PscFacultyUnits                034049 ♣ Get-PscFixedPath                   034089 ♣ Get-PscFixedVariable
-019129 ♣ Get-PscFunctionDeclaration         018633 ♣ Get-PscFunctionOutputType          019117 ♣ Get-PscFunctionSource
-018827 ♣ Get-PscInferredType                018989 ♣ Get-PscInferredTypeName            033400 ♣ Get-PscInnerExpression
-031350 ♣ Get-PscIrConstant                  031344 ♣ Get-PscIrIndex                     031338 ♣ Get-PscIrStorageType
-022622 ♣ Get-PscLocalRegions                022575 ♣ Get-PscLocalWriteType              016851 ♣ Get-PscNonAttributeClasses
-033435 ♣ Get-PscOperand                     018133 ♣ Get-PscOperationalScope            008324 ♣ Get-PscOtherFacultyDeclarations
-017091 ♣ Get-PscPeResource                  017072 ♣ Get-PscPeResourceBytes             033494 ♣ Get-PscPredicate
-007870 ♣ Get-PscReceiverParameter           018847 ♣ Get-PscRecord                      020239 ♣ Get-PscResidentOwnerMap
-000652 ♣ Get-PscResourceUnits 🔒            015582 ♣ Get-PscRuntimeInventory            034119 ♣ Get-PscScriptDifference
-019176 ♣ Get-PscSemanticsClass              018245 ♣ Get-PscSemanticsMethod             028346 ♣ Get-PscStaticGraphPrologue
-028304 ♣ Get-PscStaticInstance              025979 ♣ Get-PscStructuralMembers           000712 ♣ Get-PscTreeProjection
-020202 ♣ Get-PscVisibleDeclarationScopes    028444 ♣ Get-RequiredClassMethods           019109 ♣ Get-ScriptField
-018279 ♣ Get-ScriptFunctionClass            012751 ♣ Get-ScriptTypeContract             019050 ♣ Get-ScriptVariable
-015223 ♣ Get-SmaChecker 🔒                  014612 ♣ Get-SmaCheckOnly                   016492 ♣ Get-SmaEncodedSourceOrigins
-016533 ♣ Get-SmaGraph                       015239 ♣ Get-SmaGuardResources 🔒           016320 ♣ Get-SmaLexicalScope
-014692 ♣ Get-SmaLint 🔒                     016331 ♣ Get-SmaOwner                       014635 ♣ Get-SmaReport
-016486 ♣ Get-SmaSourceFiles                 014594 ♣ Get-SmaUnits                       018812 ♣ Get-SmaVariableName
-014471 ♣ Get-UnitProfile                    018804 ♣ Get-VariableName                   009382 ♦ HandleCleanupContext
-009072 ♦ HandleCollector                    009420 ♦ HandleOperationAdmission           009254 ♦ HandleProcess
-009206 ♦ HandleProcessWindows               008394 ♦ HandleTable                        008337 ♦ HandleTableCell
-009166 ♦ HandleTableFence                   008366 ♦ HandleTableInfo                    008383 ♦ HandleTableLease
-008389 ♦ HandleTablePairLease               008332 ♦ HandleTableRetention               008329 ♦ HandleTableState
-033252 ♦ HashtableLiterals                  033258 ♦ HashtableRecords                   033205 ♦ HereStrings
-011206 ♦ HexagonDecoded                     011192 ♦ HexagonFields                      011172 ♦ HexagonForm
-011211 ♦ HexagonPatternEncoder              031778 ♣ Import-PscCilAssembly              009435 ♦ InquiryAxis
-009540 ♦ InquiryBlock                       009553 ♦ InquiryCase                        009623 ♦ InquiryExecutionTier
-009638 ♦ InquiryJudgment                    009447 ♦ InquiryOrigin                      009442 ♦ InquiryPredictiveScalar
-009546 ♦ InquiryReading                     009625 ♦ InquiryReliance                    009615 ♦ InquirySemanticAttachment
-009426 ♦ InquirySourceCleanReference        009627 ♦ InquiryWhenClause                  034243 ♦ InterpretInstrument
-028971 ♣ Invoke-PscCompile                  015811 ♣ Invoke-PscConformance              015710 ♣ Invoke-PscConformanceStage
-015449 ♣ Invoke-PscGitRead                  033771 ♣ Invoke-PscInvestigation            018918 ♣ Invoke-PscRun
-016644 ♣ Invoke-SmaObservedOperation        014537 ♣ Invoke-SmaProfile                  033185 ♦ InvokeExpressionCommands
-020216 ♣ Join-PscResidentDeclarationScopes  000812 ♣ Join-PscSourceTree                 034210 ♦ LowerInstrument
-018527 ♣ Measure-PscOutputPaths             018386 ♣ Measure-PscOutputStatement         033731 ♦ MeasureInstrument
-033235 ♦ MemberLookupsByText                034185 ♦ MemberLoweringInstrument           033292 ♦ NamespaceUsings
-017970 ♣ New-ClrDeclarationProjection       023633 ♣ New-LoweredBody                    020038 ♣ New-MemberAccess
-018340 ♣ New-OutputBlock                    018368 ♣ New-OutputWrite                    023908 ♣ New-PersistedAssemblySession
-019387 ♣ New-PowerShellArithmetic           019762 ♣ New-PowerShellArrayIndex           019961 ♣ New-PowerShellCustomObject
-019994 ♣ New-PowerShellNotePropertyRead     019353 ♣ New-PowerShellStringComparison     019919 ♣ New-PowerShellTableObject
-022435 ♣ New-PredicateTruth                 031000 ♣ New-PscAstPredicateEdit            021466 ♣ New-PscCollectedValue
-021391 ♣ New-PscDynamicObjectCall           017040 ♣ New-PscEntryFixtureAst             031047 ♣ New-PscInstanceParticipantEdit
-019374 ♣ New-PscOrderingComparison          020264 ♣ New-PscPersistedDeclarationScope   031136 ♣ New-PscReceiverStorageEdit
-000739 ♣ New-PscSourceTree                  021484 ♣ New-PscStepLocation                021515 ♣ New-PscStepResult
-026133 ♣ New-PscStructuralThunkSource       032331 ♣ New-PscWin64CodeImport             018751 ♣ New-ScriptFunctionCall
-019738 ♣ New-TypedArrayLiteral              020077 ♣ Open-PscApplicationReferences      014401 ♣ Open-PscRuntimeSelection
-033727 ♦ ParseErrorInstrument               033717 ♦ ParseInstrument                    031356 ♣ Pop-PscIrValues
-021299 ♦ PowerShellNumericOperands          020959 ♦ PowerShellSemantics                026428 ♦ PscApi
-020065 ♦ PscApplicationReference            020071 ♦ PscApplicationSource               031867 ♦ PscAssemblyInspection
-030732 ♦ PscAstPredicate                    030884 ♦ PscAstPredicateBinding             030992 ♦ PscAstPredicateEdit
-030902 ♦ PscAstPredicateKind                030926 ♦ PscAstPredicateShape               025190 ♦ PscAstRebuild
-023627 ♦ PscBaseConstructorInvocation       021172 ♦ PscBinding                         033905 ♦ PscBindingEvaluation
-021169 ♦ PscBindingTarget                   033657 ♦ PscBlocked                         021274 ♦ PscBoundOperands
-029746 ♦ PscCatalogIdentity                 030247 ♦ PscCatalogIdentityReader           021180 ♦ PscCharacterLiteral
-029668 ♦ PscCilByteCursor                   030708 ♦ PscCilFinallyRegion                029169 ♦ PscCilInstruction
-030725 ♦ PscCilMethod                       030714 ♦ PscCilMethodShape                  017876 ♦ PscClassModel
-028506 ♦ PscClassPlan                       029811 ♦ PscCliAcquisition                  029778 ♦ PscCliFieldDeclaration
-029801 ♦ PscCliMemberOperand                029760 ♦ PscCliMethodDeclaration            029786 ♦ PscCliTypeDeclaration
-029753 ♦ PscCliTypeSignature                032046 ♦ PscCoffArchive                     032037 ♦ PscCoffArchiveMember
-032090 ♦ PscCoffContribution                031968 ♦ PscCoffDirective                   032163 ♦ PscCoffImage
-032155 ♦ PscCoffImageImport                 032148 ♦ PscCoffImageSection                031984 ♦ PscCoffImport
-031975 ♦ PscCoffInput                       031981 ♦ PscCoffLinkerDefined               032020 ♦ PscCoffObject
-032134 ♦ PscCoffOutputSection               032066 ♦ PscCoffResolution                  032056 ♦ PscCoffResolvedImport
-031997 ♦ PscCoffSection                     032082 ♦ PscCoffSectionDefinition           032031 ♦ PscCoffSpan
-032008 ♦ PscCoffSymbol                      032123 ♦ PscCoffTarget                      032111 ♦ PscCoffTargetKind
-015358 ♦ PscCommittedSource                 033843 ♦ PscComparison                      033383 ♦ PscCondition
-015505 ♦ PscConformanceProvenance           015605 ♦ PscConformanceReport               015510 ♦ PscConformanceRequirement
-015591 ♦ PscConformanceStage                033992 ♦ PscConsolidation                   034037 ♦ PscConsolidationState
-007894 ♦ PscDeclarationScope                007889 ♦ PscDefinitionRevision              033389 ♦ PscDerivedCheck
-026306 ♦ PscDevelopment                     026296 ♦ PscDevelopmentImpact               019493 ♦ PscDifferential
-029449 ♦ PscDocument                        029327 ♦ PscDocumentEdit                    029335 ♦ PscDocumentGroup
-029319 ♦ PscDocumentPiece                   011829 ♦ PscElfCodeLibrary                  011589 ♦ PscElfEncoding
-011808 ♦ PscElfExport                       012052 ♦ PscElfImageReader                  012042 ♦ PscElfImageRecord
-011553 ♦ PscElfLayout                       012013 ♦ PscElfProgramRecord                012022 ♦ PscElfSectionRecord
-011572 ♦ PscElfStringTable                  012035 ♦ PscElfSymbolRecord                 017015 ♦ PscEntryFixture
-021200 ♦ PscEnvironment                     013738 ♦ PscFacultyInventory                013179 ♦ PscFacultyUnit
-028277 ♦ PscFieldData                       025614 ♦ PscFixedParameters                 015322 ♦ PscGitExecutable
-015421 ♦ PscGitRead                         033324 ♦ PscGuard                           015205 ♦ PscGuardVerdict
-016885 ♦ PscIcon                            016876 ♦ PscIconImage                       033983 ♦ PscIncludedScript
-016233 ♦ PscIndexedSource                   016860 ♦ PscInline                          017373 ♦ PscInlineLoop
-017381 ♦ PscInlineOverride                  031039 ♦ PscInstanceParticipantEdit         033697 ♦ PscInstrument
-033668 ♦ PscInvestigation                   031325 ♦ PscIrBlock                         031321 ♦ PscIrEdge
-031313 ♦ PscIrInstruction                   031332 ♦ PscIrMethod                        011504 ♦ PscJniFunctionTable
-011272 ♦ PscJniSlot                         026195 ♦ PscLeasedStructuralRewrite         022565 ♦ PscLocalRegion
-028521 ♦ PscLoweredAssembly                 028487 ♦ PscLoweringSource                  019843 ♦ PscManagedDelegatePlan
-029181 ♦ PscMatch                           008313 ♦ PscMaterializedSignature           033043 ♦ PscMeasure
-033101 ♦ PscMeasurementMethod               034175 ♦ PscMemberLowering                  028500 ♦ PscMemberPlan
-028427 ♦ PscMethodClosure                   031857 ♦ PscMethodInspection                021192 ♦ PscMutation
-021170 ♦ PscMutationState                   025437 ♦ PscNativeCalls                     010891 ♦ PscNativeEncoding
-025421 ♦ PscNativeEntry                     017689 ♦ PscNativeImportDefinition          017871 ♦ PscNativeImportMember
-010870 ♦ PscNativeInstruction               025505 ♦ PscNativeStubFill                  033854 ♦ PscNotExecuted
-033662 ♦ PscObservation                     033351 ♦ PscOperand                         021280 ♦ PscOperandBinding
-033337 ♦ PscOperandOrigin                   025177 ♦ PscOperation                       021271 ♦ PscOperatorKind
-025568 ♦ PscOperatorRebinding               033820 ♦ PscOutcome                         018565 ♦ PscOutputOrigin
-018381 ♦ PscOutputPath                      025166 ♦ PscParameter                       017084 ♦ PscPeResource
-029342 ♦ PscPieceTable                      033360 ♦ PscPredicate                       033329 ♦ PscPredicateKind
-017262 ♦ PscProgramMetadataVerdict          029203 ♦ PscQueryCoverage                   030514 ♦ PscQueryCursor
-029180 ♦ PscQueryKind                       030656 ♦ PscQueryLease                      029224 ♦ PscQuerySpec
-025858 ♦ PscReachability                    007865 ♦ PscReceiver                        012515 ♦ PscReceiverDeclaration
-031128 ♦ PscReceiverStorageEdit             031124 ♦ PscReceiverStorageUse              025598 ♦ PscRecord
-025909 ♦ PscRecordRewrite                   025591 ♦ PscRecordSlot                      033834 ♦ PscRelation
-012175 ♦ PscResidentDeclarationGraph        016883 ♦ PscResourceType                    026415 ♦ PscRoadmapAssessment
-026397 ♦ PscRoadmapObjective                026391 ♦ PscRoadmapState                    015521 ♦ PscRuntimeFile
-015526 ♦ PscRuntimeInventory                013992 ♦ PscRuntimeSelection                012562 ♦ PscScriptTypeAcquisition
-016251 ♦ PscSemanticIndex                   028514 ♦ PscSemanticsPlan                   033050 ♦ PscSource
-026254 ♦ PscSourceFormat                    029242 ♦ PscSourceQueryVisitor              000576 ♦ PscSourceResource
-028493 ♦ PscStaticDataField                 028290 ♦ PscStaticGraph                     025955 ♦ PscStructuralRewrite
-017312 ♦ PscTableAssignment                 017307 ♦ PscTableElement                    000569 ♦ PscTreeDelta
-000558 ♦ PscTreeSnapshot                    000581 ♦ PscTreeText                        000544 ♦ PscTreeUnit
-017362 ♦ PscTypedArrayVerdict               015145 ♦ PscVerify                          031527 ♦ PscX64IrPlan
-031522 ♦ PscX64IrStep                       031673 ♦ PscX64LeafState                    011719 ♦ PscZipArchive
-011697 ♦ PscZipEntry                        011709 ♦ PscZipRecord                       033275 ♦ QuotedTextConstants
-032279 ♣ Read-CoffArchive                   032206 ♣ Read-CoffImportObject              032173 ♣ Read-CoffName
-032224 ♣ Read-CoffObject                    032179 ♣ Read-CoffStringAt                  020138 ♣ Read-PowerShellClass
-020107 ♣ Read-PowerShellSource              020100 ♣ Read-PscApplicationSource          031235 ♣ Read-PscCilInstructions
-031201 ♣ Read-PscCilMethod                  031283 ♣ Read-PscCliScalarMethod            015459 ♣ Read-PscCommittedSource
-014406 ♣ Read-PscContractInputs             015454 ♣ Read-PscGitBytes                   000760 ♣ Read-PscSourceTree
-000635 ♣ Read-PscTreeAst                    033749 ♦ ReferenceInstrument                033302 ♦ RegexUses
-013782 ♣ Remove-PscUnusedFacultyScopes      017473 ♣ Resolve-AstType                    032479 ♣ Resolve-CoffLink
-020756 ♣ Resolve-MatchingConstructor        020924 ♣ Resolve-MatchingMember             020524 ♣ Resolve-MatchingMethod
-032592 ♣ Resolve-PscCoffNameTarget          032617 ♣ Resolve-PscCoffSymbolTarget        018119 ♣ Resolve-PscDeclarationRoot
-020319 ♣ Resolve-PscEnumLiteral             015353 ♣ Resolve-PscGitExecutable           033612 ♣ Resolve-PscPathExpression
-034107 ♣ Resolve-PscScriptInvocation        020860 ♣ Resolve-PscSourceField             020357 ♣ Resolve-PscSourceOperation
-016443 ♣ Resolve-SmaEdges                   023930 ♣ Save-PersistedAssemblySession      033194 ♦ ScriptBlockCreateCalls
-033215 ♦ ScriptBlockExpressions             033223 ♦ ScriptBlockLiteralsInvoked         008068 ♦ ScriptTypeBinding
-009778 ♦ ScriptTypeBindingExtension         009734 ♦ ScriptTypeCall                     010231 ♦ ScriptTypeCatalog
-008074 ♦ ScriptTypeContract                 007989 ♦ ScriptTypeMember                   010739 ♦ ScriptTypeObjectDispatch
-010244 ♦ ScriptTypePrimitiveConversion      009873 ♦ ScriptTypeRealization              007925 ♦ ScriptTypeReference
-007922 ♦ ScriptTypeReferenceKind            009931 ♦ ScriptTypeReflection               009925 ♦ ScriptTypeRole
-009771 ♦ ScriptTypeSelectionMemo            009842 ♦ ScriptTypeSmaSelector              020486 ♣ Select-PscCtsNumericOperation
-026014 ♣ Select-PscStructuralNumericOverload
-023825 ♣ Set-DeterministicMvid              017835 ♣ Set-NativeCallbackAttribute        016997 ♣ Set-ProgramEntryAttributes
-016865 ♦ SingleThreadedApartment            015948 ♦ SmaAbsence                         015952 ♦ SmaChange
-015943 ♦ SmaCoverage                        015924 ♦ SmaEdge                            015196 ♦ SmaLintConversion
-015148 ♦ SmaLintEdit                        015168 ♦ SmaLintEditedFile                  015190 ♦ SmaLintEnumFit
-015183 ♦ SmaLintEnumSource                  015156 ♦ SmaLintFinding                     015175 ♦ SmaLintRebinding
-015999 ♦ SmaProject                         015978 ♦ SmaRedundancyFinding               015956 ♦ SmaRedundancyProfile
-015987 ♦ SmaRedundancyReport                015937 ♦ SmaSource                          015899 ♦ SmaUnit
-032185 ♣ Split-CoffDirectives               013287 ♦ SurfaceDrawList                    013189 ♦ SurfaceHitNode
-013223 ♦ SurfaceHitTree                     017585 ♣ Test-AstAdmitted                   016836 ♣ Test-AttributeClass
-014465 ♣ Test-DriveRooted                   031878 ♣ Test-LoweredAssembly               015494 ♣ Test-PscCandidateGuard
-032477 ♣ Test-PscCoffResolvedName           015781 ♣ Test-PscConformanceInputs          015771 ♣ Test-PscConformanceResources
-020506 ♣ Test-PscCtsConversionReachable     020006 ♣ Test-PscDynamicMemberTarget        018569 ♣ Test-PscExactOutputConstruction
-017368 ♣ Test-PscInline                     017273 ♣ Test-PscInlineMethod               021477 ♣ Test-PscNullableNumber
-019141 ♣ Test-PscProgramEntry               017122 ♣ Test-PscProgramMetadata            015800 ♣ Test-PscResourceInventory
-021457 ♣ Test-PscSinglePipelineBranches     018577 ♣ Test-PscStaticOutputOrigin         020011 ♣ Test-PscStrictMode
-017337 ♣ Test-PscTypedArrayAssignment       018362 ♣ Test-PscWrittenWhole               031690 ♣ Test-PscX64LeafAbi
-019981 ♣ Test-PSObjectView                  014731 ♣ Test-QualifiedReceiver             019149 ♣ Test-ScriptFunctionMember
-016658 ♣ Test-SmaGraph                      015249 ♣ Test-SmaGuard 🔒                   018151 ♣ Use-DeclarationScope
-032667 ♣ Write-CoffImage                    024190 ♣ Write-IlArgumentLoad               024204 ♣ Write-IlArgumentStore
-024242 ♣ Write-IlArrayLoad                  024256 ♣ Write-IlArrayStore                 024474 ♣ Write-IlAssign
-024270 ♣ Write-IlConstant                   024370 ♣ Write-IlConversion                 024459 ♣ Write-IlDiscarded
-024545 ♣ Write-IlExpression                 025052 ♣ Write-IlFieldDataArray             024179 ♣ Write-IlInstanceCall
-024212 ♣ Write-IlLocalLoad                  024227 ♣ Write-IlLocalStore                 025076 ♣ Write-IlMethodBody
-024121 ♣ Write-IlReceiver                   024529 ♣ Write-IlStoredValue                031740 ♣ Write-PscAcquiredCil
-031483 ♣ Write-PscIrEdge                    014379 ♣ Write-PscRuntimeSelectionRecord    031488 ♣ Write-PscScalarIr
-000837 ♣ Write-PscSourceTree                018039 ♣ Write-ThrowBody
+011774 ♦ AdbHeader                          020818 ♣ Add-GenericInference               018405 ♣ Add-NativeImportMethod
+033074 ♣ Add-PscCoffLibrary                 033087 ♣ Add-PscCoffObject                  033279 ♣ Add-PscCoffReachableTarget
+033224 ♣ Add-PscCoffSyntheticContribution   021462 ♣ Add-PscDefaultArguments            034774 ♣ Add-PscFoldedScript
+018898 ♣ Add-PscSemanticsToSession          000678 ♣ Add-PscTreeDeclarations            000650 ♣ Add-PscTreeUnit
+032188 ♣ Add-PscX64IrEdge                   032181 ♣ Add-PscX64IrLabel                  032182 ♣ Add-PscX64IrLoad
+032178 ♣ Add-PscX64IrStep                   032185 ♣ Add-PscX64IrStore                  016984 ♣ Add-SmaGraphSource
+015874 ♣ Add-SmaGuardFindings 🔒            033809 ♦ AddTypeCommands                    033818 ♦ AddTypeSourceText
+014068 ♦ AndroidCanvasBridge                017514 ♦ ApplicationIcon                    031840 ♣ Assert-PscCilType
+016045 ♣ Assert-PscGitEnvironment           017926 ♣ Assert-PscInlineOverrides          032006 ♣ Assert-PscIrAssignment
+016345 ♣ Assert-PscProcessHostIdentity      016037 ♣ Assert-PscRunnerIdentity           032119 ♣ Assert-PscScalarIr
+029290 ♣ Assert-PscSelectedTypeReference    016051 ♣ Assert-PscStandaloneGitContext     014441 ♣ Build-PscFaculty
+014548 ♣ Build-PscRuntime                   033871 ♦ CommandsNamedByOtherExpression     033863 ♦ CommandsNamedByVariable
+034564 ♣ Compare-PscOperandBinding          000799 ♣ Compare-PscSourceTree              017247 ♣ Compare-SmaRuntimeGraph
+034900 ♦ CompareInstrument                  018591 ♣ Complete-PscProjectionType         028965 ♣ Complete-PscStaticGraph
+022178 ♣ Convert-AstExpression              020523 ♣ Convert-AstExpressionAs            023424 ♣ Convert-AstStatement
+024250 ♣ Convert-InitializersToLambda       024178 ♣ Convert-MethodAstToLambda          018488 ♣ Convert-NativeAddressExpression
+023126 ♣ Convert-PredicateSwitch            020492 ♣ Convert-PscStaticDelegate          020111 ♣ ConvertTo-IntegralQuotient
+028741 ♣ ConvertTo-MarkdownCell             028751 ♣ ConvertTo-MarkdownTable            019854 ♣ ConvertTo-PowerShellType
+013431 ♣ ConvertTo-PscBindingReference      032013 ♣ ConvertTo-PscIr
+026861 ♣ ConvertTo-PscLeasedStructuralSource
+022115 ♣ ConvertTo-PscMatchText
+013473 ♣ ConvertTo-PscMaterializedSignatureType
+019619 ♣ ConvertTo-PscRecordSource          034651 ♣ ConvertTo-PscSingleScript          026666 ♣ ConvertTo-PscStructuralSource
+032308 ♣ ConvertTo-PscX64IrBytes            032196 ♣ ConvertTo-PscX64IrPlan             028764 ♣ ConvertTo-Readme
+029003 ♣ ConvertTo-StaticDataExpression     028904 ♣ ConvertTo-TypedExpression          034383 ♦ DerivedCheckInstrument
+015773 ♣ Edit-SmaLintFinding                018099 ♣ Enter-LoweringKeywords             022042 ♣ Enter-PscRefinedReads
+033929 ♦ ExpandableTexts                    029180 ♣ Export-LoweredAssembly             029759 ♣ Export-NativeImage
+032987 ♣ Export-PscWin64ImportControl       013817 ♦ FacultyKind                        032965 ♣ Find-CoffLibrary
+034061 ♣ Find-PscAssignment                 034507 ♣ Find-PscEffect                     020953 ♣ Find-PscPersistedDeclarationOwner
+019801 ♣ Find-ScriptFunction                018340 ♣ Format-PscNativeImportDiagnostic   029708 ♣ Get-AssemblyReferenceIdentity
+018320 ♣ Get-AttributeArgumentValue         018536 ♣ Get-ClassModel                     018879 ♣ Get-ClrTypeProjection
+032955 ♣ Get-CoffArchiveMember              033198 ♣ Get-CoffSectionDefinitions         018826 ♣ Get-DeclarationScope
+024706 ♣ Get-IlMember                       024687 ♣ Get-IlType                         020474 ♣ Get-IntIndexer
+020461 ♣ Get-KeyIndexer                     028880 ♣ Get-LoweringCapability             018082 ♣ Get-LoweringKeywords
+018346 ♣ Get-NativeImport                   018441 ♣ Get-NativeMethodContract           029723 ♣ Get-NativeReferenceClosure
+029649 ♣ Get-NativeToolset                  018575 ♣ Get-ParameterType                  018583 ♣ Get-ParameterTypes
+025777 ♣ Get-PinnedPowerShell               020632 ♣ Get-PowerShellNoteProperty         028731 ♣ Get-PresentedProperty
+017623 ♣ Get-ProgramIcon                    015080 ♣ Get-ProjectRemote                  015090 ♣ Get-Projects
+028638 ♣ Get-PscApi                         028703 ♣ Get-PscApiParameter                007990 ♣ Get-PscCallParameters
+033220 ♣ Get-PscCoffAlignedSize             033307 ♣ Get-PscCoffDirectoryRva            033234 ♣ Get-PscCoffOutputAtRva
+033222 ♣ Get-PscCoffOutputName              033293 ♣ Get-PscCoffTargetRva               016405 ♣ Get-PscConformanceResources
+034172 ♣ Get-PscDerivedCheck                022020 ♣ Get-PscDynamicObjectContext        022027 ♣ Get-PscDynamicObjectName
+000858 ♣ Get-PscEmbeddedSources             008029 ♣ Get-PscFacultyDeclarations         014389 ♣ Get-PscFacultyInventory
+014362 ♣ Get-PscFacultyUnits                034693 ♣ Get-PscFixedPath                   034733 ♣ Get-PscFixedVariable
+019773 ♣ Get-PscFunctionDeclaration         019277 ♣ Get-PscFunctionOutputType          019761 ♣ Get-PscFunctionSource
+019471 ♣ Get-PscInferredType                019633 ♣ Get-PscInferredTypeName            034044 ♣ Get-PscInnerExpression
+031994 ♣ Get-PscIrConstant                  031988 ♣ Get-PscIrIndex                     031982 ♣ Get-PscIrStorageType
+023266 ♣ Get-PscLocalRegions                023219 ♣ Get-PscLocalWriteType              017495 ♣ Get-PscNonAttributeClasses
+034079 ♣ Get-PscOperand                     018777 ♣ Get-PscOperationalScope            008437 ♣ Get-PscOtherFacultyDeclarations
+017735 ♣ Get-PscPeResource                  017716 ♣ Get-PscPeResourceBytes             034138 ♣ Get-PscPredicate
+007983 ♣ Get-PscReceiverParameter           019491 ♣ Get-PscRecord                      020883 ♣ Get-PscResidentOwnerMap
+000655 ♣ Get-PscResourceUnits 🔒            016226 ♣ Get-PscRuntimeInventory            034763 ♣ Get-PscScriptDifference
+019820 ♣ Get-PscSemanticsClass              018889 ♣ Get-PscSemanticsMethod             028990 ♣ Get-PscStaticGraphPrologue
+028948 ♣ Get-PscStaticInstance              026623 ♣ Get-PscStructuralMembers           000715 ♣ Get-PscTreeProjection
+020846 ♣ Get-PscVisibleDeclarationScopes    029088 ♣ Get-RequiredClassMethods           019753 ♣ Get-ScriptField
+018923 ♣ Get-ScriptFunctionClass            013394 ♣ Get-ScriptTypeContract             019694 ♣ Get-ScriptVariable
+015867 ♣ Get-SmaChecker 🔒                  015256 ♣ Get-SmaCheckOnly                   017136 ♣ Get-SmaEncodedSourceOrigins
+017177 ♣ Get-SmaGraph                       015883 ♣ Get-SmaGuardResources 🔒           016964 ♣ Get-SmaLexicalScope
+015336 ♣ Get-SmaLint 🔒                     016975 ♣ Get-SmaOwner                       015279 ♣ Get-SmaReport
+017130 ♣ Get-SmaSourceFiles                 015238 ♣ Get-SmaUnits                       019456 ♣ Get-SmaVariableName
+015115 ♣ Get-UnitProfile                    019448 ♣ Get-VariableName                   009495 ♦ HandleCleanupContext
+009185 ♦ HandleCollector                    009533 ♦ HandleOperationAdmission           009367 ♦ HandleProcess
+009319 ♦ HandleProcessWindows               008507 ♦ HandleTable                        008450 ♦ HandleTableCell
+009279 ♦ HandleTableFence                   008479 ♦ HandleTableInfo                    008496 ♦ HandleTableLease
+008502 ♦ HandleTablePairLease               008445 ♦ HandleTableRetention               008442 ♦ HandleTableState
+033896 ♦ HashtableLiterals                  033902 ♦ HashtableRecords                   033849 ♦ HereStrings
+011319 ♦ HexagonDecoded                     011305 ♦ HexagonFields                      011285 ♦ HexagonForm
+011324 ♦ HexagonPatternEncoder              032422 ♣ Import-PscCilAssembly              009548 ♦ InquiryAxis
+009653 ♦ InquiryBlock                       009666 ♦ InquiryCase                        009736 ♦ InquiryExecutionTier
+009751 ♦ InquiryJudgment                    009560 ♦ InquiryOrigin                      009555 ♦ InquiryPredictiveScalar
+009659 ♦ InquiryReading                     009738 ♦ InquiryReliance                    009728 ♦ InquirySemanticAttachment
+009539 ♦ InquirySourceCleanReference        009740 ♦ InquiryWhenClause                  034887 ♦ InterpretInstrument
+029615 ♣ Invoke-PscCompile                  016455 ♣ Invoke-PscConformance              016354 ♣ Invoke-PscConformanceStage
+016093 ♣ Invoke-PscGitRead                  034415 ♣ Invoke-PscInvestigation            019562 ♣ Invoke-PscRun
+017288 ♣ Invoke-SmaObservedOperation        015181 ♣ Invoke-SmaProfile                  033829 ♦ InvokeExpressionCommands
+012291 ♦ IssueForm                          012331 ♦ IssueMember                        012302 ♦ IssueOperation
+012339 ♦ IssueProgram                       012709 ♦ IssueReplay                        012320 ♦ IssueSchedule
+020860 ♣ Join-PscResidentDeclarationScopes  000815 ♣ Join-PscSourceTree                 034854 ♦ LowerInstrument
+019171 ♣ Measure-PscOutputPaths             019030 ♣ Measure-PscOutputStatement         034375 ♦ MeasureInstrument
+033879 ♦ MemberLookupsByText                034829 ♦ MemberLoweringInstrument           033936 ♦ NamespaceUsings
+018614 ♣ New-ClrDeclarationProjection       024277 ♣ New-LoweredBody                    020682 ♣ New-MemberAccess
+018984 ♣ New-OutputBlock                    019012 ♣ New-OutputWrite                    024552 ♣ New-PersistedAssemblySession
+020031 ♣ New-PowerShellArithmetic           020406 ♣ New-PowerShellArrayIndex           020605 ♣ New-PowerShellCustomObject
+020638 ♣ New-PowerShellNotePropertyRead     019997 ♣ New-PowerShellStringComparison     020563 ♣ New-PowerShellTableObject
+023079 ♣ New-PredicateTruth                 031644 ♣ New-PscAstPredicateEdit            022110 ♣ New-PscCollectedValue
+022035 ♣ New-PscDynamicObjectCall           017684 ♣ New-PscEntryFixtureAst             031691 ♣ New-PscInstanceParticipantEdit
+020018 ♣ New-PscOrderingComparison          020908 ♣ New-PscPersistedDeclarationScope   031780 ♣ New-PscReceiverStorageEdit
+000742 ♣ New-PscSourceTree                  022128 ♣ New-PscStepLocation                022159 ♣ New-PscStepResult
+026777 ♣ New-PscStructuralThunkSource       032975 ♣ New-PscWin64CodeImport             019395 ♣ New-ScriptFunctionCall
+020382 ♣ New-TypedArrayLiteral              020721 ♣ Open-PscApplicationReferences      015045 ♣ Open-PscRuntimeSelection
+012346 ♦ PacketIssue                        034371 ♦ ParseErrorInstrument               034361 ♦ ParseInstrument
+032000 ♣ Pop-PscIrValues                    021943 ♦ PowerShellNumericOperands          021603 ♦ PowerShellSemantics
+027072 ♦ PscApi                             020709 ♦ PscApplicationReference            020715 ♦ PscApplicationSource
+032511 ♦ PscAssemblyInspection              031376 ♦ PscAstPredicate                    031528 ♦ PscAstPredicateBinding
+031636 ♦ PscAstPredicateEdit                031546 ♦ PscAstPredicateKind                031570 ♦ PscAstPredicateShape
+025834 ♦ PscAstRebuild                      024271 ♦ PscBaseConstructorInvocation       021816 ♦ PscBinding
+034549 ♦ PscBindingEvaluation               021813 ♦ PscBindingTarget                   034301 ♦ PscBlocked
+021918 ♦ PscBoundOperands                   030390 ♦ PscCatalogIdentity                 030891 ♦ PscCatalogIdentityReader
+021824 ♦ PscCharacterLiteral                030312 ♦ PscCilByteCursor                   031352 ♦ PscCilFinallyRegion
+029813 ♦ PscCilInstruction                  031369 ♦ PscCilMethod                       031358 ♦ PscCilMethodShape
+018520 ♦ PscClassModel                      029150 ♦ PscClassPlan                       030455 ♦ PscCliAcquisition
+030422 ♦ PscCliFieldDeclaration             030445 ♦ PscCliMemberOperand                030404 ♦ PscCliMethodDeclaration
+030430 ♦ PscCliTypeDeclaration              030397 ♦ PscCliTypeSignature                032690 ♦ PscCoffArchive
+032681 ♦ PscCoffArchiveMember               032734 ♦ PscCoffContribution                032612 ♦ PscCoffDirective
+032807 ♦ PscCoffImage                       032799 ♦ PscCoffImageImport                 032792 ♦ PscCoffImageSection
+032628 ♦ PscCoffImport                      032619 ♦ PscCoffInput                       032625 ♦ PscCoffLinkerDefined
+032664 ♦ PscCoffObject                      032778 ♦ PscCoffOutputSection               032710 ♦ PscCoffResolution
+032700 ♦ PscCoffResolvedImport              032641 ♦ PscCoffSection                     032726 ♦ PscCoffSectionDefinition
+032675 ♦ PscCoffSpan                        032652 ♦ PscCoffSymbol                      032767 ♦ PscCoffTarget
+032755 ♦ PscCoffTargetKind                  016002 ♦ PscCommittedSource                 034487 ♦ PscComparison
+034027 ♦ PscCondition                       016149 ♦ PscConformanceProvenance           016249 ♦ PscConformanceReport
+016154 ♦ PscConformanceRequirement          016235 ♦ PscConformanceStage                034636 ♦ PscConsolidation
+034681 ♦ PscConsolidationState              008007 ♦ PscDeclarationScope                008002 ♦ PscDefinitionRevision
+034033 ♦ PscDerivedCheck                    026950 ♦ PscDevelopment                     026940 ♦ PscDevelopmentImpact
+020137 ♦ PscDifferential                    030093 ♦ PscDocument                        029971 ♦ PscDocumentEdit
+029979 ♦ PscDocumentGroup                   029963 ♦ PscDocumentPiece                   011942 ♦ PscElfCodeLibrary
+011702 ♦ PscElfEncoding                     011921 ♦ PscElfExport                       012165 ♦ PscElfImageReader
+012155 ♦ PscElfImageRecord                  011666 ♦ PscElfLayout                       012126 ♦ PscElfProgramRecord
+012135 ♦ PscElfSectionRecord                011685 ♦ PscElfStringTable                  012148 ♦ PscElfSymbolRecord
+017659 ♦ PscEntryFixture                    021844 ♦ PscEnvironment                     014382 ♦ PscFacultyInventory
+013822 ♦ PscFacultyUnit                     028921 ♦ PscFieldData                       026258 ♦ PscFixedParameters
+015966 ♦ PscGitExecutable                   016065 ♦ PscGitRead                         033968 ♦ PscGuard
+015849 ♦ PscGuardVerdict                    017529 ♦ PscIcon                            017520 ♦ PscIconImage
+034627 ♦ PscIncludedScript                  016877 ♦ PscIndexedSource                   017504 ♦ PscInline
+018017 ♦ PscInlineLoop                      018025 ♦ PscInlineOverride                  031683 ♦ PscInstanceParticipantEdit
+034341 ♦ PscInstrument                      034312 ♦ PscInvestigation                   031969 ♦ PscIrBlock
+031965 ♦ PscIrEdge                          031957 ♦ PscIrInstruction                   031976 ♦ PscIrMethod
+011617 ♦ PscJniFunctionTable                011385 ♦ PscJniSlot                         026839 ♦ PscLeasedStructuralRewrite
+023209 ♦ PscLocalRegion                     029165 ♦ PscLoweredAssembly                 029131 ♦ PscLoweringSource
+020487 ♦ PscManagedDelegatePlan             029825 ♦ PscMatch                           008426 ♦ PscMaterializedSignature
+033687 ♦ PscMeasure                         033745 ♦ PscMeasurementMethod               034819 ♦ PscMemberLowering
+029144 ♦ PscMemberPlan                      029071 ♦ PscMethodClosure                   032501 ♦ PscMethodInspection
+021836 ♦ PscMutation                        021814 ♦ PscMutationState                   026081 ♦ PscNativeCalls
+011004 ♦ PscNativeEncoding                  026065 ♦ PscNativeEntry                     018333 ♦ PscNativeImportDefinition
+018515 ♦ PscNativeImportMember              010983 ♦ PscNativeInstruction               026149 ♦ PscNativeStubFill
+034498 ♦ PscNotExecuted                     034306 ♦ PscObservation                     033995 ♦ PscOperand
+021924 ♦ PscOperandBinding                  033981 ♦ PscOperandOrigin                   025821 ♦ PscOperation
+021915 ♦ PscOperatorKind                    026212 ♦ PscOperatorRebinding               034464 ♦ PscOutcome
+019209 ♦ PscOutputOrigin                    019025 ♦ PscOutputPath                      025810 ♦ PscParameter
+017728 ♦ PscPeResource                      029986 ♦ PscPieceTable                      034004 ♦ PscPredicate
+033973 ♦ PscPredicateKind                   017906 ♦ PscProgramMetadataVerdict          029847 ♦ PscQueryCoverage
+031158 ♦ PscQueryCursor                     029824 ♦ PscQueryKind                       031300 ♦ PscQueryLease
+029868 ♦ PscQuerySpec                       026502 ♦ PscReachability                    007978 ♦ PscReceiver
+013158 ♦ PscReceiverDeclaration             031772 ♦ PscReceiverStorageEdit             031768 ♦ PscReceiverStorageUse
+026242 ♦ PscRecord                          026553 ♦ PscRecordRewrite                   026235 ♦ PscRecordSlot
+034478 ♦ PscRelation                        012818 ♦ PscResidentDeclarationGraph        017527 ♦ PscResourceType
+027059 ♦ PscRoadmapAssessment               027041 ♦ PscRoadmapObjective                027035 ♦ PscRoadmapState
+016165 ♦ PscRuntimeFile                     016170 ♦ PscRuntimeInventory                014636 ♦ PscRuntimeSelection
+013205 ♦ PscScriptTypeAcquisition           016895 ♦ PscSemanticIndex                   029158 ♦ PscSemanticsPlan
+033694 ♦ PscSource                          026898 ♦ PscSourceFormat                    029886 ♦ PscSourceQueryVisitor
+000579 ♦ PscSourceResource                  029137 ♦ PscStaticDataField                 028934 ♦ PscStaticGraph
+026599 ♦ PscStructuralRewrite               017956 ♦ PscTableAssignment                 017951 ♦ PscTableElement
+000572 ♦ PscTreeDelta                       000561 ♦ PscTreeSnapshot                    000584 ♦ PscTreeText
+000547 ♦ PscTreeUnit                        018006 ♦ PscTypedArrayVerdict               015789 ♦ PscVerify
+032171 ♦ PscX64IrPlan                       032166 ♦ PscX64IrStep                       032317 ♦ PscX64LeafState
+011832 ♦ PscZipArchive                      011810 ♦ PscZipEntry                        011822 ♦ PscZipRecord
+033919 ♦ QuotedTextConstants                032923 ♣ Read-CoffArchive                   032850 ♣ Read-CoffImportObject
+032817 ♣ Read-CoffName                      032868 ♣ Read-CoffObject                    032823 ♣ Read-CoffStringAt
+020782 ♣ Read-PowerShellClass               020751 ♣ Read-PowerShellSource              020744 ♣ Read-PscApplicationSource
+031879 ♣ Read-PscCilInstructions            031845 ♣ Read-PscCilMethod                  031927 ♣ Read-PscCliScalarMethod
+016103 ♣ Read-PscCommittedSource            015050 ♣ Read-PscContractInputs             016098 ♣ Read-PscGitBytes
+000763 ♣ Read-PscSourceTree                 000638 ♣ Read-PscTreeAst                    034393 ♦ ReferenceInstrument
+033946 ♦ RegexUses                          014426 ♣ Remove-PscUnusedFacultyScopes      018117 ♣ Resolve-AstType
+033123 ♣ Resolve-CoffLink                   021400 ♣ Resolve-MatchingConstructor        021568 ♣ Resolve-MatchingMember
+021168 ♣ Resolve-MatchingMethod             033236 ♣ Resolve-PscCoffNameTarget          033261 ♣ Resolve-PscCoffSymbolTarget
+018763 ♣ Resolve-PscDeclarationRoot         020963 ♣ Resolve-PscEnumLiteral             015997 ♣ Resolve-PscGitExecutable
+034256 ♣ Resolve-PscPathExpression          034751 ♣ Resolve-PscScriptInvocation        021504 ♣ Resolve-PscSourceField
+021001 ♣ Resolve-PscSourceOperation         017087 ♣ Resolve-SmaEdges                   024574 ♣ Save-PersistedAssemblySession
+033838 ♦ ScriptBlockCreateCalls             033859 ♦ ScriptBlockExpressions             033867 ♦ ScriptBlockLiteralsInvoked
+008181 ♦ ScriptTypeBinding                  009891 ♦ ScriptTypeBindingExtension         009847 ♦ ScriptTypeCall
+010344 ♦ ScriptTypeCatalog                  008187 ♦ ScriptTypeContract                 008102 ♦ ScriptTypeMember
+010852 ♦ ScriptTypeObjectDispatch           010357 ♦ ScriptTypePrimitiveConversion      009986 ♦ ScriptTypeRealization
+008038 ♦ ScriptTypeReference                008035 ♦ ScriptTypeReferenceKind            010044 ♦ ScriptTypeReflection
+010038 ♦ ScriptTypeRole                     009884 ♦ ScriptTypeSelectionMemo            009955 ♦ ScriptTypeSmaSelector
+021130 ♣ Select-PscCtsNumericOperation
+026658 ♣ Select-PscStructuralNumericOverload
+024469 ♣ Set-DeterministicMvid              018479 ♣ Set-NativeCallbackAttribute        017641 ♣ Set-ProgramEntryAttributes
+017509 ♦ SingleThreadedApartment            016592 ♦ SmaAbsence                         016596 ♦ SmaChange
+016587 ♦ SmaCoverage                        016568 ♦ SmaEdge                            015840 ♦ SmaLintConversion
+015792 ♦ SmaLintEdit                        015812 ♦ SmaLintEditedFile                  015834 ♦ SmaLintEnumFit
+015827 ♦ SmaLintEnumSource                  015800 ♦ SmaLintFinding                     015819 ♦ SmaLintRebinding
+016643 ♦ SmaProject                         016622 ♦ SmaRedundancyFinding               016600 ♦ SmaRedundancyProfile
+016631 ♦ SmaRedundancyReport                016581 ♦ SmaSource                          016543 ♦ SmaUnit
+032829 ♣ Split-CoffDirectives               013930 ♦ SurfaceDrawList                    013832 ♦ SurfaceHitNode
+013866 ♦ SurfaceHitTree                     018229 ♣ Test-AstAdmitted                   017480 ♣ Test-AttributeClass
+015109 ♣ Test-DriveRooted                   032522 ♣ Test-LoweredAssembly               016138 ♣ Test-PscCandidateGuard
+033121 ♣ Test-PscCoffResolvedName           016425 ♣ Test-PscConformanceInputs          016415 ♣ Test-PscConformanceResources
+021150 ♣ Test-PscCtsConversionReachable     020650 ♣ Test-PscDynamicMemberTarget        019213 ♣ Test-PscExactOutputConstruction
+018012 ♣ Test-PscInline                     017917 ♣ Test-PscInlineMethod               022121 ♣ Test-PscNullableNumber
+019785 ♣ Test-PscProgramEntry               017766 ♣ Test-PscProgramMetadata            016444 ♣ Test-PscResourceInventory
+022101 ♣ Test-PscSinglePipelineBranches     019221 ♣ Test-PscStaticOutputOrigin         020655 ♣ Test-PscStrictMode
+017981 ♣ Test-PscTypedArrayAssignment       019006 ♣ Test-PscWrittenWhole               032334 ♣ Test-PscX64LeafAbi
+020625 ♣ Test-PSObjectView                  015375 ♣ Test-QualifiedReceiver             019793 ♣ Test-ScriptFunctionMember
+017302 ♣ Test-SmaGraph                      015893 ♣ Test-SmaGuard 🔒                   018795 ♣ Use-DeclarationScope
+033311 ♣ Write-CoffImage                    024834 ♣ Write-IlArgumentLoad               024848 ♣ Write-IlArgumentStore
+024886 ♣ Write-IlArrayLoad                  024900 ♣ Write-IlArrayStore                 025118 ♣ Write-IlAssign
+024914 ♣ Write-IlConstant                   025014 ♣ Write-IlConversion                 025103 ♣ Write-IlDiscarded
+025189 ♣ Write-IlExpression                 025696 ♣ Write-IlFieldDataArray             024823 ♣ Write-IlInstanceCall
+024856 ♣ Write-IlLocalLoad                  024871 ♣ Write-IlLocalStore                 025720 ♣ Write-IlMethodBody
+024765 ♣ Write-IlReceiver                   025173 ♣ Write-IlStoredValue                032384 ♣ Write-PscAcquiredCil
+032127 ♣ Write-PscIrEdge                    015023 ♣ Write-PscRuntimeSelectionRecord    032132 ♣ Write-PscScalarIr
+000840 ♣ Write-PscSourceTree                018683 ♣ Write-ThrowBody
 #>
 
 <#
@@ -7855,6 +7858,116 @@ try{
     'PASS ADB wire fields, one-bit magic change, payload bound and short header'
 }finally{$stream.Dispose();$context.Unload()}
 '@)
+    [PscSourceResource]::new('Tests/Test-PacketIssue.ps1', @'
+#requires -Version 7.7
+# PacketIssue: pipeline a V73 HVX kernel, replay it, then alter issued programs and
+# require the replay to agree with a separate numeric execution about each one.
+param([Parameter(Mandatory)][string]$FacultyPath,[Parameter(Mandatory)][string]$FacultySha256)
+$ErrorActionPreference='Stop'
+$image=[IO.File]::ReadAllBytes($FacultyPath)
+if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image)) -ine $FacultySha256){throw 'PSC.PacketIssue SHA-256 mismatch.'}
+$context=[Runtime.Loader.AssemblyLoadContext]::new('PacketIssue fixture',$true)
+$library=$context.LoadFromStream([IO.MemoryStream]::new($image,$false))
+[type]$formType=$library.GetType('IssueForm',$true);[type]$operationType=$library.GetType('IssueOperation',$true);[type]$memberType=$library.GetType('IssueMember',$true)
+[type]$issue=$library.GetType('PacketIssue',$true);[type]$replay=$library.GetType('IssueReplay',$true)
+# Units and slots: Hexagon V73 HVX PRM 80-N2040-54 Rev. AB, Tables 5-1 and 5-2.
+# 1 and 2 multiply, 4 shift, 8 permute, 16 load, 32 store.
+$forms=@{
+    load=$formType::Create('load',3,[int[]]@(17,18,20,24)); loadJoined=$formType::Create('load.tmp',3,[int[]]@(16))
+    store=$formType::Create('store',1,[int[]]@(33,34,36,40)); storeJoined=$formType::Create('store.new',1,[int[]]@(32))
+    multiply=$formType::Create('multiply',12,[int[]]@(3)); shift=$formType::Create('shift',15,[int[]]@(4)); alu=$formType::Create('alu',15,[int[]]@(1,2,4,8))
+}
+function Assert-Issue([bool]$Condition,[string]$Name){if(!$Condition){throw "FAIL $Name"};"PASS $Name"}
+[int]$slots=$issue::Slots(@($forms.load,$forms.alu,$forms.alu,$forms.multiply).ForEach($formType),4).Length
+Assert-Issue ($slots -eq 0) 'a register load, two ALU operations and a halfword multiply need five units and are refused'
+Assert-Issue ($issue::Slots(@($forms.loadJoined,$forms.alu,$forms.alu,$forms.multiply).ForEach($formType),4).Length -eq 4) 'the same packet issues when the load is temporary'
+Assert-Issue ($issue::Slots(@($forms.shift,$forms.shift).ForEach($formType),4).Length -eq 0) 'two shifts are refused'
+# name | form | results | inputs | option. An early source (section 5.7) wants one packet between.
+[string[]]$kernel=@(
+    'load|load|x||stream0','xor|alu|a|x bias|','asl8|shift|e|a|','mpyo|multiply|p0|K e|','mpyo|multiply|p1|K a|','addw|alu|q0|p0 M|','addw|alu|q1|p1 M|',
+    'lsr|shift|f0|q0|','lsr|shift|f1|q1|','shuffe|alu|g|f1 f0|','abs|alu|g2|g|','sub|alu|g3|g2 one|','asl1|shift|u|g3|','mpyh|multiply|z|u u|',
+    'mpyh|multiply|s4|h4 z|','addh|alu|t4|s4 h3|','mpyh|multiply|s3|t4 z|','addh|alu|t3|s3 h2|','mpyh|multiply|s2|t3 z|','addh|alu|t2|s2 h1|',
+    'mpyh|multiply|s1|t2 z|','addh|alu|t1|s1 h0|','mpyh|multiply|s0|t1 u|','addsat|alu|c0|s0 one|','mpyww|multiply|w0 w1|c0 turn|pair',
+    'asr|shift|y0|w0|','addw|alu|o0|q0 y0|','asr|shift|y1|w1|','addw|alu|o1|q1 y1|','mpye|multiply|m0|o0 S|','mpyoacc|multiply|n0|m0 o0 S|accumulate',
+    'mpye|multiply|m1|o1 S|','mpyoacc|multiply|n1|m1 o1 S|accumulate','sat|alu|b|n1 n0|','and|alu|b1|b mask|','xor|alu|b2|b1 bias|','store|store||b2|stream1','asl6|shift|b3|b|','store|store||b3|stream2')
+[string[]]$constants='bias','mask','one','h0','h1','h2','h3','h4','turn','K','M','S'
+$ids=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+foreach($name in $constants){$ids.Add($name,$ids.Count)}
+$operations=[Array]::CreateInstance($operationType,$kernel.Length)
+for([int]$n=0;$n -lt $kernel.Length;$n++){
+    [string[]]$part=$kernel[$n].Split('|');$op=$operationType::new();$op.Name=$part[0];$op.Form=$forms[$part[1]]
+    foreach($name in $part[2].Split(' ',[StringSplitOptions]::RemoveEmptyEntries)){$ids.Add($name,$ids.Count)}
+    $op.Writes=[int[]]@(foreach($name in $part[2].Split(' ',[StringSplitOptions]::RemoveEmptyEntries)){$ids[$name]})
+    $op.Reads=[int[]]@(foreach($name in $part[3].Split(' ',[StringSplitOptions]::RemoveEmptyEntries)){$ids[$name]})
+    $op.Gaps=[int[]]::new($op.Reads.Length);if($part[1] -cin 'multiply','shift'){[Array]::Fill($op.Gaps,1)}
+    if($part[4] -ceq 'pair'){$op.Pair=$true}elseif($part[4] -ceq 'accumulate'){$op.Accumulate=0;$op.Gaps[0]=0}
+    elseif($part[4].StartsWith('stream')){$op.Stream=[int]$part[4].Substring(6);$op.Store=$part[1] -ceq 'store';$op.Joined=$forms[$part[1]+'Joined']}
+    $operations.SetValue($op,$n)
+}
+[int]$values=$ids.Count;[int[]]$fixed=[int[]]::new($values);[Array]::Fill($fixed,-1);for([int]$n=0;$n -lt $constants.Length;$n++){$fixed[$n]=$n}
+[int]$floor=$issue::Floor($operations,4)
+$schedule=$issue::Pipeline($operations,$values,4,32,$fixed,6,18)
+Assert-Issue ($floor -eq 13 -and $null -ne $schedule -and $schedule.Interval -eq 14) 'thirty-nine operations with thirteen multiplies issue every 14 packets'
+foreach($count in 1,3,16,17,37,256){
+    $program=$issue::Expand($operations,$schedule,$count,4);$check=$replay::Check($operations,$values,$fixed,$program,$count,4,32)
+    if($check.Instructions -ne $count*$kernel.Length -or $check.ShortGaps -ne 0){throw "FAIL $count iterations"}
+}
+'PASS 1, 3, 16, 17, 37 and 256 iterations store what the serial program stores, with no early read'
+# A numeric machine that shares no code with the replay: real registers, wrapping 64-bit mixing.
+function Get-Mix([string]$Name,[ulong[]]$Inputs,[int]$Part){
+    [Numerics.BigInteger]$h=[Numerics.BigInteger]14695981039346656037UL;[Numerics.BigInteger]$wrap=[Numerics.BigInteger]::Pow(2,64)
+    foreach($c in $Name.ToCharArray()){$h=(($h+[int]$c)*1099511628211L)%$wrap}
+    foreach($v in $Inputs){$h=(($h+[Numerics.BigInteger]$v)*1099511628211L+$v)%$wrap}
+    return [ulong](($h*(2*$Part+3)+$Part)%$wrap)
+}
+function Get-Stored($Program,[int]$Count,[switch]$Serial){
+    $memory=[Collections.Generic.Dictionary[string,ulong]]::new([StringComparer]::Ordinal)
+    if($Serial){
+        for([int]$i=0;$i -lt $Count;$i++){
+            [ulong[]]$value=[ulong[]]::new($values);for([int]$v=0;$v -lt $constants.Length;$v++){$value[$v]=1000+$v}
+            foreach($op in $operations){
+                if($op.Store){$memory["$($op.Stream):$i"]=$value[$op.Reads[0]];continue}
+                [ulong[]]$in=@(foreach($r in $op.Reads){$value[$r]});if($op.Stream -ge 0){$in=@([ulong](7000+$i))}
+                for([int]$k=0;$k -lt $op.Writes.Length;$k++){$value[$op.Writes[$k]]=Get-Mix $op.Name $in $k}
+            }
+        }
+        return ,$memory
+    }
+    [ulong[]]$file=[ulong[]]::new(32);for([int]$r=0;$r -lt $constants.Length;$r++){$file[$r]=1000+$r}
+    [int[]]$cursor=[int[]]::new(3);$packets=[Collections.ArrayList]::new()
+    foreach($p in $Program.Lead){[void]$packets.Add($p)};for([int]$n=0;$n -lt $Program.Repeat;$n++){foreach($p in $Program.Body){[void]$packets.Add($p)}};foreach($p in $Program.Tail){[void]$packets.Add($p)}
+    foreach($packet in $packets){
+        [ulong[]]$seen=$file.Clone();[ulong[]]$after=$file.Clone();$stores=[Collections.ArrayList]::new()
+        foreach($m in $packet){$op=$operations[$m.Operation];if($op.Stream -ge 0 -and !$op.Store){$got=Get-Mix $op.Name @([ulong](7000+$cursor[$op.Stream]++)) 0;if($m.Joined){$seen[$m.Writes[0]]=$got}else{$after[$m.Writes[0]]=$got}}}
+        foreach($m in $packet){$op=$operations[$m.Operation];if($op.Stream -ge 0){if($op.Store){[void]$stores.Add($m)};continue}
+            [ulong[]]$in=@(foreach($r in $m.Reads){$seen[$r]});for([int]$k=0;$k -lt $m.Writes.Length;$k++){$after[$m.Writes[$k]]=Get-Mix $op.Name $in $k}}
+        foreach($m in $stores){$op=$operations[$m.Operation];[int]$at=$cursor[$op.Stream]++;$memory["$($op.Stream):$at"]=if($m.Joined){$after[$m.Reads[0]]}else{$file[$m.Reads[0]]}}
+        $file=$after
+    }
+    return ,$memory
+}
+function Test-Same($Left,$Right){if($Left.Count -ne $Right.Count){return $false};foreach($k in $Left.Keys){if(!$Right.ContainsKey($k) -or $Left[$k] -ne $Right[$k]){return $false}};return $true}
+$expected=Get-Stored $null 8 -Serial
+Assert-Issue (Test-Same $expected (Get-Stored ($issue::Expand($operations,$schedule,8,4)) 8)) 'numeric execution of the packets equals the serial program'
+$random=[Random]::new(7);[int]$refused=0;[int]$harmless=0
+foreach($kind in 'read','write','drop','swap','merge'){for([int]$n=0;$n -lt 12;$n++){
+    $program=$issue::Expand($operations,$schedule,8,4);$section=$program.Lead;if($section.Length -le 1){$section=$program.Body}
+    do{[int]$i=1+$random.Next($section.Length-1)}while($section[$i].Length -eq 0)
+    $m=$section[$i][$random.Next($section[$i].Length)]
+    if($kind -ceq 'read'){if(!$m.Reads.Length){continue};$m.Reads[0]=($m.Reads[0]+1+$random.Next(30))%32}
+    elseif($kind -ceq 'write'){if(!$m.Writes.Length){continue};$m.Writes[0]=($m.Writes[0]+1+$random.Next(30))%32}
+    elseif($kind -ceq 'drop'){$section[$i]=@(foreach($kept in $section[$i]){if(![object]::ReferenceEquals($kept,$m)){$kept}}) -as $memberType.MakeArrayType()}
+    elseif($kind -ceq 'swap'){$held=$section[$i];$section[$i]=$section[$i-1];$section[$i-1]=$held}
+    else{$section[$i]=(@($section[$i-1])+@($section[$i])) -as $memberType.MakeArrayType();$section[$i-1]=[Array]::CreateInstance($memberType,0)}
+    [bool]$accepted=$true
+    try{$null=$replay::Check($operations,$values,$fixed,$program,8,4,32)}catch{$accepted=$false}
+    if(!$accepted){$refused++;continue}
+    if(!(Test-Same $expected (Get-Stored $program 8))){throw "FAIL replay accepted a wrong $kind at packet $i"}
+    $harmless++
+}}
+Assert-Issue ($refused -ge 30) "altered programs: $refused refused, $harmless accepted and numerically correct"
+$context.Unload()
+'@)
 }
 
 # PSC-owned source faculties. The holder provides real parser-visible declarations, not executable text.
@@ -12169,6 +12282,536 @@ class PscElfImageReader {
         return $r
     }
 }
+
+# Faculty: PacketIssue.ps1
+# Target-neutral instruction issue: which operations may share a packet, software
+# pipelining of independent iterations, register assignment, and an independent
+# replay that compares every stored value with the serial program. A target
+# supplies forms and operations; no processor name or encoding belongs here.
+class IssueForm {
+    [string]$Name
+    # Bit mask of the slots that can issue this form.
+    [int]$Slots
+    # Alternative unit masks. The form takes every bit of exactly one alternative.
+    [int[]]$Units
+    static [IssueForm] Create([string]$Name,[int]$Slots,[int[]]$Units){
+        if([string]::IsNullOrEmpty($Name) -or $Slots -le 0 -or $null -eq $Units -or $Units.Length -eq 0){throw [ArgumentException]::new('Issue form requires a name, slots and unit alternatives')}
+        [IssueForm]$form=[IssueForm]::new();$form.Name=$Name;$form.Slots=$Slots;$form.Units=$Units;return $form
+    }
+}
+class IssueOperation {
+    # Operations with equal names and equal inputs compute equal results.
+    [string]$Name
+    [IssueForm]$Form
+    [int[]]$Reads=[int[]]::new(0)
+    # Packets wanted between the producer of each read and this operation.
+    [int[]]$Gaps=[int[]]::new(0)
+    [int[]]$Writes=[int[]]::new(0)
+    # A memory stream advances by one element per iteration. -1 is no memory.
+    [int]$Stream=-1
+    [bool]$Store
+    # Form used when a load feeds, or a store takes, a value inside one packet. Null forbids it.
+    [IssueForm]$Joined
+    # Position in Reads whose register is also the destination. -1 is none.
+    [int]$Accumulate=-1
+    # The two results occupy an even register and the next one.
+    [bool]$Pair
+}
+class IssueSchedule {
+    [int]$Interval
+    [int]$Unroll
+    [int]$Stages
+    [int]$RegisterPressure
+    [int]$ShortGaps
+    [int[]]$Time
+    [bool[]]$IsJoined
+    # Register of value v in phase u is Registers[v*Unroll+u].
+    [int[]]$Registers
+}
+class IssueMember {
+    [int]$Operation
+    [int]$Iteration
+    [int]$Slot
+    [bool]$Joined
+    [int[]]$Reads
+    [int[]]$Writes
+}
+class IssueProgram {
+    # Lead packets, then Body packets issued Repeat times, then Tail packets.
+    [IssueMember[][]]$Lead
+    [IssueMember[][]]$Body
+    [IssueMember[][]]$Tail
+    [int]$Repeat
+}
+class PacketIssue {
+    static [bool] Place([IssueForm[]]$Forms,[int]$At,[int]$UsedSlots,[int]$UsedUnits,[int[]]$Assigned){
+        if($At -eq $Forms.Length){return $true}
+        [IssueForm]$form=$Forms[$At]
+        for([int]$slot=30;$slot -ge 0;$slot--){
+            [int]$bit=1 -shl $slot
+            if(($form.Slots -band $bit) -eq 0 -or ($UsedSlots -band $bit) -ne 0){continue}
+            for([int]$n=0;$n -lt $form.Units.Length;$n++){
+                if(($form.Units[$n] -band $UsedUnits) -ne 0){continue}
+                $Assigned[$At]=$slot
+                if([PacketIssue]::Place($Forms,$At+1,$UsedSlots -bor $bit,$UsedUnits -bor $form.Units[$n],$Assigned)){return $true}
+            }
+        }
+        return $false
+    }
+    # Slot of each form in one packet, or an empty array when they cannot issue together.
+    static [int[]] Slots([IssueForm[]]$Forms,[int]$Width){
+        if($Forms.Length -gt $Width){return [int[]]::new(0)}
+        [int[]]$assigned=[int[]]::new($Forms.Length)
+        if([PacketIssue]::Place($Forms,0,0,0,$assigned)){return $assigned}
+        return [int[]]::new(0)
+    }
+    static [int] Next([int[]]$State){
+        [long]$value=(1103515245L*[long]$State[0]+12345L) -band 2147483647L
+        $State[0]=[int]$value
+        return [int]($value -shr 8)
+    }
+    static [int[]] Producers([IssueOperation[]]$Operations,[int]$Values){
+        [int[]]$producer=[int[]]::new($Values);[Array]::Fill($producer,-1)
+        for([int]$n=0;$n -lt $Operations.Length;$n++){
+            [IssueOperation]$op=$Operations[$n]
+            if($null -eq $op.Form -or $op.Gaps.Length -ne $op.Reads.Length){throw [ArgumentException]::new('Incomplete issue operation '+$op.Name)}
+            for([int]$k=0;$k -lt $op.Reads.Length;$k++){if($op.Reads[$k] -lt 0 -or $op.Reads[$k] -ge $Values){throw [ArgumentOutOfRangeException]::new('Reads')}}
+            for([int]$k=0;$k -lt $op.Writes.Length;$k++){
+                [int]$v=$op.Writes[$k]
+                if($v -lt 0 -or $v -ge $Values){throw [ArgumentOutOfRangeException]::new('Writes')}
+                if($producer[$v] -ge 0){throw [ArgumentException]::new('A value has one producer')}
+                $producer[$v]=$n
+            }
+            if($op.Pair -and $op.Writes.Length -ne 2){throw [ArgumentException]::new('A pair writes two values')}
+            if($op.Accumulate -ge 0 -and ($op.Pair -or $op.Writes.Length -ne 1 -or $op.Accumulate -ge $op.Reads.Length)){throw [NotSupportedException]::new('Accumulation takes one read and one result')}
+        }
+        for([int]$n=0;$n -lt $Operations.Length;$n++){
+            foreach($v in $Operations[$n].Reads){if($producer[$v] -ge $n){throw [ArgumentException]::new('Operations must follow the values they read')}}
+        }
+        return $producer
+    }
+    # Fewest packets per iteration that the busiest slots and units allow.
+    static [int] Floor([IssueOperation[]]$Operations,[int]$Width){
+        [int]$count=$Operations.Length;[int]$best=1
+        while($best*$Width -lt $count){$best++}
+        # Forms confined to a mask of units: total bits they must take over the bits available.
+        for([int]$mask=1;$mask -lt 256;$mask++){
+            [int]$bits=0;[int]$size=0
+            for([int]$b=0;$b -lt 8;$b++){if(($mask -band (1 -shl $b)) -ne 0){$size++}}
+            for([int]$n=0;$n -lt $count;$n++){
+                [IssueForm]$form=$Operations[$n].Form
+                if($null -ne $Operations[$n].Joined){$form=$Operations[$n].Joined}
+                [int]$least=99
+                foreach($units in $form.Units){
+                    [int]$inside=0
+                    for([int]$b=0;$b -lt 8;$b++){if(($units -band $mask -band (1 -shl $b)) -ne 0){$inside++}}
+                    if($inside -lt $least){$least=$inside}
+                }
+                $bits+=$least
+            }
+            [int]$need=0;while($need*$size -lt $bits){$need++}
+            if($need -gt $best){$best=$need}
+        }
+        return $best
+    }
+    # One modulo schedule attempt. Returns null when an operation finds no packet.
+    static [IssueSchedule] Attempt([IssueOperation[]]$Operations,[int]$Values,[int]$Width,[int]$Registers,[bool[]]$Reserved,[int]$Interval,[int[]]$State,[bool]$Shuffle){
+        [int]$count=$Operations.Length
+        [int[]]$producer=[PacketIssue]::Producers($Operations,$Values)
+        [int[]]$uses=[int[]]::new($Values)
+        foreach($op in $Operations){foreach($v in $op.Reads){$uses[$v]++}}
+        # Join loads to their only reader and stores to their producer. A shuffled attempt drops some joins.
+        [int[]]$group=[int[]]::new($count);for([int]$n=0;$n -lt $count;$n++){$group[$n]=$n}
+        [bool[]]$joined=[bool[]]::new($count)
+        for([int]$n=0;$n -lt $count;$n++){
+            [IssueOperation]$op=$Operations[$n]
+            if($null -eq $op.Joined -or $op.Stream -lt 0){continue}
+            if($Shuffle -and ([PacketIssue]::Next($State)%5) -eq 0){continue}
+            if($op.Store){
+                [int]$from=$producer[$op.Reads[0]]
+                if($from -lt 0 -or $Operations[$from].Stream -ge 0){continue}
+                $joined[$n]=$true
+                [int]$old=$group[$n];[int]$new=$group[$from]
+                for([int]$k=0;$k -lt $count;$k++){if($group[$k] -eq $old){$group[$k]=$new}}
+            }elseif($op.Writes.Length -eq 1 -and $uses[$op.Writes[0]] -eq 1){
+                [int]$reader=-1
+                for([int]$k=$n+1;$k -lt $count -and $reader -lt 0;$k++){foreach($v in $Operations[$k].Reads){if($v -eq $op.Writes[0]){$reader=$k}}}
+                # The joined value is not in the register file, so it cannot be an accumulator or stored data.
+                if($reader -lt 0 -or $Operations[$reader].Stream -ge 0){continue}
+                if($Operations[$reader].Accumulate -ge 0 -and $Operations[$reader].Reads[$Operations[$reader].Accumulate] -eq $op.Writes[0]){continue}
+                $joined[$n]=$true
+                [int]$old=$group[$n];[int]$new=$group[$reader]
+                for([int]$k=0;$k -lt $count;$k++){if($group[$k] -eq $old){$group[$k]=$new}}
+            }
+        }
+        # Distance[from,to]: least packets between two groups, -1 when unrelated.
+        [int[]]$distance=[int[]]::new($count*$count);[Array]::Fill($distance,-1)
+        for([int]$n=0;$n -lt $count;$n++){
+            [IssueOperation]$op=$Operations[$n]
+            for([int]$k=0;$k -lt $op.Reads.Length;$k++){
+                [int]$from=$producer[$op.Reads[$k]]
+                if($from -lt 0){continue}
+                if($group[$from] -eq $group[$n]){
+                    if(!$joined[$from] -and !$joined[$n]){return $null}
+                    continue
+                }
+                [int]$at=$group[$from]*$count+$group[$n];[int]$gap=1+$op.Gaps[$k]
+                if($gap -gt $distance[$at]){$distance[$at]=$gap}
+            }
+            if($op.Accumulate -ge 0){
+                [int]$shared=$op.Reads[$op.Accumulate]
+                if($producer[$shared] -lt 0){return $null}
+                for([int]$m=0;$m -lt $count;$m++){
+                    if($m -eq $n){continue}
+                    foreach($v in $Operations[$m].Reads){if($v -eq $shared -and $group[$m] -ne $group[$n]){[int]$at=$group[$m]*$count+$group[$n];if($distance[$at] -lt 0){$distance[$at]=0}}}
+                }
+            }
+        }
+        [int[]]$height=[int[]]::new($count)
+        for([int]$pass=0;$pass -lt $count;$pass++){
+            [bool]$changed=$false
+            for([int]$a=0;$a -lt $count;$a++){for([int]$b=0;$b -lt $count;$b++){
+                [int]$d=$distance[$a*$count+$b]
+                if($d -ge 0 -and $height[$b]+$d -gt $height[$a]){$height[$a]=$height[$b]+$d;$changed=$true}
+            }}
+            if(!$changed){break}
+            if($pass -eq $count-1){return $null}
+        }
+        [int[]]$noise=[int[]]::new($count)
+        if($Shuffle){for([int]$n=0;$n -lt $count;$n++){$noise[$n]=[PacketIssue]::Next($State)%7}}
+        [int[]]$time=[int[]]::new($count);[Array]::Fill($time,-1)
+        [Collections.Generic.List[int][]]$rows=[Collections.Generic.List[int][]]::new($Interval)
+        for([int]$r=0;$r -lt $Interval;$r++){$rows[$r]=[Collections.Generic.List[int]]::new()}
+        [bool[]]$done=[bool[]]::new($count)
+        for([int]$placed=0;$placed -lt $count;$placed++){
+            [int]$pick=-1;[int]$score=-1
+            for([int]$g=0;$g -lt $count;$g++){
+                if($group[$g] -ne $g -or $done[$g]){continue}
+                [bool]$ready=$true
+                for([int]$p=0;$p -lt $count;$p++){if($distance[$p*$count+$g] -ge 0 -and !$done[$p]){$ready=$false;break}}
+                if($ready -and $height[$g]*2+$noise[$g] -gt $score){$score=$height[$g]*2+$noise[$g];$pick=$g}
+            }
+            if($pick -lt 0){break}
+            [int]$early=0
+            for([int]$p=0;$p -lt $count;$p++){[int]$d=$distance[$p*$count+$pick];if($d -ge 0 -and $time[$p]+$d -gt $early){$early=$time[$p]+$d}}
+            [bool]$found=$false
+            for([int]$t=$early;$t -lt $early+$Interval;$t++){
+                if([PacketIssue]::Fits($Operations,$group,$joined,$rows[$t%$Interval],$pick,$Width)){
+                    for([int]$k=0;$k -lt $count;$k++){if($group[$k] -eq $pick){$time[$k]=$t;$rows[$t%$Interval].Add($k)}}
+                    $found=$true;break
+                }
+            }
+            if(!$found){return $null}
+            $done[$pick]=$true
+        }
+        for([int]$g=0;$g -lt $count;$g++){if($group[$g] -eq $g -and !$done[$g]){return $null}}
+        # Move groups later while that shortens the values they produce more than it lengthens those they read.
+        for([int]$pass=0;$pass -lt 3;$pass++){
+            for([int]$g=$count-1;$g -ge 0;$g--){
+                if($group[$g] -ne $g){continue}
+                [int]$late=[int]::MaxValue
+                for([int]$b=0;$b -lt $count;$b++){[int]$d=$distance[$g*$count+$b];if($d -ge 0 -and $time[$b]-$d -lt $late){$late=$time[$b]-$d}}
+                if($late -eq [int]::MaxValue -or $late -le $time[$g]){continue}
+                [int]$start=$time[$g];[int]$bestTime=$start;[int]$bestCost=[PacketIssue]::Lifetime($Operations,$producer,$time,$Values)
+                for([int]$t=$start+1;$t -le $late;$t++){
+                    [int]$oldRow=$time[$g]%$Interval
+                    for([int]$k=0;$k -lt $count;$k++){if($group[$k] -eq $g){[void]$rows[$oldRow].Remove($k)}}
+                    [bool]$fits=[PacketIssue]::Fits($Operations,$group,$joined,$rows[$t%$Interval],$g,$Width)
+                    if($fits){
+                        for([int]$k=0;$k -lt $count;$k++){if($group[$k] -eq $g){$time[$k]=$t}}
+                        [int]$cost=[PacketIssue]::Lifetime($Operations,$producer,$time,$Values)
+                        if($cost -lt $bestCost){$bestCost=$cost;$bestTime=$t}
+                    }
+                    [int]$row=$time[$g]%$Interval
+                    for([int]$k=0;$k -lt $count;$k++){if($group[$k] -eq $g){$rows[$row].Add($k)}}
+                }
+                [int]$row=$time[$g]%$Interval
+                for([int]$k=0;$k -lt $count;$k++){if($group[$k] -eq $g){[void]$rows[$row].Remove($k);$time[$k]=$bestTime;$rows[$bestTime%$Interval].Add($k)}}
+            }
+        }
+        [IssueSchedule]$schedule=[IssueSchedule]::new()
+        $schedule.Interval=$Interval;$schedule.Time=$time;$schedule.IsJoined=$joined
+        [int]$last=0;foreach($t in $time){if($t -gt $last){$last=$t}}
+        $schedule.Stages=[int][Math]::Floor($last/$Interval)+1
+        if([PacketIssue]::Assign($Operations,$producer,$schedule,$Values,$Registers,$Reserved,$State)){return $schedule}
+        return $null
+    }
+    static [bool] Fits([IssueOperation[]]$Operations,[int[]]$Group,[bool[]]$Joined,[Collections.Generic.List[int]]$Row,[int]$Pick,[int]$Width){
+        [Collections.Generic.List[IssueForm]]$forms=[Collections.Generic.List[IssueForm]]::new()
+        foreach($k in $Row){if($Joined[$k]){$forms.Add($Operations[$k].Joined)}else{$forms.Add($Operations[$k].Form)}}
+        for([int]$k=0;$k -lt $Operations.Length;$k++){if($Group[$k] -eq $Pick){if($Joined[$k]){$forms.Add($Operations[$k].Joined)}else{$forms.Add($Operations[$k].Form)}}}
+        return [PacketIssue]::Slots($forms.ToArray(),$Width).Length -ne 0
+    }
+    static [int] Lifetime([IssueOperation[]]$Operations,[int[]]$Producer,[int[]]$Time,[int]$Values){
+        [int[]]$last=[int[]]::new($Values);[Array]::Fill($last,-1)
+        for([int]$n=0;$n -lt $Operations.Length;$n++){foreach($v in $Operations[$n].Reads){if($Time[$n] -gt $last[$v]){$last[$v]=$Time[$n]}}}
+        [int]$sum=0
+        for([int]$v=0;$v -lt $Values;$v++){if($Producer[$v] -ge 0 -and $last[$v] -ge 0){$sum+=$last[$v]-$Time[$Producer[$v]]}}
+        return $sum
+    }
+    # Each phase of the unrolled body gets its own registers, so no value needs a copy.
+    static [bool] Assign([IssueOperation[]]$Operations,[int[]]$Producer,[IssueSchedule]$Schedule,[int]$Values,[int]$Registers,[bool[]]$Reserved,[int[]]$State){
+        [int]$count=$Operations.Length;[int]$interval=$Schedule.Interval;[int[]]$time=$Schedule.Time
+        [int[]]$first=[int[]]::new($Values);[int[]]$last=[int[]]::new($Values);[int[]]$root=[int[]]::new($Values);[bool[]]$held=[bool[]]::new($Values)
+        for([int]$v=0;$v -lt $Values;$v++){$root[$v]=$v;$first[$v]=-1;$last[$v]=-1;if($Producer[$v] -ge 0){$first[$v]=$time[$Producer[$v]];$last[$v]=$first[$v]+1}}
+        for([int]$n=0;$n -lt $count;$n++){foreach($v in $Operations[$n].Reads){if($Producer[$v] -ge 0 -and $time[$n] -gt $last[$v]){$last[$v]=$time[$n]}}}
+        for([int]$n=0;$n -lt $count;$n++){
+            if($Schedule.IsJoined[$n] -and !$Operations[$n].Store){$held[$Operations[$n].Writes[0]]=$true}
+            if($Operations[$n].Accumulate -lt 0){continue}
+            [int]$into=$root[$Operations[$n].Reads[$Operations[$n].Accumulate]];[int]$made=$Operations[$n].Writes[0]
+            $root[$made]=$into;if($last[$made] -gt $last[$into]){$last[$into]=$last[$made]}
+        }
+        [int[]]$mate=[int[]]::new($Values);[Array]::Fill($mate,-1)
+        foreach($op in $Operations){if($op.Pair){$mate[$op.Writes[0]]=$op.Writes[1];$mate[$op.Writes[1]]=-2}}
+        [int]$longest=1
+        for([int]$v=0;$v -lt $Values;$v++){if($Producer[$v] -ge 0 -and $root[$v] -eq $v -and $last[$v]-$first[$v] -gt $longest){$longest=$last[$v]-$first[$v]}}
+        [int]$least=1;while($least*$interval -lt $longest){$least++}
+        for([int]$unroll=$least;$unroll -le $least+2;$unroll++){
+            [int]$span=$unroll*$interval
+            for([int]$try=0;$try -lt 6;$try++){
+                [bool[]]$busy=[bool[]]::new($Registers*$span)
+                [int[]]$assigned=[int[]]::new($Values*$unroll);[Array]::Fill($assigned,-1)
+                [Collections.Generic.List[int]]$order=[Collections.Generic.List[int]]::new()
+                [int[]]$keys=[int[]]::new($Values*$unroll)
+                for([int]$v=0;$v -lt $Values;$v++){
+                    if($Producer[$v] -lt 0 -or $root[$v] -ne $v -or $held[$v] -or $mate[$v] -eq -2){continue}
+                    for([int]$u=0;$u -lt $unroll;$u++){
+                        [int]$length=$last[$v]-$first[$v];[int]$item=$v*$unroll+$u
+                        if($try -eq 0){$keys[$item]=($first[$v]+$u*$interval)%$span}
+                        elseif($try -eq 1){$keys[$item]=-$length*1000+$first[$v]}
+                        else{$keys[$item]=-$length*4+([PacketIssue]::Next($State)%(8*$try))}
+                        if($mate[$v] -ge 0){$keys[$item]-=100000000}
+                        $order.Add($item)
+                    }
+                }
+                [int[]]$items=$order.ToArray();[int[]]$sortKeys=[int[]]::new($items.Length)
+                for([int]$n=0;$n -lt $items.Length;$n++){$sortKeys[$n]=$keys[$items[$n]]}
+                [Array]::Sort($sortKeys,$items)
+                [bool]$complete=$true
+                foreach($item in $items){
+                    [int]$v=[int][Math]::Floor($item/$unroll);[int]$u=$item%$unroll;[int]$choice=-1;[int]$most=-1
+                    for([int]$r=0;$r -lt $Registers;$r++){
+                        if($mate[$v] -ge 0 -and (($r%2) -ne 0 -or $r+1 -ge $Registers)){continue}
+                        if(![PacketIssue]::Free($busy,$Reserved,$r,$first[$v]+$u*$interval,$last[$v]+$u*$interval,$span)){continue}
+                        if($mate[$v] -ge 0 -and ![PacketIssue]::Free($busy,$Reserved,$r+1,$first[$mate[$v]]+$u*$interval,$last[$mate[$v]]+$u*$interval,$span)){continue}
+                        # Prefer the register whose previous value ended most recently.
+                        [int]$idle=0;[int]$back=$first[$v]+$u*$interval-1+$span
+                        while($idle -lt $span -and !$busy[$r*$span+(($back-$idle)%$span)]){$idle++}
+                        if($choice -lt 0 -or $idle -lt $most){$choice=$r;$most=$idle}
+                    }
+                    if($choice -lt 0){$complete=$false;break}
+                    for([int]$t=$first[$v];$t -lt $last[$v];$t++){$busy[$choice*$span+(($t+$u*$interval)%$span)]=$true}
+                    $assigned[$item]=$choice
+                    if($mate[$v] -ge 0){
+                        [int]$other=$mate[$v]
+                        for([int]$t=$first[$other];$t -lt $last[$other];$t++){$busy[($choice+1)*$span+(($t+$u*$interval)%$span)]=$true}
+                        $assigned[$other*$unroll+$u]=$choice+1
+                    }
+                }
+                if(!$complete){continue}
+                for([int]$v=0;$v -lt $Values;$v++){if($Producer[$v] -ge 0 -and $root[$v] -ne $v){
+                    [int]$top=$v;while($root[$top] -ne $top){$top=$root[$top]}
+                    for([int]$u=0;$u -lt $unroll;$u++){$assigned[$v*$unroll+$u]=$assigned[$top*$unroll+$u]}
+                }}
+                # A value joined inside one packet only needs a name that nothing else in that packet uses.
+                for([int]$v=0;$v -lt $Values -and $complete;$v++){
+                    if(!$held[$v]){continue}
+                    for([int]$u=0;$u -lt $unroll;$u++){
+                        [int]$row=($first[$v]+$u*$interval)%$span;[bool[]]$named=[bool[]]::new($Registers)
+                        for([int]$n=0;$n -lt $count;$n++){for([int]$w=0;$w -lt $unroll;$w++){
+                            if((($time[$n]+$w*$interval)%$span) -ne $row){continue}
+                            foreach($x in $Operations[$n].Reads){if($Producer[$x] -ge 0){[int]$reg=$assigned[$x*$unroll+$w];if($reg -ge 0){$named[$reg]=$true}}}
+                            foreach($x in $Operations[$n].Writes){[int]$reg=$assigned[$x*$unroll+$w];if($reg -ge 0){$named[$reg]=$true}}
+                        }}
+                        [int]$choice=-1
+                        for([int]$r=0;$r -lt $Registers;$r++){if(!$named[$r] -and !$Reserved[$r]){$choice=$r;break}}
+                        if($choice -lt 0){$complete=$false;break}
+                        $assigned[$v*$unroll+$u]=$choice
+                    }
+                }
+                if(!$complete){continue}
+                [bool[]]$touched=[bool[]]::new($Registers);foreach($r in $assigned){if($r -ge 0){$touched[$r]=$true}}
+                [int]$pressure=0;foreach($t in $touched){if($t){$pressure++}}
+                $Schedule.Unroll=$unroll;$Schedule.Registers=$assigned;$Schedule.RegisterPressure=$pressure
+                return $true
+            }
+        }
+        return $false
+    }
+    static [bool] Free([bool[]]$Busy,[bool[]]$Reserved,[int]$Register,[int]$From,[int]$To,[int]$Span){
+        if($Reserved[$Register] -or $To-$From -gt $Span){return $false}
+        for([int]$t=$From;$t -lt $To;$t++){if($Busy[$Register*$Span+($t%$Span)]){return $false}}
+        return $true
+    }
+    # Shortest interval found for independent iterations. Fixed[v] is the register of a value made outside the loop, else -1.
+    static [IssueSchedule] Pipeline([IssueOperation[]]$Operations,[int]$Values,[int]$Width,[int]$Registers,[int[]]$Fixed,[int]$Attempts,[int]$MaximumInterval){
+        if($Operations.Length -eq 0 -or $Fixed.Length -ne $Values -or $Width -lt 1 -or $Registers -lt 1){throw [ArgumentException]::new('Pipeline requires operations and one Fixed entry per value')}
+        [int[]]$producer=[PacketIssue]::Producers($Operations,$Values);[bool[]]$reserved=[bool[]]::new($Registers)
+        for([int]$v=0;$v -lt $Values;$v++){
+            if(($Fixed[$v] -ge 0) -eq ($producer[$v] -ge 0)){throw [ArgumentException]::new('A value is made by one operation or held in one fixed register')}
+            if($Fixed[$v] -ge 0){$reserved[$Fixed[$v]]=$true}
+        }
+        [int[]]$state=[int[]]@(20261221)
+        for([int]$interval=[PacketIssue]::Floor($Operations,$Width);$interval -le $MaximumInterval;$interval++){
+            for([int]$n=0;$n -lt $Attempts;$n++){
+                [IssueSchedule]$found=[PacketIssue]::Attempt($Operations,$Values,$Width,$Registers,$reserved,$interval,$state,$n -gt 0)
+                if($null -eq $found){continue}
+                for([int]$v=0;$v -lt $Values;$v++){if($Fixed[$v] -ge 0){for([int]$u=0;$u -lt $found.Unroll;$u++){$found.Registers[$v*$found.Unroll+$u]=$Fixed[$v]}}}
+                return $found
+            }
+        }
+        return $null
+    }
+    static [IssueMember[]] Packet([IssueOperation[]]$Operations,[IssueSchedule]$Schedule,[int]$At,[int]$Iterations,[int]$Width){
+        [Collections.Generic.List[IssueMember]]$members=[Collections.Generic.List[IssueMember]]::new();[Collections.Generic.List[IssueForm]]$forms=[Collections.Generic.List[IssueForm]]::new()
+        for([int]$n=0;$n -lt $Operations.Length;$n++){
+            [int]$since=$At-$Schedule.Time[$n]
+            if($since -lt 0 -or ($since%$Schedule.Interval) -ne 0){continue}
+            [int]$iteration=[int]($since/$Schedule.Interval)
+            if($iteration -ge $Iterations){continue}
+            [IssueOperation]$op=$Operations[$n];[int]$phase=$iteration%$Schedule.Unroll
+            [IssueMember]$member=[IssueMember]::new();$member.Operation=$n;$member.Iteration=$iteration;$member.Joined=$Schedule.IsJoined[$n]
+            $member.Reads=[int[]]::new($op.Reads.Length);$member.Writes=[int[]]::new($op.Writes.Length)
+            for([int]$k=0;$k -lt $op.Reads.Length;$k++){$member.Reads[$k]=$Schedule.Registers[$op.Reads[$k]*$Schedule.Unroll+$phase]}
+            for([int]$k=0;$k -lt $op.Writes.Length;$k++){$member.Writes[$k]=$Schedule.Registers[$op.Writes[$k]*$Schedule.Unroll+$phase]}
+            $members.Add($member);if($member.Joined){$forms.Add($op.Joined)}else{$forms.Add($op.Form)}
+        }
+        [IssueMember[]]$packet=$members.ToArray()
+        if($packet.Length -eq 0){return $packet}
+        [int[]]$slots=[PacketIssue]::Slots($forms.ToArray(),$Width)
+        if($slots.Length -ne $packet.Length){throw [InvalidOperationException]::new('Scheduled packet cannot issue')}
+        [int[]]$keys=[int[]]::new($packet.Length)
+        for([int]$k=0;$k -lt $packet.Length;$k++){$packet[$k].Slot=$slots[$k];$keys[$k]=-$slots[$k]}
+        [Array]::Sort($keys,$packet)
+        return $packet
+    }
+    # Iterations left over by the unrolled body are issued in the lead.
+    static [IssueProgram] Expand([IssueOperation[]]$Operations,[IssueSchedule]$Schedule,[int]$Iterations,[int]$Width){
+        [int]$warm=$Schedule.Stages-1
+        if($Iterations -lt 1){throw [ArgumentOutOfRangeException]::new('Iterations')}
+        [IssueProgram]$program=[IssueProgram]::new();[int]$span=$Schedule.Unroll*$Schedule.Interval
+        if($Iterations -gt $warm){$program.Repeat=[int][Math]::Floor(($Iterations-$warm)/$Schedule.Unroll)}
+        [int]$leadLength=($Iterations-$program.Repeat*$Schedule.Unroll)*$Schedule.Interval
+        [int]$total=0;foreach($t in $Schedule.Time){if($t -ge $total){$total=$t+1}}
+        $total+=($Iterations-1)*$Schedule.Interval
+        if($program.Repeat -eq 0){$leadLength=$total}
+        $program.Lead=[IssueMember[][]]::new($leadLength);for([int]$t=0;$t -lt $leadLength;$t++){$program.Lead[$t]=[PacketIssue]::Packet($Operations,$Schedule,$t,$Iterations,$Width)}
+        [int]$bodyLength=0;if($program.Repeat -gt 0){$bodyLength=$span}
+        $program.Body=[IssueMember[][]]::new($bodyLength);for([int]$t=0;$t -lt $bodyLength;$t++){$program.Body[$t]=[PacketIssue]::Packet($Operations,$Schedule,$leadLength+$t,$Iterations,$Width)}
+        [int]$tailStart=$leadLength+$program.Repeat*$span
+        $program.Tail=[IssueMember[][]]::new($total-$tailStart);for([int]$t=$tailStart;$t -lt $total;$t++){$program.Tail[$t-$tailStart]=[PacketIssue]::Packet($Operations,$Schedule,$t,$Iterations,$Width)}
+        return $program
+    }
+}
+# Independent replay. It reads only the emitted packets, the operations and the
+# fixed registers, never the schedule. Values are symbolic: equal numbers mean
+# the same operation applied to the same inputs.
+class IssueReplay {
+    [int]$Packets
+    [int]$Instructions
+    # Reads issued sooner after their producer than the operation asked for.
+    [int]$ShortGaps
+    static [int] Intern([Collections.Generic.Dictionary[string,int]]$Known,[string]$Key){
+        [int]$id=0
+        if($Known.TryGetValue($Key,[ref]$id)){return $id}
+        $id=$Known.Count+1;$Known.Add($Key,$id);return $id
+    }
+    # Every way of giving each member its own slot and a free unit alternative, tried without the scheduler's search order.
+    static [bool] Issues([IssueForm[]]$Forms,[int]$Width){
+        if($Forms.Length -gt $Width){return $false}
+        [Collections.Generic.HashSet[long]]$reach=[Collections.Generic.HashSet[long]]::new();[void]$reach.Add(0L)
+        foreach($form in $Forms){
+            [Collections.Generic.HashSet[long]]$next=[Collections.Generic.HashSet[long]]::new()
+            foreach($state in $reach){
+                [int]$slots=[int]($state -band 4294967295L);[int]$units=[int]($state -shr 32)
+                for([int]$b=0;$b -lt 31;$b++){
+                    [int]$bit=1 -shl $b
+                    if(($form.Slots -band $bit) -eq 0 -or ($slots -band $bit) -ne 0){continue}
+                    foreach($choice in $form.Units){if(($choice -band $units) -eq 0){[void]$next.Add(([long]($units -bor $choice) -shl 32) -bor [long]($slots -bor $bit))}}
+                }
+            }
+            $reach=$next
+        }
+        return $reach.Count -gt 0
+    }
+    static [IssueReplay] Check([IssueOperation[]]$Operations,[int]$Values,[int[]]$Fixed,[IssueProgram]$Program,[int]$Iterations,[int]$Width,[int]$Registers){
+        [Collections.Generic.Dictionary[string,int]]$known=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        # The serial program: each iteration's operations in order.
+        [Collections.Generic.Dictionary[string,int]]$expected=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $Iterations;$i++){
+            [int[]]$value=[int[]]::new($Values)
+            for([int]$v=0;$v -lt $Values;$v++){if($Fixed[$v] -ge 0){$value[$v]=[IssueReplay]::Intern($known,'fixed '+[Convert]::ToString($v))}}
+            foreach($op in $Operations){
+                if($op.Stream -ge 0 -and $op.Store){$expected.Add([Convert]::ToString($op.Stream)+':'+[Convert]::ToString($i),$value[$op.Reads[0]]);continue}
+                [string]$key=$op.Name
+                if($op.Stream -ge 0){$key='load '+[Convert]::ToString($op.Stream)+':'+[Convert]::ToString($i)}
+                else{foreach($v in $op.Reads){$key=$key+' '+[Convert]::ToString($value[$v])}}
+                for([int]$k=0;$k -lt $op.Writes.Length;$k++){$value[$op.Writes[$k]]=[IssueReplay]::Intern($known,$key+' #'+[Convert]::ToString($k))}
+            }
+        }
+        [IssueReplay]$result=[IssueReplay]::new()
+        [int[]]$file=[int[]]::new($Registers);[int[]]$writtenAt=[int[]]::new($Registers);[Array]::Fill($writtenAt,-1000)
+        for([int]$v=0;$v -lt $Values;$v++){if($Fixed[$v] -ge 0){$file[$Fixed[$v]]=[IssueReplay]::Intern($known,'fixed '+[Convert]::ToString($v))}}
+        [Collections.Generic.Dictionary[int,int]]$position=[Collections.Generic.Dictionary[int,int]]::new()
+        [Collections.Generic.List[IssueMember[][]]]$sections=[Collections.Generic.List[IssueMember[][]]]::new();$sections.Add($Program.Lead)
+        for([int]$n=0;$n -lt $Program.Repeat;$n++){$sections.Add($Program.Body)}
+        $sections.Add($Program.Tail)
+        [int]$clock=0;[int]$stored=0
+        foreach($section in $sections){foreach($packet in $section){
+            [Collections.Generic.List[IssueForm]]$forms=[Collections.Generic.List[IssueForm]]::new();[Collections.Generic.Dictionary[int,int]]$inside=[Collections.Generic.Dictionary[int,int]]::new()
+            [int[]]$loads=[int[]]::new($packet.Length)
+            [int]$previous=99
+            foreach($member in $packet){
+                [IssueOperation]$op=$Operations[$member.Operation];[IssueForm]$form=$op.Form
+                if($member.Joined){$form=$op.Joined}
+                if(($form.Slots -band (1 -shl $member.Slot)) -eq 0 -or $member.Slot -ge $previous){throw [InvalidOperationException]::new('Packet '+[Convert]::ToString($clock)+' slot order')}
+                $previous=$member.Slot;$forms.Add($form)
+            }
+            if($packet.Length -gt 0 -and ![IssueReplay]::Issues($forms.ToArray(),$Width)){throw [InvalidOperationException]::new('Packet '+[Convert]::ToString($clock)+' oversubscribes units')}
+            # Loads first: a joined load is visible to its own packet only.
+            for([int]$m=0;$m -lt $packet.Length;$m++){
+                [IssueOperation]$op=$Operations[$packet[$m].Operation]
+                if($op.Stream -lt 0 -or $op.Store){continue}
+                [int]$element=0;[void]$position.TryGetValue($op.Stream,[ref]$element);$position.set_Item($op.Stream,$element+1)
+                $loads[$m]=[IssueReplay]::Intern($known,'load '+[Convert]::ToString($op.Stream)+':'+[Convert]::ToString($element)+' #0')
+                if($packet[$m].Joined){$inside.Add($packet[$m].Writes[0],$loads[$m])}
+            }
+            [Collections.Generic.Dictionary[int,int]]$writes=[Collections.Generic.Dictionary[int,int]]::new()
+            for([int]$m=0;$m -lt $packet.Length;$m++){
+                [IssueMember]$member=$packet[$m];[IssueOperation]$op=$Operations[$member.Operation]
+                if($op.Stream -ge 0 -and $op.Store){continue}
+                if($op.Stream -ge 0){if(!$member.Joined){$writes.Add($member.Writes[0],$loads[$m])};continue}
+                [string]$key=$op.Name
+                for([int]$k=0;$k -lt $member.Reads.Length;$k++){
+                    [int]$seen=0
+                    if(!$inside.TryGetValue($member.Reads[$k],[ref]$seen)){
+                        $seen=$file[$member.Reads[$k]]
+                        if($clock-$writtenAt[$member.Reads[$k]] -lt 1+$op.Gaps[$k]){$result.ShortGaps++}
+                    }
+                    $key=$key+' '+[Convert]::ToString($seen)
+                }
+                if($op.Accumulate -ge 0 -and $member.Reads[$op.Accumulate] -ne $member.Writes[0]){throw [InvalidOperationException]::new('Accumulator register differs')}
+                if($op.Pair -and (($member.Writes[0]%2) -ne 0 -or $member.Writes[1] -ne $member.Writes[0]+1)){throw [InvalidOperationException]::new('Pair registers')}
+                for([int]$k=0;$k -lt $member.Writes.Length;$k++){$writes.Add($member.Writes[$k],[IssueReplay]::Intern($known,$key+' #'+[Convert]::ToString($k)))}
+            }
+            foreach($member in $packet){
+                [IssueOperation]$op=$Operations[$member.Operation]
+                if($op.Stream -lt 0 -or !$op.Store){continue}
+                [int]$data=$file[$member.Reads[0]]
+                if($member.Joined -and !$writes.TryGetValue($member.Reads[0],[ref]$data)){throw [InvalidOperationException]::new('Joined store has no producer in its packet')}
+                [int]$element=0;[void]$position.TryGetValue($op.Stream,[ref]$element);$position.set_Item($op.Stream,$element+1)
+                [int]$want=0
+                if(!$expected.Remove([Convert]::ToString($op.Stream)+':'+[Convert]::ToString($element),[ref]$want) -or $want -ne $data){throw [InvalidOperationException]::new('Stream '+[Convert]::ToString($op.Stream)+' element '+[Convert]::ToString($element)+' differs from the serial program')}
+                $stored++
+            }
+            foreach($r in $writes.Keys){$file[$r]=$writes.get_Item($r);$writtenAt[$r]=$clock}
+            $clock++;$result.Instructions+=$packet.Length
+        }}
+        if($expected.Count -ne 0 -or $stored -eq 0){throw [InvalidOperationException]::new('Stores are missing')}
+        for([int]$v=0;$v -lt $Values;$v++){if($Fixed[$v] -ge 0 -and $file[$Fixed[$v]] -ne [IssueReplay]::Intern($known,'fixed '+[Convert]::ToString($v))){throw [InvalidOperationException]::new('A fixed register was overwritten')}}
+        $result.Packets=$clock;return $result
+    }
+}
 # Compiler-side resident declaration acquisition and binding.
 # Scope identity is distinct from AST identity: the same AST may be realized
 # in several independent declaration scopes.
@@ -13725,6 +14368,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ObjectDispatch','ScriptTypeObjectDispatch',@('ScriptTypeObjectDispatch'),@('HandleTable','DiscoveryMechanisms','ScriptType'))
     [PscFacultyUnit]::new('NativeEncoding','PscNativeEncoding',@('PscNativeInstruction','PscNativeEncoding','HexagonForm','HexagonFields','HexagonDecoded','HexagonPatternEncoder'),@())
     [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
+    [PscFacultyUnit]::new('PacketIssue','PacketIssue',@('IssueForm','IssueOperation','IssueSchedule','IssueMember','IssueProgram','PacketIssue','IssueReplay'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
     [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
@@ -26512,7 +27156,7 @@ class PscApi {
         $objectives.Add([PscRoadmapObjective]::new('D1',[PscRoadmapState]::Planned,@('F0','F2','N1'),'Portable PSC modes and Android runtime, including self-hosted PSC.apk: reuse Pwsh CoreCLR host, assembly store, ELF, DEX, AXML, resources, ZIP/APK signing and JNI contracts; verify each format independently, package and launch on supported ABIs.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('D2',[PscRoadmapState]::Planned,@('D1','F6'),'Phone as SDK/server: build on device, typed remote sessions, transport, recovery, service lifecycle and actual resource measurements; supported device matrix.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('D3',[PscRoadmapState]::Planned,@('D2','R2'),'USB AOA fleet, ADB/WinUSB transport and device discovery: reuse Pwsh and Kokoroku transport instead of duplicate clients; test reconnect, cancellation, partial transfer and multi-device routing.',@(),@(),@()))
-        $objectives.Add([PscRoadmapObjective]::new('D4',[PscRoadmapState]::Planned,@('F1','L1','N2'),'Hexagon native backend: acquire typed operand/form catalog, 142 donor records (132 bit patterns, ten fixed group/label records), packet constraints, fixups/layout, ELF and ABI. Encode/decode parity, invalid operands and packets, independent toolchain comparisons and hardware kernels. Coverage is bounded to supported forms.',@(),@('NativeEncoding','ElfEncoding'),@()))
+        $objectives.Add([PscRoadmapObjective]::new('D4',[PscRoadmapState]::Planned,@('F1','L1','N2'),'Hexagon native backend: acquire typed operand/form catalog, 142 donor records (132 bit patterns, ten fixed group/label records), packet constraints, fixups/layout, ELF and ABI. Encode/decode parity, invalid operands and packets, independent toolchain comparisons and hardware kernels. Coverage is bounded to supported forms. PacketIssue supplies target-neutral modulo scheduling, circular register assignment and independent packet replay; it holds no target forms and emits no instruction words.',@(),@('NativeEncoding','ElfEncoding','PacketIssue'),@('Tests/Test-PacketIssue.ps1')))
         $objectives.Add([PscRoadmapObjective]::new('D5',[PscRoadmapState]::Planned,@('L1','L2'),'Portable SIMD: acquire typed Vector128/256/512 kernels and packing, tiling, accumulation and workers from Kokoroku; scalar reference, supported-width dispatch, tails, alignment, NaN/overflow/rounding and independent x64/ARM64 measurements. Extend explicit SSE/AVX/AVX-512/NEON encoding only against ISA evidence. HVX/HMX semantics remain target-specific.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('D6',[PscRoadmapState]::Research,@('D4','D5','R2'),'Lower-level accelerators and memory/queue contracts: DMA, fences, cache ownership, device capability and resource lifetime; reuse DirectPort/DPX mechanisms if verified; explicit failure and synchronization semantics.',@(),@(),@()))
         $objectives.Add([PscRoadmapObjective]::new('H1',[PscRoadmapState]::Planned,@('F2','L1'),'Console faculty from Pwsh: VT parser, Unicode cells/width, SGR, transcript, edit history, completion, diff, frame publication. Test split input sequences, Unicode and session isolation; prove memory ordering for ring publication. Keep Android presentation outside the model.',@(),@(),@()))
