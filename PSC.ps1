@@ -13184,6 +13184,534 @@ class PscFacultyUnit {
         $this.Name=$name; $this.Primary=$primary; $this.Declarations=$declarations; $this.Dependencies=$dependencies
     }
 }
+class SurfaceHitNode {
+    [string] $Id
+    [double] $X
+    [double] $Y
+    [double] $R
+    [double] $B
+    [int] $Command
+    [string] $Data
+    [int] $Generation
+    [double] $ClipTop
+    [double] $ClipBottom
+    [bool] $Clipped
+
+    [bool] Contains([float] $Px, [float] $Py) {
+        return $Px -ge $this.X -and $Px -lt $this.R -and $Py -ge $this.Y -and $Py -lt $this.B
+    }
+
+    [SurfaceHitNode] Copy() {
+        $copy = [SurfaceHitNode]::new()
+        $copy.Id = $this.Id
+        $copy.X = $this.X
+        $copy.Y = $this.Y
+        $copy.R = $this.R
+        $copy.B = $this.B
+        $copy.Command = $this.Command
+        $copy.Data = $this.Data
+        $copy.Generation = $this.Generation
+        $copy.ClipTop = $this.ClipTop
+        $copy.ClipBottom = $this.ClipBottom
+        $copy.Clipped = $this.Clipped
+        return $copy
+    }
+}
+
+class SurfaceHitTree {
+    [Collections.Generic.List[SurfaceHitNode]] $Hits = [Collections.Generic.List[SurfaceHitNode]]::new(32)
+    [Collections.Generic.Dictionary[string,SurfaceHitNode]] $Nodes = [Collections.Generic.Dictionary[string,SurfaceHitNode]]::new([StringComparer]::Ordinal)
+    [int] $Generation
+    hidden [Collections.Generic.List[SurfaceHitNode]] $Pool = [Collections.Generic.List[SurfaceHitNode]]::new(32)
+    hidden [int] $Cursor
+
+    [void] BeginFrame() {
+        $this.Generation++
+        $this.Hits.Clear()
+        $this.Nodes.Clear()
+        $this.Cursor = 0
+    }
+
+    hidden [SurfaceHitNode] Acquire() {
+        if ($this.Cursor -lt $this.Pool.Count) {
+            $node = $this.Pool[$this.Cursor]
+            $this.Cursor++
+            return $node
+        }
+        $node = [SurfaceHitNode]::new()
+        $this.Pool.Add($node)
+        $this.Cursor++
+        return $node
+    }
+
+    [SurfaceHitNode] Add([string] $Id, [double] $X, [double] $Y, [double] $R, [double] $B, [int] $Command, [string] $Data) {
+        $node = $this.Acquire()
+        $node.Id = $Id
+        $node.X = $X
+        $node.Y = $Y
+        $node.R = $R
+        $node.B = $B
+        $node.Command = $Command
+        $node.Data = $Data
+        $node.Generation = $this.Generation
+        $node.ClipTop = 0.0
+        $node.ClipBottom = 0.0
+        $node.Clipped = $false
+        $this.Hits.Add($node)
+        if ($null -ne $Id -and $Id.Length -gt 0) { $this.Nodes[$Id] = $node }
+        return $node
+    }
+
+    [SurfaceHitNode] AddClipped([string] $Id, [double] $X, [double] $Y, [double] $R, [double] $B, [int] $Command, [string] $Data, [double] $ClipTop, [double] $ClipEnd) {
+        $top = [Math]::Max($ClipTop, $Y)
+        $bottom = [Math]::Min($ClipEnd, $B)
+        if ($bottom -le $top) { return $null }
+        $node = $this.Add($Id, $X, $top, $R, $bottom, $Command, $Data)
+        $node.ClipTop = $ClipTop
+        $node.ClipBottom = $ClipEnd
+        $node.Clipped = $true
+        return $node
+    }
+
+    [int] Hit([float] $Px, [float] $Py) {
+        for ($i = $this.Hits.Count - 1; $i -ge 0; $i--) {
+            $node = $this.Hits[$i]
+            if ($node.Contains($Px, $Py)) { return $node.Command }
+        }
+        return -1
+    }
+}
+
+class SurfaceDrawList {
+    [int] $Count
+    [int[]] $Ops
+    [float[]] $X0
+    [float[]] $Y0
+    [float[]] $X1
+    [float[]] $Y1
+    [float[]] $F0
+    [int[]] $Colors
+    [string[]] $Texts
+    [IntPtr[]] $Typefaces
+
+    SurfaceDrawList() {
+        $cap = 160
+        $this.Ops = [int[]]::new($cap)
+        $this.X0 = [float[]]::new($cap)
+        $this.Y0 = [float[]]::new($cap)
+        $this.X1 = [float[]]::new($cap)
+        $this.Y1 = [float[]]::new($cap)
+        $this.F0 = [float[]]::new($cap)
+        $this.Colors = [int[]]::new($cap)
+        $this.Texts = [string[]]::new($cap)
+        $this.Typefaces = [IntPtr[]]::new($cap)
+    }
+
+    [void] ClearCommands() {
+        $this.Count = 0
+    }
+
+    hidden [void] Ensure([int] $Index) {
+        $old = $this.Ops.Length
+        if ($Index -lt $old) { return }
+        $cap = $old * 2
+        if ($cap -le $Index) { $cap = $Index + 32 }
+        $no = [int[]]::new($cap); [Array]::Copy($this.Ops, $no, $old); $this.Ops = $no
+        $nx0 = [float[]]::new($cap); [Array]::Copy($this.X0, $nx0, $old); $this.X0 = $nx0
+        $ny0 = [float[]]::new($cap); [Array]::Copy($this.Y0, $ny0, $old); $this.Y0 = $ny0
+        $nx1 = [float[]]::new($cap); [Array]::Copy($this.X1, $nx1, $old); $this.X1 = $nx1
+        $ny1 = [float[]]::new($cap); [Array]::Copy($this.Y1, $ny1, $old); $this.Y1 = $ny1
+        $nf0 = [float[]]::new($cap); [Array]::Copy($this.F0, $nf0, $old); $this.F0 = $nf0
+        $nc = [int[]]::new($cap); [Array]::Copy($this.Colors, $nc, $old); $this.Colors = $nc
+        $nt = [string[]]::new($cap); [Array]::Copy($this.Texts, $nt, $old); $this.Texts = $nt
+        $nf = [IntPtr[]]::new($cap); [Array]::Copy($this.Typefaces, $nf, $old); $this.Typefaces = $nf
+    }
+
+    [void] Clear([int] $Color) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 1
+        $this.Colors[$i] = $Color
+        $this.Count = $i + 1
+    }
+
+    [void] Rect([float] $Left, [float] $Top, [float] $Right, [float] $Bottom, [int] $Color) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 2
+        $this.X0[$i] = $Left
+        $this.Y0[$i] = $Top
+        $this.X1[$i] = $Right
+        $this.Y1[$i] = $Bottom
+        $this.Colors[$i] = $Color
+        $this.Count = $i + 1
+    }
+
+    [void] RoundRect([float] $Left, [float] $Top, [float] $Right, [float] $Bottom, [float] $Radius, [int] $Color) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 3
+        $this.X0[$i] = $Left
+        $this.Y0[$i] = $Top
+        $this.X1[$i] = $Right
+        $this.Y1[$i] = $Bottom
+        $this.F0[$i] = $Radius
+        $this.Colors[$i] = $Color
+        $this.Count = $i + 1
+    }
+
+    [void] Circle([float] $X, [float] $Y, [float] $Radius, [int] $Color) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 4
+        $this.X0[$i] = $X
+        $this.Y0[$i] = $Y
+        $this.F0[$i] = $Radius
+        $this.Colors[$i] = $Color
+        $this.Count = $i + 1
+    }
+
+    [void] Text([string] $Text, [float] $X, [float] $Y, [float] $Size, [int] $Color, [IntPtr] $Typeface) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 5
+        $this.Texts[$i] = $Text
+        $this.X0[$i] = $X
+        $this.Y0[$i] = $Y
+        $this.F0[$i] = $Size
+        $this.Colors[$i] = $Color
+        $this.Typefaces[$i] = $Typeface
+        $this.Count = $i + 1
+    }
+
+    [void] Save() {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 6
+        $this.Count = $i + 1
+    }
+
+    [void] Restore([int] $SavedCount) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 7
+        $this.Colors[$i] = $SavedCount
+        $this.Count = $i + 1
+    }
+
+    [void] Clip([float] $Left, [float] $Top, [float] $Right, [float] $Bottom) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 8
+        $this.X0[$i] = $Left
+        $this.Y0[$i] = $Top
+        $this.X1[$i] = $Right
+        $this.Y1[$i] = $Bottom
+        $this.Count = $i + 1
+    }
+
+    [void] Translate([float] $Dx, [float] $Dy) {
+        $i = $this.Count
+        $this.Ensure($i)
+        $this.Ops[$i] = 9
+        $this.X0[$i] = $Dx
+        $this.Y0[$i] = $Dy
+        $this.Count = $i + 1
+    }
+}
+
+class AndroidCanvasBridge {
+    [IntPtr] $Env
+    [IntPtr] $Paint
+    [IntPtr] $Monospace
+    [IntPtr] $ArgsPtr
+    [Action[IntPtr,IntPtr,IntPtr,IntPtr]] $CallVoidMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,IntPtr]] $CallObjectMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,int]] $CallIntMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,float]] $CallFloatMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,byte]] $CallBooleanMethodA
+    [Func[IntPtr,IntPtr,int,IntPtr]] $NewString
+    [Action[IntPtr,IntPtr]] $DeleteLocalRef
+    [Func[IntPtr,byte]] $ExceptionCheck
+    [Action[IntPtr]] $ExceptionDescribe
+    [Action[IntPtr]] $ExceptionClear
+    [IntPtr] $GetWidth
+    [IntPtr] $GetHeight
+    [IntPtr] $DrawColor
+    [IntPtr] $DrawRectId
+    [IntPtr] $DrawRoundRectId
+    [IntPtr] $DrawCircleId
+    [IntPtr] $DrawTextId
+    [IntPtr] $SetColorId
+    [IntPtr] $SetTextSizeId
+    [IntPtr] $SetTypefaceId
+    [IntPtr] $MeasureTextId
+    [IntPtr] $SaveId
+    [IntPtr] $RestoreToCountId
+    [IntPtr] $ClipRectId
+    [IntPtr] $TranslateId
+    [bool] $HasColor
+    [int] $LastColor
+    [float] $LastTextSize = -1.0
+    [bool] $HasTypeface
+    [IntPtr] $LastTypeface
+    [Collections.Generic.Dictionary[string,float]] $MeasureCache = [Collections.Generic.Dictionary[string,float]]::new([StringComparer]::Ordinal)
+    hidden [int[]] $SaveStack = [int[]]::new(16)
+
+    [void] Bind([IntPtr] $Env, [IntPtr] $Paint, [IntPtr] $Monospace) {
+        $this.Env = $Env
+        $this.Paint = $Paint
+        $this.Monospace = $Monospace
+        if ($this.ArgsPtr -eq [IntPtr]::Zero) {
+            $this.ArgsPtr = [Runtime.InteropServices.Marshal]::AllocHGlobal(64)
+        }
+        $this.HasColor = $false
+        $this.LastTextSize = -1.0
+        $this.HasTypeface = $true
+        $this.LastTypeface = $Monospace
+        $this.MeasureCache.Clear()
+    }
+
+    [void] InvalidateMeasureCache() {
+        $this.MeasureCache.Clear()
+    }
+
+    [void] Dispose() {
+        if ($this.ArgsPtr -ne [IntPtr]::Zero) {
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($this.ArgsPtr)
+            $this.ArgsPtr = [IntPtr]::Zero
+        }
+        $this.MeasureCache.Clear()
+    }
+
+    hidden [void] Check([string] $Step) {
+        if ($this.ExceptionCheck.Invoke($this.Env) -ne 0) {
+            $this.ExceptionDescribe.Invoke($this.Env)
+            $this.ExceptionClear.Invoke($this.Env)
+            throw [InvalidOperationException]::new($Step)
+        }
+    }
+
+    [void] SetColor([int] $Color) {
+        if ($this.HasColor -and $this.LastColor -eq $Color) { return }
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, 0L)
+        [Runtime.InteropServices.Marshal]::WriteInt32($p, 0, $Color)
+        $this.CallVoidMethodA.Invoke($this.Env, $this.Paint, $this.SetColorId, $p)
+        $this.Check('setColor')
+        $this.HasColor = $true
+        $this.LastColor = $Color
+    }
+
+    [void] SetTextSize([float] $Size) {
+        if ($this.LastTextSize -eq $Size) { return }
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, 0L)
+        [Runtime.InteropServices.Marshal]::WriteInt32($p, 0, [BitConverter]::SingleToInt32Bits($Size))
+        $this.CallVoidMethodA.Invoke($this.Env, $this.Paint, $this.SetTextSizeId, $p)
+        $this.Check('setTextSize')
+        $this.LastTextSize = $Size
+    }
+
+    [void] SetTypeface([IntPtr] $Typeface) {
+        $target = $this.Monospace
+        if ($Typeface -ne [IntPtr]::Zero) { $target = $Typeface }
+        if ($this.HasTypeface -and $this.LastTypeface -eq $target) { return }
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($p, 0, $target)
+        $ret = $this.CallObjectMethodA.Invoke($this.Env, $this.Paint, $this.SetTypefaceId, $p)
+        $this.Check('setTypeface')
+        if ($ret -ne [IntPtr]::Zero) { $this.DeleteLocalRef.Invoke($this.Env, $ret) }
+        $this.HasTypeface = $true
+        $this.LastTypeface = $target
+    }
+
+    hidden [IntPtr] NewJavaString([string] $Text) {
+        $pin = [Runtime.InteropServices.GCHandle]::Alloc($Text, [Runtime.InteropServices.GCHandleType]::Pinned)
+        try {
+            $s = $this.NewString.Invoke($this.Env, $pin.AddrOfPinnedObject(), $Text.Length)
+            $this.Check('NewString')
+            return $s
+        }
+        finally { $pin.Free() }
+    }
+
+    [int] CanvasWidth([IntPtr] $Canvas) {
+        $w = $this.CallIntMethodA.Invoke($this.Env, $Canvas, $this.GetWidth, [IntPtr]::Zero)
+        $this.Check('getWidth')
+        return $w
+    }
+
+    [int] CanvasHeight([IntPtr] $Canvas) {
+        $h = $this.CallIntMethodA.Invoke($this.Env, $Canvas, $this.GetHeight, [IntPtr]::Zero)
+        $this.Check('getHeight')
+        return $h
+    }
+
+    [void] Clear([IntPtr] $Canvas, [int] $Color) {
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, 0L)
+        [Runtime.InteropServices.Marshal]::WriteInt32($p, 0, $Color)
+        $this.CallVoidMethodA.Invoke($this.Env, $Canvas, $this.DrawColor, $p)
+        $this.Check('drawColor')
+    }
+
+    [void] DrawRect([IntPtr] $Canvas, [float] $Left, [float] $Top, [float] $Right, [float] $Bottom, [int] $Color) {
+        $this.SetColor($Color)
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, [long][uint32][BitConverter]::SingleToInt32Bits($Left))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 8, [long][uint32][BitConverter]::SingleToInt32Bits($Top))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 16, [long][uint32][BitConverter]::SingleToInt32Bits($Right))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 24, [long][uint32][BitConverter]::SingleToInt32Bits($Bottom))
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($p, 32, $this.Paint)
+        $this.CallVoidMethodA.Invoke($this.Env, $Canvas, $this.DrawRectId, $p)
+        $this.Check('drawRect')
+    }
+
+    [void] DrawRoundRect([IntPtr] $Canvas, [float] $Left, [float] $Top, [float] $Right, [float] $Bottom, [float] $Radius, [int] $Color) {
+        $this.SetColor($Color)
+        $p = $this.ArgsPtr
+        $radBits = [long][uint32][BitConverter]::SingleToInt32Bits($Radius)
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, [long][uint32][BitConverter]::SingleToInt32Bits($Left))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 8, [long][uint32][BitConverter]::SingleToInt32Bits($Top))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 16, [long][uint32][BitConverter]::SingleToInt32Bits($Right))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 24, [long][uint32][BitConverter]::SingleToInt32Bits($Bottom))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 32, $radBits)
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 40, $radBits)
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($p, 48, $this.Paint)
+        $this.CallVoidMethodA.Invoke($this.Env, $Canvas, $this.DrawRoundRectId, $p)
+        $this.Check('drawRoundRect')
+    }
+
+    [void] DrawCircle([IntPtr] $Canvas, [float] $X, [float] $Y, [float] $Radius, [int] $Color) {
+        $this.SetColor($Color)
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, [long][uint32][BitConverter]::SingleToInt32Bits($X))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 8, [long][uint32][BitConverter]::SingleToInt32Bits($Y))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 16, [long][uint32][BitConverter]::SingleToInt32Bits($Radius))
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($p, 24, $this.Paint)
+        $this.CallVoidMethodA.Invoke($this.Env, $Canvas, $this.DrawCircleId, $p)
+        $this.Check('drawCircle')
+    }
+
+    [void] DrawText([IntPtr] $Canvas, [string] $Text, [float] $X, [float] $Y, [float] $Size, [int] $Color, [IntPtr] $Typeface) {
+        if ($null -eq $Text) { $Text = '' }
+        $this.SetColor($Color)
+        $this.SetTextSize($Size)
+        $this.SetTypeface($Typeface)
+        $s = $this.NewJavaString($Text)
+        try {
+            $p = $this.ArgsPtr
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($p, 0, $s)
+            [Runtime.InteropServices.Marshal]::WriteInt64($p, 8, [long][uint32][BitConverter]::SingleToInt32Bits($X))
+            [Runtime.InteropServices.Marshal]::WriteInt64($p, 16, [long][uint32][BitConverter]::SingleToInt32Bits($Y))
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($p, 24, $this.Paint)
+            $this.CallVoidMethodA.Invoke($this.Env, $Canvas, $this.DrawTextId, $p)
+            $this.Check('drawText')
+        }
+        finally {
+            if ($s -ne [IntPtr]::Zero) { $this.DeleteLocalRef.Invoke($this.Env, $s) }
+        }
+    }
+
+    [float] MeasureText([string] $Text, [float] $Size, [IntPtr] $Typeface) {
+        if ($null -eq $Text) { $Text = '' }
+        $target = $this.Monospace
+        if ($Typeface -ne [IntPtr]::Zero) { $target = $Typeface }
+        $key = $target.ToInt64().ToString() + ':' + [BitConverter]::SingleToInt32Bits($Size).ToString() + ':' + $Text
+        [float] $cached = 0.0
+        if ($this.MeasureCache.TryGetValue($key, [ref]$cached)) { return $cached }
+        $this.SetTextSize($Size)
+        $this.SetTypeface($target)
+        $s = $this.NewJavaString($Text)
+        try {
+            $p = $this.ArgsPtr
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($p, 0, $s)
+            $w = $this.CallFloatMethodA.Invoke($this.Env, $this.Paint, $this.MeasureTextId, $p)
+            $this.Check('measureText')
+            if ($this.MeasureCache.Count -ge 512) { $this.MeasureCache.Clear() }
+            $this.MeasureCache[$key] = $w
+            return $w
+        }
+        finally {
+            if ($s -ne [IntPtr]::Zero) { $this.DeleteLocalRef.Invoke($this.Env, $s) }
+        }
+    }
+
+    [int] Save([IntPtr] $Canvas) {
+        $count = $this.CallIntMethodA.Invoke($this.Env, $Canvas, $this.SaveId, [IntPtr]::Zero)
+        $this.Check('save')
+        return $count
+    }
+
+    [void] Restore([IntPtr] $Canvas, [int] $Count) {
+        if ($Count -lt 1) { throw 'Canvas save count must be positive.' }
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, [long]$Count)
+        $this.CallVoidMethodA.Invoke($this.Env, $Canvas, $this.RestoreToCountId, $p)
+        $this.Check('restoreToCount')
+    }
+
+    [bool] ClipRect([IntPtr] $Canvas, [float] $Left, [float] $Top, [float] $Right, [float] $Bottom) {
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, [long][uint32][BitConverter]::SingleToInt32Bits($Left))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 8, [long][uint32][BitConverter]::SingleToInt32Bits($Top))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 16, [long][uint32][BitConverter]::SingleToInt32Bits($Right))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 24, [long][uint32][BitConverter]::SingleToInt32Bits($Bottom))
+        $ok = $this.CallBooleanMethodA.Invoke($this.Env, $Canvas, $this.ClipRectId, $p)
+        $this.Check('clipRect')
+        return $ok -ne 0
+    }
+
+    [void] Translate([IntPtr] $Canvas, [float] $X, [float] $Y) {
+        $p = $this.ArgsPtr
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 0, [long][uint32][BitConverter]::SingleToInt32Bits($X))
+        [Runtime.InteropServices.Marshal]::WriteInt64($p, 8, [long][uint32][BitConverter]::SingleToInt32Bits($Y))
+        $this.CallVoidMethodA.Invoke($this.Env, $Canvas, $this.TranslateId, $p)
+        $this.Check('translate')
+    }
+
+    [void] Execute([IntPtr] $Canvas, [SurfaceDrawList] $List) {
+        if ($null -eq $List) { return }
+        $sp = 0
+        $n = $List.Count
+        try {
+            for ($i = 0; $i -lt $n; $i++) {
+                $op = $List.Ops[$i]
+                switch ($op) {
+                    1 { $this.Clear($Canvas, $List.Colors[$i]) }
+                    2 { $this.DrawRect($Canvas, $List.X0[$i], $List.Y0[$i], $List.X1[$i], $List.Y1[$i], $List.Colors[$i]) }
+                    3 { $this.DrawRoundRect($Canvas, $List.X0[$i], $List.Y0[$i], $List.X1[$i], $List.Y1[$i], $List.F0[$i], $List.Colors[$i]) }
+                    4 { $this.DrawCircle($Canvas, $List.X0[$i], $List.Y0[$i], $List.F0[$i], $List.Colors[$i]) }
+                    5 { $this.DrawText($Canvas, $List.Texts[$i], $List.X0[$i], $List.Y0[$i], $List.F0[$i], $List.Colors[$i], $List.Typefaces[$i]) }
+                    6 {
+                        if ($sp -ge $this.SaveStack.Length) { throw 'Canvas save stack overflow' }
+                        $this.SaveStack[$sp] = $this.Save($Canvas)
+                        $sp++
+                    }
+                    7 {
+                        $c = $List.Colors[$i]
+                        if ($c -lt 1 -and $sp -gt 0) {
+                            $sp--
+                            $c = $this.SaveStack[$sp]
+                        }
+                        if ($c -ge 1) { $this.Restore($Canvas, $c) }
+                    }
+                    8 { [void]$this.ClipRect($Canvas, $List.X0[$i], $List.Y0[$i], $List.X1[$i], $List.Y1[$i]) }
+                    9 { $this.Translate($Canvas, $List.X0[$i], $List.Y0[$i]) }
+                }
+            }
+        }
+        finally {
+            while ($sp -gt 0) {
+                $sp--
+                $c = $this.SaveStack[$sp]
+                if ($c -ge 1) { $this.Restore($Canvas, $c) }
+            }
+        }
+    }
+}
+
 function Get-PscFacultyUnits {
     param([switch]$IncludeCompiler)
     [PscFacultyUnit]::new('HandleTable','HandleTable',@('HandleTableState','HandleTableRetention','HandleTableCell','HandleTableInfo','HandleTableLease','HandleTablePairLease','HandleTable','HandleCollector','HandleTableFence','HandleProcessWindows','HandleProcess','HandleCleanupContext','HandleOperationAdmission'),@())
@@ -13195,6 +13723,8 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
+    [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
+    [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
     [PscFacultyUnit]::new('PieceTable','PscPieceTable',@('PscDocumentPiece','PscDocumentEdit','PscDocumentGroup','PscPieceTable'),@())
     [PscFacultyUnit]::new('ZipArchive','PscZipArchive',@('PscZipEntry','PscZipRecord','PscZipArchive'),@())
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
@@ -26453,7 +26983,9 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
             }
             $insertionTokens=$null;$insertionErrors=$null
             $insertion=[System.Management.Automation.Language.Parser]::ParseInput($declaration,[ref]$insertionTokens,[ref]$insertionErrors)
-            if($insertionErrors.Count -or $null -eq $insertion.EndBlock -or !$insertion.EndBlock.Unnamed -or $insertion.EndBlock.Statements.Count -ne 1 -or
+            # A standalone parser cannot resolve types retained in the destination document. The complete candidate is parsed by Replace before publication.
+            $syntaxErrors=@($insertionErrors | Where-Object ErrorId -cne 'TypeNotFound')
+            if($syntaxErrors.Count -or $null -eq $insertion.EndBlock -or !$insertion.EndBlock.Unnamed -or $insertion.EndBlock.Statements.Count -ne 1 -or
                 $insertion.BeginBlock -or $insertion.ProcessBlock -or $insertion.CleanBlock -or $insertion.DynamicParamBlock -or
                 $insertion.ParamBlock -or $insertion.UsingStatements.Count -or $insertion.ScriptRequirements -or $insertion.Attributes.Count){
                 throw 'Insertion requires one complete standalone declaration.'
