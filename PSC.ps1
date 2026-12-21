@@ -7917,7 +7917,7 @@ function Get-PscFacultyDeclarations {
 # Only descriptor types are realized in the authoring scope. Other faculties must not shadow imported CLR identities.
 # The semantic description and the executable generation are ordinary HandleTable objects.
 # No separate type registry, lookup cache, or invocation interpreter.
-enum ScriptTypeReferenceKind { Unresolved; Source; Clr; Array; Generic; I32; I64 }
+enum ScriptTypeReferenceKind { Unresolved; Source; Clr; Array; Generic; I32; I64; F32; F64 }
 # Semantic references retain the original definition, not a materialized CLR type.
 # ClrIdentity is a compatibility mapping; it is absent for source-owned references.
 class ScriptTypeReference {
@@ -7935,6 +7935,13 @@ class ScriptTypeReference {
         if($Bits -eq 64){$scalar.Kind=[ScriptTypeReferenceKind]::I64;$scalar.Spelling='I64';return $scalar}
         throw [ArgumentOutOfRangeException]::new('Bits')
     }
+    static [ScriptTypeReference] Floating([int]$Bits){
+        [ScriptTypeReference]$scalar=[ScriptTypeReference]::new()
+        $scalar.Arguments=[ScriptTypeReference[]]::new(0)
+        if($Bits -eq 32){$scalar.Kind=[ScriptTypeReferenceKind]::F32;$scalar.Spelling='F32';return $scalar}
+        if($Bits -eq 64){$scalar.Kind=[ScriptTypeReferenceKind]::F64;$scalar.Spelling='F64';return $scalar}
+        throw [ArgumentOutOfRangeException]::new('Bits')
+    }
     # The adapter alone maps managed types. Source names never select a scalar.
     static [void] AcquireManaged([ScriptTypeReference]$Reference,[type]$Type){
         if($null -eq $Type){return}
@@ -7942,6 +7949,8 @@ class ScriptTypeReference {
         if($Reference.Kind -ne [ScriptTypeReferenceKind]::Unresolved){return}
         if([object]::ReferenceEquals($Type,[int])){$Reference.Kind=[ScriptTypeReferenceKind]::I32}
         elseif([object]::ReferenceEquals($Type,[long])){$Reference.Kind=[ScriptTypeReferenceKind]::I64}
+        elseif([object]::ReferenceEquals($Type,[single])){$Reference.Kind=[ScriptTypeReferenceKind]::F32}
+        elseif([object]::ReferenceEquals($Type,[double])){$Reference.Kind=[ScriptTypeReferenceKind]::F64}
         else{$Reference.Kind=[ScriptTypeReferenceKind]::Clr}
     }
     static [type] ManagedScalar([ScriptTypeReference]$Reference){
@@ -7949,6 +7958,8 @@ class ScriptTypeReference {
         [type]$target=$null
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::I32){$target=[int]}
         elseif($Reference.Kind -eq [ScriptTypeReferenceKind]::I64){$target=[long]}
+        elseif($Reference.Kind -eq [ScriptTypeReferenceKind]::F32){$target=[single]}
+        elseif($Reference.Kind -eq [ScriptTypeReferenceKind]::F64){$target=[double]}
         else{return $null}
         if(![string]::IsNullOrEmpty($Reference.ClrIdentity) -and
            ![string]::Equals($Reference.ClrIdentity,$target.AssemblyQualifiedName,[StringComparison]::Ordinal)){
@@ -7964,7 +7975,7 @@ class ScriptTypeReference {
     }
     static [bool] Same([ScriptTypeReference]$Reference,[ScriptTypeReference]$Other){
         if($null -eq $Reference -or $null -eq $Other -or $Reference.Kind -ne $Other.Kind){return $false}
-        if($Reference.Kind -eq [ScriptTypeReferenceKind]::I32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::I64){return $true}
+        if($Reference.Kind -eq [ScriptTypeReferenceKind]::I32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::I64 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::F32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::F64){return $true}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Source){return [ScriptTypeContract]::SameRevision($Reference.Definition,$Other.Definition)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Clr){return ![string]::IsNullOrEmpty($Reference.ClrIdentity) -and [string]::Equals($Reference.ClrIdentity,$Other.ClrIdentity,[StringComparison]::Ordinal)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Array){return $Reference.Rank -eq $Other.Rank -and $null -ne $Reference.Element -and [ScriptTypeReference]::Same($Reference.Element,$Other.Element)}
@@ -11507,6 +11518,33 @@ class PscJniFunctionTable {
             throw [InvalidOperationException]::new('JNI slot has no function address.')
         }
         return $address
+    }
+
+    # JNI jvalue is an eight-byte union. The caller owns the argument storage.
+    static [void] WriteArgument([IntPtr] $Buffer,[int] $Count,[int] $Index,[long] $Bits) {
+        if ($Buffer -eq [IntPtr]::Zero) { throw [ArgumentNullException]::new('Buffer') }
+        if ($Count -lt 0 -or $Count -gt 268435455) { throw [ArgumentOutOfRangeException]::new('Count') }
+        if ($Index -lt 0 -or $Index -ge $Count) { throw [ArgumentOutOfRangeException]::new('Index') }
+        [Runtime.InteropServices.Marshal]::WriteInt64($Buffer,$Index * 8,$Bits)
+    }
+    static [void] WriteArgument([IntPtr] $Buffer,[int] $Count,[int] $Index,[int] $Value) {
+        [PscJniFunctionTable]::WriteArgument($Buffer,$Count,$Index,([long]$Value -band 4294967295L))
+    }
+    static [void] WriteArgument([IntPtr] $Buffer,[int] $Count,[int] $Index,[float] $Value) {
+        [PscJniFunctionTable]::WriteArgument($Buffer,$Count,$Index,[BitConverter]::SingleToInt32Bits($Value))
+    }
+    static [void] WriteArgument([IntPtr] $Buffer,[int] $Count,[int] $Index,[double] $Value) {
+        [PscJniFunctionTable]::WriteArgument($Buffer,$Count,$Index,[BitConverter]::DoubleToInt64Bits($Value))
+    }
+    static [void] WriteArgument([IntPtr] $Buffer,[int] $Count,[int] $Index,[bool] $Value) {
+        [PscJniFunctionTable]::WriteArgument($Buffer,$Count,$Index,[long]$Value)
+    }
+    static [void] WriteArgument([IntPtr] $Buffer,[int] $Count,[int] $Index,[IntPtr] $Value) {
+        if ([IntPtr]::Size -eq 4) {
+            [PscJniFunctionTable]::WriteArgument($Buffer,$Count,$Index,$Value.ToInt32())
+        } else {
+            [PscJniFunctionTable]::WriteArgument($Buffer,$Count,$Index,$Value.ToInt64())
+        }
     }
 }
 
