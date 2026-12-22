@@ -33784,6 +33784,101 @@ function Set-PscNativeMark {
     param([long]$mark,[long]$kept)
     return $kept
 }
+function Get-PscNativeSource {
+    # Realized by the compiler: the text of these declarations, for a program that compiles them again. The names are
+    # one literal with a space between them.
+    [OutputType([string])]
+    param([string]$names)
+    return $names
+}
+function Get-PscDeclarationIndex {
+    # The functions and classes of a source by name. One that stands inside a function or a class is not offered.
+    [OutputType([Collections.Generic.Dictionary[string,System.Management.Automation.Language.Ast]])]
+    param([System.Management.Automation.Language.ScriptBlockAst]$Root)
+    $index=[Collections.Generic.Dictionary[string,System.Management.Automation.Language.Ast]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($node in $Root.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Declaration),$false)){
+        # Two declarations of one name are held as nothing: whoever reaches the name is told.
+        if(!$index.TryAdd($node.Name,$node)){$index[$node.Name]=$null}
+    }
+    return $index
+}
+function Get-PscReachableDeclarations {
+    # The named functions and everything they need, each once and in the order of the source: functions they call or
+    # enter, and the classes they name, with all that the members of those need. A reference that cannot be followed is
+    # a finding with its place. Nothing is left out in silence.
+    [OutputType([System.Management.Automation.Language.Ast[]])]
+    param([System.Management.Automation.Language.ScriptBlockAst]$Root,[string[]]$Names)
+    $index=Get-PscDeclarationIndex $Root
+    $reached=[Collections.Generic.Dictionary[string,System.Management.Automation.Language.Ast]]::new([StringComparer]::OrdinalIgnoreCase)
+    $waiting=[Collections.Generic.Queue[string]]::new();$findings=[Collections.Generic.List[string]]::new()
+    foreach($name in $Names){if($index.ContainsKey($name)){$waiting.Enqueue($name)}else{$findings.Add("There is no function $name.")}}
+    while($waiting.Count){
+        $name=$waiting.Dequeue()
+        if($reached.ContainsKey($name)){continue}
+        $declaration=$index[$name]
+        if($null -eq $declaration){$findings.Add("$name is declared more than once.");$reached.Add($name,$null);continue}
+        $reached.Add($name,$declaration)
+        foreach($node in $declaration.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Any),$true)){
+            $place="$($declaration.Name), line $($node.Extent.StartLineNumber)"
+            if($node -is [System.Management.Automation.Language.CommandAst]){
+                $called=$node.GetCommandName()
+                if(!$called){$findings.Add("${place}: which function this calls is known only when it runs: $($node.Extent.Text)");continue}
+                if(!$index.ContainsKey($called)){$findings.Add("${place}: $called is not declared in this source.");continue}
+                $waiting.Enqueue($called)
+                if($called -ceq 'Get-PscNativeEntry'){
+                    $entered=if($node.CommandElements.Count -eq 2){$node.CommandElements[1] -as [System.Management.Automation.Language.StringConstantExpressionAst]}
+                    if($null -eq $entered){$findings.Add("${place}: the function to enter must be a literal name.")}
+                    elseif(!$index.ContainsKey($entered.Value)){$findings.Add("${place}: there is no function $($entered.Value) to enter.")}
+                    else{$waiting.Enqueue($entered.Value)}
+                }
+            }
+            elseif($node -is [System.Management.Automation.Language.VariableExpressionAst] -and ($node.VariablePath.IsScript -or $node.VariablePath.IsGlobal)){
+                $findings.Add("${place}: `$$($node.VariablePath.UserPath) lives outside every function.")
+            }
+            elseif($node -is [System.Management.Automation.Language.TypeExpressionAst] -or $node -is [System.Management.Automation.Language.TypeConstraintAst]){
+                $types=[Collections.Generic.Stack[System.Management.Automation.Language.ITypeName]]::new();$types.Push($node.TypeName)
+                while($types.Count){
+                    $type=$types.Pop()
+                    if($type -is [System.Management.Automation.Language.ArrayTypeName]){$types.Push($type.ElementType)}
+                    elseif($type -is [System.Management.Automation.Language.GenericTypeName]){$types.Push($type.TypeName);foreach($argument in $type.GenericArguments){$types.Push($argument)}}
+                    elseif($index.ContainsKey($type.FullName)){$waiting.Enqueue($type.FullName)}
+                }
+            }
+        }
+    }
+    if($findings.Count){throw "These references cannot be followed:`n"+[string]::Join("`n",$findings)}
+    $order=[Collections.Generic.SortedDictionary[int,System.Management.Automation.Language.Ast]]::new()
+    foreach($declaration in $reached.Values){$order.Add($declaration.Extent.StartOffset,$declaration)}
+    return $order.Values
+}
+function Read-PscReachableSource {
+    # The same source with only what the named functions need. Everything keeps its line and column, so a finding of the
+    # compiler names the place in the file.
+    [OutputType([System.Management.Automation.Language.ScriptBlockAst])]
+    param([System.Management.Automation.Language.ScriptBlockAst]$Root,[string[]]$Names)
+    $text=$Root.Extent.StartScriptPosition.GetFullScript();$kept=$text.ToCharArray();$at=0
+    foreach($declaration in Get-PscReachableDeclarations $Root $Names){
+        for(;$at -lt $declaration.Extent.StartOffset;$at++){if($kept[$at] -ne [char]10){$kept[$at]=[char]32}}
+        $at=$declaration.Extent.EndOffset
+    }
+    return Read-PowerShellSource -Source ([string]::new($kept,0,$at)) -SourceFile $Root.Extent.File
+}
+function Get-PscDeclarationText {
+    # The text of these declarations without comments on lines of their own, one space for each step to the right.
+    [OutputType([string])]
+    param([System.Management.Automation.Language.ScriptBlockAst]$Root,[string]$Names)
+    $index=Get-PscDeclarationIndex $Root;$text=[Text.StringBuilder]::new()
+    foreach($name in $Names.Split([char]32)){
+        $declaration=$null
+        if(!$index.TryGetValue($name,[ref]$declaration) -or $null -eq $declaration){throw "There is no single declaration $name to take the text of."}
+        foreach($line in $declaration.Extent.Text.Split([char]10)){
+            $plain=$line.TrimEnd().TrimStart([char]32)
+            if($plain.StartsWith([char]35)){continue}
+            [void]$text.Append([char]32,($line.Length-$line.TrimStart([char]32).Length) -shr 2).Append($plain).Append([char]10)
+        }
+    }
+    return $text.ToString()
+}
 function Import-PscNativeHelpers([string]$OutputPath){
     # One small assembly, compiled from the retained declarations of the helpers above.
     $names='Join-PscNativeText','Test-PscNativeTextEqual','Copy-PscNativeText','Write-PscNativeText','Write-PscNativeLine','Write-PscNativePart','ConvertTo-PscNativeText','Write-PscNativeBytes','Write-PscNativeFailure','Compare-PscNativeText','Get-PscNativePlainLength','Test-PscNativeTextStart','Test-PscNativeTextEnd',
@@ -34261,10 +34356,11 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
     $declarations=$null;$sourceName='';$sourceDigest=[byte[]]::new(32)
     if($NativeLeaf -and [IO.Path]::GetExtension($inputPath) -eq '.ps1'){
         $sourceName=[IO.Path]::GetFileName($inputPath);$sourceDigest=[Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($inputPath))
-        $sourceRoot=Read-PowerShellSource -Source ([IO.File]::ReadAllText($inputPath)) -SourceFile $inputPath
+        $wholeRoot=Read-PowerShellSource -Source ([IO.File]::ReadAllText($inputPath)) -SourceFile $inputPath
+        $sourceRoot=Read-PscReachableSource $wholeRoot $MethodNames
         $declarations=Get-ScriptFunctionClass -Root $sourceRoot -ScalarFunctions
         # Typed source is lowered to CIL beside the native image, then acquired like any other assembly.
-        $managed=Export-LoweredAssembly -SourcePath $inputPath -OutputPath ($output+'.managed.dll') -ScalarFunctions
+        $managed=Export-LoweredAssembly -SourceAst $sourceRoot -OutputPath ($output+'.managed.dll') -ScalarFunctions
         $inputPath=$output+'.managed.dll';$ClassName=$declarations.Name
     }
     if ($inputPath -eq $output) { throw 'Cannot overwrite the input assembly.' }
@@ -34320,9 +34416,11 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
         for ($i=0;$i -lt $selected.Count;$i++) {
             $body=Read-PscCilMethod $selected[$i] -BorrowedCell:$BorrowedCell -AcquireModule:$acquire;$bodies.Add($body)
             if(!$acquire){continue}
-            $literal=''
+            $literal='';$spoken=$null
             foreach($c in $body.Instructions){
-                if($c.Opcode.Name -ceq 'ldstr'){$literal=[string]$c.Operand}
+                if($c.Opcode.Name -ceq 'ldstr'){$literal=[string]$c.Operand;$spoken=$c}
+                # A program that asks for source text holds that text where it named the declarations.
+                if($c.Operand -is [Reflection.MethodInfo] -and $c.Operand.Name -ceq 'Get-PscNativeSource'){$spoken.Operand=Get-PscDeclarationText $wholeRoot $literal;$c.Opcode=[Reflection.Emit.OpCodes]::Nop;$c.Operand=$null;continue}
                 if($c.Operand -is [Reflection.MethodInfo] -and $c.Operand.Name -ceq 'Get-PscNativeEntry'){$entered=$type.GetMethod($literal);if($null -eq $entered){throw "There is no function $literal to enter"};if(!$selected.Contains($entered)){$selected.Add($entered)};continue}
                 if($c.Opcode.Name -ceq 'throw'){
                     if($null -eq $helpers){$helpers=Import-PscNativeHelpers ($output+'.helpers.dll')}
