@@ -1,4 +1,4 @@
-<# PSC | INDEX 37-394 | GLOSSARY 44422-44482 | LICENSES 44484-44802
+<# PSC | INDEX 37-396 | GLOSSARY 44612-44672 | LICENSES 44674-44992
 PSC | PowerShell Compiler | mansfieldplumbing.dev/psc
 A multi-platform, single-file compiler, runtime and structural development environment for PowerShell.
 Contact: scott@mansfieldplumbing.dev
@@ -36,361 +36,363 @@ QUICK START
 
 <# PSC GENERATED INDEX
 WHAT'S NEW | retained change history (not release qualification)
+  Native enums, catch by type and inheritance. NativeCil with an output named .dll makes that assembly alone.
   Native classes: methods, constructors, static members, catch and finally. Checked against PowerShell with random programs.
   PSC> as a native program compiled from this file: -Mode NativeCil -MethodNames Start-NativePrompt.
 
 SOURCE INDEX | A-Z | absolute line numbers | full canonical names
 ♠ MODULES (declared faculties; coordinates identify primary types)
-012315 ♠ Adb                                011929 ♠ AndroidInterop                     014647 ♠ AndroidSurface
-009878 ♠ DiscoveryMechanisms                012243 ♠ ElfEncoding                        008719 ♠ HandleTable
-011216 ♠ NativeEncoding                     011064 ♠ ObjectDispatch                     012915 ♠ PacketIssue
-030811 ♠ PieceTable                         010569 ♠ PrimitiveConversion                010256 ♠ ScriptType
-014509 ♠ Surface                            012373 ♠ ZipArchive
+012322 ♠ Adb                                011936 ♠ AndroidInterop                     014654 ♠ AndroidSurface
+009880 ♠ DiscoveryMechanisms                012250 ♠ ElfEncoding                        008721 ♠ HandleTable
+011218 ♠ NativeEncoding                     011066 ♠ ObjectDispatch                     012922 ♠ PacketIssue
+030838 ♠ PieceTable                         010571 ♠ PrimitiveConversion                010258 ♠ ScriptType
+014516 ♠ Surface                            012380 ♠ ZipArchive
 ♣ FUNCTIONS (public compiler modes; dispatcher coordinates)
-044325 ♣ AnalyzeCilIr                       044230 ♣ Api                                044256 ♣ BuildFaculty
-044264 ♣ BuildRuntime                       044331 ♣ Capability                         044240 ♣ Collate
-044267 ♣ Compile                            044380 ♣ Conform                            044390 ♣ Consolidate
-044251 ♣ Diff                               044231 ♣ Edit                               044321 ♣ Expression
-044332 ♣ Graph                              044352 ♣ Guard                              044329 ♣ ImportCil
-044328 ♣ ImportCilIr                        044330 ♣ Inspect                            044394 ♣ Investigate
-044412 ♣ Link                               044343 ♣ Lint                               044327 ♣ NativeCil
-044266 ♣ PowerShell                         044373 ♣ Profile                            044265 ♣ Query
-044407 ♣ Readme                             044398 ♣ Records                            044374 ♣ Report
-044402 ♣ Run                                044244 ♣ Status                             044235 ♣ UnCollate
-044379 ♣ Verify                             044386 ♣ VerifyConformance                  044326 ♣ VerifyNativeLeaf
+044515 ♣ AnalyzeCilIr                       044420 ♣ Api                                044446 ♣ BuildFaculty
+044454 ♣ BuildRuntime                       044521 ♣ Capability                         044430 ♣ Collate
+044457 ♣ Compile                            044570 ♣ Conform                            044580 ♣ Consolidate
+044441 ♣ Diff                               044421 ♣ Edit                               044511 ♣ Expression
+044522 ♣ Graph                              044542 ♣ Guard                              044519 ♣ ImportCil
+044518 ♣ ImportCilIr                        044520 ♣ Inspect                            044584 ♣ Investigate
+044602 ♣ Link                               044533 ♣ Lint                               044517 ♣ NativeCil
+044456 ♣ PowerShell                         044563 ♣ Profile                            044455 ♣ Query
+044597 ♣ Readme                             044588 ♣ Records                            044564 ♣ Report
+044592 ♣ Run                                044434 ♣ Status                             044425 ♣ UnCollate
+044569 ♣ Verify                             044576 ♣ VerifyConformance                  044516 ♣ VerifyNativeLeaf
 DECLARATIONS | A-Z; methods and fields available through Read and ?
-012315 ♦ AdbHeader                          037214 ♣ Add-Again                          038921 ♣ Add-Aligned
-037196 ♣ Add-Arrival                        038153 ♣ Add-Assignment                     037359 ♣ Add-Barrier
-037620 ♣ Add-Binary                         038555 ♣ Add-Bytes                          037903 ♣ Add-Call
-038719 ♣ Add-CatalogKind                    038710 ♣ Add-CatalogText                    037111 ♣ Add-Cell
-040251 ♣ Add-Class                          038122 ♣ Add-Condition                      036345 ♣ Add-Constant
-039036 ♣ Add-Copy                           036608 ♣ Add-Division                       036566 ♣ Add-DoubleBinary
-038311 ♣ Add-Ending                         037842 ♣ Add-Enter                          039913 ♣ Add-Entry
-036333 ♣ Add-Exit                           038010 ♣ Add-Expression                     038387 ♣ Add-Failure
-037227 ♣ Add-Finally                        037508 ♣ Add-ForEach                        040178 ♣ Add-Function
-021602 ♣ Add-GenericInference               037155 ♣ Add-Guard                          037128 ♣ Add-Handler
-037789 ♣ Add-Invoke                         035741 ♣ Add-Item                           037957 ♣ Add-Items
-038960 ♣ Add-Keeping                        038340 ♣ Add-Leave                          037258 ♣ Add-Leaving
-036754 ♣ Add-Length                         037455 ♣ Add-List                           036780 ♣ Add-Literal
-036838 ♣ Add-Load                           037143 ♣ Add-Lower                          036918 ♣ Add-Make
-036680 ♣ Add-Maker                          038884 ♣ Add-Mapping                        036315 ♣ Add-Memory
-037332 ♣ Add-Message                        037860 ♣ Add-Method                         036373 ♣ Add-Name
-019130 ♣ Add-NativeImportMethod             037443 ♣ Add-New                            038569 ♣ Add-Number
-036903 ♣ Add-Object                         037065 ♣ Add-Output                         039452 ♣ Add-Part
-039924 ♣ Add-Piece                          036397 ♣ Add-Place                          037975 ♣ Add-Plain
-036722 ♣ Add-Primitive                      037605 ♣ Add-Print                          042309 ♣ Add-PscCoffLibrary
-042322 ♣ Add-PscCoffObject                  042514 ♣ Add-PscCoffReachableTarget         042459 ♣ Add-PscCoffSyntheticContribution
-022246 ♣ Add-PscDefaultArguments            044009 ♣ Add-PscFoldedScript                034016 ♣ Add-PscNativeByte
-034025 ♣ Add-PscNativeBytes                 034138 ♣ Add-PscNativeText                  034236 ♣ Add-PscNativeTextMap
-034213 ♣ Add-PscNativeTextMapNew            034151 ♣ Add-PscNativeTexts                 019623 ♣ Add-PscSemanticsToSession
-000805 ♣ Add-PscTreeDeclarations            000777 ♣ Add-PscTreeUnit                    041196 ♣ Add-PscX64Arena
-040966 ♣ Add-PscX64IrBase                   033420 ♣ Add-PscX64IrEdge                   033413 ♣ Add-PscX64IrLabel
-033414 ♣ Add-PscX64IrLoad                   033410 ♣ Add-PscX64IrStep                   033417 ♣ Add-PscX64IrStore
-037401 ♣ Add-Put                            036890 ♣ Add-Reach                          038377 ♣ Add-Release
-038905 ♣ Add-Return                         036960 ♣ Add-Same                           037897 ♣ Add-Self
-036701 ♣ Add-Service                        038873 ♣ Add-Shortage                       038951 ♣ Add-Size
-036810 ♣ Add-Slot                           017591 ♣ Add-SmaGraphSource                 016464 ♣ Add-SmaGuardFindings 🔒
-038193 ♣ Add-Statement                      038180 ♣ Add-Statements                     036296 ♣ Add-Step
-036850 ♣ Add-Store                          040496 ♣ Add-Survivor                       038865 ♣ Add-System
-036994 ♣ Add-Table                          037084 ♣ Add-Target                         037556 ♣ Add-TextBinary
-039009 ♣ Add-TextCopies                     036693 ♣ Add-TextService                    038981 ♣ Add-TextSizes
-037315 ♣ Add-Throw                          034799 ♣ Add-Token                          036554 ♣ Add-Truth
-037272 ♣ Add-Try                            037185 ♣ Add-Unguard                        037242 ♣ Add-Unwind
-036426 ♣ Add-Variable                       037500 ♣ Add-Wanted                         039461 ♣ Add-Wish
-037584 ♣ Add-Write                          043044 ♦ AddTypeCommands                    043053 ♦ AddTypeSourceText
-014647 ♦ AndroidCanvasBridge                018122 ♦ ApplicationIcon                    032715 ♣ Assert-PscCilType
-016638 ♣ Assert-PscGitEnvironment           018651 ♣ Assert-PscInlineOverrides          032984 ♣ Assert-PscIrAssignment
-016938 ♣ Assert-PscProcessHostIdentity      016630 ♣ Assert-PscRunnerIdentity           033142 ♣ Assert-PscScalarIr
-030110 ♣ Assert-PscSelectedTypeReference    000884 ♣ Assert-PscSourcePlacement          016644 ♣ Assert-PscStandaloneGitContext
-015020 ♣ Build-PscFaculty                   015127 ♣ Build-PscRuntime                   034256 ♣ Clear-PscNativeBlock
-034388 ♣ Close-PscNativeFile                043106 ♦ CommandsNamedByOtherExpression     043098 ♦ CommandsNamedByVariable
-034571 ♣ Compare-Decimal                    034055 ♣ Compare-PscNativeText              043799 ♣ Compare-PscOperandBinding
-000950 ♣ Compare-PscSourceTree              017854 ♣ Compare-SmaRuntimeGraph            044135 ♦ CompareInstrument
-038425 ♣ Complete-Draft                     035028 ♣ Complete-Node                      019316 ♣ Complete-PscProjectionType
-029784 ♣ Complete-PscStaticGraph            041038 ♣ Compress-PscIrValues               022962 ♣ Convert-AstExpression
-021302 ♣ Convert-AstExpressionAs            024209 ♣ Convert-AstStatement               038000 ♣ Convert-Given
-037986 ♣ Convert-Held                       025066 ♣ Convert-InitializersToLambda       036459 ♣ Convert-Kind
-024977 ♣ Convert-MethodAstToLambda          019213 ♣ Convert-NativeAddressExpression    023911 ♣ Convert-PredicateSwitch
-021271 ♣ Convert-PscStaticDelegate          034311 ♣ ConvertFrom-PscNativeBytes         034321 ♣ ConvertFrom-PscNativeHalfBytes
-034301 ♣ ConvertFrom-PscNativeWideBytes     020890 ♣ ConvertTo-IntegralQuotient         029560 ♣ ConvertTo-MarkdownCell
-029570 ♣ ConvertTo-MarkdownTable            020633 ♣ ConvertTo-PowerShellType           014010 ♣ ConvertTo-PscBindingReference
-032991 ♣ ConvertTo-PscIr
-027677 ♣ ConvertTo-PscLeasedStructuralSource
-022899 ♣ ConvertTo-PscMatchText
-014052 ♣ ConvertTo-PscMaterializedSignatureType
-034266 ♣ ConvertTo-PscNativeAscii           034047 ♣ ConvertTo-PscNativeBytes           041058 ♣ ConvertTo-PscNativeIr
-033938 ♣ ConvertTo-PscNativeText            034293 ♣ ConvertTo-PscNativeWideBytes       020398 ♣ ConvertTo-PscRecordSource
-033211 ♣ ConvertTo-PscScriptTypeReferences  043886 ♣ ConvertTo-PscSingleScript          027482 ♣ ConvertTo-PscStructuralSource
-033808 ♣ ConvertTo-PscX64IrBytes            033434 ♣ ConvertTo-PscX64IrPlan             029583 ♣ ConvertTo-Readme
-029822 ♣ ConvertTo-StaticDataExpression     029723 ♣ ConvertTo-TypedExpression          032722 ♣ Copy-PscCilHandler
-034243 ♣ Copy-PscNativeBlock                034035 ♣ Copy-PscNativeBytes                033884 ♣ Copy-PscNativeText
-034157 ♣ Copy-PscNativeTexts                043618 ♦ DerivedCheckInstrument             016359 ♣ Edit-SmaLintFinding
-018824 ♣ Enter-LoweringKeywords             022826 ♣ Enter-PscRefinedReads              032752 ♣ Expand-PscCilGuards
-043164 ♦ ExpandableTexts                    029999 ♣ Export-LoweredAssembly             030581 ♣ Export-NativeImage
-042222 ♣ Export-PscWin64ImportControl       014396 ♦ FacultyKind                        040156 ♣ Find-Callers
-034835 ♣ Find-Close                         042200 ♣ Find-CoffLibrary                   035038 ♣ Find-Definition
-037762 ♣ Find-Function                      036869 ♣ Find-Member                        037777 ♣ Find-Method
-036366 ♣ Find-Name                          036383 ♣ Find-Place                         043296 ♣ Find-PscAssignment
-043742 ♣ Find-PscEffect                     033270 ♣ Find-PscNativeDefinition           034173 ♣ Find-PscNativeTextMapPlace
-034286 ♣ Find-PscNativeTextUnit             021737 ♣ Find-PscPersistedDeclarationOwner  033239 ♣ Find-PscX64Function
-041148 ♣ Find-PscX64System                  020580 ♣ Find-ScriptFunction                036416 ♣ Find-Variable
-019065 ♣ Format-PscNativeImportDiagnostic   030530 ♣ Get-AssemblyReferenceIdentity      019045 ♣ Get-AttributeArgumentValue
-039508 ♣ Get-BaseName                       034588 ♣ Get-Border                         039330 ♣ Get-Bridge
-038756 ♣ Get-Catalog                        019261 ♣ Get-ClassModel                     019604 ♣ Get-ClrTypeProjection
-042190 ♣ Get-CoffArchiveMember              042433 ♣ Get-CoffSectionDefinitions         039481 ♣ Get-Compiled
-040123 ♣ Get-Contract                       035071 ♣ Get-Count                          034636 ♣ Get-DecimalText
-019551 ♣ Get-DeclarationScope               036859 ♣ Get-Definition                     034598 ♣ Get-DoubleBits
-034697 ♣ Get-DoubleRemainder                034667 ♣ Get-DoubleText                     035414 ♣ Get-Escape
-034528 ♣ Get-Expansion                      039064 ♣ Get-Front                          039208 ♣ Get-Giver
-038546 ♣ Get-Held                           040240 ♣ Get-Holder                         025522 ♣ Get-IlMember
-025503 ♣ Get-IlType                         021253 ♣ Get-IntIndexer                     036799 ♣ Get-ItemKind
-036792 ♣ Get-ItemType                       021240 ♣ Get-KeyIndexer                     034982 ♣ Get-Kind
-040112 ♣ Get-LineStub                       040522 ♣ Get-LinkCount                      036765 ♣ Get-Literal
-029699 ♣ Get-LoweringCapability             018807 ♣ Get-LoweringKeywords               039258 ♣ Get-Maker
-039654 ♣ Get-Mark                           019071 ♣ Get-NativeImport                   019166 ♣ Get-NativeMethodContract
-030545 ♣ Get-NativeReferenceClosure         030471 ♣ Get-NativeToolset                  036241 ♣ Get-NumberText
-035697 ♣ Get-OperatorName                   040409 ♣ Get-Outline                        019300 ♣ Get-ParameterType
-019308 ♣ Get-ParameterTypes                 034783 ♣ Get-Part                           039428 ♣ Get-PartCode
-038622 ♣ Get-Parts                          026593 ♣ Get-PinnedPowerShell               039990 ♣ Get-Place
-021411 ♣ Get-PowerShellNoteProperty         029550 ♣ Get-PresentedProperty              038631 ♣ Get-Product
-018231 ♣ Get-ProgramIcon                    015659 ♣ Get-ProjectRemote                  015669 ♣ Get-Projects
-029454 ♣ Get-PscApi                         029522 ♣ Get-PscApiParameter                008201 ♣ Get-PscCallParameters
-042455 ♣ Get-PscCoffAlignedSize             042542 ♣ Get-PscCoffDirectoryRva            042469 ♣ Get-PscCoffOutputAtRva
-042457 ♣ Get-PscCoffOutputName              042528 ♣ Get-PscCoffTargetRva               016998 ♣ Get-PscConformanceResources
-034414 ♣ Get-PscDeclarationIndex            034492 ♣ Get-PscDeclarationText             043407 ♣ Get-PscDerivedCheck
-022804 ♣ Get-PscDynamicObjectContext        022811 ♣ Get-PscDynamicObjectName           001010 ♣ Get-PscEmbeddedSources
-008240 ♣ Get-PscFacultyDeclarations         014968 ♣ Get-PscFacultyInventory            014941 ♣ Get-PscFacultyUnits
-043928 ♣ Get-PscFixedPath                   043968 ♣ Get-PscFixedVariable               040998 ♣ Get-PscFreshValues
-020552 ♣ Get-PscFunctionDeclaration         020056 ♣ Get-PscFunctionOutputType          020540 ♣ Get-PscFunctionSource
-020250 ♣ Get-PscInferredType                020412 ♣ Get-PscInferredTypeName            043279 ♣ Get-PscInnerExpression
-032972 ♣ Get-PscIrConstant                  032966 ♣ Get-PscIrIndex                     032960 ♣ Get-PscIrStorageType
-041249 ♣ Get-PscLinuxX64Edge                024051 ♣ Get-PscLocalRegions                024004 ♣ Get-PscLocalWriteType
-033428 ♣ Get-PscNativeCell                  033251 ♣ Get-PscNativeDefinition            032696 ♣ Get-PscNativeDefinitionFault
-034374 ♣ Get-PscNativeEntry                 033951 ♣ Get-PscNativeHelper                034394 ♣ Get-PscNativeMark
-033849 ♣ Get-PscNativeMessage               034076 ♣ Get-PscNativePlainLength           032678 ♣ Get-PscNativeRealization
-034407 ♣ Get-PscNativeSource                018103 ♣ Get-PscNonAttributeClasses         043314 ♣ Get-PscOperand
-019502 ♣ Get-PscOperationalScope            008649 ♣ Get-PscOtherFacultyDeclarations    018343 ♣ Get-PscPeResource
-018324 ♣ Get-PscPeResourceBytes             043373 ♣ Get-PscPredicate                   034431 ♣ Get-PscReachableDeclarations
-008194 ♣ Get-PscReceiverParameter           020270 ♣ Get-PscRecord                      021667 ♣ Get-PscResidentOwnerMap
-000782 ♣ Get-PscResourceUnits 🔒            016819 ♣ Get-PscRuntimeInventory            019648 ♣ Get-PscScalarFunctionType
-043998 ♣ Get-PscScriptDifference            020599 ♣ Get-PscSemanticsClass              019614 ♣ Get-PscSemanticsMethod
-029809 ♣ Get-PscStaticGraphPrologue         029767 ♣ Get-PscStaticInstance              027439 ♣ Get-PscStructuralMembers
-000842 ♣ Get-PscTreeProjection              021630 ♣ Get-PscVisibleDeclarationScopes    033281 ♣ Get-PscX64StackOperation
-033259 ♣ Get-PscX64StorageOffset            033429 ♣ Get-PscX64Trap                     040321 ♣ Get-Reason
-029907 ♣ Get-RequiredClassMethods           039294 ♣ Get-Returner                       038603 ♣ Get-Root
-020532 ♣ Get-ScriptField                    019670 ♣ Get-ScriptFunctionClass            013973 ♣ Get-ScriptTypeContract
-020473 ♣ Get-ScriptVariable                 039348 ♣ Get-Servant                        036709 ♣ Get-Service
-038654 ♣ Get-Sha256                         036264 ♣ Get-Shape                          016457 ♣ Get-SmaChecker 🔒
-015835 ♣ Get-SmaCheckOnly                   017743 ♣ Get-SmaEncodedSourceOrigins        017784 ♣ Get-SmaGraph
-016474 ♣ Get-SmaGuardResources 🔒           017570 ♣ Get-SmaLexicalScope                015915 ♣ Get-SmaLint 🔒
-017581 ♣ Get-SmaOwner                       015858 ♣ Get-SmaReport                      017737 ♣ Get-SmaSourceFiles
-015817 ♣ Get-SmaUnits                       020235 ♣ Get-SmaVariableName                039320 ♣ Get-Sources
-035883 ♣ Get-StepName                       038831 ♣ Get-Steps                          040748 ♣ Get-SupportText
-038647 ♣ Get-Turn                           038747 ♣ Get-Twelfth                        038135 ♣ Get-TypeWord
-034764 ♣ Get-Unit                           015694 ♣ Get-UnitProfile                    038576 ♣ Get-Utf8
-020227 ♣ Get-VariableName                   036882 ♣ Get-Width                          035003 ♣ Get-Word
-009707 ♦ HandleCleanupContext               009397 ♦ HandleCollector                    009745 ♦ HandleOperationAdmission
-009579 ♦ HandleProcess                      009531 ♦ HandleProcessWindows               008719 ♦ HandleTable
-008662 ♦ HandleTableCell                    009491 ♦ HandleTableFence                   008691 ♦ HandleTableInfo
-008708 ♦ HandleTableLease                   008714 ♦ HandleTablePairLease               008657 ♦ HandleTableRetention
-008654 ♦ HandleTableState                   043131 ♦ HashtableLiterals                  043137 ♦ HashtableRecords
-043084 ♦ HereStrings                        011631 ♦ HexagonDecoded                     011617 ♦ HexagonFields
-011597 ♦ HexagonForm                        011636 ♦ HexagonPatternEncoder              041503 ♣ Import-PscCilAssembly
-040941 ♣ Import-PscNativeHelpers            009760 ♦ InquiryAxis                        009865 ♦ InquiryBlock
-009878 ♦ InquiryCase                        009948 ♦ InquiryExecutionTier               009963 ♦ InquiryJudgment
-009772 ♦ InquiryOrigin                      009767 ♦ InquiryPredictiveScalar            009871 ♦ InquiryReading
-009950 ♦ InquiryReliance                    009940 ♦ InquirySemanticAttachment          009751 ♦ InquirySourceCleanReference
-009952 ♦ InquiryWhenClause                  044122 ♦ InterpretInstrument                040072 ♣ Invoke-Draft
-040354 ♣ Invoke-Line                        039701 ♣ Invoke-NumberService               030437 ♣ Invoke-PscCompile
-017048 ♣ Invoke-PscConformance              016947 ♣ Invoke-PscConformanceStage         016686 ♣ Invoke-PscGitRead
-043650 ♣ Invoke-PscInvestigation            034339 ♣ Invoke-PscNativeCode               020341 ♣ Invoke-PscRun
-017895 ♣ Invoke-SmaObservedOperation        015760 ♣ Invoke-SmaProfile                  040672 ♣ Invoke-Text
-039666 ♣ Invoke-TextService                 043064 ♦ InvokeExpressionCommands           012857 ♦ IssueForm
-012900 ♦ IssueMember                        012871 ♦ IssueOperation                     012908 ♦ IssueProgram
-013284 ♦ IssueReplay                        012889 ♦ IssueSchedule                      039730 ♣ Join-Items
-035431 ♣ Join-Node                          033860 ♣ Join-PscNativeText                 021644 ♣ Join-PscResidentDeclarationScopes
-000966 ♣ Join-PscSourceTree                 040535 ♣ Keep-Line                          036448 ♣ Keep-Value
-034614 ♣ Limit-Decimal                      040339 ♣ Limit-Names                        044089 ♦ LowerInstrument
-034042 ♣ Measure-PscNativeBytes             019950 ♣ Measure-PscOutputPaths             019781 ♣ Measure-PscOutputStatement
-043610 ♦ MeasureInstrument                  043114 ♦ MemberLookupsByText                044064 ♦ MemberLoweringInstrument
-039999 ♣ Move-Bytes                         043171 ♦ NamespaceUsings                    039816 ♣ New-BoolArray
-038538 ♣ New-Bytes                          019339 ♣ New-ClrDeclarationProjection       039799 ♣ New-DoubleArray
-036277 ♣ New-Draft                          040042 ♣ New-Entry                          039765 ♣ New-IntArray
-036325 ♣ New-Label                          039782 ♣ New-LongArray                      025093 ♣ New-LoweredBody
-021461 ♣ New-MemberAccess                   034791 ♣ New-Node                           019735 ♣ New-OutputBlock
-019763 ♣ New-OutputWrite                    025368 ♣ New-PersistedAssemblySession       020810 ♣ New-PowerShellArithmetic
-021185 ♣ New-PowerShellArrayIndex           021384 ♣ New-PowerShellCustomObject         021417 ♣ New-PowerShellNotePropertyRead
-020776 ♣ New-PowerShellStringComparison     021342 ♣ New-PowerShellTableObject          023864 ♣ New-PredicateTruth
-032480 ♣ New-PscAstPredicateEdit            022894 ♣ New-PscCollectedValue              033244 ♣ New-PscDefinition
-033246 ♣ New-PscDefinitionReference         022819 ♣ New-PscDynamicObjectCall           018292 ♣ New-PscEntryFixtureAst
-032527 ♣ New-PscInstanceParticipantEdit     041054 ♣ New-PscIrNode                      041162 ♣ New-PscLinuxX64Array
-041215 ♣ New-PscLinuxX64Guard               040970 ♣ New-PscLinuxX64Mark                041227 ♣ New-PscLinuxX64Raise
-040978 ♣ New-PscLinuxX64Release             041238 ♣ New-PscLinuxX64Start               041205 ♣ New-PscLinuxX64Static
-033996 ♣ New-PscNativeByteList              034131 ♣ New-PscNativeTextList              034164 ♣ New-PscNativeTextMap
-020797 ♣ New-PscOrderingComparison          021692 ♣ New-PscPersistedDeclarationScope   032616 ♣ New-PscReceiverStorageEdit
-033297 ♣ New-PscScalarReference             000892 ♣ New-PscSourceTree                  022912 ♣ New-PscStepLocation
-022943 ♣ New-PscStepResult                  033245 ♣ New-PscStorageMember               027593 ♣ New-PscStructuralThunkSource
-042210 ♣ New-PscWin64CodeImport             040960 ♣ New-PscX64SystemEdge               020174 ♣ New-ScriptFunctionCall
-039941 ♣ New-Shell                          039394 ♣ New-Support                        039834 ♣ New-TextArray
-021161 ♣ New-TypedArrayLiteral              034876 ♣ Open-Part                          021500 ♣ Open-PscApplicationReferences
-034381 ♣ Open-PscNativeFile                 015624 ♣ Open-PscRuntimeSelection           034869 ♣ Open-Text
-012915 ♦ PacketIssue                        043606 ♦ ParseErrorInstrument               043596 ♦ ParseInstrument
-032978 ♣ Pop-PscIrValues                    022727 ♦ PowerShellNumericOperands          022387 ♦ PowerShellSemantics
-027888 ♦ PscApi                             021488 ♦ PscApplicationReference            021494 ♦ PscApplicationSource
-041746 ♦ PscAssemblyInspection              032212 ♦ PscAstPredicate                    032364 ♦ PscAstPredicateBinding
-032472 ♦ PscAstPredicateEdit                032382 ♦ PscAstPredicateKind                032406 ♦ PscAstPredicateShape
-026650 ♦ PscAstRebuild                      025087 ♦ PscBaseConstructorInvocation       022600 ♦ PscBinding
-043784 ♦ PscBindingEvaluation               022597 ♦ PscBindingTarget                   043536 ♦ PscBlocked
-022702 ♦ PscBoundOperands                   031215 ♦ PscCatalogIdentity                 031716 ♦ PscCatalogIdentityReader
-022608 ♦ PscCharacterLiteral                031137 ♦ PscCilByteCursor                   032177 ♦ PscCilFinallyRegion
-030635 ♦ PscCilInstruction                  032205 ♦ PscCilMethod                       032189 ♦ PscCilMethodShape
-019245 ♦ PscClassModel                      029969 ♦ PscClassPlan                       031280 ♦ PscCliAcquisition
-031247 ♦ PscCliFieldDeclaration             031270 ♦ PscCliMemberOperand                031229 ♦ PscCliMethodDeclaration
-031255 ♦ PscCliTypeDeclaration              031222 ♦ PscCliTypeSignature                041925 ♦ PscCoffArchive
-041916 ♦ PscCoffArchiveMember               041969 ♦ PscCoffContribution                041847 ♦ PscCoffDirective
-042042 ♦ PscCoffImage                       042034 ♦ PscCoffImageImport                 042027 ♦ PscCoffImageSection
-041863 ♦ PscCoffImport                      041854 ♦ PscCoffInput                       041860 ♦ PscCoffLinkerDefined
-041899 ♦ PscCoffObject                      042013 ♦ PscCoffOutputSection               041945 ♦ PscCoffResolution
-041935 ♦ PscCoffResolvedImport              041876 ♦ PscCoffSection                     041961 ♦ PscCoffSectionDefinition
-041910 ♦ PscCoffSpan                        041887 ♦ PscCoffSymbol                      042002 ♦ PscCoffTarget
-041990 ♦ PscCoffTargetKind                  016595 ♦ PscCommittedSource                 043722 ♦ PscComparison
-043262 ♦ PscCondition                       016742 ♦ PscConformanceProvenance           016842 ♦ PscConformanceReport
-016747 ♦ PscConformanceRequirement          016828 ♦ PscConformanceStage                043871 ♦ PscConsolidation
-043916 ♦ PscConsolidationState              008218 ♦ PscDeclarationScope                008213 ♦ PscDefinitionRevision
-043268 ♦ PscDerivedCheck                    027766 ♦ PscDevelopment                     027756 ♦ PscDevelopmentImpact
-020916 ♦ PscDifferential                    030918 ♦ PscDocument                        030796 ♦ PscDocumentEdit
-030804 ♦ PscDocumentGroup                   030788 ♦ PscDocumentPiece                   012485 ♦ PscElfCodeLibrary
-012243 ♦ PscElfEncoding                     012462 ♦ PscElfExport                       012713 ♦ PscElfImageReader
-012703 ♦ PscElfImageRecord                  012207 ♦ PscElfLayout                       012674 ♦ PscElfProgramRecord
-012683 ♦ PscElfSectionRecord                012226 ♦ PscElfStringTable                  012696 ♦ PscElfSymbolRecord
-018267 ♦ PscEntryFixture                    022628 ♦ PscEnvironment                     014961 ♦ PscFacultyInventory
-014401 ♦ PscFacultyUnit                     029740 ♦ PscFieldData                       027074 ♦ PscFixedParameters
-016559 ♦ PscGitExecutable                   016658 ♦ PscGitRead                         043203 ♦ PscGuard
-016438 ♦ PscGuardVerdict                    018137 ♦ PscIcon                            018128 ♦ PscIconImage
-043862 ♦ PscIncludedScript                  017483 ♦ PscIndexedSource                   018112 ♦ PscInline
-018742 ♦ PscInlineLoop                      018750 ♦ PscInlineOverride                  032519 ♦ PscInstanceParticipantEdit
-043576 ♦ PscInstrument                      043547 ♦ PscInvestigation                   032943 ♦ PscIrBlock
-032939 ♦ PscIrEdge                          032931 ♦ PscIrInstruction                   032952 ♦ PscIrMethod
-011929 ♦ PscJniFunctionTable                011697 ♦ PscJniSlot                         027655 ♦ PscLeasedStructuralRewrite
-023994 ♦ PscLocalRegion                     029984 ♦ PscLoweredAssembly                 029950 ♦ PscLoweringSource
-021266 ♦ PscManagedDelegatePlan             030650 ♦ PscMatch                           008638 ♦ PscMaterializedSignature
-042922 ♦ PscMeasure                         042980 ♦ PscMeasurementMethod               044054 ♦ PscMemberLowering
-029963 ♦ PscMemberPlan                      029890 ♦ PscMethodClosure                   041736 ♦ PscMethodInspection
-022620 ♦ PscMutation                        022598 ♦ PscMutationState                   033991 ♦ PscNativeByteList
-026897 ♦ PscNativeCalls                     033308 ♦ PscNativeCatalog                   011216 ♦ PscNativeEncoding
-026881 ♦ PscNativeEntry                     032183 ♦ PscNativeGuard                     019058 ♦ PscNativeImportDefinition
-019240 ♦ PscNativeImportMember              011195 ♦ PscNativeInstruction               018374 ♦ PscNativeProgramVerdict
-026965 ♦ PscNativeStubFill                  034118 ♦ PscNativeTextList                  034123 ♦ PscNativeTextMap
-043733 ♦ PscNotExecuted                     043541 ♦ PscObservation                     043230 ♦ PscOperand
-022708 ♦ PscOperandBinding                  043216 ♦ PscOperandOrigin                   026637 ♦ PscOperation
-022699 ♦ PscOperatorKind                    027028 ♦ PscOperatorRebinding               043699 ♦ PscOutcome
-019988 ♦ PscOutputOrigin                    019776 ♦ PscOutputPath                      026626 ♦ PscParameter
-018336 ♦ PscPeResource                      030811 ♦ PscPieceTable                      043239 ♦ PscPredicate
-043208 ♦ PscPredicateKind                   018631 ♦ PscProgramMetadataVerdict          030672 ♦ PscQueryCoverage
-031983 ♦ PscQueryCursor                     030649 ♦ PscQueryKind                       032125 ♦ PscQueryLease
-030693 ♦ PscQuerySpec                       027318 ♦ PscReachability                    008189 ♦ PscReceiver
-013737 ♦ PscReceiverDeclaration             032608 ♦ PscReceiverStorageEdit             032604 ♦ PscReceiverStorageUse
-027058 ♦ PscRecord                          027369 ♦ PscRecordRewrite                   027051 ♦ PscRecordSlot
-043713 ♦ PscRelation                        013397 ♦ PscResidentDeclarationGraph        018135 ♦ PscResourceType
-027875 ♦ PscRoadmapAssessment               027857 ♦ PscRoadmapObjective                027851 ♦ PscRoadmapState
-016758 ♦ PscRuntimeFile                     016763 ♦ PscRuntimeInventory                015215 ♦ PscRuntimeSelection
-013784 ♦ PscScriptTypeAcquisition           017501 ♦ PscSemanticIndex                   029977 ♦ PscSemanticsPlan
-042929 ♦ PscSource                          027714 ♦ PscSourceFormat                    030711 ♦ PscSourceQueryVisitor
-000706 ♦ PscSourceResource                  029956 ♦ PscStaticDataField                 029753 ♦ PscStaticGraph
-027415 ♦ PscStructuralRewrite               018681 ♦ PscTableAssignment                 018676 ♦ PscTableElement
-000699 ♦ PscTreeDelta                       000688 ♦ PscTreeSnapshot                    000711 ♦ PscTreeText
-000674 ♦ PscTreeUnit                        018731 ♦ PscTypedArrayVerdict               016375 ♦ PscVerify
-033190 ♦ PscX64Function                     033400 ♦ PscX64IrPlan                       033288 ♦ PscX64IrStep
-033825 ♦ PscX64LeafState                    033845 ♦ PscX64SystemEdge                   012373 ♦ PscZipArchive
-012351 ♦ PscZipEntry                        012363 ♦ PscZipRecord                       043154 ♦ QuotedTextConstants
-035090 ♣ Read-Ahead                         035769 ♣ Read-Array                         035924 ♣ Read-Assignment
-035797 ♣ Read-Binary                        035973 ♣ Read-Block                         035827 ♣ Read-Call
-035175 ♣ Read-Class                         042158 ♣ Read-CoffArchive                   042085 ♣ Read-CoffImportObject
-042052 ♣ Read-CoffName                      042103 ♣ Read-CoffObject                    042058 ♣ Read-CoffStringAt
-035995 ♣ Read-Condition                     034729 ♣ Read-Decimal                       036033 ♣ Read-For
-036150 ♣ Read-Function                      035145 ♣ Read-Given                         036007 ♣ Read-If
-040633 ♣ Read-Input                         035440 ♣ Read-Inside                        036196 ♣ Read-Line
-035752 ♣ Read-List                          035267 ♣ Read-Make                          035020 ♣ Read-Mark
-035127 ♣ Read-Method                        035583 ♣ Read-New                           035346 ♣ Read-Number
-035081 ♣ Read-Open                          035098 ♣ Read-Parameters                    021561 ♣ Read-PowerShellClass
-021530 ♣ Read-PowerShellSource              035545 ♣ Read-Primary                       021523 ♣ Read-PscApplicationSource
-032847 ♣ Read-PscCilInstructions            032802 ♣ Read-PscCilMethod                  032901 ♣ Read-PscCliScalarMethod
-016696 ♣ Read-PscCommittedSource            015629 ♣ Read-PscContractInputs             016691 ♣ Read-PscGitBytes
-034346 ♣ Read-PscNativeByte                 034205 ♣ Read-PscNativeTextMap              034197 ♣ Read-PscNativeTextMapOrZero
-034352 ♣ Read-PscNativeUnit                 034480 ♣ Read-PscReachableSource            000914 ♣ Read-PscSourceTree
-000765 ♣ Read-PscTreeAst                    035907 ♣ Read-Put                           035625 ♣ Read-Single
-036083 ♣ Read-Statement                     035894 ♣ Read-Step                          035460 ♣ Read-Text
-040013 ♣ Read-Thrown                        036053 ♣ Read-Try                           035299 ♣ Read-TypeName
-035655 ♣ Read-Unary                         035867 ♣ Read-Value                         040006 ♣ Read-Word
-043628 ♦ ReferenceInstrument                043181 ♦ RegexUses                          015005 ♣ Remove-PscUnusedFacultyScopes
-034003 ♣ Resize-PscNativeByteList           018842 ♣ Resolve-AstType                    042358 ♣ Resolve-CoffLink
-022184 ♣ Resolve-MatchingConstructor        022352 ♣ Resolve-MatchingMember             021952 ♣ Resolve-MatchingMethod
-042471 ♣ Resolve-PscCoffNameTarget          042496 ♣ Resolve-PscCoffSymbolTarget        019488 ♣ Resolve-PscDeclarationRoot
-021747 ♣ Resolve-PscEnumLiteral             016590 ♣ Resolve-PscGitExecutable           043491 ♣ Resolve-PscPathExpression
-043986 ♣ Resolve-PscScriptInvocation        022288 ♣ Resolve-PscSourceField             021785 ♣ Resolve-PscSourceOperation
-017694 ♣ Resolve-SmaEdges                   039516 ♣ Save-Function                      025390 ♣ Save-PersistedAssemblySession
-043073 ♦ ScriptBlockCreateCalls             043094 ♦ ScriptBlockExpressions             043102 ♦ ScriptBlockLiteralsInvoked
-012169 ♦ ScriptBytes                        011978 ♦ ScriptDecimal                      012000 ♦ ScriptDefinition
-012103 ♦ ScriptDraft                        012038 ♦ ScriptFunction                     012096 ♦ ScriptGuard
-012185 ♦ ScriptLibrary                      011985 ♦ ScriptNode                         012175 ♦ ScriptPart
-012016 ♦ ScriptReader                       012059 ♦ ScriptShell                        008393 ♦ ScriptTypeBinding
-010103 ♦ ScriptTypeBindingExtension         010059 ♦ ScriptTypeCall                     010556 ♦ ScriptTypeCatalog
-008399 ♦ ScriptTypeContract                 008314 ♦ ScriptTypeMember                   011064 ♦ ScriptTypeObjectDispatch
-010569 ♦ ScriptTypePrimitiveConversion      010198 ♦ ScriptTypeRealization              008249 ♦ ScriptTypeReference
-008246 ♦ ScriptTypeReferenceKind            010256 ♦ ScriptTypeReflection               010250 ♦ ScriptTypeRole
-010096 ♦ ScriptTypeSelectionMemo            010167 ♦ ScriptTypeSmaSelector              012195 ♦ ScriptWork
-021914 ♣ Select-PscCtsNumericOperation
-027474 ♣ Select-PscStructuralNumericOverload
-035535 ♣ Set-Constant                       025285 ♣ Set-DeterministicMvid              036289 ♣ Set-DraftFault
-034816 ♣ Set-Fault                          035053 ♣ Set-Layout                         039660 ♣ Set-Mark
-019204 ♣ Set-NativeCallbackAttribute        018249 ♣ Set-ProgramEntryAttributes         034400 ♣ Set-PscNativeMark
-041011 ♣ Set-PscNativeRelease               034828 ♣ Set-ScanFault                      040028 ♣ Set-Value
-038302 ♣ Set-Void                           039825 ♣ Show-BoolArray                     040436 ♣ Show-Classes
-039807 ♣ Show-DoubleArray                   040473 ♣ Show-Function                      040451 ♣ Show-Functions
-039773 ♣ Show-IntArray                      036232 ♣ Show-List                          039790 ♣ Show-LongArray
-036216 ♣ Show-Node                          039856 ♣ Show-ObjectArray                   039866 ♣ Show-Table
-039842 ♣ Show-TextArray                     018117 ♦ SingleThreadedApartment            034989 ♣ Skip-Lines
-017198 ♦ SmaAbsence                         017202 ♦ SmaChange                          017193 ♦ SmaCoverage
-017174 ♦ SmaEdge                            016429 ♦ SmaLintConversion                  016378 ♦ SmaLintEdit
-016401 ♦ SmaLintEditedFile                  016423 ♦ SmaLintEnumFit                     016416 ♦ SmaLintEnumSource
-016388 ♦ SmaLintFinding                     016408 ♦ SmaLintRebinding                   016387 ♦ SmaLintSeverity
-017249 ♦ SmaProject                         017228 ♦ SmaRedundancyFinding               017206 ♦ SmaRedundancyProfile
-017237 ♦ SmaRedundancyReport                017187 ♦ SmaSource                          017136 ♦ SmaUnit
-042064 ♣ Split-CoffDirectives               040720 ♣ Start-NativePrompt                 034508 ♣ Step-Limbs
-014509 ♦ SurfaceDrawList                    014411 ♦ SurfaceHitNode                     014445 ♦ SurfaceHitTree
-035875 ♣ Test-ArrayMark                     018954 ♣ Test-AstAdmitted                   018088 ♣ Test-AttributeClass
-037352 ♣ Test-Caught                        035324 ♣ Test-Decimal                       035046 ♣ Test-Definition
-034771 ♣ Test-Digit                         015688 ♣ Test-DriveRooted                   037770 ♣ Test-Flat
-035818 ♣ Test-Keyword                       034777 ♣ Test-Letter                        035617 ♣ Test-List
-041757 ♣ Test-LoweredAssembly               035011 ♣ Test-Mark                          036674 ♣ Test-Number
-038322 ♣ Test-Owner                         039694 ♣ Test-Plain                         036660 ♣ Test-Point
-016731 ♣ Test-PscCandidateGuard             042356 ♣ Test-PscCoffResolvedName           017018 ♣ Test-PscConformanceInputs
-017008 ♣ Test-PscConformanceResources       021934 ♣ Test-PscCtsConversionReachable     021429 ♣ Test-PscDynamicMemberTarget
-019992 ♣ Test-PscExactOutputConstruction    032708 ♣ Test-PscHoldsReferences            018737 ♣ Test-PscInline
-018642 ♣ Test-PscInlineMethod               032676 ♣ Test-PscNativeCollection           034331 ♣ Test-PscNativeEdge
-032691 ♣ Test-PscNativePlainConstructor     018380 ♣ Test-PscNativeProgram              032677 ♣ Test-PscNativeScalar
-034278 ♣ Test-PscNativeTextEmpty            034099 ♣ Test-PscNativeTextEnd              033871 ♣ Test-PscNativeTextEqual
-034190 ♣ Test-PscNativeTextMap              034087 ♣ Test-PscNativeTextStart            032685 ♣ Test-PscNativeType
-022905 ♣ Test-PscNullableNumber             020564 ♣ Test-PscProgramEntry               018488 ♣ Test-PscProgramMetadata
-041152 ♣ Test-PscReaches                    017037 ♣ Test-PscResourceInventory          022885 ♣ Test-PscSinglePipelineBranches
-020000 ♣ Test-PscStaticOutputOrigin         021434 ♣ Test-PscStrictMode                 000871 ♣ Test-PscTemporaryPath
-018706 ♣ Test-PscTypedArrayAssignment       019757 ♣ Test-PscWrittenWhole               033274 ♣ Test-PscX64Assignable
-041335 ♣ Test-PscX64EdgeBytes               041352 ♣ Test-PscX64LeafAbi                 021404 ♣ Test-PSObjectView
-015954 ♣ Test-QualifiedReceiver             036649 ♣ Test-Quotient                      040490 ♣ Test-Reference
-039646 ♣ Test-Room                          040169 ♣ Test-SameContract                  020572 ♣ Test-ScriptFunctionMember
-017909 ♣ Test-SmaGraph                      016484 ♣ Test-SmaGuard 🔒                   037614 ♣ Test-Whole
-034996 ♣ Test-Word                          019520 ♣ Use-DeclarationScope               042546 ♣ Write-CoffImage
-040135 ♣ Write-Fault                        025650 ♣ Write-IlArgumentLoad               025664 ♣ Write-IlArgumentStore
-025702 ♣ Write-IlArrayLoad                  025716 ♣ Write-IlArrayStore                 025934 ♣ Write-IlAssign
-025730 ♣ Write-IlConstant                   025830 ♣ Write-IlConversion                 025919 ♣ Write-IlDiscarded
-026005 ♣ Write-IlExpression                 026512 ♣ Write-IlFieldDataArray             025639 ♣ Write-IlInstanceCall
-025672 ♣ Write-IlLocalLoad                  025687 ♣ Write-IlLocalStore                 026536 ♣ Write-IlMethodBody
-025581 ♣ Write-IlReceiver                   025989 ♣ Write-IlStoredValue                039750 ♣ Write-Items
-038408 ♣ Write-Literal                      041465 ♣ Write-PscAcquiredCil               033151 ♣ Write-PscIrEdge
-033945 ♣ Write-PscNativeBytes               034332 ♣ Write-PscNativeCode                034112 ♣ Write-PscNativeFailure
-033928 ♣ Write-PscNativeLine                033933 ♣ Write-PscNativePart                033892 ♣ Write-PscNativeText
-015602 ♣ Write-PscRuntimeSelectionRecord    033156 ♣ Write-PscScalarIr                  000991 ♣ Write-PscSourceTree
-019408 ♣ Write-ThrowBody                    040312 ♣ Write-Value
+012322 ♦ AdbHeader                          037339 ♣ Add-Again                          039046 ♣ Add-Aligned
+037321 ♣ Add-Arrival                        038278 ♣ Add-Assignment                     037484 ♣ Add-Barrier
+037745 ♣ Add-Binary                         038680 ♣ Add-Bytes                          038028 ♣ Add-Call
+038844 ♣ Add-CatalogKind                    038835 ♣ Add-CatalogText                    037236 ♣ Add-Cell
+040376 ♣ Add-Class                          038247 ♣ Add-Condition                      036470 ♣ Add-Constant
+039161 ♣ Add-Copy                           036733 ♣ Add-Division                       036691 ♣ Add-DoubleBinary
+038436 ♣ Add-Ending                         037967 ♣ Add-Enter                          040038 ♣ Add-Entry
+036458 ♣ Add-Exit                           038135 ♣ Add-Expression                     038512 ♣ Add-Failure
+037352 ♣ Add-Finally                        037633 ♣ Add-ForEach                        040303 ♣ Add-Function
+021619 ♣ Add-GenericInference               037280 ♣ Add-Guard                          037253 ♣ Add-Handler
+037914 ♣ Add-Invoke                         035866 ♣ Add-Item                           038082 ♣ Add-Items
+039085 ♣ Add-Keeping                        038465 ♣ Add-Leave                          037383 ♣ Add-Leaving
+036879 ♣ Add-Length                         037580 ♣ Add-List                           036905 ♣ Add-Literal
+036963 ♣ Add-Load                           037268 ♣ Add-Lower                          037043 ♣ Add-Make
+036805 ♣ Add-Maker                          039009 ♣ Add-Mapping                        036440 ♣ Add-Memory
+037457 ♣ Add-Message                        037985 ♣ Add-Method                         036498 ♣ Add-Name
+019147 ♣ Add-NativeImportMethod             037568 ♣ Add-New                            038694 ♣ Add-Number
+037028 ♣ Add-Object                         037190 ♣ Add-Output                         039577 ♣ Add-Part
+040049 ♣ Add-Piece                          036522 ♣ Add-Place                          038100 ♣ Add-Plain
+036847 ♣ Add-Primitive                      037730 ♣ Add-Print                          032791 ♣ Add-PscCilCatchChoice
+042499 ♣ Add-PscCoffLibrary                 042512 ♣ Add-PscCoffObject                  042704 ♣ Add-PscCoffReachableTarget
+042649 ♣ Add-PscCoffSyntheticContribution   022263 ♣ Add-PscDefaultArguments            044199 ♣ Add-PscFoldedScript
+034141 ♣ Add-PscNativeByte                  034150 ♣ Add-PscNativeBytes                 034263 ♣ Add-PscNativeText
+034361 ♣ Add-PscNativeTextMap               034338 ♣ Add-PscNativeTextMapNew            034276 ♣ Add-PscNativeTexts
+019640 ♣ Add-PscSemanticsToSession          000807 ♣ Add-PscTreeDeclarations            000779 ♣ Add-PscTreeUnit
+041366 ♣ Add-PscX64Arena                    041091 ♣ Add-PscX64IrBase                   033505 ♣ Add-PscX64IrEdge
+033498 ♣ Add-PscX64IrLabel                  033499 ♣ Add-PscX64IrLoad                   033495 ♣ Add-PscX64IrStep
+033502 ♣ Add-PscX64IrStore                  037526 ♣ Add-Put                            037015 ♣ Add-Reach
+038502 ♣ Add-Release                        039030 ♣ Add-Return                         037085 ♣ Add-Same
+038022 ♣ Add-Self                           036826 ♣ Add-Service                        038998 ♣ Add-Shortage
+039076 ♣ Add-Size                           036935 ♣ Add-Slot                           017598 ♣ Add-SmaGraphSource
+016471 ♣ Add-SmaGuardFindings 🔒            038318 ♣ Add-Statement                      038305 ♣ Add-Statements
+036421 ♣ Add-Step                           036975 ♣ Add-Store                          040621 ♣ Add-Survivor
+038990 ♣ Add-System                         037119 ♣ Add-Table                          037209 ♣ Add-Target
+037681 ♣ Add-TextBinary                     039134 ♣ Add-TextCopies                     036818 ♣ Add-TextService
+039106 ♣ Add-TextSizes                      037440 ♣ Add-Throw                          034924 ♣ Add-Token
+036679 ♣ Add-Truth                          037397 ♣ Add-Try                            037310 ♣ Add-Unguard
+037367 ♣ Add-Unwind                         036551 ♣ Add-Variable                       037625 ♣ Add-Wanted
+039586 ♣ Add-Wish                           037709 ♣ Add-Write                          043234 ♦ AddTypeCommands
+043243 ♦ AddTypeSourceText                  014654 ♦ AndroidCanvasBridge                018129 ♦ ApplicationIcon
+032754 ♣ Assert-PscCilType                  016645 ♣ Assert-PscGitEnvironment           018668 ♣ Assert-PscInlineOverrides
+033057 ♣ Assert-PscIrAssignment             016945 ♣ Assert-PscProcessHostIdentity      016637 ♣ Assert-PscRunnerIdentity
+033220 ♣ Assert-PscScalarIr                 030137 ♣ Assert-PscSelectedTypeReference    000886 ♣ Assert-PscSourcePlacement
+016651 ♣ Assert-PscStandaloneGitContext     015027 ♣ Build-PscFaculty                   015134 ♣ Build-PscRuntime
+034381 ♣ Clear-PscNativeBlock               034513 ♣ Close-PscNativeFile                043296 ♦ CommandsNamedByOtherExpression
+043288 ♦ CommandsNamedByVariable            034696 ♣ Compare-Decimal                    034180 ♣ Compare-PscNativeText
+043989 ♣ Compare-PscOperandBinding          000952 ♣ Compare-PscSourceTree              017861 ♣ Compare-SmaRuntimeGraph
+044325 ♦ CompareInstrument                  038550 ♣ Complete-Draft                     035153 ♣ Complete-Node
+019333 ♣ Complete-PscProjectionType         029811 ♣ Complete-PscStaticGraph            041163 ♣ Compress-PscIrValues
+022979 ♣ Convert-AstExpression              021319 ♣ Convert-AstExpressionAs            024230 ♣ Convert-AstStatement
+038125 ♣ Convert-Given                      038111 ♣ Convert-Held                       025088 ♣ Convert-InitializersToLambda
+036584 ♣ Convert-Kind                       024999 ♣ Convert-MethodAstToLambda          019230 ♣ Convert-NativeAddressExpression
+023932 ♣ Convert-PredicateSwitch            021288 ♣ Convert-PscStaticDelegate          034436 ♣ ConvertFrom-PscNativeBytes
+034446 ♣ ConvertFrom-PscNativeHalfBytes     034426 ♣ ConvertFrom-PscNativeWideBytes     020907 ♣ ConvertTo-IntegralQuotient
+029587 ♣ ConvertTo-MarkdownCell             029597 ♣ ConvertTo-MarkdownTable            020650 ♣ ConvertTo-PowerShellType
+014017 ♣ ConvertTo-PscBindingReference      033064 ♣ ConvertTo-PscIr
+027704 ♣ ConvertTo-PscLeasedStructuralSource
+022916 ♣ ConvertTo-PscMatchText
+014059 ♣ ConvertTo-PscMaterializedSignatureType
+034391 ♣ ConvertTo-PscNativeAscii           034172 ♣ ConvertTo-PscNativeBytes           041192 ♣ ConvertTo-PscNativeIr
+034063 ♣ ConvertTo-PscNativeText            034418 ♣ ConvertTo-PscNativeWideBytes       020415 ♣ ConvertTo-PscRecordSource
+033289 ♣ ConvertTo-PscScriptTypeReferences  044076 ♣ ConvertTo-PscSingleScript          027509 ♣ ConvertTo-PscStructuralSource
+033918 ♣ ConvertTo-PscX64IrBytes            033524 ♣ ConvertTo-PscX64IrPlan             029610 ♣ ConvertTo-Readme
+029849 ♣ ConvertTo-StaticDataExpression     029750 ♣ ConvertTo-TypedExpression          032761 ♣ Copy-PscCilHandler
+034368 ♣ Copy-PscNativeBlock                034160 ♣ Copy-PscNativeBytes                034009 ♣ Copy-PscNativeText
+034282 ♣ Copy-PscNativeTexts                043808 ♦ DerivedCheckInstrument             016366 ♣ Edit-SmaLintFinding
+018841 ♣ Enter-LoweringKeywords             022843 ♣ Enter-PscRefinedReads              032814 ♣ Expand-PscCilGuards
+043354 ♦ ExpandableTexts                    030026 ♣ Export-LoweredAssembly             030608 ♣ Export-NativeImage
+042412 ♣ Export-PscWin64ImportControl       014403 ♦ FacultyKind                        040281 ♣ Find-Callers
+034960 ♣ Find-Close                         042390 ♣ Find-CoffLibrary                   035163 ♣ Find-Definition
+037887 ♣ Find-Function                      036994 ♣ Find-Member                        037902 ♣ Find-Method
+036491 ♣ Find-Name                          036508 ♣ Find-Place                         043486 ♣ Find-PscAssignment
+043932 ♣ Find-PscEffect                     033351 ♣ Find-PscNativeDefinition           034298 ♣ Find-PscNativeTextMapPlace
+034411 ♣ Find-PscNativeTextUnit             021754 ♣ Find-PscPersistedDeclarationOwner  033318 ♣ Find-PscX64Function
+041318 ♣ Find-PscX64System                  020597 ♣ Find-ScriptFunction                036541 ♣ Find-Variable
+019082 ♣ Format-PscNativeImportDiagnostic   030557 ♣ Get-AssemblyReferenceIdentity      019062 ♣ Get-AttributeArgumentValue
+039633 ♣ Get-BaseName                       034713 ♣ Get-Border                         039455 ♣ Get-Bridge
+038881 ♣ Get-Catalog                        019278 ♣ Get-ClassModel                     019621 ♣ Get-ClrTypeProjection
+042380 ♣ Get-CoffArchiveMember              042623 ♣ Get-CoffSectionDefinitions         039606 ♣ Get-Compiled
+040248 ♣ Get-Contract                       035196 ♣ Get-Count                          034761 ♣ Get-DecimalText
+019568 ♣ Get-DeclarationScope               036984 ♣ Get-Definition                     034723 ♣ Get-DoubleBits
+034822 ♣ Get-DoubleRemainder                034792 ♣ Get-DoubleText                     035539 ♣ Get-Escape
+034653 ♣ Get-Expansion                      039189 ♣ Get-Front                          039333 ♣ Get-Giver
+038671 ♣ Get-Held                           040365 ♣ Get-Holder                         025544 ♣ Get-IlMember
+025525 ♣ Get-IlType                         021270 ♣ Get-IntIndexer                     036924 ♣ Get-ItemKind
+036917 ♣ Get-ItemType                       021257 ♣ Get-KeyIndexer                     035107 ♣ Get-Kind
+040237 ♣ Get-LineStub                       040647 ♣ Get-LinkCount                      036890 ♣ Get-Literal
+029726 ♣ Get-LoweringCapability             018824 ♣ Get-LoweringKeywords               039383 ♣ Get-Maker
+039779 ♣ Get-Mark                           019088 ♣ Get-NativeImport                   019183 ♣ Get-NativeMethodContract
+030572 ♣ Get-NativeReferenceClosure         030498 ♣ Get-NativeToolset                  036366 ♣ Get-NumberText
+035822 ♣ Get-OperatorName                   040534 ♣ Get-Outline                        019317 ♣ Get-ParameterType
+019325 ♣ Get-ParameterTypes                 034908 ♣ Get-Part                           039553 ♣ Get-PartCode
+038747 ♣ Get-Parts                          026620 ♣ Get-PinnedPowerShell               040115 ♣ Get-Place
+021428 ♣ Get-PowerShellNoteProperty         029577 ♣ Get-PresentedProperty              038756 ♣ Get-Product
+018238 ♣ Get-ProgramIcon                    015666 ♣ Get-ProjectRemote                  015676 ♣ Get-Projects
+029481 ♣ Get-PscApi                         029549 ♣ Get-PscApiParameter                008203 ♣ Get-PscCallParameters
+042645 ♣ Get-PscCoffAlignedSize             042732 ♣ Get-PscCoffDirectoryRva            042659 ♣ Get-PscCoffOutputAtRva
+042647 ♣ Get-PscCoffOutputName              042718 ♣ Get-PscCoffTargetRva               017005 ♣ Get-PscConformanceResources
+034539 ♣ Get-PscDeclarationIndex            034617 ♣ Get-PscDeclarationText             043597 ♣ Get-PscDerivedCheck
+022821 ♣ Get-PscDynamicObjectContext        022828 ♣ Get-PscDynamicObjectName           001012 ♣ Get-PscEmbeddedSources
+008242 ♣ Get-PscFacultyDeclarations         014975 ♣ Get-PscFacultyInventory            014948 ♣ Get-PscFacultyUnits
+044118 ♣ Get-PscFixedPath                   044158 ♣ Get-PscFixedVariable               041123 ♣ Get-PscFreshValues
+020569 ♣ Get-PscFunctionDeclaration         020073 ♣ Get-PscFunctionOutputType          020557 ♣ Get-PscFunctionSource
+020267 ♣ Get-PscInferredType                020429 ♣ Get-PscInferredTypeName            043469 ♣ Get-PscInnerExpression
+033045 ♣ Get-PscIrConstant                  033039 ♣ Get-PscIrIndex                     033032 ♣ Get-PscIrStorageType
+041419 ♣ Get-PscLinuxX64Edge                024072 ♣ Get-PscLocalRegions                024025 ♣ Get-PscLocalWriteType
+033513 ♣ Get-PscNativeCell                  033330 ♣ Get-PscNativeDefinition            032729 ♣ Get-PscNativeDefinitionFault
+034499 ♣ Get-PscNativeEntry                 034076 ♣ Get-PscNativeHelper                034519 ♣ Get-PscNativeMark
+033974 ♣ Get-PscNativeMessage               041183 ♣ Get-PscNativeOverride              034201 ♣ Get-PscNativePlainLength
+032706 ♣ Get-PscNativeRealization           034532 ♣ Get-PscNativeSource                018110 ♣ Get-PscNonAttributeClasses
+043504 ♣ Get-PscOperand                     019519 ♣ Get-PscOperationalScope            008651 ♣ Get-PscOtherFacultyDeclarations
+018350 ♣ Get-PscPeResource                  018331 ♣ Get-PscPeResourceBytes             043563 ♣ Get-PscPredicate
+034556 ♣ Get-PscReachableDeclarations       008196 ♣ Get-PscReceiverParameter           020287 ♣ Get-PscRecord
+021684 ♣ Get-PscResidentOwnerMap            000784 ♣ Get-PscResourceUnits 🔒            016826 ♣ Get-PscRuntimeInventory
+019665 ♣ Get-PscScalarFunctionType          044188 ♣ Get-PscScriptDifference            020616 ♣ Get-PscSemanticsClass
+019631 ♣ Get-PscSemanticsMethod             029836 ♣ Get-PscStaticGraphPrologue         029794 ♣ Get-PscStaticInstance
+027466 ♣ Get-PscStructuralMembers           000844 ♣ Get-PscTreeProjection              021647 ♣ Get-PscVisibleDeclarationScopes
+033514 ♣ Get-PscX64KindWord                 033366 ♣ Get-PscX64StackOperation           033340 ♣ Get-PscX64StorageOffset
+033519 ♣ Get-PscX64Trap                     040446 ♣ Get-Reason                         029934 ♣ Get-RequiredClassMethods
+039419 ♣ Get-Returner                       038728 ♣ Get-Root                           020549 ♣ Get-ScriptField
+019687 ♣ Get-ScriptFunctionClass            013980 ♣ Get-ScriptTypeContract             020490 ♣ Get-ScriptVariable
+039473 ♣ Get-Servant                        036834 ♣ Get-Service                        038779 ♣ Get-Sha256
+036389 ♣ Get-Shape                          016464 ♣ Get-SmaChecker 🔒                  015842 ♣ Get-SmaCheckOnly
+017750 ♣ Get-SmaEncodedSourceOrigins        017791 ♣ Get-SmaGraph                       016481 ♣ Get-SmaGuardResources 🔒
+017577 ♣ Get-SmaLexicalScope                015922 ♣ Get-SmaLint 🔒                     017588 ♣ Get-SmaOwner
+015865 ♣ Get-SmaReport                      017744 ♣ Get-SmaSourceFiles                 015824 ♣ Get-SmaUnits
+020252 ♣ Get-SmaVariableName                039445 ♣ Get-Sources                        036008 ♣ Get-StepName
+038956 ♣ Get-Steps                          040873 ♣ Get-SupportText                    038772 ♣ Get-Turn
+038872 ♣ Get-Twelfth                        038260 ♣ Get-TypeWord                       034889 ♣ Get-Unit
+015701 ♣ Get-UnitProfile                    038701 ♣ Get-Utf8                           020244 ♣ Get-VariableName
+037007 ♣ Get-Width                          035128 ♣ Get-Word                           009709 ♦ HandleCleanupContext
+009399 ♦ HandleCollector                    009747 ♦ HandleOperationAdmission           009581 ♦ HandleProcess
+009533 ♦ HandleProcessWindows               008721 ♦ HandleTable                        008664 ♦ HandleTableCell
+009493 ♦ HandleTableFence                   008693 ♦ HandleTableInfo                    008710 ♦ HandleTableLease
+008716 ♦ HandleTablePairLease               008659 ♦ HandleTableRetention               008656 ♦ HandleTableState
+043321 ♦ HashtableLiterals                  043327 ♦ HashtableRecords                   043274 ♦ HereStrings
+011638 ♦ HexagonDecoded                     011624 ♦ HexagonFields                      011604 ♦ HexagonForm
+011643 ♦ HexagonPatternEncoder              041674 ♣ Import-PscCilAssembly              041066 ♣ Import-PscNativeHelpers
+009762 ♦ InquiryAxis                        009867 ♦ InquiryBlock                       009880 ♦ InquiryCase
+009950 ♦ InquiryExecutionTier               009965 ♦ InquiryJudgment                    009774 ♦ InquiryOrigin
+009769 ♦ InquiryPredictiveScalar            009873 ♦ InquiryReading                     009952 ♦ InquiryReliance
+009942 ♦ InquirySemanticAttachment          009753 ♦ InquirySourceCleanReference        009954 ♦ InquiryWhenClause
+044312 ♦ InterpretInstrument                040197 ♣ Invoke-Draft                       040479 ♣ Invoke-Line
+039826 ♣ Invoke-NumberService               030464 ♣ Invoke-PscCompile                  017055 ♣ Invoke-PscConformance
+016954 ♣ Invoke-PscConformanceStage         016693 ♣ Invoke-PscGitRead                  043840 ♣ Invoke-PscInvestigation
+034464 ♣ Invoke-PscNativeCode               020358 ♣ Invoke-PscRun                      017902 ♣ Invoke-SmaObservedOperation
+015767 ♣ Invoke-SmaProfile                  040797 ♣ Invoke-Text                        039791 ♣ Invoke-TextService
+043254 ♦ InvokeExpressionCommands           012864 ♦ IssueForm                          012907 ♦ IssueMember
+012878 ♦ IssueOperation                     012915 ♦ IssueProgram                       013291 ♦ IssueReplay
+012896 ♦ IssueSchedule                      039855 ♣ Join-Items                         035556 ♣ Join-Node
+033985 ♣ Join-PscNativeText                 021661 ♣ Join-PscResidentDeclarationScopes  000968 ♣ Join-PscSourceTree
+040660 ♣ Keep-Line                          036573 ♣ Keep-Value                         034739 ♣ Limit-Decimal
+040464 ♣ Limit-Names                        044279 ♦ LowerInstrument                    034167 ♣ Measure-PscNativeBytes
+019967 ♣ Measure-PscOutputPaths             019798 ♣ Measure-PscOutputStatement         043800 ♦ MeasureInstrument
+043304 ♦ MemberLookupsByText                044254 ♦ MemberLoweringInstrument           040124 ♣ Move-Bytes
+043361 ♦ NamespaceUsings                    039941 ♣ New-BoolArray                      038663 ♣ New-Bytes
+019356 ♣ New-ClrDeclarationProjection       039924 ♣ New-DoubleArray                    036402 ♣ New-Draft
+040167 ♣ New-Entry                          039890 ♣ New-IntArray                       036450 ♣ New-Label
+039907 ♣ New-LongArray                      025115 ♣ New-LoweredBody                    021478 ♣ New-MemberAccess
+034916 ♣ New-Node                           019752 ♣ New-OutputBlock                    019780 ♣ New-OutputWrite
+025390 ♣ New-PersistedAssemblySession       020827 ♣ New-PowerShellArithmetic           021202 ♣ New-PowerShellArrayIndex
+021401 ♣ New-PowerShellCustomObject         021434 ♣ New-PowerShellNotePropertyRead     020793 ♣ New-PowerShellStringComparison
+021359 ♣ New-PowerShellTableObject          023885 ♣ New-PredicateTruth                 032507 ♣ New-PscAstPredicateEdit
+022911 ♣ New-PscCollectedValue              033323 ♣ New-PscDefinition                  033325 ♣ New-PscDefinitionReference
+022836 ♣ New-PscDynamicObjectCall           018299 ♣ New-PscEntryFixtureAst             032554 ♣ New-PscInstanceParticipantEdit
+041179 ♣ New-PscIrNode                      041332 ♣ New-PscLinuxX64Array               041385 ♣ New-PscLinuxX64Guard
+041095 ♣ New-PscLinuxX64Mark                041397 ♣ New-PscLinuxX64Raise               041103 ♣ New-PscLinuxX64Release
+041408 ♣ New-PscLinuxX64Start               041375 ♣ New-PscLinuxX64Static              034121 ♣ New-PscNativeByteList
+034256 ♣ New-PscNativeTextList              034289 ♣ New-PscNativeTextMap               020814 ♣ New-PscOrderingComparison
+021709 ♣ New-PscPersistedDeclarationScope   032643 ♣ New-PscReceiverStorageEdit         033382 ♣ New-PscScalarReference
+000894 ♣ New-PscSourceTree                  022929 ♣ New-PscStepLocation                022960 ♣ New-PscStepResult
+033324 ♣ New-PscStorageMember               027620 ♣ New-PscStructuralThunkSource       042400 ♣ New-PscWin64CodeImport
+041085 ♣ New-PscX64SystemEdge               020191 ♣ New-ScriptFunctionCall             040066 ♣ New-Shell
+039519 ♣ New-Support                        039959 ♣ New-TextArray                      021178 ♣ New-TypedArrayLiteral
+035001 ♣ Open-Part                          021517 ♣ Open-PscApplicationReferences      034506 ♣ Open-PscNativeFile
+015631 ♣ Open-PscRuntimeSelection           034994 ♣ Open-Text                          012922 ♦ PacketIssue
+043796 ♦ ParseErrorInstrument               043786 ♦ ParseInstrument                    033051 ♣ Pop-PscIrValues
+022744 ♦ PowerShellNumericOperands          022404 ♦ PowerShellSemantics                027915 ♦ PscApi
+021505 ♦ PscApplicationReference            021511 ♦ PscApplicationSource               041936 ♦ PscAssemblyInspection
+032239 ♦ PscAstPredicate                    032391 ♦ PscAstPredicateBinding             032499 ♦ PscAstPredicateEdit
+032409 ♦ PscAstPredicateKind                032433 ♦ PscAstPredicateShape               026677 ♦ PscAstRebuild
+025109 ♦ PscBaseConstructorInvocation       022617 ♦ PscBinding                         043974 ♦ PscBindingEvaluation
+022614 ♦ PscBindingTarget                   043726 ♦ PscBlocked                         022719 ♦ PscBoundOperands
+031242 ♦ PscCatalogIdentity                 031743 ♦ PscCatalogIdentityReader           022625 ♦ PscCharacterLiteral
+031164 ♦ PscCilByteCursor                   032204 ♦ PscCilFinallyRegion                030662 ♦ PscCilInstruction
+032232 ♦ PscCilMethod                       032216 ♦ PscCilMethodShape                  019262 ♦ PscClassModel
+029996 ♦ PscClassPlan                       031307 ♦ PscCliAcquisition                  031274 ♦ PscCliFieldDeclaration
+031297 ♦ PscCliMemberOperand                031256 ♦ PscCliMethodDeclaration            031282 ♦ PscCliTypeDeclaration
+031249 ♦ PscCliTypeSignature                042115 ♦ PscCoffArchive                     042106 ♦ PscCoffArchiveMember
+042159 ♦ PscCoffContribution                042037 ♦ PscCoffDirective                   042232 ♦ PscCoffImage
+042224 ♦ PscCoffImageImport                 042217 ♦ PscCoffImageSection                042053 ♦ PscCoffImport
+042044 ♦ PscCoffInput                       042050 ♦ PscCoffLinkerDefined               042089 ♦ PscCoffObject
+042203 ♦ PscCoffOutputSection               042135 ♦ PscCoffResolution                  042125 ♦ PscCoffResolvedImport
+042066 ♦ PscCoffSection                     042151 ♦ PscCoffSectionDefinition           042100 ♦ PscCoffSpan
+042077 ♦ PscCoffSymbol                      042192 ♦ PscCoffTarget                      042180 ♦ PscCoffTargetKind
+016602 ♦ PscCommittedSource                 043912 ♦ PscComparison                      043452 ♦ PscCondition
+016749 ♦ PscConformanceProvenance           016849 ♦ PscConformanceReport               016754 ♦ PscConformanceRequirement
+016835 ♦ PscConformanceStage                044061 ♦ PscConsolidation                   044106 ♦ PscConsolidationState
+008220 ♦ PscDeclarationScope                008215 ♦ PscDefinitionRevision              043458 ♦ PscDerivedCheck
+027793 ♦ PscDevelopment                     027783 ♦ PscDevelopmentImpact               020933 ♦ PscDifferential
+030945 ♦ PscDocument                        030823 ♦ PscDocumentEdit                    030831 ♦ PscDocumentGroup
+030815 ♦ PscDocumentPiece                   012492 ♦ PscElfCodeLibrary                  012250 ♦ PscElfEncoding
+012469 ♦ PscElfExport                       012720 ♦ PscElfImageReader                  012710 ♦ PscElfImageRecord
+012214 ♦ PscElfLayout                       012681 ♦ PscElfProgramRecord                012690 ♦ PscElfSectionRecord
+012233 ♦ PscElfStringTable                  012703 ♦ PscElfSymbolRecord                 018274 ♦ PscEntryFixture
+022645 ♦ PscEnvironment                     014968 ♦ PscFacultyInventory                014408 ♦ PscFacultyUnit
+029767 ♦ PscFieldData                       027101 ♦ PscFixedParameters                 016566 ♦ PscGitExecutable
+016665 ♦ PscGitRead                         043393 ♦ PscGuard                           016445 ♦ PscGuardVerdict
+018144 ♦ PscIcon                            018135 ♦ PscIconImage                       044052 ♦ PscIncludedScript
+017490 ♦ PscIndexedSource                   018119 ♦ PscInline                          018759 ♦ PscInlineLoop
+018767 ♦ PscInlineOverride                  032546 ♦ PscInstanceParticipantEdit         043766 ♦ PscInstrument
+043737 ♦ PscInvestigation                   033015 ♦ PscIrBlock                         033011 ♦ PscIrEdge
+033000 ♦ PscIrInstruction                   033024 ♦ PscIrMethod                        011936 ♦ PscJniFunctionTable
+011704 ♦ PscJniSlot                         027682 ♦ PscLeasedStructuralRewrite         024015 ♦ PscLocalRegion
+030011 ♦ PscLoweredAssembly                 029977 ♦ PscLoweringSource                  021283 ♦ PscManagedDelegatePlan
+030677 ♦ PscMatch                           008640 ♦ PscMaterializedSignature           043112 ♦ PscMeasure
+043170 ♦ PscMeasurementMethod               044244 ♦ PscMemberLowering                  029990 ♦ PscMemberPlan
+029917 ♦ PscMethodClosure                   041926 ♦ PscMethodInspection                022637 ♦ PscMutation
+022615 ♦ PscMutationState                   034116 ♦ PscNativeByteList                  026924 ♦ PscNativeCalls
+033393 ♦ PscNativeCatalog                   011218 ♦ PscNativeEncoding                  026908 ♦ PscNativeEntry
+032210 ♦ PscNativeGuard                     019075 ♦ PscNativeImportDefinition          019257 ♦ PscNativeImportMember
+011197 ♦ PscNativeInstruction               018381 ♦ PscNativeProgramVerdict            026992 ♦ PscNativeStubFill
+034243 ♦ PscNativeTextList                  034248 ♦ PscNativeTextMap                   043923 ♦ PscNotExecuted
+043731 ♦ PscObservation                     043420 ♦ PscOperand                         022725 ♦ PscOperandBinding
+043406 ♦ PscOperandOrigin                   026664 ♦ PscOperation                       022716 ♦ PscOperatorKind
+027055 ♦ PscOperatorRebinding               043889 ♦ PscOutcome                         020005 ♦ PscOutputOrigin
+019793 ♦ PscOutputPath                      026653 ♦ PscParameter                       018343 ♦ PscPeResource
+030838 ♦ PscPieceTable                      043429 ♦ PscPredicate                       043398 ♦ PscPredicateKind
+018648 ♦ PscProgramMetadataVerdict          030699 ♦ PscQueryCoverage                   032010 ♦ PscQueryCursor
+030676 ♦ PscQueryKind                       032152 ♦ PscQueryLease                      030720 ♦ PscQuerySpec
+027345 ♦ PscReachability                    008191 ♦ PscReceiver                        013744 ♦ PscReceiverDeclaration
+032635 ♦ PscReceiverStorageEdit             032631 ♦ PscReceiverStorageUse              027085 ♦ PscRecord
+027396 ♦ PscRecordRewrite                   027078 ♦ PscRecordSlot                      043903 ♦ PscRelation
+013404 ♦ PscResidentDeclarationGraph        018142 ♦ PscResourceType                    027902 ♦ PscRoadmapAssessment
+027884 ♦ PscRoadmapObjective                027878 ♦ PscRoadmapState                    016765 ♦ PscRuntimeFile
+016770 ♦ PscRuntimeInventory                015222 ♦ PscRuntimeSelection                013791 ♦ PscScriptTypeAcquisition
+017508 ♦ PscSemanticIndex                   030004 ♦ PscSemanticsPlan                   043119 ♦ PscSource
+027741 ♦ PscSourceFormat                    030738 ♦ PscSourceQueryVisitor              000708 ♦ PscSourceResource
+029983 ♦ PscStaticDataField                 029780 ♦ PscStaticGraph                     027442 ♦ PscStructuralRewrite
+018698 ♦ PscTableAssignment                 018693 ♦ PscTableElement                    000701 ♦ PscTreeDelta
+000690 ♦ PscTreeSnapshot                    000713 ♦ PscTreeText                        000676 ♦ PscTreeUnit
+018748 ♦ PscTypedArrayVerdict               016382 ♦ PscVerify                          033268 ♦ PscX64Function
+033485 ♦ PscX64IrPlan                       033373 ♦ PscX64IrStep                       033935 ♦ PscX64LeafState
+033955 ♦ PscX64SystemEdge                   012380 ♦ PscZipArchive                      012358 ♦ PscZipEntry
+012370 ♦ PscZipRecord                       043344 ♦ QuotedTextConstants                035215 ♣ Read-Ahead
+035894 ♣ Read-Array                         036049 ♣ Read-Assignment                    035922 ♣ Read-Binary
+036098 ♣ Read-Block                         035952 ♣ Read-Call                          035300 ♣ Read-Class
+042348 ♣ Read-CoffArchive                   042275 ♣ Read-CoffImportObject              042242 ♣ Read-CoffName
+042293 ♣ Read-CoffObject                    042248 ♣ Read-CoffStringAt                  036120 ♣ Read-Condition
+034854 ♣ Read-Decimal                       036158 ♣ Read-For                           036275 ♣ Read-Function
+035270 ♣ Read-Given                         036132 ♣ Read-If                            040758 ♣ Read-Input
+035565 ♣ Read-Inside                        036321 ♣ Read-Line                          035877 ♣ Read-List
+035392 ♣ Read-Make                          035145 ♣ Read-Mark                          035252 ♣ Read-Method
+035708 ♣ Read-New                           035471 ♣ Read-Number                        035206 ♣ Read-Open
+035223 ♣ Read-Parameters                    021578 ♣ Read-PowerShellClass               021547 ♣ Read-PowerShellSource
+035670 ♣ Read-Primary                       021540 ♣ Read-PscApplicationSource          032916 ♣ Read-PscCilInstructions
+032871 ♣ Read-PscCilMethod                  032970 ♣ Read-PscCliScalarMethod            016703 ♣ Read-PscCommittedSource
+015636 ♣ Read-PscContractInputs             016698 ♣ Read-PscGitBytes                   034471 ♣ Read-PscNativeByte
+034330 ♣ Read-PscNativeTextMap              034322 ♣ Read-PscNativeTextMapOrZero        034477 ♣ Read-PscNativeUnit
+034605 ♣ Read-PscReachableSource            000916 ♣ Read-PscSourceTree                 000767 ♣ Read-PscTreeAst
+036032 ♣ Read-Put                           035750 ♣ Read-Single                        036208 ♣ Read-Statement
+036019 ♣ Read-Step                          035585 ♣ Read-Text                          040138 ♣ Read-Thrown
+036178 ♣ Read-Try                           035424 ♣ Read-TypeName                      035780 ♣ Read-Unary
+035992 ♣ Read-Value                         040131 ♣ Read-Word                          043818 ♦ ReferenceInstrument
+043371 ♦ RegexUses                          015012 ♣ Remove-PscUnusedFacultyScopes      034128 ♣ Resize-PscNativeByteList
+018859 ♣ Resolve-AstType                    042548 ♣ Resolve-CoffLink                   022201 ♣ Resolve-MatchingConstructor
+022369 ♣ Resolve-MatchingMember             021969 ♣ Resolve-MatchingMethod             042661 ♣ Resolve-PscCoffNameTarget
+042686 ♣ Resolve-PscCoffSymbolTarget        019505 ♣ Resolve-PscDeclarationRoot         021764 ♣ Resolve-PscEnumLiteral
+016597 ♣ Resolve-PscGitExecutable           043681 ♣ Resolve-PscPathExpression          044176 ♣ Resolve-PscScriptInvocation
+022305 ♣ Resolve-PscSourceField             021802 ♣ Resolve-PscSourceOperation         017701 ♣ Resolve-SmaEdges
+039641 ♣ Save-Function                      025412 ♣ Save-PersistedAssemblySession      043263 ♦ ScriptBlockCreateCalls
+043284 ♦ ScriptBlockExpressions             043292 ♦ ScriptBlockLiteralsInvoked         012176 ♦ ScriptBytes
+011985 ♦ ScriptDecimal                      012007 ♦ ScriptDefinition                   012110 ♦ ScriptDraft
+012045 ♦ ScriptFunction                     012103 ♦ ScriptGuard                        012192 ♦ ScriptLibrary
+011992 ♦ ScriptNode                         012182 ♦ ScriptPart                         012023 ♦ ScriptReader
+012066 ♦ ScriptShell                        008395 ♦ ScriptTypeBinding                  010105 ♦ ScriptTypeBindingExtension
+010061 ♦ ScriptTypeCall                     010558 ♦ ScriptTypeCatalog                  008401 ♦ ScriptTypeContract
+008316 ♦ ScriptTypeMember                   011066 ♦ ScriptTypeObjectDispatch           010571 ♦ ScriptTypePrimitiveConversion
+010200 ♦ ScriptTypeRealization              008251 ♦ ScriptTypeReference                008248 ♦ ScriptTypeReferenceKind
+010258 ♦ ScriptTypeReflection               010252 ♦ ScriptTypeRole                     010098 ♦ ScriptTypeSelectionMemo
+010169 ♦ ScriptTypeSmaSelector              012202 ♦ ScriptWork                         021931 ♣ Select-PscCtsNumericOperation
+033959 ♣ Select-PscNativeFailure
+027501 ♣ Select-PscStructuralNumericOverload
+035660 ♣ Set-Constant                       025307 ♣ Set-DeterministicMvid              036414 ♣ Set-DraftFault
+034941 ♣ Set-Fault                          035178 ♣ Set-Layout                         039785 ♣ Set-Mark
+019221 ♣ Set-NativeCallbackAttribute        018256 ♣ Set-ProgramEntryAttributes         034525 ♣ Set-PscNativeMark
+041136 ♣ Set-PscNativeRelease               034953 ♣ Set-ScanFault                      040153 ♣ Set-Value
+038427 ♣ Set-Void                           039950 ♣ Show-BoolArray                     040561 ♣ Show-Classes
+039932 ♣ Show-DoubleArray                   040598 ♣ Show-Function                      040576 ♣ Show-Functions
+039898 ♣ Show-IntArray                      036357 ♣ Show-List                          039915 ♣ Show-LongArray
+036341 ♣ Show-Node                          039981 ♣ Show-ObjectArray                   039991 ♣ Show-Table
+039967 ♣ Show-TextArray                     018124 ♦ SingleThreadedApartment            035114 ♣ Skip-Lines
+017205 ♦ SmaAbsence                         017209 ♦ SmaChange                          017200 ♦ SmaCoverage
+017181 ♦ SmaEdge                            016436 ♦ SmaLintConversion                  016385 ♦ SmaLintEdit
+016408 ♦ SmaLintEditedFile                  016430 ♦ SmaLintEnumFit                     016423 ♦ SmaLintEnumSource
+016395 ♦ SmaLintFinding                     016415 ♦ SmaLintRebinding                   016394 ♦ SmaLintSeverity
+017256 ♦ SmaProject                         017235 ♦ SmaRedundancyFinding               017213 ♦ SmaRedundancyProfile
+017244 ♦ SmaRedundancyReport                017194 ♦ SmaSource                          017143 ♦ SmaUnit
+042254 ♣ Split-CoffDirectives               040845 ♣ Start-NativePrompt                 034633 ♣ Step-Limbs
+014516 ♦ SurfaceDrawList                    014418 ♦ SurfaceHitNode                     014452 ♦ SurfaceHitTree
+036000 ♣ Test-ArrayMark                     018971 ♣ Test-AstAdmitted                   018095 ♣ Test-AttributeClass
+037477 ♣ Test-Caught                        035449 ♣ Test-Decimal                       035171 ♣ Test-Definition
+034896 ♣ Test-Digit                         015695 ♣ Test-DriveRooted                   037895 ♣ Test-Flat
+035943 ♣ Test-Keyword                       034902 ♣ Test-Letter                        035742 ♣ Test-List
+041947 ♣ Test-LoweredAssembly               035136 ♣ Test-Mark                          036799 ♣ Test-Number
+038447 ♣ Test-Owner                         039819 ♣ Test-Plain                         036785 ♣ Test-Point
+016738 ♣ Test-PscCandidateGuard             042546 ♣ Test-PscCoffResolvedName           017025 ♣ Test-PscConformanceInputs
+017015 ♣ Test-PscConformanceResources       021951 ♣ Test-PscCtsConversionReachable     021446 ♣ Test-PscDynamicMemberTarget
+020009 ♣ Test-PscExactOutputConstruction    032746 ♣ Test-PscHoldsReferences            018754 ♣ Test-PscInline
+018659 ♣ Test-PscInlineMethod               032703 ♣ Test-PscNativeCollection           034456 ♣ Test-PscNativeEdge
+032704 ♣ Test-PscNativeEnum                 032721 ♣ Test-PscNativePlainConstructor     018387 ♣ Test-PscNativeProgram
+032705 ♣ Test-PscNativeScalar               034403 ♣ Test-PscNativeTextEmpty            034224 ♣ Test-PscNativeTextEnd
+033996 ♣ Test-PscNativeTextEqual            034315 ♣ Test-PscNativeTextMap              034212 ♣ Test-PscNativeTextStart
+032715 ♣ Test-PscNativeType                 022922 ♣ Test-PscNullableNumber             020581 ♣ Test-PscProgramEntry
+018505 ♣ Test-PscProgramMetadata            041322 ♣ Test-PscReaches                    017044 ♣ Test-PscResourceInventory
+022902 ♣ Test-PscSinglePipelineBranches     020017 ♣ Test-PscStaticOutputOrigin         021451 ♣ Test-PscStrictMode
+000873 ♣ Test-PscTemporaryPath              018723 ♣ Test-PscTypedArrayAssignment       019774 ♣ Test-PscWrittenWhole
+033355 ♣ Test-PscX64Assignable              041505 ♣ Test-PscX64EdgeBytes               041522 ♣ Test-PscX64LeafAbi
+021421 ♣ Test-PSObjectView                  015961 ♣ Test-QualifiedReceiver             036774 ♣ Test-Quotient
+040615 ♣ Test-Reference                     039771 ♣ Test-Room                          040294 ♣ Test-SameContract
+020589 ♣ Test-ScriptFunctionMember          017916 ♣ Test-SmaGraph                      016491 ♣ Test-SmaGuard 🔒
+037739 ♣ Test-Whole                         035121 ♣ Test-Word                          019537 ♣ Use-DeclarationScope
+042736 ♣ Write-CoffImage                    040260 ♣ Write-Fault                        025672 ♣ Write-IlArgumentLoad
+025686 ♣ Write-IlArgumentStore              025724 ♣ Write-IlArrayLoad                  025738 ♣ Write-IlArrayStore
+025956 ♣ Write-IlAssign                     025752 ♣ Write-IlConstant                   025852 ♣ Write-IlConversion
+025941 ♣ Write-IlDiscarded                  026027 ♣ Write-IlExpression                 026539 ♣ Write-IlFieldDataArray
+025661 ♣ Write-IlInstanceCall               025694 ♣ Write-IlLocalLoad                  025709 ♣ Write-IlLocalStore
+026563 ♣ Write-IlMethodBody                 025603 ♣ Write-IlReceiver                   026011 ♣ Write-IlStoredValue
+039875 ♣ Write-Items                        038533 ♣ Write-Literal                      041636 ♣ Write-PscAcquiredCil
+033229 ♣ Write-PscIrEdge                    034070 ♣ Write-PscNativeBytes               034457 ♣ Write-PscNativeCode
+034237 ♣ Write-PscNativeFailure             034053 ♣ Write-PscNativeLine                034058 ♣ Write-PscNativePart
+034017 ♣ Write-PscNativeText                015609 ♣ Write-PscRuntimeSelectionRecord    033234 ♣ Write-PscScalarIr
+000993 ♣ Write-PscSourceTree                019425 ♣ Write-ThrowBody                    040437 ♣ Write-Value
 #>
 
 <#
@@ -32792,16 +32794,15 @@ function Add-PscCilCatchChoice([PscCilMethod]$Body,[PscNativeGuard]$Guard,[Colle
     if($Clauses.Count -eq 1 -and $Clauses[0].CatchType -in [Exception],[object]){return}
     $shape=$Body.Shape;$kept=$shape.LocalTypes.Length;$shape.LocalTypes=[type[]]@($shape.LocalTypes)+[Exception]
     $first=$null;foreach($c in $Body.Instructions){if($c.Offset -eq $Guard.Handler){$first=$c}}
-    $steps=[Collections.Generic.List[object[]]]::new();$steps.Add(@([Reflection.Emit.OpCodes]::Stloc,$kept));$at=$shape.Length;$any=$false
+    $steps=[Collections.Generic.List[object[]]]::new();$steps.Add(@([Reflection.Emit.OpCodes]::Stloc,$kept));$at=$shape.Length
     foreach($clause in $Clauses){
-        $any=$clause.CatchType -in [Exception],[object]
-        if(!$any){
+        if($clause.CatchType -notin [Exception],[object]){
             $steps.Add(@([Reflection.Emit.OpCodes]::Ldloc,$kept));$steps.Add(@([Reflection.Emit.OpCodes]::Isinst,$clause.CatchType))
             $steps.Add(@([Reflection.Emit.OpCodes]::Brfalse,($at+$steps.Count+3)))
         }
-        $steps.Add(@([Reflection.Emit.OpCodes]::Ldloc,$kept));$steps.Add(@([Reflection.Emit.OpCodes]::Br,$clause.HandlerOffset));if($any){break}
+        $steps.Add(@([Reflection.Emit.OpCodes]::Ldloc,$kept));$steps.Add(@([Reflection.Emit.OpCodes]::Br,$clause.HandlerOffset))
     }
-    if(!$any){$steps.Add(@([Reflection.Emit.OpCodes]::Ldloc,$kept));$steps.Add(@([Reflection.Emit.OpCodes]::Throw,$null))}
+    if($Clauses[$Clauses.Count-1].CatchType -notin [Exception],[object]){$steps.Add(@([Reflection.Emit.OpCodes]::Ldloc,$kept));$steps.Add(@([Reflection.Emit.OpCodes]::Throw,$null))}
     $made=[Collections.Generic.List[PscCilInstruction]]::new()
     foreach($step in $steps){
         $new=[PscCilInstruction]::new();$new.Offset=$at+$made.Count;$new.EndOffset=$new.Offset+1;$new.Opcode=$step[0];$new.Operand=$step[1];$new.OperandResolved=$true
@@ -41260,13 +41261,13 @@ function ConvertTo-PscNativeIr([PscIrMethod]$Ir,[Collections.Generic.Dictionary[
             }
             if($n.Operand -is [Reflection.ConstructorInfo] -and [Exception].IsAssignableFrom($n.Operand.DeclaringType)){
                 # All that remains of a failure is its text, with the name of its kind in front.
-                $kind=$n.Operand.DeclaringType;$given=[string]::Join(',',[string[]]@(foreach($parameter in $n.Operand.GetParameters()){$parameter.Name}));$front='';$message=-1;$argument=-1
-                if($given -cin 'message','message,innerException','message,inner'){$message=$n.Inputs[0]}
-                elseif($given -ceq 'message,paramName'){$message=$n.Inputs[0];$argument=$n.Inputs[1]}
-                elseif($given -ceq 'paramName,message'){$argument=$n.Inputs[0];$message=$n.Inputs[1]}
-                elseif($given -ceq 'paramName' -and $kind -eq [ArgumentNullException]){$front='Value cannot be null.';$argument=$n.Inputs[0]}
-                elseif($given -ceq 'paramName' -and $kind -eq [ArgumentOutOfRangeException]){$front='Specified argument was out of the range of valid values.';$argument=$n.Inputs[0]}
-                else{throw "Native lowering does not admit [$($kind.Name)] made from ($given)"}
+                $kind=$n.Operand.DeclaringType;$given=[string]::Concat([string[]]@(foreach($parameter in $n.Operand.GetParameters()){$parameter.Name+','}));$front='';$message=-1;$argument=-1
+                if($given -cin 'message,','message,innerException,','message,inner,'){$message=$n.Inputs[0]}
+                elseif($given -ceq 'message,paramName,'){$message=$n.Inputs[0];$argument=$n.Inputs[1]}
+                elseif($given -ceq 'paramName,message,'){$argument=$n.Inputs[0];$message=$n.Inputs[1]}
+                elseif($given -ceq 'paramName,' -and $kind -eq [ArgumentNullException]){$front='Value cannot be null.';$argument=$n.Inputs[0]}
+                elseif($given -ceq 'paramName,' -and $kind -eq [ArgumentOutOfRangeException]){$front='Specified argument was out of the range of valid values.';$argument=$n.Inputs[0]}
+                else{throw "Native lowering does not admit [$($kind.Name)] made from ($($given.TrimEnd(',')))"}
                 $parts=[Collections.Generic.List[int]]::new();$spoken=New-PscIrNode $n 'text.constant' ($kind.Name+': '+$front) $empty ([PscIrMethod]::NewValue($Ir,[string]));$nodes.Add($spoken);$parts.Add($spoken.Result)
                 if($message -ge 0){$parts.Add($message)}
                 if($argument -ge 0){
