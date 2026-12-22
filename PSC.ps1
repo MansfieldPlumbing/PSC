@@ -36,11 +36,11 @@ QUICK START
 
 <# PSC GENERATED INDEX
 WHAT'S NEW | retained change history (not release qualification)
-  The ELF writer compiles natively and rebuilds its own library: unsigned numbers, List[string], Dictionary, stack arguments, vectors of vectors.
+  Every encoder and decoder of NativeEncoding compiles natively (x64, A64, A32); vectors of U32.
+  575a2aa The ELF writer compiles natively and rebuilds its own library: unsigned numbers, List[string], Dictionary, stack arguments, vectors of vectors.
   f4a99cc The x64 encoder compiles natively and gives the managed bytes: byte lists, text -eq, failures with their message, Bool.
   155e850 Native definitions: classes of plain storage members become STS definitions in the image; null, vectors of text and of definitions.
   a46ee12 Native memory: arrays and text come from one arena, and a function gives back what it does not return.
-  d5cbe4c Native text and bytes: literals, length, index, equality, joining and UTF-8 output; integer bit operations and remainder.
 
 SOURCE INDEX | A-Z | absolute line numbers | full canonical names
 ♠ MODULES (declared faculties; coordinates identify primary types)
@@ -32435,7 +32435,7 @@ function ConvertTo-PscIr([PscCilMethod]$Body,[switch]$Native) {
         foreach($c in $raw[$b.Offset]){
             $n=$c.Opcode.Name;$node=[PscIrInstruction]::new()
             # The general element forms name their type in a token; the short forms name it in the opcode.
-            if($n -in 'stelem','ldelem'){$form='';if($c.Operand -eq [byte]){$form='.u1';if($n -eq 'stelem'){$form='.i1'}}elseif($c.Operand -eq [char]){$form='.u2';if($n -eq 'stelem'){$form='.i2'}}elseif(!([type]$c.Operand).IsValueType){$form='.ref'}else{throw "Unsupported element type $($c.Operand) at $($c.Offset)"};$n+=$form}
+            if($n -in 'stelem','ldelem'){$form='';if($c.Operand -eq [byte]){$form='.u1';if($n -eq 'stelem'){$form='.i1'}}elseif($c.Operand -eq [char]){$form='.u2';if($n -eq 'stelem'){$form='.i2'}}elseif($c.Operand -eq [uint]){$form='.i4'}elseif(!([type]$c.Operand).IsValueType){$form='.ref'}else{throw "Unsupported element type $($c.Operand) at $($c.Offset)"};$n+=$form}
             $node.Offset=$c.Offset;$node.Opcode=$c.Opcode;$node.Operation=$n;$node.Operand=$c.Operand;$node.Inputs=[int[]]::new(0);$type=$null
             if($n.StartsWith('ldarg')){$idx=Get-PscIrIndex $c;$node.Operation='arg';$node.Operand=$idx;$type=Get-PscIrStorageType $argsTypes[$idx]}
             elseif($n.StartsWith('ldloc') -and $n -ne 'ldloca.s'){$idx=Get-PscIrIndex $c;$node.Operation='local.read';$node.Operand=$idx;$type=Get-PscIrStorageType $Body.Shape.LocalTypes[$idx]}
@@ -32500,7 +32500,7 @@ function ConvertTo-PscIr([PscCilMethod]$Body,[switch]$Native) {
             }
             elseif($n -in 'ldelem.i4','ldelem.i8','ldelem.r8','stelem.i4','stelem.i8','stelem.r8','ldelem.u1','ldelem.u2','stelem.i1','stelem.i2'){
                 $store=$n.StartsWith('stelem',[StringComparison]::Ordinal);$count=2;if($store){$count=3};$node.Inputs=Pop-PscIrValues $stack $count $c.Offset
-                $element=[int];if($n -in 'ldelem.u1','stelem.i1'){$element=[byte]}elseif($n -in 'ldelem.u2','stelem.i2'){$element=[char]}elseif($n.EndsWith('.i8',[StringComparison]::Ordinal)){$element=[long]}elseif($n.EndsWith('.r8',[StringComparison]::Ordinal)){$element=[double]}
+                $element=[int];if($n -in 'ldelem.i4','stelem.i4' -and $ir.Types[$node.Inputs[0]] -eq [uint[]]){$element=[uint]}elseif($n -in 'ldelem.u1','stelem.i1'){$element=[byte]}elseif($n -in 'ldelem.u2','stelem.i2'){$element=[char]}elseif($n.EndsWith('.i8',[StringComparison]::Ordinal)){$element=[long]}elseif($n.EndsWith('.r8',[StringComparison]::Ordinal)){$element=[double]}
                 if($ir.Types[$node.Inputs[0]] -ne $element.MakeArrayType()){throw "Expected $element array at $($c.Offset)"};Assert-PscIrAssignment $ir.Types[$node.Inputs[1]] ([int]) $c.Offset
                 if($store){Assert-PscIrAssignment $ir.Types[$node.Inputs[2]] $element $c.Offset}else{$type=Get-PscIrStorageType $element}
             }
