@@ -19002,12 +19002,32 @@ function Add-PscSemanticsToSession {
 # A source's top-level functions as one class of static methods, built from SMA's own nodes: each function's copy in a
 # FunctionMemberAst returning [object[]], its output. The class is named for the source file and has a root of its
 # own; its methods resolve the source's classes and enums (Use-DeclarationScope). $null when the source has no functions.
+function Get-PscScalarFunctionType {
+    <#
+    .SYNOPSIS
+        The declared result of a function whose one [OutputType] is a native scalar; otherwise $null.
+    #>
+    [OutputType([System.Management.Automation.Language.TypeConstraintAst])]
+    param([Parameter(Mandatory)][System.Management.Automation.Language.FunctionDefinitionAst] $Function)
+    if ($null -eq $Function.Body.ParamBlock) { return $null }
+    $declared = $null
+    foreach ($attribute in $Function.Body.ParamBlock.Attributes) {
+        if ($attribute.TypeName.GetReflectionType() -ne [System.Management.Automation.OutputTypeAttribute]) { continue }
+        if ($null -ne $declared -or $attribute.NamedArguments.Count -or $attribute.PositionalArguments.Count -ne 1) { return $null }
+        $declared = $attribute.PositionalArguments[0]
+    }
+    if ($declared -isnot [System.Management.Automation.Language.TypeExpressionAst]) { return $null }
+    if ($declared.TypeName.GetReflectionType() -notin [int],[long],[float],[double]) { return $null }
+    return [System.Management.Automation.Language.TypeConstraintAst]::new($declared.Extent, $declared.TypeName)
+}
 function Get-ScriptFunctionClass {
     param(
         [Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst] $Root,
         # The script compiled as a program: its top-level statements become the class's static Main([string[]]),
         # which binds the script's parameters from the command line first (New-LoweredBody).
-        [switch] $Program
+        [switch] $Program,
+        # A function whose one [OutputType] is a native scalar returns that value instead of an output array.
+        [switch] $ScalarFunctions
     )
     $class = $null
     if ($script:PscCompilingProgram) { $Program = [switch]$true }
@@ -19030,7 +19050,9 @@ function Get-ScriptFunctionClass {
             [System.Management.Automation.Language.PropertyAttributes]'Public,Static', $null)
     }
     $members = @($fields) + @(foreach ($function in $functions) {
-        [PscAstPredicate]::ProjectFunction($function, $objectArray)
+        $outputType = $objectArray
+        if ($ScalarFunctions) { $scalar = Get-PscScalarFunctionType $function; if ($null -ne $scalar) { $outputType = $scalar } }
+        [PscAstPredicate]::ProjectFunction($function, $outputType)
     })
     if ($Program) {
         $topLevel = @([PscAstPredicate]::CopyNodes([PscAstPredicate]::Select([System.Management.Automation.Language.Ast[]]@($Root.EndBlock.Statements),[PscAstPredicateBinding]::Not(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Declaration)))))
@@ -20869,7 +20891,8 @@ function Read-PowerShellClass {
     param(
         [Parameter(Mandatory)][string] $Source,
         [Parameter()][string] $ClassName,
-        [Parameter()][string] $SourceFile = ''
+        [Parameter()][string] $SourceFile = '',
+        [switch] $ScalarFunctions
     )
 
     $ast = Read-PowerShellSource -Source $Source -SourceFile $SourceFile
@@ -20877,7 +20900,11 @@ function Read-PowerShellClass {
     $classes = @(Get-PscNonAttributeClasses -Classes @($ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::ClassDefinition), $true)))
 
     if ($classes.Count -eq 0) {
-        throw 'No class definition found in source.'
+        # Functions need no authored class. Their projection carries the source's file name.
+        $projected = Get-ScriptFunctionClass -Root $ast -ScalarFunctions:$ScalarFunctions
+        if ($null -eq $projected) { throw 'No class or function definition found in source.' }
+        if ($ClassName -and $projected.Name -ne $ClassName) { throw "Expected functions of '$ClassName', found '$($projected.Name)'." }
+        return [PscLoweringSource]@{ Ast = $ast; ClassAst = $projected }
     }
 
     $targetClass = if ($ClassName) {
@@ -22358,6 +22385,7 @@ function Convert-AstExpression {
         if ($Node.PipelineElements.Count -eq 1 -and $Node.PipelineElements[0] -is [System.Management.Automation.Language.CommandAst]) {
             $call = New-ScriptFunctionCall -Command $Node.PipelineElements[0] -Scope $Scope
             if ($null -ne $call) {
+                if ($call.Type -ne [object[]]) { return $call }
                 $collapse = Get-PscSemanticsMethod -Name Collapse -ParameterTypes ([object[]])
                 $collapsed = [Linq.Expressions.Expression]::Call($collapse, $call)
                 # Preserve the statically proven capture type, including a multiple-output object vector.
@@ -23792,7 +23820,12 @@ function Convert-AstStatement {
             return [Linq.Expressions.Expression]::Return($Scope.ReturnTarget)
         }
 
-        $retVal = Convert-AstExpressionAs -Node $Statement.Pipeline -Type $Scope.ReturnType -Scope $Scope
+        if ($null -ne $Scope.ScriptClass -and -not $Scope.ScriptBody) {
+            # [OutputType] describes a function's output; it never converts it.
+            $retVal = Convert-AstExpression -Node $Statement.Pipeline -Scope $Scope
+            if ($retVal.Type -ne $Scope.ReturnType) { throw ('[{0}:{1}] The function declares {2} output but this return writes {3}.' -f $Statement.Extent.StartLineNumber,$Statement.Extent.StartColumnNumber,$Scope.ReturnType,$retVal.Type) }
+        }
+        else { $retVal = Convert-AstExpressionAs -Node $Statement.Pipeline -Type $Scope.ReturnType -Scope $Scope }
 
         return [Linq.Expressions.Expression]::Return($Scope.ReturnTarget, $retVal)
     }
@@ -24322,9 +24355,19 @@ function Convert-MethodAstToLambda {
         if($PscFunctionSelectionActive){$programParameters=$PscSelectedRoot.ParamBlock}
         else{$null=$script:PscProgramEntries.TryGetValue($MethodAst,[ref]$programParameters)}
     }
+    # A function with a declared scalar result returns that value itself. Every path must return exactly once.
+    $isScalar = $isFunction -and -not $isProgram -and $retType -ne [object[]]
+    if ($isScalar) {
+        $terminals = [System.Collections.Generic.List[System.Management.Automation.Language.Ast]]::new()
+        [bool]$potentialVoid = $false
+        $paths = Measure-PscOutputPaths -Statements @($MethodAst.Body.EndBlock.Statements) -Written $false -Terminals $terminals -PotentialVoid ([ref]$potentialVoid)
+        $single = $null -ne $paths -and -not $potentialVoid -and $null -eq $MethodAst.Body.BeginBlock -and $null -eq $MethodAst.Body.ProcessBlock
+        foreach ($path in $paths) { if ($path -notin [PscOutputPath]::ReturnValue,[PscOutputPath]::Throw) { $single = $false } }
+        if (-not $single) { throw ('[{0}:{1}] {2} declares one {3} result, but some path does not return exactly one value.' -f $MethodAst.Extent.StartLineNumber,$MethodAst.Extent.StartColumnNumber,$MethodAst.Name,$retType) }
+    }
     New-LoweredBody -Name $MethodAst.Name -ReturnType $retType -Receiver $receiver -ExplicitReceiver:($null -ne $participant) -Parameters $paramExprList -ParameterMap $paramMap `
         -Initializers $Initializers -Statements @($(if ($MethodAst.Body -and $MethodAst.Body.EndBlock) { $MethodAst.Body.EndBlock.Statements })) `
-        -IsStatic ([bool]$MethodAst.IsStatic) -IsConstructor ([bool]$MethodAst.IsConstructor) -Output:($isFunction -and -not $isProgram) `
+        -IsStatic ([bool]$MethodAst.IsStatic) -IsConstructor ([bool]$MethodAst.IsConstructor) -Output:($isFunction -and -not $isProgram -and -not $isScalar) `
         -ScriptClass $(if ($isFunction) { $classType } else { $null }) -Program:$isProgram `
         -ProgramParameters $programParameters -ConstructorOwner $(if ($MethodAst.IsConstructor -and !$MethodAst.IsStatic) { $MethodAst.Parent }) -RuntimeSelection $RuntimeSelection
 }
@@ -29299,7 +29342,8 @@ function Export-LoweredAssembly {
 
         # Compile -SourceAst as a program: its classes, its functions as one class, and its top-level statements as
         # that class's Main([string[]]), the entry point, which binds the script's parameters from the command line.
-        [switch] $Program
+        [switch] $Program,
+        [switch] $ScalarFunctions
     )
 
     $retainedSlot=-1
@@ -29406,7 +29450,7 @@ function Export-LoweredAssembly {
     }
 
     $source = [IO.File]::ReadAllText($fullSourcePath)
-    $parsed = Read-PowerShellClass -Source $source -ClassName $ClassName -SourceFile $fullSourcePath
+    $parsed = Read-PowerShellClass -Source $source -ClassName $ClassName -SourceFile $fullSourcePath -ScalarFunctions:$ScalarFunctions
     }
     # Script variables used only as records are lowered as their classes.
     $typedRoot = if ($DeclarationsOnly) { $parsed.Ast } else { ConvertTo-PscRecordSource -Root $parsed.Ast }
@@ -29416,6 +29460,7 @@ function Export-LoweredAssembly {
         else {
             $targetName = $parsed.ClassAst.Name
             $parsed = [PscLoweringSource]@{ Ast = $typedRoot; ClassAst = $typedRoot.Find([PscAstPredicateBinding]::TypeNamed($targetName), $true) }
+            if ($null -eq $parsed.ClassAst) { $parsed.ClassAst = Get-ScriptFunctionClass -Root $typedRoot -ScalarFunctions:$ScalarFunctions }
         }
     }
     $programIcon = if ($Program) { Get-ProgramIcon -Root $parsed.Ast } else { $null }
@@ -29429,7 +29474,7 @@ function Export-LoweredAssembly {
     if ($DeclarationsOnly) {
         if ($targetClass -notin $classAsts) { throw 'DeclarationsOnly requires a top-level target class.' }
         $script:ScriptFunctionClasses.AddOrUpdate($parsed.Ast,$null)
-    } elseif($null -ne $RetainedFunctionScope){$functionClass=$retainedClass} else { $functionClass = Get-ScriptFunctionClass -Root $parsed.Ast -Program:$Program }
+    } elseif($null -ne $RetainedFunctionScope){$functionClass=$retainedClass} else { $functionClass = Get-ScriptFunctionClass -Root $parsed.Ast -Program:$Program -ScalarFunctions:$ScalarFunctions }
     if ($Program) { $targetClass = $functionClass }
     if ($null -ne $functionClass) {
         if (-not $ClassNames -or $functionClass.Name -in $ClassNames) { $classAsts += $functionClass }
@@ -32608,8 +32653,13 @@ function Write-PscAcquiredCil([PscCilMethod] $Body,[Reflection.Emit.MethodBuilde
 function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[string[]] $MethodNames,[string] $OutputPath,[bool] $Deterministic,[switch]$Ir,[switch]$Analyze,[switch]$NativeLeaf,[switch]$BorrowedCell,[switch]$MetadataOnly) {
     if($MetadataOnly -and !$Analyze -and !$NativeLeaf){throw [NotSupportedException]::new('Metadata-only acquisition requires AnalyzeCilIr or NativeCil.')}
     if($BorrowedCell -and !$NativeLeaf){throw 'Borrowed cell ABI requires NativeCil'}
-    if (!$AssemblyPath -or !$ClassName -or !$MethodNames.Length -or (!$OutputPath -and !$Analyze)) { throw 'ImportCil requires AssemblyPath, ClassName, MethodNames and OutputPath.' }
+    if (!$AssemblyPath -or (!$ClassName -and !($NativeLeaf -and [IO.Path]::GetExtension($AssemblyPath) -eq '.ps1')) -or !$MethodNames.Length -or (!$OutputPath -and !$Analyze)) { throw 'ImportCil requires AssemblyPath, ClassName, MethodNames and OutputPath.' }
     $inputPath=[PscTreeText]::FullPath($AssemblyPath);$output='';if(!$Analyze){$output=[PscTreeText]::FullPath($OutputPath)}
+    if($NativeLeaf -and [IO.Path]::GetExtension($inputPath) -eq '.ps1'){
+        # Typed source is lowered to CIL beside the native image, then acquired like any other assembly.
+        $managed=Export-LoweredAssembly -SourcePath $inputPath -OutputPath ($output+'.managed.dll') -ScalarFunctions
+        $inputPath=$output+'.managed.dll';$ClassName=$managed.ClassName
+    }
     if ($inputPath -eq $output) { throw 'Cannot overwrite the input assembly.' }
     $bodies=[Collections.Generic.List[PscCilMethod]]::new()
     if($MetadataOnly){
@@ -32655,6 +32705,7 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
         foreach ($name in $MethodNames) {
             $members=@($type.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly') | Where-Object Name -CEQ $name)
             if ($members.Count -ne 1) { throw "Expected one admitted source method named $name." }
+            if ($NativeLeaf -and $members[0].ReturnType -eq [object[]]) { throw "$name returns an output array. Declare one [OutputType] of int, long, float or double." }
             $selected.Add($members[0])
         }
         $tokens=[int[]]::new(0);if($NativeLeaf -and !$BorrowedCell){$tokens=[int[]]@($selected | ForEach-Object MetadataToken)}
