@@ -1,0 +1,45 @@
+name: Verify
+on:
+  push:
+    branches: [claude/project-thread-625lu7]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025-vs2026, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - shell: pwsh
+        run: |
+          $PSVersionTable.PSVersion.ToString(); $env:NUMBER_OF_PROCESSORS
+          Get-ChildItem Env: | Where-Object Name -like 'GIT*' | ForEach-Object Name
+          Get-MpComputerStatus | Format-List AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,BehaviorMonitorEnabled,IoavProtectionEnabled,AntivirusSignatureLastUpdated
+          Get-MpPreference | Format-List DisableRealtimeMonitoring,ExclusionPath,DisableScriptScanning
+          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*' | ForEach-Object FullName
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'
+          $pins=@{}; Import-Csv .github/native-aot/msvc-14.51.36231.csv | ForEach-Object { $pins[$_.Sha256]=$_.Path }
+          $found=@{}
+          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\lib\x64' -File -Recurse | ForEach-Object { $h=(Get-FileHash $_.FullName).Hash; if($pins[$h]){$found[$h]=1} }
+          "installed match $($found.Count) of $($pins.Count)"
+          foreach($c in 'https://aka.ms/vs/18/stable/channel','https://aka.ms/vs/18/release/channel','https://aka.ms/vs/18/insiders/channel'){
+            try{ $ch=Invoke-RestMethod $c }catch{ "$c $($_.Exception.Message)"; continue }
+            if($ch -is [string]){ $ch=$ch|ConvertFrom-Json }
+            "$c $($ch.info.productDisplayVersion)"
+            $u=($ch.channelItems|Where-Object id -eq 'Microsoft.VisualStudio.Manifests.VisualStudio').payloads[0].url
+            "$u"; $m=(Invoke-WebRequest $u).Content; if($m -is [byte[]]){$m=[Text.Encoding]::UTF8.GetString($m)}; $m=$m|ConvertFrom-Json -Depth 50
+            $m.packages | Where-Object { $_.id -like 'Microsoft.VC.14.51*x64*' -and $_.id -notlike '*Tools*' } | ForEach-Object { "$($_.id) $($_.version) $($_.payloads[0].size) $($_.payloads[0].url)" } | Select-Object -Unique -First 60
+            $hits=@{}
+            foreach($p in $m.packages | Where-Object { $_.id -like 'Microsoft.VC.14.51*x64*' -and $_.id -notlike '*Tools*' -and $_.id -notlike '*Redist*' }){ foreach($pl in $p.payloads){
+              Invoke-WebRequest $pl.url -OutFile x.zip; $z=[IO.Compression.ZipFile]::OpenRead("$PWD/x.zip"); $n=0
+              foreach($e in $z.Entries){ if(!$e.Name){continue}; $s=$e.Open(); $h=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($s)); $s.Dispose(); if($pins[$h]){$n++;$hits[$h]=1; if($n -eq 1){"   $($e.FullName) = $($pins[$h])"}} }
+              $z.Dispose(); "  $n from $($p.id) $($pl.sha256)" } }
+            "manifest match $($hits.Count)"; $pins.Keys | Where-Object { !$hits[$_] } | ForEach-Object { "  missing $($pins[$_])" }
+          }
