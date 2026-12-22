@@ -21,7 +21,9 @@ $what = if ($Test -ceq 'Prompt') { 'Random classes typed at PSC>' } else { 'Rand
 $report = [Collections.Generic.List[string]]::new()
 $report.Add("$what`: $($Seeds - $failed.Length) of $Seeds seeds agree ($FirstSeed to $($FirstSeed + $Seeds - 1), $Count programs each, $lines lines compared, $known known differences, $([int]$clock.Elapsed.TotalMinutes) minutes).")
 foreach ($result in $failed | Select-Object -First 3) {
-    $report.Add("`n**$($result.Test), seed $($result.Seed)**`n``````text`n$($result.Failure)`n```````n``````powershell`n$($result.Program)`n``````")
+    $fence = '```'
+    $report.Add("`n**$($result.Test), seed $($result.Seed)**`n${fence}text`n$($result.Failure)`n$fence")
+    if ($result.Program) { $report.Add("${fence}powershell`n$($result.Program)`n$fence") }
 }
 if ($failed.Length -gt 3) { $report.Add("`nAlso failing, not shown: seeds $(@($failed | Select-Object -Skip 3 | ForEach-Object { $_.Seed }) -join ', ').") }
 if ($results.Length -ne $Seeds) { $report.Add("`nOnly $($results.Length) of $Seeds seeds gave a result.") }

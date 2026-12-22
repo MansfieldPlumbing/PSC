@@ -52,7 +52,9 @@ class Session { [string[]]$Definitions; [string[]]$Lines }
 
 # Leaves out one line at a time for as long as the session still fails, so what is reported is short.
 function Get-ShortSession([string]$test, [int]$seed, [Session]$session, [string]$prompt, [string]$folder) {
-    for ($i = $session.Lines.Length - 1; $i -ge 0; $i--) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    # A session that hangs is slow to shorten, so there is a limit.
+    for ($i = $session.Lines.Length - 1; $i -ge 0 -and $clock.Elapsed.TotalMinutes -lt 1; $i--) {
         # The lines that create the variables stay: PSC> refuses a whole line over a missing one, PowerShell only when it gets there.
         if ($session.Lines[$i].StartsWith('[')) { continue }
         $kept = @(for ($k = 0; $k -lt $session.Lines.Length; $k++) { if ($k -ne $i) { $session.Lines[$k] } })
@@ -85,9 +87,9 @@ function Compare-Session([string]$test, [int]$seed, [Session[]]$sessions, [strin
     for ($n = 0; $n -lt $sessions.Length; $n++) {
         $session = $sessions[$n]
         $typed = ($session.Definitions -join "`n") + "`nWrite-Host '=-='`n" + (($session.Lines | ForEach-Object { "$_`nWrite-Host '=-='`n" }) -join '')
-        $run = Invoke-Program $prompt @() $typed 60
+        $run = Invoke-Program $prompt @() $typed 20
         $answers = $run.Output.Replace('PSC> ', '').Split("=-=`n"); $wanted = $expected[$n].Split("=-=`n"); $why = ''
-        if ($run.TimedOut -or $run.Code) { $why = if ($run.TimedOut) { 'PSC> did not finish in 60 seconds.' } else { "PSC> stopped with exit code $($run.Code)." } }
+        if ($run.TimedOut -or $run.Code) { $why = if ($run.TimedOut) { 'PSC> did not finish in 20 seconds.' } else { "PSC> stopped with exit code $($run.Code)." } }
         elseif ($answers[0].Contains("`n  ")) { $why = "PSC> refused a definition:`n$($answers[0])" }
         else {
             for ($i = 0; $i -lt $session.Lines.Length; $i++) {

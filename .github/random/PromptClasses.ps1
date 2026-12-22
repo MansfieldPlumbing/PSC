@@ -103,7 +103,9 @@ function Get-Statement([Slot[]]$known, [int]$depth, [string]$returns, [bool]$thr
     if ($roll -lt .6 -and $objects.Length) {
         $object = Get-Pick $objects; $shape = $Shapes[$object.Type]
         $calls = @($shape.Methods | Where-Object { $_.Type -ceq 'void' -or ($returns -and $returns -cne 'line') })
-        if ($calls.Length -and (Get-Roll) -lt .4) { $call = Get-Pick $calls; return "`$$($object.Name).$($call.Name)($(Get-Arguments $call.Takes $known 1))" }
+        if ($calls.Length -and (Get-Roll) -lt .4) { $call = Get-Pick $calls
+            # PowerShell adds an unassigned result to the method's own answer when an earlier return failed inside try.
+            return "$(if ($call.Type -cne 'void') { '$null = ' })`$$($object.Name).$($call.Name)($(Get-Arguments $call.Takes $known 1))" }
         $member = Get-Pick $shape.Members; return "`$$($object.Name).$($member.Name) = $(Get-Value $member.Type $known 2)"
     }
     if ($roll -lt .72 -and $depth -gt 0) {
