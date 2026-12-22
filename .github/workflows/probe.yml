@@ -1,4 +1,4 @@
-name: Verify
+name: Probe
 on:
   push:
     branches: [claude/project-thread-625lu7]
