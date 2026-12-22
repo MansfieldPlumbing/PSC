@@ -42,6 +42,13 @@ jobs:
           ref: ${{ env.HEAD }}
           persist-credentials: false
 
+      # GitHub's machines start with Defender's live scanning off and their drives excluded. It needs a moment to start,
+      # so it is switched on before the downloads.
+      - name: Switch Defender on
+        run: |
+          foreach ($path in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $path }
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -SubmitSamplesConsent NeverSend
+
       # The toolchain's file lists come with the workflow, so a branch older than them can be checked too.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -106,18 +113,33 @@ jobs:
               "$name`: $total files match"
           }
 
+      # Microsoft's harmless script sample, put together here so this file doesn't trip the scanner itself.
+      - name: Check that Defender is scanning
+        run: |
+          $sample = [string]::Join('', "'AMSI Test Sam", 'ple: 7e72c3ce-861b-', "4339-8740-0ac1484c1386'")
+          $live = $false
+          for ($try = 0; !$live -and $try -lt 12; $try++) {
+              try { $null = Invoke-Expression $sample; Start-Sleep 10 } catch { $live = $true }
+          }
+          "DEFENDER_LIVE=$live" | Out-File $env:GITHUB_ENV -Append
+          if ($live) { 'Defender blocked the sample script, so it is scanning.' } else { '::warning::Defender is not scanning, so this run says nothing about it.' }
+
       - name: Verify
         run: |
           $ErrorActionPreference = 'Stop'
           "PowerShell $($PSVersionTable.PSVersion) on $([Runtime.InteropServices.RuntimeInformation]::FrameworkDescription)"
-          $rows = [Collections.Generic.List[object]]::new(); $stop = ''; $clock = [Diagnostics.Stopwatch]::StartNew()
+          $rows = [Collections.Generic.List[object]]::new(); $stop = ''; $began = Get-Date; $clock = [Diagnostics.Stopwatch]::StartNew()
           try { & ./PSC.ps1 -Mode Verify | ForEach-Object { $rows.Add($_) } } catch { $stop = $_ | Out-String }
+          $minutes = [Math]::Round($clock.Elapsed.TotalMinutes, 1); Start-Sleep 10
+          $alerts = @(Get-MpThreatDetection | Where-Object InitialDetectionTime -ge $began | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName): $($_.Resources -join ', ')" })
+          $defender = if ($alerts.Count) { "Defender raised $($alerts.Count) alerts" } elseif ($env:DEFENDER_LIVE -eq 'True') { 'Defender was scanning and raised no alert' } else { 'Defender was not scanning' }
           $failed = @($rows | Where-Object { -not $_.Passed })
           $rows | ForEach-Object { '{0,-6} {1}' -f $(if ($_.Passed) { 'pass' } else { 'FAIL' }), $_.Test }
-          $stop
-          @("### Verify on Windows: $($rows.Count) checks, $($failed.Count) failed, $([Math]::Round($clock.Elapsed.TotalMinutes, 1)) minutes", '') +
+          $stop; $defender; $alerts
+          @("### Verify on Windows: $($rows.Count) checks, $($failed.Count) failed, $minutes minutes", '', $defender, '') + @($alerts | ForEach-Object { "- $_" }) +
             @($failed | ForEach-Object { "- **$($_.Test)** failed" }) + @(if ($stop) { '```'; $stop; '```' }) | Out-File $env:GITHUB_STEP_SUMMARY -Append
           if ($failed.Count -or $stop) { throw 'Verify failed.' }
+          if ($alerts.Count) { throw $defender }
           if (!$rows.Count) { throw 'Verify reported no checks.' }
 
   linux:
