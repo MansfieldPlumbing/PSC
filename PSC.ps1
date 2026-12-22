@@ -18392,8 +18392,15 @@ function Test-PscNativeProgram {
     [IO.File]::WriteAllText($reach, "class Pair {`n    [int]`$One`n    static [int] Add([int]`$a,[int]`$b){return Get-Both `$a `$b}`n}`nfunction Get-Both {`n    [OutputType([int])]`n    param([int]`$a,[int]`$b)`n    return `$a+`$b`n}`nfunction Test-Even {`n    [OutputType([bool])]`n    param([int]`$n)`n    if(`$n -eq 0){return `$true}`n    return Test-Odd (`$n-1)`n}`nfunction Test-Odd {`n    [OutputType([bool])]`n    param([int]`$n)`n    if(`$n -eq 0){return `$false}`n    return Test-Even (`$n-1)`n}`nfunction Get-PscNativeEntry {`n    [OutputType([long])]`n    param([string]`$name)`n    return 0L`n}`nfunction Get-Entered {`n    [OutputType([int])]`n    param()`n    return 1`n}`nfunction Get-Other { param(`$x) & `$x }`nfunction Main {`n    [OutputType([int])]`n    param()`n    [Pair]`$pair=[Pair]::new()`n    `$pair.One=[Pair]::Add(3,4)`n    [long]`$at=Get-PscNativeEntry 'Get-Entered'`n    if((Test-Even 10) -and `$at -ne 0L){return `$pair.One}`n    return 0`n}`n")
     $lost = [IO.Path]::Join($native, 'Lost.ps1')
     [IO.File]::WriteAllText($lost, "function Get-Lost {`n    [OutputType([int])]`n    param()`n    & `$x`n    Get-Missing`n    return `$script:kept`n}`nfunction Main {`n    [OutputType([int])]`n    param()`n    return Get-Lost`n}`n")
+    # Two names for one object, an object that outlives its function, starting values, constructors, a static member that
+    # is ready before its first use, failures of every origin and the blocks that run on the way out. The loop makes
+    # more objects than memory would hold if a failure kept them.
+    $kinds = [IO.Path]::Join($native, 'Kinds.ps1')
+    [IO.File]::WriteAllText($kinds, "class Node {`n    [int]`$Value=3`n    [Node]`$Next`n    [int[]]`$Data=[int[]]::new(1000)`n    static [int]`$Made=(Get-First)`n    static [Node]`$Kept`n    Node(){[Node]::Made++}`n    Node([int]`$v,[Node]`$next){`$this.Value=`$v;`$this.Next=`$next;[Node]::Made=[Node]::Made+1}`n    [int] Sum(){if(`$null -eq `$this.Next){return `$this.Value};return `$this.Value+`$this.Next.Sum()}`n    [Node] Self(){return `$this}`n    [void] Set([int]`$v){if(`$v -lt 0){throw 'negative'};`$this.Self().Value=`$v}`n}`nfunction Get-First {`n    [OutputType([int])]`n    param()`n    return 40`n}`nfunction Test-Set {`n    [OutputType([int])]`n    param([Node]`$node,[int]`$v)`n    try{`$node.Set(`$v);return 1}catch{[Console]::WriteLine(`$_.Exception.Message);return 2}finally{[Console]::WriteLine('out')}`n}`nfunction Get-Fault {`n    [OutputType([string])]`n    param([int]`$kind,[int]`$zero)`n    [int[]]`$few=[int[]]::new(2);[Node]`$none=`$null;[int]`$most=2147483647`n    try{`n        try{`n            if(`$kind -eq 0){`$few[`$kind+2]=1}`n            if(`$kind -eq 1){`$none.Value=1}`n            if(`$kind -eq 2){`$most=`$most % `$zero}`n            if(`$kind -eq 3){`$most=`$most+1}`n            throw 'last'`n        }catch{throw}`n        finally{`$few[0]=7}`n    }catch{if(`$few[0] -eq 7){return `$_.Exception.Message}}`n    return 'none'`n}`nfunction Use-Memory {`n    [OutputType([int])]`n    param([int]`$i)`n    [Node]`$node=[Node]::new(`$i,[Node]::new())`n    if(`$i % 2 -eq 0){`$node.Set(-1)}`n    return 1`n}`nfunction Main {`n    [OutputType([int])]`n    param()`n    [Node]`$a=[Node]::new();[Node]`$b=[Node]::new(4,`$a);`$a.Set(5)`n    [Node]::Kept=`$b;if([Node]::Made -ne 42 -or `$b.Sum() -ne 9){return 1}`n    if((Test-Set `$b.Next 6) -ne 1 -or (Test-Set `$b (-1)) -ne 2 -or `$a.Value -ne 6){return 2}`n    for([int]`$k=0;`$k -lt 5;`$k++){[Console]::WriteLine((Get-Fault `$k 0))}`n    [int]`$t=0;for([int]`$i=0;`$i -lt 3000000;`$i++){try{`$t=`$t+(Use-Memory `$i)}catch{`$t=`$t+2}}`n    if(`$t -ne 4500000 -or [Node]::Kept.Sum() -ne 10){return 3}`n    return 9`n}`n")
+    $typed = [IO.Path]::Join($native, 'Typed.ps1')
+    [IO.File]::WriteAllText($typed, "function Main {`n    [OutputType([int])]`n    param()`n    try{throw 'x'}catch [ArgumentException]{return 1}`n    return 2`n}`n")
     $first = [IO.Path]::Join([IO.Directory]::CreateDirectory([IO.Path]::Join($native, 'first')).FullName, 'program')
-    $second = [IO.Path]::Join([IO.Directory]::CreateDirectory([IO.Path]::Join($native, 'second')).FullName, 'program'); $third = [IO.Path]::Join($native, 'refused'); $reached = [IO.Path]::Join($native, 'reached'); $unreached = [IO.Path]::Join($native, 'lost'); $prompt = [IO.Path]::Join($native, 'prompt')
+    $second = [IO.Path]::Join([IO.Directory]::CreateDirectory([IO.Path]::Join($native, 'second')).FullName, 'program'); $third = [IO.Path]::Join($native, 'refused'); $reached = [IO.Path]::Join($native, 'reached'); $unreached = [IO.Path]::Join($native, 'lost'); $prompt = [IO.Path]::Join($native, 'prompt'); $kinded = [IO.Path]::Join($native, 'kinds'); $selective = [IO.Path]::Join($native, 'typed')
     $requests = [Collections.Generic.List[string[]]]::new()
     foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') { $requests.Add([string[]]@('-Mode', 'BuildFaculty', '-Faculty', $faculty, '-RuntimeDirectory', $native)) }
     foreach ($image in $first, $second) { $requests.Add([string[]]@('-Mode', 'NativeCil', '-AssemblyPath', $source, '-MethodNames', 'Main', '-EntryPoint', 'Main', '-OutputPath', $image, '-RuntimeDirectory', $native)) }
@@ -18402,9 +18409,11 @@ function Test-PscNativeProgram {
     $requests.Add([string[]]@('-Mode', 'NativeCil', '-AssemblyPath', $lost, '-MethodNames', 'Main', '-EntryPoint', 'Main', '-OutputPath', $unreached, '-RuntimeDirectory', $native))
     # PSC> itself, taken out of this file. It takes minutes, beside the small ones.
     $requests.Add([string[]]@('-Mode', 'NativeCil', '-AssemblyPath', $PSCommandPath, '-MethodNames', 'Start-NativePrompt', '-EntryPoint', 'Start-NativePrompt', '-OutputPath', $prompt, '-RuntimeDirectory', $native))
+    $requests.Add([string[]]@('-Mode', 'NativeCil', '-AssemblyPath', $kinds, '-MethodNames', 'Main', '-EntryPoint', 'Main', '-OutputPath', $kinded, '-RuntimeDirectory', $native))
+    $requests.Add([string[]]@('-Mode', 'NativeCil', '-AssemblyPath', $typed, '-MethodNames', 'Main', '-EntryPoint', 'Main', '-OutputPath', $selective, '-RuntimeDirectory', $native))
     $reports = [string[]]::new($requests.Count); $codes = [int[]]::new($requests.Count)
     # Requests of one stage do not depend on each other: ScriptType references HandleTable, images need every faculty.
-    foreach ($stage in [int[]]@(0, 2, 3), [int[]]@(1), [int[]]@(4, 5, 6, 7, 8, 9)) {
+    foreach ($stage in [int[]]@(0, 2, 3), [int[]]@(1), [int[]]@(4, 5, 6, 7, 8, 9, 10, 11)) {
         $children = [Collections.Generic.List[Diagnostics.Process]]::new(); $outputs = [Collections.Generic.List[Threading.Tasks.Task[string]]]::new()
         try {
             foreach ($index in $stage) {
@@ -18428,6 +18437,16 @@ function Test-PscNativeProgram {
     $onLinux = $IsLinux -and [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64
     $checks.NativeReachableSourceCompiles = [IO.File]::Exists($reached)
     $checks.NativeUnfollowedReferenceRefused = $codes[8] -ne 0 -and ![IO.File]::Exists($unreached) -and $reports[8].Contains('known only when it runs') -and $reports[8].Contains('Get-Missing is not declared') -and $reports[8].Contains('script:kept lives outside')
+    $checks.NativeClassesCompile = [IO.File]::Exists($kinded)
+    $checks.NativeTypedCatchRefused = $codes[11] -ne 0 -and ![IO.File]::Exists($selective) -and $reports[11].Contains('catch of [ArgumentException]')
+    if ($onLinux -and $checks.NativeClassesCompile) {
+        $start = [Diagnostics.ProcessStartInfo]::new($kinded); $start.RedirectStandardOutput = $true; $start.UseShellExecute = $false
+        $child = [Diagnostics.Process]::Start($start)
+        try {
+            $text = $child.StandardOutput.ReadToEnd(); $child.WaitForExit()
+            $checks.NativeClassesRun = $child.ExitCode -eq 9 -and $text -ceq "out`nnegative`nout`nIndex was outside the bounds of the array.`nObject reference not set to an instance of an object.`nAttempted to divide by zero.`nArithmetic operation resulted in an overflow.`nlast`n"
+        } finally { $child.Dispose() }
+    }
     $checks.NativePromptCompiles = [IO.File]::Exists($prompt)
     $promptHash = ''
     if ($checks.NativePromptCompiles) { $promptHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($prompt))) }
@@ -33035,7 +33054,7 @@ function ConvertTo-PscIr([PscCilMethod]$Body,[switch]$Native) {
             }
             elseif($n -eq 'neg'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;$type=$ir.Types[$node.Inputs[0]];if($type -notin [int],[long],[float],[double]){throw 'Invalid neg operand'}}
             elseif($n -in 'conv.i4','conv.i8','conv.u2','conv.ovf.i4','conv.ovf.i8','conv.ovf.u2','conv.ovf.u1','conv.r4','conv.r8'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;if($ir.Types[$node.Inputs[0]] -notin [int],[long],[float],[double],[IntPtr],[UIntPtr]){throw 'Invalid numeric conversion'};$type=[int];if($n -eq 'conv.r4'){$type=[float]}elseif($n -in 'conv.i8','conv.ovf.i8'){$type=[long]}elseif($n -eq 'conv.r8'){$type=[double]}}
-            elseif($n -eq 'call' -and $c.Operand -is [Reflection.ConstructorInfo]){
+            elseif($n -ceq 'call' -and $c.Operand -is [Reflection.ConstructorInfo]){
                 # The base of every admitted definition is the plain object, whose constructor does nothing.
                 if($c.Operand.DeclaringType -ne [object]){throw "Unsupported constructor call at $($c.Offset)"};$node.Operation='pop';$node.Operand=$null;$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset
             }
@@ -34183,7 +34202,7 @@ function Read-PscNativeTextMap {
     param([PscNativeTextMap]$map,[string]$name)
     [int]$place=Find-PscNativeTextMapPlace $map $name
     [int]$entry=$map.Places[$place]
-    if($entry -eq 0){throw [Collections.Generic.KeyNotFoundException]::new($name)}
+    if($entry -eq 0){throw [Collections.Generic.KeyNotFoundException]::new((Join-PscNativeText (Join-PscNativeText "The given key '" $name) "' was not present in the dictionary."))}
     return $map.Values[$entry-1]
 }
 function Add-PscNativeTextMapNew {
@@ -34213,7 +34232,7 @@ function Add-PscNativeTextMap {
     [OutputType([int])]
     param([PscNativeTextMap]$map,[string]$name,[int]$value)
     [int]$added=Add-PscNativeTextMapNew $map $name $value
-    if($added -eq 0){throw [ArgumentException]::new('An item with the same key has already been added')}
+    if($added -eq 0){throw [ArgumentException]::new((Join-PscNativeText 'An item with the same key has already been added. Key: ' $name))}
     return $added
 }
 function Copy-PscNativeBlock {
@@ -34223,8 +34242,8 @@ function Copy-PscNativeBlock {
     if($count -lt 0){throw [ArgumentOutOfRangeException]::new('length')}
     if($from -lt 0){throw [ArgumentOutOfRangeException]::new('sourceIndex')}
     if($to -lt 0){throw [ArgumentOutOfRangeException]::new('destinationIndex')}
-    if($count -gt $source.Length-$from){throw [ArgumentException]::new('Source array was not long enough')}
-    if($count -gt $target.Length-$to){throw [ArgumentException]::new('Destination array was not long enough')}
+    if($count -gt $source.Length-$from){throw [ArgumentException]::new("Source array was not long enough. Check the source index, length, and the array's lower bounds. (Parameter 'sourceArray')")}
+    if($count -gt $target.Length-$to){throw [ArgumentException]::new("Destination array was not long enough. Check the destination index, length, and the array's lower bounds. (Parameter 'destinationArray')")}
     if($from -lt $to){for([int]$i=$count-1;$i -ge 0;$i--){$target[$to+$i]=$source[$from+$i]}}
     else{for([int]$i=0;$i -lt $count;$i++){$target[$to+$i]=$source[$from+$i]}}
     return $count
@@ -34233,9 +34252,9 @@ function Clear-PscNativeBlock {
     # [Array]::Clear for bytes.
     [OutputType([int])]
     param([byte[]]$target,[int]$from,[int]$count)
-    if($from -lt 0){throw [IndexOutOfRangeException]::new('Index was outside the bounds of the array')}
-    if($count -lt 0){throw [IndexOutOfRangeException]::new('Index was outside the bounds of the array')}
-    if($count -gt $target.Length-$from){throw [IndexOutOfRangeException]::new('Index was outside the bounds of the array')}
+    if($from -lt 0){throw [IndexOutOfRangeException]::new('Index was outside the bounds of the array.')}
+    if($count -lt 0){throw [IndexOutOfRangeException]::new('Index was outside the bounds of the array.')}
+    if($count -gt $target.Length-$from){throw [IndexOutOfRangeException]::new('Index was outside the bounds of the array.')}
     for([int]$i=0;$i -lt $count;$i++){$target[$from+$i]=[byte]0}
     return $count
 }
