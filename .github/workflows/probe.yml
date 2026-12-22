@@ -5,25 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  libs:
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 15
-    steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'
-          $pins=@{}; Import-Csv .github/native-aot/msvc-14.51.36231.csv | ForEach-Object { $pins[$_.Sha256]=$_.Path }
-          $hits=@{}
-          $ch=Invoke-RestMethod 'https://aka.ms/vs/18/stable/channel'; if($ch -is [string]){ $ch=$ch|ConvertFrom-Json }
-          $m=(Invoke-WebRequest (($ch.channelItems|Where-Object id -eq 'Microsoft.VisualStudio.Manifests.VisualStudio').payloads[0].url)).Content
-          if($m -is [byte[]]){$m=[Text.Encoding]::UTF8.GetString($m)}; $m=$m|ConvertFrom-Json -Depth 50 -AsHashtable
-          foreach($p in $m.packages | Where-Object { $_.id -like 'Microsoft.VC.14.51*' -and $_.id -like '*.base' -and $_.id -match 'x64|props|source' -and $_.id -notmatch 'Tools|Redist|Spectre|CA\.Ext|ATL|MFC|OneCore|ARM64' }){ foreach($pl in $p.payloads){ try{
-              Invoke-WebRequest $pl.url -OutFile x.zip; $z=[IO.Compression.ZipFile]::OpenRead("$PWD/x.zip"); $n=0; $lib=0
-              foreach($e in $z.Entries){ if(!$e.Name){continue}; $s=$e.Open(); $h=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($s)); $s.Dispose(); if($e.FullName -match 'lib/x64/[^/]+$'){$lib++; if($lib -eq 1){"   eg $($e.FullName)"}}; if($pins.ContainsKey($h)){$n++;$hits[$h]=1} }
-              $z.Dispose(); "HIT $n lib $lib $($p.id) $($p.version) $($pl.size) $($pl.url)" }catch{ "ERR $($p.id) $($_.Exception.Message)" } } }
-          "manifest match $($hits.Count)"; $pins.Keys | Where-Object { !$hits[$_] } | ForEach-Object { "MISSING $($pins[$_])" }
   defender:
     runs-on: windows-2025-vs2026
     timeout-minutes: 10
@@ -32,10 +13,14 @@ jobs:
         run: |
           foreach($p in (Get-MpPreference).ExclusionPath){ Remove-MpPreference -ExclusionPath $p }
           Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -SubmitSamplesConsent NeverSend
-          Start-Sleep 5
-          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled,BehaviorMonitorEnabled,OnAccessProtectionEnabled,IsTamperProtected
-          Get-MpPreference | Format-List DisableRealtimeMonitoring,DisableScriptScanning,ExclusionPath,ExclusionProcess,ExclusionExtension,MAPSReporting
+          Get-Service WinDefend,WdNisSvc,WdFilter -ErrorAction SilentlyContinue | Format-Table Name,Status
+          Get-MpPreference | Format-List ThreatID*,*DefaultAction,ScanOnlyIfIdle*,PUAProtection,DisableArchiveScanning
+          Start-Sleep 45
           $f=Join-Path $env:TEMP 'eicar.com'
-          try{ [IO.File]::WriteAllText($f,'X5O!P%@AP[4\PZX54(P^)7CC)7}$EIC'+'AR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'); Start-Sleep 3; "read: $([IO.File]::ReadAllText($f).Length)" }catch{ "blocked: $($_.Exception.Message)" }
-          Start-Sleep 5; Get-MpThreatDetection | Format-List ThreatID,Resources,InitialDetectionTime; (Get-MpThreat).ThreatName
+          $s='X5O!P%@AP[4\PZX54(P^)7CC)7}$EIC'+'AR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+          try{ [IO.File]::WriteAllText($f,$s); Start-Sleep 5; "read: $([IO.File]::ReadAllText($f).Length)" }catch{ "blocked: $($_.Exception.Message)" }
+          "exists: $(Test-Path $f)"
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $f -DisableRemediation; "scan exit $LASTEXITCODE"
+          Start-Sleep 5; "detections: $(@(Get-MpThreatDetection).Count)"; (Get-MpThreat).ThreatName
+          try{ Invoke-Expression "'AMSI Test Sample: 7e72c3ce-861b-4339-8740-0ac1484c1386'"; 'amsi let it through' }catch{ "amsi: $($_.Exception.Message)" }
           exit 0
