@@ -1,7 +1,7 @@
 name: Verify
 
 # The check a pull request needs before it goes on main: the full Verify on Windows with the pinned Native AOT
-# toolchain, the native programs run on Linux, and Guard compared with the base commit.
+# toolchain, the native programs run on Linux, and Guard and Defender compared with the base commit.
 on:
   pull_request:
   push:
@@ -41,13 +41,6 @@ jobs:
         with:
           ref: ${{ env.HEAD }}
           persist-credentials: false
-
-      # GitHub's machines start with Defender's live scanning off and their drives excluded. It needs a moment to start,
-      # so it is switched on before the downloads.
-      - name: Switch Defender on
-        run: |
-          foreach ($path in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $path }
-          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -SubmitSamplesConsent NeverSend
 
       # The toolchain's file lists come with the workflow, so a branch older than them can be checked too.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -113,33 +106,19 @@ jobs:
               "$name`: $total files match"
           }
 
-      # Microsoft's harmless script sample, put together here so this file doesn't trip the scanner itself.
-      - name: Check that Defender is scanning
-        run: |
-          $sample = [string]::Join('', "'AMSI Test Sam", 'ple: 7e72c3ce-861b-', "4339-8740-0ac1484c1386'")
-          $live = $false
-          for ($try = 0; !$live -and $try -lt 12; $try++) {
-              try { $null = Invoke-Expression $sample; Start-Sleep 10 } catch { $live = $true }
-          }
-          "DEFENDER_LIVE=$live" | Out-File $env:GITHUB_ENV -Append
-          if ($live) { 'Defender blocked the sample script, so it is scanning.' } else { '::warning::Defender is not scanning, so this run says nothing about it.' }
-
       - name: Verify
         run: |
           $ErrorActionPreference = 'Stop'
           "PowerShell $($PSVersionTable.PSVersion) on $([Runtime.InteropServices.RuntimeInformation]::FrameworkDescription)"
-          $rows = [Collections.Generic.List[object]]::new(); $stop = ''; $began = Get-Date; $clock = [Diagnostics.Stopwatch]::StartNew()
+          $rows = [Collections.Generic.List[object]]::new(); $stop = ''; $clock = [Diagnostics.Stopwatch]::StartNew()
           try { & ./PSC.ps1 -Mode Verify | ForEach-Object { $rows.Add($_) } } catch { $stop = $_ | Out-String }
-          $minutes = [Math]::Round($clock.Elapsed.TotalMinutes, 1); Start-Sleep 10
-          $alerts = @(Get-MpThreatDetection | Where-Object InitialDetectionTime -ge $began | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName): $($_.Resources -join ', ')" })
-          $defender = if ($alerts.Count) { "Defender raised $($alerts.Count) alerts" } elseif ($env:DEFENDER_LIVE -eq 'True') { 'Defender was scanning and raised no alert' } else { 'Defender was not scanning' }
+          $minutes = [Math]::Round($clock.Elapsed.TotalMinutes, 1)
           $failed = @($rows | Where-Object { -not $_.Passed })
           $rows | ForEach-Object { '{0,-6} {1}' -f $(if ($_.Passed) { 'pass' } else { 'FAIL' }), $_.Test }
-          $stop; $defender; $alerts
-          @("### Verify on Windows: $($rows.Count) checks, $($failed.Count) failed, $minutes minutes", '', $defender, '') + @($alerts | ForEach-Object { "- $_" }) +
+          $stop
+          @("### Verify on Windows: $($rows.Count) checks, $($failed.Count) failed, $minutes minutes", '') +
             @($failed | ForEach-Object { "- **$($_.Test)** failed" }) + @(if ($stop) { '```'; $stop; '```' }) | Out-File $env:GITHUB_STEP_SUMMARY -Append
           if ($failed.Count -or $stop) { throw 'Verify failed.' }
-          if ($alerts.Count) { throw $defender }
           if (!$rows.Count) { throw 'Verify reported no checks.' }
 
   linux:
@@ -241,3 +220,62 @@ jobs:
           $summary; $summary | Out-File $env:GITHUB_STEP_SUMMARY -Append
           if ($moved.Count) { '::warning::A pinned hash changed. That needs Scott''s yes.' }
           if ($added.Count) { throw "Guard has $($added.Count) new findings." }
+
+  defender:
+    name: Defender against main
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      # GitHub's machines start with Defender's live scanning off and their drives excluded, so no other job says
+      # anything about Defender. It needs a moment to start, so it is switched on before the downloads.
+      - name: Switch Defender on
+        run: |
+          foreach ($path in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $path }
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -SubmitSamplesConsent NeverSend
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.HEAD }}
+          path: head
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+          persist-credentials: false
+
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'pwsh.zip'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/PowerShell-$env:POWERSHELL-win-x64.zip" -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip).Hash -ine '8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48') { throw 'The PowerShell download has the wrong hash.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          $folder | Out-File $env:GITHUB_PATH -Append
+
+      - name: Load PSC.ps1 with Defender scanning
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Test-Load([string] $side) {
+              $text = & pwsh -NoProfile -NonInteractive -File "./$side/PSC.ps1" -Mode Api 2>&1 | Out-String
+              if ($LASTEXITCODE -eq 0) { return 'loads' }
+              if ($text.Contains('malicious content')) { return 'BLOCKED' }
+              throw "PSC.ps1 did not load on $side`: $text"
+          }
+          Start-Sleep 45
+          $base = Test-Load base; $head = Test-Load head
+          # Microsoft's harmless script sample proves that Defender is scanning. It comes after PSC so that it can't
+          # influence the result, and is put together here so this file doesn't trip the scanner itself.
+          $sample = [string]::Join('', "'AMSI Test Sam", 'ple: 7e72c3ce-861b-', "4339-8740-0ac1484c1386'"); $live = $false
+          for ($try = 0; !$live -and $try -lt 12; $try++) { try { $null = Invoke-Expression $sample; Start-Sleep 10 } catch { $live = $true } }
+          if ($live -and $base -eq 'loads') { $base = Test-Load base }
+          if ($live -and $head -eq 'loads') { $head = Test-Load head }
+          Start-Sleep 5
+          $alerts = @(Get-MpThreatDetection | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName) ($($_.ThreatID)): $($_.Resources -join ', ')" } | Where-Object { !$_.Contains('MpTest') })
+          $status = Get-MpComputerStatus
+          $summary = @("### Defender: PSC.ps1 $head here, $base on the base", '', "Scanning: $live. Signatures $($status.AntivirusSignatureVersion), engine $($status.AMEngineVersion).", '') + @($alerts | ForEach-Object { "- $_" })
+          $summary; $summary | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          if (!$live) { '::warning::Defender was not scanning, so this run says nothing about it.' }
+          if ($head -eq 'BLOCKED' -and $base -eq 'BLOCKED') { '::warning::Defender blocks PSC.ps1, on the base as well as here.' }
+          if ($head -eq 'BLOCKED' -and $base -ne 'BLOCKED') { throw 'Defender blocks PSC.ps1 with this change, and not without it.' }
+          exit 0
