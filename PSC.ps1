@@ -7937,23 +7937,32 @@ $library=$context.LoadFromStream([IO.MemoryStream]::new($image,$false))
 [type]$formType=$library.GetType('IssueForm',$true);[type]$operationType=$library.GetType('IssueOperation',$true);[type]$memberType=$library.GetType('IssueMember',$true)
 [type]$issue=$library.GetType('PacketIssue',$true);[type]$replay=$library.GetType('IssueReplay',$true)
 # Units and slots: Hexagon V73 HVX PRM 80-N2040-54 Rev. AB, Tables 5-1 and 5-2.
-# 1 and 2 multiply, 4 shift, 8 permute, 16 load, 32 store.
+# 1 and 2 multiply, 4 shift, 8 permute, 16 load, 32 store. Table 5-1 lists halfword multiplies under both multiply
+# units; Vd.h=vmpy(Vu.h,Vv.h):<<1:rnd:sat takes one (its own page, 178, and an SM8550 running two in a packet).
 $forms=@{
     load=$formType::Create('load',3,[int[]]@(17,18,20,24)); loadJoined=$formType::Create('load.tmp',3,[int[]]@(16))
     store=$formType::Create('store',1,[int[]]@(33,34,36,40)); storeJoined=$formType::Create('store.new',1,[int[]]@(32))
-    multiply=$formType::Create('multiply',12,[int[]]@(3)); shift=$formType::Create('shift',15,[int[]]@(4)); alu=$formType::Create('alu',15,[int[]]@(1,2,4,8))
+    multiply=$formType::Create('multiply',12,[int[]]@(3)); multiplyOne=$formType::Create('multiply.one',12,[int[]]@(1,2))
+    shift=$formType::Create('shift',15,[int[]]@(4)); alu=$formType::Create('alu',15,[int[]]@(1,2,4,8))
 }
+foreach($name in 'load','loadJoined','store','storeJoined'){$forms[$name].Memory=$true}
 function Assert-Issue([bool]$Condition,[string]$Name){if(!$Condition){throw "FAIL $Name"};"PASS $Name"}
 [int]$slots=$issue::Slots(@($forms.load,$forms.alu,$forms.alu,$forms.multiply).ForEach($formType),4).Length
-Assert-Issue ($slots -eq 0) 'a register load, two ALU operations and a halfword multiply need five units and are refused'
+Assert-Issue ($slots -eq 0) 'a register load, two ALU operations and a multiply over both units need five units and are refused'
 Assert-Issue ($issue::Slots(@($forms.loadJoined,$forms.alu,$forms.alu,$forms.multiply).ForEach($formType),4).Length -eq 4) 'the same packet issues when the load is temporary'
 Assert-Issue ($issue::Slots(@($forms.shift,$forms.shift).ForEach($formType),4).Length -eq 0) 'two shifts are refused'
+Assert-Issue ($issue::Slots(@($forms.multiplyOne,$forms.multiplyOne,$forms.shift,$forms.alu).ForEach($formType),4).Length -eq 4) 'two one-unit multiplies, a shift and an ALU operation issue together'
+Assert-Issue ($issue::Slots(@($forms.multiply,$forms.multiplyOne).ForEach($formType),4).Length -eq 0) 'a one-unit multiply beside one over both units is refused'
+[int[]]$alone=$issue::Slots(@($forms.multiply,$forms.alu,$forms.loadJoined,$forms.alu).ForEach($formType),4)
+Assert-Issue ($alone.Length -eq 4 -and $alone[2] -eq 0) 'a packet with one load gives it slot 0'
+[int[]]$both=$issue::Slots(@($forms.multiply,$forms.loadJoined,$forms.store).ForEach($formType),4)
+Assert-Issue ($both.Length -eq 3 -and $both[1] -eq 1 -and $both[2] -eq 0) 'a load beside a store takes slot 1'
 # name | form | results | inputs | option. An early source (section 5.7) wants one packet between.
 [string[]]$kernel=@(
     'load|load|x||stream0','xor|alu|a|x bias|','asl8|shift|e|a|','mpyo|multiply|p0|K e|','mpyo|multiply|p1|K a|','addw|alu|q0|p0 M|','addw|alu|q1|p1 M|',
-    'lsr|shift|f0|q0|','lsr|shift|f1|q1|','shuffe|alu|g|f1 f0|','abs|alu|g2|g|','sub|alu|g3|g2 one|','asl1|shift|u|g3|','mpyh|multiply|z|u u|',
-    'mpyh|multiply|s4|h4 z|','addh|alu|t4|s4 h3|','mpyh|multiply|s3|t4 z|','addh|alu|t3|s3 h2|','mpyh|multiply|s2|t3 z|','addh|alu|t2|s2 h1|',
-    'mpyh|multiply|s1|t2 z|','addh|alu|t1|s1 h0|','mpyh|multiply|s0|t1 u|','addsat|alu|c0|s0 one|','mpyww|multiply|w0 w1|c0 turn|pair',
+    'lsr|shift|f0|q0|','lsr|shift|f1|q1|','shuffe|alu|g|f1 f0|','abs|alu|g2|g|','sub|alu|g3|g2 one|','asl1|shift|u|g3|','mpyh|multiplyOne|z|u u|',
+    'mpyh|multiplyOne|s4|h4 z|','addh|alu|t4|s4 h3|','mpyh|multiplyOne|s3|t4 z|','addh|alu|t3|s3 h2|','mpyh|multiplyOne|s2|t3 z|','addh|alu|t2|s2 h1|',
+    'mpyh|multiplyOne|s1|t2 z|','addh|alu|t1|s1 h0|','mpyh|multiplyOne|s0|t1 u|','addsat|alu|c0|s0 one|','mpyww|multiply|w0 w1|c0 turn|pair',
     'asr|shift|y0|w0|','addw|alu|o0|q0 y0|','asr|shift|y1|w1|','addw|alu|o1|q1 y1|','mpye|multiply|m0|o0 S|','mpyoacc|multiply|n0|m0 o0 S|accumulate',
     'mpye|multiply|m1|o1 S|','mpyoacc|multiply|n1|m1 o1 S|accumulate','sat|alu|b|n1 n0|','and|alu|b1|b mask|','xor|alu|b2|b1 bias|','store|store||b2|stream1','asl6|shift|b3|b|','store|store||b3|stream2')
 [string[]]$constants='bias','mask','one','h0','h1','h2','h3','h4','turn','K','M','S'
@@ -7965,7 +7974,7 @@ for([int]$n=0;$n -lt $kernel.Length;$n++){
     foreach($name in $part[2].Split(' ',[StringSplitOptions]::RemoveEmptyEntries)){$ids.Add($name,$ids.Count)}
     $op.Writes=[int[]]@(foreach($name in $part[2].Split(' ',[StringSplitOptions]::RemoveEmptyEntries)){$ids[$name]})
     $op.Reads=[int[]]@(foreach($name in $part[3].Split(' ',[StringSplitOptions]::RemoveEmptyEntries)){$ids[$name]})
-    $op.Gaps=[int[]]::new($op.Reads.Length);if($part[1] -cin 'multiply','shift'){[Array]::Fill($op.Gaps,1)}
+    $op.Gaps=[int[]]::new($op.Reads.Length);if($part[1] -cin 'multiply','multiplyOne','shift'){[Array]::Fill($op.Gaps,1)}
     if($part[4] -ceq 'pair'){$op.Pair=$true}elseif($part[4] -ceq 'accumulate'){$op.Accumulate=0;$op.Gaps[0]=0}
     elseif($part[4].StartsWith('stream')){$op.Stream=[int]$part[4].Substring(6);$op.Store=$part[1] -ceq 'store';$op.Joined=$forms[$part[1]+'Joined']}
     $operations.SetValue($op,$n)
@@ -7973,7 +7982,7 @@ for([int]$n=0;$n -lt $kernel.Length;$n++){
 [int]$values=$ids.Count;[int[]]$fixed=[int[]]::new($values);[Array]::Fill($fixed,-1);for([int]$n=0;$n -lt $constants.Length;$n++){$fixed[$n]=$n}
 [int]$floor=$issue::Floor($operations,4)
 $schedule=$issue::Pipeline($operations,$values,4,32,$fixed,6,18)
-Assert-Issue ($floor -eq 13 -and $null -ne $schedule -and $schedule.Interval -eq 14) 'thirty-nine operations with thirteen multiplies issue every 14 packets'
+Assert-Issue ($floor -eq 11 -and $null -ne $schedule -and $schedule.Interval -eq 13) 'thirty-nine operations with thirteen multiplies, six over one unit, issue every 13 packets'
 foreach($count in 1,3,16,17,37,256){
     $program=$issue::Expand($operations,$schedule,$count,4);$check=$replay::Check($operations,$values,$fixed,$program,$count,4,32)
     if($check.Instructions -ne $count*$kernel.Length -or $check.ShortGaps -ne 0){throw "FAIL $count iterations"}
@@ -8032,6 +8041,21 @@ foreach($kind in 'read','write','drop','swap','merge'){for([int]$n=0;$n -lt 12;$
     $harmless++
 }}
 Assert-Issue ($refused -ge 30) "altered programs: $refused refused, $harmless accepted and numerically correct"
+# An invalid packet: a lone load in slot 1 with a non-memory operation in slot 0.
+[int]$moved=0
+foreach($section in 'Lead','Body','Tail'){
+    $program=$issue::Expand($operations,$schedule,8,4)
+    foreach($packet in $program.$section){
+        if($packet.Length -lt 2){continue}
+        $low=$packet[$packet.Length-1];$next=$packet[$packet.Length-2];$load=$operations[$low.Operation];$other=$operations[$next.Operation]
+        if($load.Stream -lt 0 -or $load.Store -or $other.Stream -ge 0 -or !($other.Form.Slots -band 1)){continue}
+        $low.Slot=1;$next.Slot=0;[Array]::Reverse($packet,$packet.Length-2,2)
+        [string]$why='';try{$null=$replay::Check($operations,$values,$fixed,$program,8,4,32)}catch{$why=$_.Exception.Message}
+        if($why -notlike '*leaves slot 0*'){throw "FAIL a lone load in slot 1 was accepted: $why"}
+        $moved++;break
+    }
+}
+Assert-Issue ($moved -gt 0) "a lone load moved to slot 1 is refused in $moved sections"
 $context.Unload()
 '@)
     [PscSourceResource]::new('Tests/Test-SourcePlacement.ps1', @'
@@ -12511,6 +12535,9 @@ class IssueForm {
     [int]$Slots
     # Alternative unit masks. The form takes every bit of exactly one alternative.
     [int[]]$Units
+    # A load or store. A packet's only memory operation takes slot 0 (V71 PRM 3.3.6; V73 HVX PRM table 5-5): one in
+    # slot 1 beside a non-memory slot 0 is an invalid packet.
+    [bool]$Memory
     static [IssueForm] Create([string]$Name,[int]$Slots,[int[]]$Units){
         if([string]::IsNullOrEmpty($Name) -or $Slots -le 0 -or $null -eq $Units -or $Units.Length -eq 0){throw [ArgumentException]::new('Issue form requires a name, slots and unit alternatives')}
         [IssueForm]$form=[IssueForm]::new();$form.Name=$Name;$form.Slots=$Slots;$form.Units=$Units;return $form
@@ -12561,8 +12588,14 @@ class IssueProgram {
     [int]$Repeat
 }
 class PacketIssue {
+    # Every slot below a memory operation holds another one.
+    static [bool] Seated([IssueForm[]]$Forms,[int[]]$Assigned){
+        [int]$memory=0
+        for([int]$k=0;$k -lt $Forms.Length;$k++){if($Forms[$k].Memory){$memory=$memory -bor (1 -shl $Assigned[$k])}}
+        return ($memory -band ($memory+1)) -eq 0
+    }
     static [bool] Place([IssueForm[]]$Forms,[int]$At,[int]$UsedSlots,[int]$UsedUnits,[int[]]$Assigned){
-        if($At -eq $Forms.Length){return $true}
+        if($At -eq $Forms.Length){return [PacketIssue]::Seated($Forms,$Assigned)}
         [IssueForm]$form=$Forms[$At]
         for([int]$slot=30;$slot -ge 0;$slot--){
             [int]$bit=1 -shl $slot
@@ -12977,13 +13010,17 @@ class IssueReplay {
         foreach($section in $sections){foreach($packet in $section){
             [Collections.Generic.List[IssueForm]]$forms=[Collections.Generic.List[IssueForm]]::new();[Collections.Generic.Dictionary[int,int]]$inside=[Collections.Generic.Dictionary[int,int]]::new()
             [int[]]$loads=[int[]]::new($packet.Length)
-            [int]$previous=99
+            [int]$previous=99;[int]$memories=0;[int]$highest=-1
+            [Collections.Generic.HashSet[int]]$streams=[Collections.Generic.HashSet[int]]::new()
             foreach($member in $packet){
                 [IssueOperation]$op=$Operations[$member.Operation];[IssueForm]$form=$op.Form
                 if($member.Joined){$form=$op.Joined}
                 if(($form.Slots -band (1 -shl $member.Slot)) -eq 0 -or $member.Slot -ge $previous){throw [InvalidOperationException]::new('Packet '+[Convert]::ToString($clock)+' slot order')}
                 $previous=$member.Slot;$forms.Add($form)
+                if($form.Memory){$memories++;if($member.Slot -gt $highest){$highest=$member.Slot}}
+                if($op.Stream -ge 0 -and !$streams.Add($op.Stream)){throw [InvalidOperationException]::new('Packet '+[Convert]::ToString($clock)+' advances one stream twice')}
             }
+            if($highest -ge $memories){throw [InvalidOperationException]::new('Packet '+[Convert]::ToString($clock)+' leaves slot 0 to a non-memory operation')}
             if($packet.Length -gt 0 -and ![IssueReplay]::Issues($forms.ToArray(),$Width)){throw [InvalidOperationException]::new('Packet '+[Convert]::ToString($clock)+' oversubscribes units')}
             # Loads first: a joined load is visible to its own packet only.
             for([int]$m=0;$m -lt $packet.Length;$m++){
