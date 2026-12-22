@@ -41,6 +41,13 @@ jobs:
           ref: ${{ env.HEAD }}
           persist-credentials: false
 
+      # The toolchain's file lists come with the workflow, so a branch older than them can be checked too.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: build/workflow
+          sparse-checkout: .github/native-aot
+          persist-credentials: false
+
       - name: Get the pinned PowerShell
         run: |
           $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
@@ -70,7 +77,7 @@ jobs:
           }
           foreach ($name in $sources.Keys) {
               $folder = Join-Path $PWD "NativeAOT/$name"; $null = [IO.Directory]::CreateDirectory($folder)
-              $list = Join-Path $PWD ".github/native-aot/$name.csv"
+              $list = Join-Path $PWD "build/workflow/.github/native-aot/$name.csv"
               $wanted = [Collections.Generic.Dictionary[string,Collections.Generic.List[string]]]::new(); $total = 0
               foreach ($entry in Import-Csv -LiteralPath $list) {
                   if (!$wanted.ContainsKey($entry.Sha256)) { $wanted[$entry.Sha256] = [Collections.Generic.List[string]]::new() }
