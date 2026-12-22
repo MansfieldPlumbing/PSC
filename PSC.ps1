@@ -12264,10 +12264,10 @@ class PscElfImageReader {
         if(($bits -eq 64 -and $r.Machine -ne 62 -and $r.Machine -ne 183) -or ($bits -eq 32 -and $r.Machine -ne 40)){throw [ArgumentException]::new('Unsupported ELF machine')}
         [long]$ph=[PscElfImageReader]::U($Image,[long](24+$w),$w);[long]$sh=[PscElfImageReader]::U($Image,[long](24+2*$w),$w)
         [int]$pn=[int][PscElfImageReader]::U($Image,$f+8,2);[int]$sn=[int][PscElfImageReader]::U($Image,$f+12,2);[int]$si=[int][PscElfImageReader]::U($Image,$f+14,2)
-        if([PscElfImageReader]::U($Image,$f+4,2) -ne [long]$l.Header -or [PscElfImageReader]::U($Image,$f+6,2) -ne [long]$l.ProgramHeader -or [PscElfImageReader]::U($Image,$f+10,2) -ne [long]$l.SectionHeader -or $ph -ne [long]$l.Header -or $pn -ne 6 -or $sn -ne 7 -or $si -le 0 -or $si -ge $sn){throw [ArgumentException]::new('Unexpected emitted ELF directory geometry')}
+        if([PscElfImageReader]::U($Image,$f+4,2) -ne [long]$l.Header -or [PscElfImageReader]::U($Image,$f+6,2) -ne [long]$l.ProgramHeader -or [PscElfImageReader]::U($Image,$f+10,2) -ne [long]$l.SectionHeader -or $ph -ne [long]$l.Header -or ($pn -ne 6 -and $pn -ne 7) -or $sn -ne $pn+1 -or $si -le 0 -or $si -ge $sn){throw [ArgumentException]::new('Unexpected emitted ELF directory geometry')}
         [PscElfImageReader]::RequireSpan($Image,$ph,[long]($pn*$l.ProgramHeader));[PscElfImageReader]::RequireSpan($Image,$sh,[long]($sn*$l.SectionHeader))
         $r.Segments=[PscElfProgramRecord[]]::new($pn);$r.Sections=[PscElfSectionRecord[]]::new($sn)
-        [PscElfProgramRecord]$meta=$null;[PscElfProgramRecord]$text=$null;[PscElfProgramRecord]$rw=$null;[PscElfProgramRecord]$dynamic=$null;[bool]$stack=$false;[bool]$hasPhdr=$false
+        [PscElfProgramRecord]$meta=$null;[PscElfProgramRecord]$text=$null;[PscElfProgramRecord]$rw=$null;[PscElfProgramRecord]$data=$null;[PscElfProgramRecord]$dynamic=$null;[bool]$stack=$false;[bool]$hasPhdr=$false
         for([int]$i=0;$i -lt $pn;$i++){
             [long]$at=$ph+[long]($i*$l.ProgramHeader);[PscElfProgramRecord]$p=[PscElfProgramRecord]::new();$p.Type=[uint][PscElfImageReader]::U($Image,$at,4);[long]$field=$at+4
             if($w -eq 8){$p.Flags=[uint][PscElfImageReader]::U($Image,$field,4);$field+=4}
@@ -12279,7 +12279,7 @@ class PscElfImageReader {
             if($p.Address -ne $p.Offset -or $p.FileSize -ne $p.MemorySize -or $p.Alignment -eq 0L -or ($p.Alignment -band ($p.Alignment-1L)) -ne 0L){throw [ArgumentException]::new('Unexpected segment mapping')}
             if($p.Type -eq 1){
                 if(($p.Offset -band ($p.Alignment-1L)) -ne 0L -or $p.Alignment -lt 4096L -or $p.Alignment -gt 65536L -or $p.FileSize -eq 0L){throw [ArgumentException]::new('Bad load segment geometry')}
-                if($p.Flags -eq 4 -and $null -eq $meta){$meta=$p}elseif($p.Flags -eq 5 -and $null -eq $text){$text=$p}elseif($p.Flags -eq 6 -and $null -eq $rw){$rw=$p}else{throw [ArgumentException]::new('Invalid or duplicate load permissions')}
+                if($p.Flags -eq 4 -and $null -eq $meta){$meta=$p}elseif($p.Flags -eq 5 -and $null -eq $text){$text=$p}elseif($p.Flags -eq 4 -and $pn -eq 7 -and $null -ne $text -and $null -eq $data){$data=$p}elseif($p.Flags -eq 6 -and $null -eq $rw){$rw=$p}else{throw [ArgumentException]::new('Invalid or duplicate load permissions')}
             }elseif($p.Type -eq 6 -and !$hasPhdr){if($p.Offset -ne $ph -or $p.FileSize -ne [long]($pn*$l.ProgramHeader) -or $p.Flags -ne 4){throw [ArgumentException]::new('Invalid PHDR')};$hasPhdr=$true}
             elseif($p.Type -eq 2 -and $null -eq $dynamic){if($p.Flags -ne 4){throw [ArgumentException]::new('Invalid dynamic permissions')};$dynamic=$p}
             elseif($p.Type -eq 0x6474E551u -and !$stack){if($p.Flags -ne 6 -or $p.FileSize -ne 0L -or $p.Offset -ne 0L){throw [ArgumentException]::new('Executable or invalid stack')};$stack=$true}
@@ -12288,6 +12288,8 @@ class PscElfImageReader {
         }
         if($null -eq $meta -or $null -eq $text -or $null -eq $rw -or $null -eq $dynamic -or !$hasPhdr -or !$stack){throw [ArgumentException]::new('Incomplete ELF segment set')}
         if($meta.Offset -ne 0L -or $meta.Alignment -ne $text.Alignment -or $meta.Alignment -ne $rw.Alignment -or $meta.FileSize -gt $text.Offset -or ($text.Offset+$text.FileSize) -gt $rw.Offset -or ![PscElfImageReader]::Contains($meta,$dynamic.Offset,$dynamic.FileSize)){throw [ArgumentException]::new('Overlapping or missing load mapping')}
+        # A seventh segment is the read-only data that accompanies the code.
+        if($pn -eq 7 -and ($null -eq $data -or $data.Alignment -ne $meta.Alignment -or ($text.Offset+$text.FileSize) -gt $data.Offset -or ($data.Offset+$data.FileSize) -gt $rw.Offset)){throw [ArgumentException]::new('Overlapping or missing data mapping')}
         if($dynamic.FileSize -ne [long](8*$l.Dynamic)){throw [ArgumentException]::new('Invalid dynamic table geometry')}
         $r.Tags=[Collections.Generic.Dictionary[long,long]]::new()
         for([int]$i=0;$i -lt 8;$i++){
@@ -12308,6 +12310,11 @@ class PscElfImageReader {
         if($r.Sections[0].Name.Length -ne 0 -or $r.Sections[0].Type -ne 0 -or $r.Sections[0].Size -ne 0L -or $names.Name -cne '.shstrtab'){throw [ArgumentException]::new('Invalid null/name section')}
         [PscElfSectionRecord]$code=$r.Sections[$indices['.text']];[PscElfSectionRecord]$strings=$r.Sections[$indices['.dynstr']];[PscElfSectionRecord]$symbols=$r.Sections[$indices['.dynsym']];[PscElfSectionRecord]$hashSection=$r.Sections[$indices['.hash']];[PscElfSectionRecord]$dynSection=$r.Sections[$indices['.dynamic']]
         if($code.Type -ne 1 -or $code.Flags -ne 6L -or $code.Offset -ne $text.Offset -or $code.Size -ne $text.FileSize -or $code.Address -ne $code.Offset){throw [ArgumentException]::new('Invalid text section')}
+        [int]$dataSection=-1
+        if($null -ne $data){
+            $dataSection=$indices['.rodata'];[PscElfSectionRecord]$constants=$r.Sections[$dataSection]
+            if($constants.Type -ne 1 -or $constants.Flags -ne 2L -or $constants.Offset -ne $data.Offset -or $constants.Size -ne $data.FileSize -or $constants.Address -ne $constants.Offset){throw [ArgumentException]::new('Invalid data section')}
+        }
         if($strings.Type -ne 3 -or $strings.Offset -ne $r.Tags[5L] -or $strings.Size -ne $r.Tags[10L] -or $strings.Size -eq 0L -or $symbols.Type -ne 11 -or $symbols.Offset -ne $r.Tags[6L] -or $symbols.EntrySize -ne [long]$l.Symbol -or $symbols.Link -ne [uint]$indices['.dynstr'] -or $symbols.Info -ne 1 -or $hashSection.Type -ne 5 -or $hashSection.Link -ne [uint]$indices['.dynsym'] -or $hashSection.Offset -ne $r.Tags[4L] -or $dynSection.Type -ne 6 -or $dynSection.Offset -ne $dynamic.Offset -or $dynSection.Size -ne $dynamic.FileSize -or $dynSection.Link -ne [uint]$indices['.dynstr'] -or $dynSection.EntrySize -ne [long]$l.Dynamic){throw [ArgumentException]::new('ELF dynamic/section cross-reference mismatch')}
         foreach($s in [PscElfSectionRecord[]]@($strings,$symbols,$hashSection,$dynSection)){if($s.Flags -ne 2L -or $s.Address -ne $s.Offset -or ![PscElfImageReader]::Contains($meta,$s.Offset,$s.Size)){throw [ArgumentException]::new('Invalid metadata section mapping')}}
         if($strings.Offset -lt ($ph+[long]($pn*$l.ProgramHeader)) -or ($strings.Offset+$strings.Size) -gt $symbols.Offset -or ($symbols.Offset+$symbols.Size) -gt $hashSection.Offset -or ($hashSection.Offset+$hashSection.Size) -gt $dynSection.Offset -or ($rw.Offset+$rw.FileSize) -gt $names.Offset -or ($names.Offset+$names.Size) -gt $sh){throw [ArgumentException]::new('Overlapping ELF sections')}
@@ -12320,13 +12327,19 @@ class PscElfImageReader {
         [Collections.Generic.HashSet[int]]$chainSeen=[Collections.Generic.HashSet[int]]::new();[long]$chainAt=[PscElfImageReader]::U($Image,$hash+8,4)
         while($chainAt -ne 0L){if($chainAt -ge $chains -or !$chainSeen.Add([int]$chainAt)){throw [ArgumentException]::new('Cyclic or invalid ELF hash chain')};$chainAt=[PscElfImageReader]::U($Image,$hash+12+4L*$chainAt,4)}
         if($chainSeen.Count -ne [int]$chains-1){throw [ArgumentException]::new('Incomplete ELF hash chain')}
-        $r.Symbols=[PscElfSymbolRecord[]]::new([int]$chains-1);[Collections.Generic.HashSet[string]]$unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);[long]$cursor=$code.Offset
+        $r.Symbols=[PscElfSymbolRecord[]]::new([int]$chains-1);[Collections.Generic.HashSet[string]]$unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);[long]$cursor=$code.Offset;[long]$dataCursor=0;if($null -ne $data){$dataCursor=$data.Offset}
         for([int]$i=1;$i -lt [int]$chains;$i++){
             [long]$at=$symbols.Offset+[long]($i*$l.Symbol);[PscElfSymbolRecord]$sym=[PscElfSymbolRecord]::new();$sym.Name=[PscElfImageReader]::Name($Image,$strings.Offset,$strings.Size,[PscElfImageReader]::U($Image,$at,4))
             if($w -eq 8){$sym.Info=[int][PscElfImageReader]::U($Image,$at+4,1);$sym.Section=[int][PscElfImageReader]::U($Image,$at+6,2);$sym.Value=[PscElfImageReader]::U($Image,$at+8,8);$sym.Size=[PscElfImageReader]::U($Image,$at+16,8)}else{$sym.Info=[int][PscElfImageReader]::U($Image,$at+12,1);$sym.Section=[int][PscElfImageReader]::U($Image,$at+14,2);$sym.Value=[PscElfImageReader]::U($Image,$at+4,4);$sym.Size=[PscElfImageReader]::U($Image,$at+8,4)}
             [long]$otherAt=$at+5;if($w -eq 4){$otherAt=$at+13};if([PscElfImageReader]::U($Image,$otherAt,1) -ne 0L){throw [ArgumentException]::new('Unexpected ELF symbol visibility')}
+            if($null -ne $data -and $sym.Info -eq 0x11){
+                $dataCursor=[PscElfEncoding]::AlignedOffset($dataCursor,$w)
+                if($sym.Name.Length -eq 0 -or !$unique.Add($sym.Name) -or $sym.Section -ne $dataSection -or $sym.Value -ne $dataCursor -or $sym.Size -eq 0L -or ![PscElfImageReader]::Contains($data,$sym.Value,$sym.Size)){throw [ArgumentException]::new('Invalid ELF data export')}
+                $dataCursor+=$sym.Size;$r.Symbols[$i-1]=$sym;continue
+            }
             if($sym.Name.Length -eq 0 -or !$unique.Add($sym.Name) -or $sym.Info -ne 0x12 -or $sym.Section -ne $indices['.text'] -or $sym.Value -ne $cursor -or $sym.Size -eq 0L -or ![PscElfImageReader]::Contains($text,$sym.Value,$sym.Size)){throw [ArgumentException]::new('Invalid ELF export')};$cursor+=$sym.Size;$r.Symbols[$i-1]=$sym
         }
+        if($null -ne $data -and $dataCursor -ne ($data.Offset+$data.FileSize)){throw [ArgumentException]::new('ELF exports do not cover data')}
         if($cursor -ne ($code.Offset+$code.Size)){throw [ArgumentException]::new('ELF exports do not cover code')}
         # Resolve every name from its bucket using the actual chain, not the
         # writer's expected index. Bound traversal to reject cycles.
@@ -12343,7 +12356,7 @@ class PscElfImageReader {
     static [PscElfImageRecord] Validate([byte[]]$Image,[int]$Bits,[ushort]$Machine,[uint]$Flags,[string]$Soname,[PscElfExport[]]$Exports){
         [PscElfImageRecord]$r=[PscElfImageReader]::Read($Image)
         if($r.Bits -ne $Bits -or $r.Machine -ne $Machine -or $r.Flags -ne $Flags -or $r.Soname -cne $Soname -or $r.Symbols.Length -ne $Exports.Length){throw [ArgumentException]::new('ELF target/export manifest mismatch')}
-        for([int]$i=0;$i -lt $Exports.Length;$i++){[PscElfSymbolRecord]$sym=$r.Symbols[$i];[PscElfExport]$export=$Exports[$i];if($sym.Name -cne $export.Name -or $sym.Size -ne [long]$export.Code.Length){throw [ArgumentException]::new('ELF export signature mismatch')};for([int]$j=0;$j -lt $export.Code.Length;$j++){if($Image[[int]$sym.Value+$j] -ne $export.Code[$j]){throw [ArgumentException]::new('ELF export code mismatch')}}}
+        for([int]$i=0;$i -lt $Exports.Length;$i++){[PscElfSymbolRecord]$sym=$r.Symbols[$i];[PscElfExport]$export=$Exports[$i];[byte[]]$payload=$export.Code;[int]$info=0x12;if($null -eq $payload){$payload=$export.Data;$info=0x11};if($null -eq $payload -or $sym.Info -ne $info){throw [ArgumentException]::new('ELF export kind mismatch')};if($sym.Name -cne $export.Name -or $sym.Size -ne [long]$payload.Length){throw [ArgumentException]::new('ELF export signature mismatch')};for([int]$j=0;$j -lt $payload.Length;$j++){if($Image[[int]$sym.Value+$j] -ne $payload[$j]){throw [ArgumentException]::new('ELF export code mismatch')}}}
         return $r
     }
 }
@@ -32302,6 +32315,14 @@ class PscX64Function {
     [object[]]$Parameters
     [object]$Return
     [int]$Offset
+    [string[]]$ParameterNames=[string[]]::new(0)
+    [int[]]$Calls=[int[]]::new(0)
+    [int]$CodeBytes
+    [byte[]]$CodeSha256=[byte[]]::new(32)
+    [string]$SourceFile=''
+    [byte[]]$SourceSha256=[byte[]]::new(32)
+    [int]$SourceOffset
+    [int]$SourceLine
     static [PscX64Function] Create([PscCilMethodShape]$Source,[object[]]$Parameters,[object]$Return){
         $function=[PscX64Function]::new();$function.Name=$Source.Name;$function.ModuleVersionId=$Source.ModuleVersionId;$function.MetadataToken=$Source.MetadataToken
         $function.Parameters=$Parameters;$function.Return=$Return;return $function
@@ -32331,6 +32352,75 @@ class PscX64IrStep {
     [int]$Label=-1
     [int]$Target=-1
     [int]$Function=-1
+}
+function New-PscScalarReference([string]$Kind){
+    if($Kind -ceq ''){return $null}
+    if($Kind -ceq 'I32'){return [ScriptTypeReference]::Signed(32)}
+    if($Kind -ceq 'I64'){return [ScriptTypeReference]::Signed(64)}
+    if($Kind -ceq 'F32'){return [ScriptTypeReference]::Floating(32)}
+    if($Kind -ceq 'F64'){return [ScriptTypeReference]::Floating(64)}
+    throw [IO.InvalidDataException]::new('Unknown STS kind in native catalog')
+}
+class PscNativeCatalog {
+    # The STS description carried inside a native image, readable without its
+    # source, its compiler or a managed runtime. All fields are little-endian
+    # 32-bit words unless stated; a scalar is spelled by its STS kind.
+    #   Header   32: 'PSTS', version, functions, parameters, calls, string bytes, total bytes, 0
+    #   Function 136: name, name bytes, result, first parameter, parameters, first call, calls,
+    #                 code offset, code bytes, token, module id (16), source, source bytes,
+    #                 source offset, source line, code SHA-256 (32), source SHA-256 (32)
+    #   Parameter 12: name, name bytes, kind        Call 4: function ordinal        Strings: UTF-8
+    static [string] ExportName(){return 'psc.sts'}
+    static [void] Word([Collections.Generic.List[byte]]$Target,[int]$Value){$Target.AddRange([BitConverter]::GetBytes($Value))}
+    static [void] Text([Collections.Generic.List[byte]]$Target,[Collections.Generic.List[byte]]$Strings,[string]$Value){
+        $bytes=[Text.Encoding]::UTF8.GetBytes($Value);[PscNativeCatalog]::Word($Target,$Strings.Count);[PscNativeCatalog]::Word($Target,$bytes.Length);$Strings.AddRange($bytes)
+    }
+    static [void] Kind([Collections.Generic.List[byte]]$Target,[object]$Reference){
+        $spelling='';if($null -ne $Reference){$spelling=[string]$Reference.Kind};if($spelling.Length -gt 4){throw "The native catalog does not admit $spelling"}
+        $Target.AddRange([Text.Encoding]::ASCII.GetBytes($spelling.PadRight(4,[char]0)))
+    }
+    static [byte[]] Write([PscX64Function[]]$Functions){
+        $rows=[Collections.Generic.List[byte]]::new();$parameters=[Collections.Generic.List[byte]]::new();$calls=[Collections.Generic.List[byte]]::new();$strings=[Collections.Generic.List[byte]]::new()
+        foreach($f in $Functions){
+            if($f.CodeSha256.Length -ne 32 -or $f.SourceSha256.Length -ne 32){throw 'The native catalog requires SHA-256 digests'}
+            [PscNativeCatalog]::Text($rows,$strings,$f.Name);[PscNativeCatalog]::Kind($rows,$f.Return)
+            [PscNativeCatalog]::Word($rows,$parameters.Count/12);[PscNativeCatalog]::Word($rows,$f.Parameters.Length);[PscNativeCatalog]::Word($rows,$calls.Count/4);[PscNativeCatalog]::Word($rows,$f.Calls.Length)
+            [PscNativeCatalog]::Word($rows,$f.Offset);[PscNativeCatalog]::Word($rows,$f.CodeBytes);[PscNativeCatalog]::Word($rows,$f.MetadataToken);$rows.AddRange($f.ModuleVersionId.ToByteArray())
+            [PscNativeCatalog]::Text($rows,$strings,$f.SourceFile);[PscNativeCatalog]::Word($rows,$f.SourceOffset);[PscNativeCatalog]::Word($rows,$f.SourceLine);$rows.AddRange($f.CodeSha256);$rows.AddRange($f.SourceSha256)
+            for($i=0;$i -lt $f.Parameters.Length;$i++){$name='';if($i -lt $f.ParameterNames.Length){$name=$f.ParameterNames[$i]};[PscNativeCatalog]::Text($parameters,$strings,$name);[PscNativeCatalog]::Kind($parameters,$f.Parameters[$i])}
+            foreach($callee in $f.Calls){[PscNativeCatalog]::Word($calls,$callee)}
+        }
+        $result=[Collections.Generic.List[byte]]::new();$result.AddRange([Text.Encoding]::ASCII.GetBytes('PSTS'))
+        foreach($value in 1,$Functions.Length,($parameters.Count/12),($calls.Count/4),$strings.Count,(32+$rows.Count+$parameters.Count+$calls.Count+$strings.Count),0){[PscNativeCatalog]::Word($result,$value)}
+        foreach($part in $rows,$parameters,$calls,$strings){$result.AddRange($part)}
+        return $result.ToArray()
+    }
+    static [object] Reference([byte[]]$Image,[int]$At){return New-PscScalarReference ([Text.Encoding]::ASCII.GetString($Image,$At,4).TrimEnd([char]0))}
+    static [string] Name([byte[]]$Image,[int]$At,[int]$Strings){
+        $start=[BitConverter]::ToInt32($Image,$At);$length=[BitConverter]::ToInt32($Image,$At+4)
+        if($start -lt 0 -or $length -lt 0 -or $start -gt $Image.Length-$Strings-$length){throw [IO.InvalidDataException]::new('Native catalog text is outside its table')}
+        return [Text.Encoding]::UTF8.GetString($Image,$Strings+$start,$length)
+    }
+    static [PscX64Function[]] Read([byte[]]$Image){
+        if($Image.Length -lt 32 -or [Text.Encoding]::ASCII.GetString($Image,0,4) -cne 'PSTS' -or [BitConverter]::ToInt32($Image,4) -ne 1){throw [IO.InvalidDataException]::new('Not a version 1 native catalog')}
+        [long]$functions=[BitConverter]::ToInt32($Image,8);[long]$parameters=[BitConverter]::ToInt32($Image,12);[long]$calls=[BitConverter]::ToInt32($Image,16);[long]$text=[BitConverter]::ToInt32($Image,20)
+        if($functions -lt 0 -or $parameters -lt 0 -or $calls -lt 0 -or $text -lt 0 -or 32+136*$functions+12*$parameters+4*$calls+$text -ne $Image.Length -or [BitConverter]::ToInt32($Image,24) -ne $Image.Length){throw [IO.InvalidDataException]::new('Native catalog extent mismatch')}
+        [int]$parameterBase=32+136*$functions;[int]$callBase=$parameterBase+12*$parameters;[int]$strings=$callBase+4*$calls
+        $result=[PscX64Function[]]::new([int]$functions)
+        for($i=0;$i -lt $functions;$i++){
+            $at=32+136*$i;$f=[PscX64Function]::new();$f.Name=[PscNativeCatalog]::Name($Image,$at,$strings);$f.Return=[PscNativeCatalog]::Reference($Image,$at+8)
+            [long]$first=[BitConverter]::ToInt32($Image,$at+12);[long]$count=[BitConverter]::ToInt32($Image,$at+16);[long]$firstCall=[BitConverter]::ToInt32($Image,$at+20);[long]$callCount=[BitConverter]::ToInt32($Image,$at+24)
+            if($first -lt 0 -or $count -lt 0 -or $first+$count -gt $parameters -or $firstCall -lt 0 -or $callCount -lt 0 -or $firstCall+$callCount -gt $calls){throw [IO.InvalidDataException]::new('Native catalog range mismatch')}
+            $f.Parameters=[object[]]::new([int]$count);$f.ParameterNames=[string[]]::new([int]$count);$f.Calls=[int[]]::new([int]$callCount)
+            for($p=0;$p -lt $count;$p++){$row=$parameterBase+12*($first+$p);$f.ParameterNames[$p]=[PscNativeCatalog]::Name($Image,$row,$strings);$f.Parameters[$p]=[PscNativeCatalog]::Reference($Image,$row+8)}
+            for($c=0;$c -lt $callCount;$c++){$f.Calls[$c]=[BitConverter]::ToInt32($Image,$callBase+4*($firstCall+$c));if($f.Calls[$c] -lt 0 -or $f.Calls[$c] -ge $functions){throw [IO.InvalidDataException]::new('Native catalog call is outside its functions')}}
+            $f.Offset=[BitConverter]::ToInt32($Image,$at+28);$f.CodeBytes=[BitConverter]::ToInt32($Image,$at+32);$f.MetadataToken=[BitConverter]::ToInt32($Image,$at+36)
+            $id=[byte[]]::new(16);[Array]::Copy($Image,$at+40,$id,0,16);$f.ModuleVersionId=[guid]::new($id)
+            $f.SourceFile=[PscNativeCatalog]::Name($Image,$at+56,$strings);$f.SourceOffset=[BitConverter]::ToInt32($Image,$at+64);$f.SourceLine=[BitConverter]::ToInt32($Image,$at+68)
+            [Array]::Copy($Image,$at+72,$f.CodeSha256,0,32);[Array]::Copy($Image,$at+104,$f.SourceSha256,0,32);$result[$i]=$f
+        }
+        return $result
+    }
 }
 class PscX64IrPlan {
     [Collections.Generic.List[PscX64IrStep]]$Steps=[Collections.Generic.List[PscX64IrStep]]::new()
@@ -32655,7 +32745,11 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
     if($BorrowedCell -and !$NativeLeaf){throw 'Borrowed cell ABI requires NativeCil'}
     if (!$AssemblyPath -or (!$ClassName -and !($NativeLeaf -and [IO.Path]::GetExtension($AssemblyPath) -eq '.ps1')) -or !$MethodNames.Length -or (!$OutputPath -and !$Analyze)) { throw 'ImportCil requires AssemblyPath, ClassName, MethodNames and OutputPath.' }
     $inputPath=[PscTreeText]::FullPath($AssemblyPath);$output='';if(!$Analyze){$output=[PscTreeText]::FullPath($OutputPath)}
+    $declarations=$null;$sourceName='';$sourceDigest=[byte[]]::new(32)
     if($NativeLeaf -and [IO.Path]::GetExtension($inputPath) -eq '.ps1'){
+        $sourceName=[IO.Path]::GetFileName($inputPath);$sourceDigest=[Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($inputPath))
+        $sourceRoot=Read-PowerShellSource -Source ([IO.File]::ReadAllText($inputPath)) -SourceFile $inputPath
+        $declarations=Get-ScriptFunctionClass -Root $sourceRoot -ScalarFunctions
         # Typed source is lowered to CIL beside the native image, then acquired like any other assembly.
         $managed=Export-LoweredAssembly -SourcePath $inputPath -OutputPath ($output+'.managed.dll') -ScalarFunctions
         $inputPath=$output+'.managed.dll';$ClassName=$managed.ClassName
@@ -32722,13 +32816,28 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
         $functions=[Collections.Generic.List[PscX64Function]]::new();$plans=[Collections.Generic.List[PscX64IrPlan]]::new();$at=0
         foreach($g in $graphs){$functions.Add([PscX64Function]::Create($g.Source,(ConvertTo-PscScriptTypeReferences $g.Source.ParameterTypes),(ConvertTo-PscScriptTypeReferences @($g.Source.ReturnType))[0]))}
         $callable=[PscX64Function[]]::new(0);if(!$BorrowedCell){$callable=$functions.ToArray()}
+        # Describe each function from its declaration before any code exists.
+        for($i=0;$i -lt $graphs.Count;$i++){
+            $function=$functions[$i];$callees=[Collections.Generic.SortedSet[int]]::new()
+            foreach($block in $graphs[$i].Blocks){foreach($n in $block.Instructions){if($n.Operation -eq 'function.call'){[void]$callees.Add((Find-PscX64Function $callable $n.Operand))}}}
+            $function.Calls=[int[]]@($callees)
+            if(!$MetadataOnly){$function.ParameterNames=[string[]]@(foreach($parameter in $selected[$i].GetParameters()){$parameter.Name})}
+            if($null -ne $declarations){foreach($member in $declarations.Members){if($member.Name -ceq $function.Name){$function.SourceFile=$sourceName;$function.SourceSha256=$sourceDigest;$function.SourceOffset=$member.Extent.StartOffset;$function.SourceLine=$member.Extent.StartLineNumber}}}
+        }
         for($i=0;$i -lt $graphs.Count;$i++){$plan=ConvertTo-PscX64IrPlan $graphs[$i] -BorrowedCell:$BorrowedCell -Functions $callable;$functions[$i].Offset=$at;$null=ConvertTo-PscX64IrBytes $plan $callable $at;$at+=$plan.CodeBytes;$plans.Add($plan)}
         for($i=0;$i -lt $graphs.Count;$i++){
             $function=$functions[$i];$plan=$plans[$i];$bytes=ConvertTo-PscX64IrBytes $plan $callable $function.Offset;$integerArgs=0;$floatArgs=0;$wideArgs=0
             foreach($parameter in $function.Parameters){if($parameter.Kind -in [ScriptTypeReferenceKind]::F32,[ScriptTypeReferenceKind]::F64){$floatArgs++}else{if($parameter.Kind -eq [ScriptTypeReferenceKind]::I64){$wideArgs=$wideArgs -bor (1 -shl $integerArgs)};$integerArgs++}}
             $kind='Void';if($null -ne $function.Return){$kind=[string]$function.Return.Kind}
             $decoded=Test-PscX64LeafAbi $bytes $plan.FrameBytes $integerArgs $floatArgs $kind -BorrowedCell:$BorrowedCell -WideArguments $wideArgs -Functions $callable -Base $function.Offset
+            $function.CodeBytes=$bytes.Length;$function.CodeSha256=[Security.Cryptography.SHA256]::HashData($bytes)
             $exports.Add([PscElfExport]::Create($function.Name,$bytes));[Console]::WriteLine("Native $($function.Name): frame=$($plan.FrameBytes) code=$($bytes.Length) decoded=$decoded value_slots=$($plan.ValueSlots) edge_slots=$($plan.EdgeSlots)")
+        }
+        if(!$BorrowedCell){
+            # Reflection survives compilation: the image describes its own functions.
+            $catalog=[PscNativeCatalog]::Write($callable)
+            if(![Linq.Enumerable]::SequenceEqual($catalog,[PscNativeCatalog]::Write([PscNativeCatalog]::Read($catalog)))){throw 'Native catalog does not survive acquisition'}
+            $exports.Add([PscElfExport]::CreateData([PscNativeCatalog]::ExportName(),$catalog));[Console]::WriteLine("Catalog: functions=$($callable.Length) bytes=$($catalog.Length)")
         }
         $image=[PscElfCodeLibrary]::Build(64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray(),4096)
         [void][PscElfImageReader]::Validate($image,64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray())
