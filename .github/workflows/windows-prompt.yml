@@ -1,0 +1,89 @@
+name: PSC prompt on Windows (temporary)
+on:
+  push:
+    branches: [claude/project-thread-625lu7]
+    paths: [.github/workflows/windows-prompt.yml]
+permissions:
+  contents: read
+env:
+  POWERSHELL: 7.7.1
+  POWERSHELL_TELEMETRY_OPTOUT: 1
+defaults:
+  run:
+    shell: pwsh
+jobs:
+  build:
+    name: Build psc.exe on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ee7c91b5466cfc25d26ef4a213ce1443bd13ac4e
+          persist-credentials: false
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $archive = Join-Path $env:RUNNER_TEMP 'pwsh.tar.gz'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/powershell-$env:POWERSHELL-linux-x64.tar.gz" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine 'a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb') { throw 'The PowerShell download has the wrong hash.' }
+          $null = New-Item -ItemType Directory $folder; tar -xzf $archive -C $folder; chmod +x "$folder/pwsh"
+          $folder | Out-File $env:GITHUB_PATH -Append
+      - name: Build
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $PWD }
+          $null = & ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$PWD/psc.exe"
+          Get-FileHash psc.exe | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: psc-windows
+          path: psc.exe
+          if-no-files-found: error
+          retention-days: 5
+  windows:
+    name: "PSC> on Windows, Defender on"
+    needs: build
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      - name: Switch Defender on
+        run: |
+          foreach ($path in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $path }
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -SubmitSamplesConsent NeverSend
+          Start-Sleep 60
+          $status = Get-MpComputerStatus
+          "Live scanning $($status.RealTimeProtectionEnabled), behavior $($status.BehaviorMonitorEnabled), signatures $($status.AntivirusSignatureVersion)"
+          if (!$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled) { throw 'Defender is not scanning, so this run would say nothing about it.' }
+          exit 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: psc-windows
+      - name: Scan the file
+        run: |
+          Get-FileHash psc.exe | Format-List
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\psc.exe" -DisableRemediation
+          "scan exit code $LASTEXITCODE (0 is clean)"
+          exit 0
+      - name: Type at PSC>
+        run: |
+          $lines = '1+2', 'function Get-Sum{ param([int]$n) [int]$sum=0; for([int]$i=1;$i -le $n;$i++){$sum=$sum+$i}; return $sum }', 'Get-Sum 9', 'try{ throw ''no'' }catch{ "$_ more" }'
+          $start = [Diagnostics.ProcessStartInfo]::new("$PWD\psc.exe"); $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+          $failed = ''
+          for ($run = 1; $run -le 3 -and !$failed; $run++) {
+              try {
+                  $process = [Diagnostics.Process]::Start($start); $process.StandardInput.Write(($lines -join "`n") + "`n"); $process.StandardInput.Close()
+                  $output = $process.StandardOutput.ReadToEndAsync(); $problem = $process.StandardError.ReadToEndAsync()
+                  if (!$process.WaitForExit(30000)) { $process.Kill(); $failed = 'It did not finish in 30 seconds.' }
+                  $output.Result; $problem.Result; "exit code $($process.ExitCode)"
+                  $answers = @($output.Result.Replace("`r", '').Replace('PSC> ', '').Split("`n") | Where-Object { $_ })
+                  if (!$failed -and ($process.ExitCode -ne 0 -or $answers.Count -ne 4 -or $answers[0] -cne '3' -or $answers[2] -cne '45' -or $answers[3] -cne 'no more')) { $failed = 'The answers are not the expected ones.' }
+              } catch { $failed = "It did not start: $($_.Exception.Message)" }
+          }
+          Start-Sleep 20
+          "psc.exe still there: $(Test-Path psc.exe)"
+          $alerts = @(Get-MpThreatDetection | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName) ($($_.ThreatID)): $($_.Resources -join ', ')" })
+          "alerts: $($alerts.Count)"; $alerts
+          if ($alerts.Count) { throw 'Defender objects.' }
+          if ($failed) { throw $failed }
+          exit 0
