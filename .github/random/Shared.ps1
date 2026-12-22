@@ -96,9 +96,9 @@ function Compare-Session([string]$test, [int]$seed, [Session[]]$sessions, [strin
                 $outcome.Compared++
                 $ours = if ($i + 1 -lt $answers.Length) { $answers[$i + 1] } else { '<nothing>' }
                 if ($ours -ceq $wanted[$i]) { continue }
-                # A stopped line prints its reason, then the line and a marker, each two spaces in.
+                # A stopped line prints its reason, then the line, then ^^^ under the part that stopped, both two spaces in.
                 $oursLines = $ours.Split("`n"); $mark = -1
-                for ($k = 1; $k -lt $oursLines.Length; $k++) { if ($oursLines[$k].StartsWith('  ')) { $mark = $k; break } }
+                for ($k = 2; $k -lt $oursLines.Length; $k++) { $under = $oursLines[$k].Trim(); if ($under -and !$under.Trim([char]'^') -and $oursLines[$k].StartsWith('  ')) { $mark = $k - 1; break } }
                 $reason = if ($mark -gt 0) { $oursLines[$mark - 1] } else { '' }
                 $wantedLines = $wanted[$i].Split("`n")
                 if ($mark -gt 0 -and $wantedLines.Length -ge 2 -and $wantedLines[-2].StartsWith('ERR')) {

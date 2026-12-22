@@ -44,8 +44,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Classes at the prompt, test: Prompt, seeds: 100, count: 100 }
-          - { name: Classes compiled to native code, test: Native, seeds: 28, count: 25 }
+          - { name: Classes at the prompt, test: PromptClasses, seeds: 100, count: 100 }
+          - { name: Functions at the prompt, test: PromptFunctions, seeds: 100, count: 100 }
+          - { name: Classes compiled to native code, test: NativeClasses, seeds: 28, count: 25 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -67,7 +68,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $PWD }
-          if ($env:TEST -ceq 'Prompt') { $null = & ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$env:RUNNER_TEMP/psc" }
+          if ($env:TEST -cne 'NativeClasses') { $null = & ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$env:RUNNER_TEMP/psc" }
 
       - name: Compare
         env:
