@@ -11243,14 +11243,14 @@ class PscNativeEncoding {
         elseif($op -eq 'test32' -or $op -eq 'test64'){$out.AddRange([PscNativeEncoding]::X64Rex($op -eq 'test64',$s.Reg,$s.Reg,$false));$out.Add(0x85);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Reg -band 7,$s.Reg -band 7))}
         elseif($op -eq 'cmp32-imm'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));$out.Add(0x81);$out.Add([PscNativeEncoding]::X64ModRm(3,7,$s.Reg -band 7));$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
         elseif($op -eq 'push' -or $op -eq 'pop'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));[int]$base=0x50;if($op -eq 'pop'){$base=0x58};$out.Add([byte]($base+($s.Reg -band 7)))}
-        elseif($op -eq 'jz' -or $op -eq 'jnz' -or $op -eq 'jae'){$out.Add(0x0F);[byte]$cc=0x84;if($op -eq 'jnz'){$cc=0x85}elseif($op -eq 'jae'){$cc=0x83};$out.Add($cc);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
-        elseif($op -eq 'jmp'){$out.Add(0xE9);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
+        elseif($op -eq 'jz' -or $op -eq 'jnz' -or $op -eq 'jae' -or $op -eq 'jo'){$out.Add(0x0F);[byte]$cc=0x84;if($op -eq 'jnz'){$cc=0x85}elseif($op -eq 'jae'){$cc=0x83}elseif($op -eq 'jo'){$cc=0x80};$out.Add($cc);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
+        elseif($op -eq 'jmp' -or $op -eq 'call-rel'){if($op -eq 'jmp'){$out.Add(0xE9)}else{$out.Add(0xE8)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -eq 'call-import' -or $op -eq 'call-data' -or $op -eq 'tail'){$out.Add(0xFF);if($op -eq 'tail'){$out.Add(0x25)}else{$out.Add(0x15)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
-        elseif($op -in 'load32-stack','store32-stack','loadsd-stack','storesd-stack','loadss-stack','storess-stack'){
-            [int]$reg=$s.Dst;[bool]$store=$op -in 'store32-stack','storesd-stack','storess-stack';if($store){$reg=$s.Src}
+        elseif($op -in 'load32-stack','store32-stack','load64-stack','store64-stack','loadsd-stack','storesd-stack','loadss-stack','storess-stack'){
+            [int]$reg=$s.Dst;[bool]$store=$op -in 'store32-stack','store64-stack','storesd-stack','storess-stack';if($store){$reg=$s.Src}
             [PscNativeEncoding]::Range($s.Disp,0,2147483647L)
             [bool]$fp=$op -in 'loadsd-stack','storesd-stack','loadss-stack','storess-stack';if($fp){if($op -in 'loadss-stack','storess-stack'){$out.Add(0xF3)}else{$out.Add(0xF2)}}
-            $out.AddRange([PscNativeEncoding]::X64Rex($false,$reg,0,$false))
+            $out.AddRange([PscNativeEncoding]::X64Rex(($op -in 'load64-stack','store64-stack'),$reg,0,$false))
             if($fp){$out.Add(0x0F);if($store){$out.Add(0x11)}else{$out.Add(0x10)}}elseif($store){$out.Add(0x89)}else{$out.Add(0x8B)}
             $out.Add([PscNativeEncoding]::X64ModRm(2,$reg -band 7,4));$out.Add(0x24);$out.AddRange([PscNativeEncoding]::X64Imm32($s.Disp))
         }
@@ -11264,10 +11264,10 @@ class PscNativeEncoding {
         elseif($op -in 'sub-rsp32','add-rsp32'){
             [PscNativeEncoding]::Range($s.Imm,0,2147483647L);$out.Add(0x48);$out.Add(0x81);if($op -eq 'sub-rsp32'){$out.Add(0xEC)}else{$out.Add(0xC4)};$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))
         }
-        elseif($op -in 'add32','sub32','cmp32','imul32'){
-            [int]$reg=$s.Src;[int]$rm=$s.Dst;if($op -eq 'imul32'){$reg=$s.Dst;$rm=$s.Src}
-            $out.AddRange([PscNativeEncoding]::X64Rex($false,$reg,$rm,$false))
-            if($op -eq 'add32'){$out.Add(1)}elseif($op -eq 'sub32'){$out.Add(0x29)}elseif($op -eq 'cmp32'){$out.Add(0x39)}else{$out.Add(0x0F);$out.Add(0xAF)}
+        elseif($op -in 'add32','sub32','cmp32','imul32','add64','sub64','cmp64','imul64'){
+            [int]$reg=$s.Src;[int]$rm=$s.Dst;if($op -in 'imul32','imul64'){$reg=$s.Dst;$rm=$s.Src}
+            $out.AddRange([PscNativeEncoding]::X64Rex($op.EndsWith('64',[StringComparison]::Ordinal),$reg,$rm,$false))
+            if($op -in 'add32','add64'){$out.Add(1)}elseif($op -in 'sub32','sub64'){$out.Add(0x29)}elseif($op -in 'cmp32','cmp64'){$out.Add(0x39)}else{$out.Add(0x0F);$out.Add(0xAF)}
             $out.Add([PscNativeEncoding]::X64ModRm(3,$reg -band 7,$rm -band 7))
         }
         elseif($op -in 'setl-al','setg-al','sete-al'){
@@ -11279,6 +11279,8 @@ class PscNativeEncoding {
             if($op -in 'addsd','addss'){$out.Add(0x58)}elseif($op -in 'mulsd','mulss'){$out.Add(0x59)}elseif($op -in 'subsd','subss'){$out.Add(0x5C)}elseif($op -in 'divsd','divss'){$out.Add(0x5E)}elseif($op -in 'cvtss2sd','cvtsd2ss'){$out.Add(0x5A)}else{$out.Add(0x2A)}
             $out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))
         }
+        elseif($op -eq 'movsxd'){$out.AddRange([PscNativeEncoding]::X64Rex($true,$s.Dst,$s.Src,$false));$out.Add(0x63);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))}
+        elseif($op -eq 'ud2'){$out.Add(0x0F);$out.Add(0x0B)}
         elseif($op -eq 'ret'){$out.Add(0xC3)}
         else{throw [NotSupportedException]::new('Unknown x64 instruction')}
         return $out.ToArray()
@@ -11309,18 +11311,20 @@ class PscNativeEncoding {
         elseif($op -ge 0x58 -and $op -le 0x5F){$s.Op='pop';$s.Reg=$op-0x58+$b}
         elseif($op -ge 0xB8 -and $op -le 0xBF -and $w -eq 0){[PscNativeEncoding]::RequireBytes($Image,$p,5);$s.Op='movimm32';$s.Dst=$op-0xB8+$b;$s.Imm=[BitConverter]::ToInt32($Image,$p+1);$end=$p+5}
         elseif($op -eq 0xC3){$s.Op='ret'}
-        elseif($op -eq 0xE9){[PscNativeEncoding]::RequireBytes($Image,$p,5);$s.Op='jmp';$s.Disp=[BitConverter]::ToInt32($Image,$p+1);$end=$p+5}
+        elseif($op -eq 0xE9 -or $op -eq 0xE8){[PscNativeEncoding]::RequireBytes($Image,$p,5);$s.Op='jmp';if($op -eq 0xE8){$s.Op='call-rel'};$s.Disp=[BitConverter]::ToInt32($Image,$p+1);$end=$p+5}
+        elseif($op -eq 0x0F -and $p -lt $Image.Length-1 -and $Image[$p+1] -eq 0x0B){if($p -ne $At){throw [NotSupportedException]::new('Prefixed trap not admitted')};$s.Op='ud2';$end=$p+2}
         elseif($op -eq 0x0F){
             [PscNativeEncoding]::RequireBytes($Image,$p,3);[int]$cc=$Image[$p+1];[int]$m=$Image[$p+2]
-            if($cc -eq 0xAF -and ($m -shr 6) -eq 3 -and $w -eq 0){$s.Op='imul32';$s.Dst=(($m -shr 3) -band 7)+$r;$s.Src=($m -band 7)+$b;$end=$p+3}
+            if($cc -eq 0xAF -and ($m -shr 6) -eq 3 ){$s.Op='imul32';if($w -ne 0){$s.Op='imul64'};$s.Dst=(($m -shr 3) -band 7)+$r;$s.Src=($m -band 7)+$b;$end=$p+3}
             elseif(($cc -eq 0x9C -or $cc -eq 0x9F -or $cc -eq 0x94 -or $cc -eq 0xB6) -and $m -eq 0xC0 -and $p -eq $At){if($cc -eq 0x9C){$s.Op='setl-al'}elseif($cc -eq 0x9F){$s.Op='setg-al'}elseif($cc -eq 0x94){$s.Op='sete-al'}else{$s.Op='movzx-eax-al'};$end=$p+3}
-            else{[PscNativeEncoding]::RequireBytes($Image,$p,6);if($cc -eq 0x83){$s.Op='jae'}elseif($cc -eq 0x84){$s.Op='jz'}elseif($cc -eq 0x85){$s.Op='jnz'}else{throw [NotSupportedException]::new('Unknown x64 branch')};$s.Disp=[BitConverter]::ToInt32($Image,$p+2);$end=$p+6}
+            else{[PscNativeEncoding]::RequireBytes($Image,$p,6);if($cc -eq 0x80){$s.Op='jo'}elseif($cc -eq 0x83){$s.Op='jae'}elseif($cc -eq 0x84){$s.Op='jz'}elseif($cc -eq 0x85){$s.Op='jnz'}else{throw [NotSupportedException]::new('Unknown x64 branch')};$s.Disp=[BitConverter]::ToInt32($Image,$p+2);$end=$p+6}
         }
         else{
             [PscNativeEncoding]::RequireBytes($Image,$p,2);[int]$m=$Image[$p+1];[int]$mod=$m -shr 6;[int]$reg=($m -shr 3) -band 7;[int]$rm=$m -band 7;$end=$p+2
-            if(($op -eq 0x89 -or $op -eq 0x8B) -and $mod -eq 2 -and $rm -eq 4 -and $b -eq 0 -and $w -eq 0){[PscNativeEncoding]::RequireBytes($Image,$p,7);if($Image[$p+2] -ne 0x24){throw [NotSupportedException]::new('Unsupported stack SIB')};$s.Op='load32-stack';$s.Dst=$reg+$r;if($op -eq 0x89){$s.Op='store32-stack';$s.Src=$reg+$r};$s.Disp=[BitConverter]::ToInt32($Image,$p+3);$end=$p+7}
+            if(($op -eq 0x89 -or $op -eq 0x8B) -and $mod -eq 2 -and $rm -eq 4 -and $b -eq 0){[PscNativeEncoding]::RequireBytes($Image,$p,7);if($Image[$p+2] -ne 0x24){throw [NotSupportedException]::new('Unsupported stack SIB')};$s.Op='load32-stack';$s.Dst=$reg+$r;if($op -eq 0x89){$s.Op='store32-stack';$s.Src=$reg+$r};if($w -ne 0){$s.Op='load64-stack';if($op -eq 0x89){$s.Op='store64-stack'}};$s.Disp=[BitConverter]::ToInt32($Image,$p+3);$end=$p+7}
             elseif($op -eq 0x81 -and $mod -eq 3 -and $rm -eq 4 -and $b -eq 0 -and $w -ne 0 -and ($reg -eq 5 -or $reg -eq 0)){[PscNativeEncoding]::RequireBytes($Image,$p,6);$s.Op='add-rsp32';if($reg -eq 5){$s.Op='sub-rsp32'};$s.Imm=[BitConverter]::ToInt32($Image,$p+2);$end=$p+6}
-            elseif(($op -eq 1 -or $op -eq 0x29 -or $op -eq 0x39) -and $mod -eq 3 -and $w -eq 0){$s.Op='add32';if($op -eq 0x29){$s.Op='sub32'}elseif($op -eq 0x39){$s.Op='cmp32'};$s.Dst=$rm+$b;$s.Src=$reg+$r}
+            elseif(($op -eq 1 -or $op -eq 0x29 -or $op -eq 0x39) -and $mod -eq 3){$s.Op='add32';if($op -eq 0x29){$s.Op='sub32'}elseif($op -eq 0x39){$s.Op='cmp32'};if($w -ne 0){$s.Op='add64';if($op -eq 0x29){$s.Op='sub64'}elseif($op -eq 0x39){$s.Op='cmp64'}};$s.Dst=$rm+$b;$s.Src=$reg+$r}
+            elseif($op -eq 0x63 -and $mod -eq 3 -and $w -ne 0){$s.Op='movsxd';$s.Dst=$reg+$r;$s.Src=$rm+$b}
             elseif($op -eq 0x89 -and $mod -eq 3){$s.Op='mov32';if($w -ne 0){$s.Op='mov64'};$s.Dst=$rm+$b;$s.Src=$reg+$r}
             elseif($op -eq 0x89 -and $mod -eq 1 -and $rm -eq 4 -and $w -ne 0){[PscNativeEncoding]::RequireBytes($Image,$p,4);if($Image[$p+2] -ne 0x24 -or $b -ne 0){throw [NotSupportedException]::new('Unsupported SIB')};$s.Op='store64-rsp';$s.Src=$reg+$r;$s.Disp=[PscNativeEncoding]::Signed($Image[$p+3],8);$end=$p+4}
             elseif(($op -eq 0x89 -or $op -eq 0x8B -or $op -eq 3) -and $mod -eq 1 -and $rm -ne 4 -and $w -ne 0){[PscNativeEncoding]::RequireBytes($Image,$p,3);$s.Op='load64-base';if($op -eq 0x89){$s.Op='store64-base';$s.Src=$reg+$r}elseif($op -eq 3){$s.Op='add64-base';$s.Dst=$reg+$r}else{$s.Dst=$reg+$r};$s.Base=$rm+$b;$s.Disp=[PscNativeEncoding]::Signed($Image[$p+2],8);$end=$p+3}
@@ -31920,7 +31924,7 @@ function Assert-PscCilType([type] $Type,[Reflection.Assembly] $Source) {
     if ($Type.HasElementType) { Assert-PscCilType $Type.GetElementType() $Source }
     if ($Type.IsGenericType) { foreach ($argument in $Type.GetGenericArguments()) { Assert-PscCilType $argument $Source } }
 }
-function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell) {
+function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell,[AllowEmptyCollection()][int[]]$Selected=@()) {
     if (!$Method.IsStatic -or !$Method.IsPublic -or $Method.IsGenericMethod -or $Method.ContainsGenericParameters) { throw 'CIL import requires a public nongeneric static method.' }
     [PscCilMethodShape]$shape=[PscCilMethodShape]::new()
     $shape.Name=$Method.Name; $shape.ModuleVersionId=$Method.Module.ModuleVersionId; $shape.MetadataToken=$Method.MetadataToken
@@ -31951,16 +31955,17 @@ function Read-PscCilMethod([Reflection.MethodInfo] $Method,[switch]$BorrowedCell
         Assert-PscCilType $local.LocalType $Method.Module.Assembly
         $shape.LocalTypes[$local.LocalIndex]=$local.LocalType
     }
-    return Read-PscCilInstructions $result $bytes $Method -BorrowedCell:$BorrowedCell
+    return Read-PscCilInstructions $result $bytes $Method -BorrowedCell:$BorrowedCell -Selected $Selected
 }
 
 function Read-PscCilInstructions {
     [OutputType([PscCilMethod])]
-    param([PscCilMethod]$Result,[byte[]]$Bytes,[AllowNull()][Reflection.MethodInfo]$Method,[switch]$BorrowedCell)
+    param([PscCilMethod]$Result,[byte[]]$Bytes,[AllowNull()][Reflection.MethodInfo]$Method,[switch]$BorrowedCell,[AllowEmptyCollection()][int[]]$Selected=@())
     $shape=$Result.Shape
     # Admit the concrete projection instruction family; extend only with tests.
     $allowed=[Collections.Generic.HashSet[string]]::new([string[]]('add add.ovf br br.s brfalse brfalse.s brtrue brtrue.s call callvirt castclass ceq cgt cgt.un clt conv.i4 conv.r4 conv.r8 div dup endfinally isinst ldarg.0 ldarg.1 ldarg.2 ldarg.3 ldarg ldarg.s ldc.i4 ldc.i4.m1 ldc.i4.0 ldc.i4.1 ldc.i4.2 ldc.i4.3 ldc.i4.4 ldc.i4.5 ldc.i4.6 ldc.i4.7 ldc.i4.8 ldc.i4.s ldc.r8 ldc.r4 ldc.i8 ldelem.r4 ldelem.ref ldfld ldlen ldloc.0 ldloc.1 ldloc.2 ldloc.3 ldloc.s ldloc ldnull leave leave.s mul mul.ovf neg newarr nop pop ret stelem.r4 stloc.0 stloc.1 stloc.2 stloc.3 stloc.s stloc sub sub.ovf'.Split(' ')),[StringComparer]::Ordinal)
     if($BorrowedCell){[void]$allowed.Add('ldind.r4');[void]$allowed.Add('stind.r4')}
+    if($Selected.Length){[void]$allowed.Add('conv.i8')}
     $list=[Collections.Generic.List[PscCilInstruction]]::new(); $i=0; $decoder=[PscCilByteCursor]::Create($Bytes)
     while ($i -lt $Bytes.Length) {
         $r=[PscCilByteCursor]::Next($decoder);$i=$r.Offset+$r.Opcode.Size; if (!$allowed.Contains($r.Opcode.Name)) { throw "Unsupported CIL opcode $($r.Opcode.Name) at $($r.Offset)." }
@@ -31984,6 +31989,7 @@ function Read-PscCilInstructions {
             $member=[Reflection.MemberInfo]$r.Operand
             # Import does not silently call back into the source assembly. No
             # private member visibility bypass, unmanaged pointer or generic context.
+            if ($member.Module -eq $Method.Module -and $member -is [Reflection.MethodInfo] -and $r.Opcode.Name -ceq 'call' -and $member.MetadataToken -in $Selected) { $r.OperandResolved=$true; $list.Add($r); continue }
             if ($member.Module.Assembly -eq $Method.Module.Assembly) { throw "Source assembly dependency not yet acquired: $member" }
             if ($member -is [type]) { Assert-PscCilType $member $Method.Module.Assembly }
             else { if (!$member.IsPublic) { throw "Inaccessible referenced member: $member" }; Assert-PscCilType $member.DeclaringType $Method.Module.Assembly }
@@ -32133,11 +32139,13 @@ function ConvertTo-PscIr([PscCilMethod]$Body) {
                 }
             }
             elseif($n -eq 'neg'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;$type=$ir.Types[$node.Inputs[0]];if($type -notin [int],[long],[float],[double]){throw 'Invalid neg operand'}}
-            elseif($n -in 'conv.i4','conv.r4','conv.r8'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;if($ir.Types[$node.Inputs[0]] -notin [int],[long],[float],[double],[IntPtr],[UIntPtr]){throw 'Invalid numeric conversion'};$type=[int];if($n -eq 'conv.r4'){$type=[float]}elseif($n -eq 'conv.r8'){$type=[double]}}
+            elseif($n -in 'conv.i4','conv.i8','conv.r4','conv.r8'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;if($ir.Types[$node.Inputs[0]] -notin [int],[long],[float],[double],[IntPtr],[UIntPtr]){throw 'Invalid numeric conversion'};$type=[int];if($n -eq 'conv.r4'){$type=[float]}elseif($n -eq 'conv.i8'){$type=[long]}elseif($n -eq 'conv.r8'){$type=[double]}}
             elseif($n -in 'call','callvirt'){
                 $m=[Reflection.MethodInfo]$c.Operand;$p=$m.GetParameters();$count=$p.Length;if(!$m.IsStatic){$count++};$node.Inputs=Pop-PscIrValues $stack $count $c.Offset;$at=0
                 if(!$m.IsStatic){Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $m.DeclaringType $c.Offset;$at++}
                 foreach($paramInfo in $p){Assert-PscIrAssignment $ir.Types[$node.Inputs[$at]] $paramInfo.ParameterType $c.Offset;$at++}
+                # A callee in the acquired module is a function of this program, not an outside member.
+                if($n -ceq 'call' -and $m.Module.ModuleVersionId -eq $Body.Shape.ModuleVersionId){$node.Operation='function.call'}
                 if($m.ReturnType -ne [void]){$type=Get-PscIrStorageType $m.ReturnType}
             }
             elseif($n -eq 'ldfld'){$f=[Reflection.FieldInfo]$c.Operand;$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $f.DeclaringType $c.Offset;$type=Get-PscIrStorageType $f.FieldType}
@@ -32194,13 +32202,13 @@ function ConvertTo-PscIr([PscCilMethod]$Body) {
     $ir.Types=$finalTypes
     return $ir
 }
-function Assert-PscScalarIr([PscIrMethod]$Ir,[switch]$BorrowedCell) {
+function Assert-PscScalarIr([PscIrMethod]$Ir,[switch]$BorrowedCell,[switch]$Native) {
     if($Ir.Source.Handlers.Length){throw 'Scalar lowering does not support exception regions'}
     foreach($t in @($Ir.Types)+@($Ir.Source.ParameterTypes)+@($Ir.Source.LocalTypes)+@($Ir.Source.ReturnType)){
         if($BorrowedCell -and $t -eq [float].MakeByRefType()){continue}
         if($t -notin [int],[long],[float],[double],[void]){throw "Scalar lowering does not admit $t"}
     }
-    foreach($block in $Ir.Blocks){foreach($n in $block.Instructions){if($BorrowedCell -and $n.Operation -in 'ldind.r4','stind.r4'){continue};if($n.Operation -notin 'arg','local.read','local.write','constant','add','sub','mul','div','add.ovf','sub.ovf','mul.ovf','ceq','clt','cgt','cgt.un','neg','conv.i4','conv.r4','conv.r8','jump','branch','return','pop','nop'){throw "Scalar lowering does not admit $($n.Operation)"}}}
+    foreach($block in $Ir.Blocks){foreach($n in $block.Instructions){if($Native -and $n.Operation -in 'function.call','conv.i8'){continue};if($BorrowedCell -and $n.Operation -in 'ldind.r4','stind.r4'){continue};if($n.Operation -notin 'arg','local.read','local.write','constant','add','sub','mul','div','add.ovf','sub.ovf','mul.ovf','ceq','clt','cgt','cgt.un','neg','conv.i4','conv.r4','conv.r8','jump','branch','return','pop','nop'){throw "Scalar lowering does not admit $($n.Operation)"}}}
 }
 function Write-PscIrEdge($IL,[PscIrEdge]$Edge,$Blocks,$Values,$Labels){
     $dest=$Blocks[$Edge.Target];foreach($id in $Edge.Arguments){$IL.Emit([Reflection.Emit.OpCodes]::Ldloc,$Values[$id])}
@@ -32241,10 +32249,43 @@ function Write-PscScalarIr([PscIrMethod]$Ir,[Reflection.Emit.MethodBuilder]$Buil
 # First direct native lowering realization: SysV x64 scalar leaf methods.
 # Stack slots are a conservative allocator. No managed addresses, native calls,
 # exceptions, unchecked substitutes for checked CIL, or CLR layout assumptions.
+class PscX64Function {
+    # One selected function: the exact declaration, its STS signature and its entry.
+    [string]$Name
+    [guid]$ModuleVersionId
+    [int]$MetadataToken
+    [object[]]$Parameters
+    [object]$Return
+    [int]$Offset
+    static [PscX64Function] Create([PscCilMethodShape]$Source,[object[]]$Parameters,[object]$Return){
+        $function=[PscX64Function]::new();$function.Name=$Source.Name;$function.ModuleVersionId=$Source.ModuleVersionId;$function.MetadataToken=$Source.MetadataToken
+        $function.Parameters=$Parameters;$function.Return=$Return;return $function
+    }
+}
+function ConvertTo-PscScriptTypeReferences([AllowEmptyCollection()][type[]]$Types){
+    # The single managed edge of native lowering. STS decides what each type means;
+    # a null referent is the absence of a value.
+    $references=[object[]]::new($Types.Length)
+    for($i=0;$i -lt $Types.Length;$i++){if($Types[$i] -eq [void]){continue};$reference=[ScriptTypeReference]::new();[ScriptTypeReference]::AcquireManaged($reference,$Types[$i]);$references[$i]=$reference}
+    return ,$references
+}
+function Find-PscX64Function([PscX64Function[]]$Functions,[object]$Operand){
+    # Declaration identity selects a callee; its name never does.
+    for($i=0;$i -lt $Functions.Length;$i++){if($Operand -is [Reflection.MethodInfo] -and $Functions[$i].MetadataToken -eq $Operand.MetadataToken -and $Functions[$i].ModuleVersionId -eq $Operand.Module.ModuleVersionId){return $i}}
+    throw "Native call target is not a selected function: $Operand"
+}
+function Get-PscX64StackOperation([object]$Type){
+    if($Type.Kind -eq [ScriptTypeReferenceKind]::I32){return '*32-stack'}
+    if($Type.Kind -eq [ScriptTypeReferenceKind]::I64){return '*64-stack'}
+    if($Type.Kind -eq [ScriptTypeReferenceKind]::F32){return '*ss-stack'}
+    if($Type.Kind -eq [ScriptTypeReferenceKind]::F64){return '*sd-stack'}
+    throw "No native stack storage for $($Type.Kind)"
+}
 class PscX64IrStep {
     [object]$Instruction
     [int]$Label=-1
     [int]$Target=-1
+    [int]$Function=-1
 }
 class PscX64IrPlan {
     [Collections.Generic.List[PscX64IrStep]]$Steps=[Collections.Generic.List[PscX64IrStep]]::new()
@@ -32253,66 +32294,84 @@ class PscX64IrPlan {
     [int]$ValueSlots
     [int]$EdgeSlots
 }
-function Add-PscX64IrStep([PscX64IrPlan]$Plan,[string]$Op,[int]$Dst=0,[int]$Src=0,[long]$Immediate=0,[int]$Target=-1){
-    $s=[PscX64IrStep]::new();$n=[PscNativeInstruction]::Create($Op);$n.Dst=$Dst;$n.Src=$Src;$n.Reg=$Dst;$n.Imm=$Immediate;$n.Disp=$Immediate;$s.Instruction=$n;$s.Target=$Target;$Plan.Steps.Add($s)
+function Add-PscX64IrStep([PscX64IrPlan]$Plan,[string]$Op,[int]$Dst=0,[int]$Src=0,[long]$Immediate=0,[int]$Target=-1,[int]$Function=-1){
+    $s=[PscX64IrStep]::new();$n=[PscNativeInstruction]::Create($Op);$n.Dst=$Dst;$n.Src=$Src;$n.Reg=$Dst;$n.Imm=$Immediate;$n.Disp=$Immediate;$s.Instruction=$n;$s.Target=$Target;$s.Function=$Function;$Plan.Steps.Add($s)
 }
 function Add-PscX64IrLabel([PscX64IrPlan]$Plan,[int]$Label){$s=[PscX64IrStep]::new();$s.Label=$Label;$Plan.Steps.Add($s)}
-function Add-PscX64IrLoad([PscX64IrPlan]$Plan,[type]$Type,[int]$Reg,[int]$Slot){
-    $op='load32-stack';if($Type -eq [double]){$op='loadsd-stack'}elseif($Type -eq [float]){$op='loadss-stack'};Add-PscX64IrStep $Plan $op $Reg 0 (8*$Slot)
+function Add-PscX64IrLoad([PscX64IrPlan]$Plan,[object]$Type,[int]$Reg,[int]$Slot){
+    $op=(Get-PscX64StackOperation $Type).Replace('*','load');Add-PscX64IrStep $Plan $op $Reg 0 (8*$Slot)
 }
-function Add-PscX64IrStore([PscX64IrPlan]$Plan,[type]$Type,[int]$Reg,[int]$Slot){
-    $op='store32-stack';if($Type -eq [double]){$op='storesd-stack'}elseif($Type -eq [float]){$op='storess-stack'};Add-PscX64IrStep $Plan $op 0 $Reg (8*$Slot)
+function Add-PscX64IrStore([PscX64IrPlan]$Plan,[object]$Type,[int]$Reg,[int]$Slot){
+    $op=(Get-PscX64StackOperation $Type).Replace('*','store');Add-PscX64IrStep $Plan $op 0 $Reg (8*$Slot)
 }
-function Add-PscX64IrEdge([PscX64IrPlan]$Plan,[PscIrMethod]$Ir,[PscIrEdge]$Edge,$Blocks,[int]$ValueBase,[int]$EdgeBase){
+function Add-PscX64IrEdge([PscX64IrPlan]$Plan,[object[]]$Types,[PscIrEdge]$Edge,$Blocks,[int]$ValueBase,[int]$EdgeBase){
     $dest=$Blocks[$Edge.Target]
     # Stage all incoming values before copying into block parameters. This is a
     # parallel edge transfer even on a backedge with overlapping slot identities.
-    for($i=0;$i -lt $Edge.Arguments.Length;$i++){$id=$Edge.Arguments[$i];Add-PscX64IrLoad $Plan $Ir.Types[$id] 0 ($ValueBase+$id);Add-PscX64IrStore $Plan $Ir.Types[$id] 0 ($EdgeBase+$i)}
-    for($i=0;$i -lt $dest.Parameters.Length;$i++){$id=$dest.Parameters[$i];Add-PscX64IrLoad $Plan $Ir.Types[$id] 0 ($EdgeBase+$i);Add-PscX64IrStore $Plan $Ir.Types[$id] 0 ($ValueBase+$id)}
+    for($i=0;$i -lt $Edge.Arguments.Length;$i++){$id=$Edge.Arguments[$i];Add-PscX64IrLoad $Plan $Types[$id] 0 ($ValueBase+$id);Add-PscX64IrStore $Plan $Types[$id] 0 ($EdgeBase+$i)}
+    for($i=0;$i -lt $dest.Parameters.Length;$i++){$id=$dest.Parameters[$i];Add-PscX64IrLoad $Plan $Types[$id] 0 ($EdgeBase+$i);Add-PscX64IrStore $Plan $Types[$id] 0 ($ValueBase+$id)}
     Add-PscX64IrStep $Plan 'jmp' -Target $Edge.Target
 }
-function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell,[switch]$WindowsX64){
+function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell,[switch]$WindowsX64,[AllowEmptyCollection()][PscX64Function[]]$Functions=@()){
     # Windows uses ordinal argument slots, unlike SysV's independent banks.
     # This profile is deliberately leaf-only: no calls or borrowed
     # cell (the existing indirect encoder uses the SysV RDI convention).
     if($WindowsX64 -and $BorrowedCell){throw 'Win64 borrowed cell is not admitted'}
-    Assert-PscScalarIr $Ir -BorrowedCell:$BorrowedCell
-    $signature=[type[]]@($Ir.Source.ParameterTypes);$returnType=$Ir.Source.ReturnType
-    $cellType=[float].MakeByRefType()
+    if($Functions.Length -and ($WindowsX64 -or $BorrowedCell)){throw 'Native calls require the plain SysV profile'}
+    Assert-PscScalarIr $Ir -BorrowedCell:$BorrowedCell -Native
+    # Managed types end here. Every later decision reads the STS referents.
+    $signature=ConvertTo-PscScriptTypeReferences $Ir.Source.ParameterTypes
+    $locals=ConvertTo-PscScriptTypeReferences $Ir.Source.LocalTypes
+    $types=ConvertTo-PscScriptTypeReferences $Ir.Types.ToArray()
+    $returnType=(ConvertTo-PscScriptTypeReferences @($Ir.Source.ReturnType))[0]
+    $i32=[ScriptTypeReference]::Signed(32);$i64=[ScriptTypeReference]::Signed(64);$f32=[ScriptTypeReference]::Floating(32);$f64=[ScriptTypeReference]::Floating(64)
+    $integers=@([ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::I64);$floats=@([ScriptTypeReferenceKind]::F32,[ScriptTypeReferenceKind]::F64)
+    $wide=@([ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64)
     if($BorrowedCell){
-        if(!$signature.Length -or $signature[0] -ne $cellType){throw 'Borrowed-cell leaf requires a first float& parameter'}
-        for($i=1;$i -lt $signature.Length;$i++){if($signature[$i].IsByRef){throw 'Only one borrowed cell is admitted'}}
-        foreach($localType in $Ir.Source.LocalTypes){if($localType.IsByRef){throw 'Borrowed cell cannot be stored in locals'}}
-        if($returnType.IsByRef){throw 'Borrowed cell cannot escape as return value'}
+        if(!$signature.Length -or $null -eq $signature[0] -or $signature[0].Kind -ne [ScriptTypeReferenceKind]::Clr){throw 'Borrowed-cell leaf requires a first float& parameter'}
+        for($i=1;$i -lt $signature.Length;$i++){if($signature[$i].Kind -eq [ScriptTypeReferenceKind]::Clr){throw 'Only one borrowed cell is admitted'}}
+        foreach($local in $locals){if($local.Kind -eq [ScriptTypeReferenceKind]::Clr){throw 'Borrowed cell cannot be stored in locals'}}
+        if($null -ne $returnType -and $returnType.Kind -eq [ScriptTypeReferenceKind]::Clr){throw 'Borrowed cell cannot escape as return value'}
     }
-    foreach($t in @($signature)+@($Ir.Source.LocalTypes)+@($Ir.Types)+@($returnType)){
-        if($BorrowedCell -and $t -eq $cellType){continue};if($t -notin [int],[float],[double],[void]){throw "SysV leaf does not admit $t"}
+    foreach($t in @($signature)+@($locals)+@($types)){
+        if($null -eq $t){throw 'SysV leaf does not admit an untyped value'}
+        if($BorrowedCell -and $t.Kind -eq [ScriptTypeReferenceKind]::Clr){continue}
+        if($t.Kind -notin $integers -and $t.Kind -notin $floats){throw "SysV leaf does not admit $($t.Kind)"}
     }
     # The cell is never materialized into a virtual-value slot. Each indirect
     # instruction must consume a direct, block-local ldarg.0 identity.
     $cellValues=[Collections.Generic.HashSet[int]]::new()
     foreach($b in $Ir.Blocks){
-        foreach($id in $b.Parameters){if($Ir.Types[$id].IsByRef){throw 'Borrowed cell cannot cross an IR edge'}}
-        foreach($n in $b.Instructions){if($n.Result -ge 0 -and $Ir.Types[$n.Result].IsByRef){if(!$BorrowedCell -or $n.Operation -ne 'arg' -or [int]$n.Operand -ne 0){throw 'Borrowed cell origin not admitted'};[void]$cellValues.Add($n.Result)}}
+        foreach($id in $b.Parameters){if($types[$id].Kind -eq [ScriptTypeReferenceKind]::Clr){throw 'Borrowed cell cannot cross an IR edge'}}
+        foreach($n in $b.Instructions){if($n.Result -ge 0 -and $types[$n.Result].Kind -eq [ScriptTypeReferenceKind]::Clr){if(!$BorrowedCell -or $n.Operation -ne 'arg' -or [int]$n.Operand -ne 0){throw 'Borrowed cell origin not admitted'};[void]$cellValues.Add($n.Result)}}
     }
-    if(!$Ir.Source.InitLocals -and $Ir.Source.LocalTypes.Length){throw 'Uninitialized local storage not admitted by native leaf'}
+    if(!$Ir.Source.InitLocals -and $locals.Length){throw 'Uninitialized local storage not admitted by native leaf'}
+    $calls=$false
     foreach($b in $Ir.Blocks){foreach($n in $b.Instructions){
-        for($i=0;$i -lt $n.Inputs.Length;$i++){if($Ir.Types[$n.Inputs[$i]].IsByRef -and (!$BorrowedCell -or $i -ne 0 -or $n.Operation -notin 'ldind.r4','stind.r4' -or !$cellValues.Contains($n.Inputs[$i]))){throw 'Borrowed cell use would escape the admitted indirect operation'}}
+        for($i=0;$i -lt $n.Inputs.Length;$i++){if($types[$n.Inputs[$i]].Kind -eq [ScriptTypeReferenceKind]::Clr -and (!$BorrowedCell -or $i -ne 0 -or $n.Operation -notin 'ldind.r4','stind.r4' -or !$cellValues.Contains($n.Inputs[$i]))){throw 'Borrowed cell use would escape the admitted indirect operation'}}
         if($BorrowedCell -and $n.Operation -in 'ldind.r4','stind.r4'){continue}
-        if($n.Operation -notin 'arg','local.read','local.write','constant','add','sub','mul','div','ceq','clt','cgt','conv.r4','conv.r8','jump','branch','return','pop','nop'){throw "SysV leaf does not admit $($n.Operation) at CIL $($n.Offset)"}
-        if($n.Operation -in 'ceq','clt','cgt','branch' -and $Ir.Types[$n.Inputs[0]] -ne [int]){throw 'Native floating comparison not yet admitted'}
-        if($n.Operation -eq 'div' -and $Ir.Types[$n.Result] -notin [float],[double]){throw 'Native integer division needs exception realization'}
-        if($n.Operation -in 'add','sub','mul','div' -and $Ir.Types[$n.Inputs[0]] -ne $Ir.Types[$n.Inputs[1]]){throw 'Mixed precision arithmetic requires explicit conversion'}
-        if($n.Operation -eq 'local.write' -and $Ir.Types[$n.Inputs[0]] -ne $Ir.Source.LocalTypes[[int]$n.Operand]){throw 'Mixed precision local write requires explicit conversion'}
-        if($n.Operation -eq 'return' -and $n.Inputs.Length -and $Ir.Types[$n.Inputs[0]] -ne $returnType){throw 'Mixed precision return requires explicit conversion'}
+        if($n.Operation -eq 'function.call'){
+            $callee=$Functions[(Find-PscX64Function $Functions $n.Operand)];$calls=$true
+            for($i=0;$i -lt $n.Inputs.Length;$i++){if(![ScriptTypeReference]::Same($types[$n.Inputs[$i]],$callee.Parameters[$i])){throw 'Mixed precision call argument requires explicit conversion'}}
+            continue
+        }
+        if($n.Operation -notin 'arg','local.read','local.write','constant','add','sub','mul','div','add.ovf','sub.ovf','mul.ovf','ceq','clt','cgt','neg','conv.i4','conv.i8','conv.r4','conv.r8','jump','branch','return','pop','nop'){throw "SysV leaf does not admit $($n.Operation) at CIL $($n.Offset)"}
+        $integer=$n.Inputs.Length -and $types[$n.Inputs[0]].Kind -in $integers
+        if($n.Operation -in 'ceq','clt','cgt','branch' -and !$integer){throw 'Native floating comparison not yet admitted'}
+        if($n.Operation -in 'neg','conv.i4','conv.i8' -and !$integer){throw "Native floating $($n.Operation) not yet admitted"}
+        if($n.Operation -in 'conv.r4','conv.r8' -and $types[$n.Inputs[0]].Kind -eq [ScriptTypeReferenceKind]::I64){throw 'Native I64 to floating conversion not yet admitted'}
+        if($n.Operation -eq 'div' -and $integer){throw 'Native integer division needs exception realization'}
+        if($n.Inputs.Length -eq 2 -and ![ScriptTypeReference]::Same($types[$n.Inputs[0]],$types[$n.Inputs[1]])){throw 'Mixed precision arithmetic requires explicit conversion'}
+        if($n.Operation -eq 'local.write' -and ![ScriptTypeReference]::Same($types[$n.Inputs[0]],$locals[[int]$n.Operand])){throw 'Mixed precision local write requires explicit conversion'}
+        if($n.Operation -eq 'return' -and $n.Inputs.Length -and ![ScriptTypeReference]::Same($types[$n.Inputs[0]],$returnType)){throw 'Mixed precision return requires explicit conversion'}
     }}
-    $plan=[PscX64IrPlan]::new();$argCount=$signature.Length;$localBase=$argCount;$valueBase=$localBase+$Ir.Source.LocalTypes.Length;$edgeBase=$valueBase+$Ir.Types.Count;$plan.ValueSlots=$Ir.Types.Count
+    $plan=[PscX64IrPlan]::new();$argCount=$signature.Length;$localBase=$argCount;$valueBase=$localBase+$locals.Length;$edgeBase=$valueBase+$types.Length;$plan.ValueSlots=$types.Length
     $maxEdge=0;$blocks=[Collections.Generic.Dictionary[int,PscIrBlock]]::new()
     foreach($b in $Ir.Blocks){$blocks.Add($b.Offset,$b);$maxEdge=[Math]::Max($maxEdge,$b.Parameters.Length)}
     $plan.EdgeSlots=$maxEdge;$plan.FrameBytes=(8*($edgeBase+$maxEdge)+15) -band (-bnot 15)
-    # Win64 arrives with RSP mod 16 = 8. A frame-bearing function must
-    # align the body and requires unwind metadata when linked into a PE.
-    if($WindowsX64){$plan.FrameBytes+=8}
+    # Both ABIs arrive with RSP mod 16 = 8. A function that calls must align
+    # its body. Win64 also requires unwind metadata when linked into a PE.
+    if($WindowsX64 -or $calls){$plan.FrameBytes+=8}
     if($plan.FrameBytes -gt 4096){throw 'Native leaf frame exceeds 4096-byte admission limit'}
     $integerRegisters=[int[]]@(7,6,2,1,8,9);$integerAt=0;$fpAt=0
     Add-PscX64IrStep $plan 'sub-rsp32' -Immediate $plan.FrameBytes
@@ -32320,7 +32379,7 @@ function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell,[switch]$
         if($WindowsX64){
             if($i -lt 4){
                 [int[]]$winRegisters=@(1,2,8,9)
-                if($signature[$i] -eq [int]){Add-PscX64IrStore $plan ([int]) $winRegisters[$i] $i}
+                if($signature[$i].Kind -in $integers){Add-PscX64IrStore $plan $signature[$i] $winRegisters[$i] $i}
                 else{Add-PscX64IrStore $plan $signature[$i] $i $i}
             }else{
                 # After saving the first four register arguments, copy each
@@ -32332,62 +32391,88 @@ function ConvertTo-PscX64IrPlan([PscIrMethod]$Ir,[switch]$BorrowedCell,[switch]$
             }
             continue
         }
-        if($BorrowedCell -and $signature[$i] -eq $cellType){$integerAt++;continue}
-        if($signature[$i] -eq [int]){if($integerAt -ge $integerRegisters.Length){throw 'Stack-passed integer arguments not yet admitted'};Add-PscX64IrStore $plan ([int]) $integerRegisters[$integerAt] $i;$integerAt++}
+        if($signature[$i].Kind -eq [ScriptTypeReferenceKind]::Clr){$integerAt++;continue}
+        if($signature[$i].Kind -in $integers){if($integerAt -ge $integerRegisters.Length){throw 'Stack-passed integer arguments not yet admitted'};Add-PscX64IrStore $plan $signature[$i] $integerRegisters[$integerAt] $i;$integerAt++}
         else{if($fpAt -ge 8){throw 'Stack-passed floating arguments not yet admitted'};Add-PscX64IrStore $plan $signature[$i] $fpAt $i;$fpAt++}
     }
-    if($Ir.Source.LocalTypes.Length){Add-PscX64IrStep $plan 'xor32' 0;for($i=0;$i -lt $Ir.Source.LocalTypes.Length;$i++){Add-PscX64IrStore $plan ([int]) 0 ($localBase+$i);if($Ir.Source.LocalTypes[$i] -eq [double]){Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate (8*($localBase+$i)+4)}}}
-    $nextLabel=$Ir.Source.Length+1
+    if($locals.Length){Add-PscX64IrStep $plan 'xor32' 0;for($i=0;$i -lt $locals.Length;$i++){Add-PscX64IrStore $plan $i32 0 ($localBase+$i);if($locals[$i].Kind -in $wide){Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate (8*($localBase+$i)+4)}}}
+    $nextLabel=$Ir.Source.Length+1;$trap=-1
     foreach($b in $Ir.Blocks){
         Add-PscX64IrLabel $plan $b.Offset;$terminated=$false
         foreach($n in $b.Instructions){
             $op=$n.Operation
             if($op -eq 'nop' -or $op -eq 'pop'){continue}
             if($BorrowedCell -and $op -eq 'arg' -and $cellValues.Contains($n.Result)){continue}
-            if($op -eq 'ldind.r4'){Add-PscX64IrStep $plan 'loadss-cell';Add-PscX64IrStore $plan ([float]) 0 ($valueBase+$n.Result);continue}
-            if($op -eq 'stind.r4'){Add-PscX64IrLoad $plan ([float]) 0 ($valueBase+$n.Inputs[1]);Add-PscX64IrStep $plan 'storess-cell';continue}
-            if($op -eq 'jump'){Add-PscX64IrEdge $plan $Ir $b.Edges[0] $blocks $valueBase $edgeBase;$terminated=$true;continue}
+            if($op -eq 'ldind.r4'){Add-PscX64IrStep $plan 'loadss-cell';Add-PscX64IrStore $plan $f32 0 ($valueBase+$n.Result);continue}
+            if($op -eq 'stind.r4'){Add-PscX64IrLoad $plan $f32 0 ($valueBase+$n.Inputs[1]);Add-PscX64IrStep $plan 'storess-cell';continue}
+            if($op -eq 'jump'){Add-PscX64IrEdge $plan $types $b.Edges[0] $blocks $valueBase $edgeBase;$terminated=$true;continue}
             if($op -eq 'branch'){
-                Add-PscX64IrLoad $plan ([int]) 0 ($valueBase+$n.Inputs[0]);Add-PscX64IrStep $plan 'test32' 0
+                $id=$n.Inputs[0];$test='test32';if($types[$id].Kind -eq $i64.Kind){$test='test64'}
+                Add-PscX64IrLoad $plan $types[$id] 0 ($valueBase+$id);Add-PscX64IrStep $plan $test 0
                 $j='jnz';if($n.Opcode.Name.StartsWith('brfalse')){$j='jz'};$take=$nextLabel;$nextLabel++;Add-PscX64IrStep $plan $j -Target $take
-                Add-PscX64IrEdge $plan $Ir $b.Edges[1] $blocks $valueBase $edgeBase;Add-PscX64IrLabel $plan $take;Add-PscX64IrEdge $plan $Ir $b.Edges[0] $blocks $valueBase $edgeBase;$terminated=$true;continue
+                Add-PscX64IrEdge $plan $types $b.Edges[1] $blocks $valueBase $edgeBase;Add-PscX64IrLabel $plan $take;Add-PscX64IrEdge $plan $types $b.Edges[0] $blocks $valueBase $edgeBase;$terminated=$true;continue
             }
             if($op -eq 'return'){
                 if($n.Inputs.Length){Add-PscX64IrLoad $plan $returnType 0 ($valueBase+$n.Inputs[0])}
                 Add-PscX64IrStep $plan 'add-rsp32' -Immediate $plan.FrameBytes;Add-PscX64IrStep $plan 'ret';$terminated=$true;continue
             }
-            if($op -eq 'local.write'){$id=$n.Inputs[0];Add-PscX64IrLoad $plan $Ir.Types[$id] 0 ($valueBase+$id);Add-PscX64IrStore $plan $Ir.Types[$id] 0 ($localBase+[int]$n.Operand);continue}
-            $type=$Ir.Types[$n.Result]
+            if($op -eq 'local.write'){$id=$n.Inputs[0];Add-PscX64IrLoad $plan $types[$id] 0 ($valueBase+$id);Add-PscX64IrStore $plan $types[$id] 0 ($localBase+[int]$n.Operand);continue}
+            if($op -eq 'function.call'){
+                $ordinal=Find-PscX64Function $Functions $n.Operand;$integerAt=0;$fpAt=0
+                foreach($id in $n.Inputs){
+                    if($types[$id].Kind -in $integers){if($integerAt -ge $integerRegisters.Length){throw 'Stack-passed integer arguments not yet admitted'};Add-PscX64IrLoad $plan $types[$id] $integerRegisters[$integerAt] ($valueBase+$id);$integerAt++}
+                    else{if($fpAt -ge 8){throw 'Stack-passed floating arguments not yet admitted'};Add-PscX64IrLoad $plan $types[$id] $fpAt ($valueBase+$id);$fpAt++}
+                }
+                Add-PscX64IrStep $plan 'call-rel' -Function $ordinal
+                if($n.Result -ge 0){
+                    if(![ScriptTypeReference]::Same($types[$n.Result],$Functions[$ordinal].Return)){throw 'Native call result differs from the selected function'}
+                    Add-PscX64IrStore $plan $types[$n.Result] 0 ($valueBase+$n.Result)
+                }
+                continue
+            }
+            $type=$types[$n.Result]
             if($op -eq 'arg'){Add-PscX64IrLoad $plan $type 0 ([int]$n.Operand)}
             elseif($op -eq 'local.read'){Add-PscX64IrLoad $plan $type 0 ($localBase+[int]$n.Operand)}
             elseif($op -eq 'constant'){
-                if($type -eq [double]){[byte[]]$bits=[BitConverter]::GetBytes([double]$n.Operand);$disp=8*($valueBase+$n.Result);Add-PscX64IrStep $plan 'movimm32' 0 -Immediate ([BitConverter]::ToInt32($bits,0));Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate $disp;Add-PscX64IrStep $plan 'movimm32' 0 -Immediate ([BitConverter]::ToInt32($bits,4));Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate ($disp+4);continue}
-                if($type -eq [float]){Add-PscX64IrStep $plan 'movimm32' 0 -Immediate ([BitConverter]::SingleToInt32Bits([float]$n.Operand));Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate (8*($valueBase+$n.Result));continue}
+                if($type.Kind -in $wide){[byte[]]$bits=[BitConverter]::GetBytes([long]0);if($type.Kind -eq $f64.Kind){$bits=[BitConverter]::GetBytes([double]$n.Operand)}else{$bits=[BitConverter]::GetBytes([long]$n.Operand)};$disp=8*($valueBase+$n.Result);Add-PscX64IrStep $plan 'movimm32' 0 -Immediate ([BitConverter]::ToInt32($bits,0));Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate $disp;Add-PscX64IrStep $plan 'movimm32' 0 -Immediate ([BitConverter]::ToInt32($bits,4));Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate ($disp+4);continue}
+                if($type.Kind -eq $f32.Kind){Add-PscX64IrStep $plan 'movimm32' 0 -Immediate ([BitConverter]::SingleToInt32Bits([float]$n.Operand));Add-PscX64IrStep $plan 'store32-stack' -Src 0 -Immediate (8*($valueBase+$n.Result));continue}
                 Add-PscX64IrStep $plan 'movimm32' 0 -Immediate ([int]$n.Operand)
             }
             elseif($op -in 'conv.r4','conv.r8'){
-                $a=$n.Inputs[0];$from=$Ir.Types[$a];Add-PscX64IrLoad $plan $from 0 ($valueBase+$a)
-                if($from -eq [int]){$conv='cvtsi2sd';if($type -eq [float]){$conv='cvtsi2ss'};Add-PscX64IrStep $plan $conv 0 0}
-                elseif($from -ne $type){$conv='cvtsd2ss';if($type -eq [double]){$conv='cvtss2sd'};Add-PscX64IrStep $plan $conv 0 0}
+                $a=$n.Inputs[0];$from=$types[$a];Add-PscX64IrLoad $plan $from 0 ($valueBase+$a)
+                if($from.Kind -eq $i32.Kind){$conv='cvtsi2sd';if($type.Kind -eq $f32.Kind){$conv='cvtsi2ss'};Add-PscX64IrStep $plan $conv 0 0}
+                elseif($from.Kind -ne $type.Kind){$conv='cvtsd2ss';if($type.Kind -eq $f64.Kind){$conv='cvtss2sd'};Add-PscX64IrStep $plan $conv 0 0}
             }
+            # Narrowing reads the low word of the slot; widening extends its sign.
+            elseif($op -eq 'conv.i4'){Add-PscX64IrLoad $plan $i32 0 ($valueBase+$n.Inputs[0])}
+            elseif($op -eq 'conv.i8'){$a=$n.Inputs[0];Add-PscX64IrLoad $plan $types[$a] 0 ($valueBase+$a);if($types[$a].Kind -eq $i32.Kind){Add-PscX64IrStep $plan 'movsxd' 0 0}}
+            elseif($op -eq 'neg'){$width='32';if($type.Kind -eq $i64.Kind){$width='64'};Add-PscX64IrLoad $plan $type 1 ($valueBase+$n.Inputs[0]);Add-PscX64IrStep $plan 'xor32' 0;Add-PscX64IrStep $plan ('sub'+$width) 0 1}
             else{
-                $a=$n.Inputs[0];$z=$n.Inputs[1];$operandType=$Ir.Types[$a];Add-PscX64IrLoad $plan $operandType 0 ($valueBase+$a);Add-PscX64IrLoad $plan $operandType 1 ($valueBase+$z)
+                $a=$n.Inputs[0];$z=$n.Inputs[1];$operand=$types[$a];Add-PscX64IrLoad $plan $operand 0 ($valueBase+$a);Add-PscX64IrLoad $plan $operand 1 ($valueBase+$z)
+                $width='32';if($operand.Kind -eq $i64.Kind){$width='64'}
                 if($op -in 'ceq','clt','cgt'){
-                    Add-PscX64IrStep $plan 'cmp32' 0 1;$cc='sete-al';if($op -eq 'clt'){$cc='setl-al'}elseif($op -eq 'cgt'){$cc='setg-al'};Add-PscX64IrStep $plan $cc;Add-PscX64IrStep $plan 'movzx-eax-al'
-                }elseif($operandType -eq [double]){Add-PscX64IrStep $plan ($op+'sd') 0 1}elseif($operandType -eq [float]){Add-PscX64IrStep $plan ($op+'ss') 0 1}
-                else{$machineOp=$op+'32';if($op -eq 'mul'){$machineOp='imul32'};Add-PscX64IrStep $plan $machineOp 0 1}
+                    Add-PscX64IrStep $plan ('cmp'+$width) 0 1;$cc='sete-al';if($op -eq 'clt'){$cc='setl-al'}elseif($op -eq 'cgt'){$cc='setg-al'};Add-PscX64IrStep $plan $cc;Add-PscX64IrStep $plan 'movzx-eax-al'
+                }elseif($operand.Kind -eq $f64.Kind){Add-PscX64IrStep $plan ($op+'sd') 0 1}elseif($operand.Kind -eq $f32.Kind){Add-PscX64IrStep $plan ($op+'ss') 0 1}
+                else{
+                    # Checked arithmetic stops the process on overflow. This path has no
+                    # exception realization, so it never returns a wrapped value.
+                    $checked=$op.EndsWith('.ovf');$name=$op;if($checked){$name=$op.Substring(0,$op.Length-4)}
+                    if($name -eq 'mul'){$name='imul'};Add-PscX64IrStep $plan ($name+$width) 0 1
+                    if($checked){if($trap -lt 0){$trap=$nextLabel;$nextLabel++};Add-PscX64IrStep $plan 'jo' -Target $trap}
+                }
             }
             Add-PscX64IrStore $plan $type 0 ($valueBase+$n.Result)
         }
-        if(!$terminated){Add-PscX64IrEdge $plan $Ir $b.Edges[0] $blocks $valueBase $edgeBase}
+        if(!$terminated){Add-PscX64IrEdge $plan $types $b.Edges[0] $blocks $valueBase $edgeBase}
     }
+    if($trap -ge 0){Add-PscX64IrLabel $plan $trap;Add-PscX64IrStep $plan 'ud2'}
     return $plan
 }
-function ConvertTo-PscX64IrBytes([PscX64IrPlan]$Plan){
+function ConvertTo-PscX64IrBytes([PscX64IrPlan]$Plan,[AllowEmptyCollection()][PscX64Function[]]$Functions=@(),[int]$Base=0){
     $offsets=[Collections.Generic.Dictionary[int,int]]::new();$pc=0
     foreach($s in $Plan.Steps){if($s.Label -ge 0){$offsets.Add($s.Label,$pc)}else{$pc+=([PscNativeEncoding]::X64($s.Instruction,0)).Length}}
     $result=[Collections.Generic.List[byte]]::new();$pc=0
-    foreach($s in $Plan.Steps){if($s.Label -ge 0){continue};$n=$s.Instruction;$size=([PscNativeEncoding]::X64($n,0)).Length;$disp=0L;if($s.Target -ge 0){$disp=$offsets[$s.Target]-($pc+$size)};$bytes=[PscNativeEncoding]::X64($n,$disp);if($bytes.Length -ne $size){throw 'Unstable instruction width'};$result.AddRange($bytes);$pc+=$size}
+    foreach($s in $Plan.Steps){if($s.Label -ge 0){continue};$n=$s.Instruction;$size=([PscNativeEncoding]::X64($n,0)).Length;$disp=0L;if($s.Target -ge 0){$disp=$offsets[$s.Target]-($pc+$size)}elseif($s.Function -ge 0){$disp=$Functions[$s.Function].Offset-($Base+$pc+$size)};$bytes=[PscNativeEncoding]::X64($n,$disp);if($bytes.Length -ne $size){throw 'Unstable instruction width'};$result.AddRange($bytes);$pc+=$size}
     $Plan.CodeBytes=$result.Count;return ,$result.ToArray()
 }
 # Adapt the donor ABI-check discipline to the emitted leaf domain. Decode bytes,
@@ -32396,60 +32481,83 @@ class PscX64LeafState {
     [int]$Depth
     [bool]$Flags
     [bool]$Al
+    [bool]$Overflow
+    [Collections.Generic.HashSet[int]]$Wide=[Collections.Generic.HashSet[int]]::new()
     [Collections.Generic.HashSet[int]]$Gpr=[Collections.Generic.HashSet[int]]::new()
     [Collections.Generic.HashSet[int]]$Xmm=[Collections.Generic.HashSet[int]]::new()
     [Collections.Generic.HashSet[int]]$Words=[Collections.Generic.HashSet[int]]::new()
     [PscX64LeafState] Copy(){
-        $s=[PscX64LeafState]::new();$s.Depth=$this.Depth;$s.Flags=$this.Flags;$s.Al=$this.Al;$s.Gpr.UnionWith($this.Gpr);$s.Xmm.UnionWith($this.Xmm);$s.Words.UnionWith($this.Words);return $s
+        $s=[PscX64LeafState]::new();$s.Depth=$this.Depth;$s.Flags=$this.Flags;$s.Al=$this.Al;$s.Overflow=$this.Overflow;$s.Wide.UnionWith($this.Wide);$s.Gpr.UnionWith($this.Gpr);$s.Xmm.UnionWith($this.Xmm);$s.Words.UnionWith($this.Words);return $s
     }
     [bool] Intersect([PscX64LeafState]$Other){
         if($this.Depth -ne $Other.Depth){throw 'Stack-depth mismatch at native join'}
-        $before=$this.Gpr.Count+$this.Xmm.Count+$this.Words.Count;$priorFlags=$this.Flags;$priorAl=$this.Al
-        $this.Gpr.IntersectWith($Other.Gpr);$this.Xmm.IntersectWith($Other.Xmm);$this.Words.IntersectWith($Other.Words);$this.Flags=$this.Flags -and $Other.Flags;$this.Al=$this.Al -and $Other.Al
-        return $before -ne ($this.Gpr.Count+$this.Xmm.Count+$this.Words.Count) -or $priorFlags -ne $this.Flags -or $priorAl -ne $this.Al
+        $before=$this.Gpr.Count+$this.Xmm.Count+$this.Words.Count+$this.Wide.Count;$priorOverflow=$this.Overflow;$priorFlags=$this.Flags;$priorAl=$this.Al
+        $this.Gpr.IntersectWith($Other.Gpr);$this.Wide.IntersectWith($Other.Wide);$this.Overflow=$this.Overflow -and $Other.Overflow;$this.Xmm.IntersectWith($Other.Xmm);$this.Words.IntersectWith($Other.Words);$this.Flags=$this.Flags -and $Other.Flags;$this.Al=$this.Al -and $Other.Al
+        return $before -ne ($this.Gpr.Count+$this.Xmm.Count+$this.Words.Count+$this.Wide.Count) -or $priorOverflow -ne $this.Overflow -or $priorFlags -ne $this.Flags -or $priorAl -ne $this.Al
     }
 }
-function Test-PscX64LeafAbi([byte[]]$Code,[int]$FrameBytes,[int]$IntegerArguments=0,[int]$FloatArguments=0,[string]$ReturnKind='I32',[switch]$BorrowedCell){
+function Test-PscX64LeafAbi([byte[]]$Code,[int]$FrameBytes,[int]$IntegerArguments=0,[int]$FloatArguments=0,[string]$ReturnKind='I32',[switch]$BorrowedCell,[int]$WideArguments=0,[AllowEmptyCollection()][PscX64Function[]]$Functions=@(),[int]$Base=0){
     if($BorrowedCell -and $IntegerArguments -lt 1){throw 'Borrowed cell requires the first integer-class ABI argument'}
-    if($IntegerArguments -lt 0 -or $IntegerArguments -gt 6 -or $FloatArguments -lt 0 -or $FloatArguments -gt 8 -or $ReturnKind -notin 'I32','F32','F64','Void'){throw 'Invalid SysV leaf signature'}
-    $decoded=[Collections.Generic.Dictionary[int,object]]::new();$pc=0
-    while($pc -lt $Code.Length){$d=[PscNativeEncoding]::ReadX64($Code,$pc);if($d.Length -le 0 -or $d.Length -gt $Code.Length-$pc){throw 'Bad instruction length'};$decoded.Add($pc,$d);$pc+=$d.Length}
-    if(!$decoded.Count -or $decoded[0].Op -ne 'sub-rsp32' -or $decoded[0].Imm -ne $FrameBytes -or $FrameBytes -lt 0 -or ($FrameBytes -band 15) -ne 0 -or $FrameBytes -gt 4096){throw 'Invalid leaf frame prologue'}
+    if($IntegerArguments -lt 0 -or $IntegerArguments -gt 6 -or $FloatArguments -lt 0 -or $FloatArguments -gt 8 -or $ReturnKind -notin 'I32','I64','F32','F64','Void'){throw 'Invalid SysV leaf signature'}
+    $decoded=[Collections.Generic.Dictionary[int,object]]::new();$pc=0;$alignment=0
+    while($pc -lt $Code.Length){$d=[PscNativeEncoding]::ReadX64($Code,$pc);if($d.Length -le 0 -or $d.Length -gt $Code.Length-$pc){throw 'Bad instruction length'};$decoded.Add($pc,$d);$pc+=$d.Length;if($d.Op -eq 'call-rel'){$alignment=8}}
+    if(!$decoded.Count -or $decoded[0].Op -ne 'sub-rsp32' -or $decoded[0].Imm -ne $FrameBytes -or $FrameBytes -lt 0 -or ($FrameBytes -band 15) -ne $alignment -or $FrameBytes -gt 4096){throw 'Invalid leaf frame prologue'}
     $gpr=[int[]]@(0,1,2,6,7,8,9,10,11);$abiArgs=[int[]]@(7,6,2,1,8,9)
     $states=[Collections.Generic.Dictionary[int,PscX64LeafState]]::new();$start=[PscX64LeafState]::new()
-    for($i=0;$i -lt $IntegerArguments;$i++){[void]$start.Gpr.Add($abiArgs[$i])};for($i=0;$i -lt $FloatArguments;$i++){[void]$start.Xmm.Add($i)}
+    for($i=0;$i -lt $IntegerArguments;$i++){[void]$start.Gpr.Add($abiArgs[$i]);if($WideArguments -band (1 -shl $i)){[void]$start.Wide.Add($abiArgs[$i])}};for($i=0;$i -lt $FloatArguments;$i++){[void]$start.Xmm.Add($i)}
     $states.Add(0,$start);$q=[Collections.Generic.Queue[int]]::new();$q.Enqueue(0);$returns=0
     while($q.Count){$pc=$q.Dequeue();$d=$decoded[$pc];$s=$states[$pc].Copy();$next=$pc+$d.Length;$targets=[Collections.Generic.List[int]]::new()
         switch($d.Op){
-            'sub-rsp32'{if($pc -ne 0 -or $s.Depth -ne 0){throw 'Unexpected stack allocation'};$s.Depth+=[int]$d.Imm;$s.Flags=$true}
-            'add-rsp32'{if($s.Depth -ne $FrameBytes -or $d.Imm -ne $FrameBytes){throw 'Unbalanced stack release'};$s.Depth-=[int]$d.Imm;$s.Flags=$true;if(!$decoded.ContainsKey($next) -or $decoded[$next].Op -ne 'ret'){throw 'Stack release must lead directly to ret'}}
-            'ret'{if($s.Depth -ne 0){throw 'Unbalanced stack at return'};if(($ReturnKind -eq 'I32' -and !$s.Gpr.Contains(0)) -or ($ReturnKind -in 'F32','F64' -and !$s.Xmm.Contains(0))){throw 'Undefined ABI return register'};$returns++}
+            'sub-rsp32'{if($pc -ne 0 -or $s.Depth -ne 0){throw 'Unexpected stack allocation'};$s.Depth+=[int]$d.Imm;$s.Flags=$true;$s.Overflow=$false}
+            'add-rsp32'{if($s.Depth -ne $FrameBytes -or $d.Imm -ne $FrameBytes){throw 'Unbalanced stack release'};$s.Depth-=[int]$d.Imm;$s.Flags=$true;$s.Overflow=$false;if(!$decoded.ContainsKey($next) -or $decoded[$next].Op -ne 'ret'){throw 'Stack release must lead directly to ret'}}
+            'ret'{if($s.Depth -ne 0){throw 'Unbalanced stack at return'};if(($ReturnKind -in 'I32','I64' -and !$s.Gpr.Contains(0)) -or ($ReturnKind -eq 'I64' -and !$s.Wide.Contains(0)) -or ($ReturnKind -in 'F32','F64' -and !$s.Xmm.Contains(0))){throw 'Undefined ABI return register'};$returns++}
             {$_ -in 'loadss-cell','storess-cell'}{
                 if(!$BorrowedCell -or !$s.Gpr.Contains(7) -or $d.Base -ne 7){throw 'Indirect memory access requires the admitted borrowed cell'}
                 if($_ -eq 'loadss-cell'){[void]$s.Xmm.Add($d.Dst)}elseif(!$s.Xmm.Contains($d.Src)){throw 'Indirect store reads undefined XMM register'}
             }
-            {$_ -in 'load32-stack','store32-stack','loadsd-stack','storesd-stack','loadss-stack','storess-stack'}{
-                $width=4;$reg=$d.Dst;$store=$_ -in 'store32-stack','storesd-stack','storess-stack';if($store){$reg=$d.Src};$fp=$_ -in 'loadsd-stack','storesd-stack','loadss-stack','storess-stack'
-                if($fp){if($_ -in 'loadsd-stack','storesd-stack'){$width=8};if($reg -lt 0 -or $reg -gt 15){throw 'Invalid XMM register'};$defined=$s.Xmm}else{if($reg -notin $gpr){throw 'Invalid leaf GPR'};if($BorrowedCell -and $reg -eq 7){throw 'Borrowed cell register cannot be spilled or overwritten'};$defined=$s.Gpr}
+            {$_ -in 'load32-stack','store32-stack','load64-stack','store64-stack','loadsd-stack','storesd-stack','loadss-stack','storess-stack'}{
+                $width=4;$reg=$d.Dst;$store=$_ -in 'store32-stack','store64-stack','storesd-stack','storess-stack';if($store){$reg=$d.Src};$fp=$_ -in 'loadsd-stack','storesd-stack','loadss-stack','storess-stack'
+                if($_ -in 'loadsd-stack','storesd-stack','load64-stack','store64-stack'){$width=8};if($fp){if($reg -lt 0 -or $reg -gt 15){throw 'Invalid XMM register'};$defined=$s.Xmm}else{if($reg -notin $gpr){throw 'Invalid leaf GPR'};if($BorrowedCell -and $reg -eq 7){throw 'Borrowed cell register cannot be spilled or overwritten'};$defined=$s.Gpr}
                 if($s.Depth -ne $FrameBytes -or $d.Disp -lt 0 -or ($d.Disp -band ($width-1)) -ne 0 -or $d.Disp -gt $s.Depth-$width){throw 'Stack access outside active frame'}
                 $word=[int]$d.Disp -shr 2
-                if($store){if(!$defined.Contains($reg)){throw 'Store from undefined register'};[void]$s.Words.Add($word);if($width -eq 8){[void]$s.Words.Add($word+1)}}else{if(!$s.Words.Contains($word) -or ($width -eq 8 -and !$s.Words.Contains($word+1))){throw 'Load from undefined stack slot'};[void]$defined.Add($reg);if(!$fp -and $reg -eq 0){$s.Al=$true}}
+                if($store){if(!$defined.Contains($reg) -or ($_ -eq 'store64-stack' -and !$s.Wide.Contains($reg))){throw 'Store from undefined register'};[void]$s.Words.Add($word);if($width -eq 8){[void]$s.Words.Add($word+1)}}else{if(!$s.Words.Contains($word) -or ($width -eq 8 -and !$s.Words.Contains($word+1))){throw 'Load from undefined stack slot'};[void]$defined.Add($reg);if($_ -eq 'load64-stack'){[void]$s.Wide.Add($reg)}elseif(!$fp){[void]$s.Wide.Remove($reg)};if(!$fp -and $reg -eq 0){$s.Al=$true}}
             }
-            {$_ -in 'movimm32','xor32','add32','sub32','cmp32','imul32'}{
+            {$_ -in 'movimm32','xor32','add32','sub32','cmp32','imul32','add64','sub64','cmp64','imul64'}{
                 if($d.Dst -notin $gpr -or $d.Src -notin $gpr){throw 'Callee-saved or stack register used by leaf'};if($BorrowedCell -and ($d.Dst -eq 7 -or $d.Src -eq 7)){throw 'Borrowed cell register cannot participate in integer arithmetic'}
-                if($_ -eq 'movimm32' -or ($_ -eq 'xor32' -and $d.Dst -eq $d.Src)){[void]$s.Gpr.Add($d.Dst);if($d.Dst -eq 0){$s.Al=$true};if($_ -eq 'xor32'){$s.Flags=$true}}
-                else{if(!$s.Gpr.Contains($d.Dst) -or !$s.Gpr.Contains($d.Src)){throw 'Arithmetic reads undefined register'};$s.Flags=$_ -ne 'imul32';if($_ -ne 'cmp32' -and $d.Dst -eq 0){$s.Al=$true}}
+                if($_ -eq 'movimm32' -or ($_ -eq 'xor32' -and $d.Dst -eq $d.Src)){[void]$s.Gpr.Add($d.Dst);if($d.Dst -eq 0){$s.Al=$true};if($_ -eq 'xor32'){$s.Flags=$true;$s.Overflow=$false;[void]$s.Wide.Add($d.Dst)}else{[void]$s.Wide.Remove($d.Dst)}}
+                else{if(!$s.Gpr.Contains($d.Dst) -or !$s.Gpr.Contains($d.Src)){throw 'Arithmetic reads undefined register'};if($_.EndsWith('64')){if(!$s.Wide.Contains($d.Dst) -or !$s.Wide.Contains($d.Src)){throw 'Wide arithmetic reads a narrow register'}}elseif($_ -ne 'cmp32'){[void]$s.Wide.Remove($d.Dst)};$s.Flags=$_ -notin 'imul32','imul64';$s.Overflow=$_ -notin 'cmp32','cmp64','xor32';if($_ -notin 'cmp32','cmp64' -and $d.Dst -eq 0){$s.Al=$true}}
             }
-            'test32'{if($BorrowedCell -and $d.Reg -eq 7){throw 'Borrowed cell register cannot participate in integer test'};if($d.Reg -notin $gpr -or !$s.Gpr.Contains($d.Reg)){throw 'Test reads undefined register'};$s.Flags=$true}
+            'movsxd'{if($BorrowedCell -or $d.Dst -notin $gpr -or !$s.Gpr.Contains($d.Src)){throw 'Sign extension reads undefined register'};[void]$s.Gpr.Add($d.Dst);[void]$s.Wide.Add($d.Dst);if($d.Dst -eq 0){$s.Al=$true}}
+            'jo'{if(!$s.Overflow){throw 'Overflow branch does not follow checked arithmetic'};$targets.Add($next+[int]$d.Disp)}
+            'ud2'{if($s.Depth -ne $FrameBytes){throw 'Trap outside active frame'}}
+            'call-rel'{
+                if($BorrowedCell -or $s.Depth -ne $FrameBytes){throw 'Call outside an admitted frame'}
+                $entry=$Base+$next+[int]$d.Disp;$callee=$null;foreach($candidate in $Functions){if($candidate.Offset -eq $entry){$callee=$candidate}}
+                if($null -eq $callee){throw 'Call target is not the entry of a selected function'}
+                $integerAt=0;$fpAt=0
+                foreach($parameter in $callee.Parameters){
+                    if($parameter.Kind -in [ScriptTypeReferenceKind]::F32,[ScriptTypeReferenceKind]::F64){if(!$s.Xmm.Contains($fpAt)){throw 'Call reads undefined XMM argument'};$fpAt++;continue}
+                    $argument=$abiArgs[$integerAt];$integerAt++
+                    if(!$s.Gpr.Contains($argument) -or ($parameter.Kind -eq [ScriptTypeReferenceKind]::I64 -and !$s.Wide.Contains($argument))){throw 'Call reads undefined integer argument'}
+                }
+                # SysV preserves none of the registers admitted here across a call.
+                $s.Gpr.Clear();$s.Wide.Clear();$s.Xmm.Clear();$s.Flags=$false;$s.Overflow=$false;$s.Al=$false
+                if($null -ne $callee.Return){
+                    if($callee.Return.Kind -in [ScriptTypeReferenceKind]::F32,[ScriptTypeReferenceKind]::F64){[void]$s.Xmm.Add(0)}
+                    else{[void]$s.Gpr.Add(0);$s.Al=$true;if($callee.Return.Kind -eq [ScriptTypeReferenceKind]::I64){[void]$s.Wide.Add(0)}}
+                }
+            }
+            'test64'{if($BorrowedCell -or $d.Reg -notin $gpr -or !$s.Wide.Contains($d.Reg)){throw 'Wide test reads a narrow register'};$s.Overflow=$false;$s.Flags=$true}
+            'test32'{$s.Overflow=$false;if($BorrowedCell -and $d.Reg -eq 7){throw 'Borrowed cell register cannot participate in integer test'};if($d.Reg -notin $gpr -or !$s.Gpr.Contains($d.Reg)){throw 'Test reads undefined register'};$s.Flags=$true}
             {$_ -in 'addsd','subsd','mulsd','divsd','addss','subss','mulss','divss'}{if(!$s.Xmm.Contains($d.Dst) -or !$s.Xmm.Contains($d.Src)){throw 'SSE2 arithmetic reads undefined register'}}
             {$_ -in 'cvtss2sd','cvtsd2ss'}{if(!$s.Xmm.Contains($d.Src)){throw 'SSE2 conversion reads undefined XMM register'};[void]$s.Xmm.Add($d.Dst)}
             {$_ -in 'cvtsi2ss','cvtsi2sd'}{if($BorrowedCell -and $d.Src -eq 7){throw 'Borrowed cell register cannot participate in conversion'};if($d.Src -notin $gpr -or !$s.Gpr.Contains($d.Src)){throw 'SSE2 conversion reads undefined GPR'};[void]$s.Xmm.Add($d.Dst)}
             {$_ -in 'setl-al','setg-al','sete-al'}{if(!$s.Flags){throw 'Conditional result reads undefined flags'};$s.Al=$true}
-            'movzx-eax-al'{if(!$s.Al){throw 'Undefined low byte'};[void]$s.Gpr.Add(0)}
+            'movzx-eax-al'{if(!$s.Al){throw 'Undefined low byte'};[void]$s.Wide.Remove(0);[void]$s.Gpr.Add(0)}
             {$_ -in 'jmp','jz','jnz'}{if($_ -ne 'jmp' -and !$s.Flags){throw 'Conditional branch reads undefined flags'};$target=$next+[int]$d.Disp;if($target -eq 0){throw 'Branch to prologue'};$targets.Add($target)}
             default{throw "Unsupported instruction in SysV leaf ABI gate: $($d.Op)"}
         }
-        if($d.Op -eq 'ret'){continue};if($d.Op -ne 'jmp'){$targets.Add($next)}
+        if($d.Op -in 'ret','ud2'){continue};if($d.Op -ne 'jmp'){$targets.Add($next)}
         foreach($target in $targets){
             if(!$decoded.ContainsKey($target)){throw "Branch or fallthrough is not an instruction start: $target"}
             if($states.ContainsKey($target)){if($states[$target].Intersect($s)){$q.Enqueue($target)}}else{$states.Add($target,$s.Copy());$q.Enqueue($target)}
@@ -32543,19 +32651,34 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
         $source=[Reflection.Assembly]::LoadFrom($inputPath)
         if (![string]::Equals([IO.Path]::GetFullPath($source.Location),$inputPath,$(if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}))) { throw 'Host resolved a different input assembly location.' }
         $type=$source.GetType($ClassName,$true,$false)
+        $selected=[Collections.Generic.List[Reflection.MethodInfo]]::new()
         foreach ($name in $MethodNames) {
             $members=@($type.GetMethods([Reflection.BindingFlags]'Public,Static,DeclaredOnly') | Where-Object Name -CEQ $name)
             if ($members.Count -ne 1) { throw "Expected one admitted source method named $name." }
-            $bodies.Add((Read-PscCilMethod $members[0] -BorrowedCell:$BorrowedCell))
+            $selected.Add($members[0])
         }
+        $tokens=[int[]]::new(0);if($NativeLeaf -and !$BorrowedCell){$tokens=[int[]]@($selected | ForEach-Object MetadataToken)}
+        foreach ($member in $selected) { $bodies.Add((Read-PscCilMethod $member -BorrowedCell:$BorrowedCell -Selected $tokens)) }
     }
     $graphs=[Collections.Generic.List[PscIrMethod]]::new()
     if($Ir -or $Analyze -or $NativeLeaf){foreach($b in $bodies){$g=ConvertTo-PscIr $b;$graphs.Add($g);$edgeCount=0;foreach($block in $g.Blocks){$edgeCount+=$block.Edges.Length};[Console]::WriteLine("IR $($b.Shape.Name): blocks=$($g.Blocks.Length) values=$($g.Types.Count) edges=$edgeCount exception_regions=$($b.Shape.Handlers.Length)")}}
     if($Analyze){return $graphs.ToArray()}
     if($NativeLeaf){
-        foreach($name in 'NativeEncoding','ElfEncoding'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
+        foreach($name in 'HandleTable','ScriptType','NativeEncoding','ElfEncoding'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
         $exports=[Collections.Generic.List[PscElfExport]]::new()
-        foreach($g in $graphs){$plan=ConvertTo-PscX64IrPlan $g -BorrowedCell:$BorrowedCell;$bytes=ConvertTo-PscX64IrBytes $plan;$integerArgs=0;$floatArgs=0;foreach($parameterType in $g.Source.ParameterTypes){if($parameterType -in [float],[double]){$floatArgs++}else{$integerArgs++}};$kind='I32';if($g.Source.ReturnType -eq [double]){$kind='F64'}elseif($g.Source.ReturnType -eq [float]){$kind='F32'}elseif($g.Source.ReturnType -eq [void]){$kind='Void'};$decoded=Test-PscX64LeafAbi $bytes $plan.FrameBytes $integerArgs $floatArgs $kind -BorrowedCell:$BorrowedCell;$exports.Add([PscElfExport]::Create($g.Source.Name,$bytes));[Console]::WriteLine("Native $($g.Source.Name): frame=$($plan.FrameBytes) code=$($bytes.Length) decoded=$decoded value_slots=$($plan.ValueSlots) edge_slots=$($plan.EdgeSlots)")}
+        # Acquire every selected function before lowering any body: a call binds
+        # to the declaration, and its displacement follows from the export order.
+        $functions=[Collections.Generic.List[PscX64Function]]::new();$plans=[Collections.Generic.List[PscX64IrPlan]]::new();$at=0
+        foreach($g in $graphs){$functions.Add([PscX64Function]::Create($g.Source,(ConvertTo-PscScriptTypeReferences $g.Source.ParameterTypes),(ConvertTo-PscScriptTypeReferences @($g.Source.ReturnType))[0]))}
+        $callable=[PscX64Function[]]::new(0);if(!$BorrowedCell){$callable=$functions.ToArray()}
+        for($i=0;$i -lt $graphs.Count;$i++){$plan=ConvertTo-PscX64IrPlan $graphs[$i] -BorrowedCell:$BorrowedCell -Functions $callable;$functions[$i].Offset=$at;$null=ConvertTo-PscX64IrBytes $plan $callable $at;$at+=$plan.CodeBytes;$plans.Add($plan)}
+        for($i=0;$i -lt $graphs.Count;$i++){
+            $function=$functions[$i];$plan=$plans[$i];$bytes=ConvertTo-PscX64IrBytes $plan $callable $function.Offset;$integerArgs=0;$floatArgs=0;$wideArgs=0
+            foreach($parameter in $function.Parameters){if($parameter.Kind -in [ScriptTypeReferenceKind]::F32,[ScriptTypeReferenceKind]::F64){$floatArgs++}else{if($parameter.Kind -eq [ScriptTypeReferenceKind]::I64){$wideArgs=$wideArgs -bor (1 -shl $integerArgs)};$integerArgs++}}
+            $kind='Void';if($null -ne $function.Return){$kind=[string]$function.Return.Kind}
+            $decoded=Test-PscX64LeafAbi $bytes $plan.FrameBytes $integerArgs $floatArgs $kind -BorrowedCell:$BorrowedCell -WideArguments $wideArgs -Functions $callable -Base $function.Offset
+            $exports.Add([PscElfExport]::Create($function.Name,$bytes));[Console]::WriteLine("Native $($function.Name): frame=$($plan.FrameBytes) code=$($bytes.Length) decoded=$decoded value_slots=$($plan.ValueSlots) edge_slots=$($plan.EdgeSlots)")
+        }
         $image=[PscElfCodeLibrary]::Build(64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray(),4096)
         [void][PscElfImageReader]::Validate($image,64,62,0,[IO.Path]::GetFileName($output),$exports.ToArray())
         [PscTreeText]::PublishBytes($output,$image)
