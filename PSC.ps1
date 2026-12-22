@@ -16655,6 +16655,19 @@ class SmaUnit {
     }
     [SmaEdge[]] Callers() { return $this.ReadSites($this.Incoming) }
     [SmaEdge[]] Callees() { return $this.ReadSites($this.Outgoing) }
+    # Declared parameters in order, wherever the declaration places them.
+    [string] DeclaredParameters() {
+        if ($this.Ast -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { return '' }
+        $declared = $this.Ast.Parameters
+        if ($null -ne $this.Ast.Body.ParamBlock) { $declared = $this.Ast.Body.ParamBlock.Parameters }
+        $texts = [Collections.Generic.List[string]]::new()
+        foreach ($parameter in $declared) {
+            $type = 'object'
+            foreach ($attribute in $parameter.Attributes) { if ($attribute -is [System.Management.Automation.Language.TypeConstraintAst]) { $type = $attribute.TypeName.FullName; break } }
+            $texts.Add('[' + $type + ']$' + $parameter.Name.VariablePath.UserPath)
+        }
+        return [string]::Join(', ', $texts)
+    }
     [string] ToString() { return "$($this.Name) ($($this.File):$($this.Line))" }
 }
 class SmaEdge {
@@ -17072,6 +17085,7 @@ function Get-SmaOwner($node, $project, [string] $sourceIdentity) {
     }
     return $project.Units | Where-Object Identity -eq ($sourceIdentity + ':script') | Select-Object -First 1
 }
+
 
 function Add-SmaGraphSource($project, [string] $relative, $ast, [bool] $embedded, [int] $lineOffset, [string] $sourceIdentity) {
     $scriptName=if($embedded){'<embedded-script>'+$sourceIdentity}else{'<script>'+$relative}
@@ -28322,7 +28336,7 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
         $rows.Add($this.ProjectPath)
         $rows.Add("Revision $($snapshot.SourceRevision)   Files $($snapshot.Files.Count)   Units $($snapshot.Units.Count)   Diagnostics $($snapshot.Diagnostics.Count)   Lint $($snapshot.LintStatus())")
         if($null -ne $this.Focus){
-            $rows.Add("$($this.Focus.Kind) $($this.Focus)   Parameters: $($this.Focus.Parameters -join ', ')")
+            $rows.Add("$($this.Focus.Kind) $($this.Focus)   Parameters: $($this.Focus.DeclaredParameters())")
             $outgoing=$this.Focus.Callees()
             $unresolved=0
             foreach($site in $outgoing){if($null -eq $site.Callee()){$unresolved++}}
