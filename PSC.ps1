@@ -12027,6 +12027,8 @@ class ScriptDefinition{
     [ScriptNode]$Methods
     # The values that members start with, as assignments to $this.
     [ScriptNode]$Starts
+    # What all its objects share: a node for each such member, with its type and where it stands behind the base of memory.
+    [ScriptNode]$Cells
 }
 
 class ScriptReader{
@@ -12085,6 +12087,8 @@ class ScriptShell{
     [int[]]$Fixed
     [ScriptDefinition[]]$Definitions
     [int]$DefinitionCount
+    # How many members of classes belong to no object. Each is a word of its own in front of all objects.
+    [int]$CellCount
     [int]$NameCount
     # One reserved range holds all code. It is never writable and executable at once.
     [long]$Space
@@ -32803,6 +32807,8 @@ function Get-PscNativeRealization([type]$Type){
     $selected=$Type;if($null -ne $script:PscNativeCollections -and $script:PscNativeCollections.TryGetValue($Type,[ref]$selected)){return $selected}
     # A name of an enumeration is its number.
     if(Test-PscNativeEnum $Type){return [int]};if($Type.IsSZArray -and (Test-PscNativeEnum $Type.GetElementType())){return [int[]]}
+    # An identity is its sixteen bytes.
+    if($Type -eq [Guid]){return [byte[]]}
     # All that a program can ask of a failure is its text.
     if([Exception].IsAssignableFrom($Type)){return [string]}
     return $Type
@@ -32834,6 +32840,8 @@ function Get-PscNativeDefinitionFault([type]$Type){
         if($field.IsStatic){continue};if($Type.BaseType -ne [object] -and $null -ne $Type.BaseType.GetField($field.Name,[Reflection.BindingFlags]'Public,NonPublic,Instance')){return "member $($field.Name) hides a member of its base"};if(!$field.IsPublic){return "member $($field.Name) is not public instance storage"}
         $stored=$field.FieldType;while($stored.IsSZArray){$stored=$stored.GetElementType()}
         if((Test-PscNativeScalar $stored) -or (Test-PscNativeCollection $stored) -or $stored -eq [string]){continue}
+        # A reference to something without a native form is storage all the same. Whoever uses what it refers to is refused.
+        if(!$field.FieldType.IsValueType){continue}
         if($stored.Module -ne $Type.Module -or !$stored.IsClass){return "member $($field.Name) stores $($field.FieldType)"}
     }
     return ''
@@ -33238,7 +33246,7 @@ function ConvertTo-PscIr([PscCilMethod]$Body,[switch]$Native) {
             }
             elseif($n -in 'call','callvirt'){
                 $m=[Reflection.MethodInfo]$c.Operand;$p=$m.GetParameters();$count=$p.Length;if(!$m.IsStatic){$count++};$node.Inputs=Pop-PscIrValues $stack $count $c.Offset;$at=0
-                if(!$m.IsStatic){Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $m.DeclaringType $c.Offset;$at++}
+                if(!$m.IsStatic){$receiver=$m.DeclaringType;if($receiver.IsValueType){$receiver=$receiver.MakeByRefType()};Assert-PscIrAssignment $ir.Types[$node.Inputs[0]] $receiver $c.Offset;$at++}
                 foreach($paramInfo in $p){Assert-PscIrAssignment $ir.Types[$node.Inputs[$at]] $paramInfo.ParameterType $c.Offset;$at++}
                 # A callee in the acquired module is a function of this program, not an outside member.
                 if($m.Module.ModuleVersionId -eq $Body.Shape.ModuleVersionId){$node.Operation='function.call'}
@@ -33407,6 +33415,7 @@ function ConvertTo-PscScriptTypeReferences([AllowEmptyCollection()][type[]]$Type
         elseif($Types[$i] -eq [ulong]){$reference=New-PscScalarReference 'U64'}
         elseif($Types[$i] -eq [bool]){$reference=New-PscScalarReference 'Bool'}
         elseif($Types[$i] -eq [UIntPtr]){$reference=[ScriptTypeReference]::Signed(64)}
+        if($reference.Kind -eq [ScriptTypeReferenceKind]::Clr -and !$reference.Spelling){$reference.Spelling=$Types[$i].Name}
         $references[$i]=$reference}
     return ,$references
 }
@@ -34238,6 +34247,7 @@ function Get-PscNativeHelper([Reflection.MethodBase]$Member){
     if($Member.Equals([Console].GetMethod('Write',$text))){return 'Write-PscNativePart'}
     if($Member.Equals([Console].GetMethod('WriteLine',$text))){return 'Write-PscNativeLine'}
     if($Member.Equals([Console].GetMethod('Read',[type[]]@()))){return 'Read-PscNativeUnit'}
+    if($Member.Equals([Guid].GetMethod('NewGuid'))){return 'New-PscNativeIdentity'}
     if($Member.Name -ceq 'get_Message' -and [Exception].IsAssignableFrom($Member.DeclaringType)){return 'Get-PscNativeMessage'}
     $bytes=[Collections.Generic.List[byte]]
     if($Member.DeclaringType -eq $bytes){
@@ -34408,6 +34418,10 @@ class PscNativeTextMap{
     [int[]]$Values
     [int[]]$Places
     [int]$Used
+}
+class PscNativeIdentities {
+    # How many identities this program has made.
+    static [long] $Count
 }
 function New-PscNativeTextList {
     [OutputType([PscNativeTextList])]
@@ -34677,6 +34691,16 @@ function Get-PscNativeMark {
     [OutputType([long])]
     param()
     return 0L
+}
+function New-PscNativeIdentity {
+    # Sixteen bytes that no other identity of this program has: its number among them. It says nothing outside the program.
+    [OutputType([byte[]])]
+    param()
+    [byte[]]$identity=[byte[]]::new(16)
+    [long]$number=[PscNativeIdentities]::Count+1L
+    [PscNativeIdentities]::Count=$number
+    for([int]$i=0;$i -lt 8;$i++){$identity[$i]=[byte](($number -shr (8*$i)) -band 255L)}
+    return ,$identity
 }
 function Set-PscNativeMark {
     # Realized by the compiler: give back everything made since a mark. One object without references may be kept: it
@@ -35313,7 +35337,7 @@ function Find-End{
     return $end
 }
 function Get-Index{
-    # The functions that belong to nothing and all classes of a text. What stands in the begin block of a script belongs to nothing too.
+    # The functions that belong to nothing and all classes and enums of a text. What stands in the begin block of a script belongs to nothing too.
     [OutputType([ScriptSource])]
     param([string]$text)
     [ScriptSource]$source=[ScriptSource]::new()
@@ -35349,11 +35373,11 @@ function Get-Index{
         if(-not (Test-Letter $c)){$i=$i+1;continue}
         [int]$start=$i
         while((Test-Letter (Get-Unit $text $i)) -or (Test-Digit (Get-Unit $text $i)) -or (Get-Unit $text $i) -eq 45){$i=$i+1}
-        if($i-$start -ne 8 -and $i-$start -ne 5){continue}
+        if($i-$start -ne 8 -and $i-$start -ne 5 -and $i-$start -ne 4){continue}
         [int]$before=Get-Unit $text ($start-1)
         if($before -eq 36 -or $before -eq 46 -or $before -eq 45 -or $before -eq 58 -or $before -eq 91){continue}
         [string]$word=Get-Part $text $start ($i-$start)
-        [bool]$class=$word -ceq 'class'
+        [bool]$class=$word -ceq 'class' -or $word -ceq 'enum'
         # A brace of -1 is that of the begin block.
         if($depth -eq 0 -and ($word -ceq 'begin')){$wanted=-1;continue}
         if(-not $class -and (-not ($word -ceq 'function') -or $depth -gt 1 -or ($depth -eq 1 -and $open[1] -ge 0))){continue}
@@ -35384,6 +35408,20 @@ function Find-Source{
         $found=$i
     }
     return $found
+}
+function Get-EnumText{
+    # The text of an enum that a program declares, or nothing.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[string]$name)
+    for([int]$i=0;$i -lt $shell.Sources.Length;$i++){
+        [ScriptSource]$source=$shell.Sources[$i]
+        for([int]$k=0;$k -lt $source.Count;$k++){
+            if($source.Names[$k].Length -ne $name.Length -or $source.Size[$k] -eq 0){continue}
+            if([int]$source.Text[$source.From[$k]] -ne 101){continue}
+            if(Test-Word $source.Names[$k] $name){return Get-Part $source.Text $source.From[$k] $source.Size[$k]}
+        }
+    }
+    return ''
 }
 function Add-Known{
     # Bring a declaration of the program's texts into the program by its name: a class with its members and the
@@ -35726,6 +35764,28 @@ function Read-Given{
     return $first
 }
 
+function Read-Cell{
+    # static [type]$Name in a class: one word for the whole program, zero when it starts.
+    [OutputType([bool])]
+    param([ScriptReader]$reader,[ScriptDefinition]$definition,[string]$type)
+    [string]$fault=''
+    if($null -eq $reader.Program){$fault='A static member belongs in a program that Save-Program compiles.'}
+    elseif(-not (Test-Number $type) -and -not ($type -ceq 'Bool')){$fault='A static member holds a number or a bool for now.'}
+    elseif((Get-Kind $reader) -ne 2){$fault='A member name belongs here, such as $X.'}
+    elseif($reader.Program.CellCount -eq 4096){$fault='A program holds 4096 static members for now.'}
+    if($fault.Length -ne 0){$null=Set-Fault $reader $fault;return $false}
+    [ScriptNode]$cell=New-Node 'Cell' $reader.From[$reader.At] $reader.Size[$reader.At]
+    $cell.Name=Get-Part $reader.Text ($reader.From[$reader.At]+1) ($reader.Size[$reader.At]-1)
+    $cell.Type=$type
+    $cell.Value=[long](32+8*$reader.Program.CellCount)
+    $reader.Program.CellCount=$reader.Program.CellCount+1
+    $cell.Next=$definition.Cells
+    $definition.Cells=$cell
+    $reader.At=$reader.At+1
+    if((Get-Kind $reader) -ne 1 -and (Get-Kind $reader) -ne 125){$null=Set-Fault $reader 'A static member starts as zero for now.';return $false}
+    $null=Skip-Lines $reader
+    return $true
+}
 function Read-Class{
     # class Name{ [type]$Member ... }. The name is known from its own members on.
     [OutputType([ScriptNode])]
@@ -35756,8 +35816,10 @@ function Read-Class{
     [ScriptNode]$start=$null
     while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 125){
         [int]$begin=$reader.From[$reader.At]
+        if($null -ne $reader.Program){$null=Skip-Attributes $reader}
         [string]$role='Method'
         if(Test-Word (Get-Word $reader) 'static'){$role='Shared';$reader.At=$reader.At+1;$null=Skip-Lines $reader}
+        if($null -ne $reader.Program){$null=Skip-Attributes $reader}
         [string]$type='Void'
         if((Get-Kind $reader) -eq 91){
             if($reader.Form[$reader.At+1] -eq 4 -and $reader.Form[$reader.At+2] -eq 93 -and (Test-Word (Get-Part $reader.Text $reader.From[$reader.At+1] $reader.Size[$reader.At+1]) 'void')){$reader.At=$reader.At+3}
@@ -35783,8 +35845,11 @@ function Read-Class{
             $null=Skip-Lines $reader
             continue
         }
-        if($role -ceq 'Shared'){return Set-Fault $reader 'Only methods are static for now.'}
         if($type -ceq 'Void'){return Set-Fault $reader 'A method name belongs here.'}
+        if($role -ceq 'Shared'){
+            if(-not (Read-Cell $reader $definition $type)){return $null}
+            continue
+        }
         if($count -eq 64){return Set-Fault $reader 'A class holds 64 members for now.'}
         $types[$count]=$type
         if((Get-Kind $reader) -ne 2){return Set-Fault $reader 'A member name belongs here, such as $X.'}
@@ -35865,6 +35930,8 @@ function Read-TypeName{
     [string]$name=Get-Word $reader
     $type=Get-ScalarType $name
     if($type.Length -eq 0){$type=Find-Definition $reader $name;if($type.Length -ne 0){$reader.Objects=$true}}
+    # A name of an enum is its number.
+    if($type.Length -eq 0 -and $null -ne $reader.Program){if((Get-EnumText $reader.Program $name).Length -ne 0){$type='I32'}}
     if($type.Length -eq 0 -and $null -ne $reader.Program -and $end -ge 0 -and $reader.Fault.Length -eq 0){
         # A type of .NET that has no meaning here. Only who asks something of it is refused.
         $reader.At=$end
@@ -35914,7 +35981,7 @@ function Find-Foreign{
     if($reader.Form[$end] -ne 1058 -or $end+1 -ge $reader.Count){return -1}
     if($reader.Form[$end+1] -ne 4){return -1}
     [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$end-1]-$reader.From[$at]-1)
-    if((Test-Word $type 'string') -or (Test-Word $type 'object') -or (Test-Word $type 'long') -or (Test-Word $type 'int')){return $end+1}
+    if((Test-Word $type 'string') -or (Test-Word $type 'object') -or (Test-Word $type 'Guid') -or (Test-Word $type 'long') -or (Test-Word $type 'int')){return $end+1}
     if((Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
     if((Test-Word $type 'StringComparison') -or (Test-Word $type 'StringComparer')){return $end+1}
     if($type.Length -gt 8){if((Get-Part $type ($type.Length-9) 9) -eq 'Exception'){return $end+1}}
@@ -35936,6 +36003,69 @@ function Read-Foreign{
     }
     if((Get-Kind $reader) -eq 40 -and $reader.From[$reader.At] -eq $reader.From[$reader.At-1]+$reader.Size[$reader.At-1]){$node.Type='called';$node.Second=Read-Given $reader}
     return Complete-Node $reader $node
+}
+function Read-EnumName{
+    # [Kind]::Array: the number behind a name of an enum, or nothing when no enum stands here. Each name counts one on from the
+    # one before it, unless it says its number.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    [int]$at=$reader.At
+    if($at+4 -ge $reader.Count){return $null}
+    if($reader.Form[$at] -ne 91 -or $reader.Form[$at+1] -ne 4 -or $reader.Form[$at+2] -ne 93 -or $reader.Form[$at+3] -ne 1058 -or $reader.Form[$at+4] -ne 4){return $null}
+    [string]$text=Get-EnumText $reader.Program (Get-Part $reader.Text $reader.From[$at+1] $reader.Size[$at+1])
+    if($text.Length -eq 0){return $null}
+    [string]$wanted=Get-Part $reader.Text $reader.From[$at+4] $reader.Size[$at+4]
+    [ScriptReader]$part=Open-Part $text 0 $text.Length $true
+    while((Get-Kind $part) -ne 123 -and (Get-Kind $part) -ne 0){$part.At=$part.At+1}
+    $part.At=$part.At+1
+    [long]$value=-1L
+    while($part.Fault.Length -eq 0){
+        $null=Skip-Lines $part
+        if((Get-Kind $part) -ne 4){break}
+        [bool]$here=Test-Word (Get-Word $part) $wanted
+        $part.At=$part.At+1
+        $value=$value+1L
+        if((Get-Kind $part) -eq 61){
+            $part.At=$part.At+1
+            [bool]$negative=(Get-Kind $part) -eq 45
+            if($negative){$part.At=$part.At+1}
+            if((Get-Kind $part) -ne 3){break}
+            [ScriptNode]$number=Read-Number $part $negative
+            if($null -eq $number){break}
+            $value=$number.Value
+        }
+        if(-not $here){continue}
+        [ScriptNode]$node=New-Node 'Number' $reader.From[$at] 0
+        $node.Type='I32';$node.Value=$value
+        $reader.At=$at+5
+        return Complete-Node $reader $node
+    }
+    return Set-Fault $reader 'This enum has no such name.'
+}
+
+function Skip-Attributes{
+    # What stands in front of a member and changes nothing here: attributes with their values, and hidden.
+    [OutputType([int])]
+    param([ScriptReader]$reader)
+    while($true){
+        if(Test-Word (Get-Word $reader) 'hidden'){$reader.At=$reader.At+1;$null=Skip-Lines $reader;continue}
+        if((Get-Kind $reader) -ne 91){return 0}
+        # An attribute has a ( before its ].
+        [int]$i=$reader.At+1
+        while($reader.Form[$i] -eq 4 -or $reader.Form[$i] -eq 46){$i=$i+1}
+        if($reader.Form[$i] -ne 40){return 0}
+        [int]$depth=0
+        while($i -lt $reader.Count){
+            if($reader.Form[$i] -eq 40){$depth=$depth+1}
+            if($reader.Form[$i] -eq 41){$depth=$depth-1;if($depth -eq 0){break}}
+            $i=$i+1
+        }
+        if($i+1 -ge $reader.Count){return 0}
+        if($reader.Form[$i+1] -ne 93){return 0}
+        $reader.At=$i+2
+        $null=Skip-Lines $reader
+    }
+    return 0
 }
 
 function Test-Decimal{
@@ -36210,6 +36340,10 @@ function Read-New{
     # [int[]]::new(count)
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
+    if($null -ne $reader.Program){
+        [ScriptNode]$named=Read-EnumName $reader
+        if($null -ne $named){return $named}
+    }
     [int]$foreign=Find-Foreign $reader
     if($foreign -ge 0){return Read-Foreign $reader $foreign}
     [ScriptNode]$node=New-Node 'NewObject' $reader.From[$reader.At] 0
@@ -36226,6 +36360,7 @@ function Read-New{
     if((-not $list -and -not (Test-Definition $node.Type)) -or ($list -and -not $new) -or (Get-Kind $reader) -ne 4){return Set-Fault $reader 'Only new is ready here: [int[]]::new(5), or [Name]::new() and static methods of a class.'}
     $node.Name=Get-Word $reader
     $reader.At=$reader.At+1
+    if($null -ne $reader.Program -and -not $new -and (Get-Kind $reader) -ne 40){$node.Form='Cell';return Complete-Node $reader $node}
     if((Get-Kind $reader) -ne 40 -or $reader.From[$reader.At] -ne $reader.From[$reader.At-1]+$reader.Size[$reader.At-1]){return Set-Fault $reader 'A ( belongs here.'}
     if(-not $list){
         if(-not $new){$node.Form='Shared'}else{$node.Name=''}
@@ -36573,6 +36708,15 @@ function Read-Assignment{
         }
     }
     [int]$at=$reader.At
+    if($null -ne $reader.Program -and $at+5 -lt $reader.Count){
+        # [Name]::Member=value
+        [int]$sign=$reader.Form[$at+5]
+        if($reader.Form[$at] -eq 91 -and $reader.Form[$at+2] -eq 93 -and $reader.Form[$at+3] -eq 1058 -and ($sign -eq 61 -or $sign -eq 1043 -or $sign -eq 1045 -or ($sign -ge 2000 -and $sign -lt 3000))){
+            [ScriptNode]$cell=Read-New $reader
+            if($null -eq $cell){return $null}
+            return Read-Put $reader $cell $sign
+        }
+    }
     if((Get-Kind $reader) -ne 2){return Read-Value $reader}
     [int]$mark=$reader.Form[$at+1]
     if(($mark -eq 91 -or $mark -eq 46) -and $reader.From[$at+1] -eq $reader.From[$at]+$reader.Size[$at]){
@@ -38193,6 +38337,18 @@ function Add-Barrier{
     return Add-Step $draft 'label' 0 0 0L 4 $fine
 }
 
+function Find-Cell{
+    # The member of a class that belongs to no object, or nothing with a fault.
+    [OutputType([ScriptNode])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptNode]$cell=(Get-Definition $draft.Shell $node.Type).Cells
+    while($null -ne $cell){
+        if($cell.Name -eq $node.Name){return $cell}
+        $cell=$cell.Next
+    }
+    $null=Set-DraftFault $draft $node ((Get-TypeWord $node.Type)+' has no static member '+$node.Name+' here.')
+    return $null
+}
 function Add-Put{
     # Give an element or a member a value. For an element the value comes first, then the array and the index, each once.
     # For a member its object comes first.
@@ -38203,6 +38359,21 @@ function Add-Put{
     [int]$held=0
     [string]$type=''
     [string]$from=''
+    if($node.First.Form -ceq 'Cell'){
+        [ScriptNode]$cell=Find-Cell $draft $node.First
+        if($null -eq $cell){return 0}
+        [ScriptNode]$value=$node.Second
+        if($node.Name.Length -ne 0){
+            $value=New-Node 'Binary' $node.From $node.Size
+            $value.Name=$node.Name;$value.First=$node.First;$value.Second=$node.Second
+        }
+        $from=Add-Expression $draft $value
+        if($draft.Fault.Length -ne 0){return 0}
+        $null=Convert-Given $draft $node $from $cell.Type
+        $null=Add-Memory $draft 'store64-base' 0 15 ([int]$cell.Value)
+        $draft.Depth=$base
+        return 0
+    }
     if($node.Name.Length -eq 0 -and $node.First.Form -ceq 'Member'){
         $type=Add-Target $draft $node.First
         if($draft.Fault.Length -ne 0){return 0}
@@ -38665,6 +38836,7 @@ function Add-Foreign{
     }
     [string]$helper=''
     [string]$answer=''
+    if($name -eq 'Guid::NewGuid' -and $count -eq 0){$helper='New-PscNativeIdentity';$answer='U8[]'}
     if($name -eq 'string::new' -and $count -eq 1){$helper='Copy-PscNativeText';$answer='Text'}
     if($name -eq 'string::Equals' -and $count -eq 2){$helper='Test-PscNativeTextEqual';$answer='Bool'}
     if($name -eq 'string::IsNullOrEmpty' -and $count -eq 1){$helper='Test-PscNativeTextEmpty';$answer='Bool'}
@@ -38707,6 +38879,8 @@ function Add-Native{
     [string]$name=$call.Name
     [string]$helper=''
     [string]$answer='Bool'
+    # An identity is its bytes already.
+    if($on -ceq 'byte[]' -and (Test-Word $name 'ToByteArray')){return $holder}
     if($on -ceq 'string'){
         if((Test-Word $name 'StartsWith')){$helper='Test-PscNativeTextStart'}
         if((Test-Word $name 'EndsWith')){$helper='Test-PscNativeTextEnd'}
@@ -38797,7 +38971,7 @@ function Add-Invoke{
         $kind='Method'
         $holder=Add-Expression $draft $call.First
         if($draft.Fault.Length -ne 0){return ''}
-        if($null -ne $shell.Sources -and ($holder -ceq 'Text' -or (Test-Collection $shell $holder))){return Add-Native $draft $node $call $holder}
+        if($null -ne $shell.Sources -and ($holder -ceq 'Text' -or $holder -ceq 'U8[]' -or (Test-Collection $shell $holder))){return Add-Native $draft $node $call $holder}
         if(-not (Test-Definition $holder)){return Set-DraftFault $draft $node ((Get-TypeWord $holder)+' has no methods here yet.')}
         $null=Keep-Value $draft
     }
@@ -39065,6 +39239,12 @@ function Add-Expression{
     if($kind -ceq 'None'){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return 'None'}
     if($kind -ceq 'Make'){return Add-Make $draft $node}
     if($kind -ceq 'Foreign'){return Add-Foreign $draft $node}
+    if($kind -ceq 'Cell'){
+        [ScriptNode]$cell=Find-Cell $draft $node
+        if($null -eq $cell){return ''}
+        $null=Add-Memory $draft 'load64-base' 0 15 ([int]$cell.Value)
+        return $cell.Type
+    }
     if($kind -ceq 'Invoke' -or $kind -ceq 'Shared'){return Add-Invoke $draft $node $node $node.Type}
     if($kind -ceq 'NewObject'){
         if($node.Name -ceq 'Collection'){return Add-Named $draft $node ('New-'+(Get-TypeWord $node.Type)) $null}
@@ -41373,7 +41553,8 @@ function Get-Start{
     $null=Add-Step $start 'mov64' 15 0 0L 0 0
     $null=Add-Step $start 'add64' 6 0 0L 0 0
     $null=Add-Memory $start 'store64-base' 6 15 8
-    $null=Add-Step $start 'add64-imm8' 0 0 32L 0 0
+    $null=Add-Step $start 'movimm32' 1 0 ([long](32+8*$shell.CellCount)) 0 0
+    $null=Add-Step $start 'add64' 0 1 0L 0 0
     $null=Add-Memory $start 'store64-base' 0 15 0
     $null=Add-Step $start 'movimm64s' 0 0 (-1L) 0 0
     $null=Add-Memory $start 'store64-base' 0 15 16
@@ -41428,7 +41609,8 @@ function Get-WindowsStart{
     $null=Add-Step $start 'movimm32' 1 0 1048576L 0 0
     $null=Add-Step $start 'add64' 1 0 0L 0 0
     $null=Add-Memory $start 'store64-base' 1 15 8
-    $null=Add-Step $start 'add64-imm8' 0 0 32L 0 0
+    $null=Add-Step $start 'movimm32' 1 0 ([long](32+8*$shell.CellCount)) 0 0
+    $null=Add-Step $start 'add64' 0 1 0L 0 0
     $null=Add-Memory $start 'store64-base' 0 15 0
     $null=Add-Step $start 'movimm64s' 0 0 (-1L) 0 0
     $null=Add-Memory $start 'store64-base' 0 15 16
@@ -41482,7 +41664,7 @@ function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeByteList PscNativeTextList PscNativeTextMap Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes New-PscNativeByteList Resize-PscNativeByteList Add-PscNativeByte Add-PscNativeBytes Copy-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText New-PscNativeTextList Add-PscNativeText Add-PscNativeTexts Copy-PscNativeTexts New-PscNativeTextMap Find-PscNativeTextMapPlace Test-PscNativeTextMap Read-PscNativeTextMapOrZero Read-PscNativeTextMap Add-PscNativeTextMapNew Add-PscNativeTextMap Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeByteList PscNativeTextList PscNativeTextMap PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes New-PscNativeByteList Resize-PscNativeByteList Add-PscNativeByte Add-PscNativeBytes Copy-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText New-PscNativeTextList Add-PscNativeText Add-PscNativeTexts Copy-PscNativeTexts New-PscNativeTextMap Find-PscNativeTextMapPlace Test-PscNativeTextMap Read-PscNativeTextMapOrZero Read-PscNativeTextMap Add-PscNativeTextMapNew Add-PscNativeTextMap Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.
@@ -43071,11 +43253,11 @@ function Import-PscNativeHelpers([string]$OutputPath){
     $names='Join-PscNativeText','Test-PscNativeTextEqual','Copy-PscNativeText','Write-PscNativeText','Write-PscNativeLine','Write-PscNativePart','ConvertTo-PscNativeText','Write-PscNativeBytes','Write-PscNativeFailure','Get-PscNativeMessage','Select-PscNativeFailure','Compare-PscNativeText','Get-PscNativePlainLength','Test-PscNativeTextStart','Test-PscNativeTextEnd',
         'New-PscNativeByteList','Resize-PscNativeByteList','Add-PscNativeByte','Add-PscNativeBytes','Copy-PscNativeBytes','Measure-PscNativeBytes','ConvertTo-PscNativeBytes','New-PscNativeTextList','Add-PscNativeText','Add-PscNativeTexts','Copy-PscNativeTexts',
         'New-PscNativeTextMap','Find-PscNativeTextMapPlace','Test-PscNativeTextMap','Read-PscNativeTextMapOrZero','Read-PscNativeTextMap','Add-PscNativeTextMapNew','Add-PscNativeTextMap','Copy-PscNativeBlock','Clear-PscNativeBlock',
-        'ConvertTo-PscNativeAscii','Test-PscNativeTextEmpty','Find-PscNativeTextUnit','ConvertTo-PscNativeWideBytes','ConvertFrom-PscNativeWideBytes','ConvertFrom-PscNativeBytes','ConvertFrom-PscNativeHalfBytes','Read-PscNativeByte','Read-PscNativeUnit'
+        'ConvertTo-PscNativeAscii','Test-PscNativeTextEmpty','Find-PscNativeTextUnit','ConvertTo-PscNativeWideBytes','ConvertFrom-PscNativeWideBytes','ConvertFrom-PscNativeBytes','ConvertFrom-PscNativeHalfBytes','Read-PscNativeByte','Read-PscNativeUnit','New-PscNativeIdentity'
     $text=[Text.StringBuilder]::new()
     # Their definitions stand in the same source as the functions over it.
     $own=(Get-Item -LiteralPath 'function:New-PscNativeByteList').ScriptBlock.Ast;while($null -ne $own.Parent){$own=$own.Parent}
-    foreach($name in 'PscNativeByteList','PscNativeTextList','PscNativeTextMap'){[void]$text.Append($own.Find([PscAstPredicateBinding]::TypeNamed($name),$true).Extent.Text).Append("`n")}
+    foreach($name in 'PscNativeByteList','PscNativeTextList','PscNativeTextMap','PscNativeIdentities'){[void]$text.Append($own.Find([PscAstPredicateBinding]::TypeNamed($name),$true).Extent.Text).Append("`n")}
     foreach($name in $names){[void]$text.Append((Get-Item -LiteralPath ('function:'+$name)).ScriptBlock.Ast.Extent.Text).Append("`n")}
     $root=Read-PowerShellSource -Source $text.ToString() -SourceFile 'PSC.ps1'
     $managed=Export-LoweredAssembly -SourceAst $root -OutputPath $OutputPath -ScalarFunctions
@@ -43308,6 +43490,8 @@ function ConvertTo-PscNativeIr([PscIrMethod]$Ir,[Collections.Generic.Dictionary[
                 if($null -eq $name){throw 'The name of a native entry is a literal'}
                 $n.Operand=$n.Operand.DeclaringType.GetMethod($name);$n.Operation='function.address';$n.Inputs=[int[]]::new(0);$nodes.Add($n);continue
             }
+            # An identity is its bytes already, in the local whose address this is.
+            if($n.Operand.Equals([Guid].GetMethod('ToByteArray',[type[]]::new(0)))){$n.Operation='local.read';$n.Operand=$places[$n.Inputs[0]];$n.Inputs=$empty;$nodes.Add($n);continue}
             $helper=Get-PscNativeHelper $n.Operand
             if($helper -cin 'Test-PscNativeTextStart','Test-PscNativeTextEnd' -and (!$constants.ContainsKey($n.Inputs[2]) -or $constants[$n.Inputs[2]] -ne [int][StringComparison]::Ordinal)){throw 'Native text prefix and suffix tests are ordinal'}
             if($helper -and $Helpers.ContainsKey($helper)){$n.Operand=$Helpers[$helper];$n.Operation='function.call'}
@@ -44102,7 +44286,7 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
             }}
             for($i=0;$i -lt $sources.Count;$i++){
                 $fault=Get-PscNativeDefinitionFault $sources[$i];if($fault){throw "Native lowering does not admit [$($sources[$i].Name)]: $fault"}
-                foreach($field in $sources[$i].GetFields([Reflection.BindingFlags]'Public,Instance')){$used=$field.FieldType;while($used.IsSZArray){$used=$used.GetElementType()};$used=Get-PscNativeRealization $used;if($used.IsClass -and $used -ne [string] -and !$sources.Contains($used)){$sources.Add($used)}}
+                foreach($field in $sources[$i].GetFields([Reflection.BindingFlags]'Public,Instance')){$used=$field.FieldType;while($used.IsSZArray){$used=$used.GetElementType()};$plain=$used;$used=Get-PscNativeRealization $used;if($used.IsClass -and $used -ne [string] -and ($used -ne $plain -or $used.Module -eq $sources[$i].Module) -and !$sources.Contains($used)){$sources.Add($used)}}
                 if($sources[$i].BaseType -ne [object] -and !$sources.Contains($sources[$i].BaseType)){$sources.Add($sources[$i].BaseType)}
                 $definitions.Add((Get-PscNativeDefinition $sources[$i]))
             }

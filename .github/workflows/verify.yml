@@ -345,6 +345,35 @@ jobs:
           sha256sum self/*/psc*
           cmp self/second/psc self/third/psc; cmp self/third/psc self/fourth/psc
           test "$(printf '6*7\n' | self/fourth/psc)" = $'PSC> 42\nPSC> '
+          # What a program may declare: enums, attributes, hidden and static members, an identity and members of other types.
+          cat > self/kinds.ps1 <<'PS'
+          enum Kind { None; Int; Long = 5; Low = -3; Next }
+          class Refer{ [Kind]$Kind;[string]$Name;[Refer]$Element;[Def]$Definition }
+          class Def{
+              [System.Runtime.Serialization.IgnoreDataMember()] hidden [byte[]] $Id = [Guid]::NewGuid().ToByteArray()
+              [string]$Name;[decimal[]]$Values;[WeakReference]$W;[Collections.Generic.List[int]]$L
+              hidden static [bool] Same([Def]$Left,[Def]$Right){
+                  if($null -eq $Left -or $null -eq $Right){return $false}
+                  for([int]$i=0;$i -lt 16;$i++){if($Left.Id[$i] -ne $Right.Id[$i]){return $false}}
+                  return $true
+              }
+              static [type] Never([type]$t){return $t.BaseType}
+          }
+          function Start-P{
+              [OutputType([int])]
+              param()
+              [Refer]$r=[Refer]::new();$r.Kind=[Kind]::Long;$r.Name='x'
+              if($r.Kind -eq [Kind]::Long){[Console]::WriteLine('long')}
+              [Def]$a=[Def]::new();[Def]$b=[Def]::new();$r.Definition=$a
+              if([Def]::Same($a,$r.Definition)){[Console]::WriteLine('same')}
+              if(-not [Def]::Same($a,$b)){[Console]::WriteLine('other')}
+              [int]$k=[int]$r.Kind+[int][Kind]::Next
+              return $k
+          }
+          PS
+          echo "Save-Program 'Start-P' 'self/kinds.ps1' 'self/kinds'" | self/fourth/psc
+          code=0; said="$(self/kinds)" || code=$?
+          test "$said" = $'long\nsame\nother'; test "$code" = 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: psc-self
