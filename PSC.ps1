@@ -11405,7 +11405,7 @@ class PscNativeEncoding {
         elseif($op -eq 'test32' -or $op -eq 'test64'){$out.AddRange([PscNativeEncoding]::X64Rex($op -eq 'test64',$s.Reg,$s.Reg,$false));$out.Add(0x85);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Reg -band 7,$s.Reg -band 7))}
         elseif($op -eq 'cmp32-imm'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));$out.Add(0x81);$out.Add([PscNativeEncoding]::X64ModRm(3,7,$s.Reg -band 7));$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
         elseif($op -eq 'push' -or $op -eq 'pop'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));[int]$base=0x50;if($op -eq 'pop'){$base=0x58};$out.Add([byte]($base+($s.Reg -band 7)))}
-        elseif($op -eq 'jz' -or $op -eq 'jnz' -or $op -eq 'jae' -or $op -eq 'jo'){$out.Add(0x0F);[byte]$cc=0x84;if($op -eq 'jnz'){$cc=0x85}elseif($op -eq 'jae'){$cc=0x83}elseif($op -eq 'jo'){$cc=0x80};$out.Add($cc);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
+        elseif($op -in 'jz','jnz','jae','jo','jl','jge','jg','jle','jb'){$out.Add(0x0F);[byte]$cc=0x84;if($op -eq 'jnz'){$cc=0x85}elseif($op -eq 'jae'){$cc=0x83}elseif($op -eq 'jo'){$cc=0x80}elseif($op -eq 'jl'){$cc=0x8C}elseif($op -eq 'jge'){$cc=0x8D}elseif($op -eq 'jg'){$cc=0x8F}elseif($op -eq 'jle'){$cc=0x8E}elseif($op -eq 'jb'){$cc=0x82};$out.Add($cc);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -eq 'jmp' -or $op -eq 'call-rel'){if($op -eq 'jmp'){$out.Add(0xE9)}else{$out.Add(0xE8)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -eq 'call-import' -or $op -eq 'call-data' -or $op -eq 'tail'){$out.Add(0xFF);if($op -eq 'tail'){$out.Add(0x25)}else{$out.Add(0x15)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -in 'load32-stack','store32-stack','load64-stack','store64-stack','loadsd-stack','storesd-stack','loadss-stack','storess-stack'){
@@ -11467,6 +11467,17 @@ class PscNativeEncoding {
             $out.AddRange([PscNativeEncoding]::X64Rex($op.EndsWith('64',[StringComparison]::Ordinal),$reg,$rm,$false))
             if($op -in 'add32','add64'){$out.Add(1)}elseif($op -in 'sub32','sub64'){$out.Add(0x29)}elseif($op -in 'cmp32','cmp64'){$out.Add(0x39)}else{$out.Add(0x0F);$out.Add(0xAF)}
             $out.Add([PscNativeEncoding]::X64ModRm(3,$reg -band 7,$rm -band 7))
+        }
+        elseif($op -in 'imul32-imm','imul64-imm'){
+            [int]$form=0x69;if($s.Imm -ge -128 -and $s.Imm -le 127){$form=0x6B}
+            $out.AddRange([PscNativeEncoding]::X64Rex($op -eq 'imul64-imm',$s.Dst,$s.Dst,$false));$out.Add([byte]$form);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Dst -band 7))
+            if($form -eq 0x6B){$out.Add([byte]($s.Imm -band 255L))}else{$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
+        }
+        elseif($op -in 'add32-imm','or32-imm','and32-imm','sub32-imm','eor32-imm','add64-imm','or64-imm','and64-imm','sub64-imm','eor64-imm','cmp64-imm'){
+            [int]$group=0;if($op -in 'or32-imm','or64-imm'){$group=1}elseif($op -in 'and32-imm','and64-imm'){$group=4}elseif($op -in 'sub32-imm','sub64-imm'){$group=5}elseif($op -in 'eor32-imm','eor64-imm'){$group=6}elseif($op -eq 'cmp64-imm'){$group=7}
+            [int]$form=0x81;if($s.Imm -ge -128 -and $s.Imm -le 127){$form=0x83}
+            $out.AddRange([PscNativeEncoding]::X64Rex($op.EndsWith('64-imm',[StringComparison]::Ordinal),0,$s.Dst,$false));$out.Add([byte]$form);$out.Add([PscNativeEncoding]::X64ModRm(3,$group,$s.Dst -band 7))
+            if($form -eq 0x83){$out.Add([byte]($s.Imm -band 255L))}else{$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
         }
         elseif($op -in 'setl-al','setg-al','sete-al','setb-al'){
             $out.Add(0x0F);if($op -eq 'setl-al'){$out.Add(0x9C)}elseif($op -eq 'setg-al'){$out.Add(0x9F)}elseif($op -eq 'setb-al'){$out.Add(0x92)}else{$out.Add(0x94)};$out.Add(0xC0)
@@ -12204,6 +12215,25 @@ class ScriptDraft{
     [int]$LiteralCount
     # For Windows: see Get-Frames.
     [ScriptBytes]$Frames
+}
+class ScriptWebs{
+    # What the values in the frame of one function need. For each step: the slot it uses or -1, the piece of a value, the
+    # registers it reads and writes, and the registers that later steps still need.
+    [int[]]$Slot
+    [int[]]$Piece
+    [int[]]$Touched
+    [int[]]$After
+    # Each label times each slot: whether the value is still needed there. And which registers are.
+    [bool[]]$Needs
+    [int[]]$Wants
+    [int]$Slots
+    # From one step to another, and the piece that stands for all that belong together.
+    [int[]]$From
+    [int[]]$To
+    [int[]]$Parent
+    [int[]]$Joins
+    # The piece in which a parameter arrives.
+    [int[]]$Given
 }
 
 class ScriptBytes {
@@ -38387,16 +38417,9 @@ function Add-Slot{
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $none
     $null=Add-Step $draft 'load32-length' 2 0 0L 0 0
-    $null=Add-Step $draft 'sub64' 1 2 0L 0 0
-    # Now a good index stands between minus the length and zero. One that was already below zero is one turn further down.
-    $null=Add-Step $draft 'mov64' 6 1 0L 0 0
-    $null=Add-Step $draft 'add64' 6 2 0L 0 0
-    $null=Add-Step $draft 'cmp64' 6 2 0L 0 0
-    $null=Add-Step $draft 'mov64' 1 6 0L 0 0
-    [int]$below=New-Label $draft
-    $null=Add-Step $draft 'jae' 0 0 0L 5 $below
-    $null=Add-Step $draft 'jmp' 0 0 0L 5 $inside
-    $null=Add-Step $draft 'label' 0 0 0L 4 $below
+    # Without a sign, what is below zero is larger than any length.
+    $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $inside
     $null=Add-Step $draft 'add64' 1 2 0L 0 0
     $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
     $null=Add-Step $draft 'jae' 0 0 0L 5 $outside
@@ -40351,6 +40374,507 @@ function Test-Owner{
     }
     return $false
 }
+function Add-Restore{
+    # The entry stub kept the registers that a function gives back as it found them.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    $null=Add-Step $draft 'pop' 13 0 0L 0 0
+    $null=Add-Step $draft 'pop' 12 0 0L 0 0
+    return Add-Step $draft 'pop' 3 0 0L 0 0
+}
+
+function Get-Touched{
+    # The registers that a step reads, and those it writes sixteen bits higher. The registers that others may change
+    # during a call are written by it.
+    [OutputType([int])]
+    param([PscNativeInstruction]$step,[int]$place)
+    [string]$op=$step.Op
+    [int]$d=1 -shl $step.Dst
+    [int]$s=1 -shl $step.Src
+    [int]$b=1 -shl $step.Base
+    if($op -ceq 'label' -or ($place -eq 5) -and -not ($op -ceq 'lea-data')){return 0}
+    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return $s -bor ($d -shl 16)}
+    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'lea-data' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return $d -shl 16}
+    if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return $s}
+    if($op -ceq 'load64-base'){return $b -bor ($d -shl 16)}
+    if($op -ceq 'store64-base'){return $b -bor $s}
+    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return $d -bor $s}
+    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return $d}
+    if($op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 0}
+    if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return $d -bor ($d -shl 16)}
+    if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 65537}
+    if($op.EndsWith('-cl',[StringComparison]::Ordinal)){return $d -bor 2 -bor ($d -shl 16)}
+    if($op.EndsWith('sd',[StringComparison]::Ordinal)){return 0}
+    if($op.EndsWith('-element',[StringComparison]::Ordinal)){if($op.StartsWith('store',[StringComparison]::Ordinal)){return 3 -bor $s};return 3 -bor ($d -shl 16)}
+    if($op.StartsWith('load32-',[StringComparison]::Ordinal)){return 1 -bor ($d -shl 16)}
+    if($op.StartsWith('idiv',[StringComparison]::Ordinal)){return 7 -bor (5 -shl 16)}
+    if($op.StartsWith('rep-',[StringComparison]::Ordinal)){return 195 -bor (194 -shl 16)}
+    if($op.StartsWith('call',[StringComparison]::Ordinal) -or $op -ceq 'syscall'){return 4039 -shl 16}
+    # What is left works on two registers and leaves the result in the first.
+    if($op -ceq 'add64-base'){return $d -bor $b -bor ($d -shl 16)}
+    return $d -bor $s -bor ($d -shl 16)
+}
+function Set-Later{
+    # The registers that each step reads and writes, and those that a later one still needs.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count);$webs.Wants=[int[]]::new($draft.LabelCount+1)
+    [int]$set=0
+    [int]$before=0
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [int]$place=$draft.Place[$i]
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        [int]$mask=Get-Touched $step $place
+        if(($mask -shr 16) -eq 4039){
+            # A service, the system and an import take what was put into registers since the call before.
+            if($place -ne 6){$mask=$mask -bor ($set -band 4039)}
+            $set=0
+        }else{$set=$set -bor ($mask -shr 16)}
+        # A failure leaves with more than a result.
+        if($step.Op -ceq 'ret'){$mask=775;if($before -eq 7){$mask=1}}
+        $webs.Touched[$k]=$mask
+        $before=$place
+    }
+    [bool]$changed=$true
+    while($changed){
+        $changed=$false
+        [int]$held=0
+        for([int]$k=$count-1;$k -ge 0;$k--){
+            [int]$i=$k+$first
+            if($i -ge $count){$i=$i-$count}
+            [int]$place=$draft.Place[$i]
+            [int]$label=$draft.Target[$i]
+            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;$changed=$true}
+            if($place -eq 5){if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
+            $webs.After[$k]=$held
+            [int]$touched=$webs.Touched[$k]
+            $held=$held -band (-1-($touched -shr 16)) -bor ($touched -band 65535)
+            if($place -ne 4 -and $place -ne 5){if($draft.Steps[$i].Op -ceq 'ret' -or $draft.Steps[$i].Op -ceq 'ud2'){$held=$touched -band 65535}}
+        }
+    }
+    return 0
+}
+
+function Skip-Step{
+    # A step that is not needed any more.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$at)
+    $draft.Steps[$at].Op='label';$draft.Place[$at]=0;$draft.Target[$at]=0
+    return 0
+}
+
+function Join-Tests{
+    # A comparison that only decides a jump decides it without a value in between.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    for([int]$k=0;$k+3 -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        if($i+3 -ge $count){continue}
+        if(-not ($draft.Steps[$i+1].Op -ceq 'movzx-eax-al')){continue}
+        [string]$set=$draft.Steps[$i].Op
+        [PscNativeInstruction]$test=$draft.Steps[$i+2]
+        if(-not ($test.Op -ceq 'test64') -or $test.Reg -ne 0 -or $draft.Place[$i+3] -ne 5){continue}
+        [PscNativeInstruction]$jump=$draft.Steps[$i+3]
+        [bool]$zero=$jump.Op -ceq 'jz'
+        if(-not $zero -and -not ($jump.Op -ceq 'jnz')){continue}
+        [string]$op=''
+        if($set -ceq 'setl-al'){$op='jl';if($zero){$op='jge'}}
+        if($set -ceq 'setg-al'){$op='jg';if($zero){$op='jle'}}
+        if($set -ceq 'sete-al'){$op='jz';if($zero){$op='jnz'}}
+        if($set -ceq 'setb-al'){$op='jb';if($zero){$op='jae'}}
+        if($op.Length -eq 0){continue}
+        # Whoever arrives there could still use the answer.
+        if(($webs.After[$k+3] -band 1) -ne 0){continue}
+        $jump.Op=$op
+        for([int]$n=0;$n -lt 3;$n++){$null=Skip-Step $draft ($i+$n)}
+    }
+    return 0
+}
+
+function Set-Source{
+    # Let a step read another register in place of this one. False when it has no such form.
+    [OutputType([bool])]
+    param([PscNativeInstruction]$step,[int]$from,[int]$to,[bool]$do)
+    [string]$op=$step.Op
+    [bool]$based=$op -ceq 'load64-base' -or $op -ceq 'store64-base' -or $op -ceq 'add64-base'
+    if($based){
+        # rsp and r12 have no plain form as a base.
+        if($step.Base -eq $from -and ($to -band 7) -eq 4){return $false}
+        if($op -ceq 'add64-base' -and $step.Dst -eq $from){return $false}
+        if($do){
+            if($step.Base -eq $from){$step.Base=$to}
+            if($op -ceq 'store64-base' -and $step.Src -eq $from){$step.Src=$to}
+        }
+        return $true
+    }
+    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd' -or $op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){
+        if($do -and $step.Src -eq $from){$step.Src=$to}
+        return $true
+    }
+    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm'){
+        if($do){$step.Reg=$to;$step.Dst=$to}
+        return $true
+    }
+    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){
+        if($do){
+            if($step.Src -eq $from){$step.Src=$to}
+            if($step.Dst -eq $from){$step.Dst=$to;$step.Reg=$to}
+        }
+        return $true
+    }
+    if(Test-Sum $op){
+        if($step.Dst -eq $from -or $step.Src -ne $from){return $false}
+        if($do){$step.Src=$to}
+        return $true
+    }
+    return $false
+}
+
+function Test-Sum{
+    # The operations on two registers that also take a number in place of the second.
+    [OutputType([bool])]
+    param([string]$op)
+    if($op.Length -gt 6){return $false}
+    return $op -ceq 'add64' -or $op -ceq 'sub64' -or $op -ceq 'and64' -or $op -ceq 'or64' -or $op -ceq 'eor64' -or $op -ceq 'imul64' -or $op -ceq 'add32' -or $op -ceq 'sub32' -or $op -ceq 'and32' -or $op -ceq 'or32' -or $op -ceq 'eor32' -or $op -ceq 'imul32'
+}
+
+function Set-Number{
+    # Let a step take a number and not the register that holds it.
+    [OutputType([bool])]
+    param([PscNativeInstruction]$step,[int]$from,[long]$number,[bool]$do)
+    if($step.Src -ne $from -or $step.Dst -eq $from){return $false}
+    if(-not (Test-Sum $step.Op) -and -not ($step.Op -ceq 'cmp64') -and -not ($step.Op -ceq 'cmp32')){return $false}
+    if($do){$step.Op=$step.Op+'-imm';$step.Imm=$number;$step.Src=0}
+    return $true
+}
+
+function Join-Moves{
+    # Whoever reads a copy reads the original, whoever adds a number names it, and a result is made where it is kept.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        if($draft.Place[$i] -ne 0){continue}
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        [string]$op=$step.Op
+        [bool]$copy=$op -ceq 'mov64'
+        if(-not $copy -and -not ($op -ceq 'movimm64s') -and -not ($op -ceq 'movimm32' -and $step.Imm -ge 0L)){continue}
+        [int]$to=$step.Dst
+        [int]$own=$step.Src
+        if($to -eq 4 -or $to -eq 5 -or ($copy -and ($own -eq 4 -or $own -eq 5))){continue}
+        if($copy -and $own -eq $to){$null=Skip-Step $draft $i;continue}
+        [int]$bit=1 -shl $to
+        [int]$end=-1
+        if(($webs.After[$k] -band $bit) -eq 0){$end=$k}
+        for([int]$turn=0;$turn -lt 2;$turn++){
+            for([int]$n=$k+1;$n -lt $count -and $n -lt $k+60 -and ($turn -eq 1 -or $end -lt 0);$n++){
+                if($turn -eq 1 -and $n -gt $end){break}
+                [int]$j=$n+$first
+                if($j -ge $count){$j=$j-$count}
+                if($draft.Place[$j] -eq 4){break}
+                [int]$touched=$webs.Touched[$n]
+                if(($touched -band $bit) -ne 0){
+                    [PscNativeInstruction]$reader=$draft.Steps[$j]
+                    if($copy){if(-not (Set-Source $reader $to $own ($turn -eq 1))){break}}
+                    elseif(-not (Set-Number $reader $to $step.Imm ($turn -eq 1))){break}
+                    if($turn -eq 1){$webs.Touched[$n]=Get-Touched $reader $draft.Place[$j]}
+                }
+                if($turn -eq 1){if($copy){$webs.After[$n-1]=$webs.After[$n-1] -bor (1 -shl $own)};continue}
+                if(($touched -band ($bit -shl 16)) -ne 0 -or ($webs.After[$n] -band $bit) -eq 0){$end=$n;break}
+                if($draft.Place[$j] -eq 5){if(($webs.Wants[$draft.Target[$j]] -band $bit) -ne 0){break}}
+                if($copy -and ($touched -band (65536 -shl $own)) -ne 0){break}
+            }
+            if($end -lt 0){break}
+        }
+        if($end -ge 0){$null=Skip-Step $draft $i;$webs.Touched[$k]=0}
+    }
+    for([int]$k=$count-1;$k -gt 0;$k--){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        if($draft.Place[$i] -ne 0 -or -not ($step.Op -ceq 'mov64') -or $step.Src -ne 0 -or $step.Dst -eq 4 -or $step.Dst -eq 5){continue}
+        if(($webs.After[$k] -band 1) -ne 0){continue}
+        [int]$start=Find-Making $draft $first $webs $k $step.Dst
+        if($start -lt 0){continue}
+        for([int]$n=$start;$n -lt $k;$n++){
+            [int]$j=$n+$first
+            if($j -ge $count){$j=$j-$count}
+            $webs.After[$n]=$webs.After[$n] -band -2 -bor (1 -shl $step.Dst)
+            if((($webs.Touched[$n] -bor ($webs.Touched[$n] -shr 16)) -band 1) -eq 0){continue}
+            [PscNativeInstruction]$part=$draft.Steps[$j]
+            if($part.Dst -eq 0){$part.Dst=$step.Dst;$part.Reg=$step.Dst}
+            if($part.Src -eq 0){$part.Src=$step.Dst}
+            if($part.Base -eq 0 -and $part.Op.EndsWith('-base',[StringComparison]::Ordinal)){$part.Base=$step.Dst}
+            if($part.Op -ceq 'mov64' -and $part.Dst -eq $part.Src){$null=Skip-Step $draft $j}
+            $webs.Touched[$n]=Get-Touched $part $draft.Place[$j]
+        }
+        $null=Skip-Step $draft $i
+        $webs.Touched[$k]=0
+    }
+    return 0
+}
+
+function Find-Making{
+    # The step where rax begins to hold what step $k moves to a register, when everything from there on can work in that
+    # register: nothing else uses it there, and no jump leaves with either of them.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs,[int]$k,[int]$to)
+    [int]$count=$draft.Count
+    for([int]$n=$k-1;$n -ge 0 -and $n -gt $k-60;$n--){
+        [int]$j=$n+$first
+        if($j -ge $count){$j=$j-$count}
+        [int]$place=$draft.Place[$j]
+        if($place -eq 4){return -1}
+        if($place -eq 5){
+            [int]$goal=$draft.Target[$j]
+            if($draft.Steps[$j].Op -ceq 'jmp' -or ($webs.Wants[$goal] -band 1) -ne 0){return -1}
+            for([int]$s=0;$s -lt $webs.Slots;$s++){if($webs.Needs[$goal*$webs.Slots+$s]){return -1}}
+            continue
+        }
+        [PscNativeInstruction]$step=$draft.Steps[$j]
+        [int]$touched=$webs.Touched[$n]
+        [int]$any=$touched -bor ($touched -shr 16)
+        if(($any -band (1 -shl $to)) -ne 0){if($step.Op -ceq 'mov64' -and $step.Dst -eq 0 -and $step.Src -eq $to){return $n};return -1}
+        if(($any -band 1) -eq 0){continue}
+        [string]$op=$step.Op
+        [bool]$plain=$op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd' -or $op -ceq 'xor32' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'lea-data' -or $op -ceq 'load64-stack' -or $op -ceq 'store64-stack' -or $op -ceq 'load64-base' -or $op -ceq 'store64-base' -or $op -ceq 'cmp64' -or $op -ceq 'cmp32' -or $op -ceq 'test64' -or $op -ceq 'test32' -or $op.EndsWith('-imm',[StringComparison]::Ordinal) -or $op.EndsWith('-imm8',[StringComparison]::Ordinal)
+        if(-not $plain -and -not (Test-Sum $op)){return -1}
+        # rsp and r12 have no plain form as a base.
+        if($op.EndsWith('-base',[StringComparison]::Ordinal) -and $step.Base -eq 0 -and ($to -band 7) -eq 4){return -1}
+        if(($touched -band 1) -eq 0){return $n}
+    }
+    return -1
+}
+
+function Get-Webs{
+    # Every value in the frame from where it is stored to where it is last read, following the jumps. Pieces that a jump
+    # connects get one parent. The steps count as they stand in the code, whose first one is $first.
+    [OutputType([ScriptWebs])]
+    param([ScriptDraft]$draft,[int]$first)
+    [int]$count=$draft.Count
+    [int]$own=$draft.NameCount+$draft.Kept
+    [int]$slots=$own+$draft.ParameterCount
+    [ScriptWebs]$webs=[ScriptWebs]::new()
+    $webs.Slot=[int[]]::new($count);$webs.Piece=[int[]]::new($count)
+    $webs.Slots=$slots;$webs.Needs=[bool[]]::new($draft.LabelCount*$slots+1)
+    $webs.Given=[int[]]::new($slots+1)
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [int]$place=$draft.Place[$i]
+        [int]$one=-1
+        if($place -eq 1){$one=$draft.Target[$i]}
+        if($place -eq 2){$one=$draft.NameCount+$draft.Target[$i]}
+        if($place -eq 3){$one=$own+$draft.Target[$i]}
+        $webs.Slot[$k]=$one
+    }
+    $null=Set-Later $draft $first $webs
+    [int[]]$pieces=[int[]]::new($draft.LabelCount*$slots+1)
+    [int[]]$open=[int[]]::new($slots+1)
+    [bool]$changed=$true
+    while($changed){
+        $changed=$false
+        [Collections.Generic.List[int]]$from=[Collections.Generic.List[int]]::new()
+        [Collections.Generic.List[int]]$to=[Collections.Generic.List[int]]::new()
+        [Collections.Generic.List[int]]$joins=[Collections.Generic.List[int]]::new()
+        for([int]$n=0;$n -lt $slots;$n++){$open[$n]=-1}
+        for([int]$k=$count-1;$k -ge 0;$k--){
+            [int]$i=$k+$first
+            if($i -ge $count){$i=$i-$count}
+            [int]$place=$draft.Place[$i]
+            [string]$op=$draft.Steps[$i].Op
+            # The parameters come into registers at the end of the entrance.
+            if($k -eq $count-$first-1){
+                for([int]$n=$own;$n -lt $slots;$n++){
+                    $webs.Given[$n]=$open[$n]
+                    if($open[$n] -ge 0){$from[$open[$n]]=$k+1;$open[$n]=-1}
+                }
+            }
+            if($place -eq 4){
+                [int]$label=$draft.Target[$i]
+                [int]$row=$label*$slots
+                for([int]$n=0;$n -lt $slots;$n++){
+                    [bool]$is=$open[$n] -ge 0
+                    $pieces[$row+$n]=$open[$n]
+                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;$changed=$true}
+                }
+                continue
+            }
+            if($op -ceq 'jmp' -or $op -ceq 'ret' -or $op -ceq 'ud2'){
+                # Nothing goes on to the next step.
+                for([int]$n=0;$n -lt $slots;$n++){if($open[$n] -ge 0){$from[$open[$n]]=$k+1;$open[$n]=-1}}
+            }
+            if($place -eq 5){
+                [int]$goal=$draft.Target[$i]
+                [int]$line=$goal*$slots
+                for([int]$n=0;$n -lt $slots;$n++){
+                    if($webs.Needs[$line+$n]){
+                        if($open[$n] -lt 0){$open[$n]=$from.Count;$from.Add(0);$to.Add($k)}
+                        $joins.Add($open[$n]);$joins.Add($line+$n)
+                    }
+                }
+            }
+            [int]$used=$webs.Slot[$k]
+            if($used -ge 0){
+                if($open[$used] -lt 0){$open[$used]=$from.Count;$from.Add(0);$to.Add($k)}
+                [int]$piece=$open[$used]
+                $webs.Piece[$k]=$piece
+                if($op -ceq 'store64-stack'){$from[$piece]=$k;$open[$used]=-1}
+            }
+        }
+        $webs.From=$from.ToArray();$webs.To=$to.ToArray();$webs.Joins=$joins.ToArray()
+    }
+    [int[]]$parent=[int[]]::new($webs.From.Length)
+    for([int]$n=0;$n -lt $parent.Length;$n++){$parent[$n]=$n}
+    for([int]$n=0;$n -lt $webs.Joins.Length;$n=$n+2){
+        [int]$one=Get-Top $parent $webs.Joins[$n]
+        [int]$other=$pieces[$webs.Joins[$n+1]]
+        if($other -ge 0){$parent[$one]=Get-Top $parent $other}
+    }
+    for([int]$n=0;$n -lt $parent.Length;$n++){$parent[$n]=Get-Top $parent $n}
+    $webs.Parent=$parent
+    return $webs
+}
+
+function Get-Top{
+    [OutputType([int])]
+    param([int[]]$parent,[int]$of)
+    [int]$at=$of
+    while($parent[$at] -ne $at){$at=$parent[$at]}
+    if($parent[$of] -ne $at){$parent[$of]=$at}
+    return $at
+}
+
+function Set-Registers{
+    # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
+    # else needs it from its first step to its last: the same question that PacketIssue asks for a loop of packets.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[int]$holds)
+    [int]$count=$draft.Count
+    [int]$leaves=-1
+    [bool]$tries=$false
+    for([int]$i=0;$i -lt $count;$i++){
+        if($draft.Place[$i] -eq 7){if($draft.Steps[$i].Op -ceq 'add-rsp32'){$leaves=$i}}
+        # A failure anywhere below a try arrives here with registers of others. It keeps all three and uses none.
+        if($draft.Place[$i] -eq 10){$tries=$true}
+    }
+    if($tries){return Add-Holds $draft $holds $leaves 7}
+    [ScriptWebs]$webs=Get-Webs $draft $first
+    [int]$pieces=$webs.Parent.Length
+    if($pieces -eq 0){return 0}
+    # A step in a loop counts eight times as much as one around it.
+    [int[]]$labels=[int[]]::new($draft.LabelCount+1)
+    for([int]$k=0;$k -lt $count;$k++){[int]$i=$k+$first;if($i -ge $count){$i=$i-$count};if($draft.Place[$i] -eq 4){$labels[$draft.Target[$i]]=$k}}
+    [int[]]$deeper=[int[]]::new($count+1)
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        if($draft.Place[$i] -eq 5){[int]$goal=$labels[$draft.Target[$i]];if($goal -lt $k){$deeper[$goal]=$deeper[$goal]+1;$deeper[$k+1]=$deeper[$k+1]-1}}
+    }
+    [int[]]$weights=[int[]]::new($pieces)
+    [int]$depth=0
+    for([int]$k=0;$k -lt $count;$k++){
+        $depth=$depth+$deeper[$k]
+        if($webs.Slot[$k] -lt 0){continue}
+        [int]$rises=$depth
+        if($rises -gt 5){$rises=5}
+        [int]$web=$webs.Parent[$webs.Piece[$k]]
+        [int]$weight=$weights[$web]+(1 -shl (3*$rises))
+        if($weight -gt 100000000){$weight=100000000}
+        $weights[$web]=$weight
+    }
+    # Loading a parameter costs what reading it once does.
+    for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){if($webs.Given[$n] -ge 0){[int]$web=$webs.Parent[$webs.Given[$n]];$weights[$web]=$weights[$web]-1}}
+    [int[]]$next=[int[]]::new($pieces)
+    [int[]]$order=[int[]]::new($pieces)
+    [int[]]$keys=[int[]]::new($pieces)
+    [int[]]$register=[int[]]::new($pieces)
+    for([int]$n=0;$n -lt $pieces;$n++){$order[$n]=$n;$keys[$n]=-$weights[$n];$register[$n]=-1;$next[$n]=-1}
+    for([int]$n=0;$n -lt $pieces;$n++){[int]$web=$webs.Parent[$n];if($web -ne $n){$next[$n]=$next[$web];$next[$web]=$n}}
+    [Array]::Sort($keys,$order)
+    [bool[]]$busy=[bool[]]::new(16*$count)
+    [bool[]]$reserved=[bool[]]::new(16)
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$touched=$webs.Touched[$k]
+        [int]$mask=$webs.After[$k] -bor $touched -bor ($touched -shr 16)
+        for([int]$r=2;$r -lt 14;$r++){if(($mask -band (1 -shl $r)) -ne 0){$busy[$r*$count+$k]=$true}}
+    }
+    [int[]]$pool=[int[]]@(6,7,8,9,10,11,2,3,12,13)
+    [int]$kept=0
+    for([int]$n=0;$n -lt $pieces;$n++){
+        [int]$web=$order[$n]
+        if($webs.Parent[$web] -ne $web){continue}
+        if($weights[$web] -lt 1){break}
+        for([int]$p=0;$p -lt 10;$p++){
+            [int]$r=$pool[$p]
+            # Keeping a register for the caller takes two steps.
+            if($p -gt 6){if(($kept -band (1 -shl ($p-7))) -eq 0 -and $weights[$web] -lt 3){continue}}
+            [int]$at=$web
+            while($at -ge 0){
+                if(-not [PacketIssue]::Free($busy,$reserved,$r,$webs.From[$at],$webs.To[$at]+1,$count)){break}
+                $at=$next[$at]
+            }
+            if($at -ge 0){continue}
+            $at=$web
+            while($at -ge 0){
+                for([int]$k=$webs.From[$at];$k -le $webs.To[$at];$k++){$busy[$r*$count+$k]=$true}
+                $register[$at]=$r
+                $at=$next[$at]
+            }
+            if($p -gt 6){$kept=$kept -bor (1 -shl ($p-7))}
+            break
+        }
+    }
+    for([int]$k=0;$k -lt $count;$k++){
+        if($webs.Slot[$k] -lt 0){continue}
+        [int]$r=$register[$webs.Piece[$k]]
+        if($r -lt 0){continue}
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        if($step.Op -ceq 'load64-stack'){$step.Src=$r}else{$step.Dst=$r;$step.Reg=$r}
+        $step.Op='mov64';$draft.Place[$i]=0;$draft.Target[$i]=0
+    }
+    $null=Set-Later $draft $first $webs
+    $null=Join-Tests $draft $first $webs
+    $null=Set-Later $draft $first $webs
+    $null=Join-Moves $draft $first $webs
+    for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){
+        if($webs.Given[$n] -lt 0){continue}
+        [int]$r=$register[$webs.Given[$n]]
+        if($r -ge 0){$null=Add-Step $draft 'load64-stack' $r $r 0L 3 ($n-$draft.NameCount-$draft.Kept)}
+    }
+    return Add-Holds $draft $holds $leaves $kept
+}
+
+function Add-Holds{
+    # Keep rbx, r12 and r13 for the caller where $kept has their bits: once at the entrance and once at the way out.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$holds,[int]$leaves,[int]$kept)
+    if($kept -eq 0 -or $draft.End -lt 0){return 0}
+    [int[]]$pool=[int[]]@(3,12,13)
+    for([int]$n=0;$n -lt 3;$n++){
+        if(($kept -band (1 -shl $n)) -eq 0){continue}
+        for([int]$turn=0;$turn -lt 2;$turn++){
+            [int]$at=$holds+$n
+            if($turn -eq 1){$at=$leaves-3+$n}
+            [PscNativeInstruction]$step=$draft.Steps[$at]
+            $step.Op='store64-stack'
+            if($turn -eq 1){$step.Op='load64-stack'}
+            $step.Dst=$pool[$n];$step.Src=$pool[$n];$step.Reg=$pool[$n]
+            $draft.Place[$at]=2;$draft.Target[$at]=$draft.Kept
+        }
+        $draft.Kept=$draft.Kept+1
+    }
+    return $kept
+}
 
 function Add-Leave{
     # The one way out of a function. rax is the result. What was made since the mark goes, unless something older holds
@@ -40385,6 +40909,7 @@ function Add-Leave{
         if($plain){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($mark+2)}
         $null=Add-Step $draft 'label' 0 0 0L 4 $done
     }
+    for([int]$i=0;$i -lt 3;$i++){$null=Add-Step $draft 'label' 0 0 0L 0 0}
     $null=Add-Step $draft 'add-rsp32' 0 0 0L 7 0
     return Add-Step $draft 'ret' 0 0 0L 0 0
 }
@@ -40473,6 +40998,7 @@ function Complete-Draft{
         $null=Add-Memory $draft 'store64-base' 1 6 56
         $null=Add-Step $draft 'pop' 15 0 0L 0 0
         $null=Add-Step $draft 'pop' 14 0 0L 0 0
+        $null=Add-Restore $draft
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
     }
     [int]$body=$draft.Count
@@ -40483,8 +41009,9 @@ function Complete-Draft{
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $deep
     $null=Add-Step $draft 'label' 0 0 0L 4 $ready
     $null=Add-Step $draft 'sub-rsp32' 0 0 0L 7 0
-    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
-    for([int]$i=0;$i -lt $draft.NameCount;$i++){if($draft.Given[$i] -eq 0){$null=Add-Step $draft 'store64-stack' 0 0 0L 1 $i}}
+    # Room for keeping three registers of the caller. See Set-Registers.
+    [int]$holds=$draft.Count
+    for([int]$i=0;$i -lt 3;$i++){$null=Add-Step $draft 'label' 0 0 0L 0 0}
     if($mark -ge 0){
         $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $mark
@@ -40493,6 +41020,9 @@ function Complete-Draft{
         $null=Add-Step $draft 'movimm64s' 0 0 (-1L) 0 0
         $null=Add-Memory $draft 'store64-base' 0 15 16
     }
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    for([int]$i=0;$i -lt $draft.NameCount;$i++){if($draft.Given[$i] -eq 0){$null=Add-Step $draft 'store64-stack' 0 0 0L 1 $i}}
+    $null=Set-Registers $draft $body $holds
     [int]$frame=8*($draft.Out+$draft.NameCount+$draft.Kept)
     [int]$total=$draft.Count
     [int[]]$labels=[int[]]::new($draft.LabelCount)
@@ -43307,6 +43837,9 @@ function New-Entry{
     [OutputType([ScriptDraft])]
     param([ScriptShell]$shell,[int]$count)
     [ScriptDraft]$stub=New-Draft $shell $false
+    $null=Add-Step $stub 'push' 3 0 0L 0 0
+    $null=Add-Step $stub 'push' 12 0 0L 0 0
+    $null=Add-Step $stub 'push' 13 0 0L 0 0
     $null=Add-Step $stub 'push' 14 0 0L 0 0
     $null=Add-Step $stub 'push' 15 0 0L 0 0
     # Nothing older holds anything new yet.
@@ -43353,6 +43886,7 @@ function Invoke-Draft{
     $null=Add-Step $stub 'add-rsp32' 0 0 16L 0 0
     $null=Add-Step $stub 'pop' 15 0 0L 0 0
     $null=Add-Step $stub 'pop' 14 0 0L 0 0
+    $null=Add-Restore $stub
     $null=Add-Step $stub 'ret' 0 0 0L 0 0
     [int]$tail=0
     for([int]$i=$first+1;$i -lt $stub.Count;$i++){[byte[]]$probe=[PscNativeEncoding]::X64($stub.Steps[$i],0L);$tail=$tail+$probe.Length}
@@ -43378,8 +43912,8 @@ function Get-LineStub{
     [ScriptDraft]$stub=New-Entry $shell $count
     [int]$length=0
     for([int]$i=0;$i -lt $stub.Count;$i++){[byte[]]$probe=[PscNativeEncoding]::X64($stub.Steps[$i],0L);$length=$length+$probe.Length}
-    # call, mov, pop, store, pop, pop, store, add, pop, pop, ret
-    return $length+5+3+1+4+1+1+4+7+2+2+1
+    # call, mov, pop, store, pop, pop, store, add, pop, pop, three more, ret
+    return $length+5+3+1+4+1+1+4+7+2+2+5+1
 }
 
 function Get-Contract{
