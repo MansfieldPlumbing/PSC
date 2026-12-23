@@ -35243,13 +35243,13 @@ function Test-Definition{
 }
 
 function Set-Layout{
-    # Members stand as they do in an STS object: ints and bools take four bytes, all others eight, on a multiple of eight.
+    # Members stand as they do in an STS object: what fits takes four bytes, all others eight, on a multiple of eight.
     [OutputType([int])]
     param([ScriptDefinition]$definition)
     [int]$extent=0
     [int]$wide=0
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
-        if($definition.Types[$i] -ceq 'I32' -or $definition.Types[$i] -ceq 'Bool'){$definition.Places[$i]=$extent;$extent=$extent+1;continue}
+        if($definition.Types[$i] -ceq 'I32' -or $definition.Types[$i] -ceq 'U32' -or $definition.Types[$i] -ceq 'Bool' -or (Test-Small $definition.Types[$i])){$definition.Places[$i]=$extent;$extent=$extent+1;continue}
         $wide=$wide+1
         $extent=$extent+($extent -band 1)
         $definition.Places[$i]=$extent -shr 1
@@ -35373,7 +35373,7 @@ function Read-Class{
     if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A class name belongs here.'}
     [string]$name=Get-Word $reader
     for([int]$i=0;$i -lt $name.Length;$i++){if([int]$name[$i] -eq 45){return Set-Fault $reader 'A class name has no dash.'}}
-    if((Test-Word $name 'int') -or (Test-Word $name 'long') -or (Test-Word $name 'bool') -or (Test-Word $name 'string') -or (Test-Word $name 'double')){return Set-Fault $reader 'This name is a type already.'}
+    if((Get-ScalarType $name).Length -ne 0){return Set-Fault $reader 'This name is a type already.'}
     if($null -eq $reader.Definitions){return Set-Fault $reader 'No class can be defined here.'}
     [int]$at=$reader.DefinitionCount
     if($at -eq $reader.Definitions.Length){return Set-Fault $reader 'The prompt holds 256 classes for now.'}
@@ -35489,20 +35489,15 @@ function Read-Make{
 }
 
 function Read-TypeName{
-    # [int], [long], [double], [bool] or [string], from the opening bracket,
+    # [int], [string] or another scalar, or a class, from the opening bracket,
     # or an array of them, as in [int[]].
     [OutputType([string])]
     param([ScriptReader]$reader)
     if(-not (Read-Mark $reader 91 'A type in brackets belongs here.')){return ''}
     [string]$name=Get-Word $reader
-    [string]$type=''
-    if(Test-Word $name 'int'){$type='I32'}
-    if(Test-Word $name 'long'){$type='I64'}
-    if(Test-Word $name 'bool'){$type='Bool'}
-    if(Test-Word $name 'string'){$type='Text'}
-    if(Test-Word $name 'double'){$type='F64'}
+    [string]$type=Get-ScalarType $name
     if($type.Length -eq 0){$type=Find-Definition $reader $name;if($type.Length -ne 0){$reader.Objects=$true}}
-    if($type.Length -eq 0){$null=Set-Fault $reader 'This type is not known here. Use int, long, double, bool, string or a class of your own.';return ''}
+    if($type.Length -eq 0){$null=Set-Fault $reader 'This type is not known here. Use int, long, double, bool, string, char, byte, ushort, uint, ulong or a class of your own.';return ''}
     $reader.At=$reader.At+1
     if((Get-Kind $reader) -eq 91){
         $reader.At=$reader.At+1
@@ -35548,6 +35543,13 @@ function Read-Number{
     [int]$tail=Get-Unit $text ($end-1)
     [int]$stop=$end
     if($tail -eq 76 -or $tail -eq 108){$wide=$true;$stop=$end-1}
+    # 1u and 1ul have no sign.
+    [bool]$bare=$false
+    [int]$second=Get-Unit $text ($stop-1)
+    if(($second -eq 85 -or $second -eq 117) -and $stop-1 -gt $from){
+        $bare=$true;$stop=$stop-1
+        if($negative){return Set-Fault $reader 'A number without a sign is not below zero.'}
+    }
     if(Test-Decimal $text $from $end){
         $node.Type='F64'
         $node.Value=Read-Decimal $text $from $end
@@ -35573,9 +35575,10 @@ function Read-Number{
             $i=$i+1
         }
         if($i -eq $from+2){return Set-Fault $reader 'This is not a number.'}
-        if($digits -le 8 -and $wide -eq $false){$value=($value -shl 32) -shr 32}
+        if($digits -le 8 -and $wide -eq $false -and -not $bare){$value=($value -shl 32) -shr 32}
         # The sign bit of a longer literal belongs to a long.
         if($digits -gt 8 -and $value -lt 0L){$wide=$true}
+        if($bare){$node.Value=$value;$node.Type='U32';if($wide -or $digits -gt 8){$node.Type='U64'};$reader.At=$at+1;$node.Size=$end-$from;return $node}
         if($negative){
             if($value -eq (-9223372036854775807L-1L)){return Set-Fault $reader 'This number does not fit a long.'}
             $value=0L-$value
@@ -35597,6 +35600,7 @@ function Read-Number{
     $node.Value=$value
     $node.Type='I32'
     if($wide -or $value -gt 2147483647L -or $value -lt -2147483648L){$node.Type='I64'}
+    if($bare){$node.Type='U32';if($wide -or $value -gt 4294967295L){$node.Type='U64'}}
     $reader.At=$at+1
     $node.Size=$end-$from
     if($negative){$node.From=$from-1;$node.Size=$node.Size+1}
@@ -35915,6 +35919,7 @@ function Get-OperatorName{
         if($word -eq '-le'){return 'le'}
         if($word -eq '-gt'){return 'gt'}
         if($word -eq '-ge'){return 'ge'}
+        if($word -eq '-in'){return 'in'}
         if($word -eq '-shl'){return 'shl'}
         if($word -eq '-shr'){return 'shr'}
         return ''
@@ -36527,11 +36532,22 @@ function Add-Exit{
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$reason,[ScriptNode]$node)
     [int]$at=$draft.ExitCount
-    if($at -eq $draft.Exits.Length){$null=Set-DraftFault $draft $node 'This function is too long for now.';return 0}
+    if($at -eq $draft.Exits.Length){
+        $draft.Exits=Get-Longer $draft.Exits;$draft.Reasons=Get-Longer $draft.Reasons
+        $draft.ExitFrom=Get-Longer $draft.ExitFrom;$draft.ExitSize=Get-Longer $draft.ExitSize
+    }
     [int]$label=New-Label $draft
     $draft.Exits[$at]=$label;$draft.Reasons[$at]=$reason;$draft.ExitFrom[$at]=$node.From;$draft.ExitSize[$at]=$node.Size
     $draft.ExitCount=$at+1
     return $label
+}
+function Get-Longer{
+    # The same numbers with as much room again.
+    [OutputType([int[]])]
+    param([int[]]$items)
+    [int[]]$more=[int[]]::new(2*$items.Length)
+    for([int]$i=0;$i -lt $items.Length;$i++){$more[$i]=$items[$i]}
+    return ,$more
 }
 
 function Add-Constant{
@@ -36566,7 +36582,13 @@ function Add-Name{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[string]$type,[int]$given)
     [int]$at=$draft.NameCount
-    if($at -eq 64){$null=Set-DraftFault $draft $node 'A function holds 64 variables for now.';return 0}
+    if($at -eq $draft.Names.Length){
+        [string[]]$names=[string[]]::new(2*$at)
+        [string[]]$types=[string[]]::new(2*$at)
+        for([int]$i=0;$i -lt $at;$i++){$names[$i]=$draft.Names[$i];$types[$i]=$draft.Types[$i]}
+        $draft.Names=$names;$draft.Types=$types
+        $draft.Given=Get-Longer $draft.Given;$draft.Fixed=Get-Longer $draft.Fixed
+    }
     $draft.Names[$at]=$node.Name;$draft.Types[$at]=$type;$draft.Given[$at]=$given;if($given -gt 0){$draft.Fixed[$at]=1}
     $draft.NameCount=$at+1
     return $at
@@ -36681,12 +36703,14 @@ function Convert-Kind{
         return Add-Items $draft $node $from $form
     }
     if(Test-List $to){$null=Set-DraftFault $draft $node ((Get-TypeWord $from)+' cannot become '+(Get-TypeWord $to)+' here. Write @( ) around it.');return 0}
+    if($from -ceq 'U64' -and ($to -ceq 'Text' -or $to -ceq 'F64')){$null=Add-Fit $draft $node $from 'I64'}
     if($to -ceq 'Text'){
         # The number travels in rcx. The service answers with its text.
         $null=Add-Step $draft 'mov64' 1 0 0L 0 0
         $null=Add-Step $draft 'xor32' 6 0 0L 0 0
         $null=Add-Step $draft 'xor32' 2 0 0L 0 0
         if($from -ceq 'Bool'){return Add-TextService $draft $node 3}
+        if($from -ceq 'Char'){return Add-TextService $draft $node 9}
         if($from -ceq 'F64'){if($what.Length -ne 0){return Add-TextService $draft $node 6};return Add-TextService $draft $node 5}
         return Add-TextService $draft $node 2
     }
@@ -36704,6 +36728,7 @@ function Convert-Kind{
         $null=Add-Step $draft 'movq-to-sd' 1 1 0L 0 0
         return Add-Truth $draft 'cmpeqsd' 0 1 $true
     }
+    if($from -ceq 'F64' -and (Test-Unsigned $to)){$null=Convert-Kind $draft $node 'F64' 'I64' '';return Add-Fit $draft $node 'I64' $to}
     if($from -ceq 'F64'){
         # Halfway goes to the even one. The processor answers the lowest long for what a long cannot hold.
         [int]$reason=5
@@ -36734,13 +36759,36 @@ function Convert-Kind{
         $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
         return Add-Step $draft 'eor32' 0 1 0L 0 0
     }
-    if($to -ceq 'I32' -and $from -ceq 'I64'){
-        [int]$leave=Add-Exit $draft 3 $node
+    if($from -ceq 'Bool'){return 0}
+    return Add-Fit $draft $node $from $to
+}
+function Add-Fit{
+    # The whole number in rax stays as it is when the other kind can hold it, and leaves when not. Signed kinds fill
+    # the register with their sign and the others with zeros, so what fits needs no change.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$from,[string]$to)
+    if($from -ceq 'U8' -or $from -ceq $to){return 0}
+    if((Test-Small $from) -and -not ($to -ceq 'U8')){return 0}
+    if($from -ceq 'I32' -and $to -ceq 'I64'){return 0}
+    if($from -ceq 'U32' -and ($to -ceq 'I64' -or $to -ceq 'U64')){return 0}
+    [int]$reason=15
+    if($to -ceq 'I32'){$reason=3}
+    if($to -ceq 'I64'){$reason=7}
+    [int]$leave=Add-Exit $draft $reason $node
+    # A limit that nothing below zero passes when it is read without a sign.
+    [long]$limit=-9223372036854775807L-1L
+    if($to -ceq 'I32' -and -not ($from -ceq 'U64')){
         $null=Add-Step $draft 'movsxd' 1 0 0L 0 0
         $null=Add-Step $draft 'cmp64' 1 0 0L 0 0
         return Add-Step $draft 'jnz' 0 0 0L 5 $leave
     }
-    return 0
+    if($to -ceq 'I32'){$limit=2147483648L}
+    if($to -ceq 'U8'){$limit=256L}
+    if($to -ceq 'U16' -or $to -ceq 'Char'){$limit=65536L}
+    if($to -ceq 'U32'){$limit=4294967296L}
+    $null=Add-Constant $draft 1 $limit
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    return Add-Step $draft 'jae' 0 0 0L 5 $leave
 }
 
 function Add-Truth{
@@ -36837,6 +36885,55 @@ function Add-Division{
     $null=Add-Step $draft 'label' 0 0 0L 4 $done
     return 'F64'
 }
+function Add-Bare{
+    # An operator on rax and rcx, one of which is a U64. The other one has to be at or above zero.
+    [OutputType([string])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$name,[string]$left,[string]$right)
+    if($left -ceq 'F64' -or $right -ceq 'F64'){return Set-DraftFault $draft $node 'A ulong and a double do not meet yet. Say which one it should be.'}
+    if($left -ceq 'I32' -or $left -ceq 'I64' -or $right -ceq 'I32' -or $right -ceq 'I64'){
+        [int]$below=Add-Exit $draft 15 $node
+        $null=Add-Constant $draft 2 (-9223372036854775807L-1L)
+        [int]$register=0
+        if($right -ceq 'I32' -or $right -ceq 'I64'){$register=1}
+        $null=Add-Step $draft 'cmp64' $register 2 0L 0 0
+        $null=Add-Step $draft 'jae' 0 0 0L 5 $below
+    }
+    if($name -ceq 'eq' -or $name -ceq 'ne'){
+        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+        $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+        $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+        if($name -ceq 'ne'){$null=Add-Turn $draft}
+        return 'Bool'
+    }
+    if($name -ceq 'lt' -or $name -ceq 'ge' -or $name -ceq 'gt' -or $name -ceq 'le'){
+        if($name -ceq 'lt' -or $name -ceq 'ge'){$null=Add-Step $draft 'cmp64' 0 1 0L 0 0}else{$null=Add-Step $draft 'cmp64' 1 0 0L 0 0}
+        $null=Add-Step $draft 'setb-al' 0 0 0L 0 0
+        $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+        if($name -ceq 'ge' -or $name -ceq 'le'){$null=Add-Turn $draft}
+        return 'Bool'
+    }
+    if($name -ceq 'band'){$null=Add-Step $draft 'and64' 0 1 0L 0 0;return 'U64'}
+    if($name -ceq 'bor'){$null=Add-Step $draft 'or64' 0 1 0L 0 0;return 'U64'}
+    if($name -ceq 'bxor'){$null=Add-Step $draft 'eor64' 0 1 0L 0 0;return 'U64'}
+    if(-not ($name -ceq 'add') -and -not ($name -ceq 'sub')){return Set-DraftFault $draft $node 'A ulong takes +, -, comparisons, shifts and bits for now.'}
+    # The carry says that the result does not fit.
+    [int]$leave=Add-Exit $draft 15 $node
+    [int]$fine=New-Label $draft
+    [string]$op='add64'
+    if($name -ceq 'sub'){$op='sub64'}
+    $null=Add-Step $draft $op 0 1 0L 0 0
+    $null=Add-Step $draft 'jae' 0 0 0L 5 $fine
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $leave
+    $null=Add-Step $draft 'label' 0 0 0L 4 $fine
+    return 'U64'
+}
+function Add-Turn{
+    # 1 becomes 0 and 0 becomes 1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+    return Add-Step $draft 'eor32' 0 1 0L 0 0
+}
 
 function Test-Quotient{
     # A division of whole numbers, which PowerShell answers with a whole number when nothing is left over.
@@ -36866,7 +36963,7 @@ function Test-Point{
 function Test-Number{
     [OutputType([bool])]
     param([string]$type)
-    return $type -ceq 'I32' -or $type -ceq 'I64' -or $type -ceq 'F64'
+    return $type -ceq 'I32' -or $type -ceq 'I64' -or $type -ceq 'F64' -or (Test-Unsigned $type)
 }
 
 function Add-Maker{
@@ -36987,15 +37084,45 @@ function Get-ItemType{
     param([string]$type)
     return Get-Part $type 0 ($type.Length-2)
 }
+function Get-ScalarType{
+    # The STS kind behind PowerShell's name for a number, a bool or a text, or nothing. A char is a U16 that is read as
+    # a character: it keeps a kind of its own here and leaves as U16.
+    [OutputType([string])]
+    param([string]$name)
+    if($name -eq 'int' -or $name -eq 'int32'){return 'I32'}
+    if($name -eq 'long' -or $name -eq 'int64'){return 'I64'}
+    if($name -eq 'bool'){return 'Bool'}
+    if($name -eq 'string'){return 'Text'}
+    if($name -eq 'double'){return 'F64'}
+    if($name -eq 'byte'){return 'U8'}
+    if($name -eq 'char'){return 'Char'}
+    if($name -eq 'ushort' -or $name -eq 'uint16'){return 'U16'}
+    if($name -eq 'uint' -or $name -eq 'uint32'){return 'U32'}
+    if($name -eq 'ulong' -or $name -eq 'uint64'){return 'U64'}
+    return ''
+}
+function Test-Small{
+    # Kinds that PowerShell turns into an int before it calculates.
+    [OutputType([bool])]
+    param([string]$type)
+    return $type -ceq 'U8' -or $type -ceq 'U16' -or $type -ceq 'Char'
+}
+function Test-Unsigned{
+    [OutputType([bool])]
+    param([string]$type)
+    return (Test-Small $type) -or $type -ceq 'U32' -or $type -ceq 'U64'
+}
 
 function Get-ItemKind{
+    # Which service makes an array: an element of one, two, four or eight bytes, or a reference.
     [OutputType([int])]
     param([string]$type)
-    if($type -ceq 'I32[]'){return 0}
-    if($type -ceq 'I64[]'){return 1}
+    if($type -ceq 'I32[]' -or $type -ceq 'U32[]'){return 0}
+    if($type -ceq 'I64[]' -or $type -ceq 'U64[]'){return 1}
     if($type -ceq 'F64[]'){return 2}
-    if($type -ceq 'Bool[]'){return 3}
+    if($type -ceq 'Bool[]' -or $type -ceq 'U8[]'){return 3}
     if($type -ceq 'Text[]'){return 4}
+    if($type -ceq 'U16[]' -or $type -ceq 'Char[]'){return 6}
     return 5
 }
 
@@ -37035,7 +37162,10 @@ function Add-Load{
         $null=Add-Step $draft 'load32-element' 0 0 0L 0 0
         return Add-Step $draft 'movsxd' 0 0 0L 0 0
     }
-    if($type -ceq 'Bool'){return Add-Step $draft 'load8-element' 0 0 0L 0 0}
+    # The rest arrives with zeros in front.
+    if($type -ceq 'U32'){return Add-Step $draft 'load32-element' 0 0 0L 0 0}
+    if($type -ceq 'Bool' -or $type -ceq 'U8'){return Add-Step $draft 'load8-element' 0 0 0L 0 0}
+    if($type -ceq 'U16' -or $type -ceq 'Char'){return Add-Step $draft 'load16-element' 0 0 0L 0 0}
     return Add-Step $draft 'load64-element' 0 0 0L 0 0
 }
 
@@ -37043,8 +37173,9 @@ function Add-Store{
     # rdx into the element rcx of the array rax.
     [OutputType([int])]
     param([ScriptDraft]$draft,[string]$type)
-    if($type -ceq 'I32'){return Add-Step $draft 'store32-element' 0 2 0L 0 0}
-    if($type -ceq 'Bool'){return Add-Step $draft 'store8-element' 0 2 0L 0 0}
+    if($type -ceq 'I32' -or $type -ceq 'U32'){return Add-Step $draft 'store32-element' 0 2 0L 0 0}
+    if($type -ceq 'Bool' -or $type -ceq 'U8'){return Add-Step $draft 'store8-element' 0 2 0L 0 0}
+    if($type -ceq 'U16' -or $type -ceq 'Char'){return Add-Step $draft 'store16-element' 0 2 0L 0 0}
     return Add-Step $draft 'store64-element' 0 2 0L 0 0
 }
 
@@ -37072,10 +37203,11 @@ function Find-Member{
 }
 
 function Get-Width{
-    # A bool in an object takes four bytes, in an array one.
+    # A bool or a small number in an object takes four bytes, in an array what it needs.
     [OutputType([string])]
     param([ScriptNode]$target,[string]$type)
     if($target.Form -ceq 'Member' -and $type -ceq 'Bool'){return 'I32'}
+    if($target.Form -ceq 'Member' -and (Test-Small $type)){return 'U32'}
     return $type
 }
 
@@ -37292,13 +37424,16 @@ function Add-Target{
         [ScriptDefinition]$definition=Get-Definition $draft.Shell $type
         return $definition.Types[$member]
     }
-    if(-not (Test-List $type)){return Set-DraftFault $draft $node 'Only an array takes an index for now.'}
+    # What is indexed, for whoever wants to change it.
+    $node.Type=$type
+    if(-not (Test-List $type) -and -not ($type -ceq 'Text')){return Set-DraftFault $draft $node 'Only an array or a text takes an index for now.'}
     $null=Keep-Value $draft
     [string]$index=Add-Expression $draft $node.Second
     if($draft.Fault.Length -ne 0){return ''}
     if(-not (Test-Number $index)){return Set-DraftFault $draft $node.Second 'An index is a number.'}
     $null=Convert-Kind $draft $node.Second $index 'I32' ''
     $null=Keep-Value $draft
+    if($type -ceq 'Text'){return 'Char'}
     return Get-ItemType $type
 }
 
@@ -37623,6 +37758,7 @@ function Add-Put{
         $step.Name=$node.Name;$step.First=$slot;$step.Second=$node.Second
         $from=Add-Expression $draft $step
     }
+    if($node.First.Form -ceq 'Index' -and $node.First.Type -ceq 'Text'){$null=Set-DraftFault $draft $node.First 'A text never changes. Make a new one.'}
     if($draft.Fault.Length -ne 0){return 0}
     $null=Convert-Given $draft $node $from $type
     $held=Keep-Value $draft
@@ -37643,7 +37779,10 @@ function Add-New{
     $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
     $null=Add-Step $draft 'jae' 0 0 0L 5 $leave
     $null=Add-Step $draft 'mov64' 7 0 0L 0 0
-    return Add-Maker $draft $node 6 $draft.Shell.Entries[2*(Get-ItemKind $type)] 0
+    [int]$entry=2*(Get-ItemKind $type)
+    # Elements of two bytes came last.
+    if($entry -eq 12){$entry=15}
+    return Add-Maker $draft $node 6 $draft.Shell.Entries[$entry] 0
 }
 
 function Add-List{
@@ -37808,7 +37947,7 @@ function Add-Print{
 function Test-Whole{
     [OutputType([bool])]
     param([string]$type)
-    return $type -ceq 'I32' -or $type -ceq 'I64'
+    return $type -ceq 'I32' -or $type -ceq 'I64' -or (Test-Unsigned $type)
 }
 
 function Add-Binary{
@@ -37816,6 +37955,7 @@ function Add-Binary{
     [OutputType([string])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [string]$name=$node.Name
+    if($name -ceq 'in'){return Add-In $draft $node}
     if($name -ceq 'and' -or $name -ceq 'or'){
         # The right side runs only when the left one did not decide.
         [int]$done=New-Label $draft
@@ -37860,6 +38000,13 @@ function Add-Binary{
     if($right -ceq 'Text'){return Set-DraftFault $draft $node 'Text on the right needs text on the left. Put it in front, or write [string] there.'}
     if($name -ceq 'eq' -or $name -ceq 'ne'){if(-not ($left -ceq $right) -and ($left -ceq 'Bool' -or $right -ceq 'Bool')){return Set-DraftFault $draft $node 'A bool is compared with a bool only.'}}
     else{if(-not (Test-Number $left) -or -not (Test-Number $right)){return Set-DraftFault $draft $node 'This operator joins numbers only.'}}
+    if(Test-Small $left){$left='I32'}
+    if(Test-Small $right){$right='I32'}
+    [bool]$shifts=$name -ceq 'shl' -or $name -ceq 'shr'
+    if(($left -ceq 'U64' -or $right -ceq 'U64') -and -not $shifts){return Add-Bare $draft $node $name $left $right}
+    [bool]$bare=$left -ceq 'U32' -and ($right -ceq 'U32' -or $shifts)
+    if($left -ceq 'U32'){$left='I64'}
+    if($right -ceq 'U32'){$right='I64'}
     if($left -ceq 'F64' -or $right -ceq 'F64'){
         if($name -ceq 'div' -or $name -ceq 'rem'){
             if(((Test-Whole $left) -or (Test-Quotient $draft $node.First)) -and ((Test-Whole $right) -or (Test-Quotient $draft $other))){
@@ -37896,13 +38043,18 @@ function Add-Binary{
         [string]$shift='shl32-cl'
         if($name -ceq 'shr'){$shift='sar32-cl'}
         if($wide){$shift='shl64-cl';if($name -ceq 'shr'){$shift='sar64-cl'}}
-        if($right -ceq 'I64'){
+        if($right -ceq 'I64' -or $right -ceq 'U64'){
             [int]$leave=Add-Exit $draft 3 $other
             $null=Add-Step $draft 'movsxd' 2 1 0L 0 0
             $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
             $null=Add-Step $draft 'jnz' 0 0 0L 5 $leave
         }
+        # Without a sign, zeros come in from the left and an uint keeps its 32 bits.
+        if($left -ceq 'U64'){$shift='shl64-cl';if($name -ceq 'shr'){$shift='shr64-cl'}}
+        if($bare){$shift='shl32-cl';if($name -ceq 'shr'){$shift='shr32-cl'}}
         $null=Add-Step $draft $shift 0 0 0L 0 0
+        if($bare){return 'U32'}
+        if($left -ceq 'U64'){return 'U64'}
         if($wide){return 'I64'}
         $null=Add-Step $draft 'movsxd' 0 0 0L 0 0
         return 'I32'
@@ -37912,6 +38064,7 @@ function Add-Binary{
         if($name -ceq 'bor'){$bits='or64'}
         if($name -ceq 'bxor'){$bits='eor64'}
         $null=Add-Step $draft $bits 0 1 0L 0 0
+        if($bare){return 'U32'}
         if($wide){return 'I64'}
         return 'I32'
     }
@@ -37951,6 +38104,30 @@ function Add-Binary{
     if($wide){return 'I64'}
     $null=Add-Step $draft 'movsxd' 0 0 0L 0 0
     return 'I32'
+}
+function Add-In{
+    # -in goes through a list and stops at the first value that equals the one on the left.
+    [OutputType([string])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    if(-not ($node.Second.Form -ceq 'List')){return Set-DraftFault $draft $node.Second 'A list of values belongs behind -in for now.'}
+    [int]$base=$draft.Depth
+    [int]$done=New-Label $draft
+    [ScriptNode]$one=New-Node 'Held' $node.First.From $node.First.Size
+    $one.Type=Add-Expression $draft $node.First
+    $one.Value=[long](Keep-Value $draft)
+    [ScriptNode]$item=$node.Second.First
+    while($null -ne $item){
+        [ScriptNode]$same=New-Node 'Binary' $node.From $node.Size
+        $same.Name='eq';$same.First=$one;$same.Second=$item.First
+        $null=Add-Expression $draft $same
+        if($draft.Fault.Length -ne 0){return ''}
+        $null=Add-Step $draft 'test32' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $done
+        $item=$item.Next
+    }
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    $draft.Depth=$base
+    return 'Bool'
 }
 
 function Find-Function{
@@ -38045,7 +38222,7 @@ function Add-Enter{
     $draft.Depth=$base
     $null=Add-Step $draft 'call-rel' 0 0 0L 6 $place
     for([int]$i=0;$i -lt $draft.CallCount;$i++){if($draft.Calls[$i] -eq $place){return 0}}
-    if($draft.CallCount -eq 64){$null=Set-DraftFault $draft $node 'A function calls 64 others for now.';return 0}
+    if($draft.CallCount -eq $draft.Calls.Length){$draft.Calls=Get-Longer $draft.Calls}
     $draft.Calls[$draft.CallCount]=$place
     $draft.CallCount=$draft.CallCount+1
     return 0
@@ -38152,6 +38329,7 @@ function Add-Items{
     # What the prompt makes of the array in rax: 1 and 2 its text, 3 a value on each line, 4 a few in braces.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[string]$type,[int]$form)
+    if(Test-Unsigned (Get-ItemType $type)){$null=Set-DraftFault $draft $node ((Get-TypeWord $type)+' has no text of its own yet. Go through its elements.');return 0}
     if(Test-Definition (Get-ItemType $type)){
         [int]$kept=Keep-Value $draft
         $null=Add-Literal $draft $node (Get-TypeWord (Get-ItemType $type))
@@ -38266,6 +38444,7 @@ function Add-Expression{
         $draft.Depth=$array
         return $item
     }
+    if($kind -ceq 'Held'){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ([int]$node.Value);return $node.Type}
     if($kind -ceq 'Slot'){
         # An element whose array and index are already kept.
         [int]$place=[int]$node.Value
@@ -38297,6 +38476,10 @@ function Add-Expression{
         return $type
     }
     if(-not (Test-Whole $type)){return Set-DraftFault $draft $node 'This operator takes a whole number.'}
+    if(Test-Small $type){$type='I32'}
+    if($type -ceq 'U32' -and $node.Name -ceq 'bnot'){$null=Add-Constant $draft 1 4294967295L;$null=Add-Step $draft 'eor64' 0 1 0L 0 0;return $type}
+    if($type -ceq 'U32'){$type='I64'}
+    if($type -ceq 'U64' -and $node.Name -ceq 'negate'){return Set-DraftFault $draft $node 'A ulong has no value below zero.'}
     if($node.Name -ceq 'bnot'){
         $null=Add-Step $draft 'movimm64s' 1 0 (-1L) 0 0
         $null=Add-Step $draft 'eor64' 0 1 0L 0 0
@@ -38341,6 +38524,13 @@ function Get-TypeWord{
     if($type -ceq 'Bool'){return 'bool'}
     if($type -ceq 'Text'){return 'string'}
     if($type -ceq 'F64'){return 'double'}
+    if($type -ceq 'U8'){return 'byte'}
+    if($type -ceq 'Char'){return 'char'}
+    if($type -ceq 'U16'){return 'ushort'}
+    if($type -ceq 'U32'){return 'uint'}
+    if($type -ceq 'U64'){return 'ulong'}
+    # A type of .NET that has no meaning here. It is named only when something asks for it.
+    if([int]$type[0] -eq 63){return Get-Part $type 1 ($type.Length-1)}
     return 'int'
 }
 
@@ -38627,7 +38817,7 @@ function Complete-Draft{
     if($draft.Raise -lt 0){$draft.Raise=New-Label $draft}
     [int]$leave=New-Label $draft
     [int]$deep=Add-Exit $draft 5 $node
-    [int[]]$messages=[int[]]::new(16)
+    [int[]]$messages=[int[]]::new(17)
     for([int]$i=0;$i -lt $draft.ExitCount;$i++){
         $null=Add-Step $draft 'label' 0 0 0L 4 $draft.Exits[$i]
         $null=Add-Failure $draft $i $messages $leave
@@ -38917,6 +39107,7 @@ function Add-CatalogKind{
     [string]$name=$type
     # Nothing is spelled as nothing.
     if($type -ceq 'Void'){$name=''}
+    if($type -ceq 'Char'){$name='U16'}
     [string]$item=$type
     if(Test-List $type){$item=Get-ItemType $type}
     if(Test-Definition $item){
@@ -38932,6 +39123,7 @@ function Add-CatalogKind{
     elseif(Test-List $type){
         $name=(Get-ItemType $type)+'['
         if($type -ceq 'Text[]'){$name='Txt['}
+        if($type -ceq 'Char[]'){$name='U16['}
     }
     [byte[]]$bytes=[byte[]]::new(4)
     for([int]$i=0;$i -lt $name.Length;$i++){$bytes[$i]=[byte][int]$name[$i]}
@@ -39314,7 +39506,9 @@ function Get-Front{
                 $over=$over+1
             }else{$null=Add-Step $front 'mov64' 0 $from 0L 0 0}
             if($type -ceq 'I32'){$null=Add-Step $front 'movsxd' 0 0 0L 0 0}
-            if($type -ceq 'Bool'){$null=Add-Step $front 'movzx-eax-al' 0 0 0L 0 0}
+            if($type -ceq 'Bool' -or $type -ceq 'U8'){$null=Add-Step $front 'movzx-eax-al' 0 0 0L 0 0}
+            if($type -ceq 'U16' -or $type -ceq 'Char'){$null=Add-Step $front 'movzx-eax-ax' 0 0 0L 0 0}
+            if($type -ceq 'U32'){$null=Add-Step $front 'mov32' 0 0 0L 0 0}
         }
         $null=Add-Step $front 'store64-stack' 0 0 ([long](8*$i)) 0 0
     }
@@ -39550,6 +39744,7 @@ function Get-Servant{
     if($service -eq 5){return Get-Bridge $shell 'Get-DoubleText' (Get-Sources 2 1 (-1) 0)}
     if($service -eq 6){return Get-Bridge $shell 'Get-DoubleText' (Get-Sources 2 1 (-2) 0)}
     if($service -eq 7){return Get-Maker $shell 2 10}
+    if($service -eq 9){return Get-Bridge $shell 'Get-UnitText' (Get-Sources 1 1 0 0)}
     if($service -eq 8){return Get-Bridge $shell 'Get-Reason' (Get-Sources 1 1 0 0)}
     if($service -eq 17){return Get-Bridge $shell 'Test-Same' (Get-Sources 3 6 2 (-1))}
     if($service -eq 18){return Get-Bridge $shell 'Test-Same' (Get-Sources 3 6 2 (-2))}
@@ -39576,6 +39771,7 @@ function Get-Servant{
     if($entry -eq 4){return Get-Maker $shell 8 8}
     if($entry -eq 6){return Get-Maker $shell 1 9}
     if($entry -eq 8 -or $entry -eq 10){return Get-Maker $shell 8 11}
+    if($entry -eq 15){return Get-Maker $shell 2 10}
     if($entry -eq 11){return Get-Bridge $shell 'Join-Objects' (Get-Sources 2 6 2 0)}
     # The rest writes arrays as text, 1 with 15 digits and 2 with the fewest.
     [int]$fewest=0-($service -band 15)
@@ -39593,8 +39789,8 @@ function New-Support{
     [ScriptShell]$shell=[ScriptShell]::new()
     $shell.Support=$true
     $shell.Functions=[ScriptFunction[]]::new(64);$shell.Definitions=[ScriptDefinition[]]::new(4)
-    $shell.TextEntry=1;$shell.NumberEntry=2;$shell.Entries=[int[]]::new(15)
-    for([int]$i=0;$i -lt 15;$i++){$shell.Entries[$i]=3+$i}
+    $shell.TextEntry=1;$shell.NumberEntry=2;$shell.Entries=[int[]]::new(16)
+    for([int]$i=0;$i -lt 16;$i++){$shell.Entries[$i]=3+$i}
     [string]$text=Get-SupportText
     [ScriptReader]$reader=Open-Text $text
     $reader.Definitions=$shell.Definitions
@@ -39860,7 +40056,7 @@ function Set-Mark{
 
 function Invoke-TextService{
     # What compiled code asks for when the answer is text: 1 joins two, 2 writes a number, 3 writes a bool,
-    # 4 copies the first, 5 writes a double with 15 digits, 6 with the fewest that say which one it is.
+    # 4 copies the first, 5 writes a double with 15 digits, 6 with the fewest that say which one it is, 9 makes a text of one unit.
     # No text at all is the answer when there is no more room.
     [OutputType([string])]
     param([int]$work,[string]$left,[string]$right,[long]$number,[long]$from)
@@ -39874,6 +40070,7 @@ function Invoke-TextService{
     if($work -eq 6){return Get-DoubleText $number $true}
     if($work -eq 3){if($number -eq 0L){return 'False'};return 'True'}
     if($work -eq 8){return Get-Reason $number}
+    if($work -eq 9){[char[]]$one=[char[]]::new(1);$one[0]=[char][int]$number;return [string]::new($one)}
     [string]$first=$left
     [string]$second=$right
     if($null -eq $first){$first=''}
@@ -40033,6 +40230,14 @@ function New-TextArray{
     if(-not (Test-Room $from (8L*[long]$count+64L))){return ,$none}
     return ,[string[]]::new($count)
 }
+function New-UnitArray{
+    # Chars and numbers of two bytes.
+    [OutputType([char[]])]
+    param([int]$count,[long]$from)
+    [char[]]$none=$null
+    if(-not (Test-Room $from (4L*[long]$count+64L))){return ,$none}
+    return ,[char[]]::new($count)
+}
 
 function Show-TextArray{
     [OutputType([string])]
@@ -40147,7 +40352,7 @@ function New-Shell{
     [long]$number=Get-PscNativeEntry 'Invoke-NumberService'
     $shell.TextEntry=Add-Entry $shell $text
     $shell.NumberEntry=Add-Entry $shell $number
-    [long[]]$places=[long[]]::new(15)
+    [long[]]$places=[long[]]::new(16)
     $places[0]=Get-PscNativeEntry 'New-IntArray'
     $places[1]=Get-PscNativeEntry 'Show-IntArray'
     $places[2]=Get-PscNativeEntry 'New-LongArray'
@@ -40163,8 +40368,9 @@ function New-Shell{
     $places[12]=Get-PscNativeEntry 'Show-Table'
     $places[13]=Get-PscNativeEntry 'Get-Mark'
     $places[14]=Get-PscNativeEntry 'Set-Mark'
-    $shell.Entries=[int[]]::new(15)
-    for([int]$i=0;$i -lt 15;$i++){$shell.Entries[$i]=Add-Entry $shell $places[$i]}
+    $places[15]=Get-PscNativeEntry 'New-UnitArray'
+    $shell.Entries=[int[]]::new(16)
+    for([int]$i=0;$i -lt 16;$i++){$shell.Entries[$i]=Add-Entry $shell $places[$i]}
     $shell.Touched=[int[]]::new(256);$shell.Box=[long[]]::new(8);$shell.Answer=[long[]]::new(7)
     # Where the array in rdi stands.
     [ScriptDraft]$where=New-Draft $shell $false
@@ -40382,7 +40588,7 @@ function Add-Function{
     [int]$count=0
     [ScriptNode]$parameter=$node.First
     while($null -ne $parameter){$count=$count+1;$parameter=$parameter.Next}
-    if($count -gt 12){$null=Write-Fault 'A function takes 12 parameters for now.' $text $node.From $node.Size;return 0}
+    if($count -gt 16){$null=Write-Fault 'A function takes 16 parameters for now.' $text $node.From $node.Size;return 0}
     $own.Parameters=[string[]]::new($count);$own.ParameterTypes=[string[]]::new($count)
     [int]$place=Find-Function $shell $node.Name
     [bool]$new=$place -lt 0
@@ -40464,7 +40670,7 @@ function Add-Class{
         [int]$held=0
         if($method.Form -ceq 'Method'){$held=1}
         [int]$total=$held+(Get-Count $method.First)
-        if($total -gt 12){$null=Write-Fault 'A method takes 11 values for now.' $text $method.From $method.Size;$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
+        if($total -gt 16){$null=Write-Fault 'A method takes 15 values for now.' $text $method.From $method.Size;$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
         $function.Parameters=[string[]]::new($total);$function.ParameterTypes=[string[]]::new($total)
         if($held -eq 1){$function.Parameters[0]='this';$function.ParameterTypes[0]=$definition.Type}
         [ScriptNode]$parameter=$method.First
@@ -40527,6 +40733,7 @@ function Get-Reason{
     if($reason -eq 11L){return 'An array holds from 0 to 100000000 values.'}
     if($reason -eq 12L){return 'There is no object here yet, so it has no members.'}
     if($reason -eq 6L){return 'Only plain ASCII text can be compared for now.'}
+    if($reason -eq 15L){return 'This value does not fit its type.'}
     if($reason -eq 13L){return 'This makes more text and arrays than there is room for.'}
     return 'This calls itself too deeply.'
 }
@@ -40989,6 +41196,13 @@ function Get-BoolText{
  param([long]$value)
  if($value -eq 0L){return ''False''}
  return ''True''
+}
+function Get-UnitText{
+ [OutputType([string])]
+ param([long]$value)
+ [string]$made=New-Text 1
+ $null=Write-Unit $made 0 ([int]$value)
+ return $made
 }
 function Get-DecimalText{
  [OutputType([string])]
