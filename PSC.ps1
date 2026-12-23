@@ -12209,6 +12209,14 @@ class ScriptPart{
     [int]$At
     [int]$Size
 }
+class ScriptCatalog{
+    # The types and the strings of psc.sts while it is written: each type as the compiler knows it and as people read it.
+    [ScriptBytes]$Rows
+    [ScriptBytes]$Strings
+    [string[]]$Types
+    [string[]]$Names
+    [int]$Count
+}
 
 class ScriptLibrary{
     [ScriptPart[]]$Parts
@@ -18570,7 +18578,7 @@ function Test-PscNativeProgram {
         $bytes = [IO.File]::ReadAllBytes($first); $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)); $evidence = $reports[4]
         $checks.NativeProgramDeterministic = [Linq.Enumerable]::SequenceEqual($bytes, [IO.File]::ReadAllBytes($second))
         # ELF64, x86-64, a start address and a catalog naming Main, Get-Sum, the UTF-8 reader, the two console edges and the start stub.
-        $catalog = [Text.Encoding]::Latin1.GetString($bytes).IndexOf("PSTS`u{1}`0`0`0", [StringComparison]::Ordinal)
+        $catalog = [Text.Encoding]::Latin1.GetString($bytes).IndexOf("PSTS`u{2}`0`0`0", [StringComparison]::Ordinal)
         $checks.NativeProgramHeader = $bytes[4] -eq 2 -and [BitConverter]::ToUInt16($bytes, 18) -eq 62 -and [BitConverter]::ToInt64($bytes, 24) -ne 0
         $checks.NativeProgramCatalog = $catalog -ge 0 -and [BitConverter]::ToInt32($bytes, $catalog + 8) -eq 6
         if ($runs) {
@@ -33480,73 +33488,125 @@ function New-PscScalarReference([string]$Kind){
     if($Kind -ceq 'I64'){return [ScriptTypeReference]::Signed(64)}
     if($Kind -ceq 'F32'){return [ScriptTypeReference]::Floating(32)}
     if($Kind -ceq 'F64'){return [ScriptTypeReference]::Floating(64)}
-    # The catalog spells an array as its element kind and an opening bracket.
-    if($Kind.Length -gt 1 -and $Kind.EndsWith('[',[StringComparison]::Ordinal)){$array=[ScriptTypeReference]::new();$array.Kind=[ScriptTypeReferenceKind]::Array;$array.Rank=1;$array.Element=New-PscScalarReference $Kind.Substring(0,$Kind.Length-1);$array.Spelling=$Kind+']';return $array}
     throw [IO.InvalidDataException]::new('Unknown STS kind in native catalog')
+}
+# A type that is no definition, by the number of its kind in the native catalog.
+function New-PscCatalogReference([int]$Kind,[string]$Name,[object]$Element){
+    $named=[ScriptTypeReferenceKind]$Kind;if($named -ge [ScriptTypeReferenceKind]::I32){return New-PscScalarReference ([string]$named)}
+    $reference=[ScriptTypeReference]::new();$reference.Kind=$named;$reference.Spelling=$Name;$reference.Element=$Element
+    if($null -eq $Element){$reference.Arguments=[ScriptTypeReference[]]::new(0)}else{$reference.Rank=1}
+    return $reference
+}
+class PscNativeCatalogTypes {
+    # The type table of a native catalog while it is written.
+    [Collections.Generic.List[byte]]$Rows=[Collections.Generic.List[byte]]::new()
+    [Collections.Generic.List[int]]$Kinds=[Collections.Generic.List[int]]::new()
+    [Collections.Generic.List[int]]$Targets=[Collections.Generic.List[int]]::new()
+    [Collections.Generic.List[string]]$Names=[Collections.Generic.List[string]]::new()
 }
 class PscNativeCatalog {
     # The STS description carried inside a native image, readable without its
     # source, its compiler or a managed runtime. All fields are little-endian
-    # 32-bit words unless stated; a scalar is spelled by its STS kind.
-    #   Header   32: 'PSTS', version, functions, parameters, calls, string bytes, total bytes, definitions
+    # 32-bit words unless stated.
+    #   Header   40: 'PSTS', version, functions, parameters, calls, string bytes, total bytes, definitions, members, types
     #   Function 136: name, name bytes, result, first parameter, parameters, first call, calls,
     #                 code offset, code bytes, token, module id (16), source, source bytes,
     #                 source offset, source line, code SHA-256 (32), source SHA-256 (32)
-    #   Parameter 12: name, name bytes, kind        Call 4: function ordinal
-    #   Definition 16: name, name bytes, first member, members        Member 12: name, name bytes, kind
-    #   Strings: UTF-8, after the members
-    # A kind is four letters: '@' and three hexadecimal digits name a definition, '[' in place of '@' an array of it.
+    #   Parameter 12: name, name bytes, type        Call 4: function ordinal
+    #   Definition 16: name, name bytes, first member, members        Member 12: name, name bytes, type
+    #   Type 16: kind, target, name, name bytes
+    #   Strings: UTF-8, after the types
+    # Each type stands once in the table, and whatever has that type holds its number: 1 for the first, 0 for nothing.
+    # A type's kind is the number of its ScriptTypeReferenceKind: 1 Source, 2 Clr, 3 Array, 5 to 14 the scalars. The target of an Array is the number of its element's
+    # type, which stands before it, and that of a Source the ordinal of its definition. So a type is known by following
+    # numbers. Its name is for whoever reads it, and never has to be taken apart.
     static [string] ExportName(){return 'psc.sts'}
     static [void] Word([Collections.Generic.List[byte]]$Target,[int]$Value){$Target.AddRange([BitConverter]::GetBytes($Value))}
+    # The row of a type in the table, one more than its ordinal. A new one is added, its element first.
+    static [int] TypeRow([PscNativeCatalogTypes]$Types,[Collections.Generic.List[byte]]$Strings,[object]$Reference,[object[]]$Definitions){
+        if($null -eq $Reference){return 0}
+        $kind=[int]$Reference.Kind;$target=0;$name=[string]$Reference.Kind
+        if($null -ne $Reference.Element){if($Reference.Rank -ne 1){throw "The native catalog does not admit $($Reference.Spelling)"};$target=[PscNativeCatalog]::TypeRow($Types,$Strings,$Reference.Element,$Definitions);$kind=3;$name=$Types.Names[$target-1]+'[]'}
+        elseif($null -ne $Reference.Definition){$kind=1;$target=Find-PscNativeDefinition $Definitions $Reference;$name=$Reference.Definition.Name}
+        elseif($kind -eq 2){$name=$Reference.Spelling}
+        elseif($kind -lt 5){throw "The native catalog does not admit $($Reference.Spelling)"}
+        for($i=0;$i -lt $Types.Kinds.Count;$i++){if($Types.Kinds[$i] -eq $kind -and $Types.Targets[$i] -eq $target -and ($kind -ne 2 -or $Types.Names[$i] -ceq $name)){return $i+1}}
+        $Types.Kinds.Add($kind);$Types.Targets.Add($target);$Types.Names.Add($name)
+        [PscNativeCatalog]::Word($Types.Rows,$kind);[PscNativeCatalog]::Word($Types.Rows,$target);[PscNativeCatalog]::Text($Types.Rows,$Strings,$name)
+        return $Types.Kinds.Count
+    }
     static [void] Text([Collections.Generic.List[byte]]$Target,[Collections.Generic.List[byte]]$Strings,[string]$Value){
         $bytes=[Text.Encoding]::UTF8.GetBytes($Value);[PscNativeCatalog]::Word($Target,$Strings.Count);[PscNativeCatalog]::Word($Target,$bytes.Length);$Strings.AddRange($bytes)
     }
-    static [void] Kind([Collections.Generic.List[byte]]$Target,[object]$Reference,[object[]]$Definitions){
-        $named=$Reference;$mark='@';if($null -ne $Reference -and $null -ne $Reference.Element){$named=$Reference.Element;$mark='['}
-        if($null -ne $named -and $null -ne $named.Definition){$ordinal=Find-PscNativeDefinition $Definitions $named;if($ordinal -gt 4095){throw 'The native catalog holds at most 4096 definitions'};$Target.AddRange([Text.Encoding]::ASCII.GetBytes($mark+$ordinal.ToString('x3',[Globalization.CultureInfo]::InvariantCulture)));return}
-        $spelling='';if($null -ne $Reference){$spelling=[string]$Reference.Kind;if($null -ne $Reference.Element){$spelling=([string]$Reference.Element.Kind).Replace('Text','Txt')+'['}};if($spelling.Length -gt 4){throw "The native catalog does not admit $spelling"}
-        $Target.AddRange([Text.Encoding]::ASCII.GetBytes($spelling.PadRight(4,[char]0)))
-    }
     static [byte[]] Write([PscX64Function[]]$Functions){return [PscNativeCatalog]::Write($Functions,[object[]]::new(0))}
     static [byte[]] Write([PscX64Function[]]$Functions,[object[]]$Definitions){
-        $rows=[Collections.Generic.List[byte]]::new();$parameters=[Collections.Generic.List[byte]]::new();$calls=[Collections.Generic.List[byte]]::new();$strings=[Collections.Generic.List[byte]]::new()
+        $rows=[Collections.Generic.List[byte]]::new();$parameters=[Collections.Generic.List[byte]]::new();$calls=[Collections.Generic.List[byte]]::new();$strings=[Collections.Generic.List[byte]]::new();$types=[PscNativeCatalogTypes]::new()
         foreach($f in $Functions){
             if($f.CodeSha256.Length -ne 32 -or $f.SourceSha256.Length -ne 32){throw 'The native catalog requires SHA-256 digests'}
-            [PscNativeCatalog]::Text($rows,$strings,$f.Name);[PscNativeCatalog]::Kind($rows,$f.Return,$Definitions)
+            [PscNativeCatalog]::Text($rows,$strings,$f.Name);[PscNativeCatalog]::Word($rows,[PscNativeCatalog]::TypeRow($types,$strings,$f.Return,$Definitions))
             [PscNativeCatalog]::Word($rows,$parameters.Count/12);[PscNativeCatalog]::Word($rows,$f.Parameters.Length);[PscNativeCatalog]::Word($rows,$calls.Count/4);[PscNativeCatalog]::Word($rows,$f.Calls.Length)
             [PscNativeCatalog]::Word($rows,$f.Offset);[PscNativeCatalog]::Word($rows,$f.CodeBytes);[PscNativeCatalog]::Word($rows,$f.MetadataToken);$rows.AddRange($f.ModuleVersionId.ToByteArray())
             [PscNativeCatalog]::Text($rows,$strings,$f.SourceFile);[PscNativeCatalog]::Word($rows,$f.SourceOffset);[PscNativeCatalog]::Word($rows,$f.SourceLine);$rows.AddRange($f.CodeSha256);$rows.AddRange($f.SourceSha256)
-            for($i=0;$i -lt $f.Parameters.Length;$i++){$name='';if($i -lt $f.ParameterNames.Length){$name=$f.ParameterNames[$i]};[PscNativeCatalog]::Text($parameters,$strings,$name);[PscNativeCatalog]::Kind($parameters,$f.Parameters[$i],$Definitions)}
+            for($i=0;$i -lt $f.Parameters.Length;$i++){$name='';if($i -lt $f.ParameterNames.Length){$name=$f.ParameterNames[$i]};[PscNativeCatalog]::Text($parameters,$strings,$name);[PscNativeCatalog]::Word($parameters,[PscNativeCatalog]::TypeRow($types,$strings,$f.Parameters[$i],$Definitions))}
             foreach($callee in $f.Calls){[PscNativeCatalog]::Word($calls,$callee)}
         }
         $shapes=[Collections.Generic.List[byte]]::new();$members=[Collections.Generic.List[byte]]::new()
         foreach($definition in $Definitions){
             [PscNativeCatalog]::Text($shapes,$strings,$definition.Name);[PscNativeCatalog]::Word($shapes,$members.Count/12);[PscNativeCatalog]::Word($shapes,$definition.Members.Length)
-            foreach($member in $definition.Members){[PscNativeCatalog]::Text($members,$strings,$member.Name);[PscNativeCatalog]::Kind($members,$member.ResultReference,$Definitions)}
+            foreach($member in $definition.Members){[PscNativeCatalog]::Text($members,$strings,$member.Name);[PscNativeCatalog]::Word($members,[PscNativeCatalog]::TypeRow($types,$strings,$member.ResultReference,$Definitions))}
         }
         $result=[Collections.Generic.List[byte]]::new();$result.AddRange([Text.Encoding]::ASCII.GetBytes('PSTS'))
-        foreach($value in 1,$Functions.Length,($parameters.Count/12),($calls.Count/4),$strings.Count,(32+$rows.Count+$parameters.Count+$calls.Count+$shapes.Count+$members.Count+$strings.Count),$Definitions.Length){[PscNativeCatalog]::Word($result,$value)}
-        foreach($part in $rows,$parameters,$calls,$shapes,$members,$strings){$result.AddRange($part)}
+        foreach($value in 2,$Functions.Length,($parameters.Count/12),($calls.Count/4),$strings.Count,(40+$rows.Count+$parameters.Count+$calls.Count+$shapes.Count+$members.Count+$types.Rows.Count+$strings.Count),$Definitions.Length,($members.Count/12),$types.Kinds.Count){[PscNativeCatalog]::Word($result,$value)}
+        foreach($part in $rows,$parameters,$calls,$shapes,$members,$types.Rows,$strings){$result.AddRange($part)}
         return $result.ToArray()
     }
-    static [object] Reference([byte[]]$Image,[int]$At,[object[]]$Definitions){
-        $kind=[Text.Encoding]::ASCII.GetString($Image,$At,4).TrimEnd([char]0);if($kind -ceq 'Txt['){$kind='Text['}
-        if(!$kind.StartsWith('@',[StringComparison]::Ordinal) -and !$kind.StartsWith('[',[StringComparison]::Ordinal)){return New-PscScalarReference $kind}
-        $ordinal=[Convert]::ToInt32($kind.Substring(1),16);if($ordinal -ge $Definitions.Length){throw [IO.InvalidDataException]::new('Native catalog definition is outside its table')}
-        return New-PscDefinitionReference $Definitions[$ordinal] $kind.StartsWith('[',[StringComparison]::Ordinal)
+    # The types of an image, in the order of its table. Each is one reference, which everything of that type shares.
+    static [object[]] Types([byte[]]$Image,[object[]]$Definitions){
+        $count=[BitConverter]::ToInt32($Image,36);$text=$Image.Length-[BitConverter]::ToInt32($Image,20);$at=$text-16*$count;$result=[object[]]::new($count)
+        for($i=0;$i -lt $count;$i++){
+            $row=$at+16*$i;$kind=[BitConverter]::ToInt32($Image,$row);$target=[BitConverter]::ToInt32($Image,$row+4);$name=[PscNativeCatalog]::Name($Image,$row+8,$text)
+            if($kind -eq 3){
+                # An element stands before its array, so no type can hold itself.
+                if($target -lt 1 -or $target -gt $i){throw [IO.InvalidDataException]::new('Native catalog element type is outside its table')}
+                $result[$i]=New-PscCatalogReference $kind $name $result[$target-1]
+            }elseif($kind -eq 1){
+                if($target -lt 0 -or $target -ge $Definitions.Length){throw [IO.InvalidDataException]::new('Native catalog definition is outside its table')}
+                $result[$i]=New-PscDefinitionReference $Definitions[$target] $false
+            }elseif($kind -eq 2){
+                $result[$i]=New-PscCatalogReference $kind $name $null
+            }else{
+                if($kind -lt 5 -or $kind -gt 14){throw [IO.InvalidDataException]::new('Unknown STS kind in native catalog')}
+                $result[$i]=New-PscCatalogReference $kind $name $null
+            }
+        }
+        return $result
+    }
+    static [object] Reference([byte[]]$Image,[int]$At,[object[]]$Types){
+        $number=[BitConverter]::ToInt32($Image,$At);if($number -eq 0){return $null}
+        if($number -lt 0 -or $number -gt $Types.Length){throw [IO.InvalidDataException]::new('Native catalog type is outside its table')}
+        return $Types[$number-1]
     }
     # The definitions of an image. Their identity is new: it belongs to this acquisition.
     static [object[]] Definitions([byte[]]$Image){
-        $count=[BitConverter]::ToInt32($Image,28);$text=$Image.Length-[BitConverter]::ToInt32($Image,20);$at=32+136*[BitConverter]::ToInt32($Image,8)+12*[BitConverter]::ToInt32($Image,12)+4*[BitConverter]::ToInt32($Image,16)
-        $first=$at+16*$count;$available=($text-$first)/12;$result=[object[]]::new($count)
+        [PscNativeCatalog]::Check($Image)
+        $count=[BitConverter]::ToInt32($Image,28);$available=[BitConverter]::ToInt32($Image,32);$text=$Image.Length-[BitConverter]::ToInt32($Image,20);$at=40+136*[BitConverter]::ToInt32($Image,8)+12*[BitConverter]::ToInt32($Image,12)+4*[BitConverter]::ToInt32($Image,16)
+        $first=$at+16*$count;$result=[object[]]::new($count)
         for($i=0;$i -lt $count;$i++){$result[$i]=New-PscDefinition ([PscNativeCatalog]::Name($Image,$at+16*$i,$text))}
+        $types=[PscNativeCatalog]::Types($Image,$result)
         for($i=0;$i -lt $count;$i++){
             [long]$start=[BitConverter]::ToInt32($Image,$at+16*$i+8);[long]$length=[BitConverter]::ToInt32($Image,$at+16*$i+12);if($start -lt 0 -or $length -lt 0 -or $start+$length -gt $available){throw [IO.InvalidDataException]::new('Native catalog range mismatch')}
             $members=[object[]]::new([int]$length)
-            for($k=0;$k -lt $length;$k++){$row=[int]($first+12*($start+$k));$members[$k]=New-PscStorageMember ([PscNativeCatalog]::Name($Image,$row,$text)) ([PscNativeCatalog]::Reference($Image,$row+8,$result))}
+            for($k=0;$k -lt $length;$k++){$row=[int]($first+12*($start+$k));$members[$k]=New-PscStorageMember ([PscNativeCatalog]::Name($Image,$row,$text)) ([PscNativeCatalog]::Reference($Image,$row+8,$types))}
             $result[$i].Members=$members
         }
         return $result
+    }
+    # The parts that the header counts must fill the image exactly.
+    static [void] Check([byte[]]$Image){
+        if($Image.Length -lt 40 -or [Text.Encoding]::ASCII.GetString($Image,0,4) -cne 'PSTS' -or [BitConverter]::ToInt32($Image,4) -ne 2){throw [IO.InvalidDataException]::new('Not a version 2 native catalog')}
+        [long]$sum=40
+        foreach($part in @(8,136),@(12,12),@(16,4),@(20,1),@(28,16),@(32,12),@(36,16)){[long]$count=[BitConverter]::ToInt32($Image,$part[0]);if($count -lt 0){throw [IO.InvalidDataException]::new('Native catalog extent mismatch')};$sum+=$count*$part[1]}
+        if($sum -ne $Image.Length -or [BitConverter]::ToInt32($Image,24) -ne $Image.Length){throw [IO.InvalidDataException]::new('Native catalog extent mismatch')}
     }
     static [string] Name([byte[]]$Image,[int]$At,[int]$Strings){
         $start=[BitConverter]::ToInt32($Image,$At);$length=[BitConverter]::ToInt32($Image,$At+4)
@@ -33556,17 +33616,17 @@ class PscNativeCatalog {
     static [PscX64Function[]] Read([byte[]]$Image){return [PscNativeCatalog]::Read($Image,$null)}
     # Functions read with an image's definitions refer to those very definitions.
     static [PscX64Function[]] Read([byte[]]$Image,[object[]]$Definitions){
-        if($Image.Length -lt 32 -or [Text.Encoding]::ASCII.GetString($Image,0,4) -cne 'PSTS' -or [BitConverter]::ToInt32($Image,4) -ne 1){throw [IO.InvalidDataException]::new('Not a version 1 native catalog')}
-        [long]$functions=[BitConverter]::ToInt32($Image,8);[long]$parameters=[BitConverter]::ToInt32($Image,12);[long]$calls=[BitConverter]::ToInt32($Image,16);[long]$text=[BitConverter]::ToInt32($Image,20);[long]$shapes=[BitConverter]::ToInt32($Image,28);[long]$members=$Image.Length-(32+136*$functions+12*$parameters+4*$calls+16*$shapes+$text)
-        if($functions -lt 0 -or $parameters -lt 0 -or $calls -lt 0 -or $text -lt 0 -or $shapes -lt 0 -or $members -lt 0 -or ($members % 12) -ne 0 -or ($shapes -eq 0 -and $members -ne 0) -or [BitConverter]::ToInt32($Image,24) -ne $Image.Length){throw [IO.InvalidDataException]::new('Native catalog extent mismatch')}
-        [int]$parameterBase=32+136*$functions;[int]$callBase=$parameterBase+12*$parameters;[int]$strings=$Image.Length-$text;if($null -eq $Definitions){$Definitions=[PscNativeCatalog]::Definitions($Image)}
+        [PscNativeCatalog]::Check($Image)
+        [long]$functions=[BitConverter]::ToInt32($Image,8);[long]$parameters=[BitConverter]::ToInt32($Image,12);[long]$calls=[BitConverter]::ToInt32($Image,16);[long]$text=[BitConverter]::ToInt32($Image,20)
+        [int]$parameterBase=40+136*$functions;[int]$callBase=$parameterBase+12*$parameters;[int]$strings=$Image.Length-$text;if($null -eq $Definitions){$Definitions=[PscNativeCatalog]::Definitions($Image)}
+        $types=[PscNativeCatalog]::Types($Image,$Definitions)
         $result=[PscX64Function[]]::new([int]$functions)
         for($i=0;$i -lt $functions;$i++){
-            $at=32+136*$i;$f=[PscX64Function]::new();$f.Name=[PscNativeCatalog]::Name($Image,$at,$strings);$f.Return=[PscNativeCatalog]::Reference($Image,$at+8,$Definitions)
+            $at=40+136*$i;$f=[PscX64Function]::new();$f.Name=[PscNativeCatalog]::Name($Image,$at,$strings);$f.Return=[PscNativeCatalog]::Reference($Image,$at+8,$types)
             [long]$first=[BitConverter]::ToInt32($Image,$at+12);[long]$count=[BitConverter]::ToInt32($Image,$at+16);[long]$firstCall=[BitConverter]::ToInt32($Image,$at+20);[long]$callCount=[BitConverter]::ToInt32($Image,$at+24)
             if($first -lt 0 -or $count -lt 0 -or $first+$count -gt $parameters -or $firstCall -lt 0 -or $callCount -lt 0 -or $firstCall+$callCount -gt $calls){throw [IO.InvalidDataException]::new('Native catalog range mismatch')}
             $f.Parameters=[object[]]::new([int]$count);$f.ParameterNames=[string[]]::new([int]$count);$f.Calls=[int[]]::new([int]$callCount)
-            for($p=0;$p -lt $count;$p++){$row=$parameterBase+12*($first+$p);$f.ParameterNames[$p]=[PscNativeCatalog]::Name($Image,$row,$strings);$f.Parameters[$p]=[PscNativeCatalog]::Reference($Image,$row+8,$Definitions)}
+            for($p=0;$p -lt $count;$p++){$row=$parameterBase+12*($first+$p);$f.ParameterNames[$p]=[PscNativeCatalog]::Name($Image,$row,$strings);$f.Parameters[$p]=[PscNativeCatalog]::Reference($Image,$row+8,$types)}
             for($c=0;$c -lt $callCount;$c++){$f.Calls[$c]=[BitConverter]::ToInt32($Image,$callBase+4*($firstCall+$c));if($f.Calls[$c] -lt 0 -or $f.Calls[$c] -ge $functions){throw [IO.InvalidDataException]::new('Native catalog call is outside its functions')}}
             $f.Offset=[BitConverter]::ToInt32($Image,$at+28);$f.CodeBytes=[BitConverter]::ToInt32($Image,$at+32);$f.MetadataToken=[BitConverter]::ToInt32($Image,$at+36)
             $id=[byte[]]::new(16);[Array]::Copy($Image,$at+40,$id,0,16);$f.ModuleVersionId=[guid]::new($id)
@@ -35854,9 +35914,9 @@ function Find-Foreign{
     if($reader.Form[$end] -ne 1058 -or $end+1 -ge $reader.Count){return -1}
     if($reader.Form[$end+1] -ne 4){return -1}
     [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$end-1]-$reader.From[$at]-1)
-    if($type -eq 'string' -or $type -eq 'object' -or $type -eq 'long' -or $type -eq 'int'){return $end+1}
-    if($type -eq 'Console' -or $type -eq 'Array' -or $type -eq 'BitConverter' -or $type -eq 'Text.Encoding'){return $end+1}
-    if($type -eq 'StringComparison' -or $type -eq 'StringComparer'){return $end+1}
+    if((Test-Word $type 'string') -or (Test-Word $type 'object') -or (Test-Word $type 'long') -or (Test-Word $type 'int')){return $end+1}
+    if((Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
+    if((Test-Word $type 'StringComparison') -or (Test-Word $type 'StringComparer')){return $end+1}
     if($type.Length -gt 8){if((Get-Part $type ($type.Length-9) 9) -eq 'Exception'){return $end+1}}
     return -1
 }
@@ -37480,16 +37540,16 @@ function Get-ScalarType{
     # a character: it keeps a kind of its own here and leaves as U16.
     [OutputType([string])]
     param([string]$name)
-    if($name -eq 'int' -or $name -eq 'int32'){return 'I32'}
-    if($name -eq 'long' -or $name -eq 'int64'){return 'I64'}
-    if($name -eq 'bool'){return 'Bool'}
-    if($name -eq 'string'){return 'Text'}
-    if($name -eq 'double'){return 'F64'}
-    if($name -eq 'byte'){return 'U8'}
-    if($name -eq 'char'){return 'Char'}
-    if($name -eq 'ushort' -or $name -eq 'uint16'){return 'U16'}
-    if($name -eq 'uint' -or $name -eq 'uint32'){return 'U32'}
-    if($name -eq 'ulong' -or $name -eq 'uint64'){return 'U64'}
+    if((Test-Word $name 'int') -or (Test-Word $name 'int32')){return 'I32'}
+    if((Test-Word $name 'long') -or (Test-Word $name 'int64')){return 'I64'}
+    if((Test-Word $name 'bool')){return 'Bool'}
+    if((Test-Word $name 'string')){return 'Text'}
+    if((Test-Word $name 'double')){return 'F64'}
+    if((Test-Word $name 'byte')){return 'U8'}
+    if((Test-Word $name 'char')){return 'Char'}
+    if((Test-Word $name 'ushort') -or (Test-Word $name 'uint16')){return 'U16'}
+    if((Test-Word $name 'uint') -or (Test-Word $name 'uint32')){return 'U32'}
+    if((Test-Word $name 'ulong') -or (Test-Word $name 'uint64')){return 'U64'}
     return ''
 }
 function Test-Small{
@@ -38648,27 +38708,27 @@ function Add-Native{
     [string]$helper=''
     [string]$answer='Bool'
     if($on -ceq 'string'){
-        if($name -eq 'StartsWith'){$helper='Test-PscNativeTextStart'}
-        if($name -eq 'EndsWith'){$helper='Test-PscNativeTextEnd'}
-        if($name -eq 'Equals'){$helper='Test-PscNativeTextEqual'}
-        if($name -eq 'IndexOf'){$helper='Find-PscNativeTextUnit';$answer='I32'}
+        if((Test-Word $name 'StartsWith')){$helper='Test-PscNativeTextStart'}
+        if((Test-Word $name 'EndsWith')){$helper='Test-PscNativeTextEnd'}
+        if((Test-Word $name 'Equals')){$helper='Test-PscNativeTextEqual'}
+        if((Test-Word $name 'IndexOf')){$helper='Find-PscNativeTextUnit';$answer='I32'}
     }
     if($on -ceq 'PscNativeByteList' -or $on -ceq 'PscNativeTextList'){
         [bool]$bytes=$on -ceq 'PscNativeByteList'
         $answer='None'
-        if($name -eq 'Add'){$helper='Add-PscNativeText';if($bytes){$helper='Add-PscNativeByte'}}
-        if($name -eq 'AddRange'){$helper='Add-PscNativeTexts';if($bytes){$helper='Add-PscNativeBytes'}}
-        if($name -eq 'ToArray'){$helper='Copy-PscNativeTexts';$answer='Text[]';if($bytes){$helper='Copy-PscNativeBytes';$answer='U8[]'}}
+        if((Test-Word $name 'Add')){$helper='Add-PscNativeText';if($bytes){$helper='Add-PscNativeByte'}}
+        if((Test-Word $name 'AddRange')){$helper='Add-PscNativeTexts';if($bytes){$helper='Add-PscNativeBytes'}}
+        if((Test-Word $name 'ToArray')){$helper='Copy-PscNativeTexts';$answer='Text[]';if($bytes){$helper='Copy-PscNativeBytes';$answer='U8[]'}}
     }
     if($on -ceq 'PscNativeTextMap'){
-        if($name -eq 'Add'){$helper='Add-PscNativeTextMap';$answer='None'}
-        if($name -eq 'TryAdd'){$helper='Add-PscNativeTextMapNew'}
-        if($name -eq 'ContainsKey' -or $name -eq 'TryGetValue'){$helper='Test-PscNativeTextMap'}
+        if((Test-Word $name 'Add')){$helper='Add-PscNativeTextMap';$answer='None'}
+        if((Test-Word $name 'TryAdd')){$helper='Add-PscNativeTextMapNew'}
+        if((Test-Word $name 'ContainsKey') -or (Test-Word $name 'TryGetValue')){$helper='Test-PscNativeTextMap'}
     }
     if($helper.Length -eq 0){return Set-DraftFault $draft $node ('['+$on+'] has no method '+$name+' here yet.')}
     [ScriptNode]$self=New-Held $draft $node $holder
     [ScriptNode]$first=New-Argument $null $self
-    if($name -eq 'TryGetValue'){
+    if((Test-Word $name 'TryGetValue')){
         # The variable gets the value, or zero when there is none.
         [ScriptNode]$given=$call.Second
         if((Get-Count $given) -ne 2){return Set-DraftFault $draft $node 'TryGetValue takes a name and [ref]$variable.'}
@@ -39689,40 +39749,58 @@ function Add-CatalogText{
     return Add-Bytes $strings $bytes ($bytes.Length-1)
 }
 
-function Add-CatalogKind{
-    # The four letters by which psc.sts names a type.
+function Get-StsKind{
+    # The number of a scalar type in STS: its ScriptTypeReferenceKind. A char is a U16, and 2 is a type of .NET.
     [OutputType([int])]
-    param([ScriptBytes]$row,[string]$type)
+    param([string]$type)
+    if($type -ceq 'I32'){return 5}
+    if($type -ceq 'I64'){return 6}
+    if($type -ceq 'F64'){return 8}
+    if($type -ceq 'U8'){return 9}
+    if($type -ceq 'U16' -or $type -ceq 'Char'){return 10}
+    if($type -ceq 'Text'){return 11}
+    if($type -ceq 'Bool'){return 12}
+    if($type -ceq 'U32'){return 13}
+    if($type -ceq 'U64'){return 14}
+    return 2
+}
+
+function Add-CatalogType{
+    # The number of a type in psc.sts, 0 for nothing. A new one gets a row: its kind, what it refers to and its name. An
+    # array refers to the number of its element, which stands before it, and a class to its definition.
+    [OutputType([int])]
+    param([ScriptCatalog]$catalog,[string]$type)
+    if($type.Length -eq 0 -or $type -ceq 'Void'){return 0}
+    if($type -ceq 'Char'){return Add-CatalogType $catalog 'U16'}
+    if($type -ceq 'Char[]'){return Add-CatalogType $catalog 'U16[]'}
+    for([int]$i=0;$i -lt $catalog.Count;$i++){if($catalog.Types[$i] -ceq $type){return $i+1}}
+    [int]$kind=Get-StsKind $type
+    [int]$target=0
     [string]$name=$type
-    # Nothing is spelled as nothing.
-    if($type -ceq 'Void'){$name=''}
-    if($type -ceq 'Char'){$name='U16'}
-    # A type of .NET that nothing here gives a meaning, which only a member that nobody uses can have.
-    if($type.Length -ne 0){if([int]$type[0] -eq 63){$name='?'}}
-    [string]$item=$type
-    if(Test-List $type){$item=Get-ItemType $type}
-    if(Test-Definition $item){
-        # @ or [ and the number of the definition, in three hexadecimal digits.
-        [int]$number=0
+    if(Test-List $type){
+        $kind=3
+        $target=Add-CatalogType $catalog (Get-ItemType $type)
+        $name=$catalog.Names[$target-1]+'[]'
+    }
+    elseif(Test-Definition $type){
+        $kind=1
         [int]$from=1
-        while([int]$item[$from] -ne 58){$number=10*$number+[int]$item[$from]-48;$from=$from+1}
-        $name='@'
-        if(Test-List $type){$name='['}
-        [string]$digits='0123456789abcdef'
-        for([int]$shift=8;$shift -ge 0;$shift=$shift-4){$name=$name+(Get-Part $digits (($number -shr $shift) -band 15) 1)}
+        while([int]$type[$from] -ne 58){$target=10*$target+[int]$type[$from]-48;$from=$from+1}
+        $name=Get-TypeWord $type
     }
-    elseif(Test-List $type){
-        $name=(Get-ItemType $type)+'['
-        if($type -ceq 'Text[]'){$name='Txt['}
-        if($type -ceq 'Char[]'){$name='U16['}
-        # A bool in an array is a byte, and an array of arrays has a mark for each.
-        if($type -ceq 'Bool[]'){$name='U8['}
-        if($type -ceq 'U8[][]'){$name='U8[['}
-        if([int]$type[0] -eq 63){$name='?['}
+    elseif($kind -eq 2){$name=Get-TypeWord $type}
+    if($catalog.Count -eq $catalog.Types.Length){
+        [string[]]$types=[string[]]::new(2*$catalog.Count)
+        [string[]]$names=[string[]]::new(2*$catalog.Count)
+        for([int]$i=0;$i -lt $catalog.Count;$i++){$types[$i]=$catalog.Types[$i];$names[$i]=$catalog.Names[$i]}
+        $catalog.Types=$types;$catalog.Names=$names
     }
-    [byte[]]$bytes=[byte[]]::new(4)
-    for([int]$i=0;$i -lt $name.Length;$i++){$bytes[$i]=[byte][int]$name[$i]}
-    return Add-Bytes $row $bytes 4
+    $catalog.Types[$catalog.Count]=$type;$catalog.Names[$catalog.Count]=$name
+    $catalog.Count=$catalog.Count+1
+    $null=Add-Number $catalog.Rows $kind
+    $null=Add-Number $catalog.Rows $target
+    $null=Add-CatalogText $catalog.Rows $catalog.Strings $name
+    return $catalog.Count
 }
 
 function Get-Twelfth{
@@ -39741,14 +39819,17 @@ function Get-Catalog{
     [ScriptBytes]$rows=New-Bytes 1024
     [ScriptBytes]$parameters=New-Bytes 256
     [ScriptBytes]$calls=New-Bytes 64
-    [ScriptBytes]$strings=New-Bytes 256
+    [ScriptCatalog]$catalog=[ScriptCatalog]::new()
+    $catalog.Rows=New-Bytes 256;$catalog.Strings=New-Bytes 256
+    $catalog.Types=[string[]]::new(64);$catalog.Names=[string[]]::new(64)
+    [ScriptBytes]$strings=$catalog.Strings
     [int]$offset=0
     [int]$given=0
     [byte[]]$module=[byte[]]::new(16)
     for([int]$i=0;$i -lt $functions.Length;$i++){
         [ScriptFunction]$function=$functions[$i]
         $null=Add-CatalogText $rows $strings $function.Name
-        $null=Add-CatalogKind $rows $function.Return
+        $null=Add-Number $rows (Add-CatalogType $catalog $function.Return)
         $null=Add-Number $rows $given
         $given=$given+$function.Parameters.Length
         $null=Add-Number $rows $function.Parameters.Length
@@ -39768,7 +39849,7 @@ function Get-Catalog{
         $null=Add-Bytes $rows $digest 32
         for([int]$p=0;$p -lt $function.Parameters.Length;$p++){
             $null=Add-CatalogText $parameters $strings $function.Parameters[$p]
-            $null=Add-CatalogKind $parameters $function.ParameterTypes[$p]
+            $null=Add-Number $parameters (Add-CatalogType $catalog $function.ParameterTypes[$p])
         }
         for([int]$c=0;$c -lt $function.Calls.Length;$c++){
             for([int]$k=0;$k -lt $order.Length;$k++){if($order[$k] -eq $function.Calls[$c]){$null=Add-Number $calls $k}}
@@ -39784,25 +39865,28 @@ function Get-Catalog{
         $null=Add-Number $shapes $definition.Members.Length
         for([int]$m=0;$m -lt $definition.Members.Length;$m++){
             $null=Add-CatalogText $members $strings $definition.Members[$m]
-            $null=Add-CatalogKind $members $definition.Types[$m]
+            $null=Add-Number $members (Add-CatalogType $catalog $definition.Types[$m])
         }
     }
-    [int]$total=32+$rows.Count+$parameters.Count+$calls.Count+$shapes.Count+$members.Count+$strings.Count
+    [int]$total=40+$rows.Count+$parameters.Count+$calls.Count+$shapes.Count+$members.Count+$catalog.Rows.Count+$strings.Count
     [ScriptBytes]$all=New-Bytes ($total+1)
     # The four letters PSTS.
     $null=Add-Number $all 1398035280
-    $null=Add-Number $all 1
+    $null=Add-Number $all 2
     $null=Add-Number $all $functions.Length
     $null=Add-Number $all $given
     $null=Add-Number $all ($calls.Count -shr 2)
     $null=Add-Number $all $strings.Count
     $null=Add-Number $all $total
     $null=Add-Number $all $definitions.Length
+    $null=Add-Number $all (Get-Twelfth $members.Count)
+    $null=Add-Number $all $catalog.Count
     $null=Add-Bytes $all $rows.Data $rows.Count
     $null=Add-Bytes $all $parameters.Data $parameters.Count
     $null=Add-Bytes $all $calls.Data $calls.Count
     $null=Add-Bytes $all $shapes.Data $shapes.Count
     $null=Add-Bytes $all $members.Data $members.Count
+    $null=Add-Bytes $all $catalog.Rows.Data $catalog.Rows.Count
     $null=Add-Bytes $all $strings.Data $strings.Count
     [byte[]]$answer=[byte[]]::new($total)
     [Array]::Copy($all.Data,0,$answer,0,$total)
@@ -40726,9 +40810,6 @@ function Save-Function{
         [ScriptFunction]$function=$shell.Functions[$met[$i]]
         $functions[$i]=$function
         if($function.Objects){$objects=$true}
-        [bool]$bools=$function.Return -ceq 'Bool[]'
-        for([int]$p=0;$p -lt $function.ParameterTypes.Length;$p++){if($function.ParameterTypes[$p] -ceq 'Bool[]'){$bools=$true}}
-        if($bools){[Console]::WriteLine($function.Name+' has a bool[] in its contract, which a library cannot describe yet.');return 0}
         [ScriptPart]$part=Add-Part $library
         $part.Function=$function;$part.Place=$met[$i]
     }
@@ -40736,12 +40817,7 @@ function Save-Function{
     [int]$described=0
     if($objects){$described=$shell.DefinitionCount}
     [ScriptDefinition[]]$definitions=[ScriptDefinition[]]::new($described)
-    for([int]$i=0;$i -lt $described;$i++){
-        $definitions[$i]=$shell.Definitions[$i]
-        for([int]$m=0;$m -lt $definitions[$i].Types.Length;$m++){
-            if($definitions[$i].Types[$m] -ceq 'Bool[]'){[Console]::WriteLine($definitions[$i].Name+' has a bool[], which a library cannot describe yet.');return 0}
-        }
-    }
+    for([int]$i=0;$i -lt $described;$i++){$definitions[$i]=$shell.Definitions[$i]}
     # The first round finds what is needed and how long each part is, the second puts the distances in.
     for([int]$i=0;$i -lt $library.Count;$i++){
         [byte[]]$code=Get-PartCode $library $shell $library.Parts[$i] $places
