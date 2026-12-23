@@ -311,6 +311,82 @@ jobs:
           path: psc.exe
           if-no-files-found: error
           retention-days: 5
+  # psc compiles PSC.ps1 into the next psc, without PowerShell. The first comes from PSC.ps1 running in PowerShell; the ones that
+  # psc writes itself must all be the same bytes, on Linux and on Windows.
+  self-linux:
+    name: psc builds itself on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.HEAD }}
+          persist-credentials: false
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $archive = Join-Path $env:RUNNER_TEMP 'pwsh.tar.gz'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/powershell-$env:POWERSHELL-linux-x64.tar.gz" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine 'a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb') { throw 'The PowerShell download has the wrong hash.' }
+          $null = New-Item -ItemType Directory $folder; tar -xzf $archive -C $folder; chmod +x "$folder/pwsh"
+          $folder | Out-File $env:GITHUB_PATH -Append
+      - name: Build the first psc
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $PWD }
+          $null = New-Item -ItemType Directory self/first, self/second, self/third, self/fourth, self/windows
+          $null = & ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$PWD/self/first/psc" -RuntimeDirectory $PWD
+      - name: Let each psc build the next
+        shell: bash
+        run: |
+          set -e
+          build() { echo "Save-Program 'Start-NativePrompt' 'PSC.ps1' '$2'" | time "$1"; test -s "$2"; }
+          build self/first/psc self/second/psc; build self/second/psc self/third/psc; build self/third/psc self/fourth/psc; build self/fourth/psc self/windows/psc.exe
+          sha256sum self/*/psc*
+          cmp self/second/psc self/third/psc; cmp self/third/psc self/fourth/psc
+          test "$(printf '6*7\n' | self/fourth/psc)" = $'PSC> 42\nPSC> '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: psc-self
+          path: self/windows/psc.exe
+          if-no-files-found: error
+          retention-days: 5
+  self-windows:
+    name: psc.exe builds itself on Windows
+    needs: [prompt-build, self-linux]
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.HEAD }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: psc-windows
+          path: self/first
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: psc-self
+          path: self/linux
+      - name: Let each psc.exe build the next
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Build([string]$with, [string]$to) {
+              $null = New-Item -ItemType Directory (Split-Path $to)
+              $clock = [Diagnostics.Stopwatch]::StartNew()
+              "Save-Program 'Start-NativePrompt' 'PSC.ps1' '$to'" | & $with
+              if ($LASTEXITCODE) { throw "$with ended with exit code $LASTEXITCODE" }
+              "$with took $($clock.Elapsed.TotalSeconds.ToString('n1')) seconds"
+              (Get-FileHash $to).Hash
+          }
+          Build self/first/psc.exe self/second/psc.exe; Build self/second/psc.exe self/third/psc.exe; Build self/third/psc.exe self/fourth/psc.exe
+          $hashes = @((Get-FileHash self/second/psc.exe, self/third/psc.exe, self/fourth/psc.exe, self/linux/psc.exe).Hash | Select-Object -Unique)
+          if ($hashes.Count -ne 1) { throw 'The programs that psc.exe wrote are not all the same as the one that psc wrote on Linux.' }
+          $answer = ('6*7' | & self/fourth/psc.exe) -join '|'
+          if ($answer -cne 'PSC> 42|PSC> ') { throw "The last psc.exe answered: $answer" }
+          "### psc.exe builds itself: $($hashes[0])" | Out-File $env:GITHUB_STEP_SUMMARY -Append
   prompt:
     name: "PSC> on Windows, Defender scanning"
     needs: prompt-build
