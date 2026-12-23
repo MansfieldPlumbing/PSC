@@ -11405,7 +11405,7 @@ class PscNativeEncoding {
         elseif($op -eq 'test32' -or $op -eq 'test64'){$out.AddRange([PscNativeEncoding]::X64Rex($op -eq 'test64',$s.Reg,$s.Reg,$false));$out.Add(0x85);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Reg -band 7,$s.Reg -band 7))}
         elseif($op -eq 'cmp32-imm'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));$out.Add(0x81);$out.Add([PscNativeEncoding]::X64ModRm(3,7,$s.Reg -band 7));$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
         elseif($op -eq 'push' -or $op -eq 'pop'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));[int]$base=0x50;if($op -eq 'pop'){$base=0x58};$out.Add([byte]($base+($s.Reg -band 7)))}
-        elseif($op -eq 'jz' -or $op -eq 'jnz' -or $op -eq 'jae' -or $op -eq 'jo'){$out.Add(0x0F);[byte]$cc=0x84;if($op -eq 'jnz'){$cc=0x85}elseif($op -eq 'jae'){$cc=0x83}elseif($op -eq 'jo'){$cc=0x80};$out.Add($cc);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
+        elseif($op -in 'jz','jnz','jae','jo','jl','jge','jg','jle','jb'){$out.Add(0x0F);[byte]$cc=0x84;if($op -eq 'jnz'){$cc=0x85}elseif($op -eq 'jae'){$cc=0x83}elseif($op -eq 'jo'){$cc=0x80}elseif($op -eq 'jl'){$cc=0x8C}elseif($op -eq 'jge'){$cc=0x8D}elseif($op -eq 'jg'){$cc=0x8F}elseif($op -eq 'jle'){$cc=0x8E}elseif($op -eq 'jb'){$cc=0x82};$out.Add($cc);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -eq 'jmp' -or $op -eq 'call-rel'){if($op -eq 'jmp'){$out.Add(0xE9)}else{$out.Add(0xE8)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -eq 'call-import' -or $op -eq 'call-data' -or $op -eq 'tail'){$out.Add(0xFF);if($op -eq 'tail'){$out.Add(0x25)}else{$out.Add(0x15)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -in 'load32-stack','store32-stack','load64-stack','store64-stack','loadsd-stack','storesd-stack','loadss-stack','storess-stack'){
@@ -11467,6 +11467,17 @@ class PscNativeEncoding {
             $out.AddRange([PscNativeEncoding]::X64Rex($op.EndsWith('64',[StringComparison]::Ordinal),$reg,$rm,$false))
             if($op -in 'add32','add64'){$out.Add(1)}elseif($op -in 'sub32','sub64'){$out.Add(0x29)}elseif($op -in 'cmp32','cmp64'){$out.Add(0x39)}else{$out.Add(0x0F);$out.Add(0xAF)}
             $out.Add([PscNativeEncoding]::X64ModRm(3,$reg -band 7,$rm -band 7))
+        }
+        elseif($op -in 'imul32-imm','imul64-imm'){
+            [int]$form=0x69;if($s.Imm -ge -128 -and $s.Imm -le 127){$form=0x6B}
+            $out.AddRange([PscNativeEncoding]::X64Rex($op -eq 'imul64-imm',$s.Dst,$s.Dst,$false));$out.Add([byte]$form);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Dst -band 7))
+            if($form -eq 0x6B){$out.Add([byte]($s.Imm -band 255L))}else{$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
+        }
+        elseif($op -in 'add32-imm','or32-imm','and32-imm','sub32-imm','eor32-imm','add64-imm','or64-imm','and64-imm','sub64-imm','eor64-imm','cmp64-imm'){
+            [int]$group=0;if($op -in 'or32-imm','or64-imm'){$group=1}elseif($op -in 'and32-imm','and64-imm'){$group=4}elseif($op -in 'sub32-imm','sub64-imm'){$group=5}elseif($op -in 'eor32-imm','eor64-imm'){$group=6}elseif($op -eq 'cmp64-imm'){$group=7}
+            [int]$form=0x81;if($s.Imm -ge -128 -and $s.Imm -le 127){$form=0x83}
+            $out.AddRange([PscNativeEncoding]::X64Rex($op.EndsWith('64-imm',[StringComparison]::Ordinal),0,$s.Dst,$false));$out.Add([byte]$form);$out.Add([PscNativeEncoding]::X64ModRm(3,$group,$s.Dst -band 7))
+            if($form -eq 0x83){$out.Add([byte]($s.Imm -band 255L))}else{$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
         }
         elseif($op -in 'setl-al','setg-al','sete-al','setb-al'){
             $out.Add(0x0F);if($op -eq 'setl-al'){$out.Add(0x9C)}elseif($op -eq 'setg-al'){$out.Add(0x9F)}elseif($op -eq 'setb-al'){$out.Add(0x92)}else{$out.Add(0x94)};$out.Add(0xC0)
@@ -12055,9 +12066,10 @@ class ScriptReader{
     [bool]$Objects
     # Whether a comma ends a value, as between the values of a method.
     [bool]$Apart
-    # What stands for PscNativeItem and PscNativeKey in the text of a collection.
+    # The name by which a pattern calls itself, and what stands for PscNativeItem and PscNativeKey in the text of a collection.
     [ScriptTypeReference]$Item
     [ScriptTypeReference]$Key
+    [string]$Pattern
     # The program that this text belongs to. Its other declarations are found when they are named.
     [ScriptShell]$Program
 }
@@ -12203,6 +12215,27 @@ class ScriptDraft{
     [int]$LiteralCount
     # For Windows: see Get-Frames.
     [ScriptBytes]$Frames
+}
+class ScriptWebs{
+    # What the values in the frame of one function need. For each step: the slot it uses or -1, the piece of a value, the
+    # registers it reads and writes, and the registers that later steps still need.
+    [int[]]$Slot
+    [int[]]$Piece
+    [int[]]$Touched
+    [int[]]$After
+    # Each label times each slot: 1 where the value is still needed. And which registers are.
+    [int[]]$Needs
+    [int[]]$Wants
+    [int]$Slots
+    # From one step to another, and the piece that stands for all that belong together.
+    [int[]]$From
+    [int[]]$To
+    [int[]]$Parent
+    [int]$Pieces
+    # Two numbers for each place where a jump connects pieces.
+    [int]$Links
+    # The piece in which a parameter arrives.
+    [int[]]$Given
 }
 
 class ScriptBytes {
@@ -29799,13 +29832,63 @@ try {
 
 Call `$psc.CloseSession()` when finished, even if you skipped the runtime build. The standalone runtime above has its own lifetime.
 
+## The native prompt
+
+psc is PSC's prompt and compiler as one native program. It reads a typed subset of PowerShell and writes x64 programs for Linux and Windows. It builds itself from PSC.ps1.
+
+PowerShell builds the first one, which takes several minutes. From the repository root on Linux:
+
+~~~powershell
+$build = Join-Path $PWD 'build/native'
+$null = New-Item -ItemType Directory -Force $build
+foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') {
+    $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $build
+}
+& ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$build/psc" -RuntimeDirectory $build
+~~~
+
+On Windows, run the same commands with `psc.exe` as the output name.
+
+Save this as **hello.ps1**:
+
+~~~powershell
+function Get-Square {
+    [OutputType([int])]
+    param([int]$n)
+    return $n * $n
+}
+function Start-Hello {
+    [OutputType([int])]
+    param()
+    [Console]::WriteLine("The square of 7 is $(Get-Square 7).")
+    return 0
+}
+~~~
+
+Start psc in the directory that holds hello.ps1 and PSC.ps1, and enter:
+
+~~~text
+6*7
+Save-Program 'Start-Hello' 'hello.ps1' 'hello'
+Save-Program 'Start-Hello' 'hello.ps1' 'hello.exe'
+Save-Program 'Start-NativePrompt' 'PSC.ps1' 'psc-next'
+~~~
+
+The first line answers 42. The others write a Linux program, a Windows program and the next psc. The entry function takes nothing and returns an int, which becomes the exit code. A name that ends in `.exe` is written for Windows. More source files may follow the name of the program, and what the first file lacks comes from them.
+
+- **It has:** functions, classes, enums, arrays, text, lists, dictionaries, sets, `try`, and checks for overflow, null and array bounds.
+- **It does not have yet:** script blocks, delegates, `[type]` values, calls to Windows functions declared in source, and the other modes of PSC.ps1. HandleTable, HandleCollector and PowerPad do not compile with it yet.
+
+CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
+
 ## Compilation paths
 
 | Path | Input and limits |
 |---|---|
 | Managed | Compile emits assemblies for supported source. Some require runtime dependencies. |
 | Windows native | Compile with -Native requires an entry point and the pinned Windows NativeAOT toolchain. |
-| Direct native | NativeCil accepts restricted scalar CIL methods. Successful IR analysis alone does not establish target eligibility. |
+| Direct native | NativeCil turns a typed subset of PowerShell into x64 programs for Linux and Windows without ILC. It builds the first psc. |
+| Native prompt | psc compiles the same subset by itself, for either system. It needs neither PowerShell nor .NET. |
 
 Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md) for contribution instructions.
 
@@ -34501,6 +34584,20 @@ class PscNativeList{
         [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
         $this.Items[$this.Count]=$none[0]
     }
+    [int] IndexOf([PscNativeItem]$item){
+        for([int]$i=0;$i -lt $this.Count;$i++){
+            [PscNativeItem]$other=$this.Items[$i]
+            if(Test-PscNativeKeySame $item $other 0){return $i}
+        }
+        return -1
+    }
+    [bool] Contains([PscNativeItem]$item){return $this.IndexOf($item) -ge 0}
+    [bool] Remove([PscNativeItem]$item){
+        [int]$at=$this.IndexOf($item)
+        if($at -lt 0){return $false}
+        $this.RemoveAt($at)
+        return $true
+    }
     [void] Clear(){
         $this.Items=[PscNativeItem[]]::new(4)
         $this.Count=0
@@ -34523,7 +34620,7 @@ class PscNativeTable{
     [int[]]$After=[int[]]::new(4)
     [int[]]$Places=[int[]]::new(8)
     [int]$Count
-    [int]$Used
+    [int]$Taken
     [int]$Free
     [int]$Rule
     PscNativeTable(){}
@@ -34563,9 +34660,9 @@ class PscNativeTable{
         [int]$at=$this.Free
         if($at -ne 0){$this.Free=$this.After[$at-1]}
         else{
-            if($this.Used -eq $this.Names.Length){$this.Grow()}
-            $this.Used=$this.Used+1
-            $at=$this.Used
+            if($this.Taken -eq $this.Names.Length){$this.Grow()}
+            $this.Taken=$this.Taken+1
+            $at=$this.Taken
         }
         [int]$where=$this.Place($key)
         $this.After[$at-1]=$this.Places[$where]
@@ -34579,7 +34676,7 @@ class PscNativeTable{
         if(-not $this.TryAdd($key,$item)){throw [ArgumentException]::new('An item with the same key has already been added. Key: '+(Get-PscNativeKeyText $key))}
     }
     [bool] ContainsKey([PscNativeKey]$key){return $this.Find($key) -ne 0}
-    [PscNativeItem] Read([PscNativeKey]$key){
+    [PscNativeItem] get_Item([PscNativeKey]$key){
         [int]$at=$this.Find($key)
         if($at -eq 0){throw [Collections.Generic.KeyNotFoundException]::new('The given key '''+(Get-PscNativeKeyText $key)+''' was not present in the dictionary.')}
         return $this.Items[$at-1]
@@ -34590,7 +34687,7 @@ class PscNativeTable{
         [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
         return $none[0]
     }
-    [void] Write([PscNativeKey]$key,[PscNativeItem]$item){
+    [void] set_Item([PscNativeKey]$key,[PscNativeItem]$item){
         [int]$at=$this.Find($key)
         if($at -ne 0){$this.Items[$at-1]=$item}else{$null=$this.TryAdd($key,$item)}
     }
@@ -34620,17 +34717,29 @@ class PscNativeTable{
         $this.After=[int[]]::new(4)
         $this.Places=[int[]]::new(8)
         $this.Count=0
-        $this.Used=0
+        $this.Taken=0
         $this.Free=0
     }
-    # The keys in the order in which their entries stand.
-    [PscNativeKey[]] ToArray(){
-        [bool[]]$gone=[bool[]]::new($this.Used)
+    # Which entries are in use, in the order in which they stand.
+    [int[]] Used(){
+        [bool[]]$gone=[bool[]]::new($this.Taken)
         [int]$loose=$this.Free
         while($loose -ne 0){$gone[$loose-1]=$true;$loose=$this.After[$loose-1]}
-        [PscNativeKey[]]$all=[PscNativeKey[]]::new($this.Count)
+        [int[]]$all=[int[]]::new($this.Count)
         [int]$to=0
-        for([int]$i=0;$i -lt $this.Used;$i++){if(-not $gone[$i]){$all[$to]=$this.Names[$i];$to=$to+1}}
+        for([int]$i=0;$i -lt $this.Taken;$i++){if(-not $gone[$i]){$all[$to]=$i;$to=$to+1}}
+        return $all
+    }
+    [PscNativeKey[]] Keys(){
+        [int[]]$used=$this.Used()
+        [PscNativeKey[]]$all=[PscNativeKey[]]::new($used.Length)
+        for([int]$i=0;$i -lt $used.Length;$i++){$all[$i]=$this.Names[$used[$i]]}
+        return $all
+    }
+    [PscNativeItem[]] Values(){
+        [int[]]$used=$this.Used()
+        [PscNativeItem[]]$all=[PscNativeItem[]]::new($used.Length)
+        for([int]$i=0;$i -lt $used.Length;$i++){$all[$i]=$this.Items[$used[$i]]}
         return $all
     }
 }
@@ -34656,9 +34765,119 @@ class PscNativeSet{
         $this.Table.Clear()
         $this.Count=0
     }
-    [PscNativeKey[]] ToArray(){return $this.Table.ToArray()}
+    [PscNativeKey[]] ToArray(){return $this.Table.Keys()}
 }
 
+class PscNativeFill{
+    # [Array]::Fill for any type of element.
+    static [void] Fill([PscNativeItem[]]$all,[PscNativeItem]$item){for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=$item}}
+}
+
+class PscNativeOrder{
+    # [Array]::Sort for numbers and what belongs to them. Equal keys come out in the order that .NET leaves them in, so this
+    # takes the same steps: sixteen or fewer are inserted, more are divided around the middle one of three, and a heap takes
+    # over where that goes too deep.
+    static [void] Swap([PscNativeKey[]]$keys,[PscNativeItem[]]$all,[int]$one,[int]$two){
+        [PscNativeKey]$key=$keys[$one]
+        [PscNativeItem]$item=$all[$one]
+        $keys[$one]=$keys[$two];$all[$one]=$all[$two]
+        $keys[$two]=$key;$all[$two]=$item
+    }
+    static [void] Compare([PscNativeKey[]]$keys,[PscNativeItem[]]$all,[int]$one,[int]$two){
+        if($keys[$one] -gt $keys[$two]){[PscNativeOrder]::Swap($keys,$all,$one,$two)}
+    }
+    static [void] Insert([PscNativeKey[]]$keys,[PscNativeItem[]]$all,[int]$from,[int]$count){
+        for([int]$i=$from+1;$i -lt $from+$count;$i++){
+            [PscNativeKey]$key=$keys[$i]
+            [PscNativeItem]$item=$all[$i]
+            [int]$at=$i-1
+            while($at -ge $from -and $key -lt $keys[$at]){
+                $keys[$at+1]=$keys[$at];$all[$at+1]=$all[$at]
+                $at=$at-1
+            }
+            $keys[$at+1]=$key;$all[$at+1]=$item
+        }
+    }
+    static [void] Sink([PscNativeKey[]]$keys,[PscNativeItem[]]$all,[int]$from,[int]$node,[int]$count){
+        [int]$at=$node
+        [int]$base=$from-1
+        [PscNativeKey]$key=$keys[$base+$at]
+        [PscNativeItem]$item=$all[$base+$at]
+        while($at -le ($count -shr 1)){
+            [int]$child=2*$at
+            if($child -lt $count -and $keys[$base+$child] -lt $keys[$base+$child+1]){$child=$child+1}
+            if(-not ($key -lt $keys[$base+$child])){break}
+            $keys[$base+$at]=$keys[$base+$child];$all[$base+$at]=$all[$base+$child]
+            $at=$child
+        }
+        $keys[$base+$at]=$key;$all[$base+$at]=$item
+    }
+    static [int] Divide([PscNativeKey[]]$keys,[PscNativeItem[]]$all,[int]$from,[int]$count){
+        [int]$high=$from+$count-1
+        [int]$middle=$from+(($count-1) -shr 1)
+        [PscNativeOrder]::Compare($keys,$all,$from,$middle)
+        [PscNativeOrder]::Compare($keys,$all,$from,$high)
+        [PscNativeOrder]::Compare($keys,$all,$middle,$high)
+        [PscNativeKey]$pivot=$keys[$middle]
+        [PscNativeOrder]::Swap($keys,$all,$middle,$high-1)
+        [int]$left=$from
+        [int]$right=$high-1
+        while($left -lt $right){
+            $left=$left+1
+            while($left -lt $high-1 -and $keys[$left] -lt $pivot){$left=$left+1}
+            $right=$right-1
+            while($right -gt $from -and $pivot -lt $keys[$right]){$right=$right-1}
+            if($left -ge $right){break}
+            [PscNativeOrder]::Swap($keys,$all,$left,$right)
+        }
+        if($left -ne $high-1){[PscNativeOrder]::Swap($keys,$all,$left,$high-1)}
+        return $left
+    }
+    static [void] Part([PscNativeKey[]]$keys,[PscNativeItem[]]$all,[int]$from,[int]$count,[int]$depth){
+        [int]$left=$count
+        [int]$deep=$depth
+        while($left -gt 16){
+            if($deep -eq 0){
+                for([int]$i=$left -shr 1;$i -ge 1;$i--){[PscNativeOrder]::Sink($keys,$all,$from,$i,$left)}
+                for([int]$i=$left;$i -gt 1;$i--){
+                    [PscNativeOrder]::Swap($keys,$all,$from,$from+$i-1)
+                    [PscNativeOrder]::Sink($keys,$all,$from,1,$i-1)
+                }
+                return
+            }
+            $deep=$deep-1
+            [int]$at=[PscNativeOrder]::Divide($keys,$all,$from,$left)
+            [PscNativeOrder]::Part($keys,$all,$at+1,$from+$left-$at-1,$deep)
+            $left=$at-$from
+        }
+        if($left -eq 3){
+            [PscNativeOrder]::Compare($keys,$all,$from,$from+1)
+            [PscNativeOrder]::Compare($keys,$all,$from,$from+2)
+            [PscNativeOrder]::Compare($keys,$all,$from+1,$from+2)
+            return
+        }
+        [PscNativeOrder]::Insert($keys,$all,$from,$left)
+    }
+    static [void] Sort([PscNativeKey[]]$keys,[PscNativeItem[]]$all){
+        [int]$count=$keys.Length
+        if($all.Length -lt $count){throw [ArgumentException]::new('Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.')}
+        [int]$depth=2
+        for([int]$i=$count;$i -gt 1;$i=$i -shr 1){$depth=$depth+2}
+        [PscNativeOrder]::Part($keys,$all,0,$count,$depth)
+    }
+}
+function Get-PscNativeFloor{
+    # The largest whole double that is not above this one.
+    [OutputType([double])]
+    param([double]$value)
+    # Beyond this every double is whole. What is no number stays as it is too.
+    if(-not ($value -gt -4503599627370496.0 -and $value -lt 4503599627370496.0)){return $value}
+    [long]$near=[long]$value
+    [double]$whole=[double]$near
+    if($whole -eq $value){return $value}
+    if($whole -gt $value){$whole=$whole-1.0}
+    return $whole
+}
 function Get-PscNativeTextSum{
     # A number to find a text by. With 1 a small letter counts as its capital.
     [OutputType([int])]
@@ -36083,10 +36302,7 @@ function Read-Class{
     if($null -eq $reader.Definitions){return Set-Fault $reader 'No class can be defined here.'}
     [int]$at=$reader.DefinitionCount
     [string]$written=$name
-    if($null -ne $reader.Key -and $null -ne $reader.Item){$name='Collections.Generic.Dictionary['+(Get-TypeWord $reader.Key)+','+(Get-TypeWord $reader.Item)+']'}
-    elseif($null -ne $reader.Key){$name='Collections.Generic.HashSet['+(Get-TypeWord $reader.Key)+']'}
-    elseif($null -ne $reader.Item){$name='Collections.Generic.List['+(Get-TypeWord $reader.Item)+']'}
-    if($at -eq $reader.Definitions.Length){return Set-Fault $reader 'The prompt holds 256 classes for now.'}
+    if($null -ne $reader.Key -or $null -ne $reader.Item){$name=Get-PatternWord $written $reader.Key $reader.Item}
     [ScriptDefinition]$definition=[ScriptDefinition]::new()
     $definition.Name=$name;$definition.Item=$reader.Item;$definition.Key=$reader.Key
     if(-not ($name -ceq $written)){$definition.Pattern=$written}
@@ -36222,6 +36438,7 @@ function Read-TypeName{
     $type=Get-ScalarType $name
     if($null -ne $reader.Item -and $name -ceq 'PscNativeItem'){$type=$reader.Item}
     if($null -ne $reader.Key -and $name -ceq 'PscNativeKey'){$type=$reader.Key}
+    if($null -eq $type -and $null -ne $reader.Pattern){if($name -ceq $reader.Pattern){$type=Get-PatternClass $reader.Program $name $reader.Key $reader.Item}}
     if($null -eq $type){$type=Find-Definition $reader $name;if($null -ne $type){$reader.Objects=$true}}
     # A name of an enum is its number.
     if($null -eq $type -and $null -ne $reader.Program){if((Get-EnumText $reader.Program $name).Length -ne 0){$type=New-Type ([ScriptTypeReferenceKind]::I32)}}
@@ -36286,25 +36503,48 @@ function Get-Collection{
         $item=Read-Argument $reader
         if($reader.Fault.Length -ne 0){return $null}
     }
-    if((Get-Kind $reader) -ne 93 -or $reader.At+2 -ne $end){$null=Set-Fault $reader 'A ] belongs here.';return $null}
+    if(-not (Read-Mark $reader 93 'A ] belongs here.')){return $null}
     if((Test-Unknown $key) -or (Test-Unknown $item)){return $null}
-    return Get-CollectionClass $reader $pattern $key $item
+    [ScriptTypeReference]$type=Get-PatternClass $reader.Program $pattern $key $item
+    if($null -eq $type){$null=Set-Fault $reader 'This collection is not ready here.';return $null}
+    $reader.DefinitionCount=$reader.Program.DefinitionCount
+    while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -eq 91){
+        $reader.At=$reader.At+1
+        if(-not (Read-Mark $reader 93 'Arrays have one dimension for now, so a ] belongs here.')){return $null}
+        $type=New-ListType $type
+    }
+    if($reader.Fault.Length -eq 0 -and $reader.At+1 -ne $end){$null=Set-Fault $reader 'A ] belongs here.'}
+    if($reader.Fault.Length -ne 0){return $null}
+    return $type
 }
 
-function Get-CollectionClass{
-    # The class of a collection with these types. Its text is that of the pattern, read once for each use of other types.
+function Get-PatternClass{
+    # The class that a pattern gives with these types, or nothing. Its text is read once for each use of other types.
     [OutputType([ScriptTypeReference])]
-    param([ScriptReader]$reader,[string]$pattern,[ScriptTypeReference]$key,[ScriptTypeReference]$item)
-    [ScriptShell]$shell=$reader.Program
+    param([ScriptShell]$shell,[string]$pattern,[ScriptTypeReference]$key,[ScriptTypeReference]$item)
     [int]$count=$shell.DefinitionCount
     for([int]$i=0;$i -lt $count;$i++){
         if($null -eq $shell.Definitions[$i].Pattern){continue}
         if(-not ($shell.Definitions[$i].Pattern -ceq $pattern)){continue}
         if((Test-SameType $shell.Definitions[$i].Item $item) -and (Test-SameType $shell.Definitions[$i].Key $key)){return $shell.Definitions[$i].Type}
     }
-    if(-not (Add-Declaration $shell $pattern $true $key $item)){$null=Set-Fault $reader 'This collection is not ready here.';return $null}
-    $reader.DefinitionCount=$shell.DefinitionCount
+    if(-not (Add-Declaration $shell $pattern $true $key $item)){return $null}
     return $shell.Definitions[$count].Type
+}
+
+function Get-PatternWord{
+    # What a class made from a pattern is called: a collection as in .NET.
+    [OutputType([string])]
+    param([string]$pattern,[ScriptTypeReference]$key,[ScriptTypeReference]$item)
+    [string]$name=$pattern
+    if($pattern -ceq 'PscNativeList'){$name='Collections.Generic.List'}
+    if($pattern -ceq 'PscNativeSet'){$name='Collections.Generic.HashSet'}
+    if($pattern -ceq 'PscNativeTable'){$name='Collections.Generic.Dictionary'}
+    $name=$name+'['
+    if($null -ne $key){$name=$name+(Get-TypeWord $key)}
+    if($null -ne $key -and $null -ne $item){$name=$name+','}
+    if($null -ne $item){$name=$name+(Get-TypeWord $item)}
+    return $name+']'
 }
 
 function Read-Argument{
@@ -36348,7 +36588,7 @@ function Find-Foreign{
     if($reader.Form[$end+1] -ne 4){return -1}
     [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$end-1]-$reader.From[$at]-1)
     if((Test-Word $type 'string') -or (Test-Word $type 'object') -or (Test-Word $type 'Guid') -or (Test-Word $type 'long') -or (Test-Word $type 'int')){return $end+1}
-    if((Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
+    if((Test-Word $type 'Math') -or (Test-Word $type 'Convert') -or (Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
     if($type -eq 'Threading.Monitor' -or $type -eq 'System.Threading.Monitor'){return $end+1}
     if((Test-Word $type 'StringComparison') -or (Test-Word $type 'StringComparer')){return $end+1}
     if($type.Length -gt 8){if((Get-Part $type ($type.Length-9) 9) -eq 'Exception'){return $end+1}}
@@ -38229,16 +38469,9 @@ function Add-Slot{
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $none
     $null=Add-Step $draft 'load32-length' 2 0 0L 0 0
-    $null=Add-Step $draft 'sub64' 1 2 0L 0 0
-    # Now a good index stands between minus the length and zero. One that was already below zero is one turn further down.
-    $null=Add-Step $draft 'mov64' 6 1 0L 0 0
-    $null=Add-Step $draft 'add64' 6 2 0L 0 0
-    $null=Add-Step $draft 'cmp64' 6 2 0L 0 0
-    $null=Add-Step $draft 'mov64' 1 6 0L 0 0
-    [int]$below=New-Label $draft
-    $null=Add-Step $draft 'jae' 0 0 0L 5 $below
-    $null=Add-Step $draft 'jmp' 0 0 0L 5 $inside
-    $null=Add-Step $draft 'label' 0 0 0L 4 $below
+    # Without a sign, what is below zero is larger than any length.
+    $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $inside
     $null=Add-Step $draft 'add64' 1 2 0L 0 0
     $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
     $null=Add-Step $draft 'jae' 0 0 0L 5 $outside
@@ -38578,9 +38811,9 @@ function Add-Lookup{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$value)
     [ScriptNode]$call=New-Node 'Invoke' $node.From $node.Size
-    $call.Name='Read';$call.First=$node.Third
+    $call.Name='get_Item';$call.First=$node.Third
     $call.Second=New-Argument $null $node.Third.First
-    if($null -ne $value){$call.Name='Write';$null=New-Argument $call.Second $value}
+    if($null -ne $value){$call.Name='set_Item';$null=New-Argument $call.Second $value}
     return Add-Invoke $draft $node $call $null
 }
 
@@ -39429,6 +39662,20 @@ function Add-Foreign{
     if($name -eq 'BitConverter::ToInt64' -and $count -eq 2){$helper='ConvertFrom-PscNativeWideBytes';$answer=New-Type ([ScriptTypeReferenceKind]::I64)}
     if($name -eq 'BitConverter::ToUInt64' -and $count -eq 2){$helper='ConvertFrom-PscNativeWideBytes';$answer=New-Type ([ScriptTypeReferenceKind]::U64)}
     if($name -eq 'BitConverter::ToUInt16' -and $count -eq 2){$helper='ConvertFrom-PscNativeHalfBytes';$answer=New-Type ([ScriptTypeReferenceKind]::U16)}
+    if($name -eq 'Math::Floor' -and $count -eq 1){$helper='Get-PscNativeFloor';$answer=New-Type ([ScriptTypeReferenceKind]::F64)}
+    if($name -eq 'Convert::ToString' -and $count -eq 1 -and ((Test-Number $type) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool)))){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
+        $null=Convert-Kind $draft $node $type (New-Type ([ScriptTypeReferenceKind]::Text)) ''
+        $draft.Depth=$base
+        return New-Type ([ScriptTypeReferenceKind]::Text)
+    }
+    if($name -eq 'Array::Fill' -and $count -eq 2 -and (Test-List $type)){
+        return Add-Pattern $draft $node 'PscNativeFill' $null $type.Element 'Fill' $first $base
+    }
+    if($name -eq 'Array::Sort' -and $count -eq 2 -and (Test-List $type)){
+        [ScriptTypeReference]$sorted=$first.Next.First.Type
+        if((Test-Number $type.Element) -and (Test-List $sorted)){return Add-Pattern $draft $node 'PscNativeOrder' $type.Element $sorted.Element 'Sort' $first $base}
+    }
     if($name -eq 'object::ReferenceEquals' -and $count -eq 2){
         $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $base
         $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
@@ -39442,6 +39689,18 @@ function Add-Foreign{
     $draft.Depth=$base
     # The four bytes came with a sign.
     if(Test-Type $answer ([ScriptTypeReferenceKind]::U32)){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
+    return $answer
+}
+function Add-Pattern{
+    # Call a static method of a pattern for these types, with values that are kept already.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$pattern,[ScriptTypeReference]$key,[ScriptTypeReference]$item,[string]$name,[ScriptNode]$first,[int]$base)
+    [ScriptTypeReference]$class=Get-PatternClass $draft.Shell $pattern $key $item
+    if($null -eq $class){return Set-DraftFault $draft $node 'This is not ready for these types.'}
+    [ScriptNode]$call=New-Node 'Shared' $node.From $node.Size
+    $call.Name=$name;$call.Second=$first
+    [ScriptTypeReference]$answer=Add-Invoke $draft $node $call $class
+    $draft.Depth=$base
     return $answer
 }
 function Add-Native{
@@ -39472,14 +39731,14 @@ function Add-Native{
     return $answer
 }
 function Add-TryGet{
-    # The variable gets the value of a key, or zero or nothing when there is none. The dictionary stands kept at $place.
+    # The variable gets the value of a key, or zero or nothing when there is none. Remove takes the entry away as well. The dictionary stands kept at $place.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$call,[ScriptTypeReference]$holder,[int]$place)
     [ScriptNode]$given=$call.Second
-    if((Get-Count $given) -ne 2){return Set-DraftFault $draft $node 'TryGetValue takes a key and [ref]$variable.'}
+    if((Get-Count $given) -ne 2){return Set-DraftFault $draft $node ($call.Name+' takes a key and [ref]$variable.')}
     [ScriptNode]$target=$given.Next.First
-    if(-not ($target.Form -ceq 'Place')){return Set-DraftFault $draft $node 'TryGetValue takes a key and [ref]$variable.'}
-    if(-not ($target.First.Form -ceq 'Variable')){return Set-DraftFault $draft $node 'TryGetValue takes a key and [ref]$variable.'}
+    if(-not ($target.Form -ceq 'Place')){return Set-DraftFault $draft $node ($call.Name+' takes a key and [ref]$variable.')}
+    if(-not ($target.First.Form -ceq 'Variable')){return Set-DraftFault $draft $node ($call.Name+' takes a key and [ref]$variable.')}
     [ScriptNode]$table=New-Node 'Held' $node.From $node.Size
     $table.Type=$holder;$table.Value=[long]$place
     [ScriptTypeReference]$kind=Add-Expression $draft $given.First
@@ -39492,7 +39751,9 @@ function Add-TryGet{
     $null=Add-Assignment $draft $assign
     if($draft.Fault.Length -ne 0){return $null}
     [ScriptNode]$there=New-Node 'Invoke' $node.From $node.Size
-    $there.Name='ContainsKey';$there.First=$table;$there.Second=New-Argument $null $key
+    $there.Name='ContainsKey'
+    if(Test-Word $call.Name 'Remove'){$there.Name='Remove'}
+    $there.First=$table;$there.Second=New-Argument $null $key
     return Add-Invoke $draft $node $there $null
 }
 
@@ -39586,7 +39847,7 @@ function Add-Invoke{
         $null=Keep-Value $draft
     }
     [ScriptDefinition]$definition=Get-Definition $shell $holder
-    if($null -ne $definition.Key -and $call.Form -ceq 'Invoke' -and (Test-Word $name 'TryGetValue')){return Add-TryGet $draft $node $call $holder ($draft.Depth-1)}
+    if($null -ne $definition.Key -and $call.Form -ceq 'Invoke' -and ((Test-Word $name 'TryGetValue') -or ((Test-Word $name 'Remove') -and (Get-Count $call.Second) -eq 2))){return Add-TryGet $draft $node $call $holder ($draft.Depth-1)}
     [int]$count=Get-Count $call.Second
     [ScriptNode]$method=Find-Method $definition $kind $name $count
     if($null -eq $method){
@@ -39831,6 +40092,15 @@ function Add-Expression{
     if($kind -ceq 'Member'){
         [ScriptTypeReference]$holder=Add-Expression $draft $node.First
         if($draft.Fault.Length -ne 0){return $null}
+        if(((Test-Word $node.Name 'keys') -or (Test-Word $node.Name 'values')) -and (Test-Pattern $draft.Shell $holder 'PscNativeTable')){
+            # What it holds now, as an array.
+            [int]$kept=$draft.Depth
+            [ScriptNode]$all=New-Node 'Invoke' $node.From $node.Size
+            $all.Name=$node.Name;$all.First=New-Held $draft $node $holder
+            [ScriptTypeReference]$type=Add-Invoke $draft $node $all $null
+            $draft.Depth=$kept
+            return $type
+        }
         if(Test-Definition $holder){
             $node.Type=$holder
             [int]$member=Find-Member $draft $node
@@ -40156,6 +40426,539 @@ function Test-Owner{
     }
     return $false
 }
+function Add-Restore{
+    # The entry stub kept the registers that a function gives back as it found them.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    $null=Add-Step $draft 'pop' 13 0 0L 0 0
+    $null=Add-Step $draft 'pop' 12 0 0L 0 0
+    return Add-Step $draft 'pop' 3 0 0L 0 0
+}
+
+function Get-Touched{
+    # The registers that a step reads, and those it writes sixteen bits higher. The registers that others may change
+    # during a call are written by it.
+    [OutputType([int])]
+    param([PscNativeInstruction]$step,[int]$place)
+    [string]$op=$step.Op
+    [int]$d=1 -shl $step.Dst
+    [int]$s=1 -shl $step.Src
+    [int]$b=1 -shl $step.Base
+    if($op -ceq 'label' -or ($place -eq 5) -and -not ($op -ceq 'lea-data')){return 0}
+    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return $s -bor ($d -shl 16)}
+    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'lea-data' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return $d -shl 16}
+    if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return $s}
+    if($op -ceq 'load64-base'){return $b -bor ($d -shl 16)}
+    if($op -ceq 'store64-base'){return $b -bor $s}
+    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return $d -bor $s}
+    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return $d}
+    if($op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 0}
+    if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return $d -bor ($d -shl 16)}
+    if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 65537}
+    if($op.EndsWith('-cl',[StringComparison]::Ordinal)){return $d -bor 2 -bor ($d -shl 16)}
+    if($op.EndsWith('sd',[StringComparison]::Ordinal)){return 0}
+    if($op.EndsWith('-element',[StringComparison]::Ordinal)){if($op.StartsWith('store',[StringComparison]::Ordinal)){return 3 -bor $s};return 3 -bor ($d -shl 16)}
+    if($op.StartsWith('load32-',[StringComparison]::Ordinal)){return 1 -bor ($d -shl 16)}
+    if($op.StartsWith('idiv',[StringComparison]::Ordinal)){return 7 -bor (5 -shl 16)}
+    if($op.StartsWith('rep-',[StringComparison]::Ordinal)){return 195 -bor (194 -shl 16)}
+    if($op.StartsWith('call',[StringComparison]::Ordinal) -or $op -ceq 'syscall'){return 4039 -shl 16}
+    # What is left works on two registers and leaves the result in the first.
+    if($op -ceq 'add64-base'){return $d -bor $b -bor ($d -shl 16)}
+    return $d -bor $s -bor ($d -shl 16)
+}
+function Set-Later{
+    # The registers that each step reads and writes, and those that a later one still needs.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count);$webs.Wants=[int[]]::new($draft.LabelCount+1)
+    [int]$set=0
+    [int]$before=0
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [int]$place=$draft.Place[$i]
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        [int]$mask=Get-Touched $step $place
+        if(($mask -shr 16) -eq 4039){
+            # A service, the system and an import take what was put into registers since the call before.
+            if($place -ne 6){$mask=$mask -bor ($set -band 4039)}
+            $set=0
+        }else{$set=$set -bor ($mask -shr 16)}
+        # A failure leaves with more than a result.
+        if($step.Op -ceq 'ret'){$mask=775;if($before -eq 7){$mask=1}}
+        $webs.Touched[$k]=$mask
+        $before=$place
+    }
+    [bool]$changed=$true
+    while($changed){
+        $changed=$false
+        [int]$held=0
+        for([int]$k=$count-1;$k -ge 0;$k--){
+            [int]$i=$k+$first
+            if($i -ge $count){$i=$i-$count}
+            [int]$place=$draft.Place[$i]
+            [int]$label=$draft.Target[$i]
+            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;$changed=$true}
+            if($place -eq 5){if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
+            $webs.After[$k]=$held
+            [int]$touched=$webs.Touched[$k]
+            $held=$held -band (-1-($touched -shr 16)) -bor ($touched -band 65535)
+            if($place -ne 4 -and $place -ne 5){if($draft.Steps[$i].Op -ceq 'ret' -or $draft.Steps[$i].Op -ceq 'ud2'){$held=$touched -band 65535}}
+        }
+    }
+    return 0
+}
+
+function Skip-Step{
+    # A step that is not needed any more.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$at)
+    $draft.Steps[$at].Op='label';$draft.Place[$at]=0;$draft.Target[$at]=0
+    return 0
+}
+
+function Join-Tests{
+    # A comparison that only decides a jump decides it without a value in between.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    for([int]$k=0;$k+3 -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        if($i+3 -ge $count){continue}
+        if(-not ($draft.Steps[$i+1].Op -ceq 'movzx-eax-al')){continue}
+        [string]$set=$draft.Steps[$i].Op
+        [PscNativeInstruction]$test=$draft.Steps[$i+2]
+        if(-not ($test.Op -ceq 'test64') -or $test.Reg -ne 0 -or $draft.Place[$i+3] -ne 5){continue}
+        [PscNativeInstruction]$jump=$draft.Steps[$i+3]
+        [bool]$zero=$jump.Op -ceq 'jz'
+        if(-not $zero -and -not ($jump.Op -ceq 'jnz')){continue}
+        [string]$op=''
+        if($set -ceq 'setl-al'){$op='jl';if($zero){$op='jge'}}
+        if($set -ceq 'setg-al'){$op='jg';if($zero){$op='jle'}}
+        if($set -ceq 'sete-al'){$op='jz';if($zero){$op='jnz'}}
+        if($set -ceq 'setb-al'){$op='jb';if($zero){$op='jae'}}
+        if($op.Length -eq 0){continue}
+        # Whoever arrives there could still use the answer.
+        if(($webs.After[$k+3] -band 1) -ne 0){continue}
+        $jump.Op=$op
+        for([int]$n=0;$n -lt 3;$n++){$null=Skip-Step $draft ($i+$n)}
+    }
+    return 0
+}
+
+function Set-Source{
+    # Let a step read another register in place of this one. False when it has no such form.
+    [OutputType([bool])]
+    param([PscNativeInstruction]$step,[int]$from,[int]$to,[bool]$do)
+    [string]$op=$step.Op
+    [bool]$based=$op -ceq 'load64-base' -or $op -ceq 'store64-base' -or $op -ceq 'add64-base'
+    if($based){
+        # rsp and r12 have no plain form as a base.
+        if($step.Base -eq $from -and ($to -band 7) -eq 4){return $false}
+        if($op -ceq 'add64-base' -and $step.Dst -eq $from){return $false}
+        if($do){
+            if($step.Base -eq $from){$step.Base=$to}
+            if($op -ceq 'store64-base' -and $step.Src -eq $from){$step.Src=$to}
+        }
+        return $true
+    }
+    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd' -or $op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){
+        if($do -and $step.Src -eq $from){$step.Src=$to}
+        return $true
+    }
+    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm'){
+        if($do){$step.Reg=$to;$step.Dst=$to}
+        return $true
+    }
+    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){
+        if($do){
+            if($step.Src -eq $from){$step.Src=$to}
+            if($step.Dst -eq $from){$step.Dst=$to;$step.Reg=$to}
+        }
+        return $true
+    }
+    if(Test-Sum $op){
+        if($step.Dst -eq $from -or $step.Src -ne $from){return $false}
+        if($do){$step.Src=$to}
+        return $true
+    }
+    return $false
+}
+
+function Test-Sum{
+    # The operations on two registers that also take a number in place of the second.
+    [OutputType([bool])]
+    param([string]$op)
+    if($op.Length -gt 6){return $false}
+    return $op -ceq 'add64' -or $op -ceq 'sub64' -or $op -ceq 'and64' -or $op -ceq 'or64' -or $op -ceq 'eor64' -or $op -ceq 'imul64' -or $op -ceq 'add32' -or $op -ceq 'sub32' -or $op -ceq 'and32' -or $op -ceq 'or32' -or $op -ceq 'eor32' -or $op -ceq 'imul32'
+}
+
+function Set-Number{
+    # Let a step take a number and not the register that holds it.
+    [OutputType([bool])]
+    param([PscNativeInstruction]$step,[int]$from,[long]$number,[bool]$do)
+    if($step.Src -ne $from -or $step.Dst -eq $from){return $false}
+    if(-not (Test-Sum $step.Op) -and -not ($step.Op -ceq 'cmp64') -and -not ($step.Op -ceq 'cmp32')){return $false}
+    if($do){$step.Op=$step.Op+'-imm';$step.Imm=$number;$step.Src=0}
+    return $true
+}
+
+function Join-Moves{
+    # Whoever reads a copy reads the original, whoever adds a number names it, and a result is made where it is kept.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        if($draft.Place[$i] -ne 0){continue}
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        [string]$op=$step.Op
+        [bool]$copy=$op -ceq 'mov64'
+        if(-not $copy -and -not ($op -ceq 'movimm64s') -and -not ($op -ceq 'movimm32' -and $step.Imm -ge 0L)){continue}
+        [int]$to=$step.Dst
+        [int]$own=$step.Src
+        if($to -eq 4 -or $to -eq 5 -or ($copy -and ($own -eq 4 -or $own -eq 5))){continue}
+        if($copy -and $own -eq $to){$null=Skip-Step $draft $i;continue}
+        [int]$bit=1 -shl $to
+        [int]$end=-1
+        if(($webs.After[$k] -band $bit) -eq 0){$end=$k}
+        for([int]$turn=0;$turn -lt 2;$turn++){
+            for([int]$n=$k+1;$n -lt $count -and $n -lt $k+60 -and ($turn -eq 1 -or $end -lt 0);$n++){
+                if($turn -eq 1 -and $n -gt $end){break}
+                [int]$j=$n+$first
+                if($j -ge $count){$j=$j-$count}
+                if($draft.Place[$j] -eq 4){break}
+                [int]$touched=$webs.Touched[$n]
+                if(($touched -band $bit) -ne 0){
+                    [PscNativeInstruction]$reader=$draft.Steps[$j]
+                    if($copy){if(-not (Set-Source $reader $to $own ($turn -eq 1))){break}}
+                    elseif(-not (Set-Number $reader $to $step.Imm ($turn -eq 1))){break}
+                    if($turn -eq 1){$webs.Touched[$n]=Get-Touched $reader $draft.Place[$j]}
+                }
+                if($turn -eq 1){if($copy){$webs.After[$n-1]=$webs.After[$n-1] -bor (1 -shl $own)};continue}
+                if(($touched -band ($bit -shl 16)) -ne 0 -or ($webs.After[$n] -band $bit) -eq 0){$end=$n;break}
+                if($draft.Place[$j] -eq 5){if(($webs.Wants[$draft.Target[$j]] -band $bit) -ne 0){break}}
+                if($copy -and ($touched -band (65536 -shl $own)) -ne 0){break}
+            }
+            if($end -lt 0){break}
+        }
+        if($end -ge 0){$null=Skip-Step $draft $i;$webs.Touched[$k]=0}
+    }
+    for([int]$k=$count-1;$k -gt 0;$k--){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        if($draft.Place[$i] -ne 0 -or -not ($step.Op -ceq 'mov64') -or $step.Src -ne 0 -or $step.Dst -eq 4 -or $step.Dst -eq 5){continue}
+        if(($webs.After[$k] -band 1) -ne 0){continue}
+        [int]$start=Find-Making $draft $first $webs $k $step.Dst
+        if($start -lt 0){continue}
+        for([int]$n=$start;$n -lt $k;$n++){
+            [int]$j=$n+$first
+            if($j -ge $count){$j=$j-$count}
+            $webs.After[$n]=$webs.After[$n] -band -2 -bor (1 -shl $step.Dst)
+            if((($webs.Touched[$n] -bor ($webs.Touched[$n] -shr 16)) -band 1) -eq 0){continue}
+            [PscNativeInstruction]$part=$draft.Steps[$j]
+            if($part.Dst -eq 0){$part.Dst=$step.Dst;$part.Reg=$step.Dst}
+            if($part.Src -eq 0){$part.Src=$step.Dst}
+            if($part.Base -eq 0 -and $part.Op.EndsWith('-base',[StringComparison]::Ordinal)){$part.Base=$step.Dst}
+            if($part.Op -ceq 'mov64' -and $part.Dst -eq $part.Src){$null=Skip-Step $draft $j}
+            $webs.Touched[$n]=Get-Touched $part $draft.Place[$j]
+        }
+        $null=Skip-Step $draft $i
+        $webs.Touched[$k]=0
+    }
+    return 0
+}
+
+function Find-Making{
+    # The step where rax begins to hold what step $k moves to a register, when everything from there on can work in that
+    # register: nothing else uses it there, and no jump leaves with either of them.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs,[int]$k,[int]$to)
+    [int]$count=$draft.Count
+    for([int]$n=$k-1;$n -ge 0 -and $n -gt $k-60;$n--){
+        [int]$j=$n+$first
+        if($j -ge $count){$j=$j-$count}
+        [int]$place=$draft.Place[$j]
+        if($place -eq 4){return -1}
+        if($place -eq 5){
+            [int]$goal=$draft.Target[$j]
+            if($draft.Steps[$j].Op -ceq 'jmp' -or ($webs.Wants[$goal] -band 1) -ne 0){return -1}
+            for([int]$s=0;$s -lt $webs.Slots;$s++){if($webs.Needs[$goal*$webs.Slots+$s] -ne 0){return -1}}
+            continue
+        }
+        [PscNativeInstruction]$step=$draft.Steps[$j]
+        [int]$touched=$webs.Touched[$n]
+        [int]$any=$touched -bor ($touched -shr 16)
+        if(($any -band (1 -shl $to)) -ne 0){if($step.Op -ceq 'mov64' -and $step.Dst -eq 0 -and $step.Src -eq $to){return $n};return -1}
+        if(($any -band 1) -eq 0){continue}
+        [string]$op=$step.Op
+        [bool]$plain=$op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd' -or $op -ceq 'xor32' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'lea-data' -or $op -ceq 'load64-stack' -or $op -ceq 'store64-stack' -or $op -ceq 'load64-base' -or $op -ceq 'store64-base' -or $op -ceq 'cmp64' -or $op -ceq 'cmp32' -or $op -ceq 'test64' -or $op -ceq 'test32' -or $op.EndsWith('-imm',[StringComparison]::Ordinal) -or $op.EndsWith('-imm8',[StringComparison]::Ordinal)
+        if(-not $plain -and -not (Test-Sum $op)){return -1}
+        # rsp and r12 have no plain form as a base.
+        if($op.EndsWith('-base',[StringComparison]::Ordinal) -and $step.Base -eq 0 -and ($to -band 7) -eq 4){return -1}
+        if(($touched -band 1) -eq 0){return $n}
+    }
+    return -1
+}
+
+function Get-Webs{
+    # Every value in the frame from where it is stored to where it is last read, following the jumps. Pieces that a jump
+    # connects get one parent. The steps count as they stand in the code, whose first one is $first.
+    [OutputType([ScriptWebs])]
+    param([ScriptDraft]$draft,[int]$first)
+    [int]$count=$draft.Count
+    [int]$own=$draft.NameCount+$draft.Kept
+    [int]$slots=$own+$draft.ParameterCount
+    [ScriptWebs]$webs=[ScriptWebs]::new()
+    $webs.Slot=[int[]]::new($count);$webs.Piece=[int[]]::new($count)
+    $webs.Slots=$slots;$webs.Needs=[int[]]::new($draft.LabelCount*$slots+1)
+    $webs.Given=[int[]]::new($slots+1)
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [int]$place=$draft.Place[$i]
+        [int]$one=-1
+        if($place -eq 1){$one=$draft.Target[$i]}
+        if($place -eq 2){$one=$draft.NameCount+$draft.Target[$i]}
+        if($place -eq 3){$one=$own+$draft.Target[$i]}
+        $webs.Slot[$k]=$one
+    }
+    $null=Set-Later $draft $first $webs
+    [int[]]$pieces=[int[]]::new($draft.LabelCount*$slots+1)
+    [int[]]$open=[int[]]::new($slots+1)
+    [int[]]$from=[int[]]::new(256)
+    [int[]]$to=[int[]]::new(256)
+    [int[]]$joins=[int[]]::new(256)
+    [bool]$changed=$true
+    while($changed){
+        $changed=$false
+        [int]$made=0
+        [int]$joined=0
+        for([int]$n=0;$n -lt $slots;$n++){$open[$n]=-1}
+        for([int]$k=$count-1;$k -ge 0;$k--){
+            [int]$i=$k+$first
+            if($i -ge $count){$i=$i-$count}
+            [int]$place=$draft.Place[$i]
+            [string]$op=$draft.Steps[$i].Op
+            # Each step opens at most one piece for every slot and one more, and joins as many.
+            while($made+$slots+1 -ge $from.Length){$from=Get-Longer $from;$to=Get-Longer $to}
+            while($joined+2*$slots -ge $joins.Length){$joins=Get-Longer $joins}
+            # The parameters come into registers at the end of the entrance.
+            if($k -eq $count-$first-1){
+                for([int]$n=$own;$n -lt $slots;$n++){
+                    $webs.Given[$n]=$open[$n]
+                    if($open[$n] -ge 0){$from[$open[$n]]=$k+1;$open[$n]=-1}
+                }
+            }
+            if($place -eq 4){
+                [int]$label=$draft.Target[$i]
+                [int]$row=$label*$slots
+                for([int]$n=0;$n -lt $slots;$n++){
+                    [int]$is=0
+                    if($open[$n] -ge 0){$is=1}
+                    $pieces[$row+$n]=$open[$n]
+                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;$changed=$true}
+                }
+                continue
+            }
+            if($op -ceq 'jmp' -or $op -ceq 'ret' -or $op -ceq 'ud2'){
+                # Nothing goes on to the next step.
+                for([int]$n=0;$n -lt $slots;$n++){if($open[$n] -ge 0){$from[$open[$n]]=$k+1;$open[$n]=-1}}
+            }
+            if($place -eq 5){
+                [int]$goal=$draft.Target[$i]
+                [int]$line=$goal*$slots
+                for([int]$n=0;$n -lt $slots;$n++){
+                    if($webs.Needs[$line+$n] -ne 0){
+                        if($open[$n] -lt 0){$open[$n]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
+                        $joins[$joined]=$open[$n];$joins[$joined+1]=$line+$n;$joined=$joined+2
+                    }
+                }
+            }
+            [int]$one=$webs.Slot[$k]
+            if($one -ge 0){
+                if($open[$one] -lt 0){$open[$one]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
+                [int]$piece=$open[$one]
+                $webs.Piece[$k]=$piece
+                if($op -ceq 'store64-stack'){$from[$piece]=$k;$open[$one]=-1}
+            }
+        }
+        $webs.Pieces=$made;$webs.Links=$joined
+    }
+    $webs.From=$from;$webs.To=$to
+    [int[]]$parent=[int[]]::new($webs.Pieces)
+    for([int]$n=0;$n -lt $parent.Length;$n++){$parent[$n]=$n}
+    for([int]$n=0;$n -lt $webs.Links;$n=$n+2){
+        [int]$one=Get-Top $parent $joins[$n]
+        [int]$other=$pieces[$joins[$n+1]]
+        if($other -ge 0){$parent[$one]=Get-Top $parent $other}
+    }
+    for([int]$n=0;$n -lt $parent.Length;$n++){$parent[$n]=Get-Top $parent $n}
+    $webs.Parent=$parent
+    return $webs
+}
+
+function Get-Top{
+    [OutputType([int])]
+    param([int[]]$parent,[int]$of)
+    [int]$at=$of
+    while($parent[$at] -ne $at){$at=$parent[$at]}
+    if($parent[$of] -ne $at){$parent[$of]=$at}
+    return $at
+}
+function Set-Order{
+    # Sort the places by their keys, the lowest first, and equal ones as they came. Shell's gaps.
+    [OutputType([int])]
+    param([int[]]$keys,[int[]]$places)
+    [int]$gap=$keys.Length
+    while($gap -gt 1){
+        $gap=$gap -shr 1
+        for([int]$i=$gap;$i -lt $keys.Length;$i++){
+            [int]$key=$keys[$i]
+            [int]$place=$places[$i]
+            [int]$at=$i
+            while($at -ge $gap){
+                [int]$other=$at-$gap
+                if($keys[$other] -lt $key){break}
+                if($keys[$other] -eq $key -and $places[$other] -lt $place){break}
+                $keys[$at]=$keys[$other];$places[$at]=$places[$other]
+                $at=$other
+            }
+            $keys[$at]=$key;$places[$at]=$place
+        }
+    }
+    return 0
+}
+
+function Set-Registers{
+    # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
+    # else needs it from its first step to its last.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[int]$holds)
+    [int]$count=$draft.Count
+    [int]$leaves=-1
+    [bool]$tries=$false
+    for([int]$i=0;$i -lt $count;$i++){
+        if($draft.Place[$i] -eq 7){if($draft.Steps[$i].Op -ceq 'add-rsp32'){$leaves=$i}}
+        # A failure anywhere below a try arrives here with registers of others. It keeps all three and uses none.
+        if($draft.Place[$i] -eq 10){$tries=$true}
+    }
+    if($tries){return Add-Holds $draft $holds $leaves 7}
+    [ScriptWebs]$webs=Get-Webs $draft $first
+    [int]$pieces=$webs.Parent.Length
+    if($pieces -eq 0){return 0}
+    # A step in a loop counts eight times as much as one around it.
+    [int[]]$labels=[int[]]::new($draft.LabelCount+1)
+    for([int]$k=0;$k -lt $count;$k++){[int]$i=$k+$first;if($i -ge $count){$i=$i-$count};if($draft.Place[$i] -eq 4){$labels[$draft.Target[$i]]=$k}}
+    [int[]]$deeper=[int[]]::new($count+1)
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        if($draft.Place[$i] -eq 5){[int]$goal=$labels[$draft.Target[$i]];if($goal -lt $k){$deeper[$goal]=$deeper[$goal]+1;$deeper[$k+1]=$deeper[$k+1]-1}}
+    }
+    [int[]]$weights=[int[]]::new($pieces)
+    [int]$depth=0
+    for([int]$k=0;$k -lt $count;$k++){
+        $depth=$depth+$deeper[$k]
+        if($webs.Slot[$k] -lt 0){continue}
+        [int]$rises=$depth
+        if($rises -gt 5){$rises=5}
+        [int]$web=$webs.Parent[$webs.Piece[$k]]
+        [int]$weight=$weights[$web]+(1 -shl (3*$rises))
+        if($weight -gt 100000000){$weight=100000000}
+        $weights[$web]=$weight
+    }
+    # Loading a parameter costs what reading it once does.
+    for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){if($webs.Given[$n] -ge 0){[int]$web=$webs.Parent[$webs.Given[$n]];$weights[$web]=$weights[$web]-1}}
+    [int[]]$next=[int[]]::new($pieces)
+    [int[]]$order=[int[]]::new($pieces)
+    [int[]]$keys=[int[]]::new($pieces)
+    [int[]]$register=[int[]]::new($pieces)
+    for([int]$n=0;$n -lt $pieces;$n++){$order[$n]=$n;$keys[$n]=-$weights[$n];$register[$n]=-1;$next[$n]=-1}
+    for([int]$n=0;$n -lt $pieces;$n++){[int]$web=$webs.Parent[$n];if($web -ne $n){$next[$n]=$next[$web];$next[$web]=$n}}
+    $null=Set-Order $keys $order
+    # For each step the registers that something uses, one bit each.
+    [int[]]$busy=[int[]]::new($count)
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$touched=$webs.Touched[$k]
+        $busy[$k]=$webs.After[$k] -bor $touched -bor ($touched -shr 16)
+    }
+    [int[]]$pool=[int[]]@(6,7,8,9,10,11,2,3,12,13)
+    [int]$kept=0
+    for([int]$n=0;$n -lt $pieces;$n++){
+        [int]$web=$order[$n]
+        if($webs.Parent[$web] -ne $web){continue}
+        if($weights[$web] -lt 1){break}
+        for([int]$p=0;$p -lt 10;$p++){
+            [int]$r=$pool[$p]
+            # Keeping a register for the caller takes two steps.
+            if($p -gt 6){if(($kept -band (1 -shl ($p-7))) -eq 0 -and $weights[$web] -lt 3){continue}}
+            [int]$bit=1 -shl $r
+            [int]$at=$web
+            while($at -ge 0){
+                [int]$k=$webs.From[$at]
+                while($k -le $webs.To[$at]){if(($busy[$k] -band $bit) -ne 0){break};$k=$k+1}
+                if($k -le $webs.To[$at]){break}
+                $at=$next[$at]
+            }
+            if($at -ge 0){continue}
+            $at=$web
+            while($at -ge 0){
+                for([int]$k=$webs.From[$at];$k -le $webs.To[$at];$k++){$busy[$k]=$busy[$k] -bor $bit}
+                $register[$at]=$r
+                $at=$next[$at]
+            }
+            if($p -gt 6){$kept=$kept -bor (1 -shl ($p-7))}
+            break
+        }
+    }
+    for([int]$k=0;$k -lt $count;$k++){
+        if($webs.Slot[$k] -lt 0){continue}
+        [int]$r=$register[$webs.Piece[$k]]
+        if($r -lt 0){continue}
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        if($step.Op -ceq 'load64-stack'){$step.Src=$r}else{$step.Dst=$r;$step.Reg=$r}
+        $step.Op='mov64';$draft.Place[$i]=0;$draft.Target[$i]=0
+    }
+    $null=Set-Later $draft $first $webs
+    $null=Join-Tests $draft $first $webs
+    $null=Set-Later $draft $first $webs
+    $null=Join-Moves $draft $first $webs
+    for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){
+        if($webs.Given[$n] -lt 0){continue}
+        [int]$r=$register[$webs.Given[$n]]
+        if($r -ge 0){$null=Add-Step $draft 'load64-stack' $r $r 0L 3 ($n-$draft.NameCount-$draft.Kept)}
+    }
+    return Add-Holds $draft $holds $leaves $kept
+}
+
+function Add-Holds{
+    # Keep rbx, r12 and r13 for the caller where $kept has their bits: once at the entrance and once at the way out.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$holds,[int]$leaves,[int]$kept)
+    if($kept -eq 0 -or $draft.End -lt 0){return 0}
+    [int[]]$pool=[int[]]@(3,12,13)
+    for([int]$n=0;$n -lt 3;$n++){
+        if(($kept -band (1 -shl $n)) -eq 0){continue}
+        for([int]$turn=0;$turn -lt 2;$turn++){
+            [int]$at=$holds+$n
+            if($turn -eq 1){$at=$leaves-3+$n}
+            [PscNativeInstruction]$step=$draft.Steps[$at]
+            $step.Op='store64-stack'
+            if($turn -eq 1){$step.Op='load64-stack'}
+            $step.Dst=$pool[$n];$step.Src=$pool[$n];$step.Reg=$pool[$n]
+            $draft.Place[$at]=2;$draft.Target[$at]=$draft.Kept
+        }
+        $draft.Kept=$draft.Kept+1
+    }
+    return $kept
+}
 
 function Add-Leave{
     # The one way out of a function. rax is the result. What was made since the mark goes, unless something older holds
@@ -40190,6 +40993,7 @@ function Add-Leave{
         if($plain){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($mark+2)}
         $null=Add-Step $draft 'label' 0 0 0L 4 $done
     }
+    for([int]$i=0;$i -lt 3;$i++){$null=Add-Step $draft 'label' 0 0 0L 0 0}
     $null=Add-Step $draft 'add-rsp32' 0 0 0L 7 0
     return Add-Step $draft 'ret' 0 0 0L 0 0
 }
@@ -40278,6 +41082,7 @@ function Complete-Draft{
         $null=Add-Memory $draft 'store64-base' 1 6 56
         $null=Add-Step $draft 'pop' 15 0 0L 0 0
         $null=Add-Step $draft 'pop' 14 0 0L 0 0
+        $null=Add-Restore $draft
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
     }
     [int]$body=$draft.Count
@@ -40288,8 +41093,9 @@ function Complete-Draft{
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $deep
     $null=Add-Step $draft 'label' 0 0 0L 4 $ready
     $null=Add-Step $draft 'sub-rsp32' 0 0 0L 7 0
-    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
-    for([int]$i=0;$i -lt $draft.NameCount;$i++){if($draft.Given[$i] -eq 0){$null=Add-Step $draft 'store64-stack' 0 0 0L 1 $i}}
+    # Room for keeping three registers of the caller. See Set-Registers.
+    [int]$holds=$draft.Count
+    for([int]$i=0;$i -lt 3;$i++){$null=Add-Step $draft 'label' 0 0 0L 0 0}
     if($mark -ge 0){
         $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $mark
@@ -40298,6 +41104,9 @@ function Complete-Draft{
         $null=Add-Step $draft 'movimm64s' 0 0 (-1L) 0 0
         $null=Add-Memory $draft 'store64-base' 0 15 16
     }
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    for([int]$i=0;$i -lt $draft.NameCount;$i++){if($draft.Given[$i] -eq 0){$null=Add-Step $draft 'store64-stack' 0 0 0L 1 $i}}
+    $null=Set-Registers $draft $body $holds
     [int]$frame=8*($draft.Out+$draft.NameCount+$draft.Kept)
     [int]$total=$draft.Count
     [int[]]$labels=[int[]]::new($draft.LabelCount)
@@ -41593,7 +42402,7 @@ function Get-Compiled{
             [ScriptNode]$left=$function.Method.Third
             [ScriptReader]$rest=Open-Part $function.Source $left.From ($left.From+$left.Size) $true
             [ScriptDefinition]$holder=Get-Holder $shell $function
-            $rest.Item=$holder.Item;$rest.Key=$holder.Key
+            $rest.Item=$holder.Item;$rest.Key=$holder.Key;$rest.Pattern=$holder.Pattern
             $rest.Program=$shell;$rest.Definitions=$shell.Definitions;$rest.DefinitionCount=$shell.DefinitionCount
             $function.Method.Second=Read-Block $rest
             if($rest.Fault.Length -ne 0){$method.Fault=$rest.Fault;$method.FaultAt=$rest.FaultAt;$method.FaultSize=$rest.FaultSize;return $method}
@@ -42322,9 +43131,9 @@ function Get-WindowsStart{
 }
 function New-Program{
     # A shell for the functions of a text. The functions that stand for members of .NET, and those that Linux realizes,
-    # come from the prompt's own source where the text does not have them.
+    # come from the prompt's own source where neither the text nor the others have them.
     [OutputType([ScriptShell])]
-    param([string]$text)
+    param([string]$text,[string[]]$others)
     [ScriptShell]$shell=[ScriptShell]::new()
     $shell.Functions=[ScriptFunction[]]::new(4096);$shell.Definitions=[ScriptDefinition[]]::new(256)
     $shell.Names=[string[]]::new(0);$shell.Types=[ScriptTypeReference[]]::new(0)
@@ -42332,17 +43141,21 @@ function New-Program{
     for([int]$i=0;$i -lt 16;$i++){$shell.Entries[$i]=3+$i}
     # Seven of the eight megabytes that a process has.
     $shell.Room=7340032
-    $shell.Sources=[ScriptSource[]]::new(2)
+    $shell.Sources=[ScriptSource[]]::new($others.Length+2)
     $shell.Sources[0]=Get-Index $text
     if($null -eq $shell.Sources[0]){return $null}
-    $shell.Sources[1]=Get-Index (Get-ProgramText)
+    for([int]$i=0;$i -lt $others.Length;$i++){
+        $shell.Sources[$i+1]=Get-Index $others[$i]
+        if($null -eq $shell.Sources[$i+1]){return $null}
+    }
+    $shell.Sources[$others.Length+1]=Get-Index (Get-ProgramText)
     return $shell
 }
 function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet Get-PscNativeTextSum Test-PscNativeTextSame PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet PscNativeFill PscNativeOrder Get-PscNativeFloor Get-PscNativeTextSum Test-PscNativeTextSame PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.
@@ -42352,22 +43165,28 @@ function Test-FileName{
     return $path.Length -ne 0
 }
 function Save-Program{
-    # Compile a function of a source file, and all it needs, into a program that runs without PowerShell or .NET.
+    # Compile a function of a source file, and all it needs, into a program that runs without PowerShell or .NET. More source
+    # files can follow. What the first one does not have comes from them.
     [OutputType([int])]
     param([string]$text,[ScriptNode]$node)
-    [string[]]$words=[string[]]::new(3)
+    [string[]]$words=[string[]]::new(16)
     [int]$count=0
     [ScriptNode]$argument=$node.First
     while($null -ne $argument){
-        if($count -lt 3 -and $argument.First.Form -ceq 'Text' -and $argument.Name.Length -eq 0){$words[$count]=$argument.First.Name}else{$count=3}
+        if($count -lt 16 -and $argument.First.Form -ceq 'Text' -and $argument.Name.Length -eq 0){$words[$count]=$argument.First.Name}else{$count=16}
         $count=$count+1
         $argument=$argument.Next
     }
-    if($count -ne 3){$null=Write-Fault 'This takes a function, a source file and a file to write, all in quotes: Save-Program ''Start-Thing'' ''Thing.ps1'' ''thing''' $text $node.From $node.Size;return 0}
+    if($count -lt 3 -or $count -gt 16){$null=Write-Fault 'This takes a function, a source file and a file to write, all in quotes: Save-Program ''Start-Thing'' ''Thing.ps1'' ''thing''' $text $node.From $node.Size;return 0}
     if(-not (Test-FileName $words[1]) -or -not (Test-FileName $words[2])){$null=Write-Fault 'A file name is plain ASCII for now.' $text $node.From $node.Size;return 0}
     [string]$source=Read-File $words[1]
     if($null -eq $source){$null=Write-Fault 'This file cannot be read, or is not UTF-8.' $text $node.First.Next.From $node.First.Next.Size;return 0}
-    [ScriptShell]$shell=New-Program $source
+    [string[]]$others=[string[]]::new($count-3)
+    for([int]$i=0;$i -lt $others.Length;$i++){
+        if(Test-FileName $words[$i+3]){$others[$i]=Read-File $words[$i+3]}
+        if($null -eq $others[$i]){$null=Write-Fault ($words[$i+3]+' cannot be read, or is not UTF-8.') $text $node.From $node.Size;return 0}
+    }
+    [ScriptShell]$shell=New-Program $source $others
     if($null -eq $shell){$null=Write-Fault 'The braces of this file do not match.' $text $node.First.Next.From $node.First.Next.Size;return 0}
     # The end of its name says what the program is for.
     if($words[2].Length -gt 4){$shell.Windows=(Get-Part $words[2] ($words[2].Length-4) 4) -eq '.exe'}
@@ -43102,6 +43921,9 @@ function New-Entry{
     [OutputType([ScriptDraft])]
     param([ScriptShell]$shell,[int]$count)
     [ScriptDraft]$stub=New-Draft $shell $false
+    $null=Add-Step $stub 'push' 3 0 0L 0 0
+    $null=Add-Step $stub 'push' 12 0 0L 0 0
+    $null=Add-Step $stub 'push' 13 0 0L 0 0
     $null=Add-Step $stub 'push' 14 0 0L 0 0
     $null=Add-Step $stub 'push' 15 0 0L 0 0
     # Nothing older holds anything new yet.
@@ -43148,6 +43970,7 @@ function Invoke-Draft{
     $null=Add-Step $stub 'add-rsp32' 0 0 16L 0 0
     $null=Add-Step $stub 'pop' 15 0 0L 0 0
     $null=Add-Step $stub 'pop' 14 0 0L 0 0
+    $null=Add-Restore $stub
     $null=Add-Step $stub 'ret' 0 0 0L 0 0
     [int]$tail=0
     for([int]$i=$first+1;$i -lt $stub.Count;$i++){[byte[]]$probe=[PscNativeEncoding]::X64($stub.Steps[$i],0L);$tail=$tail+$probe.Length}
@@ -43173,8 +43996,8 @@ function Get-LineStub{
     [ScriptDraft]$stub=New-Entry $shell $count
     [int]$length=0
     for([int]$i=0;$i -lt $stub.Count;$i++){[byte[]]$probe=[PscNativeEncoding]::X64($stub.Steps[$i],0L);$length=$length+$probe.Length}
-    # call, mov, pop, store, pop, pop, store, add, pop, pop, ret
-    return $length+5+3+1+4+1+1+4+7+2+2+1
+    # call, mov, pop, store, pop, pop, store, add, pop, pop, three more, ret
+    return $length+5+3+1+4+1+1+4+7+2+2+5+1
 }
 
 function Get-Contract{
