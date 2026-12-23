@@ -12018,6 +12018,10 @@ class ScriptDefinition{
     [string]$Name
     # The type that means this class. Its contract tells it from every other.
     [ScriptTypeReference]$Type
+    # A collection keeps the name of the class whose text it is made from, what it holds and by which key.
+    [string]$Pattern
+    [ScriptTypeReference]$Item
+    [ScriptTypeReference]$Key
     # What it stores, in order: the members of its contract, not copies of them.
     [ScriptTypeMember[]]$Members
     [int[]]$Places
@@ -12051,6 +12055,9 @@ class ScriptReader{
     [bool]$Objects
     # Whether a comma ends a value, as between the values of a method.
     [bool]$Apart
+    # What stands for PscNativeItem and PscNativeKey in the text of a collection.
+    [ScriptTypeReference]$Item
+    [ScriptTypeReference]$Key
     # The program that this text belongs to. Its other declarations are found when they are named.
     [ScriptShell]$Program
 }
@@ -34417,6 +34424,268 @@ class PscNativeTextList{
     [string[]]$Items
     [int]$Used
 }
+class PscNativeObject{
+    # What [object]::new() makes in a program of the prompt's compiler. A program has one thread, so whoever enters gets in.
+    # What Monitor still has to see to is that each Exit has its Enter.
+    [int]$Entered
+}
+
+function New-PscNativeObject{
+    [OutputType([PscNativeObject])]
+    param()
+    return [PscNativeObject]::new()
+}
+
+function Enter-PscNativeObject{
+    [OutputType([int])]
+    param([PscNativeObject]$gate)
+    if($null -eq $gate){throw [ArgumentNullException]::new('Value cannot be null.')}
+    $gate.Entered=$gate.Entered+1
+    return $gate.Entered
+}
+
+function Exit-PscNativeObject{
+    [OutputType([int])]
+    param([PscNativeObject]$gate)
+    if($null -eq $gate){throw [ArgumentNullException]::new('Value cannot be null.')}
+    if($gate.Entered -eq 0){throw [InvalidOperationException]::new('Object synchronization method was called from an unsynchronized block of code.')}
+    $gate.Entered=$gate.Entered-1
+    return $gate.Entered
+}
+class PscNativeItem{
+    # Stands for the type of the items in the text of PscNativeList.
+}
+
+class PscNativeList{
+    # What a program of the prompt's compiler has in place of List of .NET. It is compiled for each type that such a list holds.
+    [PscNativeItem[]]$Items=[PscNativeItem[]]::new(4)
+    [int]$Count
+    [void] Reserve([int]$more){
+        [int]$room=$this.Items.Length
+        if($more -le $room-$this.Count){return}
+        while($room-$this.Count -lt $more){$room=2*$room}
+        [PscNativeItem[]]$all=[PscNativeItem[]]::new($room)
+        for([int]$i=0;$i -lt $this.Count;$i++){$all[$i]=$this.Items[$i]}
+        $this.Items=$all
+    }
+    [void] Add([PscNativeItem]$item){
+        $this.Reserve(1)
+        $this.Items[$this.Count]=$item
+        $this.Count=$this.Count+1
+    }
+    [void] AddRange([PscNativeItem[]]$all){
+        [int]$more=$all.Length
+        $this.Reserve($more)
+        for([int]$i=0;$i -lt $more;$i++){$this.Items[$this.Count+$i]=$all[$i]}
+        $this.Count=$this.Count+$more
+    }
+    # Where an index stands. Below zero counts from the end, as PowerShell does.
+    [int] Find([int]$index){
+        [int]$at=$index
+        if($at -lt 0){$at=$at+$this.Count}
+        if($at -lt 0 -or $at -ge $this.Count){throw [ArgumentOutOfRangeException]::new('Index was out of range. Must be non-negative and less than the size of the collection.')}
+        return $at
+    }
+    [void] Insert([int]$index,[PscNativeItem]$item){
+        if($index -lt 0 -or $index -gt $this.Count){throw [ArgumentOutOfRangeException]::new('Index must be within the bounds of the List.')}
+        $this.Reserve(1)
+        for([int]$i=$this.Count;$i -gt $index;$i--){$this.Items[$i]=$this.Items[$i-1]}
+        $this.Items[$index]=$item
+        $this.Count=$this.Count+1
+    }
+    [void] RemoveAt([int]$index){
+        if($index -lt 0 -or $index -ge $this.Count){throw [ArgumentOutOfRangeException]::new('Index was out of range. Must be non-negative and less than the size of the collection.')}
+        $this.Count=$this.Count-1
+        for([int]$i=$index;$i -lt $this.Count;$i++){$this.Items[$i]=$this.Items[$i+1]}
+        # What left the list is not kept alive by it.
+        [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
+        $this.Items[$this.Count]=$none[0]
+    }
+    [void] Clear(){
+        $this.Items=[PscNativeItem[]]::new(4)
+        $this.Count=0
+    }
+    [PscNativeItem[]] ToArray(){
+        [PscNativeItem[]]$all=[PscNativeItem[]]::new($this.Count)
+        for([int]$i=0;$i -lt $this.Count;$i++){$all[$i]=$this.Items[$i]}
+        return $all
+    }
+}
+class PscNativeKey{
+    # Stands for the type of the keys in the text of PscNativeTable and PscNativeSet.
+}
+
+class PscNativeTable{
+    # What a program of the prompt's compiler has in place of Dictionary of .NET. Each entry stands in the chain of its place.
+    # An entry that was removed is used again, the newest first, as .NET does. Every number here is one more than the entry.
+    [PscNativeKey[]]$Names=[PscNativeKey[]]::new(4)
+    [PscNativeItem[]]$Items=[PscNativeItem[]]::new(4)
+    [int[]]$After=[int[]]::new(4)
+    [int[]]$Places=[int[]]::new(8)
+    [int]$Count
+    [int]$Used
+    [int]$Free
+    [int]$Rule
+    PscNativeTable(){}
+    # 1 forgives the case of a letter.
+    PscNativeTable([int]$comparer){$this.Rule=$comparer}
+    [int] Place([PscNativeKey]$key){
+        [int]$sum=Get-PscNativeKeySum $key $this.Rule
+        return $sum -band ($this.Places.Length-1)
+    }
+    [int] Find([PscNativeKey]$key){
+        if($null -eq $key){throw [ArgumentNullException]::new('Value cannot be null. (Parameter ''key'')')}
+        [int]$at=$this.Places[$this.Place($key)]
+        while($at -ne 0){
+            [PscNativeKey]$other=$this.Names[$at-1]
+            if(Test-PscNativeKeySame $key $other $this.Rule){return $at}
+            $at=$this.After[$at-1]
+        }
+        return 0
+    }
+    [void] Grow(){
+        [int]$size=$this.Names.Length
+        [PscNativeKey[]]$allNames=[PscNativeKey[]]::new(2*$size)
+        [PscNativeItem[]]$allItems=[PscNativeItem[]]::new(2*$size)
+        for([int]$i=0;$i -lt $size;$i++){$allNames[$i]=$this.Names[$i];$allItems[$i]=$this.Items[$i]}
+        $this.Names=$allNames
+        $this.Items=$allItems
+        $this.After=[int[]]::new(2*$size)
+        $this.Places=[int[]]::new(4*$size)
+        for([int]$i=0;$i -lt $size;$i++){
+            [int]$where=$this.Place($allNames[$i])
+            $this.After[$i]=$this.Places[$where]
+            $this.Places[$where]=$i+1
+        }
+    }
+    [bool] TryAdd([PscNativeKey]$key,[PscNativeItem]$item){
+        if($this.Find($key) -ne 0){return $false}
+        [int]$at=$this.Free
+        if($at -ne 0){$this.Free=$this.After[$at-1]}
+        else{
+            if($this.Used -eq $this.Names.Length){$this.Grow()}
+            $this.Used=$this.Used+1
+            $at=$this.Used
+        }
+        [int]$where=$this.Place($key)
+        $this.After[$at-1]=$this.Places[$where]
+        $this.Places[$where]=$at
+        $this.Names[$at-1]=$key
+        $this.Items[$at-1]=$item
+        $this.Count=$this.Count+1
+        return $true
+    }
+    [void] Add([PscNativeKey]$key,[PscNativeItem]$item){
+        if(-not $this.TryAdd($key,$item)){throw [ArgumentException]::new('An item with the same key has already been added. Key: '+(Get-PscNativeKeyText $key))}
+    }
+    [bool] ContainsKey([PscNativeKey]$key){return $this.Find($key) -ne 0}
+    [PscNativeItem] Read([PscNativeKey]$key){
+        [int]$at=$this.Find($key)
+        if($at -eq 0){throw [Collections.Generic.KeyNotFoundException]::new('The given key '''+(Get-PscNativeKeyText $key)+''' was not present in the dictionary.')}
+        return $this.Items[$at-1]
+    }
+    [PscNativeItem] ReadOrNone([PscNativeKey]$key){
+        [int]$at=$this.Find($key)
+        if($at -ne 0){return $this.Items[$at-1]}
+        [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
+        return $none[0]
+    }
+    [void] Write([PscNativeKey]$key,[PscNativeItem]$item){
+        [int]$at=$this.Find($key)
+        if($at -ne 0){$this.Items[$at-1]=$item}else{$null=$this.TryAdd($key,$item)}
+    }
+    [bool] Remove([PscNativeKey]$key){
+        [int]$found=$this.Find($key)
+        if($found -eq 0){return $false}
+        [int]$where=$this.Place($key)
+        [int]$at=$this.Places[$where]
+        if($at -eq $found){$this.Places[$where]=$this.After[$found-1]}
+        else{
+            while($this.After[$at-1] -ne $found){$at=$this.After[$at-1]}
+            $this.After[$at-1]=$this.After[$found-1]
+        }
+        # What left the dictionary is not kept alive by it.
+        [PscNativeKey[]]$noName=[PscNativeKey[]]::new(1)
+        [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
+        $this.Names[$found-1]=$noName[0]
+        $this.Items[$found-1]=$none[0]
+        $this.After[$found-1]=$this.Free
+        $this.Free=$found
+        $this.Count=$this.Count-1
+        return $true
+    }
+    [void] Clear(){
+        $this.Names=[PscNativeKey[]]::new(4)
+        $this.Items=[PscNativeItem[]]::new(4)
+        $this.After=[int[]]::new(4)
+        $this.Places=[int[]]::new(8)
+        $this.Count=0
+        $this.Used=0
+        $this.Free=0
+    }
+    # The keys in the order in which their entries stand.
+    [PscNativeKey[]] ToArray(){
+        [bool[]]$gone=[bool[]]::new($this.Used)
+        [int]$loose=$this.Free
+        while($loose -ne 0){$gone[$loose-1]=$true;$loose=$this.After[$loose-1]}
+        [PscNativeKey[]]$all=[PscNativeKey[]]::new($this.Count)
+        [int]$to=0
+        for([int]$i=0;$i -lt $this.Used;$i++){if(-not $gone[$i]){$all[$to]=$this.Names[$i];$to=$to+1}}
+        return $all
+    }
+}
+
+class PscNativeSet{
+    # What such a program has in place of HashSet of .NET: a dictionary whose values say nothing.
+    [Collections.Generic.Dictionary[PscNativeKey,bool]]$Table
+    [int]$Count
+    PscNativeSet(){$this.Table=[Collections.Generic.Dictionary[PscNativeKey,bool]]::new()}
+    PscNativeSet([int]$comparer){$this.Table=[Collections.Generic.Dictionary[PscNativeKey,bool]]::new($comparer)}
+    [bool] Add([PscNativeKey]$key){
+        [bool]$new=$this.Table.TryAdd($key,$true)
+        $this.Count=$this.Table.Count
+        return $new
+    }
+    [bool] Contains([PscNativeKey]$key){return $this.Table.ContainsKey($key)}
+    [bool] Remove([PscNativeKey]$key){
+        [bool]$gone=$this.Table.Remove($key)
+        $this.Count=$this.Table.Count
+        return $gone
+    }
+    [void] Clear(){
+        $this.Table.Clear()
+        $this.Count=0
+    }
+    [PscNativeKey[]] ToArray(){return $this.Table.ToArray()}
+}
+
+function Get-PscNativeTextSum{
+    # A number to find a text by. With 1 a small letter counts as its capital.
+    [OutputType([int])]
+    param([string]$name,[int]$rule)
+    [int]$sum=17
+    for([int]$i=0;$i -lt $name.Length;$i++){
+        [int]$unit=[int]$name[$i]
+        if($rule -eq 1 -and $unit -gt 96 -and $unit -lt 123){$unit=$unit-32}
+        $sum=($sum*31+$unit) -band 16777215
+    }
+    return $sum
+}
+
+function Test-PscNativeTextSame{
+    # 1 when two texts are the same unit by unit, with 1 as the rule whatever the case of an ASCII letter.
+    [OutputType([int])]
+    param([string]$name,[string]$other,[int]$rule)
+    if($name.Length -ne $other.Length){return 0}
+    for([int]$i=0;$i -lt $name.Length;$i++){
+        [int]$one=[int]$name[$i]
+        [int]$two=[int]$other[$i]
+        if($rule -eq 1 -and $one -gt 96 -and $one -lt 123){$one=$one-32}
+        if($rule -eq 1 -and $two -gt 96 -and $two -lt 123){$two=$two-32}
+        if($one -ne $two){return 0}
+    }
+    return 1
+}
 class PscNativeTextMap{
     # Names and values in the order they came, and a table of places: a name starts at its sum and moves on past
     # taken places. A place holds the entry's number plus one. Names compare by code units.
@@ -35434,13 +35703,20 @@ function Add-Known{
     # contracts of its methods, or the contract of a function. Bodies wait until something needs them.
     [OutputType([bool])]
     param([ScriptShell]$shell,[string]$name,[bool]$class)
+    return Add-Declaration $shell $name $class $null $null
+}
+
+function Add-Declaration{
+    # The same for a class that is a pattern, read for these types.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[string]$name,[bool]$class,[ScriptTypeReference]$key,[ScriptTypeReference]$item)
     for([int]$i=0;$i -lt $shell.Sources.Length;$i++){
         [ScriptSource]$source=$shell.Sources[$i]
         [int]$at=Find-Source $source $name $class
         if($at -lt 0){continue}
         [string]$text=Get-Part $source.Text $source.From[$at] $source.Size[$at]
         [ScriptReader]$reader=Open-Part $text 0 $text.Length $true
-        $reader.Program=$shell;$reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
+        $reader.Program=$shell;$reader.Item=$item;$reader.Key=$key;$reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
         [ScriptNode]$node=$null
         if($class){$node=Read-Class $reader}else{$node=Read-Contract $reader}
         if($reader.Fault.Length -ne 0){$null=Write-Fault ($name+': '+$reader.Fault) $text $reader.FaultAt $reader.FaultSize;return $false}
@@ -35806,9 +36082,14 @@ function Read-Class{
     if($null -ne $reader.Program){$reader.DefinitionCount=$reader.Program.DefinitionCount}
     if($null -eq $reader.Definitions){return Set-Fault $reader 'No class can be defined here.'}
     [int]$at=$reader.DefinitionCount
+    [string]$written=$name
+    if($null -ne $reader.Key -and $null -ne $reader.Item){$name='Collections.Generic.Dictionary['+(Get-TypeWord $reader.Key)+','+(Get-TypeWord $reader.Item)+']'}
+    elseif($null -ne $reader.Key){$name='Collections.Generic.HashSet['+(Get-TypeWord $reader.Key)+']'}
+    elseif($null -ne $reader.Item){$name='Collections.Generic.List['+(Get-TypeWord $reader.Item)+']'}
     if($at -eq $reader.Definitions.Length){return Set-Fault $reader 'The prompt holds 256 classes for now.'}
     [ScriptDefinition]$definition=[ScriptDefinition]::new()
-    $definition.Name=$name
+    $definition.Name=$name;$definition.Item=$reader.Item;$definition.Key=$reader.Key
+    if(-not ($name -ceq $written)){$definition.Pattern=$written}
     $definition.Type=New-DefinitionType $name
     $reader.Definitions[$at]=$definition
     $reader.DefinitionCount=$at+1
@@ -35834,7 +36115,7 @@ function Read-Class{
             $null=Skip-Lines $reader
         }
         elseif((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A member with its type belongs here, such as [int]$X, or a method.'}
-        elseif((Get-Word $reader) -eq $name){if($role -ceq 'Shared'){return Set-Fault $reader 'A static constructor is not ready yet.'};$role='Maker';$type=$definition.Type}
+        elseif((Get-Word $reader) -eq $written){if($role -ceq 'Shared'){return Set-Fault $reader 'A static constructor is not ready yet.'};$role='Maker';$type=$definition.Type}
         if((Get-Kind $reader) -eq 4){
             [ScriptNode]$made=Read-Method $reader $role $type $begin
             if($null -eq $made){return $null}
@@ -35930,12 +36211,17 @@ function Read-TypeName{
     [OutputType([ScriptTypeReference])]
     param([ScriptReader]$reader)
     if(-not (Read-Mark $reader 91 'A type in brackets belongs here.')){return $null}
-    [int]$end=Find-TypeEnd $reader ($reader.At-1)
+    [int]$start=$reader.At
+    [int]$end=Find-TypeEnd $reader ($start-1)
     [ScriptTypeReference]$type=$null
-    if($null -ne $reader.Program -and $end -ge 0){$type=Get-Collection $reader (Get-Part $reader.Text $reader.From[$reader.At] ($reader.From[$end-1]-$reader.From[$reader.At]))}
+    if($null -ne $reader.Program -and $end -ge 0){$type=Get-Collection $reader (Get-Part $reader.Text $reader.From[$reader.At] ($reader.From[$end-1]-$reader.From[$reader.At])) $end}
     if($null -ne $type){$reader.At=$end;return $type}
+    if($reader.Fault.Length -ne 0){return $null}
+    $reader.At=$start
     [string]$name=Get-Word $reader
     $type=Get-ScalarType $name
+    if($null -ne $reader.Item -and $name -ceq 'PscNativeItem'){$type=$reader.Item}
+    if($null -ne $reader.Key -and $name -ceq 'PscNativeKey'){$type=$reader.Key}
     if($null -eq $type){$type=Find-Definition $reader $name;if($null -ne $type){$reader.Objects=$true}}
     # A name of an enum is its number.
     if($null -eq $type -and $null -ne $reader.Program){if((Get-EnumText $reader.Program $name).Length -ne 0){$type=New-Type ([ScriptTypeReferenceKind]::I32)}}
@@ -35971,13 +36257,85 @@ function Find-TypeEnd{
     return -1
 }
 function Get-Collection{
-    # The class that stands for a collection of .NET, or nothing. Its functions keep the contract of the original.
+    # The class that stands for a collection of .NET, or nothing. It keeps the contract of the original. $end is the token
+    # behind the type.
     [OutputType([ScriptTypeReference])]
-    param([ScriptReader]$reader,[string]$name)
-    if($name -eq 'Collections.Generic.List[byte]'){return Find-Definition $reader 'PscNativeByteList'}
-    if($name -eq 'Collections.Generic.List[string]'){return Find-Definition $reader 'PscNativeTextList'}
-    if($name -eq 'Collections.Generic.Dictionary[string,int]' -or $name -eq 'Collections.Generic.Dictionary[string,uint]'){return Find-Definition $reader 'PscNativeTextMap'}
-    return $null
+    param([ScriptReader]$reader,[string]$name,[int]$end)
+    [int]$more=0
+    if($name.Length -gt 7){if((Get-Part $name 0 7) -eq 'System.'){$more=7}}
+    [int]$open=0
+    while($open -lt $name.Length -and (Get-Unit $name $open) -ne 91){$open=$open+1}
+    if($open -eq $name.Length -or $open -le $more){return $null}
+    [string]$own=Get-Part $name $more ($open-$more)
+    [string]$pattern=''
+    if($own -eq 'Collections.Generic.List'){$pattern='PscNativeList'}
+    if($own -eq 'Collections.Generic.HashSet'){$pattern='PscNativeSet'}
+    if($own -eq 'Collections.Generic.Dictionary'){$pattern='PscNativeTable'}
+    if($pattern.Length -eq 0){return $null}
+    while($reader.Form[$reader.At] -ne 91){$reader.At=$reader.At+1}
+    $reader.At=$reader.At+1
+    [ScriptTypeReference]$key=$null
+    [ScriptTypeReference]$item=$null
+    if(-not ($pattern -ceq 'PscNativeList')){
+        $key=Read-Argument $reader
+        if($reader.Fault.Length -ne 0){return $null}
+        if(Test-Type $key ([ScriptTypeReferenceKind]::F64)){$null=Set-Fault $reader 'A double cannot be a key here yet.';return $null}
+    }
+    if($pattern -ceq 'PscNativeTable' -and -not (Read-Mark $reader 44 'A , belongs here.')){return $null}
+    if(-not ($pattern -ceq 'PscNativeSet')){
+        $item=Read-Argument $reader
+        if($reader.Fault.Length -ne 0){return $null}
+    }
+    if((Get-Kind $reader) -ne 93 -or $reader.At+2 -ne $end){$null=Set-Fault $reader 'A ] belongs here.';return $null}
+    if((Test-Unknown $key) -or (Test-Unknown $item)){return $null}
+    return Get-CollectionClass $reader $pattern $key $item
+}
+
+function Get-CollectionClass{
+    # The class of a collection with these types. Its text is that of the pattern, read once for each use of other types.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptReader]$reader,[string]$pattern,[ScriptTypeReference]$key,[ScriptTypeReference]$item)
+    [ScriptShell]$shell=$reader.Program
+    [int]$count=$shell.DefinitionCount
+    for([int]$i=0;$i -lt $count;$i++){
+        if($null -eq $shell.Definitions[$i].Pattern){continue}
+        if(-not ($shell.Definitions[$i].Pattern -ceq $pattern)){continue}
+        if((Test-SameType $shell.Definitions[$i].Item $item) -and (Test-SameType $shell.Definitions[$i].Key $key)){return $shell.Definitions[$i].Type}
+    }
+    if(-not (Add-Declaration $shell $pattern $true $key $item)){$null=Set-Fault $reader 'This collection is not ready here.';return $null}
+    $reader.DefinitionCount=$shell.DefinitionCount
+    return $shell.Definitions[$count].Type
+}
+
+function Read-Argument{
+    # One type between the brackets of a collection. It may stand in brackets of its own.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptReader]$reader)
+    if((Get-Kind $reader) -eq 91){return Read-TypeName $reader}
+    [int]$start=$reader.At
+    [int]$depth=0
+    while((Get-Kind $reader) -ne 0){
+        [int]$kind=Get-Kind $reader
+        if($depth -eq 0 -and ($kind -eq 44 -or $kind -eq 93)){break}
+        if($kind -eq 91){$depth=$depth+1}
+        if($kind -eq 93){$depth=$depth-1}
+        $reader.At=$reader.At+1
+    }
+    [string]$text='['+(Get-Part $reader.Text $reader.From[$start] ($reader.From[$reader.At]-$reader.From[$start]))+']'
+    [ScriptReader]$part=Open-Part $text 0 $text.Length $true
+    $part.Program=$reader.Program;$part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount
+    $part.Item=$reader.Item;$part.Key=$reader.Key
+    [ScriptTypeReference]$type=Read-TypeName $part
+    if($part.Fault.Length -ne 0){$null=Set-Fault $reader $part.Fault;return $null}
+    $reader.DefinitionCount=$reader.Program.DefinitionCount
+    return $type
+}
+
+function Test-Unknown{
+    # Whether this is a type of .NET that has no meaning here.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    return (Test-Type $type ([ScriptTypeReferenceKind]::Clr)) -and -not (Test-Object $type)
 }
 function Find-Foreign{
     # The token of the member when a static member of .NET stands here that has a meaning of its own, or -1.
@@ -35991,6 +36349,7 @@ function Find-Foreign{
     [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$end-1]-$reader.From[$at]-1)
     if((Test-Word $type 'string') -or (Test-Word $type 'object') -or (Test-Word $type 'Guid') -or (Test-Word $type 'long') -or (Test-Word $type 'int')){return $end+1}
     if((Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
+    if($type -eq 'Threading.Monitor' -or $type -eq 'System.Threading.Monitor'){return $end+1}
     if((Test-Word $type 'StringComparison') -or (Test-Word $type 'StringComparer')){return $end+1}
     if($type.Length -gt 8){if((Get-Part $type ($type.Length-9) 9) -eq 'Exception'){return $end+1}}
     return -1
@@ -36001,7 +36360,9 @@ function Read-Foreign{
     param([ScriptReader]$reader,[int]$member)
     [int]$at=$reader.At
     [ScriptNode]$node=New-Node 'Foreign' $reader.From[$at] 0
-    $node.Name=(Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$member-2]-$reader.From[$at]-1))+'::'+(Get-Part $reader.Text $reader.From[$member] $reader.Size[$member])
+    [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$member-2]-$reader.From[$at]-1)
+    if($type.Length -gt 7){if((Get-Part $type 0 7) -eq 'System.'){$type=Get-Part $type 7 ($type.Length-7)}}
+    $node.Name=$type+'::'+(Get-Part $reader.Text $reader.From[$member] $reader.Size[$member])
     $reader.At=$member+1
     # An encoding is not a value here, only its member is.
     if($node.Name -eq 'Text.Encoding::ASCII' -and (Get-Kind $reader) -eq 46){
@@ -36206,7 +36567,7 @@ function Read-Inside{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[int]$from,[int]$end)
     [ScriptReader]$part=Open-Part $reader.Text $from $end $false
-    $part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount;$part.Program=$reader.Program
+    $part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount;$part.Program=$reader.Program;$part.Item=$reader.Item;$part.Key=$reader.Key
     [ScriptNode]$node=New-Node 'Text' $from 0
     if($part.Fault.Length -eq 0){
         $null=Skip-Lines $part
@@ -37282,6 +37643,30 @@ function Convert-Kind{
         if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){return Add-Literal $draft $node ''}
         return 0
     }
+    if(Test-Object $to){
+        if((Test-Definition $from) -or (Test-List $from) -or (Test-Type $from ([ScriptTypeReferenceKind]::Text))){return 0}
+        $null=Set-DraftFault $draft $node ((Get-TypeWord $from)+' cannot become object here yet.')
+        return 0
+    }
+    if((Test-Object $from) -and (Test-Definition $to)){
+        # The object itself says of which class it is.
+        [ScriptDefinition]$wanted=Get-Definition $draft.Shell $to
+        [int]$number=0
+        while(-not [object]::ReferenceEquals($draft.Shell.Definitions[$number],$wanted)){$number=$number+1}
+        [int]$other=Add-Exit $draft 16 $node
+        [int]$right=New-Label $draft
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $right
+        $null=Add-Memory $draft 'load64-base' 1 0 0
+        $null=Add-Step $draft 'mov64' 2 1 0L 0 0
+        $null=Add-Step $draft 'movimm32' 1 0 32L 0 0
+        $null=Add-Step $draft 'shr64-cl' 2 0 0L 0 0
+        $null=Add-Constant $draft 1 ([long](1 -bor ($number -shl 8)))
+        $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+        return Add-Step $draft 'label' 0 0 0L 4 $right
+    }
+    if((Test-Object $from) -and -not (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){$null=Set-DraftFault $draft $node ('object cannot become '+(Get-TypeWord $to)+' here yet.');return 0}
     if(Test-Definition $from){
         if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){
             [int]$none=New-Label $draft
@@ -37723,8 +38108,17 @@ function New-ClrType{
     [int]$size=$name.Length-2
     if($size -gt 0){if([int]$name[$size] -eq 91 -and [int]$name[$size+1] -eq 93){return New-ListType (New-ClrType (Get-Part $name 0 $size))}}
     [ScriptTypeReference]$type=[ScriptTypeReference]::new()
-    $type.Kind=[ScriptTypeReferenceKind]::Clr;$type.Spelling=$name;$type.ClrIdentity=$name
+    [string]$own=$name
+    if((Test-Word $name 'object') -or (Test-Word $name 'System.Object')){$own='object'}
+    $type.Kind=[ScriptTypeReferenceKind]::Clr;$type.Spelling=$own;$type.ClrIdentity=$own
     return $type
+}
+
+function Test-Object{
+    # Whether this is object, which refers to anything that is not a number.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    return (Test-Type $type ([ScriptTypeReferenceKind]::Clr)) -and $type.Spelling -ceq 'object'
 }
 
 function Test-Type{
@@ -37906,7 +38300,6 @@ function Find-Member{
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [ScriptDefinition]$definition=Get-Definition $draft.Shell $node.Type
     [int]$at=Find-Field $definition.Members $definition.Members.Length $node.Name
-    if($at -lt 0 -and $node.Name -eq 'Count' -and (Test-Collection $draft.Shell $node.Type)){$at=Find-Field $definition.Members $definition.Members.Length 'Used'}
     if($at -ge 0){return $at}
     [string]$names=''
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($i -ne 0){$names=$names+', '};$names=$names+$definition.Members[$i].Name}
@@ -38138,12 +38531,37 @@ function Add-Target{
     }
     # What is indexed, for whoever wants to change it.
     $node.Type=$type
-    if(Test-Collection $draft.Shell $type){
-        # A map answers with the value of a name, in rax.
-        if(-not ((Get-TypeWord $type) -ceq 'PscNativeTextMap')){return Set-DraftFault $draft $node 'Only a map takes an index here.'}
-        [ScriptNode]$first=New-Argument $null (New-Held $draft $node $type)
-        $null=New-Argument $first $node.Second
-        return Add-Named $draft $node 'Read-PscNativeTextMap' $first
+    if(Test-Pattern $draft.Shell $type 'PscNativeTable'){
+        # A dictionary and a key. Who gives the entry a value says so in the node. Others get its value in rax.
+        [ScriptNode]$table=New-Held $draft $node.First $type
+        [ScriptTypeReference]$key=Add-Expression $draft $node.Second
+        if($draft.Fault.Length -ne 0){return $null}
+        $table.First=New-Held $draft $node.Second $key
+        $node.Third=$table
+        [ScriptDefinition]$definition=Get-Definition $draft.Shell $type
+        if($node.Value -eq 1L){return $definition.Item}
+        return Add-Lookup $draft $node $null
+    }
+    if(Test-Pattern $draft.Shell $type 'PscNativeList'){
+        # The list says where the element stands among its items, and from there on it is an element of an array.
+        [ScriptNode]$list=New-Held $draft $node.First $type
+        [ScriptNode]$where=New-Node 'Invoke' $node.From $node.Size
+        $where.Name='Find';$where.First=$list;$where.Second=New-Argument $null $node.Second
+        $null=Add-Invoke $draft $node $where $null
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$place=[int]$list.Value
+        $draft.Depth=$place+1
+        $null=Keep-Value $draft
+        # The list itself stands behind the two, for its items may have moved when the element gets its value.
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $place
+        $list=New-Held $draft $node.First $type
+        [ScriptNode]$items=New-Node 'Member' $node.First.From $node.First.Size
+        $items.Name='Items';$items.First=$list
+        $node.Third=$items
+        $node.Type=Add-Expression $draft $items
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $place
+        $draft.Depth=$place+3
+        return $node.Type.Element
     }
     if(-not (Test-List $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::Text))){return Set-DraftFault $draft $node 'Only an array or a text takes an index for now.'}
     $null=Keep-Value $draft
@@ -38154,6 +38572,16 @@ function Add-Target{
     $null=Keep-Value $draft
     if(Test-Type $type ([ScriptTypeReferenceKind]::Text)){return New-Type ([ScriptTypeReferenceKind]::Char)}
     return Get-ItemType $type
+}
+function Add-Lookup{
+    # Ask a dictionary for the value of a key, both kept by Add-Target, or give it this one.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$value)
+    [ScriptNode]$call=New-Node 'Invoke' $node.From $node.Size
+    $call.Name='Read';$call.First=$node.Third
+    $call.Second=New-Argument $null $node.Third.First
+    if($null -ne $value){$call.Name='Write';$null=New-Argument $call.Second $value}
+    return Add-Invoke $draft $node $call $null
 }
 
 function Add-Cell{
@@ -38490,6 +38918,7 @@ function Add-Put{
         $draft.Depth=$base
         return 0
     }
+    if($node.First.Form -ceq 'Index'){$node.First.Value=1L}
     if($node.Name.Length -eq 0 -and $node.First.Form -ceq 'Member'){
         $type=Add-Target $draft $node.First
         if($draft.Fault.Length -ne 0){return 0}
@@ -38511,11 +38940,21 @@ function Add-Put{
         $step.Name=$node.Name;$step.First=$slot;$step.Second=$node.Second
         $from=Add-Expression $draft $step
     }
-    if($node.First.Form -ceq 'Index' -and (Test-Collection $draft.Shell $node.First.Type)){$null=Set-DraftFault $draft $node.First 'Use Add here.'}
     if($node.First.Form -ceq 'Index' -and (Test-Type $node.First.Type ([ScriptTypeReferenceKind]::Text))){$null=Set-DraftFault $draft $node.First 'A text never changes. Make a new one.'}
     if($draft.Fault.Length -ne 0){return 0}
     $null=Convert-Given $draft $node $from $type
     $held=Keep-Value $draft
+    if($node.First.Form -ceq 'Index' -and (Test-Pattern $draft.Shell $node.First.Type 'PscNativeTable')){
+        [ScriptNode]$value=New-Node 'Held' $node.From $node.Size
+        $value.Type=$type;$value.Value=[long]$held
+        $null=Add-Lookup $draft $node.First $value
+        $draft.Depth=$base
+        return 0
+    }
+    if($node.First.Form -ceq 'Index' -and $null -ne $node.First.Third){
+        $null=Add-Expression $draft $node.First.Third
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $array
+    }
     $null=Add-Reach $draft $node.First $array
     $null=Add-Step $draft 'load64-stack' 2 0 0L 2 $held
     if(-not (Test-Number $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::Bool))){$null=Add-Barrier $draft}
@@ -38597,6 +39036,15 @@ function Add-ForEach{
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [ScriptTypeReference]$type=Add-Expression $draft $node.First
     if($draft.Fault.Length -ne 0){return 0}
+    if($draft.Fault.Length -eq 0 -and ((Test-Pattern $draft.Shell $type 'PscNativeList') -or (Test-Pattern $draft.Shell $type 'PscNativeSet'))){
+        # A collection hands out what it holds now.
+        [int]$base=$draft.Depth
+        [ScriptNode]$all=New-Node 'Invoke' $node.First.From $node.First.Size
+        $all.Name='ToArray';$all.First=New-Held $draft $node.First $type
+        $type=Add-Invoke $draft $node.First $all $null
+        if($draft.Fault.Length -ne 0){return 0}
+        $draft.Depth=$base
+    }
     if(-not (Test-List $type)){$null=Set-DraftFault $draft $node.First 'foreach goes through an array for now.';return 0}
     # The array and the place in it are variables without a name that can be typed.
     [ScriptNode]$hidden=New-Node 'Variable' $node.From $node.Size
@@ -38724,7 +39172,7 @@ function Add-Binary{
     }
     [ScriptTypeReference]$left=Add-Expression $draft $node.First
     if($draft.Fault.Length -ne 0){return $null}
-    if((Test-Definition $left) -or (Test-Type $left ([ScriptTypeReferenceKind]::NoReferent)) -or ($node.Second.Form -ceq 'None' -and -not ($name -ceq 'add' -and (Test-Type $left ([ScriptTypeReferenceKind]::Text))))){return Add-Same $draft $node $left}
+    if((Test-Definition $left) -or (Test-Object $left) -or (Test-Type $left ([ScriptTypeReferenceKind]::NoReferent)) -or ($node.Second.Form -ceq 'None' -and -not ($name -ceq 'add' -and (Test-Type $left ([ScriptTypeReferenceKind]::Text))))){return Add-Same $draft $node $left}
     if(Test-Type $left ([ScriptTypeReferenceKind]::Text)){return Add-TextBinary $draft $node}
     if(Test-List $left){return Set-DraftFault $draft $node 'No operator takes an array for now.'}
     if($name -ceq 'ceq'){$name='eq'}
@@ -38883,14 +39331,17 @@ function Add-In{
     $draft.Depth=$base
     return New-Type ([ScriptTypeReferenceKind]::Bool)
 }
-function Test-Collection{
-    # Whether this is one of the classes that stand for a collection of .NET.
+function Test-Pattern{
+    # Whether this is a collection of .NET that is made from this pattern.
     [OutputType([bool])]
-    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[string]$pattern)
     if($null -eq $shell.Sources -or -not (Test-Definition $type)){return $false}
-    [string]$name=Get-TypeWord $type
-    return $name -ceq 'PscNativeByteList' -or $name -ceq 'PscNativeTextList' -or $name -ceq 'PscNativeTextMap'
+    [string]$own=(Get-Definition $shell $type).Pattern
+    if($null -eq $own){return $false}
+    return $own -ceq $pattern
 }
+
+
 function New-Argument{
     # One more value for a call, behind another one or as the first.
     [OutputType([ScriptNode])]
@@ -38926,6 +39377,8 @@ function Add-Foreign{
     if($null -eq $draft.Shell.Sources){return Set-DraftFault $draft $node 'This belongs in a program that Save-Program compiles.'}
     # The rules for comparing are fixed: by units.
     if($name -eq 'StringComparison::Ordinal' -or $name -eq 'StringComparer::Ordinal'){$null=Add-Constant $draft 0 0L;return New-Type ([ScriptTypeReferenceKind]::I32)}
+    # These two forgive the case of a letter, in plain ASCII.
+    if($name -eq 'StringComparison::OrdinalIgnoreCase' -or $name -eq 'StringComparer::OrdinalIgnoreCase'){$null=Add-Constant $draft 0 1L;return New-Type ([ScriptTypeReferenceKind]::I32)}
     if($name -eq 'long::MaxValue'){$null=Add-Constant $draft 0 9223372036854775807L;return New-Type ([ScriptTypeReferenceKind]::I64)}
     if($name -eq 'int::MaxValue'){$null=Add-Constant $draft 0 2147483647L;return New-Type ([ScriptTypeReferenceKind]::I32)}
     [int]$at=0
@@ -38954,6 +39407,9 @@ function Add-Foreign{
     }
     [string]$helper=''
     [ScriptTypeReference]$answer=$null
+    if($name -eq 'object::new' -and $count -eq 0){$helper='New-PscNativeObject';$answer=New-ClrType 'object'}
+    if($name -eq 'Threading.Monitor::Enter' -and $count -eq 1){$helper='Enter-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($name -eq 'Threading.Monitor::Exit' -and $count -eq 1){$helper='Exit-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($name -eq 'Guid::NewGuid' -and $count -eq 0){$helper='New-PscNativeIdentity';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::U8))}
     if($name -eq 'string::new' -and $count -eq 1){$helper='Copy-PscNativeText';$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
     if($name -eq 'string::Equals' -and $count -eq 2){$helper='Test-PscNativeTextEqual';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
@@ -39005,45 +39461,81 @@ function Add-Native{
         if((Test-Word $name 'Equals')){$helper='Test-PscNativeTextEqual'}
         if((Test-Word $name 'IndexOf')){$helper='Find-PscNativeTextUnit';$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
     }
-    if($on -ceq 'PscNativeByteList' -or $on -ceq 'PscNativeTextList'){
-        [bool]$bytes=$on -ceq 'PscNativeByteList'
-        $answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)
-        if((Test-Word $name 'Add')){$helper='Add-PscNativeText';if($bytes){$helper='Add-PscNativeByte'}}
-        if((Test-Word $name 'AddRange')){$helper='Add-PscNativeTexts';if($bytes){$helper='Add-PscNativeBytes'}}
-        if((Test-Word $name 'ToArray')){$helper='Copy-PscNativeTexts';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::Text));if($bytes){$helper='Copy-PscNativeBytes';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::U8))}}
-    }
-    if($on -ceq 'PscNativeTextMap'){
-        if((Test-Word $name 'Add')){$helper='Add-PscNativeTextMap';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
-        if((Test-Word $name 'TryAdd')){$helper='Add-PscNativeTextMapNew'}
-        if((Test-Word $name 'ContainsKey') -or (Test-Word $name 'TryGetValue')){$helper='Test-PscNativeTextMap'}
-    }
     if($helper.Length -eq 0){return Set-DraftFault $draft $node ('['+$on+'] has no method '+$name+' here yet.')}
     [ScriptNode]$self=New-Held $draft $node $holder
     [ScriptNode]$first=New-Argument $null $self
-    if((Test-Word $name 'TryGetValue')){
-        # The variable gets the value, or zero when there is none.
-        [ScriptNode]$given=$call.Second
-        if((Get-Count $given) -ne 2){return Set-DraftFault $draft $node 'TryGetValue takes a name and [ref]$variable.'}
-        [ScriptNode]$place=$given.Next.First
-        if(-not ($place.Form -ceq 'Place') -or -not ($given.Next.First.First.Form -ceq 'Variable')){return Set-DraftFault $draft $node 'TryGetValue takes a name and [ref]$variable.'}
-        [ScriptTypeReference]$kind=Add-Expression $draft $given.First
-        if($draft.Fault.Length -ne 0){return $null}
-        [ScriptNode]$key=New-Held $draft $given $kind
-        $null=New-Argument $first $key
-        [ScriptNode]$read=New-Node 'Call' $node.From $node.Size
-        $read.Name='Read-PscNativeTextMapOrZero';$read.First=$first
-        [ScriptNode]$assign=New-Node 'Assign' $node.From $node.Size
-        $assign.Name=$place.First.Name;$assign.Type=$null;$assign.First=$read
-        $null=Add-Assignment $draft $assign
-    }
-    else{
-        [ScriptNode]$last=$first
-        [ScriptNode]$argument=$call.Second
-        while($null -ne $argument){$last=New-Argument $last $argument.First;$argument=$argument.Next}
-    }
+    [ScriptNode]$last=$first
+    [ScriptNode]$argument=$call.Second
+    while($null -ne $argument){$last=New-Argument $last $argument.First;$argument=$argument.Next}
     $null=Add-Named $draft $node $helper $first
     $draft.Depth=$base
     return $answer
+}
+function Add-TryGet{
+    # The variable gets the value of a key, or zero or nothing when there is none. The dictionary stands kept at $place.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$call,[ScriptTypeReference]$holder,[int]$place)
+    [ScriptNode]$given=$call.Second
+    if((Get-Count $given) -ne 2){return Set-DraftFault $draft $node 'TryGetValue takes a key and [ref]$variable.'}
+    [ScriptNode]$target=$given.Next.First
+    if(-not ($target.Form -ceq 'Place')){return Set-DraftFault $draft $node 'TryGetValue takes a key and [ref]$variable.'}
+    if(-not ($target.First.Form -ceq 'Variable')){return Set-DraftFault $draft $node 'TryGetValue takes a key and [ref]$variable.'}
+    [ScriptNode]$table=New-Node 'Held' $node.From $node.Size
+    $table.Type=$holder;$table.Value=[long]$place
+    [ScriptTypeReference]$kind=Add-Expression $draft $given.First
+    if($draft.Fault.Length -ne 0){return $null}
+    [ScriptNode]$key=New-Held $draft $given $kind
+    [ScriptNode]$read=New-Node 'Invoke' $node.From $node.Size
+    $read.Name='ReadOrNone';$read.First=$table;$read.Second=New-Argument $null $key
+    [ScriptNode]$assign=New-Node 'Assign' $node.From $node.Size
+    $assign.Name=$target.First.Name;$assign.Type=$null;$assign.First=$read
+    $null=Add-Assignment $draft $assign
+    if($draft.Fault.Length -ne 0){return $null}
+    [ScriptNode]$there=New-Node 'Invoke' $node.From $node.Size
+    $there.Name='ContainsKey';$there.First=$table;$there.Second=New-Argument $null $key
+    return Add-Invoke $draft $node $there $null
+}
+
+function Add-KeyPart{
+    # What the pattern of a dictionary asks of a key, whose type is only known here: a sum to find it by, whether two are
+    # the same, and its text for a message. Numbers and references count as they stand, texts by their characters.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$base=$draft.Depth
+    [ScriptTypeReference]$type=Add-Expression $draft $node.First.First
+    if($draft.Fault.Length -ne 0){return $null}
+    [bool]$text=Test-Type $type ([ScriptTypeReferenceKind]::Text)
+    if($node.Name -ceq 'Get-PscNativeKeyText'){
+        if(Test-Object $type){$null=Add-Literal $draft $node 'object'}else{$null=Convert-Kind $draft $node $type (New-Type ([ScriptTypeReferenceKind]::Text)) ''}
+        return New-Type ([ScriptTypeReferenceKind]::Text)
+    }
+    if($node.Name -ceq 'Get-PscNativeKeySum'){
+        if($text){return Add-Named $draft $node 'Get-PscNativeTextSum' $node.First}
+        $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+        $null=Add-Step $draft 'movimm32' 1 0 17L 0 0
+        $null=Add-Step $draft 'shr64-cl' 2 0 0L 0 0
+        $null=Add-Step $draft 'eor64' 0 2 0L 0 0
+        if(-not (Test-Number $type)){
+            # A reference is a multiple of eight.
+            $null=Add-Step $draft 'movimm32' 1 0 3L 0 0
+            $null=Add-Step $draft 'shr64-cl' 0 0 0L 0 0
+        }
+        $null=Add-Constant $draft 1 2147483647L
+        $null=Add-Step $draft 'and64' 0 1 0L 0 0
+        return New-Type ([ScriptTypeReferenceKind]::I32)
+    }
+    if($text){
+        $null=Add-Named $draft $node 'Test-PscNativeTextSame' $node.First
+        return New-Type ([ScriptTypeReferenceKind]::Bool)
+    }
+    [int]$kept=Keep-Value $draft
+    $null=Add-Expression $draft $node.First.Next.First
+    $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $kept
+    $draft.Depth=$base
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+    $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+    return New-Type ([ScriptTypeReferenceKind]::Bool)
 }
 
 function Find-Function{
@@ -39089,11 +39581,12 @@ function Add-Invoke{
         $kind='Method'
         $holder=Add-Expression $draft $call.First
         if($draft.Fault.Length -ne 0){return $null}
-        if($null -ne $shell.Sources -and ((Test-Type $holder ([ScriptTypeReferenceKind]::Text)) -or (Test-ListType $holder ([ScriptTypeReferenceKind]::U8)) -or (Test-Collection $shell $holder))){return Add-Native $draft $node $call $holder}
+        if($null -ne $shell.Sources -and ((Test-Type $holder ([ScriptTypeReferenceKind]::Text)) -or (Test-ListType $holder ([ScriptTypeReferenceKind]::U8)))){return Add-Native $draft $node $call $holder}
         if(-not (Test-Definition $holder)){return Set-DraftFault $draft $node ((Get-TypeWord $holder)+' has no methods here yet.')}
         $null=Keep-Value $draft
     }
     [ScriptDefinition]$definition=Get-Definition $shell $holder
+    if($null -ne $definition.Key -and $call.Form -ceq 'Invoke' -and (Test-Word $name 'TryGetValue')){return Add-TryGet $draft $node $call $holder ($draft.Depth-1)}
     [int]$count=Get-Count $call.Second
     [ScriptNode]$method=Find-Method $definition $kind $name $count
     if($null -eq $method){
@@ -39212,6 +39705,7 @@ function Add-Call{
         $null=Add-Step $draft 'lea-data' 0 0 0L 11 $enter
         return New-Type ([ScriptTypeReferenceKind]::I64)
     }
+    if($null -ne $shell.Sources -and ($node.Name -ceq 'Get-PscNativeKeySum' -or $node.Name -ceq 'Test-PscNativeKeySame' -or $node.Name -ceq 'Get-PscNativeKeyText')){return Add-KeyPart $draft $node}
     [ScriptFunction]$callee=$null
     [int]$place=-1
     if($null -ne $draft.Own){if($draft.Own.Name -eq $node.Name){$callee=$draft.Own;$place=$draft.OwnPlace}}
@@ -39365,7 +39859,6 @@ function Add-Expression{
     }
     if($kind -ceq 'Invoke' -or $kind -ceq 'Shared'){return Add-Invoke $draft $node $node $node.Type}
     if($kind -ceq 'NewObject'){
-        if($node.Name -ceq 'Collection'){return Add-Named $draft $node ('New-'+(Get-TypeWord $node.Type)) $null}
         if(Test-Definition $node.Type){
             if($null -ne $node.Second -or $null -ne (Find-Method (Get-Definition $draft.Shell $node.Type) 'Maker' 'new' (-1))){return Add-Invoke $draft $node $node $node.Type}
             $null=Add-Object $draft $node $node.Type
@@ -39382,7 +39875,7 @@ function Add-Expression{
         [int]$array=$draft.Depth
         [ScriptTypeReference]$item=Add-Target $draft $node
         if($draft.Fault.Length -ne 0){return $null}
-        if(Test-Collection $draft.Shell $node.Type){$draft.Depth=$array;return $item}
+        if(Test-Pattern $draft.Shell $node.Type 'PscNativeTable'){$draft.Depth=$array;return $item}
         $null=Add-Slot $draft $node $array ($array+1)
         $null=Add-Load $draft $item
         $draft.Depth=$array
@@ -39392,6 +39885,7 @@ function Add-Expression{
     if($kind -ceq 'Slot'){
         # An element whose array and index are already kept.
         [int]$place=[int]$node.Value
+        if($node.Third.Form -ceq 'Index' -and (Test-Pattern $draft.Shell $node.Third.Type 'PscNativeTable')){return Add-Lookup $draft $node.Third $null}
         $null=Add-Reach $draft $node.Third $place
         $null=Add-Load $draft (Get-Width $node.Third $node.Type)
         return $node.Type
@@ -41098,6 +41592,8 @@ function Get-Compiled{
             # Its body was left for now. Read it afresh: compiling leaves marks in it.
             [ScriptNode]$left=$function.Method.Third
             [ScriptReader]$rest=Open-Part $function.Source $left.From ($left.From+$left.Size) $true
+            [ScriptDefinition]$holder=Get-Holder $shell $function
+            $rest.Item=$holder.Item;$rest.Key=$holder.Key
             $rest.Program=$shell;$rest.Definitions=$shell.Definitions;$rest.DefinitionCount=$shell.DefinitionCount
             $function.Method.Second=Read-Block $rest
             if($rest.Fault.Length -ne 0){$method.Fault=$rest.Fault;$method.FaultAt=$rest.FaultAt;$method.FaultSize=$rest.FaultSize;return $method}
@@ -41846,7 +42342,7 @@ function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeByteList PscNativeTextList PscNativeTextMap PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes New-PscNativeByteList Resize-PscNativeByteList Add-PscNativeByte Add-PscNativeBytes Copy-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText New-PscNativeTextList Add-PscNativeText Add-PscNativeTexts Copy-PscNativeTexts New-PscNativeTextMap Find-PscNativeTextMapPlace Test-PscNativeTextMap Read-PscNativeTextMapOrZero Read-PscNativeTextMap Add-PscNativeTextMapNew Add-PscNativeTextMap Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet Get-PscNativeTextSum Test-PscNativeTextSame PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.
@@ -42903,6 +43399,7 @@ function Get-Reason{
     if($reason -eq 12L){return 'There is no object here yet, so it has no members.'}
     if($reason -eq 6L){return 'Only plain ASCII text can be compared for now.'}
     if($reason -eq 15L){return 'This value does not fit its type.'}
+    if($reason -eq 16L){return 'This object is of another class.'}
     if($reason -eq 13L){return 'This makes more text and arrays than there is room for.'}
     return 'This calls itself too deeply.'
 }
