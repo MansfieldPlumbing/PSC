@@ -12231,6 +12231,9 @@ class ScriptWebs{
     [int[]]$From
     [int[]]$To
     [int[]]$Parent
+    [int]$Pieces
+    # Two numbers for each place where a jump connects pieces.
+    [int]$Links
     # The piece in which a parameter arrives.
     [int[]]$Given
 }
@@ -40730,8 +40733,6 @@ function Get-Webs{
     [int[]]$from=[int[]]::new(256)
     [int[]]$to=[int[]]::new(256)
     [int[]]$joins=[int[]]::new(256)
-    [int]$used=0
-    [int]$linked=0
     [bool]$changed=$true
     while($changed){
         $changed=$false
@@ -40786,12 +40787,12 @@ function Get-Webs{
                 if($op -ceq 'store64-stack'){$from[$piece]=$k;$open[$one]=-1}
             }
         }
-        $used=$made;$linked=$joined
+        $webs.Pieces=$made;$webs.Links=$joined
     }
     $webs.From=$from;$webs.To=$to
-    [int[]]$parent=[int[]]::new($used)
+    [int[]]$parent=[int[]]::new($webs.Pieces)
     for([int]$n=0;$n -lt $parent.Length;$n++){$parent[$n]=$n}
-    for([int]$n=0;$n -lt $linked;$n=$n+2){
+    for([int]$n=0;$n -lt $webs.Links;$n=$n+2){
         [int]$one=Get-Top $parent $joins[$n]
         [int]$other=$pieces[$joins[$n+1]]
         if($other -ge 0){$parent[$one]=Get-Top $parent $other}
