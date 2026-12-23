@@ -12018,6 +12018,8 @@ class ScriptDefinition{
     [string]$Name
     # The type that means this class. Its contract tells it from every other.
     [ScriptTypeReference]$Type
+    # What a list holds.
+    [ScriptTypeReference]$Item
     # What it stores, in order: the members of its contract, not copies of them.
     [ScriptTypeMember[]]$Members
     [int[]]$Places
@@ -12051,6 +12053,8 @@ class ScriptReader{
     [bool]$Objects
     # Whether a comma ends a value, as between the values of a method.
     [bool]$Apart
+    # What stands for PscNativeItem in the text of a list.
+    [ScriptTypeReference]$Item
     # The program that this text belongs to. Its other declarations are found when they are named.
     [ScriptShell]$Program
 }
@@ -34417,6 +34421,65 @@ class PscNativeTextList{
     [string[]]$Items
     [int]$Used
 }
+class PscNativeItem{
+    # Stands for the type of the items in the text of PscNativeList.
+}
+
+class PscNativeList{
+    # What a program of the prompt's compiler has in place of List of .NET. It is compiled for each type that such a list holds.
+    [PscNativeItem[]]$Items=[PscNativeItem[]]::new(4)
+    [int]$Count
+    [void] Reserve([int]$more){
+        [int]$room=$this.Items.Length
+        if($more -le $room-$this.Count){return}
+        while($room-$this.Count -lt $more){$room=2*$room}
+        [PscNativeItem[]]$all=[PscNativeItem[]]::new($room)
+        for([int]$i=0;$i -lt $this.Count;$i++){$all[$i]=$this.Items[$i]}
+        $this.Items=$all
+    }
+    [void] Add([PscNativeItem]$item){
+        $this.Reserve(1)
+        $this.Items[$this.Count]=$item
+        $this.Count=$this.Count+1
+    }
+    [void] AddRange([PscNativeItem[]]$all){
+        [int]$more=$all.Length
+        $this.Reserve($more)
+        for([int]$i=0;$i -lt $more;$i++){$this.Items[$this.Count+$i]=$all[$i]}
+        $this.Count=$this.Count+$more
+    }
+    # Where an index stands. Below zero counts from the end, as PowerShell does.
+    [int] Find([int]$index){
+        [int]$at=$index
+        if($at -lt 0){$at=$at+$this.Count}
+        if($at -lt 0 -or $at -ge $this.Count){throw [ArgumentOutOfRangeException]::new('Index was out of range. Must be non-negative and less than the size of the collection.')}
+        return $at
+    }
+    [void] Insert([int]$index,[PscNativeItem]$item){
+        if($index -lt 0 -or $index -gt $this.Count){throw [ArgumentOutOfRangeException]::new('Index must be within the bounds of the List.')}
+        $this.Reserve(1)
+        for([int]$i=$this.Count;$i -gt $index;$i--){$this.Items[$i]=$this.Items[$i-1]}
+        $this.Items[$index]=$item
+        $this.Count=$this.Count+1
+    }
+    [void] RemoveAt([int]$index){
+        if($index -lt 0 -or $index -ge $this.Count){throw [ArgumentOutOfRangeException]::new('Index was out of range. Must be non-negative and less than the size of the collection.')}
+        $this.Count=$this.Count-1
+        for([int]$i=$index;$i -lt $this.Count;$i++){$this.Items[$i]=$this.Items[$i+1]}
+        # What left the list is not kept alive by it.
+        [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
+        $this.Items[$this.Count]=$none[0]
+    }
+    [void] Clear(){
+        $this.Items=[PscNativeItem[]]::new(4)
+        $this.Count=0
+    }
+    [PscNativeItem[]] ToArray(){
+        [PscNativeItem[]]$all=[PscNativeItem[]]::new($this.Count)
+        for([int]$i=0;$i -lt $this.Count;$i++){$all[$i]=$this.Items[$i]}
+        return $all
+    }
+}
 class PscNativeTextMap{
     # Names and values in the order they came, and a table of places: a name starts at its sum and moves on past
     # taken places. A place holds the entry's number plus one. Names compare by code units.
@@ -35434,13 +35497,20 @@ function Add-Known{
     # contracts of its methods, or the contract of a function. Bodies wait until something needs them.
     [OutputType([bool])]
     param([ScriptShell]$shell,[string]$name,[bool]$class)
+    return Add-Declaration $shell $name $class $null
+}
+
+function Add-Declaration{
+    # The same for a class that is read for one type of item.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[string]$name,[bool]$class,[ScriptTypeReference]$item)
     for([int]$i=0;$i -lt $shell.Sources.Length;$i++){
         [ScriptSource]$source=$shell.Sources[$i]
         [int]$at=Find-Source $source $name $class
         if($at -lt 0){continue}
         [string]$text=Get-Part $source.Text $source.From[$at] $source.Size[$at]
         [ScriptReader]$reader=Open-Part $text 0 $text.Length $true
-        $reader.Program=$shell;$reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
+        $reader.Program=$shell;$reader.Item=$item;$reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
         [ScriptNode]$node=$null
         if($class){$node=Read-Class $reader}else{$node=Read-Contract $reader}
         if($reader.Fault.Length -ne 0){$null=Write-Fault ($name+': '+$reader.Fault) $text $reader.FaultAt $reader.FaultSize;return $false}
@@ -35806,9 +35876,10 @@ function Read-Class{
     if($null -ne $reader.Program){$reader.DefinitionCount=$reader.Program.DefinitionCount}
     if($null -eq $reader.Definitions){return Set-Fault $reader 'No class can be defined here.'}
     [int]$at=$reader.DefinitionCount
+    if($null -ne $reader.Item){$name='Collections.Generic.List['+(Get-TypeWord $reader.Item)+']'}
     if($at -eq $reader.Definitions.Length){return Set-Fault $reader 'The prompt holds 256 classes for now.'}
     [ScriptDefinition]$definition=[ScriptDefinition]::new()
-    $definition.Name=$name
+    $definition.Name=$name;$definition.Item=$reader.Item
     $definition.Type=New-DefinitionType $name
     $reader.Definitions[$at]=$definition
     $reader.DefinitionCount=$at+1
@@ -35930,12 +36001,16 @@ function Read-TypeName{
     [OutputType([ScriptTypeReference])]
     param([ScriptReader]$reader)
     if(-not (Read-Mark $reader 91 'A type in brackets belongs here.')){return $null}
-    [int]$end=Find-TypeEnd $reader ($reader.At-1)
+    [int]$start=$reader.At
+    [int]$end=Find-TypeEnd $reader ($start-1)
     [ScriptTypeReference]$type=$null
-    if($null -ne $reader.Program -and $end -ge 0){$type=Get-Collection $reader (Get-Part $reader.Text $reader.From[$reader.At] ($reader.From[$end-1]-$reader.From[$reader.At]))}
+    if($null -ne $reader.Program -and $end -ge 0){$type=Get-Collection $reader (Get-Part $reader.Text $reader.From[$reader.At] ($reader.From[$end-1]-$reader.From[$reader.At])) $end}
     if($null -ne $type){$reader.At=$end;return $type}
+    if($reader.Fault.Length -ne 0){return $null}
+    $reader.At=$start
     [string]$name=Get-Word $reader
     $type=Get-ScalarType $name
+    if($null -ne $reader.Item -and $name -ceq 'PscNativeItem'){$type=$reader.Item}
     if($null -eq $type){$type=Find-Definition $reader $name;if($null -ne $type){$reader.Objects=$true}}
     # A name of an enum is its number.
     if($null -eq $type -and $null -ne $reader.Program){if((Get-EnumText $reader.Program $name).Length -ne 0){$type=New-Type ([ScriptTypeReferenceKind]::I32)}}
@@ -35971,13 +36046,38 @@ function Find-TypeEnd{
     return -1
 }
 function Get-Collection{
-    # The class that stands for a collection of .NET, or nothing. Its functions keep the contract of the original.
+    # The class that stands for a collection of .NET, or nothing. It keeps the contract of the original. $end is the token
+    # behind the type.
     [OutputType([ScriptTypeReference])]
-    param([ScriptReader]$reader,[string]$name)
-    if($name -eq 'Collections.Generic.List[byte]'){return Find-Definition $reader 'PscNativeByteList'}
-    if($name -eq 'Collections.Generic.List[string]'){return Find-Definition $reader 'PscNativeTextList'}
+    param([ScriptReader]$reader,[string]$name,[int]$end)
     if($name -eq 'Collections.Generic.Dictionary[string,int]' -or $name -eq 'Collections.Generic.Dictionary[string,uint]'){return Find-Definition $reader 'PscNativeTextMap'}
-    return $null
+    [string]$list='Collections.Generic.List['
+    [int]$more=0
+    if($name.Length -gt 7){if((Get-Part $name 0 7) -eq 'System.'){$more=7}}
+    if($name.Length -le $more+$list.Length){return $null}
+    if(-not ((Get-Part $name $more $list.Length) -eq $list)){return $null}
+    # What it holds is a type of its own, from its bracket on.
+    while($reader.Form[$reader.At] -ne 91){$reader.At=$reader.At+1}
+    [ScriptTypeReference]$item=Read-TypeName $reader
+    if($reader.Fault.Length -ne 0){return $null}
+    if($reader.At -ne $end-1){$null=Set-Fault $reader 'A list holds one type.';return $null}
+    if(Test-Type $item ([ScriptTypeReferenceKind]::Clr)){return $null}
+    return Get-ListClass $reader $item
+}
+
+function Get-ListClass{
+    # The class of a list of these. Its text is that of PscNativeList, read once for each type that a program puts in one.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptReader]$reader,[ScriptTypeReference]$item)
+    [ScriptShell]$shell=$reader.Program
+    [int]$count=$shell.DefinitionCount
+    for([int]$i=0;$i -lt $count;$i++){
+        if($null -eq $shell.Definitions[$i].Item){continue}
+        if([ScriptTypeReference]::Same($shell.Definitions[$i].Item,$item)){return $shell.Definitions[$i].Type}
+    }
+    if(-not (Add-Declaration $shell 'PscNativeList' $true $item)){$null=Set-Fault $reader 'A list is not ready here.';return $null}
+    $reader.DefinitionCount=$shell.DefinitionCount
+    return $shell.Definitions[$count].Type
 }
 function Find-Foreign{
     # The token of the member when a static member of .NET stands here that has a meaning of its own, or -1.
@@ -36206,7 +36306,7 @@ function Read-Inside{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[int]$from,[int]$end)
     [ScriptReader]$part=Open-Part $reader.Text $from $end $false
-    $part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount;$part.Program=$reader.Program
+    $part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount;$part.Program=$reader.Program;$part.Item=$reader.Item
     [ScriptNode]$node=New-Node 'Text' $from 0
     if($part.Fault.Length -eq 0){
         $null=Skip-Lines $part
@@ -37906,7 +38006,7 @@ function Find-Member{
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [ScriptDefinition]$definition=Get-Definition $draft.Shell $node.Type
     [int]$at=Find-Field $definition.Members $definition.Members.Length $node.Name
-    if($at -lt 0 -and $node.Name -eq 'Count' -and (Test-Collection $draft.Shell $node.Type)){$at=Find-Field $definition.Members $definition.Members.Length 'Used'}
+    if($at -lt 0 -and $node.Name -eq 'Count' -and (Test-Map $draft.Shell $node.Type)){$at=Find-Field $definition.Members $definition.Members.Length 'Used'}
     if($at -ge 0){return $at}
     [string]$names=''
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($i -ne 0){$names=$names+', '};$names=$names+$definition.Members[$i].Name}
@@ -38138,12 +38238,32 @@ function Add-Target{
     }
     # What is indexed, for whoever wants to change it.
     $node.Type=$type
-    if(Test-Collection $draft.Shell $type){
+    if(Test-Map $draft.Shell $type){
         # A map answers with the value of a name, in rax.
-        if(-not ((Get-TypeWord $type) -ceq 'PscNativeTextMap')){return Set-DraftFault $draft $node 'Only a map takes an index here.'}
         [ScriptNode]$first=New-Argument $null (New-Held $draft $node $type)
         $null=New-Argument $first $node.Second
         return Add-Named $draft $node 'Read-PscNativeTextMap' $first
+    }
+    if(Test-Vector $draft.Shell $type){
+        # The list says where the element stands among its items, and from there on it is an element of an array.
+        [ScriptNode]$list=New-Held $draft $node.First $type
+        [ScriptNode]$where=New-Node 'Invoke' $node.From $node.Size
+        $where.Name='Find';$where.First=$list;$where.Second=New-Argument $null $node.Second
+        $null=Add-Invoke $draft $node $where $null
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$place=[int]$list.Value
+        $draft.Depth=$place+1
+        $null=Keep-Value $draft
+        # The list itself stands behind the two, for its items may have moved when the element gets its value.
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $place
+        $list=New-Held $draft $node.First $type
+        [ScriptNode]$items=New-Node 'Member' $node.First.From $node.First.Size
+        $items.Name='Items';$items.First=$list
+        $node.Third=$items
+        $node.Type=Add-Expression $draft $items
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $place
+        $draft.Depth=$place+3
+        return $node.Type.Element
     }
     if(-not (Test-List $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::Text))){return Set-DraftFault $draft $node 'Only an array or a text takes an index for now.'}
     $null=Keep-Value $draft
@@ -38511,11 +38631,15 @@ function Add-Put{
         $step.Name=$node.Name;$step.First=$slot;$step.Second=$node.Second
         $from=Add-Expression $draft $step
     }
-    if($node.First.Form -ceq 'Index' -and (Test-Collection $draft.Shell $node.First.Type)){$null=Set-DraftFault $draft $node.First 'Use Add here.'}
+    if($node.First.Form -ceq 'Index' -and (Test-Map $draft.Shell $node.First.Type)){$null=Set-DraftFault $draft $node.First 'Use Add here.'}
     if($node.First.Form -ceq 'Index' -and (Test-Type $node.First.Type ([ScriptTypeReferenceKind]::Text))){$null=Set-DraftFault $draft $node.First 'A text never changes. Make a new one.'}
     if($draft.Fault.Length -ne 0){return 0}
     $null=Convert-Given $draft $node $from $type
     $held=Keep-Value $draft
+    if($node.First.Form -ceq 'Index' -and $null -ne $node.First.Third){
+        $null=Add-Expression $draft $node.First.Third
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $array
+    }
     $null=Add-Reach $draft $node.First $array
     $null=Add-Step $draft 'load64-stack' 2 0 0L 2 $held
     if(-not (Test-Number $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::Bool))){$null=Add-Barrier $draft}
@@ -38597,6 +38721,15 @@ function Add-ForEach{
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [ScriptTypeReference]$type=Add-Expression $draft $node.First
     if($draft.Fault.Length -ne 0){return 0}
+    if($draft.Fault.Length -eq 0 -and (Test-Vector $draft.Shell $type)){
+        # A list hands out what it holds now.
+        [int]$base=$draft.Depth
+        [ScriptNode]$all=New-Node 'Invoke' $node.First.From $node.First.Size
+        $all.Name='ToArray';$all.First=New-Held $draft $node.First $type
+        $type=Add-Invoke $draft $node.First $all $null
+        if($draft.Fault.Length -ne 0){return 0}
+        $draft.Depth=$base
+    }
     if(-not (Test-List $type)){$null=Set-DraftFault $draft $node.First 'foreach goes through an array for now.';return 0}
     # The array and the place in it are variables without a name that can be typed.
     [ScriptNode]$hidden=New-Node 'Variable' $node.From $node.Size
@@ -38883,13 +39016,20 @@ function Add-In{
     $draft.Depth=$base
     return New-Type ([ScriptTypeReferenceKind]::Bool)
 }
-function Test-Collection{
-    # Whether this is one of the classes that stand for a collection of .NET.
+function Test-Map{
+    # Whether this is the class that stands for a dictionary of .NET.
     [OutputType([bool])]
     param([ScriptShell]$shell,[ScriptTypeReference]$type)
     if($null -eq $shell.Sources -or -not (Test-Definition $type)){return $false}
-    [string]$name=Get-TypeWord $type
-    return $name -ceq 'PscNativeByteList' -or $name -ceq 'PscNativeTextList' -or $name -ceq 'PscNativeTextMap'
+    return (Get-TypeWord $type) -ceq 'PscNativeTextMap'
+}
+
+function Test-Vector{
+    # Whether this is a list of .NET.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    if($null -eq $shell.Sources -or -not (Test-Definition $type)){return $false}
+    return $null -ne (Get-Definition $shell $type).Item
 }
 function New-Argument{
     # One more value for a call, behind another one or as the first.
@@ -39005,13 +39145,6 @@ function Add-Native{
         if((Test-Word $name 'Equals')){$helper='Test-PscNativeTextEqual'}
         if((Test-Word $name 'IndexOf')){$helper='Find-PscNativeTextUnit';$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
     }
-    if($on -ceq 'PscNativeByteList' -or $on -ceq 'PscNativeTextList'){
-        [bool]$bytes=$on -ceq 'PscNativeByteList'
-        $answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)
-        if((Test-Word $name 'Add')){$helper='Add-PscNativeText';if($bytes){$helper='Add-PscNativeByte'}}
-        if((Test-Word $name 'AddRange')){$helper='Add-PscNativeTexts';if($bytes){$helper='Add-PscNativeBytes'}}
-        if((Test-Word $name 'ToArray')){$helper='Copy-PscNativeTexts';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::Text));if($bytes){$helper='Copy-PscNativeBytes';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::U8))}}
-    }
     if($on -ceq 'PscNativeTextMap'){
         if((Test-Word $name 'Add')){$helper='Add-PscNativeTextMap';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
         if((Test-Word $name 'TryAdd')){$helper='Add-PscNativeTextMapNew'}
@@ -39089,7 +39222,7 @@ function Add-Invoke{
         $kind='Method'
         $holder=Add-Expression $draft $call.First
         if($draft.Fault.Length -ne 0){return $null}
-        if($null -ne $shell.Sources -and ((Test-Type $holder ([ScriptTypeReferenceKind]::Text)) -or (Test-ListType $holder ([ScriptTypeReferenceKind]::U8)) -or (Test-Collection $shell $holder))){return Add-Native $draft $node $call $holder}
+        if($null -ne $shell.Sources -and ((Test-Type $holder ([ScriptTypeReferenceKind]::Text)) -or (Test-ListType $holder ([ScriptTypeReferenceKind]::U8)) -or (Test-Map $shell $holder))){return Add-Native $draft $node $call $holder}
         if(-not (Test-Definition $holder)){return Set-DraftFault $draft $node ((Get-TypeWord $holder)+' has no methods here yet.')}
         $null=Keep-Value $draft
     }
@@ -39365,7 +39498,7 @@ function Add-Expression{
     }
     if($kind -ceq 'Invoke' -or $kind -ceq 'Shared'){return Add-Invoke $draft $node $node $node.Type}
     if($kind -ceq 'NewObject'){
-        if($node.Name -ceq 'Collection'){return Add-Named $draft $node ('New-'+(Get-TypeWord $node.Type)) $null}
+        if($node.Name -ceq 'Collection' -and (Test-Map $draft.Shell $node.Type)){return Add-Named $draft $node ('New-'+(Get-TypeWord $node.Type)) $null}
         if(Test-Definition $node.Type){
             if($null -ne $node.Second -or $null -ne (Find-Method (Get-Definition $draft.Shell $node.Type) 'Maker' 'new' (-1))){return Add-Invoke $draft $node $node $node.Type}
             $null=Add-Object $draft $node $node.Type
@@ -39382,7 +39515,7 @@ function Add-Expression{
         [int]$array=$draft.Depth
         [ScriptTypeReference]$item=Add-Target $draft $node
         if($draft.Fault.Length -ne 0){return $null}
-        if(Test-Collection $draft.Shell $node.Type){$draft.Depth=$array;return $item}
+        if(Test-Map $draft.Shell $node.Type){$draft.Depth=$array;return $item}
         $null=Add-Slot $draft $node $array ($array+1)
         $null=Add-Load $draft $item
         $draft.Depth=$array
@@ -41098,6 +41231,7 @@ function Get-Compiled{
             # Its body was left for now. Read it afresh: compiling leaves marks in it.
             [ScriptNode]$left=$function.Method.Third
             [ScriptReader]$rest=Open-Part $function.Source $left.From ($left.From+$left.Size) $true
+            $rest.Item=(Get-Holder $shell $function).Item
             $rest.Program=$shell;$rest.Definitions=$shell.Definitions;$rest.DefinitionCount=$shell.DefinitionCount
             $function.Method.Second=Read-Block $rest
             if($rest.Fault.Length -ne 0){$method.Fault=$rest.Fault;$method.FaultAt=$rest.FaultAt;$method.FaultSize=$rest.FaultSize;return $method}
@@ -41846,7 +41980,7 @@ function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeByteList PscNativeTextList PscNativeTextMap PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes New-PscNativeByteList Resize-PscNativeByteList Add-PscNativeByte Add-PscNativeBytes Copy-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText New-PscNativeTextList Add-PscNativeText Add-PscNativeTexts Copy-PscNativeTexts New-PscNativeTextMap Find-PscNativeTextMapPlace Test-PscNativeTextMap Read-PscNativeTextMapOrZero Read-PscNativeTextMap Add-PscNativeTextMapNew Add-PscNativeTextMap Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeList PscNativeTextMap PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText New-PscNativeTextMap Find-PscNativeTextMapPlace Test-PscNativeTextMap Read-PscNativeTextMapOrZero Read-PscNativeTextMap Add-PscNativeTextMapNew Add-PscNativeTextMap Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.

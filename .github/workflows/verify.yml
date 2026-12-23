@@ -374,6 +374,37 @@ jobs:
           echo "Save-Program 'Start-P' 'self/kinds.ps1' 'self/kinds'" | self/fourth/psc
           code=0; said="$(self/kinds)" || code=$?
           test "$said" = $'long\nsame\nother'; test "$code" = 3
+          # Lists of numbers, texts, objects and arrays, as HandleTable uses them.
+          cat > self/lists.ps1 <<'PS'
+          class Box{ [int]$V;[Collections.Generic.List[Box]]$Inner=[Collections.Generic.List[Box]]::new() }
+          class Shelf{
+              hidden [Collections.Generic.List[Box[]]] $Segments=[Collections.Generic.List[Box[]]]::new()
+              static [Box] At([Shelf]$shelf,[int]$i){ [Box[]]$segment=$shelf.Segments[$i -shr 1];return $segment[$i -band 1] }
+          }
+          function Get-More{ [OutputType([int])] param([Collections.Generic.List[int]]$list) for([int]$i=0;$i -lt 20;$i++){$list.Add(1)};return 5 }
+          function Start-L{
+              [OutputType([int])]
+              param()
+              [Collections.Generic.List[int]]$n=[Collections.Generic.List[int]]::new()
+              for([int]$i=0;$i -lt 50;$i++){$n.Add($i)}
+              $n[3]=100;$n.RemoveAt(0);$n.Insert(1,7)
+              [int]$sum=0
+              foreach($x in $n){$sum=$sum+$x}
+              [Console]::WriteLine("$sum $($n[-1]) $($n.Count)")
+              $n.Clear();$n.Add(10);$n[0]+=(Get-More $n)
+              [Collections.Generic.List[string]]$t=[Collections.Generic.List[string]]::new()
+              $t.Add('x');$t.AddRange($t.ToArray())
+              [Console]::WriteLine($t[0]+$t[1]+$n[0])
+              try{$t[2]=$t[2]}catch{[Console]::WriteLine("$_")}
+              [Box]$box=[Box]::new();$box.V=6;$box.Inner.Add($box);$box.Inner[0].Inner[0].V=9
+              [Shelf]$shelf=[Shelf]::new()
+              $shelf.Segments.Add([Box[]]::new(2));$shelf.Segments.Add([Box[]]::new(2));$shelf.Segments[1][0]=$box
+              return [Shelf]::At($shelf,2).V
+          }
+          PS
+          echo "Save-Program 'Start-L' 'self/lists.ps1' 'self/lists'" | self/fourth/psc
+          code=0; said="$(self/lists)" || code=$?
+          test "$said" = $'1329 49 50\nxx15\nIndex was out of range. Must be non-negative and less than the size of the collection.'; test "$code" = 9
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: psc-self
