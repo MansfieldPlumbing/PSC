@@ -12018,8 +12018,8 @@ class ScriptDefinition{
     [string]$Name
     # The type that means this class. Its contract tells it from every other.
     [ScriptTypeReference]$Type
-    [string[]]$Members
-    [ScriptTypeReference[]]$Types
+    # What it stores, in order: the members of its contract, not copies of them.
+    [ScriptTypeMember[]]$Members
     [int[]]$Places
     # In units of four bytes.
     [int]$Extent
@@ -35635,7 +35635,8 @@ function Set-Layout{
     [int]$extent=0
     [int]$wide=0
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
-        if((Test-Type $definition.Types[$i] ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $definition.Types[$i] ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $definition.Types[$i] ([ScriptTypeReferenceKind]::Bool)) -or (Test-Small $definition.Types[$i])){$definition.Places[$i]=$extent;$extent=$extent+1;continue}
+        [ScriptTypeReference]$type=$definition.Members[$i].ResultReference
+        if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Small $type)){$definition.Places[$i]=$extent;$extent=$extent+1;continue}
         $wide=$wide+1
         $extent=$extent+($extent -band 1)
         $definition.Places[$i]=$extent -shr 1
@@ -35811,8 +35812,7 @@ function Read-Class{
     $node.Name=$name;$node.Value=[long]$at
     $reader.At=$reader.At+1
     if(-not (Read-Ahead $reader 123 'A { belongs here.')){return $null}
-    [string[]]$names=[string[]]::new(64)
-    [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new(64)
+    [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new(64)
     [int]$count=0
     [ScriptNode]$method=$null
     [ScriptNode]$start=$null
@@ -35853,11 +35853,11 @@ function Read-Class{
             continue
         }
         if($count -eq 64){return Set-Fault $reader 'A class holds 64 members for now.'}
-        $types[$count]=$type
         if((Get-Kind $reader) -ne 2){return Set-Fault $reader 'A member name belongs here, such as $X.'}
         [string]$member=Get-Part $reader.Text ($reader.From[$reader.At]+1) ($reader.Size[$reader.At]-1)
-        if((Find-Name $names $count $member) -ge 0){return Set-Fault $reader 'This member is named twice.'}
-        $names[$count]=$member
+        if((Find-Field $members $count $member) -ge 0){return Set-Fault $reader 'This member is named twice.'}
+        $members[$count]=[ScriptTypeMember]::new()
+        $members[$count].Name=$member;$members[$count].ResultReference=$type
         $count=$count+1
         [ScriptNode]$target=New-Node 'Member' $reader.From[$reader.At] $reader.Size[$reader.At]
         $target.Name=$member;$target.First=New-Node 'Variable' $target.From $target.Size
@@ -35873,8 +35873,9 @@ function Read-Class{
         $null=Skip-Lines $reader
     }
     if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
-    $definition.Members=[string[]]::new($count);$definition.Types=[ScriptTypeReference[]]::new($count);$definition.Places=[int[]]::new($count)
-    for([int]$i=0;$i -lt $count;$i++){$definition.Members[$i]=$names[$i];$definition.Types[$i]=$types[$i]}
+    $definition.Members=[ScriptTypeMember[]]::new($count);$definition.Places=[int[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$definition.Members[$i]=$members[$i]}
+    $definition.Type.Definition.Members=$definition.Members
     $null=Set-Layout $definition
     $node=Complete-Node $reader $node
     if($null -eq $node -or $null -eq $definition.Starts){return $node}
@@ -37888,16 +37889,23 @@ function Get-Definition{
     return $shell.Definitions[$at]
 }
 
+function Find-Field{
+    # The place of a member of this name, or -1. PowerShell does not ask for the case of a letter.
+    [OutputType([int])]
+    param([ScriptTypeMember[]]$members,[int]$count,[string]$name)
+    for([int]$i=0;$i -lt $count;$i++){if($members[$i].Name -eq $name){return $i}}
+    return -1
+}
 function Find-Member{
     # The number of a member. The node's type is that of the object.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [ScriptDefinition]$definition=Get-Definition $draft.Shell $node.Type
-    [int]$at=Find-Name $definition.Members $definition.Members.Length $node.Name
-    if($at -lt 0 -and $node.Name -eq 'Count' -and (Test-Collection $draft.Shell $node.Type)){$at=Find-Name $definition.Members $definition.Members.Length 'Used'}
+    [int]$at=Find-Field $definition.Members $definition.Members.Length $node.Name
+    if($at -lt 0 -and $node.Name -eq 'Count' -and (Test-Collection $draft.Shell $node.Type)){$at=Find-Field $definition.Members $definition.Members.Length 'Used'}
     if($at -ge 0){return $at}
     [string]$names=''
-    for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($i -ne 0){$names=$names+', '};$names=$names+$definition.Members[$i]}
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($i -ne 0){$names=$names+', '};$names=$names+$definition.Members[$i].Name}
     $null=Set-DraftFault $draft $node ($definition.Name+' has no member '+$node.Name+'. It has '+$names+'.')
     return -1
 }
@@ -37950,7 +37958,7 @@ function Add-Make{
         $field.Type=$node.Type
         [int]$member=Find-Member $draft $field
         if($member -lt 0){return $null}
-        [ScriptTypeReference]$kind=Add-Wanted $draft $field.First $definition.Types[$member]
+        [ScriptTypeReference]$kind=Add-Wanted $draft $field.First $definition.Members[$member].ResultReference
         if($draft.Fault.Length -ne 0){return $null}
         # Beside the value, not on it: a finally is read twice, and a call keeps the class it belongs to in its own type.
         $field.Second=New-Node 'Kind' $field.From $field.Size
@@ -37966,7 +37974,7 @@ function Add-Make{
     [int]$at=$base
     while($null -ne $field){
         [int]$member=Find-Member $draft $field
-        [ScriptTypeReference]$type=$definition.Types[$member]
+        [ScriptTypeReference]$type=$definition.Members[$member].ResultReference
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $at
         $null=Convert-Given $draft $field $field.Second.Type $type
         if($draft.Fault.Length -ne 0){return $null}
@@ -38030,8 +38038,8 @@ function Add-Table{
     [string]$head=''
     for([int]$i=0;$i -lt $width;$i++){
         [string]$side='<'
-        if(Test-Number $definition.Types[$i]){$side='>'}
-        $head=$head+$side+$definition.Members[$i]+' '
+        if(Test-Number $definition.Members[$i].ResultReference){$side='>'}
+        $head=$head+$side+$definition.Members[$i].Name+' '
     }
     [int]$held=Keep-Value $draft
     if($list){$null=Add-Length $draft}
@@ -38058,7 +38066,7 @@ function Add-Table{
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $next
     for([int]$i=0;$i -lt $width;$i++){
-        [ScriptTypeReference]$kind=$definition.Types[$i]
+        [ScriptTypeReference]$kind=$definition.Members[$i].ResultReference
         [ScriptTypeReference]$load=$kind
         if(Test-Type $kind ([ScriptTypeReferenceKind]::Bool)){$load=New-Type ([ScriptTypeReferenceKind]::I32)}
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $object
@@ -38122,7 +38130,7 @@ function Add-Target{
         [int]$member=Find-Member $draft $node
         if($member -lt 0){return $null}
         [ScriptDefinition]$definition=Get-Definition $draft.Shell $type
-        return $definition.Types[$member]
+        return $definition.Members[$member].ResultReference
     }
     # What is indexed, for whoever wants to change it.
     $node.Type=$type
@@ -39334,8 +39342,8 @@ function Add-Expression{
             $null=Add-Step $draft 'test64' 0 0 0L 0 0
             $null=Add-Step $draft 'jz' 0 0 0L 5 $none
             $null=Add-Constant $draft 1 ([long]$definition.Places[$member])
-            $null=Add-Load $draft (Get-Width $node $definition.Types[$member])
-            return $definition.Types[$member]
+            $null=Add-Load $draft (Get-Width $node $definition.Members[$member].ResultReference)
+            return $definition.Members[$member].ResultReference
         }
         if(-not ((Test-List $holder) -and ($node.Name -eq 'Length' -or $node.Name -eq 'Count')) -and -not ((Test-Type $holder ([ScriptTypeReferenceKind]::Text)) -and $node.Name -eq 'Length')){return Set-DraftFault $draft $node ((Get-TypeWord $holder)+' has no member '+$node.Name+' here.')}
         $null=Add-Length $draft
@@ -40139,8 +40147,8 @@ function Get-Catalog{
         $null=Add-Number $shapes (Get-Twelfth $members.Count)
         $null=Add-Number $shapes $definition.Members.Length
         for([int]$m=0;$m -lt $definition.Members.Length;$m++){
-            $null=Add-CatalogText $members $strings $definition.Members[$m]
-            $null=Add-Number $members (Add-CatalogType $catalog $definition.Types[$m])
+            $null=Add-CatalogText $members $strings $definition.Members[$m].Name
+            $null=Add-Number $members (Add-CatalogType $catalog $definition.Members[$m].ResultReference)
         }
     }
     [int]$total=40+$rows.Count+$parameters.Count+$calls.Count+$shapes.Count+$members.Count+$catalog.Rows.Count+$strings.Count
@@ -42808,7 +42816,7 @@ function Get-Outline{
     [string]$text=$definition.Name+' { '
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         if($i -ne 0){$text=$text+'; '}
-        $text=$text+'['+(Get-TypeWord $definition.Types[$i])+']$'+$definition.Members[$i]
+        $text=$text+'['+(Get-TypeWord $definition.Members[$i].ResultReference)+']$'+$definition.Members[$i].Name
     }
     [ScriptNode]$method=$definition.Methods
     while($null -ne $method){
@@ -42957,7 +42965,7 @@ function Keep-Line{
             if(Test-List $type){$kind=Get-ItemType $type}
             else{
                 [ScriptDefinition]$definition=Get-Definition $shell $type
-                $kind=$definition.Types[$k]
+                $kind=$definition.Members[$k].ResultReference
                 $place=$definition.Places[$k]
                 if(-not (Test-Reference $kind)){continue}
             }
@@ -42981,7 +42989,7 @@ function Keep-Line{
             if(Test-List $type){$kind=Get-ItemType $type}
             else{
                 [ScriptDefinition]$definition=Get-Definition $shell $type
-                $kind=$definition.Types[$k]
+                $kind=$definition.Members[$k].ResultReference
                 $place=$definition.Places[$k]
                 if(-not (Test-Reference $kind)){continue}
             }
