@@ -424,6 +424,35 @@ jobs:
           echo "Save-Program 'Start-O' 'self/objects.ps1' 'self/objects'" | self/fourth/psc
           code=0; said="$(self/objects)" || code=$?
           test "$said" = $'5\nObject synchronization method was called from an unsynchronized block of code.\nThis object is of another class.'; test "$code" = 8
+          # Dictionaries and sets: objects, numbers and texts as keys, with and without regard to case, growing and shrinking.
+          cat > self/keys.ps1 <<'PS'
+          function Get-Texts{ [OutputType([int])] param()
+           [Collections.Generic.Dictionary[string,int]]$d=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::OrdinalIgnoreCase)
+           $d['One']=1; $d['ONE']+=5; $d['two']=2; [Console]::WriteLine("$($d['one']) $($d.Count)")
+           [Collections.Generic.Dictionary[string,int]]$c=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal); $c['a']=1; $c['A']=2; [Console]::WriteLine("$($c.Count)")
+           try{$d.Add('TWO',1)}catch{[Console]::WriteLine("$_")}
+           try{$null=$d['three']}catch{[Console]::WriteLine("$_")}
+           [Collections.Generic.HashSet[int]]$s=[Collections.Generic.HashSet[int]]::new(); [int]$n=0; for([int]$i=0;$i -lt 30;$i++){if($s.Add($i % 7)){$n++}}
+           [int]$sum=0; foreach($x in $s){$sum+=$x}
+           [Collections.Generic.HashSet[long]]$l=[Collections.Generic.HashSet[long]]::new(); $null=$l.Add(-5L); if($l.Contains(-5L)){$sum+=100}
+           [Console]::WriteLine("$n $($s.Count) $sum")
+           return 4 }
+          class K{ [int]$V }
+          class T{ hidden [System.Collections.Generic.Dictionary[K,uint64[]]] $L=[System.Collections.Generic.Dictionary[K,uint64[]]]::new() }
+          function Start-Keys{ [OutputType([int])] param()
+           [Collections.Generic.Dictionary[K,ulong]]$d=[Collections.Generic.Dictionary[K,ulong]]::new(); [K[]]$all=[K[]]::new(100)
+           for([int]$i=0;$i -lt 100;$i++){$all[$i]=[K]::new();$all[$i].V=$i;$d.Add($all[$i],[ulong]$i)}
+           [int]$bad=0; for([int]$i=0;$i -lt 100;$i++){if($d[$all[$i]] -ne [ulong]$i){$bad++}}
+           for([int]$i=0;$i -lt 100;$i+=2){if(-not $d.Remove($all[$i])){$bad++}}
+           if($d.Remove($all[0])){$bad++}; if($d.Count -ne 50){$bad++}; if($d.ContainsKey($all[2])){$bad++}; if(-not $d.ContainsKey($all[3])){$bad++}
+           [ulong]$got=[ulong]0; if(-not $d.TryGetValue($all[7],[ref]$got)){$bad++}; if($got -ne [ulong]7){$bad++}
+           [T]$t=[T]::new(); [uint64[]]$h=[uint64[]]::new(2); $h[1]=[uint64]9; $t.L.Add($all[1],$h); if($t.L[$all[1]][1] -ne [uint64]9){$bad++}
+           if($bad -ne 0){return $bad}
+           return Get-Texts }
+          PS
+          echo "Save-Program 'Start-Keys' 'self/keys.ps1' 'self/keys'" | self/fourth/psc
+          code=0; said="$(self/keys)" || code=$?
+          test "$said" = $'6 2\n2\nAn item with the same key has already been added. Key: TWO\nThe given key \'three\' was not present in the dictionary.\n7 7 121'; test "$code" = 4
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: psc-self
