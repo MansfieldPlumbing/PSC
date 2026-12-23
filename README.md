@@ -73,13 +73,63 @@ try {
 
 Call `$psc.CloseSession()` when finished, even if you skipped the runtime build. The standalone runtime above has its own lifetime.
 
+## The native prompt
+
+psc is PSC's prompt and compiler as one native program. It reads a typed subset of PowerShell and writes x64 programs for Linux and Windows. It builds itself from PSC.ps1.
+
+PowerShell builds the first one, which takes several minutes. From the repository root on Linux:
+
+~~~powershell
+$build = Join-Path $PWD 'build/native'
+$null = New-Item -ItemType Directory -Force $build
+foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') {
+    $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $build
+}
+& ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$build/psc" -RuntimeDirectory $build
+~~~
+
+On Windows, run the same commands with `psc.exe` as the output name.
+
+Save this as **hello.ps1**:
+
+~~~powershell
+function Get-Square {
+    [OutputType([int])]
+    param([int]$n)
+    return $n * $n
+}
+function Start-Hello {
+    [OutputType([int])]
+    param()
+    [Console]::WriteLine("The square of 7 is $(Get-Square 7).")
+    return 0
+}
+~~~
+
+Start psc in the directory that holds hello.ps1 and PSC.ps1, and enter:
+
+~~~text
+6*7
+Save-Program 'Start-Hello' 'hello.ps1' 'hello'
+Save-Program 'Start-Hello' 'hello.ps1' 'hello.exe'
+Save-Program 'Start-NativePrompt' 'PSC.ps1' 'psc-next'
+~~~
+
+The first line answers 42. The others write a Linux program, a Windows program and the next psc. The entry function takes nothing and returns an int, which becomes the exit code. A name that ends in `.exe` is written for Windows. More source files may follow the name of the program, and what the first file lacks comes from them.
+
+- **It has:** functions, classes, enums, arrays, text, lists, dictionaries, sets, `try`, and checks for overflow, null and array bounds.
+- **It does not have yet:** script blocks, delegates, `[type]` values, calls to Windows functions declared in source, and the other modes of PSC.ps1. HandleTable, HandleCollector and PowerPad do not compile with it yet.
+
+CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
+
 ## Compilation paths
 
 | Path | Input and limits |
 |---|---|
 | Managed | Compile emits assemblies for supported source. Some require runtime dependencies. |
 | Windows native | Compile with -Native requires an entry point and the pinned Windows NativeAOT toolchain. |
-| Direct native | NativeCil accepts restricted scalar CIL methods. Successful IR analysis alone does not establish target eligibility. |
+| Direct native | NativeCil turns a typed subset of PowerShell into x64 programs for Linux and Windows without ILC. It builds the first psc. |
+| Native prompt | psc compiles the same subset by itself, for either system. It needs neither PowerShell nor .NET. |
 
 Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md) for contribution instructions.
 

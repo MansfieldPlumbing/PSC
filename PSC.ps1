@@ -12223,15 +12223,14 @@ class ScriptWebs{
     [int[]]$Piece
     [int[]]$Touched
     [int[]]$After
-    # Each label times each slot: whether the value is still needed there. And which registers are.
-    [bool[]]$Needs
+    # Each label times each slot: 1 where the value is still needed. And which registers are.
+    [int[]]$Needs
     [int[]]$Wants
     [int]$Slots
     # From one step to another, and the piece that stands for all that belong together.
     [int[]]$From
     [int[]]$To
     [int[]]$Parent
-    [int[]]$Joins
     # The piece in which a parameter arrives.
     [int[]]$Given
 }
@@ -29830,13 +29829,63 @@ try {
 
 Call `$psc.CloseSession()` when finished, even if you skipped the runtime build. The standalone runtime above has its own lifetime.
 
+## The native prompt
+
+psc is PSC's prompt and compiler as one native program. It reads a typed subset of PowerShell and writes x64 programs for Linux and Windows. It builds itself from PSC.ps1.
+
+PowerShell builds the first one, which takes several minutes. From the repository root on Linux:
+
+~~~powershell
+$build = Join-Path $PWD 'build/native'
+$null = New-Item -ItemType Directory -Force $build
+foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') {
+    $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $build
+}
+& ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$build/psc" -RuntimeDirectory $build
+~~~
+
+On Windows, run the same commands with `psc.exe` as the output name.
+
+Save this as **hello.ps1**:
+
+~~~powershell
+function Get-Square {
+    [OutputType([int])]
+    param([int]$n)
+    return $n * $n
+}
+function Start-Hello {
+    [OutputType([int])]
+    param()
+    [Console]::WriteLine("The square of 7 is $(Get-Square 7).")
+    return 0
+}
+~~~
+
+Start psc in the directory that holds hello.ps1 and PSC.ps1, and enter:
+
+~~~text
+6*7
+Save-Program 'Start-Hello' 'hello.ps1' 'hello'
+Save-Program 'Start-Hello' 'hello.ps1' 'hello.exe'
+Save-Program 'Start-NativePrompt' 'PSC.ps1' 'psc-next'
+~~~
+
+The first line answers 42. The others write a Linux program, a Windows program and the next psc. The entry function takes nothing and returns an int, which becomes the exit code. A name that ends in `.exe` is written for Windows. More source files may follow the name of the program, and what the first file lacks comes from them.
+
+- **It has:** functions, classes, enums, arrays, text, lists, dictionaries, sets, `try`, and checks for overflow, null and array bounds.
+- **It does not have yet:** script blocks, delegates, `[type]` values, calls to Windows functions declared in source, and the other modes of PSC.ps1. HandleTable, HandleCollector and PowerPad do not compile with it yet.
+
+CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
+
 ## Compilation paths
 
 | Path | Input and limits |
 |---|---|
 | Managed | Compile emits assemblies for supported source. Some require runtime dependencies. |
 | Windows native | Compile with -Native requires an entry point and the pinned Windows NativeAOT toolchain. |
-| Direct native | NativeCil accepts restricted scalar CIL methods. Successful IR analysis alone does not establish target eligibility. |
+| Direct native | NativeCil turns a typed subset of PowerShell into x64 programs for Linux and Windows without ILC. It builds the first psc. |
+| Native prompt | psc compiles the same subset by itself, for either system. It needs neither PowerShell nor .NET. |
 
 Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md) for contribution instructions.
 
@@ -40040,7 +40089,7 @@ function Add-Expression{
     if($kind -ceq 'Member'){
         [ScriptTypeReference]$holder=Add-Expression $draft $node.First
         if($draft.Fault.Length -ne 0){return $null}
-        if(($node.Name -eq 'Keys' -or $node.Name -eq 'Values') -and (Test-Pattern $draft.Shell $holder 'PscNativeTable')){
+        if(((Test-Word $node.Name 'keys') -or (Test-Word $node.Name 'values')) -and (Test-Pattern $draft.Shell $holder 'PscNativeTable')){
             # What it holds now, as an array.
             [int]$kept=$draft.Depth
             [ScriptNode]$all=New-Node 'Invoke' $node.From $node.Size
@@ -40635,7 +40684,7 @@ function Find-Making{
         if($place -eq 5){
             [int]$goal=$draft.Target[$j]
             if($draft.Steps[$j].Op -ceq 'jmp' -or ($webs.Wants[$goal] -band 1) -ne 0){return -1}
-            for([int]$s=0;$s -lt $webs.Slots;$s++){if($webs.Needs[$goal*$webs.Slots+$s]){return -1}}
+            for([int]$s=0;$s -lt $webs.Slots;$s++){if($webs.Needs[$goal*$webs.Slots+$s] -ne 0){return -1}}
             continue
         }
         [PscNativeInstruction]$step=$draft.Steps[$j]
@@ -40663,7 +40712,7 @@ function Get-Webs{
     [int]$slots=$own+$draft.ParameterCount
     [ScriptWebs]$webs=[ScriptWebs]::new()
     $webs.Slot=[int[]]::new($count);$webs.Piece=[int[]]::new($count)
-    $webs.Slots=$slots;$webs.Needs=[bool[]]::new($draft.LabelCount*$slots+1)
+    $webs.Slots=$slots;$webs.Needs=[int[]]::new($draft.LabelCount*$slots+1)
     $webs.Given=[int[]]::new($slots+1)
     for([int]$k=0;$k -lt $count;$k++){
         [int]$i=$k+$first
@@ -40678,18 +40727,25 @@ function Get-Webs{
     $null=Set-Later $draft $first $webs
     [int[]]$pieces=[int[]]::new($draft.LabelCount*$slots+1)
     [int[]]$open=[int[]]::new($slots+1)
+    [int[]]$from=[int[]]::new(256)
+    [int[]]$to=[int[]]::new(256)
+    [int[]]$joins=[int[]]::new(256)
+    [int]$used=0
+    [int]$linked=0
     [bool]$changed=$true
     while($changed){
         $changed=$false
-        [Collections.Generic.List[int]]$from=[Collections.Generic.List[int]]::new()
-        [Collections.Generic.List[int]]$to=[Collections.Generic.List[int]]::new()
-        [Collections.Generic.List[int]]$joins=[Collections.Generic.List[int]]::new()
+        [int]$made=0
+        [int]$joined=0
         for([int]$n=0;$n -lt $slots;$n++){$open[$n]=-1}
         for([int]$k=$count-1;$k -ge 0;$k--){
             [int]$i=$k+$first
             if($i -ge $count){$i=$i-$count}
             [int]$place=$draft.Place[$i]
             [string]$op=$draft.Steps[$i].Op
+            # Each step opens at most one piece for every slot and one more, and joins as many.
+            while($made+$slots+1 -ge $from.Length){$from=Get-Longer $from;$to=Get-Longer $to}
+            while($joined+2*$slots -ge $joins.Length){$joins=Get-Longer $joins}
             # The parameters come into registers at the end of the entrance.
             if($k -eq $count-$first-1){
                 for([int]$n=$own;$n -lt $slots;$n++){
@@ -40701,7 +40757,8 @@ function Get-Webs{
                 [int]$label=$draft.Target[$i]
                 [int]$row=$label*$slots
                 for([int]$n=0;$n -lt $slots;$n++){
-                    [bool]$is=$open[$n] -ge 0
+                    [int]$is=0
+                    if($open[$n] -ge 0){$is=1}
                     $pieces[$row+$n]=$open[$n]
                     if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;$changed=$true}
                 }
@@ -40715,27 +40772,28 @@ function Get-Webs{
                 [int]$goal=$draft.Target[$i]
                 [int]$line=$goal*$slots
                 for([int]$n=0;$n -lt $slots;$n++){
-                    if($webs.Needs[$line+$n]){
-                        if($open[$n] -lt 0){$open[$n]=$from.Count;$from.Add(0);$to.Add($k)}
-                        $joins.Add($open[$n]);$joins.Add($line+$n)
+                    if($webs.Needs[$line+$n] -ne 0){
+                        if($open[$n] -lt 0){$open[$n]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
+                        $joins[$joined]=$open[$n];$joins[$joined+1]=$line+$n;$joined=$joined+2
                     }
                 }
             }
-            [int]$used=$webs.Slot[$k]
-            if($used -ge 0){
-                if($open[$used] -lt 0){$open[$used]=$from.Count;$from.Add(0);$to.Add($k)}
-                [int]$piece=$open[$used]
+            [int]$one=$webs.Slot[$k]
+            if($one -ge 0){
+                if($open[$one] -lt 0){$open[$one]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
+                [int]$piece=$open[$one]
                 $webs.Piece[$k]=$piece
-                if($op -ceq 'store64-stack'){$from[$piece]=$k;$open[$used]=-1}
+                if($op -ceq 'store64-stack'){$from[$piece]=$k;$open[$one]=-1}
             }
         }
-        $webs.From=$from.ToArray();$webs.To=$to.ToArray();$webs.Joins=$joins.ToArray()
+        $used=$made;$linked=$joined
     }
-    [int[]]$parent=[int[]]::new($webs.From.Length)
+    $webs.From=$from;$webs.To=$to
+    [int[]]$parent=[int[]]::new($used)
     for([int]$n=0;$n -lt $parent.Length;$n++){$parent[$n]=$n}
-    for([int]$n=0;$n -lt $webs.Joins.Length;$n=$n+2){
-        [int]$one=Get-Top $parent $webs.Joins[$n]
-        [int]$other=$pieces[$webs.Joins[$n+1]]
+    for([int]$n=0;$n -lt $linked;$n=$n+2){
+        [int]$one=Get-Top $parent $joins[$n]
+        [int]$other=$pieces[$joins[$n+1]]
         if($other -ge 0){$parent[$one]=Get-Top $parent $other}
     }
     for([int]$n=0;$n -lt $parent.Length;$n++){$parent[$n]=Get-Top $parent $n}
@@ -40751,10 +40809,33 @@ function Get-Top{
     if($parent[$of] -ne $at){$parent[$of]=$at}
     return $at
 }
+function Set-Order{
+    # Sort the places by their keys, the lowest first, and equal ones as they came. Shell's gaps.
+    [OutputType([int])]
+    param([int[]]$keys,[int[]]$places)
+    [int]$gap=$keys.Length
+    while($gap -gt 1){
+        $gap=$gap -shr 1
+        for([int]$i=$gap;$i -lt $keys.Length;$i++){
+            [int]$key=$keys[$i]
+            [int]$place=$places[$i]
+            [int]$at=$i
+            while($at -ge $gap){
+                [int]$other=$at-$gap
+                if($keys[$other] -lt $key){break}
+                if($keys[$other] -eq $key -and $places[$other] -lt $place){break}
+                $keys[$at]=$keys[$other];$places[$at]=$places[$other]
+                $at=$other
+            }
+            $keys[$at]=$key;$places[$at]=$place
+        }
+    }
+    return 0
+}
 
 function Set-Registers{
     # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
-    # else needs it from its first step to its last: the same question that PacketIssue asks for a loop of packets.
+    # else needs it from its first step to its last.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$first,[int]$holds)
     [int]$count=$draft.Count
@@ -40798,13 +40879,12 @@ function Set-Registers{
     [int[]]$register=[int[]]::new($pieces)
     for([int]$n=0;$n -lt $pieces;$n++){$order[$n]=$n;$keys[$n]=-$weights[$n];$register[$n]=-1;$next[$n]=-1}
     for([int]$n=0;$n -lt $pieces;$n++){[int]$web=$webs.Parent[$n];if($web -ne $n){$next[$n]=$next[$web];$next[$web]=$n}}
-    [Array]::Sort($keys,$order)
-    [bool[]]$busy=[bool[]]::new(16*$count)
-    [bool[]]$reserved=[bool[]]::new(16)
+    $null=Set-Order $keys $order
+    # For each step the registers that something uses, one bit each.
+    [int[]]$busy=[int[]]::new($count)
     for([int]$k=0;$k -lt $count;$k++){
         [int]$touched=$webs.Touched[$k]
-        [int]$mask=$webs.After[$k] -bor $touched -bor ($touched -shr 16)
-        for([int]$r=2;$r -lt 14;$r++){if(($mask -band (1 -shl $r)) -ne 0){$busy[$r*$count+$k]=$true}}
+        $busy[$k]=$webs.After[$k] -bor $touched -bor ($touched -shr 16)
     }
     [int[]]$pool=[int[]]@(6,7,8,9,10,11,2,3,12,13)
     [int]$kept=0
@@ -40816,15 +40896,18 @@ function Set-Registers{
             [int]$r=$pool[$p]
             # Keeping a register for the caller takes two steps.
             if($p -gt 6){if(($kept -band (1 -shl ($p-7))) -eq 0 -and $weights[$web] -lt 3){continue}}
+            [int]$bit=1 -shl $r
             [int]$at=$web
             while($at -ge 0){
-                if(-not [PacketIssue]::Free($busy,$reserved,$r,$webs.From[$at],$webs.To[$at]+1,$count)){break}
+                [int]$k=$webs.From[$at]
+                while($k -le $webs.To[$at]){if(($busy[$k] -band $bit) -ne 0){break};$k=$k+1}
+                if($k -le $webs.To[$at]){break}
                 $at=$next[$at]
             }
             if($at -ge 0){continue}
             $at=$web
             while($at -ge 0){
-                for([int]$k=$webs.From[$at];$k -le $webs.To[$at];$k++){$busy[$r*$count+$k]=$true}
+                for([int]$k=$webs.From[$at];$k -le $webs.To[$at];$k++){$busy[$k]=$busy[$k] -bor $bit}
                 $register[$at]=$r
                 $at=$next[$at]
             }
