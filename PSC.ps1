@@ -12110,6 +12110,8 @@ class ScriptShell{
     [bool]$Support
     # The texts that a program is made of. A name that is not known yet is looked up in them, in this order.
     [ScriptSource[]]$Sources
+    # Whether the program is for Windows.
+    [bool]$Windows
     # How deep the stack goes below the front of a library or a program.
     [int]$Room
     [int]$Used
@@ -12180,9 +12182,8 @@ class ScriptDraft{
     [int[]]$Entries
     # Where each service stands in a library.
     [int[]]$Services
-    # Where compiled code of the prompt enters a function of a program, and where a program finds what Windows does for it.
+    # Where compiled code of the prompt enters a function of a program.
     [int[]]$Doors
-    [int]$Imports
     # Whether it needs memory of its own.
     [bool]$Memory
     [ScriptNode]$Whole
@@ -12222,7 +12223,6 @@ class ScriptLibrary{
     [ScriptShell]$Program
     [int[]]$Places
     [int[]]$Doors
-    [bool]$Windows
     # Whether something in it could not be compiled.
     [bool]$Broken
     # Whether all parts are known and have their places.
@@ -39836,7 +39836,8 @@ function Get-Steps{
         [int]$distance=0
         if($place -eq 5){$distance=$labels[$draft.Target[$i]]-$ends[$i]}
         if($place -eq 6){$distance=$draft.Entries[$draft.Target[$i]]-$at-$ends[$i]}
-        if($place -eq 12){$distance=$draft.Imports+8*$draft.Target[$i]-$at-$ends[$i]}
+        # Windows puts the addresses of its functions one page in front of the code: see Get-WindowsImage.
+        if($place -eq 12){$distance=8*$draft.Target[$i]-4096-$at-$ends[$i]}
         if($place -eq 9){$distance=$texts[$draft.Target[$i]]-$ends[$i]}
         [byte[]]$bytes=[PscNativeEncoding]::X64($draft.Steps[$i],[long]$distance)
         [Array]::Copy($bytes,0,$code,$ends[$i]-$bytes.Length,$bytes.Length)
@@ -39848,6 +39849,7 @@ function Add-System{
     # A question to Linux. Its answer is in rax.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$number)
+    if($draft.Shell.Windows){$draft.Fault='This needs something of Linux that Windows does not have here yet.'}
     $null=Add-Step $draft 'movimm32' 0 0 ([long]$number) 0 0
     return Add-Step $draft 'syscall' 0 0 0L 0 0
 }
@@ -39882,6 +39884,125 @@ function Add-Mapping{
     $null=Add-Step $draft 'label' 0 0 0L 4 $bad
     $null=Add-Shortage $draft
     return Add-Step $draft 'label' 0 0 0L 4 $good
+}
+function Get-WindowsNames{
+    # What a program for Windows asks of kernel32.dll. The place in this list is the place in the table that Windows fills.
+    [OutputType([string])]
+    param()
+    return 'CloseHandle CreateFileW ExitProcess FlushInstructionCache GetConsoleOutputCP GetLastError GetStdHandle MultiByteToWideChar ReadFile SetConsoleOutputCP VirtualAlloc VirtualProtect WriteFile'
+}
+
+function Get-WindowsName{
+    # The name at this place of the list, or nothing behind its end.
+    [OutputType([string])]
+    param([int]$at)
+    [string]$names=Get-WindowsNames
+    [int]$from=0
+    for([int]$i=0;$i -lt $names.Length;$i++){
+        if([int]$names[$i] -ne 32){continue}
+        if($at -eq 0){return Get-Part $names $from ($i-$from)}
+        $at=$at-1
+        $from=$i+1
+    }
+    if($at -eq 0){return Get-Part $names $from ($names.Length-$from)}
+    return ''
+}
+
+function Add-Import{
+    # Call a function of Windows. Its values are in rcx, rdx, r8, r9 and on the stack from 32 on, its answer is in rax.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[string]$name)
+    [int]$at=0
+    while(-not ((Get-WindowsName $at) -ceq $name)){
+        if((Get-WindowsName $at).Length -eq 0){$draft.Fault='A program does not ask Windows for this: '+$name;return 0}
+        $at=$at+1
+    }
+    return Add-Step $draft 'call-import' 0 0 0L 12 $at
+}
+
+function Open-Call{
+    # Windows wants the stack at a multiple of 16 and 32 bytes of it for itself. rbp keeps the way back, and rax is lost.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$room)
+    $null=Add-Step $draft 'push' 5 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 5 4 0L 0 0
+    $null=Add-Step $draft 'sub-rsp32' 0 0 ([long]$room) 0 0
+    $null=Add-Step $draft 'movimm64s' 0 0 (-16L) 0 0
+    return Add-Step $draft 'and64' 4 0 0L 0 0
+}
+
+function Close-Call{
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    $null=Add-Step $draft 'mov64' 4 5 0L 0 0
+    return Add-Step $draft 'pop' 5 0 0L 0 0
+}
+
+function Add-Handed{
+    # Between Open-Call and Close-Call: a value that the caller of this function left on the stack.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$register,[int]$at)
+    return Add-Memory $draft 'load64-base' $register 5 (16+8*$at)
+}
+
+function Add-Room{
+    # The address of a place in the room of Open-Call.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$register,[int]$at)
+    $null=Add-Step $draft 'mov64' $register 4 0L 0 0
+    return Add-Step $draft 'add64-imm8' $register 0 ([long]$at) 0 0
+}
+
+function Add-FileName{
+    # Open a file by its UTF-8 name, up to 1,024 units, with this access and this rule for whether it is there. The room is
+    # 2,112 bytes. The handle is in rax, or -1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[long]$access,[int]$rule)
+    [int]$bad=New-Label $draft
+    [int]$done=New-Label $draft
+    # MultiByteToWideChar(UTF-8, refuse what is not, the name, to its zero, room, 1024)
+    $null=Add-Handed $draft 8 0
+    $null=Add-Step $draft 'add64-imm8' 8 0 16L 0 0
+    $null=Add-Room $draft 6 64
+    $null=Add-Step $draft 'store64-stack' 6 6 32L 0 0
+    $null=Add-Step $draft 'movimm32' 0 0 1024L 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 40L 0 0
+    $null=Add-Step $draft 'movimm32' 1 0 65001L 0 0
+    $null=Add-Step $draft 'movimm32' 2 0 8L 0 0
+    $null=Add-Step $draft 'movimm64s' 9 0 (-1L) 0 0
+    $null=Add-Import $draft 'MultiByteToWideChar'
+    $null=Add-Step $draft 'test32' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+    # CreateFileW(name, access, others may read, no security, rule, an ordinary file, no template)
+    $null=Add-Step $draft 'mov64' 1 6 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 2 0 $access 0 0
+    $null=Add-Step $draft 'movimm32' 8 0 1L 0 0
+    $null=Add-Step $draft 'xor32' 9 9 0L 0 0
+    $null=Add-Step $draft 'movimm32' 0 0 ([long]$rule) 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 32L 0 0
+    $null=Add-Step $draft 'movimm32' 0 0 128L 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 40L 0 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 48L 0 0
+    $null=Add-Import $draft 'CreateFileW'
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $bad
+    $null=Add-Step $draft 'movimm64s' 0 0 (-1L) 0 0
+    return Add-Step $draft 'label' 0 0 0L 4 $done
+}
+
+function Add-Transfer{
+    # ReadFile or WriteFile(the handle in rcx, the place in rdx, as many bytes as r8 says, the count at 40, no overlap). rax is the count.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[string]$name,[int]$bad)
+    $null=Add-Room $draft 9 40
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 32L 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 40L 0 0
+    $null=Add-Import $draft $name
+    $null=Add-Step $draft 'test32' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+    return Add-Step $draft 'load64-stack' 0 0 40L 0 0
 }
 
 function Add-Return{
@@ -40246,18 +40367,21 @@ function Get-Maker{
     param([ScriptShell]$shell,[int]$size,[int]$kind)
     [ScriptDraft]$draft=New-Draft $shell $false
     [int]$good=New-Label $draft
+    [int]$again=New-Label $draft
     $null=Add-Step $draft 'mov64' 8 7 0L 0 0
     $null=Add-Step $draft 'movimm32' 9 0 ([long]$size) 0 0
     $null=Add-Step $draft 'imul64' 9 7 0L 0 0
     $null=Add-Step $draft 'add64-imm8' 9 0 23L 0 0
     $null=Add-Step $draft 'movimm64s' 0 0 (-8L) 0 0
     $null=Add-Step $draft 'and64' 9 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $again
     $null=Add-Memory $draft 'load64-base' 2 15 0
     $null=Add-Step $draft 'mov64' 0 2 0L 0 0
     $null=Add-Step $draft 'add64' 0 9 0L 0 0
     $null=Add-Memory $draft 'load64-base' 1 15 8
     $null=Add-Step $draft 'cmp64' 1 0 0L 0 0
     $null=Add-Step $draft 'jae' 0 0 0L 5 $good
+    if($shell.Windows){$null=Add-Commit $draft $again}
     $null=Add-Shortage $draft
     $null=Add-Step $draft 'label' 0 0 0L 4 $good
     $null=Add-Memory $draft 'store64-base' 0 15 0
@@ -40274,6 +40398,42 @@ function Get-Maker{
     $null=Add-Step $draft 'mov64' 0 2 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
+}
+function Add-Commit{
+    # Windows counts memory when it is committed, so the end that the program sees is the end of what is. rax lies behind
+    # it: commit what is missing in whole MiB and go back to try again. Only rax, rcx and rdx change.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$again)
+    [int]$short=New-Label $draft
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'sub64' 2 1 0L 0 0
+    $null=Add-Step $draft 'movimm32' 0 0 1048575L 0 0
+    $null=Add-Step $draft 'add64' 2 0 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 0 0 (-1048576L) 0 0
+    $null=Add-Step $draft 'and64' 2 0 0L 0 0
+    $null=Add-Step $draft 'push' 8 0 0L 0 0
+    $null=Add-Step $draft 'push' 9 0 0L 0 0
+    $null=Add-Step $draft 'push' 10 0 0L 0 0
+    $null=Add-Step $draft 'push' 11 0 0L 0 0
+    $null=Add-Step $draft 'push' 2 0 0L 0 0
+    $null=Open-Call $draft 32
+    # VirtualAlloc(the end, how much, commit, read and write)
+    $null=Add-Step $draft 'movimm32' 8 0 4096L 0 0
+    $null=Add-Step $draft 'movimm32' 9 0 4L 0 0
+    $null=Add-Import $draft 'VirtualAlloc'
+    $null=Close-Call $draft
+    $null=Add-Step $draft 'pop' 2 0 0L 0 0
+    $null=Add-Step $draft 'pop' 11 0 0L 0 0
+    $null=Add-Step $draft 'pop' 10 0 0L 0 0
+    $null=Add-Step $draft 'pop' 9 0 0L 0 0
+    $null=Add-Step $draft 'pop' 8 0 0L 0 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $short
+    $null=Add-Memory $draft 'load64-base' 1 15 8
+    $null=Add-Step $draft 'add64' 1 2 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 1 15 8
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
+    return Add-Step $draft 'label' 0 0 0L 4 $short
 }
 
 function Get-Returner{
@@ -40423,6 +40583,7 @@ function Get-PartCode{
     [OutputType([byte[]])]
     param([ScriptLibrary]$library,[ScriptShell]$shell,[ScriptPart]$part,[int[]]$places)
     if($null -ne $part.Steps){
+        if($part.Steps.Fault.Length -ne 0){[Console]::WriteLine($part.Steps.Fault);$library.Broken=$true;[byte[]]$nothing=[byte[]]::new(1);return ,$nothing}
         for([int]$i=0;$i -lt $part.Steps.Count;$i++){if($part.Steps.Place[$i] -eq 6){if($part.Support){$null=Add-Wish $library (-1) $part.Steps.Target[$i]}else{$null=Add-Need $library $part.Steps.Target[$i] $false}}}
         return ,(Get-Steps $part.Steps $part.At)
     }
@@ -40729,7 +40890,7 @@ function Add-Refused{
     return Add-Step $draft 'jae' 0 0 0L 5 $bad
 }
 function Get-Edge{
-    # The functions of a program that Linux or the processor realizes. Their text only says what they promise. All
+    # The functions of a program that the system or the processor realizes. Their text only says what they promise. All
     # others are nothing here, and compile from their text.
     [OutputType([ScriptDraft])]
     param([ScriptShell]$shell,[string]$name)
@@ -40763,6 +40924,7 @@ function Get-Edge{
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
         return $draft
     }
+    if($shell.Windows){return Get-WindowsEdge $draft $name}
     if($name -eq 'Write-PscNativeBytes'){
         # write(target, bytes, count) until nothing is left. Linux keeps every register but rax, rcx and r11.
         [int]$again=New-Label $draft
@@ -40914,11 +41076,209 @@ function Get-Edge{
     }
     return $null
 }
+function Get-WindowsEdge{
+    # The functions of Get-Edge that Windows realizes, with the same contracts. Windows keeps rdi, rsi and rbp.
+    [OutputType([ScriptDraft])]
+    param([ScriptDraft]$draft,[string]$name)
+    [int]$bad=New-Label $draft
+    [int]$done=New-Label $draft
+    [int]$again=New-Label $draft
+    if($name -eq 'Write-PscNativeBytes'){
+        # Targets 1 and 2 are standard output and error, and any other is a handle. rdi is the place, rsi what is left.
+        [int]$standard=New-Label $draft
+        [int]$have=New-Label $draft
+        $null=Open-Call $draft 64
+        $null=Add-Handed $draft 7 0
+        $null=Add-Step $draft 'add64-imm8' 7 0 16L 0 0
+        $null=Add-Handed $draft 6 1
+        $null=Add-Handed $draft 0 2
+        $null=Add-Step $draft 'movimm64s' 1 0 (-11L) 0 0
+        $null=Add-Step $draft 'movimm32' 2 0 1L 0 0
+        $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $standard
+        $null=Add-Step $draft 'movimm64s' 1 0 (-12L) 0 0
+        $null=Add-Step $draft 'movimm32' 2 0 2L 0 0
+        $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $have
+        $null=Add-Step $draft 'label' 0 0 0L 4 $standard
+        $null=Add-Import $draft 'GetStdHandle'
+        $null=Add-Step $draft 'label' 0 0 0L 4 $have
+        $null=Add-Step $draft 'store64-stack' 0 0 48L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $again
+        $null=Add-Step $draft 'test64' 6 6 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $done
+        $null=Add-Step $draft 'load64-stack' 1 1 48L 0 0
+        $null=Add-Step $draft 'mov64' 2 7 0L 0 0
+        $null=Add-Step $draft 'mov64' 8 6 0L 0 0
+        $null=Add-Transfer $draft 'WriteFile' $bad
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+        $null=Add-Step $draft 'sub64' 6 0 0L 0 0
+        $null=Add-Step $draft 'add64' 7 0 0L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
+        $null=Add-Step $draft 'label' 0 0 0L 4 $bad
+        $null=Add-Step $draft 'ud2' 0 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Read-PscNativeByte'){
+        [int]$ended=New-Label $draft
+        $null=Open-Call $draft 64
+        $null=Add-Step $draft 'movimm64s' 1 0 (-10L) 0 0
+        $null=Add-Import $draft 'GetStdHandle'
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Add-Step $draft 'store64-stack' 0 0 48L 0 0
+        $null=Add-Room $draft 2 48
+        $null=Add-Step $draft 'movimm32' 8 0 1L 0 0
+        $null=Add-Transfer $draft 'ReadFile' $bad
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $ended
+        $null=Add-Step $draft 'load64-stack' 0 0 48L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        # A pipe whose writer is gone has ended: ERROR_BROKEN_PIPE.
+        $null=Add-Step $draft 'label' 0 0 0L 4 $bad
+        $null=Add-Import $draft 'GetLastError'
+        $null=Add-Step $draft 'mov32' 0 0 0L 0 0
+        $null=Add-Step $draft 'movimm32' 1 0 109L 0 0
+        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $ended
+        $null=Add-Step $draft 'ud2' 0 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $ended
+        $null=Add-Step $draft 'movimm64s' 0 0 (-1L) 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Open-PscNativeFile'){
+        # To write, made or emptied. A handle fits in 32 bits.
+        $null=Open-Call $draft 2112
+        $null=Add-FileName $draft 1073741824L 2
+        $null=Add-Step $draft 'movsxd' 0 0 0L 0 0
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Close-PscNativeFile'){
+        $null=Open-Call $draft 32
+        $null=Add-Handed $draft 1 0
+        $null=Add-Import $draft 'CloseHandle'
+        $null=Add-Step $draft 'test32' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $bad
+        $null=Add-Step $draft 'movimm64s' 0 0 (-1L) 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Read-PscNativeFile'){
+        # To read, only one that is there. rdi is the handle and rsi counts, until the file or the room ends.
+        [int]$none=New-Label $draft
+        $null=Open-Call $draft 2112
+        $null=Add-FileName $draft (-2147483648L) 3
+        $null=Add-Step $draft 'mov64' 7 0 0L 0 0
+        $null=Add-Step $draft 'movimm64s' 1 0 (-1L) 0 0
+        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $done
+        $null=Add-Step $draft 'xor32' 6 6 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $again
+        $null=Add-Handed $draft 2 1
+        $null=Add-Memory $draft 'load64-base' 8 2 0
+        $null=Add-Step $draft 'mov32' 8 8 0L 0 0
+        $null=Add-Step $draft 'sub64' 8 6 0L 0 0
+        $null=Add-Step $draft 'add64' 2 6 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 2 0 16L 0 0
+        $null=Add-Step $draft 'mov64' 1 7 0L 0 0
+        $null=Add-Transfer $draft 'ReadFile' $bad
+        $null=Add-Step $draft 'add64' 6 0 0L 0 0
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $again
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $none
+        $null=Add-Step $draft 'label' 0 0 0L 4 $bad
+        $null=Add-Step $draft 'movimm64s' 6 0 (-1L) 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $none
+        $null=Add-Step $draft 'mov64' 1 7 0L 0 0
+        $null=Add-Import $draft 'CloseHandle'
+        $null=Add-Step $draft 'mov64' 0 6 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Write-PscNativeCode'){
+        [int]$there=New-Label $draft
+        [int]$copy=New-Label $draft
+        [int]$fits=New-Label $draft
+        $null=Open-Call $draft 64
+        $null=Add-Handed $draft 2 1
+        $null=Add-Handed $draft 1 0
+        $null=Add-Step $draft 'store64-stack' 1 1 48L 0 0
+        $null=Add-Step $draft 'test64' 1 1 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $there
+        # VirtualAlloc(anywhere, room, reserve and commit, read and write)
+        $null=Add-Step $draft 'movimm32' 8 0 12288L 0 0
+        $null=Add-Step $draft 'movimm32' 9 0 4L 0 0
+        $null=Add-Import $draft 'VirtualAlloc'
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+        $null=Add-Step $draft 'store64-stack' 0 0 48L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $copy
+        $null=Add-Step $draft 'label' 0 0 0L 4 $there
+        # VirtualProtect(space, room, read and write, what it was)
+        $null=Add-Step $draft 'movimm32' 8 0 4L 0 0
+        $null=Add-Room $draft 9 40
+        $null=Add-Import $draft 'VirtualProtect'
+        $null=Add-Step $draft 'test32' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+        $null=Add-Step $draft 'label' 0 0 0L 4 $copy
+        # The code must end inside the range.
+        $null=Add-Handed $draft 6 3
+        $null=Add-Memory $draft 'load64-base' 1 6 0
+        $null=Add-Step $draft 'mov32' 1 1 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
+        $null=Add-Handed $draft 0 2
+        $null=Add-Step $draft 'load64-stack' 7 7 48L 0 0
+        $null=Add-Step $draft 'add64' 7 0 0L 0 0
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $null=Add-Handed $draft 9 1
+        $null=Add-Step $draft 'cmp64' 9 0 0L 0 0
+        $null=Add-Step $draft 'jae' 0 0 0L 5 $fits
+        $null=Add-Step $draft 'label' 0 0 0L 4 $bad
+        $null=Add-Step $draft 'ud2' 0 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $fits
+        $null=Add-Step $draft 'rep-movsb' 0 0 0L 0 0
+        # VirtualProtect(space, room, read and execute, what it was), then FlushInstructionCache(this process, space, room)
+        $null=Add-Step $draft 'load64-stack' 1 1 48L 0 0
+        $null=Add-Handed $draft 2 1
+        $null=Add-Step $draft 'movimm32' 8 0 32L 0 0
+        $null=Add-Room $draft 9 40
+        $null=Add-Import $draft 'VirtualProtect'
+        $null=Add-Step $draft 'test32' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+        $null=Add-Step $draft 'movimm64s' 1 0 (-1L) 0 0
+        $null=Add-Step $draft 'load64-stack' 2 2 48L 0 0
+        $null=Add-Handed $draft 8 1
+        $null=Add-Import $draft 'FlushInstructionCache'
+        $null=Add-Step $draft 'load64-stack' 0 0 48L 0 0
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    return $null
+}
 function Get-Start{
     # Where Linux enters a program. It sets up what a front does for a library: the way back from a failed check, the
     # end of the stack and 16 GiB of addresses. Pages are taken when they are touched. The result is the exit code.
     [OutputType([ScriptDraft])]
     param([ScriptShell]$shell,[int]$main,[int]$tells)
+    if($shell.Windows){return Get-WindowsStart $shell $main $tells}
     [ScriptDraft]$start=New-Draft $shell $false
     [int]$failed=New-Label $start
     [int]$bare=New-Label $start
@@ -40955,6 +41315,73 @@ function Get-Start{
     $null=Add-Step $start 'label' 0 0 0L 4 $bare
     $null=Add-Step $start 'movimm32' 7 0 1L 0 0
     $null=Add-System $start 231
+    return $start
+}
+function Get-WindowsStart{
+    # Where Windows enters a program: what Get-Start does for Linux. 16 GiB of addresses are reserved and their first MiB is
+    # committed. The console shows UTF-8 while the program runs, and then what it showed before.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell,[int]$main,[int]$tells)
+    [ScriptDraft]$start=New-Draft $shell $false
+    [int]$failed=New-Label $start
+    [int]$bare=New-Label $start
+    [int]$ends=New-Label $start
+    $null=Open-Call $start 64
+    $null=Add-Import $start 'GetConsoleOutputCP'
+    $null=Add-Step $start 'mov32' 0 0 0L 0 0
+    $null=Add-Step $start 'store64-stack' 0 0 40L 0 0
+    $null=Add-Step $start 'movimm32' 1 0 65001L 0 0
+    $null=Add-Import $start 'SetConsoleOutputCP'
+    $null=Add-Step $start 'xor32' 1 1 0L 0 0
+    $null=Add-Step $start 'movimm64s' 2 0 1073741824L 0 0
+    $null=Add-Step $start 'movimm32' 0 0 16L 0 0
+    $null=Add-Step $start 'imul64' 2 0 0L 0 0
+    $null=Add-Step $start 'movimm32' 8 0 8192L 0 0
+    $null=Add-Step $start 'movimm32' 9 0 4L 0 0
+    $null=Add-Import $start 'VirtualAlloc'
+    $null=Add-Step $start 'test64' 0 0 0L 0 0
+    $null=Add-Step $start 'jz' 0 0 0L 5 $bare
+    $null=Add-Step $start 'mov64' 1 0 0L 0 0
+    $null=Add-Step $start 'movimm32' 2 0 1048576L 0 0
+    $null=Add-Step $start 'movimm32' 8 0 4096L 0 0
+    $null=Add-Step $start 'movimm32' 9 0 4L 0 0
+    $null=Add-Import $start 'VirtualAlloc'
+    $null=Add-Step $start 'test64' 0 0 0L 0 0
+    $null=Add-Step $start 'jz' 0 0 0L 5 $bare
+    $null=Add-Step $start 'mov64' 15 0 0L 0 0
+    $null=Add-Step $start 'movimm32' 1 0 1048576L 0 0
+    $null=Add-Step $start 'add64' 1 0 0L 0 0
+    $null=Add-Memory $start 'store64-base' 1 15 8
+    $null=Add-Step $start 'add64-imm8' 0 0 32L 0 0
+    $null=Add-Memory $start 'store64-base' 0 15 0
+    $null=Add-Step $start 'movimm64s' 0 0 (-1L) 0 0
+    $null=Add-Memory $start 'store64-base' 0 15 16
+    $null=Add-Memory $start 'store64-base' 0 15 24
+    $null=Add-Step $start 'xor32' 0 0 0L 0 0
+    $null=Add-Step $start 'push' 0 0 0L 0 0
+    $null=Add-Step $start 'lea-data' 0 0 0L 5 $failed
+    $null=Add-Step $start 'push' 0 0 0L 0 0
+    $null=Add-Step $start 'mov64' 14 4 0L 0 0
+    $null=Add-Step $start 'movimm64s' 0 0 ([long](0-(Get-Room $shell))) 0 0
+    $null=Add-Step $start 'add64' 14 0 0L 0 0
+    $null=Add-Step $start 'call-rel' 0 0 0L 6 $main
+    $null=Add-Step $start 'add-rsp32' 0 0 16L 0 0
+    $null=Add-Step $start 'jmp' 0 0 0L 5 $ends
+    # A failed check arrives here with its text in rcx and the way back gone from the stack.
+    $null=Add-Step $start 'label' 0 0 0L 4 $failed
+    $null=Add-Step $start 'sub-rsp32' 0 0 24L 0 0
+    $null=Add-Step $start 'store64-stack' 1 1 0L 0 0
+    $null=Add-Step $start 'call-rel' 0 0 0L 6 $tells
+    $null=Add-Step $start 'add-rsp32' 0 0 32L 0 0
+    $null=Add-Step $start 'label' 0 0 0L 4 $bare
+    $null=Add-Step $start 'movimm32' 0 0 1L 0 0
+    $null=Add-Step $start 'label' 0 0 0L 4 $ends
+    $null=Add-Step $start 'store64-stack' 0 0 48L 0 0
+    $null=Add-Step $start 'load64-stack' 1 1 40L 0 0
+    $null=Add-Import $start 'SetConsoleOutputCP'
+    $null=Add-Step $start 'load64-stack' 1 1 48L 0 0
+    $null=Add-Import $start 'ExitProcess'
+    $null=Add-Step $start 'ud2' 0 0 0L 0 0
     return $start
 }
 function New-Program{
@@ -41006,6 +41433,8 @@ function Save-Program{
     if($null -eq $source){$null=Write-Fault 'This file cannot be read, or is not UTF-8.' $text $node.First.Next.From $node.First.Next.Size;return 0}
     [ScriptShell]$shell=New-Program $source
     if($null -eq $shell){$null=Write-Fault 'The braces of this file do not match.' $text $node.First.Next.From $node.First.Next.Size;return 0}
+    # The end of its name says what the program is for.
+    if($words[2].Length -gt 4){$shell.Windows=(Get-Part $words[2] ($words[2].Length-4) 4) -eq '.exe'}
     [int]$main=Find-Function $shell $words[0]
     if($main -lt 0){$null=Write-Fault 'There is no such function in this file, or more than one.' $text $node.First.From $node.First.Size;return 0}
     if($shell.Functions[$main].Parameters.Length -ne 0 -or -not ($shell.Functions[$main].Return -ceq 'I32')){$null=Write-Fault 'A program starts with a function that takes nothing and returns an int.' $text $node.First.From $node.First.Size;return 0}
@@ -41015,6 +41444,7 @@ function Save-Program{
     $library.Places=[int[]]::new(4096);$library.Doors=[int[]]::new(4096)
     $library.Support=New-Support
     $library.Support.Room=$shell.Room
+    $library.Support.Windows=$shell.Windows
     [ScriptPart]$start=Add-Part $library
     $start.Steps=Get-Start $shell $main (Find-Function $shell 'Write-PscNativeFailure')
     $start.Steps.Entries=$library.Places
@@ -41035,7 +41465,7 @@ function Save-Program{
     return 1
 }
 function Get-Image{
-    # The finished parts of a program as a Linux file: first each function under its name, then what serves them, and
+    # The finished parts of a program as a file for its system: first each function under its name, then what serves them, and
     # psc.sts with the contracts of all of it.
     [OutputType([byte[]])]
     param([ScriptLibrary]$library,[string]$soname,[string]$source)
@@ -41085,7 +41515,148 @@ function Get-Image{
     [PscElfExport]$catalog=[PscElfExport]::new()
     $catalog.Name='psc.sts';$catalog.Data=Get-Catalog $functions $codes $order (Get-BaseName $source) $definitions
     $exports[$count+2]=$catalog
+    if($shell.Windows){
+        [byte[]]$whole=[byte[]]::new($to)
+        for([int]$i=0;$i -lt $count;$i++){[Array]::Copy($exports[$i].Code,0,$whole,$library.Parts[$sorted[$i]].At,$exports[$i].Code.Length)}
+        [byte[]]$enters=$exports[$count].Code
+        [Array]::Copy($enters,0,$whole,$library.Parts[0].At,$enters.Length)
+        [Array]::Copy($all,0,$whole,$first,$all.Length)
+        return ,(Get-WindowsImage $whole $library.Parts[0].At $catalog.Data)
+    }
     return ,[PscElfCodeLibrary]::Build(64,[uint16]62,0u,$soname,$exports,4096)
+}
+function Get-WindowsImage{
+    # A program for Windows. Behind the headers stand the names and the table of what it asks of kernel32.dll, the code, psc.sts
+    # and an empty list of addresses to correct: the code holds none, so Windows may put it anywhere. All of the
+    # stack is there from the start, so that no function has to touch its pages in order.
+    [OutputType([byte[]])]
+    param([byte[]]$code,[int]$entry,[byte[]]$catalog)
+    [int]$count=0
+    while((Get-WindowsName $count).Length -ne 0){$count=$count+1}
+    # The table that Windows fills, how to fill it, its first form, then the names.
+    [int]$size=8*($count+1)
+    [int]$name=4096+2*$size+40
+    [ScriptBytes]$names=New-Bytes 512
+    [ScriptBytes]$table=New-Bytes 256
+    for([int]$i=0;$i -lt $count;$i++){
+        $null=Add-Number $table ($name+$names.Count)
+        $null=Add-Number $table 0
+        [byte[]]$text=Get-Utf8 (Get-WindowsName $i)
+        # Two bytes for a hint, the name and its zero, up to an even place.
+        [byte[]]$entryName=[byte[]]::new((($text.Length+3) -shr 1) -shl 1)
+        [Array]::Copy($text,0,$entryName,2,$text.Length)
+        $null=Add-Bytes $names $entryName $entryName.Length
+    }
+    $null=Add-Number $table 0
+    $null=Add-Number $table 0
+    [int]$module=$name+$names.Count
+    [byte[]]$text=Get-Utf8 'kernel32.dll'
+    $null=Add-Bytes $names $text $text.Length
+    [ScriptBytes]$imports=New-Bytes 1024
+    $null=Add-Bytes $imports $table.Data $table.Count
+    $null=Add-Number $imports (4096+$size+40)
+    $null=Add-Number $imports 0
+    $null=Add-Number $imports 0
+    $null=Add-Number $imports $module
+    $null=Add-Number $imports 4096
+    for([int]$i=0;$i -lt 5;$i++){$null=Add-Number $imports 0}
+    $null=Add-Bytes $imports $table.Data $table.Count
+    $null=Add-Bytes $imports $names.Data $names.Count
+    [ScriptBytes]$corrections=New-Bytes 16
+    $null=Add-Number $corrections 4096
+    $null=Add-Number $corrections 12
+    $null=Add-Number $corrections 0
+    # Pages in memory, 512 bytes in the file.
+    [int]$codeFile=1024+(Get-Whole $imports.Count 9)
+    [int]$codePages=Get-Whole $code.Length 12
+    [int]$stsFile=$codeFile+(Get-Whole $code.Length 9)
+    [int]$sts=8192+$codePages
+    [int]$lastFile=$stsFile+(Get-Whole $catalog.Length 9)
+    [int]$last=$sts+(Get-Whole $catalog.Length 12)
+    [ScriptBytes]$head=New-Bytes 1024
+    # MZ, and at 60 where the rest starts. PE, x64, four parts, then a program that may lie above 2 GiB.
+    $null=Add-Number $head 23117
+    for([int]$i=0;$i -lt 14;$i++){$null=Add-Number $head 0}
+    $null=Add-Number $head 64
+    $null=Add-Number $head 17744
+    $null=Add-Number $head (34404+4*65536)
+    for([int]$i=0;$i -lt 3;$i++){$null=Add-Number $head 0}
+    $null=Add-Number $head (240+34*65536)
+    $null=Add-Number $head (523+14*65536)
+    $null=Add-Number $head (Get-Whole $code.Length 9)
+    $null=Add-Number $head ((Get-Whole $imports.Count 9)+(Get-Whole $catalog.Length 9)+512)
+    $null=Add-Number $head 0
+    $null=Add-Number $head (8192+$entry)
+    $null=Add-Number $head 8192
+    # At 0x140000000 unless it moves, in pages of 4096 and pieces of 512, for Windows 6 and later.
+    $null=Add-Number $head 1073741824
+    $null=Add-Number $head 1
+    $null=Add-Number $head 4096
+    $null=Add-Number $head 512
+    $null=Add-Number $head 6
+    $null=Add-Number $head 0
+    $null=Add-Number $head 6
+    $null=Add-Number $head 0
+    $null=Add-Number $head ($last+4096)
+    $null=Add-Number $head 1024
+    $null=Add-Number $head 0
+    # A console program. 0x8160: anywhere in 64 bits, no code in data.
+    $null=Add-Number $head (-2124414973)
+    # The stack, 8 MiB of it committed, then the heap that this program does not use.
+    $null=Add-Number $head 8388608
+    $null=Add-Number $head 0
+    $null=Add-Number $head 8388608
+    $null=Add-Number $head 0
+    $null=Add-Number $head 1048576
+    $null=Add-Number $head 0
+    $null=Add-Number $head 4096
+    $null=Add-Number $head 0
+    $null=Add-Number $head 0
+    $null=Add-Number $head 16
+    for([int]$i=0;$i -lt 16;$i++){
+        [int]$at=0
+        [int]$long=0
+        if($i -eq 1){$at=4096+$size;$long=40}
+        if($i -eq 5){$at=$last;$long=12}
+        if($i -eq 12){$at=4096;$long=$size}
+        $null=Add-Number $head $at
+        $null=Add-Number $head $long
+    }
+    $null=Add-Section $head '.idata' $imports.Count 4096 1024 1073741888
+    $null=Add-Section $head '.text' $code.Length 8192 $codeFile 1610612768
+    $null=Add-Section $head '.sts' $catalog.Length $sts $stsFile 1073741888
+    $null=Add-Section $head '.reloc' 12 $last $lastFile 1107296320
+    [byte[]]$image=[byte[]]::new($lastFile+512)
+    [Array]::Copy($head.Data,0,$image,0,$head.Count)
+    [Array]::Copy($imports.Data,0,$image,1024,$imports.Count)
+    [Array]::Copy($code,0,$image,$codeFile,$code.Length)
+    [Array]::Copy($catalog,0,$image,$stsFile,$catalog.Length)
+    [Array]::Copy($corrections.Data,0,$image,$lastFile,12)
+    return ,$image
+}
+
+function Get-Whole{
+    # The next multiple of a power of two.
+    [OutputType([int])]
+    param([int]$size,[int]$power)
+    return (($size+(1 -shl $power)-1) -shr $power) -shl $power
+}
+
+function Add-Section{
+    # A part of a Windows file: its name, its size, where it stands in memory and in the file, and what it may do.
+    [OutputType([int])]
+    param([ScriptBytes]$head,[string]$name,[int]$size,[int]$at,[int]$file,[int]$traits)
+    [byte[]]$label=[byte[]]::new(8)
+    for([int]$i=0;$i -lt $name.Length;$i++){$label[$i]=[byte][int]$name[$i]}
+    $null=Add-Bytes $head $label 8
+    $null=Add-Number $head $size
+    $null=Add-Number $head $at
+    $null=Add-Number $head (Get-Whole $size 9)
+    $null=Add-Number $head $file
+    $null=Add-Number $head 0
+    $null=Add-Number $head 0
+    $null=Add-Number $head 0
+    return Add-Number $head $traits
 }
 function Test-Compiled{
     # Whether a part is a function of the program that came from its text.
