@@ -35161,9 +35161,9 @@ function Open-Part{
             continue
         }
         if(Test-Letter $c){
-            # A command name may have dashes, a member name behind its point does not.
+            # A command name may have dashes, a member name behind its point or its two colons does not.
             [bool]$dash=$true
-            if($reader.Count -gt 0 -and $start -gt 0){if($reader.Form[$reader.Count-1] -eq 46 -and $reader.From[$reader.Count-1] -eq $start-1){$dash=$false}}
+            if($reader.Count -gt 0 -and $start -gt 0){if($reader.Form[$reader.Count-1] -eq 46 -and $reader.From[$reader.Count-1] -eq $start-1){$dash=$false};if($reader.Form[$reader.Count-1] -eq 1058 -and $reader.From[$reader.Count-1] -eq $start-2){$dash=$false}}
             while((Test-Letter (Get-Unit $text $i)) -or (Test-Digit (Get-Unit $text $i)) -or ($dash -and (Get-Unit $text $i) -eq 45)){$i=$i+1}
             $null=Add-Token $reader 4 $start ($i-$start)
             continue
@@ -35253,7 +35253,7 @@ function Find-End{
     return $end
 }
 function Get-Index{
-    # The functions that belong to nothing and all classes of a text.
+    # The functions that belong to nothing and all classes of a text. What stands in the begin block of a script belongs to nothing too.
     [OutputType([ScriptSource])]
     param([string]$text)
     [ScriptSource]$source=[ScriptSource]::new()
@@ -35276,7 +35276,7 @@ function Get-Index{
         if($c -eq 125){
             $i=$i+1
             if($depth -eq 0){return $null}
-            if($open[$depth] -ne 0){$source.Size[$open[$depth]-1]=$i-$source.From[$open[$depth]-1]}
+            if($open[$depth] -gt 0){$source.Size[$open[$depth]-1]=$i-$source.From[$open[$depth]-1]}
             $depth=$depth-1
             continue
         }
@@ -35294,7 +35294,9 @@ function Get-Index{
         if($before -eq 36 -or $before -eq 46 -or $before -eq 45 -or $before -eq 58 -or $before -eq 91){continue}
         [string]$word=Get-Part $text $start ($i-$start)
         [bool]$class=$word -ceq 'class'
-        if(-not $class -and ($depth -ne 0 -or -not ($word -ceq 'function'))){continue}
+        # A brace of -1 is that of the begin block.
+        if($depth -eq 0 -and ($word -ceq 'begin')){$wanted=-1;continue}
+        if(-not $class -and (-not ($word -ceq 'function') -or $depth -gt 1 -or ($depth -eq 1 -and $open[1] -ge 0))){continue}
         [int]$name=$i
         while((Get-Unit $text $name) -eq 32){$name=$name+1}
         [int]$stop=$name
@@ -36151,6 +36153,10 @@ function Read-New{
     [int]$foreign=Find-Foreign $reader
     if($foreign -ge 0){return Read-Foreign $reader $foreign}
     [ScriptNode]$node=New-Node 'NewObject' $reader.From[$reader.At] 0
+    # A collection of .NET starts with room of its own.
+    $reader.At=$reader.At+1
+    [bool]$room=Test-Word (Get-Word $reader) 'Collections'
+    $reader.At=$reader.At-1
     $node.Type=Read-TypeName $reader
     if($reader.Fault.Length -ne 0){return $null}
     if($reader.Form[$reader.At] -ne 1058 -or $reader.From[$reader.At] -ne $reader.From[$reader.At-1]+1){return Set-Fault $reader 'A type is followed by :: here.'}
@@ -36163,8 +36169,7 @@ function Read-New{
     if((Get-Kind $reader) -ne 40 -or $reader.From[$reader.At] -ne $reader.From[$reader.At-1]+$reader.Size[$reader.At-1]){return Set-Fault $reader 'A ( belongs here.'}
     if(-not $list){
         if(-not $new){$node.Form='Shared'}else{$node.Name=''}
-        # A collection of .NET starts with room of its own.
-        if($new -and $reader.Text.Length-$node.From -gt 21){if((Get-Part $reader.Text ($node.From+1) 20) -eq 'Collections.Generic.'){$node.Name='Collection'}}
+        if($new -and $room){$node.Name='Collection'}
         $node.Second=Read-Given $reader
         return Complete-Node $reader $node
     }
