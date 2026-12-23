@@ -416,6 +416,24 @@ jobs:
           $answer = ('6*7' | & self/fourth/psc.exe) -join '|'
           if ($answer -cne 'PSC> 42|PSC> ') { throw "The last psc.exe answered: $answer" }
           "### psc.exe builds itself: $($hashes[0])" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+      - name: Let the Windows debugger walk the stack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $debugger = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (!(Test-Path $debugger)) { throw 'The Windows debugger is not on this machine.' }
+          $null = New-Item -ItemType Directory self/walk
+          'bp kernelbase!VirtualAlloc "k 200; g"', '.echo ready', 'g' | Set-Content self/walk/commands.txt
+          $start = [Diagnostics.ProcessStartInfo]::new("$PWD\self\fourth\psc.exe"); $start.WorkingDirectory = "$PWD"; $start.RedirectStandardInput = $true
+          $process = [Diagnostics.Process]::Start($start)
+          $walker = Start-Process $debugger "-p $($process.Id) -G -cf self\walk\commands.txt" -RedirectStandardOutput self/walk/log.txt -NoNewWindow -PassThru
+          for ($wait = 0; $wait -lt 60 -and !(Select-String -Quiet -Path self/walk/log.txt -Pattern '^ready'); $wait++) { Start-Sleep 1 }
+          $process.StandardInput.Write("Save-Program 'Start-NativePrompt' 'PSC.ps1' 'self/walk/psc.exe'`n"); $process.StandardInput.Close()
+          if (!$walker.WaitForExit(240000)) { $walker.Kill(); $process.Kill(); Get-Content self/walk/log.txt -Tail 40; throw 'The debugger did not finish.' }
+          $stacks = @((Get-Content -Raw self/walk/log.txt) -split '(?m)^.*Child-SP.*$' | Select-Object -Skip 1 | Where-Object { $_ -match '(?m)^[0-9a-f`]+ [0-9a-f`]+ +psc' })
+          $lost = @($stacks | Where-Object { $_ -notmatch 'RtlUserThreadStart' })
+          $deepest = ($stacks | ForEach-Object { [regex]::Matches($_, '(?m)^[0-9a-f`]+ [0-9a-f`]+ +psc').Count } | Measure-Object -Maximum).Maximum
+          if (!$stacks.Count -or $lost.Count -or $deepest -lt 8) { Get-Content self/walk/log.txt -TotalCount 120; $lost | Select-Object -First 3; throw "$($stacks.Count) stacks, $($lost.Count) without an end, the deepest with $deepest functions of psc.exe." }
+          "$($stacks.Count) stacks walked to their end, the deepest with $deepest functions of psc.exe" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
   prompt:
     name: "PSC> on Windows, Defender scanning"
     needs: prompt-build
