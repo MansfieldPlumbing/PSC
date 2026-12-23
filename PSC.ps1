@@ -34421,6 +34421,34 @@ class PscNativeTextList{
     [string[]]$Items
     [int]$Used
 }
+class PscNativeObject{
+    # What [object]::new() makes in a program of the prompt's compiler. A program has one thread, so whoever enters gets in.
+    # What Monitor still has to see to is that each Exit has its Enter.
+    [int]$Entered
+}
+
+function New-PscNativeObject{
+    [OutputType([PscNativeObject])]
+    param()
+    return [PscNativeObject]::new()
+}
+
+function Enter-PscNativeObject{
+    [OutputType([int])]
+    param([PscNativeObject]$gate)
+    if($null -eq $gate){throw [ArgumentNullException]::new('Value cannot be null.')}
+    $gate.Entered=$gate.Entered+1
+    return $gate.Entered
+}
+
+function Exit-PscNativeObject{
+    [OutputType([int])]
+    param([PscNativeObject]$gate)
+    if($null -eq $gate){throw [ArgumentNullException]::new('Value cannot be null.')}
+    if($gate.Entered -eq 0){throw [InvalidOperationException]::new('Object synchronization method was called from an unsynchronized block of code.')}
+    $gate.Entered=$gate.Entered-1
+    return $gate.Entered
+}
 class PscNativeItem{
     # Stands for the type of the items in the text of PscNativeList.
 }
@@ -36091,6 +36119,7 @@ function Find-Foreign{
     [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$end-1]-$reader.From[$at]-1)
     if((Test-Word $type 'string') -or (Test-Word $type 'object') -or (Test-Word $type 'Guid') -or (Test-Word $type 'long') -or (Test-Word $type 'int')){return $end+1}
     if((Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
+    if($type -eq 'Threading.Monitor' -or $type -eq 'System.Threading.Monitor'){return $end+1}
     if((Test-Word $type 'StringComparison') -or (Test-Word $type 'StringComparer')){return $end+1}
     if($type.Length -gt 8){if((Get-Part $type ($type.Length-9) 9) -eq 'Exception'){return $end+1}}
     return -1
@@ -36101,7 +36130,9 @@ function Read-Foreign{
     param([ScriptReader]$reader,[int]$member)
     [int]$at=$reader.At
     [ScriptNode]$node=New-Node 'Foreign' $reader.From[$at] 0
-    $node.Name=(Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$member-2]-$reader.From[$at]-1))+'::'+(Get-Part $reader.Text $reader.From[$member] $reader.Size[$member])
+    [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$member-2]-$reader.From[$at]-1)
+    if($type.Length -gt 7){if((Get-Part $type 0 7) -eq 'System.'){$type=Get-Part $type 7 ($type.Length-7)}}
+    $node.Name=$type+'::'+(Get-Part $reader.Text $reader.From[$member] $reader.Size[$member])
     $reader.At=$member+1
     # An encoding is not a value here, only its member is.
     if($node.Name -eq 'Text.Encoding::ASCII' -and (Get-Kind $reader) -eq 46){
@@ -37382,6 +37413,30 @@ function Convert-Kind{
         if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){return Add-Literal $draft $node ''}
         return 0
     }
+    if(Test-Object $to){
+        if((Test-Definition $from) -or (Test-List $from) -or (Test-Type $from ([ScriptTypeReferenceKind]::Text))){return 0}
+        $null=Set-DraftFault $draft $node ((Get-TypeWord $from)+' cannot become object here yet.')
+        return 0
+    }
+    if((Test-Object $from) -and (Test-Definition $to)){
+        # The object itself says of which class it is.
+        [ScriptDefinition]$wanted=Get-Definition $draft.Shell $to
+        [int]$number=0
+        while(-not [object]::ReferenceEquals($draft.Shell.Definitions[$number],$wanted)){$number=$number+1}
+        [int]$other=Add-Exit $draft 16 $node
+        [int]$right=New-Label $draft
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $right
+        $null=Add-Memory $draft 'load64-base' 1 0 0
+        $null=Add-Step $draft 'mov64' 2 1 0L 0 0
+        $null=Add-Step $draft 'movimm32' 1 0 32L 0 0
+        $null=Add-Step $draft 'shr64-cl' 2 0 0L 0 0
+        $null=Add-Constant $draft 1 ([long](1 -bor ($number -shl 8)))
+        $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+        return Add-Step $draft 'label' 0 0 0L 4 $right
+    }
+    if((Test-Object $from) -and -not (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){$null=Set-DraftFault $draft $node ('object cannot become '+(Get-TypeWord $to)+' here yet.');return 0}
     if(Test-Definition $from){
         if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){
             [int]$none=New-Label $draft
@@ -37823,8 +37878,17 @@ function New-ClrType{
     [int]$size=$name.Length-2
     if($size -gt 0){if([int]$name[$size] -eq 91 -and [int]$name[$size+1] -eq 93){return New-ListType (New-ClrType (Get-Part $name 0 $size))}}
     [ScriptTypeReference]$type=[ScriptTypeReference]::new()
-    $type.Kind=[ScriptTypeReferenceKind]::Clr;$type.Spelling=$name;$type.ClrIdentity=$name
+    [string]$own=$name
+    if($name -eq 'object' -or $name -eq 'System.Object'){$own='object'}
+    $type.Kind=[ScriptTypeReferenceKind]::Clr;$type.Spelling=$own;$type.ClrIdentity=$own
     return $type
+}
+
+function Test-Object{
+    # Whether this is object, which refers to anything that is not a number.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    return (Test-Type $type ([ScriptTypeReferenceKind]::Clr)) -and $type.Spelling -ceq 'object'
 }
 
 function Test-Type{
@@ -38857,7 +38921,7 @@ function Add-Binary{
     }
     [ScriptTypeReference]$left=Add-Expression $draft $node.First
     if($draft.Fault.Length -ne 0){return $null}
-    if((Test-Definition $left) -or (Test-Type $left ([ScriptTypeReferenceKind]::NoReferent)) -or ($node.Second.Form -ceq 'None' -and -not ($name -ceq 'add' -and (Test-Type $left ([ScriptTypeReferenceKind]::Text))))){return Add-Same $draft $node $left}
+    if((Test-Definition $left) -or (Test-Object $left) -or (Test-Type $left ([ScriptTypeReferenceKind]::NoReferent)) -or ($node.Second.Form -ceq 'None' -and -not ($name -ceq 'add' -and (Test-Type $left ([ScriptTypeReferenceKind]::Text))))){return Add-Same $draft $node $left}
     if(Test-Type $left ([ScriptTypeReferenceKind]::Text)){return Add-TextBinary $draft $node}
     if(Test-List $left){return Set-DraftFault $draft $node 'No operator takes an array for now.'}
     if($name -ceq 'ceq'){$name='eq'}
@@ -39094,6 +39158,9 @@ function Add-Foreign{
     }
     [string]$helper=''
     [ScriptTypeReference]$answer=$null
+    if($name -eq 'object::new' -and $count -eq 0){$helper='New-PscNativeObject';$answer=New-ClrType 'object'}
+    if($name -eq 'Threading.Monitor::Enter' -and $count -eq 1){$helper='Enter-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($name -eq 'Threading.Monitor::Exit' -and $count -eq 1){$helper='Exit-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($name -eq 'Guid::NewGuid' -and $count -eq 0){$helper='New-PscNativeIdentity';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::U8))}
     if($name -eq 'string::new' -and $count -eq 1){$helper='Copy-PscNativeText';$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
     if($name -eq 'string::Equals' -and $count -eq 2){$helper='Test-PscNativeTextEqual';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
@@ -41980,7 +42047,7 @@ function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeList PscNativeTextMap PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText New-PscNativeTextMap Find-PscNativeTextMapPlace Test-PscNativeTextMap Read-PscNativeTextMapOrZero Read-PscNativeTextMap Add-PscNativeTextMapNew Add-PscNativeTextMap Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeList PscNativeTextMap PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText New-PscNativeTextMap Find-PscNativeTextMapPlace Test-PscNativeTextMap Read-PscNativeTextMapOrZero Read-PscNativeTextMap Add-PscNativeTextMapNew Add-PscNativeTextMap Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.
@@ -43037,6 +43104,7 @@ function Get-Reason{
     if($reason -eq 12L){return 'There is no object here yet, so it has no members.'}
     if($reason -eq 6L){return 'Only plain ASCII text can be compared for now.'}
     if($reason -eq 15L){return 'This value does not fit its type.'}
+    if($reason -eq 16L){return 'This object is of another class.'}
     if($reason -eq 13L){return 'This makes more text and arrays than there is room for.'}
     return 'This calls itself too deeply.'
 }

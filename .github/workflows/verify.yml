@@ -405,6 +405,25 @@ jobs:
           echo "Save-Program 'Start-L' 'self/lists.ps1' 'self/lists'" | self/fourth/psc
           code=0; said="$(self/lists)" || code=$?
           test "$said" = $'1329 49 50\nxx15\nIndex was out of range. Must be non-negative and less than the size of the collection.'; test "$code" = 9
+          # An object keeps its class behind [object], and Monitor sees to it that each Exit has its Enter.
+          cat > self/objects.ps1 <<'PS'
+          class One{ [int]$V }
+          class Two{ [int]$V }
+          class Holder{ hidden [object]$Gate=[object]::new();[object]$Any;[object[]]$All }
+          function Start-O{
+              [OutputType([int])]
+              param()
+              [Holder]$h=[Holder]::new();$h.Any=[One]::new();$h.All=[object[]]::new(2);$h.All[1]=$h.Any
+              [One]$one=[One]$h.Any;$one.V=5
+              [Threading.Monitor]::Enter($h.Gate)
+              try{[One]$same=[One]$h.All[1];[Console]::WriteLine("$($same.V)")}finally{[Threading.Monitor]::Exit($h.Gate)}
+              try{[Threading.Monitor]::Exit($h.Gate)}catch{[Console]::WriteLine("$_")}
+              try{[Two]$two=[Two]$h.Any;return 1}catch{[Console]::WriteLine("$_");return 8}
+          }
+          PS
+          echo "Save-Program 'Start-O' 'self/objects.ps1' 'self/objects'" | self/fourth/psc
+          code=0; said="$(self/objects)" || code=$?
+          test "$said" = $'5\nObject synchronization method was called from an unsynchronized block of code.\nThis object is of another class.'; test "$code" = 8
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: psc-self
