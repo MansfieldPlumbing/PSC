@@ -12018,8 +12018,8 @@ class ScriptDefinition{
     [string]$Name
     # The type that means this class. Its contract tells it from every other.
     [ScriptTypeReference]$Type
-    [string[]]$Members
-    [ScriptTypeReference[]]$Types
+    # What it stores, in order: the members of its contract, not copies of them.
+    [ScriptTypeMember[]]$Members
     [int[]]$Places
     # In units of four bytes.
     [int]$Extent
@@ -12194,6 +12194,8 @@ class ScriptDraft{
     # Text that stands behind the code.
     [string[]]$Literals
     [int]$LiteralCount
+    # For Windows: see Get-Frames.
+    [ScriptBytes]$Frames
 }
 
 class ScriptBytes {
@@ -12212,6 +12214,8 @@ class ScriptPart{
     [bool]$Door
     [int]$At
     [int]$Size
+    # For Windows: see Get-Frames.
+    [ScriptBytes]$Frames
 }
 class ScriptCatalog{
     # The types and the strings of psc.sts while it is written: each type as the compiler knows it and as people read it.
@@ -35635,7 +35639,8 @@ function Set-Layout{
     [int]$extent=0
     [int]$wide=0
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
-        if((Test-Type $definition.Types[$i] ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $definition.Types[$i] ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $definition.Types[$i] ([ScriptTypeReferenceKind]::Bool)) -or (Test-Small $definition.Types[$i])){$definition.Places[$i]=$extent;$extent=$extent+1;continue}
+        [ScriptTypeReference]$type=$definition.Members[$i].ResultReference
+        if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Small $type)){$definition.Places[$i]=$extent;$extent=$extent+1;continue}
         $wide=$wide+1
         $extent=$extent+($extent -band 1)
         $definition.Places[$i]=$extent -shr 1
@@ -35811,8 +35816,7 @@ function Read-Class{
     $node.Name=$name;$node.Value=[long]$at
     $reader.At=$reader.At+1
     if(-not (Read-Ahead $reader 123 'A { belongs here.')){return $null}
-    [string[]]$names=[string[]]::new(64)
-    [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new(64)
+    [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new(64)
     [int]$count=0
     [ScriptNode]$method=$null
     [ScriptNode]$start=$null
@@ -35853,11 +35857,11 @@ function Read-Class{
             continue
         }
         if($count -eq 64){return Set-Fault $reader 'A class holds 64 members for now.'}
-        $types[$count]=$type
         if((Get-Kind $reader) -ne 2){return Set-Fault $reader 'A member name belongs here, such as $X.'}
         [string]$member=Get-Part $reader.Text ($reader.From[$reader.At]+1) ($reader.Size[$reader.At]-1)
-        if((Find-Name $names $count $member) -ge 0){return Set-Fault $reader 'This member is named twice.'}
-        $names[$count]=$member
+        if((Find-Field $members $count $member) -ge 0){return Set-Fault $reader 'This member is named twice.'}
+        $members[$count]=[ScriptTypeMember]::new()
+        $members[$count].Name=$member;$members[$count].ResultReference=$type
         $count=$count+1
         [ScriptNode]$target=New-Node 'Member' $reader.From[$reader.At] $reader.Size[$reader.At]
         $target.Name=$member;$target.First=New-Node 'Variable' $target.From $target.Size
@@ -35873,8 +35877,9 @@ function Read-Class{
         $null=Skip-Lines $reader
     }
     if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
-    $definition.Members=[string[]]::new($count);$definition.Types=[ScriptTypeReference[]]::new($count);$definition.Places=[int[]]::new($count)
-    for([int]$i=0;$i -lt $count;$i++){$definition.Members[$i]=$names[$i];$definition.Types[$i]=$types[$i]}
+    $definition.Members=[ScriptTypeMember[]]::new($count);$definition.Places=[int[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$definition.Members[$i]=$members[$i]}
+    $definition.Type.Definition.Members=$definition.Members
     $null=Set-Layout $definition
     $node=Complete-Node $reader $node
     if($null -eq $node -or $null -eq $definition.Starts){return $node}
@@ -37888,16 +37893,23 @@ function Get-Definition{
     return $shell.Definitions[$at]
 }
 
+function Find-Field{
+    # The place of a member of this name, or -1. PowerShell does not ask for the case of a letter.
+    [OutputType([int])]
+    param([ScriptTypeMember[]]$members,[int]$count,[string]$name)
+    for([int]$i=0;$i -lt $count;$i++){if($members[$i].Name -eq $name){return $i}}
+    return -1
+}
 function Find-Member{
     # The number of a member. The node's type is that of the object.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [ScriptDefinition]$definition=Get-Definition $draft.Shell $node.Type
-    [int]$at=Find-Name $definition.Members $definition.Members.Length $node.Name
-    if($at -lt 0 -and $node.Name -eq 'Count' -and (Test-Collection $draft.Shell $node.Type)){$at=Find-Name $definition.Members $definition.Members.Length 'Used'}
+    [int]$at=Find-Field $definition.Members $definition.Members.Length $node.Name
+    if($at -lt 0 -and $node.Name -eq 'Count' -and (Test-Collection $draft.Shell $node.Type)){$at=Find-Field $definition.Members $definition.Members.Length 'Used'}
     if($at -ge 0){return $at}
     [string]$names=''
-    for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($i -ne 0){$names=$names+', '};$names=$names+$definition.Members[$i]}
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($i -ne 0){$names=$names+', '};$names=$names+$definition.Members[$i].Name}
     $null=Set-DraftFault $draft $node ($definition.Name+' has no member '+$node.Name+'. It has '+$names+'.')
     return -1
 }
@@ -37950,7 +37962,7 @@ function Add-Make{
         $field.Type=$node.Type
         [int]$member=Find-Member $draft $field
         if($member -lt 0){return $null}
-        [ScriptTypeReference]$kind=Add-Wanted $draft $field.First $definition.Types[$member]
+        [ScriptTypeReference]$kind=Add-Wanted $draft $field.First $definition.Members[$member].ResultReference
         if($draft.Fault.Length -ne 0){return $null}
         # Beside the value, not on it: a finally is read twice, and a call keeps the class it belongs to in its own type.
         $field.Second=New-Node 'Kind' $field.From $field.Size
@@ -37966,7 +37978,7 @@ function Add-Make{
     [int]$at=$base
     while($null -ne $field){
         [int]$member=Find-Member $draft $field
-        [ScriptTypeReference]$type=$definition.Types[$member]
+        [ScriptTypeReference]$type=$definition.Members[$member].ResultReference
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $at
         $null=Convert-Given $draft $field $field.Second.Type $type
         if($draft.Fault.Length -ne 0){return $null}
@@ -38030,8 +38042,8 @@ function Add-Table{
     [string]$head=''
     for([int]$i=0;$i -lt $width;$i++){
         [string]$side='<'
-        if(Test-Number $definition.Types[$i]){$side='>'}
-        $head=$head+$side+$definition.Members[$i]+' '
+        if(Test-Number $definition.Members[$i].ResultReference){$side='>'}
+        $head=$head+$side+$definition.Members[$i].Name+' '
     }
     [int]$held=Keep-Value $draft
     if($list){$null=Add-Length $draft}
@@ -38058,7 +38070,7 @@ function Add-Table{
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $next
     for([int]$i=0;$i -lt $width;$i++){
-        [ScriptTypeReference]$kind=$definition.Types[$i]
+        [ScriptTypeReference]$kind=$definition.Members[$i].ResultReference
         [ScriptTypeReference]$load=$kind
         if(Test-Type $kind ([ScriptTypeReferenceKind]::Bool)){$load=New-Type ([ScriptTypeReferenceKind]::I32)}
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $object
@@ -38122,7 +38134,7 @@ function Add-Target{
         [int]$member=Find-Member $draft $node
         if($member -lt 0){return $null}
         [ScriptDefinition]$definition=Get-Definition $draft.Shell $type
-        return $definition.Types[$member]
+        return $definition.Members[$member].ResultReference
     }
     # What is indexed, for whoever wants to change it.
     $node.Type=$type
@@ -39334,8 +39346,8 @@ function Add-Expression{
             $null=Add-Step $draft 'test64' 0 0 0L 0 0
             $null=Add-Step $draft 'jz' 0 0 0L 5 $none
             $null=Add-Constant $draft 1 ([long]$definition.Places[$member])
-            $null=Add-Load $draft (Get-Width $node $definition.Types[$member])
-            return $definition.Types[$member]
+            $null=Add-Load $draft (Get-Width $node $definition.Members[$member].ResultReference)
+            return $definition.Members[$member].ResultReference
         }
         if(-not ((Test-List $holder) -and ($node.Name -eq 'Length' -or $node.Name -eq 'Count')) -and -not ((Test-Type $holder ([ScriptTypeReferenceKind]::Text)) -and $node.Name -eq 'Length')){return Set-DraftFault $draft $node ((Get-TypeWord $holder)+' has no member '+$node.Name+' here.')}
         $null=Add-Length $draft
@@ -39813,6 +39825,7 @@ function Complete-Draft{
         $sizes[$i]=$probe.Length
         $offset=$offset+$probe.Length
     }
+    if($draft.Shell.Windows){$draft.Frames=Get-Frames $draft $body $sizes}
     # Each literal stands behind the code in the layout of a text: length, kind, all bytes, then its units.
     [int[]]$literals=[int[]]::new($draft.LiteralCount)
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){
@@ -40139,8 +40152,8 @@ function Get-Catalog{
         $null=Add-Number $shapes (Get-Twelfth $members.Count)
         $null=Add-Number $shapes $definition.Members.Length
         for([int]$m=0;$m -lt $definition.Members.Length;$m++){
-            $null=Add-CatalogText $members $strings $definition.Members[$m]
-            $null=Add-Number $members (Add-CatalogType $catalog $definition.Types[$m])
+            $null=Add-CatalogText $members $strings $definition.Members[$m].Name
+            $null=Add-Number $members (Add-CatalogType $catalog $definition.Members[$m].ResultReference)
         }
     }
     [int]$total=40+$rows.Count+$parameters.Count+$calls.Count+$shapes.Count+$members.Count+$catalog.Rows.Count+$strings.Count
@@ -40168,6 +40181,74 @@ function Get-Catalog{
     return ,$answer
 }
 
+function Add-Frame{
+    # One more piece. It is part of the last one when it follows on it and is left the same way.
+    [OutputType([int])]
+    param([ScriptBytes]$frames,[int]$from,[int]$to,[int]$size,[int]$held)
+    [int]$last=$frames.Count-16
+    if($last -ge 0){
+        if([BitConverter]::ToInt32($frames.Data,$last+4) -eq $from -and [BitConverter]::ToInt32($frames.Data,$last+8) -eq $size -and [BitConverter]::ToInt32($frames.Data,$last+12) -eq $held){
+            [byte[]]$end=[BitConverter]::GetBytes($to)
+            [Array]::Copy($end,0,$frames.Data,$last+4,4)
+            return 0
+        }
+    }
+    $null=Add-Number $frames $from
+    $null=Add-Number $frames $to
+    $null=Add-Number $frames $size
+    return Add-Number $frames $held
+}
+function Get-Frames{
+    # Where in its code a part has moved the stack, so that Windows finds the way back to whoever called it: from, to, by how
+    # many bytes, and 1 where rbp keeps the place instead. Steps start at $first and go round; $sizes are their bytes.
+    [OutputType([ScriptBytes])]
+    param([ScriptDraft]$draft,[int]$first,[int[]]$sizes)
+    [ScriptBytes]$frames=New-Bytes 64
+    [int[]]$heights=[int[]]::new($draft.LabelCount+1)
+    for([int]$i=0;$i -lt $heights.Length;$i++){$heights[$i]=-1}
+    # A label has the height that a jump to it has, kept here as twice that and 1 where rbp keeps the place. The second time
+    # all of them are known.
+    for([int]$turn=0;$turn -lt 2;$turn++){
+        [int]$height=0
+        [int]$held=0
+        [int]$from=0
+        [int]$offset=0
+        for([int]$k=0;$k -lt $draft.Count;$k++){
+            [int]$i=$k+$first
+            if($i -ge $draft.Count){$i=$i-$draft.Count}
+            [int]$before=$height
+            [int]$holding=$held
+            [int]$at=$offset
+            if($draft.Place[$i] -eq 4){
+                [int]$known=$heights[$draft.Target[$i]]
+                if($height -lt 0){if($known -ge 0){$height=$known -shr 1;$held=$known -band 1}}
+                elseif($known -lt 0){$heights[$draft.Target[$i]]=2*$height+$held}
+            }
+            else{
+                [PscNativeInstruction]$step=$draft.Steps[$i]
+                $offset=$offset+$sizes[$i]
+                $at=$offset
+                if($draft.Place[$i] -eq 5 -and $height -ge 0){$heights[$draft.Target[$i]]=2*$height+$held}
+                # What moves while rbp keeps the place does not count, until rbp itself comes back.
+                if($step.Op -ceq 'pop' -and $held -ne 0 -and $step.Reg -eq 5){$held=0}
+                if($held -eq 0 -and $height -ge 0){
+                    if($step.Op -ceq 'push'){$height=$height+8}
+                    if($step.Op -ceq 'pop'){$height=$height-8}
+                    if($step.Op -ceq 'sub-rsp32'){$height=$height+[int]$step.Imm}
+                    if($step.Op -ceq 'add-rsp32'){$height=$height-[int]$step.Imm}
+                }
+                if($step.Op -ceq 'mov64' -and $step.Dst -eq 5 -and $step.Src -eq 4){$held=1}
+                elseif($step.Op -ceq 'mov64' -and $step.Dst -eq 4 -and $held -eq 0){$height=-1}
+                if($step.Op -ceq 'jmp' -or $step.Op -ceq 'ret' -or $step.Op -ceq 'ud2'){$at=$offset;$height=-1}
+            }
+            if($height -eq $before -and $held -eq $holding){continue}
+            if($turn -eq 1 -and $before -gt 0 -and $at -gt $from){$null=Add-Frame $frames $from $at $before $holding}
+            $from=$at
+        }
+        if($turn -eq 1 -and $height -gt 0 -and $offset -gt $from){$null=Add-Frame $frames $from $offset $height $held}
+    }
+    return $frames
+}
 function Get-Steps{
     # The bytes of steps that stand as they are, from a place in the library.
     [OutputType([byte[]])]
@@ -40175,12 +40256,15 @@ function Get-Steps{
     [int[]]$ends=[int[]]::new($draft.Count)
     [int[]]$labels=[int[]]::new($draft.LabelCount+1)
     [int]$size=0
+    [int[]]$sizes=[int[]]::new($draft.Count)
     for([int]$i=0;$i -lt $draft.Count;$i++){
         if($draft.Place[$i] -eq 4){$labels[$draft.Target[$i]]=$size;$ends[$i]=$size;continue}
         [byte[]]$probe=[PscNativeEncoding]::X64($draft.Steps[$i],0L)
+        $sizes[$i]=$probe.Length
         $size=$size+$probe.Length
         $ends[$i]=$size
     }
+    if($draft.Shell.Windows){$draft.Frames=Get-Frames $draft 0 $sizes}
     [int[]]$texts=[int[]]::new($draft.LiteralCount)
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){
         $size=(($size+7) -shr 3) -shl 3
@@ -40944,7 +41028,9 @@ function Get-PartCode{
     if($null -ne $part.Steps){
         if($part.Steps.Fault.Length -ne 0){[Console]::WriteLine($part.Steps.Fault);$library.Broken=$true;[byte[]]$nothing=[byte[]]::new(1);return ,$nothing}
         for([int]$i=0;$i -lt $part.Steps.Count;$i++){if($part.Steps.Place[$i] -eq 6){if($part.Support){$null=Add-Wish $library (-1) $part.Steps.Target[$i]}else{$null=Add-Need $library $part.Steps.Target[$i] $false}}}
-        return ,(Get-Steps $part.Steps $part.At)
+        [byte[]]$steps=Get-Steps $part.Steps $part.At
+        $part.Frames=$part.Steps.Frames
+        return ,$steps
     }
     [ScriptShell]$own=$shell
     if($part.Support){$own=$library.Support}
@@ -40955,6 +41041,7 @@ function Get-PartCode{
     if($part.Support){$draft.Entries=$library.Functions}
     $draft.Services=$library.Services;$draft.Doors=$library.Doors
     [byte[]]$code=Complete-Draft $draft $draft.Whole $part.At
+    $part.Frames=$draft.Frames
     if($draft.Memory){$library.Memory=$true}
     for([int]$i=0;$i -lt $draft.Count;$i++){
         if($draft.Place[$i] -eq 8){$null=Add-Wish $library $draft.Target[$i] (-1)}
@@ -41874,16 +41961,99 @@ function Get-Image{
         [byte[]]$enters=$exports[$count].Code
         [Array]::Copy($enters,0,$whole,$library.Parts[0].At,$enters.Length)
         [Array]::Copy($all,0,$whole,$first,$all.Length)
-        return ,(Get-WindowsImage $whole $library.Parts[0].At $catalog.Data)
+        [ScriptBytes]$frames=New-Bytes 16384
+        for([int]$i=0;$i -lt $library.Count;$i++){$null=Add-Frames $frames $library.Parts[$sorted[$i]]}
+        return ,(Get-WindowsImage $whole $library.Parts[0].At $catalog.Data $frames)
     }
     return ,[PscElfCodeLibrary]::Build(64,[uint16]62,0u,$soname,$exports,4096)
 }
+function New-UnwindInfo{
+    # How Windows leaves a piece of code: the bytes of its entrance, and codes that say what to take back from the stack, the
+    # last thing first. A whole function is version 1, where Windows finds the way out by reading the code. A piece without an
+    # entrance is version 2, where it does not: a jump from one piece to the next would look like a way out. With rbp held, the stack is where rbp says, and the older rbp stands there.
+    [OutputType([byte[]])]
+    param([int]$entrance,[int]$size,[bool]$held)
+    [byte[]]$info=[byte[]]::new(16)
+    [int]$codes=0
+    [int]$at=4
+    [int]$rest=$size
+    if($held){
+        # UWOP_SET_FPREG, then UWOP_PUSH_NONVOL of rbp.
+        $info[3]=[byte]5
+        $info[4]=[byte]$entrance;$info[5]=[byte]3
+        $info[6]=[byte]$entrance;$info[7]=[byte]80
+        $at=8;$codes=2;$rest=$size-8
+    }
+    if($rest -gt 524280){
+        # UWOP_ALLOC_LARGE with the whole size.
+        $info[$at]=[byte]$entrance;$info[$at+1]=[byte]17
+        for([int]$i=0;$i -lt 4;$i++){$info[$at+2+$i]=[byte](($rest -shr (8*$i)) -band 255)}
+        $codes=$codes+3
+    }
+    elseif($rest -gt 0){
+        # UWOP_ALLOC_LARGE with the size in eights.
+        $info[$at]=[byte]$entrance;$info[$at+1]=[byte]1
+        $info[$at+2]=[byte](($rest -shr 3) -band 255);$info[$at+3]=[byte](($rest -shr 11) -band 255)
+        $codes=$codes+2
+    }
+    $info[0]=[byte]1
+    if($entrance -eq 0){$info[0]=[byte]2}
+    $info[1]=[byte]$entrance;$info[2]=[byte]$codes
+    [byte[]]$answer=[byte[]]::new(4+4*(($codes+1) -shr 1))
+    [Array]::Copy($info,0,$answer,0,$answer.Length)
+    return ,$answer
+}
+
+function Add-Frames{
+    # The frames of a part, counted from where the code of the whole program starts.
+    [OutputType([int])]
+    param([ScriptBytes]$frames,[ScriptPart]$part)
+    if($null -eq $part.Frames){return 0}
+    [byte[]]$data=$part.Frames.Data
+    for([int]$at=0;$at -lt $part.Frames.Count;$at=$at+16){
+        $null=Add-Number $frames ($part.At+[BitConverter]::ToInt32($data,$at))
+        $null=Add-Number $frames ($part.At+[BitConverter]::ToInt32($data,$at+4))
+        $null=Add-Number $frames ([BitConverter]::ToInt32($data,$at+8))
+        $null=Add-Number $frames ([BitConverter]::ToInt32($data,$at+12))
+    }
+    return 0
+}
+
+function Get-Unwinding{
+    # For each piece of code where it starts, where it ends and how to leave it, and behind that table the ways to leave.
+    # Pieces that are left the same way share one. $place is where all of it stands in memory.
+    [OutputType([ScriptBytes])]
+    param([ScriptBytes]$frames,[int]$place)
+    [int]$count=$frames.Count -shr 4
+    [ScriptBytes]$ways=New-Bytes 512
+    [ScriptBytes]$table=New-Bytes (12*$count+16)
+    [int[]]$known=[int[]]::new($count+1)
+    [int[]]$places=[int[]]::new($count+1)
+    [int]$kinds=0
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$size=[BitConverter]::ToInt32($frames.Data,16*$i+8)
+        [int]$held=[BitConverter]::ToInt32($frames.Data,16*$i+12)
+        [int]$k=0
+        while($k -lt $kinds -and $known[$k] -ne 2*$size+$held){$k=$k+1}
+        if($k -eq $kinds){
+            $kinds=$kinds+1
+            $known[$k]=2*$size+$held;$places[$k]=$ways.Count
+            [byte[]]$info=New-UnwindInfo 0 $size ($held -ne 0)
+            $null=Add-Bytes $ways $info $info.Length
+        }
+        $null=Add-Number $table (8192+[BitConverter]::ToInt32($frames.Data,16*$i))
+        $null=Add-Number $table (8192+[BitConverter]::ToInt32($frames.Data,16*$i+4))
+        $null=Add-Number $table ($place+12*$count+$places[$k])
+    }
+    $null=Add-Bytes $table $ways.Data $ways.Count
+    return $table
+}
 function Get-WindowsImage{
-    # A program for Windows. Behind the headers stand the names and the table of what it asks of kernel32.dll, the code, psc.sts
-    # and an empty list of addresses to correct: the code holds none, so Windows may put it anywhere. All of the
+    # A program for Windows. Behind the headers stand the names and the table of what it asks of kernel32.dll, the code, psc.sts,
+    # how to leave each piece of the code, and an empty list of addresses to correct: the code holds none, so Windows may put it anywhere. All of the
     # stack is there from the start, so that no function has to touch its pages in order.
     [OutputType([byte[]])]
-    param([byte[]]$code,[int]$entry,[byte[]]$catalog)
+    param([byte[]]$code,[int]$entry,[byte[]]$catalog,[ScriptBytes]$frames)
     [int]$count=0
     while((Get-WindowsName $count).Length -ne 0){$count=$count+1}
     # The table that Windows fills, how to fill it, its first form, then the names.
@@ -41924,20 +42094,23 @@ function Get-WindowsImage{
     [int]$codePages=Get-Whole $code.Length 12
     [int]$stsFile=$codeFile+(Get-Whole $code.Length 9)
     [int]$sts=8192+$codePages
-    [int]$lastFile=$stsFile+(Get-Whole $catalog.Length 9)
-    [int]$last=$sts+(Get-Whole $catalog.Length 12)
+    [int]$exitsFile=$stsFile+(Get-Whole $catalog.Length 9)
+    [int]$exits=$sts+(Get-Whole $catalog.Length 12)
+    [ScriptBytes]$leaving=Get-Unwinding $frames $exits
+    [int]$lastFile=$exitsFile+(Get-Whole $leaving.Count 9)
+    [int]$last=$exits+(Get-Whole $leaving.Count 12)
     [ScriptBytes]$head=New-Bytes 1024
-    # MZ, and at 60 where the rest starts. PE, x64, four parts, then a program that may lie above 2 GiB.
+    # MZ, and at 60 where the rest starts. PE, x64, five parts, then a program that may lie above 2 GiB.
     $null=Add-Number $head 23117
     for([int]$i=0;$i -lt 14;$i++){$null=Add-Number $head 0}
     $null=Add-Number $head 64
     $null=Add-Number $head 17744
-    $null=Add-Number $head (34404+4*65536)
+    $null=Add-Number $head (34404+5*65536)
     for([int]$i=0;$i -lt 3;$i++){$null=Add-Number $head 0}
     $null=Add-Number $head (240+34*65536)
     $null=Add-Number $head (523+14*65536)
     $null=Add-Number $head (Get-Whole $code.Length 9)
-    $null=Add-Number $head ((Get-Whole $imports.Count 9)+(Get-Whole $catalog.Length 9)+512)
+    $null=Add-Number $head ((Get-Whole $imports.Count 9)+(Get-Whole $catalog.Length 9)+(Get-Whole $leaving.Count 9)+512)
     $null=Add-Number $head 0
     $null=Add-Number $head (8192+$entry)
     $null=Add-Number $head 8192
@@ -41970,6 +42143,7 @@ function Get-WindowsImage{
         [int]$at=0
         [int]$long=0
         if($i -eq 1){$at=4096+$size;$long=40}
+        if($i -eq 3){$at=$exits;$long=12*($frames.Count -shr 4)}
         if($i -eq 5){$at=$last;$long=12}
         if($i -eq 12){$at=4096;$long=$size}
         $null=Add-Number $head $at
@@ -41978,12 +42152,14 @@ function Get-WindowsImage{
     $null=Add-Section $head '.idata' $imports.Count 4096 1024 1073741888
     $null=Add-Section $head '.text' $code.Length 8192 $codeFile 1610612768
     $null=Add-Section $head '.sts' $catalog.Length $sts $stsFile 1073741888
+    $null=Add-Section $head '.pdata' $leaving.Count $exits $exitsFile 1073741888
     $null=Add-Section $head '.reloc' 12 $last $lastFile 1107296320
     [byte[]]$image=[byte[]]::new($lastFile+512)
     [Array]::Copy($head.Data,0,$image,0,$head.Count)
     [Array]::Copy($imports.Data,0,$image,1024,$imports.Count)
     [Array]::Copy($code,0,$image,$codeFile,$code.Length)
     [Array]::Copy($catalog,0,$image,$stsFile,$catalog.Length)
+    [Array]::Copy($leaving.Data,0,$image,$exitsFile,$leaving.Count)
     [Array]::Copy($corrections.Data,0,$image,$lastFile,12)
     return ,$image
 }
@@ -42808,7 +42984,7 @@ function Get-Outline{
     [string]$text=$definition.Name+' { '
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         if($i -ne 0){$text=$text+'; '}
-        $text=$text+'['+(Get-TypeWord $definition.Types[$i])+']$'+$definition.Members[$i]
+        $text=$text+'['+(Get-TypeWord $definition.Members[$i].ResultReference)+']$'+$definition.Members[$i].Name
     }
     [ScriptNode]$method=$definition.Methods
     while($null -ne $method){
@@ -42957,7 +43133,7 @@ function Keep-Line{
             if(Test-List $type){$kind=Get-ItemType $type}
             else{
                 [ScriptDefinition]$definition=Get-Definition $shell $type
-                $kind=$definition.Types[$k]
+                $kind=$definition.Members[$k].ResultReference
                 $place=$definition.Places[$k]
                 if(-not (Test-Reference $kind)){continue}
             }
@@ -42981,7 +43157,7 @@ function Keep-Line{
             if(Test-List $type){$kind=Get-ItemType $type}
             else{
                 [ScriptDefinition]$definition=Get-Definition $shell $type
-                $kind=$definition.Types[$k]
+                $kind=$definition.Members[$k].ResultReference
                 $place=$definition.Places[$k]
                 if(-not (Test-Reference $kind)){continue}
             }
@@ -43985,9 +44161,9 @@ function New-PscWindowsX64Object([PscX64Function[]]$Functions,[PscX64IrPlan[]]$P
         }
         $code.Write($bytes)
         $first=$Plans[$i].Steps[0].Instruction;if($null -eq $first -or $first.Op -cne 'sub-rsp32'){continue}
-        # Every frame is one subtraction of seven bytes. UNWIND_INFO version 1 with UWOP_ALLOC_LARGE, the size in eights.
+        # Every frame is one subtraction of seven bytes.
         $size=[int]$first.Imm;if($size -gt 4080){throw 'A Windows frame past 4,080 bytes would need a stack probe'}
-        $here=[int]$unwind.Position;$unwind.Write([byte[]]@(1,7,2,0,7,1));$unwind.Write([BitConverter]::GetBytes([uint16]($size -shr 3)))
+        $here=[int]$unwind.Position;$unwind.Write((New-UnwindInfo 7 $size $false))
         foreach($word in $from,($from+$bytes.Length),$here){
             $moved=[PscX64Fixup]::new();$moved.At=[int]$table.Position;$moved.Symbol='PscText';if($word -eq $here -and $moved.At % 12 -eq 8){$moved.Symbol='PscUnwind'};$tableFixups.Add($moved);$table.Write([BitConverter]::GetBytes([int]$word))
         }
