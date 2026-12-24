@@ -1275,6 +1275,69 @@ jobs:
           # What does not fit an int stops, and the object is as it was.
           said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Acme.dll'" '$c=[Acme.Counter]::new(2147483647)' '$c.Add(1)' '$c.Count' | ./runspace)" || true
           [[ "$said" == *'The result does not fit an int.'* && "$said" == *'PSC> 2147483647'* ]]
+          # Static members begin when .NET says: before the first use of a class, or of one of them. Two classes here ask each other,
+          # and one stops while it begins, and .NET does not try that one again.
+          cat > self/net/starts.cs <<'CS'
+          namespace Starts {
+              public class A { public static int X = B.Y + 1; public static string Log = "a"; static A() { Log = Log + "A"; } public static int Get() { return X; } }
+              public class B { public static int Y = A.X + 10; public static int Get() { return Y; } }
+              public class Node { public int V; public Node Next; public Node(int v, Node n) { V = v; Next = n; } }
+              public class Keep {
+                  public static Node Head; static int count; public static long Total = 5; public static int[] Table = Make(6); private static string word = "w";
+                  static int[] Make(int n) { var a = new int[n]; for (int i = 0; i < n; i++) a[i] = i * i; return a; }
+                  public static int Add(int v) { Head = new Node(v, Head); count++; Total += v; return count; }
+                  public static int Sum() { int s = 0; for (var n = Head; n != null; n = n.Next) s += n.V; return s; }
+                  public static string Word(string w) { string o = word; word = w + o; return o; }
+                  public static int At(int i) { return Table[i]; }
+                  public static bool Flag = true; public static uint Big = 4000000000; public static byte Small = 200; public static double D = 2.5; public static char C = 'q'; static long[] wide = { 1, -2, 3000000000 }; static bool[] flags = { true, false, true, true, false, true, true, true, true }; static string[] names = { "zero", "one" };
+                  public static long Pick(int i) { return wide[i] + (flags[i] ? 1 : 0) + names[i & 1].Length; }
+              }
+              public class Bad { public static int[] T = new int[2]; public static int Z = Fail(5); static int Fail(int i) { return T[i]; } public static int Get() { return Z; } public Bad() { } public int One() { return 1; } }
+              public class Uses { public static int Both() { return A.Get() + B.Get() + Keep.Table[3]; } public static void Set(int v) { Keep.Total = v; Keep.Head = new Node(v, null); } }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/starts.cs) -OutputAssembly self/net/Starts.dll -OutputType Library"
+          cat > self/net/starts.ps1 <<'PS'
+          Add-Type -Path 'net/Starts.dll'
+          [Starts.Uses]::Both()
+          [Starts.A]::X
+          [Starts.B]::Y
+          [Starts.A]::Log
+          [Starts.Keep]::Add(4)
+          [Starts.Keep]::Add(5)
+          [Starts.Keep]::Add(6)
+          [Starts.Keep]::Sum()
+          [Starts.Keep]::Total
+          [Starts.Keep]::Total=100
+          [Starts.Keep]::Total+=11
+          [Starts.Keep]::Add(1)
+          [Starts.Keep]::Total
+          [Starts.Keep]::Word('x')
+          [Starts.Keep]::Word('y')
+          [Starts.Keep]::Word('z')
+          [Starts.Keep]::At(5)
+          [Starts.Keep]::Table[4]
+          [Starts.Keep]::Table=[int[]]@(7,8)
+          [Starts.Keep]::At(1)
+          [Starts.Keep]::Flag
+          [Starts.Keep]::Big
+          [Starts.Keep]::Small
+          [Starts.Keep]::D
+          [Starts.Keep]::C
+          $n=[Starts.Keep]::Head
+          $n.V
+          [Starts.Uses]::Set(9)
+          [Starts.Keep]::Pick(1)
+          [Starts.Keep]::Pick(2)
+          [Starts.Keep]::Sum()
+          $n.Next.V
+          [Starts.Keep]::Head.V
+          PS
+          said="$(cd self; ./runspace < net/starts.ps1 | sed 's/^\(PSC> \)*//; /^Starts\.[A-Za-z]* { /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/starts.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 28
+          said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Starts.dll'" '[Starts.Bad]::Get()' '[Starts.Bad]::Get()' '[Starts.Bad]::new().One()' | ./runspace)" || true
+          test "$(printf '%s\n' "$said" | grep -c 'This index is outside the array.')" = 1; [[ "$said" == *'Starts.Bad did not begin'*'PSC> 1'* ]]
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
