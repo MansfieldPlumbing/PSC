@@ -12202,7 +12202,14 @@ class ScriptLoose{
     [bool[]]$Code
     # Whether a method calls one that a class below may replace. Which one runs is known only then.
     [bool[]]$Open
-}class ScriptAssembly{
+}class ScriptOutside{
+    # What a token of a type means: the assembly that has it and the row there, or no assembly where none is known. Object, text and
+    # the numbers are types of STS, whichever assembly speaks of them.
+    [ScriptAssembly]$From
+    [int]$Row
+    [ScriptTypeReference]$Plain
+}
+class ScriptAssembly{
     # An assembly of .NET that a runspace took in: its image, and its classes by their rows in the metadata. A class is there once
     # something has named it.
     [string]$Path
@@ -12215,8 +12222,15 @@ class ScriptLoose{
     # row and the numbers of those types. The open one is a type of STS too, which every made type refers to.
     [Collections.Generic.Dictionary[string,ScriptTaken]]$Made
     [ScriptTypeReference[]]$Open
-    # Which row of its own a reference to a member means.
+    # Which row a reference to a member means, in this assembly or the one that has its type, and which types its tokens mean.
     [Collections.Generic.Dictionary[int,int]]$Rows
+    [Collections.Generic.Dictionary[int,ScriptOutside]]$Outsides
+    # The rows of its types by name, and whether this is the assembly that has object and the numbers.
+    [Collections.Generic.Dictionary[string,int]]$Names
+    [bool]$Core
+    # Which assembly it sends on to for a type, once somebody asked, and the names of assemblies that were looked for beside it.
+    [Collections.Generic.Dictionary[string,string]]$Forwards
+    [Collections.Generic.List[string]]$Asked
     # Why a type stays out, once somebody asked.
     [string[]]$Reasons
     # A small one is compiled at once, and says what is not ready.
@@ -39177,6 +39191,14 @@ class PscNativeMethodImplementation{
 class PscNativeInterfaceImplementation{
     [PscNativeHandle]$Interface
 }
+class PscNativeAssemblyReference{
+    [PscNativeHandle]$Name
+}
+class PscNativeExportedType{
+    [PscNativeHandle]$Namespace
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Implementation
+}
 class PscNativeTypeReference{
     [PscNativeHandle]$ResolutionScope
     [PscNativeHandle]$Name
@@ -39448,6 +39470,18 @@ class PscNativeMetadataReader{
         return $all
     }
     [bool] get_IsAssembly(){return $this.Rows[32] -eq 1}
+    [PscNativeHandle[]] get_ExportedTypes(){return $this.Every(39)}
+    [PscNativeExportedType] GetExportedType([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,39)
+        [PscNativeExportedType]$made=[PscNativeExportedType]::new()
+        $made.Name=$this.Refer(39,$row,2);$made.Namespace=$this.Refer(39,$row,3);$made.Implementation=$this.Refer(39,$row,4)
+        return $made
+    }
+    [PscNativeAssemblyReference] GetAssemblyReference([PscNativeHandle]$handle){
+        [PscNativeAssemblyReference]$made=[PscNativeAssemblyReference]::new()
+        $made.Name=$this.Refer(35,$this.Open($handle,35),6)
+        return $made
+    }
     [PscNativeHandle[]] get_TypeDefinitions(){return $this.Every(2)}
     [PscNativeHandle[]] get_MethodDefinitions(){return $this.Every(6)}
     [PscNativeHandle[]] get_FieldDefinitions(){return $this.Every(4)}
@@ -39666,6 +39700,10 @@ class PscNativeFile{
         [Array]::Copy($data,0,$all,0,$size)
         return $all
     }
+    static [bool] Exists([string]$path){
+        [byte[]]$name=Get-Utf8 $path
+        return (Read-PscNativeFile $name ([byte[]]::new(1))) -ge 0
+    }
     static [PscNativeFileStream] OpenRead([string]$path){return [PscNativeFileStream]::new([PscNativeFile]::ReadAllBytes($path))}
 }
 class PscNativeFileStream{
@@ -39758,7 +39796,7 @@ function Get-NetNames{
         'Reflection.Metadata.SignatureHeader','Reflection.Metadata.SignatureKind','Reflection.Metadata.SignatureTypeCode',
         'Reflection.Metadata.HandleKind','Reflection.Metadata.MemberReferenceKind','Reflection.Metadata.ExceptionRegion',
         'Reflection.Metadata.ExceptionRegionKind','Reflection.Metadata.MethodBodyBlock','Reflection.Metadata.TypeLayout',
-        'Reflection.Metadata.ModuleDefinition','Reflection.Metadata.AssemblyDefinition','Reflection.Metadata.TypeDefinition',
+        'Reflection.Metadata.ModuleDefinition','Reflection.Metadata.AssemblyDefinition','Reflection.Metadata.AssemblyReference','Reflection.Metadata.ExportedType','Reflection.Metadata.TypeDefinition',
         'Reflection.Metadata.FieldDefinition','Reflection.Metadata.MethodDefinition','Reflection.Metadata.TypeReference',
         'Reflection.Metadata.MemberReference','Reflection.Metadata.InterfaceImplementation','Reflection.Metadata.MethodImplementation','Reflection.Metadata.StandaloneSignature',
         'Reflection.Metadata.Constant','Reflection.Metadata.CustomAttribute','Reflection.Metadata.TypeSpecification',
@@ -50480,6 +50518,11 @@ function Add-Contracts{
         if($held -eq 1){
             $function.Parameters[0]='this';$function.ParameterTypes[0]=$definition.Type
             if(Test-Struct $definition.Type){$function.ParameterTypes[0]=New-PlaceType $definition.Type}
+            if($definition.Taken -ne 0 -and $null -ne $definition.Item){
+                # The methods of a text work on the text, and those of a number on the place where it stands.
+                $function.ParameterTypes[0]=$definition.Item
+                if(-not (Test-Reference $definition.Item)){$function.ParameterTypes[0]=New-PlaceType $definition.Item}
+            }
         }
         [ScriptNode]$parameter=$method.First
         for([int]$i=$held;$null -ne $parameter;$i++){$function.Parameters[$i]=$parameter.Name;$function.ParameterTypes[$i]=$parameter.Type;$parameter=$parameter.Next}
@@ -52155,7 +52198,8 @@ function Read-Needs{
     param([string]$path)
     [ScriptNeeds]$needs=[ScriptNeeds]::new()
     [ScriptAssembly]$from=[ScriptAssembly]::new()
-    $from.Path=$path
+    # The line that names the file goes while this works.
+    $from.Path=Get-Part $path 0 $path.Length
     $needs.From=$from
     $needs.Names=[Collections.Generic.List[string]]::new();$needs.Known=[Collections.Generic.Dictionary[string,int]]::new()
     if(-not (Open-Assembly $from)){return $null}
@@ -52399,12 +52443,137 @@ function Add-Scope{
     [ScriptLoose]::Scopes.Add($scope)
     return [ScriptLoose]::Scopes.Count
 }
+function Find-NamedRow{
+    # The row of the type with exactly this name, or 0.
+    [OutputType([int])]
+    param([ScriptAssembly]$from,[string]$name)
+    if($null -eq $from.Names){
+        $from.Names=[Collections.Generic.Dictionary[string,int]]::new()
+        for([int]$row=2;$row -lt $from.Classes.Length;$row++){
+            [string]$one=Get-NetReference $from ([Reflection.Metadata.EntityHandle][Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))
+            if(-not $from.Names.ContainsKey($one)){$from.Names.Add($one,$row)}
+        }
+    }
+    if($from.Names.ContainsKey($name)){return $from.Names[$name]}
+    return 0
+}
+function Get-PlainType{
+    # The type of STS that .NET calls by this name, or nothing.
+    [OutputType([ScriptTypeReference])]
+    param([string]$name)
+    if($name.Length -gt 14 -or -not (Test-Front $name 'System.')){return $null}
+    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.IntPtr','System.Double','System.String')
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Text)
+    for([int]$i=0;$i -lt $names.Length;$i++){if($name -ceq $names[$i]){return New-Type $kinds[$i]}}
+    if($name -ceq 'System.Object'){return New-ClrType 'object'}
+    return $null
+}
+function Find-Outside{
+    # What a token of a type means, for every token that is no made type.
+    [OutputType([ScriptOutside])]
+    param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$handle)
+    [int]$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($handle)
+    if($from.Outsides.ContainsKey($token)){return $from.Outsides[$token]}
+    [ScriptOutside]$found=[ScriptOutside]::new()
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
+        $found.From=$from;$found.Row=$token -band 0xffffff
+        if($from.Core){$found.Plain=Get-PlainType (Get-NetReference $from $handle)}
+    }
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){
+        [string]$name=Get-NetReference $from $handle
+        $found.Plain=Get-PlainType $name
+        [bool]$again=$true
+        while($again){
+            for([int]$i=0;$i -lt $from.Shell.AssemblyCount -and $found.Row -eq 0;$i++){
+                [ScriptAssembly]$other=[ScriptLoose]::Assemblies[$i]
+                if([object]::ReferenceEquals($other,$from)){continue}
+                [int]$row=Find-NamedRow $other $name
+                if($row -ne 0){$found.From=$other;$found.Row=$row}
+            }
+            $again=$false
+            if($found.Row -eq 0 -and $null -eq $found.Plain){$again=Import-Beside $from $handle $name}
+        }
+        # A plain type is known without its assembly. One that comes later may still have its methods.
+        if($found.Row -eq 0){return $found}
+    }
+    $from.Outsides.Add($token,$found)
+    return $found
+}
+function Import-Beside{
+    # Take in the assembly that a reference names when it stands in the same folder, and the one that it sends on to for this type. The
+    # answer is whether there was one that nobody had asked for before.
+    [OutputType([bool])]
+    param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$handle,[string]$type)
+    $scope=(Get-Metadata $from).GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$handle).ResolutionScope
+    while($scope.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){$scope=(Get-Metadata $from).GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$scope).ResolutionScope}
+    if($scope.Kind -ne [Reflection.Metadata.HandleKind]::AssemblyReference){return $false}
+    [string]$name=(Get-Metadata $from).GetString((Get-Metadata $from).GetAssemblyReference([Reflection.Metadata.AssemblyReferenceHandle]$scope).Name)
+    [int]$cut=$from.Path.Length
+    while($cut -gt 0){if([int]$from.Path[$cut-1] -eq 47 -or [int]$from.Path[$cut-1] -eq 92){break};$cut=$cut-1}
+    [string]$folder=Get-Part $from.Path 0 $cut
+    # One that has the type nowhere sends on at most to one more.
+    for([int]$hop=0;$hop -lt 3 -and $name.Length -ne 0;$hop++){
+        [string]$path=$folder+$name+'.dll'
+        [ScriptAssembly]$there=$null
+        for([int]$i=0;$i -lt $from.Shell.AssemblyCount;$i++){if([ScriptLoose]::Assemblies[$i].Path -ceq $path){$there=[ScriptLoose]::Assemblies[$i]}}
+        if($null -eq $there){
+            if($from.Asked.Contains($name)){return $false}
+            $from.Asked.Add($name)
+            if(-not [IO.File]::Exists($path)){return $false}
+            if((Import-Quiet $from.Shell $path) -eq 0){return $false}
+            $there=[ScriptLoose]::Assemblies[$from.Shell.AssemblyCount-1]
+            if((Find-NamedRow $there $type) -ne 0){return $true}
+        }
+        $name=Get-Forward $there $type
+    }
+    return $false
+}
+function Get-Forward{
+    # The name of the assembly that this one says has a type, or nothing. The outermost type stands for those inside it.
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[string]$type)
+    if($null -eq $from.Forwards){
+        $from.Forwards=[Collections.Generic.Dictionary[string,string]]::new()
+        foreach($handle in (Get-Metadata $from).ExportedTypes){
+            $sent=(Get-Metadata $from).GetExportedType($handle)
+            if($sent.Implementation.Kind -ne [Reflection.Metadata.HandleKind]::AssemblyReference){continue}
+            [string]$space=(Get-Metadata $from).GetString($sent.Namespace)
+            [string]$whole=(Get-Metadata $from).GetString($sent.Name)
+            if($space.Length -ne 0){$whole=$space+'.'+$whole}
+            if(-not $from.Forwards.ContainsKey($whole)){$from.Forwards.Add($whole,(Get-Metadata $from).GetString((Get-Metadata $from).GetAssemblyReference([Reflection.Metadata.AssemblyReferenceHandle]$sent.Implementation).Name))}
+        }
+    }
+    [int]$ends=0
+    while($ends -lt $type.Length){if([int]$type[$ends] -eq 43){break};$ends=$ends+1}
+    [string]$outer=Get-Part $type 0 $ends
+    if($from.Forwards.ContainsKey($outer)){return $from.Forwards[$outer]}
+    return ''
+}
+function Import-Quiet{
+    # An assembly whose types are there for others from now on.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$path)
+    [ScriptAssembly]$from=[ScriptAssembly]::new()
+    # The line that names the file goes, its assembly stays.
+    $from.Path=Get-Part $path 0 $path.Length;$from.Shell=$shell
+    if(-not (Open-Assembly $from)){return 0}
+    [int]$types=(Get-Metadata $from).TypeDefinitions.Count
+    $from.Classes=[ScriptTaken[]]::new($types+1);$from.Reasons=[string[]]::new($types+1)
+    $null=Add-Tables $from
+    if($shell.AssemblyCount -eq [ScriptLoose]::Assemblies.Length){[Console]::WriteLine('The prompt holds 64 assemblies for now.');return 0}
+    [ScriptLoose]::Assemblies[$shell.AssemblyCount]=$from
+    $shell.AssemblyCount=$shell.AssemblyCount+1
+    return 1
+}
 function Add-Tables{
     [OutputType([int])]
     param([ScriptAssembly]$from)
     $from.Made=[Collections.Generic.Dictionary[string,ScriptTaken]]::new()
+    $from.Outsides=[Collections.Generic.Dictionary[int,ScriptOutside]]::new()
+    $from.Asked=[Collections.Generic.List[string]]::new()
     $from.Rows=[Collections.Generic.Dictionary[int,int]]::new()
     $from.Open=[ScriptTypeReference[]]::new($from.Classes.Length)
+    $from.Core=(Find-NamedRow $from 'System.Object') -ne 0
     return 1
 }
 function Test-OpenType{
@@ -52498,11 +52667,15 @@ function Find-Made{
     return New-Taken $from $row $given $key
 }
 function Get-Taken{
-    # The class behind a token of a type, or nothing where it is of another assembly, no class, or stayed out.
+    # The class behind a token of a type, or nothing where its assembly is not here, or it stayed out.
     [OutputType([ScriptTaken])]
     param([ScriptScope]$scope,[Reflection.Metadata.EntityHandle]$handle)
     [ScriptAssembly]$from=$scope.Class.From
-    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){return Find-Taken $from ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($handle) -band 0xffffff)}
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition -or $handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){
+        [ScriptOutside]$means=Find-Outside $from $handle
+        if($null -eq $means.From){return $null}
+        return Find-Taken $means.From $means.Row
+    }
     if($handle.Kind -ne [Reflection.Metadata.HandleKind]::TypeSpecification){return $null}
     [PscCliTypeSignature]$type=[PscCliAcquisition]::Specification((Get-Metadata $from),[Reflection.Metadata.TypeSpecificationHandle]$handle)
     return Get-MadeTaken $scope $type
@@ -52512,28 +52685,32 @@ function Get-MadeTaken{
     [OutputType([ScriptTaken])]
     param([ScriptScope]$scope,[PscCliTypeSignature]$type)
     if([int]$type.Kind -ne 21){return $null}
-    if($type.Parts[0].Referent.Kind -ne [Reflection.Metadata.HandleKind]::TypeDefinition){return $null}
+    [ScriptOutside]$means=Find-Outside $scope.Class.From $type.Parts[0].Referent
+    if($null -eq $means.From){return $null}
     [ScriptTypeReference[]]$given=[ScriptTypeReference[]]::new($type.Parts.Length-1)
     for([int]$i=0;$i -lt $given.Length;$i++){
         if((Get-TypeFault $scope $type.Parts[$i+1]).Length -ne 0){return $null}
         $given[$i]=Get-AcquiredType $scope $type.Parts[$i+1]
     }
-    return Find-Made $scope.Class.From ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($type.Parts[0].Referent) -band 0xffffff) $given
+    return Find-Made $means.From $means.Row $given
 }
 function Test-SameSign{
-    # Whether two types of signatures of one assembly are the same.
+    # Whether two types of signatures, each of its own assembly, are the same.
     [OutputType([bool])]
-    param([PscCliTypeSignature]$left,[PscCliTypeSignature]$right)
+    param([ScriptAssembly]$here,[PscCliTypeSignature]$left,[ScriptAssembly]$there,[PscCliTypeSignature]$right)
     if([int]$left.Kind -ne [int]$right.Kind -or $left.ParameterIndex -ne $right.ParameterIndex){return $false}
-    if([int]$left.Kind -eq 64){return [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($left.Referent) -eq [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($right.Referent)}
+    if([int]$left.Kind -eq 64){
+        if([object]::ReferenceEquals($here,$there) -and [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($left.Referent) -eq [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($right.Referent)){return $true}
+        return (Get-NetReference $here $left.Referent) -ceq (Get-NetReference $there $right.Referent)
+    }
     if($null -eq $left.Parts){return $null -eq $right.Parts}
     if($null -eq $right.Parts){return $false}
     if($left.Parts.Length -ne $right.Parts.Length){return $false}
-    for([int]$i=0;$i -lt $left.Parts.Length;$i++){if(-not (Test-SameSign $left.Parts[$i] $right.Parts[$i])){return $false}}
+    for([int]$i=0;$i -lt $left.Parts.Length;$i++){if(-not (Test-SameSign $here $left.Parts[$i] $there $right.Parts[$i])){return $false}}
     return $true
 }
 function Find-DeclaredRow{
-    # The token of the field or method that a reference to a member means, when the type it names stands in this assembly, or 0.
+    # The token of the field or method that a reference to a member means, in the assembly that has the type it names, or 0.
     [OutputType([int])]
     param([ScriptAssembly]$from,[int]$token)
     if($null -eq $from.Rows){$from.Rows=[Collections.Generic.Dictionary[int,int]]::new()}
@@ -52546,18 +52723,26 @@ function Find-DeclaredRow{
         [PscCliTypeSignature]$type=[PscCliAcquisition]::Specification((Get-Metadata $from),[Reflection.Metadata.TypeSpecificationHandle]$owner)
         if([int]$type.Kind -eq 21){$owner=$type.Parts[0].Referent}
     }
-    if($owner.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
-        $holder=(Get-Metadata $from).GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$owner)
+    [ScriptAssembly]$other=$null
+    if($owner.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){$other=$from}
+    if($owner.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference -and $null -ne $from.Outsides){
+        [ScriptOutside]$means=Find-Outside $from $owner
+        $other=$means.From
+        if($null -eq $other){return 0}
+        $owner=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x02000000 -bor $means.Row)
+    }
+    if($null -ne $other){
+        $holder=(Get-Metadata $other).GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$owner)
         if($member.CallingConvention.Kind -eq [Reflection.Metadata.SignatureKind]::Field){
-            foreach($field in $holder.GetFields()){if((Get-Metadata $from).GetString((Get-Metadata $from).GetFieldDefinition($field).Name) -ceq $member.Name){$found=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field)}}
+            foreach($field in $holder.GetFields()){if((Get-Metadata $other).GetString((Get-Metadata $other).GetFieldDefinition($field).Name) -ceq $member.Name){$found=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field)}}
         }
         else{
             foreach($method in $holder.GetMethods()){
-                if((Get-Metadata $from).GetString((Get-Metadata $from).GetMethodDefinition($method).Name) -cne $member.Name){continue}
-                [PscCliMemberOperand]$other=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.EntityHandle]$method)
-                if($other.GenericArity -ne $member.GenericArity -or $other.Parameters.Length -ne $member.Parameters.Length){continue}
-                [bool]$same=Test-SameSign $other.Type $member.Type
-                for([int]$i=0;$i -lt $member.Parameters.Length;$i++){if(-not (Test-SameSign $other.Parameters[$i] $member.Parameters[$i])){$same=$false}}
+                if((Get-Metadata $other).GetString((Get-Metadata $other).GetMethodDefinition($method).Name) -cne $member.Name){continue}
+                [PscCliMemberOperand]$stated=[PscCliAcquisition]::Member((Get-Metadata $other),[Reflection.Metadata.EntityHandle]$method)
+                if($stated.GenericArity -ne $member.GenericArity -or $stated.Parameters.Length -ne $member.Parameters.Length){continue}
+                [bool]$same=Test-SameSign $other $stated.Type $from $member.Type
+                for([int]$i=0;$i -lt $member.Parameters.Length;$i++){if(-not (Test-SameSign $other $stated.Parameters[$i] $from $member.Parameters[$i])){$same=$false}}
                 if($same){$found=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$method)}
             }
         }
@@ -52646,11 +52831,13 @@ function New-Taken{
         if($taken.Type.GenericParameters.Length -ne $many){$reason='it is made from other types, and nothing says which'}
         else{$reason=Get-ClassFault $taken.Scope $taken.Type}
         if($reason.Length -eq 0 -and $many -ne 0){$reason=Get-GivenFault $from $taken.Type $given}
-        if($reason.Length -eq 0 -and -not $taken.Type.BaseType.IsNil -and ((Get-AboveRow $taken.Type) -ne 0 -or $taken.Type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification)){
+        [string]$over='System.Object'
+        if(-not $taken.Type.BaseType.IsNil){$over=Get-NetReference $from $taken.Type.BaseType}
+        if($reason.Length -eq 0 -and $over -cne 'System.Object' -and $over -cne 'System.ValueType' -and $over -cne 'System.Enum'){
             $taken.Above=Get-Taken $taken.Scope $taken.Type.BaseType
             if($null -eq $taken.Above){
                 $reason='its base class '+(Get-NetReference $from $taken.Type.BaseType)+' stayed out'
-                if((Get-AboveRow $taken.Type) -ne 0){$reason=$reason+': '+$from.Reasons[(Get-AboveRow $taken.Type)]}
+                if($taken.Type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){$reason=$reason+': '+$from.Reasons[(Get-AboveRow $taken.Type)]}
             }
         }
     }catch{$reason=$_.Exception.Message}
@@ -52676,6 +52863,7 @@ function New-Taken{
     }
     [ScriptDefinition]$definition=[ScriptDefinition]::new()
     $definition.Title=$title
+    if($from.Core -and $key.Length -eq 0){$definition.Item=Get-PlainType $name}
     $definition.Name=$name;$definition.Type=New-DefinitionType $name
     $definition.Type.Definition.Source=$from.Path
     [string]$base=''
@@ -53141,15 +53329,9 @@ function Import-Assembly{
     # in whole, and what cannot be taken in is named, with the reason.
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$path)
-    [ScriptAssembly]$from=[ScriptAssembly]::new()
-    $from.Path=$path;$from.Shell=$shell
-    if(-not (Open-Assembly $from)){return 0}
-    [int]$types=(Get-Metadata $from).TypeDefinitions.Count
-    $from.Classes=[ScriptTaken[]]::new($types+1);$from.Reasons=[string[]]::new($types+1)
-    $null=Add-Tables $from
-    if($shell.AssemblyCount -eq [ScriptLoose]::Assemblies.Length){[Console]::WriteLine('The prompt holds 64 assemblies for now.');return 0}
-    [ScriptLoose]::Assemblies[$shell.AssemblyCount]=$from
-    $shell.AssemblyCount=$shell.AssemblyCount+1
+    if((Import-Quiet $shell $path) -eq 0){return 0}
+    [ScriptAssembly]$from=[ScriptLoose]::Assemblies[$shell.AssemblyCount-1]
+    [int]$types=$from.Classes.Length-1
     if($types -gt 65){return 1}
     # The first type is the module itself.
     $from.Small=$true
@@ -53314,7 +53496,7 @@ function Get-ClassFault{
 
 
     if($type.BaseType.IsNil){return 'it has no base class'}
-    if((Get-AboveRow $type) -ne 0){return ''}
+
     if($type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){
         [PscCliTypeSignature]$above=[PscCliAcquisition]::Specification((Get-Metadata $scope.Class.From),[Reflection.Metadata.TypeSpecificationHandle]$type.BaseType)
         return Get-TypeFault $scope $above
@@ -53330,7 +53512,7 @@ function Get-ClassFault{
         if($under.Length -ne 0){return 'its numbers are '+$under}
         return ''
     }
-    if($base -cne 'System.Object'){return 'its base class is '+$base+', and that is in another assembly'}
+    if($base -cne 'System.Object' -and $null -eq (Find-Outside $scope.Class.From $type.BaseType).From){return 'its base class is '+$base+', and that is in another assembly'}
 
     return ''
 }
@@ -53375,7 +53557,7 @@ function Get-TypeFault{
         ([Reflection.Metadata.SignatureTypeCode]::ByReference) {return Get-TypeFault $scope $type.Parts[0]}
         ([Reflection.Metadata.SignatureTypeCode]::Pointer) {return 'a pointer'}
         ([Reflection.Metadata.SignatureTypeCode]::GenericTypeInstance) {
-            if($type.Parts[0].Referent.Kind -ne [Reflection.Metadata.HandleKind]::TypeDefinition){return (Get-NetReference $scope.Class.From $type.Parts[0].Referent)+' made from other types'}
+            if($null -eq (Find-Outside $scope.Class.From $type.Parts[0].Referent).From){return (Get-NetReference $scope.Class.From $type.Parts[0].Referent)+' made from other types'}
             for([int]$i=1;$i -lt $type.Parts.Length;$i++){
                 [string]$part=Get-TypeFault $scope $type.Parts[$i]
                 if($part.Length -ne 0){return (Get-NetReference $scope.Class.From $type.Parts[0].Referent)+' made from '+$part}
@@ -53392,7 +53574,8 @@ function Get-TypeFault{
             return 'a parameter of its method'
         }
         ([Reflection.Metadata.SignatureTypeCode]::TypeHandle) {
-            if($type.Referent.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){if($null -ne (Find-Taken $scope.Class.From ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($type.Referent) -band 0xffffff))){return ''}}
+            if($null -ne (Find-Outside $scope.Class.From $type.Referent).Plain){return ''}
+            if($null -ne (Get-Taken $scope $type.Referent)){return ''}
             return Get-NetReference $scope.Class.From $type.Referent
         }
     }
@@ -53422,7 +53605,11 @@ function Get-AcquiredType{
     if($kind -eq 30){return $scope.Given[$type.ParameterIndex]}
     if($kind -eq 21){return (Get-MadeTaken $scope $type).Definition.Type}
     if($kind -eq 29){return New-ListType (Get-AcquiredType $scope $type.Parts[0])}
-    if($kind -eq 64){return (Find-Taken $scope.Class.From ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($type.Referent) -band 0xffffff)).Definition.Type}
+    if($kind -eq 64){
+        [ScriptOutside]$means=Find-Outside $scope.Class.From $type.Referent
+        if($null -ne $means.Plain){return $means.Plain}
+        return (Find-Taken $means.From $means.Row).Definition.Type
+    }
     return New-ClrType 'object'
 }
 function New-FarCell{
@@ -54584,10 +54771,7 @@ function Get-CilType{
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[int]$token)
     [ScriptAssembly]$from=$scope.Class.From
     $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)
-    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
-        [ScriptTaken]$taken=Find-Taken $from ($token -band 0xffffff)
-        if($null -ne $taken){return $taken.Definition.Type}
-    }
+
     if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){
         [PscCliTypeSignature]$made=$null
         try{$made=[PscCliAcquisition]::Specification((Get-Metadata $from),[Reflection.Metadata.TypeSpecificationHandle]$handle)}catch{return Set-DraftFault $draft $node $_.Exception.Message}
@@ -54595,12 +54779,11 @@ function Get-CilType{
         if($reason.Length -ne 0){return Set-DraftFault $draft $node ('it uses '+$reason)}
         return Get-AcquiredType $scope $made
     }
-    [string]$name=Get-NetReference $from $handle
-    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.IntPtr','System.Double','System.String')
-    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Text)
-    for([int]$i=0;$i -lt $names.Length;$i++){if($name -ceq $names[$i]){return New-Type $kinds[$i]}}
-    if($name -ceq 'System.Object'){return New-ClrType 'object'}
-    return Set-DraftFault $draft $node ('it uses '+$name)
+    [ScriptOutside]$means=Find-Outside $from $handle
+    if($null -ne $means.Plain){return $means.Plain}
+    [ScriptTaken]$taken=Get-Taken $scope $handle
+    if($null -ne $taken){return $taken.Definition.Type}
+    return Set-DraftFault $draft $node ('it uses '+(Get-NetReference $from $handle))
 }
 function Find-FarMember{
     # The field or method behind a token, with its class opened, or nothing where that is of another assembly or stayed out.
@@ -54618,6 +54801,7 @@ function Find-FarMember{
             $found.Class=Get-Taken $scope (Get-Metadata $from).GetMemberReference([Reflection.Metadata.MemberReferenceHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Parent
             if($null -eq $found.Class){return $null}
             $null=Open-Taken $found.Class
+            # Where the type has no such member itself, one above it has.
             if(($means -shr 24) -eq 4){$found.At=($means -band 0xffffff)-$found.Class.FirstField}else{$found.At=($means -band 0xffffff)-$found.Class.FirstMethod}
             return $found
         }catch{return $null}

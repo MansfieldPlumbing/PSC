@@ -2799,10 +2799,11 @@ jobs:
           # Show-Missing against the compiler, method by method: here, and on two assemblies that come with PowerShell.
           test "$(cd self; echo "Test-Missing -Path 'net/Many.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '550 of 550 methods compile, and Show-Missing is wrong about 0'
           test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '13 of 15 methods compile, and Show-Missing is wrong about 0'
-          said="$(cd self; echo "Test-Missing -Path '$home/Newtonsoft.Json.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
+          mkdir -p self/net/alone; cp "$home/Newtonsoft.Json.dll" "$home/System.Management.Automation.dll" self/net/alone/
+          said="$(cd self; echo "Test-Missing -Path 'net/alone/Newtonsoft.Json.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
           printf '%s\n' "$said"
           case "$said" in *' methods compile, and Show-Missing is wrong about 0') ;; *) exit 1;; esac
-          said="$(cd self; echo "Test-Missing -Path '$home/System.Management.Automation.dll'" | timeout 300 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
+          said="$(cd self; echo "Test-Missing -Path 'net/alone/System.Management.Automation.dll'" | timeout 300 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
           printf '%s\n' "$said"
           test "$(printf '%s\n' "$said" | sed -n 's/.* wrong about //p')" -le 12
 
@@ -3374,6 +3375,114 @@ jobs:
           said="$(cd self; ./runspace < net/faces.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/faces.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 32
+
+          # An assembly whose classes stand on those of another: base classes, interfaces, structs, enums, types made from types and
+          # references to places, each looked up by name in the assembly that has it. Only the first is asked for; the other stands
+          # beside it.
+          # Assemblies that name each other need names of their own, which Add-Type does not give.
+          cat > self/net/compile.ps1 <<'PS'
+          param([string]$name,[string[]]$others)
+          $null=Add-Type -TypeDefinition 'public class Warm{}'
+          $all=[Collections.Generic.List[Microsoft.CodeAnalysis.MetadataReference]]::new()
+          foreach($file in Get-ChildItem "$PSHOME/ref/*.dll"){$all.Add([Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile($file.FullName))}
+          foreach($one in $others){$all.Add([Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile("$PWD/self/net/$one.dll"))}
+          $tree=[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$PWD/self/net/$($name.ToLower()).cs"))
+          $kind=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary).WithOptimizationLevel('Release')
+          $made=[Microsoft.CodeAnalysis.FileSystemExtensions]::Emit([Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create($name,[Microsoft.CodeAnalysis.SyntaxTree[]]@($tree),$all,$kind),"$PWD/self/net/$name.dll")
+          if(-not $made.Success){throw "$($made.Diagnostics)"}
+          PS
+          cat > self/net/farbase.cs <<'CS'
+          namespace Far {
+            public enum Mood { Calm, Loud = 5 }
+            public struct Point { public int X, Y; public Point(int x, int y) { X = x; Y = y; } public int Sum() { return X + Y; } }
+            public interface ISay { string Say(); int Count { get; } }
+            public class Animal : ISay {
+              public static int Made; public string Name; protected int legs = 4; public Mood Mood;
+              public Animal(string name) { Name = name; Made++; }
+              public virtual string Say() { return Name + " says nothing"; }
+              public virtual int Legs() { return legs; }
+              public int Count { get { return Name.Length; } }
+              public string Twice() { return Say() + "/" + Say(); }
+              public void Move(ref Point p, int by) { p.X += by; }
+              public class Tag { public string Text = "tag"; }
+            }
+            public class Box<T> { public T Held; public Box(T held) { Held = held; } public T Get() { return Held; } public Box<T> Next; public static int Boxes; public U As<U>(U other) { Boxes++; return other; } }
+            public abstract class Shape { public abstract double Area(); public string Tell() { return GetType2() + (Area() > 10 ? " big" : " small"); } protected virtual string GetType2() { return "shape"; } }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 FarBase
+          cat > self/net/faruser.cs <<'CS'
+          namespace FarUser {
+            using Far;
+            public class Dog : Animal {
+              public Dog(string name) : base(name) { legs = 3; Mood = Mood.Loud; }
+              public override string Say() { return Name + " says woof " + ((int)Mood).ToString(); }
+              public override int Legs() { return base.Legs() + 10; }
+            }
+            public class Square : Shape { double side; public Square(double s) { side = s; } public override double Area() { return side * side; } protected override string GetType2() { return "square " + base.GetType2(); } }
+            public class Loud : ISay { public string Say() { return "LOUD"; } public int Count { get { return 99; } } }
+            public class Pair : Box<int> { public Box<string> Word; public Pair(int n, string s) : base(n) { Word = new Box<string>(s); } public string Both() { return Word.Get() + Get().ToString(); } }
+            public class Of {
+              public static string Talk() { Animal a = new Animal("cat"); Animal d = new Dog("rex"); return a.Twice() + "|" + d.Twice() + "|" + d.Legs().ToString() + a.Legs().ToString(); }
+              public static int Counts() { int c = Animal.Made; new Dog("a"); new Animal("b"); return Animal.Made - c; }
+              public static string Says(ISay s) { return s.Say() + s.Count.ToString(); }
+              public static string All() { return Says(new Loud()) + Says(new Dog("bo")) + Says(new Animal("x")); }
+              public static int Points() { Point p = new Point(3, 4); new Animal("m").Move(ref p, 10); Point q = p; q.Y = 100; return p.Sum() * 1000 + q.Sum(); }
+              public static string Boxes() { Box<Dog> b = new Box<Dog>(new Dog("in")); b.Next = new Box<Dog>(new Dog("next")); return b.Get().Name + b.Next.Held.Name + b.As<int>(7).ToString() + b.As("s") + Box<Dog>.Boxes.ToString() + new Pair(5, "p").Both(); }
+              public static string Shapes() { Shape s = new Square(2), t = new Square(4); return s.Tell() + "," + t.Tell(); }
+              public static string Tags() { Animal.Tag t = new Animal.Tag(); t.Text += "!"; return t.Text; }
+              public static bool Tests(object o) { return o is Animal && !(o is Dog); }
+              public static Animal Give(string n) { return new Dog(n); }
+              public static Point Spot(int n) { return new Point(n, n * 2); }
+              public static int Moods(Mood m) { switch (m) { case Mood.Loud: return 1; default: return 0; } }
+              public static int Heap() { Point[] all = new Point[3]; all[1] = new Point(5, 6); all[1].X++; return all[1].Sum() + all[0].Sum(); }
+            }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 FarUser FarBase
+          cat > self/net/far.ps1 <<'PS'
+          Add-Type -Path 'net/FarUser.dll'
+          [FarUser.Of]::Talk()
+          [FarUser.Of]::Counts()
+          [FarUser.Of]::All()
+          [FarUser.Of]::Points()
+          [FarUser.Of]::Boxes()
+          [FarUser.Of]::Shapes()
+          [FarUser.Of]::Tags()
+          $d=[FarUser.Of]::Give('spot')
+          $d.Say()
+          $d.Name
+          $d.Legs()
+          $d.Count
+          $d.Twice()
+          [FarUser.Of]::Tests($d)
+          [FarUser.Of]::Tests(5)
+          [FarUser.Of]::Says($d)
+          [FarUser.Of]::Says([FarUser.Loud]::new())
+          $p=[FarUser.Of]::Spot(4)
+          $p.X
+          $p.Sum()
+          [FarUser.Of]::Moods('Loud')
+          [FarUser.Of]::Heap()
+          $q=[FarUser.Pair]::new(3,'three')
+          $q.Both()
+          $q.Held
+          $q.Word.Held
+          $s=[FarUser.Square]::new(3)
+          $s.Tell()
+          $s.Area()
+          $d.Name='new'
+          $d.Say()
+          [Far.Animal]::Made -gt 3
+          $a=[Far.Animal]::new('late')
+          $a.Say()
+          [FarUser.Of]::Says($a)
+          [FarUser.Of]::Tests($a)
+          [Far.Mood]::Loud
+          PS
+          said="$(cd self; ./runspace < net/far.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/far.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 31
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
