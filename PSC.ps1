@@ -12268,6 +12268,9 @@ class ScriptMemberHandle{
     [bool]$Field
     [ScriptTypeReference[]]$Given
     [long]$Place
+    # The object that holds the code of a method that .NET writes while it runs, or 0, and the place of its function, from 1.
+    [long]$Resolver
+    [int]$Function
 }
 class ScriptSignCursor{
     # Where the reading of a signature in memory has come to, and where it ends.
@@ -12465,6 +12468,12 @@ class ScriptScope{
     [ScriptTypeReference[]]$Given
     # Whether the body gives the bare result of a method that may wait. See Add-AsideBody.
     [bool]$Aside
+    # Where the code of a method comes from that .NET wrote while it runs. Its tokens count what stands in a list there.
+    [long]$Resolver
+    # What such a token means, for the one instruction that has it.
+    [ScriptMemberHandle]$Meant
+    [ScriptTypeReference]$MeantType
+    [string]$MeantText
 }
 class ScriptFound{
     # What a token means: a field or a method, how far it stands behind the first of its class.
@@ -56959,14 +56968,14 @@ function Get-RuntimeAsks{
     # What .NET's own code asks its runtime, by class and method. One of the library QCall is known by the name it has there.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('T:get_IsInterface','T:get_IsValueType','T:get_IsPrimitive','T:get_IsTruePrimitive','T:get_IsNullable','T:get_IsByRefLike','T:get_IsArray','T:get_HasInstantiation','T:get_IsGenericTypeDefinition','T:get_IsConstructedGenericType','T:get_ContainsGenericVariables','T:get_MultiDimensionalArrayRank','H:get_IsTypeDesc','H:GetCorElementType','T:GetPrimitiveCorElementType','T:GetNumInstanceFieldBytes','T:get_HasDefaultConstructor',
+    [string[]]$names=[string[]]@('T:get_IsInterface','T:get_IsValueType','T:get_IsPrimitive','T:get_IsTruePrimitive','T:get_IsNullable','T:get_IsByRefLike','T:get_IsArray','T:get_HasInstantiation','T:get_IsGenericTypeDefinition','T:get_IsConstructedGenericType','T:get_ContainsGenericVariables','T:get_MultiDimensionalArrayRank','H:get_IsTypeDesc','Q:TypeHandle_GetCorElementType','N:GetValue','B:Box','B:Box_Nullable','Q:ReflectionInvocation_RunClassConstructor','starts','T:get_IsCollectible','Q:RuntimeFieldHandle_GetValue','Q:RuntimeFieldHandle_SetValue','Y:GetParentType','Y:IsDelegate','R:GetRuntimeType','T:GetPrimitiveCorElementType','T:GetNumInstanceFieldBytes','T:get_HasDefaultConstructor',
         'R:GetAttributes','R:GetToken','R:GetArrayRank','R:IsGenericVariable','R:GetGenericVariableIndex','R:ContainsGenericVariables','R:IsUnmanagedFunctionPointer','R:GetElementTypeHandle','R:GetFirstIntroducedMethod','R:GetNextIntroducedMethod','R:GetNumVirtuals','R:CompareCanonicalHandles','R:GetUtf8NameInternal',
-        'Q:RuntimeTypeHandle_GetFields','Q:RuntimeTypeHandle_GetInterfaces','Q:RuntimeTypeHandle_GetDeclaringTypeHandle','Q:RuntimeTypeHandle_GetInstantiation','Q:RuntimeTypeHandle_GetGenericTypeDefinition','Q:RuntimeTypeHandle_Instantiate','Q:RuntimeTypeHandle_MakeArray','Q:RuntimeTypeHandle_MakeSZArray','Q:RuntimeTypeHandle_MakeByRef','Q:RuntimeTypeHandle_MakePointer','Q:RuntimeTypeHandle_ConstructName','Q:RuntimeTypeHandle_GetNumVirtualsAndStaticVirtuals','Q:RuntimeTypeHandle_GetMethodAt','Q:RuntimeTypeHandle_GetConstraints','Q:RuntimeTypeHandle_GetDeclaringMethodForGenericParameter','Q:RuntimeTypeHandle_GetDeclaringTypeHandleForGenericVariable','Q:RuntimeTypeHandle_IsVisible',
+        'Q:RuntimeTypeHandle_InternalAlloc','Q:RuntimeTypeHandle_GetFields','Q:RuntimeTypeHandle_GetInterfaces','Q:RuntimeTypeHandle_GetDeclaringTypeHandle','Q:RuntimeTypeHandle_GetInstantiation','Q:RuntimeTypeHandle_GetGenericTypeDefinition','Q:RuntimeTypeHandle_Instantiate','Q:RuntimeTypeHandle_MakeArray','Q:RuntimeTypeHandle_MakeSZArray','Q:RuntimeTypeHandle_MakeByRef','Q:RuntimeTypeHandle_MakePointer','Q:RuntimeTypeHandle_ConstructName','Q:RuntimeTypeHandle_GetNumVirtualsAndStaticVirtuals','Q:RuntimeTypeHandle_GetMethodAt','Q:RuntimeTypeHandle_GetConstraints','Q:RuntimeTypeHandle_GetDeclaringMethodForGenericParameter','Q:RuntimeTypeHandle_GetDeclaringTypeHandleForGenericVariable','Q:RuntimeTypeHandle_IsVisible',
         'M:GetAttributes','M:GetImplAttributes','M:GetMethodTable','M:GetSlot','M:GetMethodDef','M:GetUtf8NameInternal','M:HasMethodInstantiation','M:GetStubIfNeededInternal','M:GetMethodFromCanonical','M:IsGenericMethodDefinition','M:IsTypicalMethodDefinition','M:GetGenericParameterCount','M:IsDynamicMethod','M:IsConstructor','M:IsAsyncMethod','M:IsCollectible',
         'Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+        'Q:ModuleHandle_GetDynamicMethod','Q:Delegate_BindToMethodInfo','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -56977,13 +56986,20 @@ function Find-RuntimeAsk{
     switch($scope.Class.Definition.Name){
         'System.Runtime.CompilerServices.MethodTable' {$short='T:'}
         'System.Runtime.CompilerServices.TypeHandle' {$short='H:'}
+        'System.Runtime.CompilerServices.CastHelpers' {$short='B:'}
+        'System.IRuntimeMethodInfo' {$short='N:'}
+        'System.IRuntimeFieldInfo' {$short='N:'}
+        'System.RuntimeType' {$short='Y:'}
         'System.RuntimeTypeHandle' {$short='R:'}
         'System.RuntimeMethodHandle' {$short='M:'}
         'System.RuntimeFieldHandle' {$short='F:'}
         'System.Reflection.MetadataImport' {$short='I:'}
+        'System.Reflection.Emit.DynamicMethod' {$short='D:'}
     }
     if($null -ne $method.Cil){
-        if($short -cne 'T:' -and ($short -cne 'H:' -or $method.Name -cne 'get_IsTypeDesc')){return -1}
+        # Some have CIL that reads what .NET keeps about its classes.
+        if($short -cne 'T:' -and $short -cne 'D:' -and $short -cne 'H:' -and $short -cne 'Y:' -and $short -cne 'N:' -and $short -cne 'B:' -and ($method.Name -cne 'GetRuntimeType' -or $method.Parameters.Length -ne 1)){return -1}
+        if($short -ceq 'H:' -and $method.Name -cne 'get_IsTypeDesc'){return -1}
     }
     elseif(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -ne 0){
         [Reflection.Metadata.MetadataReader]$book=Get-Metadata $scope.Class.From
@@ -57016,6 +57032,32 @@ function Add-RuntimeBody{
         elseif(Test-Place $type){$null=Add-Step $draft 'add64-imm8' 0 0 16L 0 0}
         $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
         $null=Add-Memory $draft 'store64-base' 0 11 (8+8*$i)
+    }
+    [string[]]$names=Get-RuntimeAsks
+    if($names[$ask] -cin 'Q:RuntimeFieldHandle_GetValue','Q:RuntimeFieldHandle_SetValue','Q:ReflectionInvocation_RunClassConstructor'){
+        # The class begins first, where it has not yet.
+        [int]$begins=0
+        while($names[$begins] -cne 'starts'){$begins++}
+        [int]$begun=New-Label $draft
+        $null=Add-Constant $draft 0 ([long]$begins)
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'store64-base' 0 11 0
+        $null=Add-ObjectWork $draft $node 'inquire' (-1) (-1) (-1)
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'load64-base' 0 11 0
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $begun
+        $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $begun
+        if($names[$ask] -ceq 'Q:ReflectionInvocation_RunClassConstructor'){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return Add-Leaving $draft}
+        # What ran meanwhile may have asked something itself.
+        for([int]$i=0;$i -lt $count;$i++){
+            $null=Add-Variable $draft 'load64-stack' 0 $i
+            if(Test-Struct $draft.Types[$i]){$null=Add-Memory $draft 'load64-base' 0 0 (8+8*(Get-Longs $draft.Types[$i]))}
+            elseif(Test-Place $draft.Types[$i]){$null=Add-Step $draft 'add64-imm8' 0 0 16L 0 0}
+            $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+            $null=Add-Memory $draft 'store64-base' 0 11 (8+8*$i)
+        }
     }
     $null=Add-Constant $draft 0 ([long]$ask)
     $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
@@ -57256,6 +57298,8 @@ function Get-OwnersType{
     # The type that has a member.
     [OutputType([ScriptTypeReference])]
     param([ScriptTaken]$class)
+    # A number, a text and object are types of STS, whichever class speaks for them.
+    if($null -eq $class.Given){return Get-MirrorRow $class.From $class.Row}
     if($null -ne $class.Definition){return $class.Definition.Type}
     if($null -ne $class.Given){return Get-FilledType $class.From $class.Row $class.Given}
     return Get-OpenType $class.From $class.Row
@@ -57379,7 +57423,8 @@ function Invoke-RuntimeAsk{
     [string]$failed=''
     try{
         [int]$sort=[int]$name[0]
-        if($sort -eq 84 -or $sort -eq 72 -or $sort -eq 82 -or (Test-Front $name 'Q:RuntimeTypeHandle')){$answer=Get-TypeAnswer $shell $name $a}
+        if($sort -eq 84 -or $sort -eq 89 -or (Test-Front $name 'Q:TypeHandle') -or $sort -eq 72 -or $sort -eq 82 -or (Test-Front $name 'Q:RuntimeTypeHandle')){$answer=Get-TypeAnswer $shell $name $a}
+        elseif($name -ceq 'starts'){$answer=Get-Beginning $shell $a[0]}
         elseif($sort -eq 77 -or (Test-Front $name 'Q:RuntimeMethodHandle')){$answer=Get-MethodAnswer $shell $name $a}
         elseif($sort -eq 70 -or (Test-Front $name 'Q:RuntimeFieldHandle')){$answer=Get-FieldAnswer $shell $name $a}
         elseif($sort -eq 73 -or (Test-Front $name 'Q:Meta')){$answer=Get-MetadataAnswer $shell $name $a}
@@ -57415,6 +57460,17 @@ function Get-ElementKind{
     for([int]$i=0;$i -lt $names.Length;$i++){if($plain -ceq $names[$i]){return $i+2}}
     return 18
 }
+function Get-ParentType{
+    # The object of the type above, or 0.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -eq $mirror){return Get-TypeSays $shell $type 'BaseType' $null}
+    [ScriptTaken]$class=Get-MirrorClass $shell $type
+    if($null -eq $class){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+    if($class.Type.BaseType.IsNil){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+    return New-LooseType $shell (Get-MirrorToken $class.Scope $class.Type.BaseType)
+}
 function Get-TypeAnswer{
     [OutputType([long])]
     param([ScriptShell]$shell,[string]$name,[long[]]$a)
@@ -57446,12 +57502,23 @@ function Get-TypeAnswer{
         'T:get_ContainsGenericVariables' {$yes=Test-Unfilled $shell $type}
         'R:ContainsGenericVariables' {$yes=Test-Unfilled $shell $type}
         'H:get_IsTypeDesc' {$yes=$kind -eq 15 -or $kind -eq 16 -or $kind -eq 19 -or $kind -eq 30}
+        'T:get_IsCollectible' {$yes=$false}
         'T:get_HasDefaultConstructor' {$yes=(Find-Starter $shell $type) -gt 1L}
         'R:IsGenericVariable' {$yes=$kind -eq 19 -or $kind -eq 30}
         'R:CompareCanonicalHandles' {$yes=$a[0] -eq $a[1]}
         'T:get_MultiDimensionalArrayRank' {if($kind -eq 20){return [long]((Get-Definition $shell $type).Members.Length-1)};return 0L}
         'R:GetArrayRank' {if($kind -eq 20){return [long]((Get-Definition $shell $type).Members.Length-1)};return 1L}
-        'H:GetCorElementType' {return [long]$kind}
+        'Y:IsDelegate' {
+            [ScriptTaken]$below=$null
+            if($kind -eq 18){$below=Get-MirrorClass $shell $type}
+            if($null -ne $below){if(-not $below.Type.BaseType.IsNil){$yes=(Get-NetReference $below.From $below.Type.BaseType) -ceq 'System.MulticastDelegate'}}
+        }
+        'Y:GetParentType' {
+            [ScriptLoose]$over=Get-ParentType $shell $type
+            return $over.Bits
+        }
+        'R:GetRuntimeType' {return $a[0]}
+        'Q:TypeHandle_GetCorElementType' {return [long]$kind}
         'T:GetPrimitiveCorElementType' {if(Test-Enum $type){return [long](Get-ElementKind $shell (Get-Under $type))};return [long]$kind}
         'T:GetNumInstanceFieldBytes' {if(Test-Struct $type){$null=Get-Definition $shell $type;return [long](Get-RowBytes $type)};return [long](Get-ItemWidth $type)}
         'R:GetAttributes' {return [long](Get-MirrorFlags $shell $type)}
@@ -57480,6 +57547,7 @@ function Get-TypeAnswer{
         'R:GetNumVirtuals' {[int[]]$slots=Get-MirrorSlots (Get-MirrorClass $shell $type);return [long]$slots[$slots.Length-1]}
         'Q:RuntimeTypeHandle_GetNumVirtualsAndStaticVirtuals' {[int[]]$both=Get-MirrorSlots (Get-MirrorClass $shell $type);return [long]$both[$both.Length-1]}
         'R:GetUtf8NameInternal' {return Get-Utf8Copy $shell (Get-TypeSays $shell $type 'Name' $null).Text}
+        'Q:RuntimeTypeHandle_InternalAlloc' {$null=Write-PscNativeLong $a[1] (New-LooseObject $shell $type).Place;return 0L}
         'Q:RuntimeTypeHandle_GetFields' {
             [ScriptTaken]$holder=Get-MirrorClass $shell $type
             [int]$many=0
@@ -57600,6 +57668,7 @@ function Get-MethodCode{
     # The place of the function behind a method that reflection has.
     [OutputType([int])]
     param([ScriptShell]$shell,[ScriptMemberHandle]$member)
+    if($member.Function -ne 0){return $member.Function-1}
     if($null -eq $member.Class.Definition){throw [InvalidOperationException]::new('Late bound operations cannot be performed on types or methods for which ContainsGenericParameters is true.')}
     $null=Open-Taken $member.Class
     [int]$place=-1
@@ -57719,6 +57788,73 @@ function Get-FieldOffset{
     }
     throw [NotSupportedException]::new($holder.Name+'.'+$wanted+' has no place here.')
 }
+function Get-Beginning{
+    # Where the static constructor of a class starts, given the handle of the class or of a field, or 0 when there is none or it ran.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$handle)
+    [ScriptTaken]$class=$null
+    if([ScriptLoose]::TypesThere.ContainsKey($handle)){$class=Get-ItsTaken $shell (Get-HandledType $shell $handle)}
+    else{$class=(Get-HandledMember $handle).Class}
+    if($null -eq $class -or $null -eq $class.Definition){return 0L}
+    $null=Open-Taken $class
+    [ScriptNode]$done=$class.Definition.Cells
+    while($null -ne $done){if($done.Name -ceq '.cctor'){break};$done=$done.Next}
+    if($null -eq $done){return 0L}
+    if((Read-PscNativeLong $done.Value) -ne 0L){return 0L}
+    for([int]$i=0;$i -lt $class.Methods.Length;$i++){
+        if($null -eq $class.Methods[$i] -or $class.Places[$i] -lt 0){continue}
+        if(([PscCliMethodDeclaration]$class.Methods[$i]).Name -cne '.cctor'){continue}
+        $null=Write-PscNativeLong $done.Value 1L
+        return $shell.Space+[long]$shell.Functions[$class.Places[$i]].At
+    }
+    return 0L
+}
+function Get-FieldPlace{
+    # Where the value of a field stands, in the object that a handle leads to or for all of them.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$member,[long]$handle)
+    if($null -eq $member.Class.Definition){throw [InvalidOperationException]::new('Late bound operations cannot be performed on fields with types for which Type.ContainsGenericParameters is true.')}
+    $null=Open-Taken $member.Class
+    if($null -ne $member.Class.Cells[$member.At]){return Get-SharedPlace $shell $member.Class $member.At}
+    return (Read-PscNativeLong $handle)+16L+(Get-FieldOffset $shell $member)
+}
+function Copy-FieldBits{
+    # A value of this type from one place to another, or nothing at all there.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[long]$from,[long]$to,[bool]$none)
+    [int]$bytes=0
+    if(Test-Struct $type){$null=Get-Definition $shell $type;$bytes=8*(Get-Longs $type)}else{$bytes=Get-ItemWidth $type}
+    if($bytes -lt 8){
+        [long]$whole=$to-($to -band 7L)
+        [int]$shift=[int](($to -band 7L)*8L)
+        [long]$mask=(1L -shl (8*$bytes))-1L
+        [long]$bits=0L
+        if(-not $none){$bits=(Read-PscNativeLong $from) -band $mask}
+        [long]$kept=(Read-PscNativeLong $whole) -band (-1L -bxor ($mask -shl $shift))
+        $null=Write-PscNativeLong $whole ($kept -bor ($bits -shl $shift))
+        return 0L
+    }
+    for([int]$i=0;$i -lt $bytes;$i=$i+8){
+        [long]$word=0L
+        if(-not $none){$word=Read-PscNativeLong ($from+[long]$i)}
+        $null=Write-PscNativeLong ($to+[long]$i) $word
+    }
+    return 0L
+}
+function New-BoxAt{
+    # The value of this type that stands there, as an object.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[long]$at)
+    if(Test-Struct $type){
+        [ScriptLoose]$made=New-LooseObject $shell $type
+        $null=Copy-FieldBits $shell $type $at ($made.Place+16L) $false
+        return $made.Place
+    }
+    if(Test-Reference $type){return Read-PscNativeLong $at}
+    [ScriptLoose]$box=New-Loose (Get-Under $type).Kind (Limit-Bits (Get-Under $type) (Read-PscNativeLong $at))
+    if(Test-Enum $type){$box.Box=Get-Number $shell (Get-Box $shell $type)}
+    return Write-Loose $shell $box
+}
 function Get-FieldAnswer{
     [OutputType([long])]
     param([ScriptShell]$shell,[string]$name,[long[]]$a)
@@ -57742,7 +57878,31 @@ function Get-FieldAnswer{
         'F:GetStaticFieldAddress' {
             if($null -eq $member.Class.Definition){throw [InvalidOperationException]::new('Late bound operations cannot be performed on fields with types for which Type.ContainsGenericParameters is true.')}
             $null=Open-Taken $member.Class
+            if(Test-Struct $member.Class.FieldTypes[$member.At]){
+                # .NET has such a value as an object of its own.
+                [long[]]$around=[long[]]::new(1)
+                $around[0]=(Get-SharedPlace $shell $member.Class $member.At)-16L
+                $shell.Stay=1
+                return (Get-Place $shell $around)+16L
+            }
             return Get-SharedPlace $shell $member.Class $member.At
+        }
+        'Q:RuntimeFieldHandle_SetValue' {
+            [ScriptTypeReference]$wants=ConvertFrom-Mirror $shell (Get-HandledType $shell $a[3])
+            [long]$value=Read-PscNativeLong $a[2]
+            [long]$to=Get-FieldPlace $shell $member $a[1]
+            $null=Write-PscNativeInt $a[5] 1
+            if((Test-Reference $wants) -and -not (Test-Struct $wants)){$null=Write-PscNativeLong $to $value;return 0L}
+            return Copy-FieldBits $shell $wants ($value+16L) $to ($value -eq 0L)
+        }
+        'Q:RuntimeFieldHandle_GetValue' {
+            [ScriptTypeReference]$holds=ConvertFrom-Mirror $shell (Get-HandledType $shell $a[2])
+            [long]$at=Get-FieldPlace $shell $member $a[1]
+            $null=Write-PscNativeInt $a[4] 1
+            [long]$thing=0L
+            if((Test-Reference $holds) -and -not (Test-Struct $holds)){$thing=Read-PscNativeLong $at}else{$thing=New-BoxAt $shell $holds $at}
+            $null=Write-PscNativeLong $a[5] $thing
+            return 0L
         }
         default {throw [NotSupportedException]::new($name+' is not ready.')}
     }
@@ -58008,9 +58168,205 @@ function Read-SignRow{
     for([int]$i=0;$i -le $count;$i++){$row[$i]=Read-SignType $scope $cursor}
     return ,$row
 }
+function Get-ByteText{
+    # A text that ends with a zero, as C has it.
+    [OutputType([string])]
+    param([long]$at)
+    [int]$size=0
+    while(((Read-PscNativeLong ($at+[long]$size)) -band 255L) -ne 0L){$size++}
+    [byte[]]$bytes=[byte[]]::new($size)
+    for([int]$i=0;$i -lt $size;$i++){$bytes[$i]=[byte]((Read-PscNativeLong ($at+[long]$i)) -band 255L)}
+    return ConvertFrom-Utf8 $bytes 0 $size $true
+}
+function Read-ByteRow{
+    # The bytes of an array that .NET made, or nothing.
+    [OutputType([byte[]])]
+    param([long]$row)
+    if($row -eq 0L){return $null}
+    [byte[]]$bytes=[byte[]]::new([int]((Read-PscNativeLong $row) -band 2147483647L))
+    for([int]$i=0;$i -lt $bytes.Length;$i++){$bytes[$i]=[byte](((Read-PscNativeLong ($row+16L+[long]($i -band -8))) -shr (8*($i -band 7))) -band 255L)}
+    return $bytes
+}
+function New-CodedSign{
+    # A type as one of a signature. A reference stays one, and an address is a number.
+    [OutputType([PscCliTypeSignature])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [PscCliTypeSignature]$sign=[PscCliTypeSignature]::new()
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -ne $mirror){
+        if($mirror.Form -ceq '&'){
+            $sign.Kind=[Reflection.Metadata.SignatureTypeCode]16
+            $sign.Parts=[PscCliTypeSignature[]]::new(1)
+            $sign.Parts[0]=New-CodedSign $shell $mirror.Of
+            return $sign
+        }
+        if($mirror.Form -ceq '*'){$sign.Kind=[Reflection.Metadata.SignatureTypeCode]24;return $sign}
+    }
+    $sign.Kind=[Reflection.Metadata.SignatureTypeCode]33
+    $sign.ParameterIndex=Get-TypeCode $shell $type
+    return $sign
+}
+function Set-WrittenMethod{
+    # A place among the functions for a method that .NET wrote while it runs. It is compiled when somebody calls it, from the same CIL
+    # as any other.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$written,[string]$name,[long]$sign,[int]$size)
+    [long]$resolver=$written.Resolver
+    [ScriptTypeReference]$kind=Get-ThingType $shell $resolver
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]::new()
+    $method.Name=$name
+    $method.Attributes=[Reflection.MethodAttributes]([int][Reflection.MethodAttributes]::Static -bor [int][Reflection.MethodAttributes]::Public)
+    $method.Cil=Read-ByteRow (Read-Standing $shell $kind $resolver 'm_code')
+    $method.MaxStack=[int]((Read-Standing $shell $kind $resolver 'm_stackSize') -band 2147483647L)
+    [ScriptScope]$scope=New-Scope $written.Class $method
+    $scope.Resolver=$resolver
+    [ScriptTypeReference[]]$row=Read-SignRow $scope $sign $size
+    $method.Return=New-CodedSign $shell $row[0]
+    $method.Parameters=[PscCliTypeSignature[]]::new($row.Length-1)
+    for([int]$i=1;$i -lt $row.Length;$i++){$method.Parameters[$i-1]=New-CodedSign $shell $row[$i]}
+    if($method.Parameters.Length -gt 15){throw [NotSupportedException]::new('A method takes 15 values for now.')}
+    [byte[]]$own=Read-ByteRow (Read-Standing $shell $kind $resolver 'm_localSignature')
+    if($null -ne $own){
+        if($own.Length -gt 1){
+            [ScriptSignCursor]$cursor=Open-Sign ((Read-Standing $shell $kind $resolver 'm_localSignature')+17L) ($own.Length-1)
+            $method.Locals=[PscCliTypeSignature[]]::new((Read-SignNumber $cursor))
+            for([int]$i=0;$i -lt $method.Locals.Length;$i++){$method.Locals[$i]=New-CodedSign $shell (Read-SignType $scope $cursor)}
+        }
+    }
+    if($shell.FunctionCount -eq $shell.Functions.Length){throw [InvalidOperationException]::new('The prompt is full.')}
+    [ScriptDefinition]$definition=$written.Class.Definition
+    [ScriptNode]$node=New-FarNode $scope $name
+    [int]$first=$shell.FunctionCount
+    [ScriptNode]$kept=$definition.Methods
+    [ScriptTypeMember[]]$members=$definition.Type.Definition.Members
+    $definition.Methods=$node
+    [int]$count=Add-Contracts $shell $definition $definition.Name $definition.Name 0
+    $definition.Methods=$kept
+    $definition.Type.Definition.Members=$members
+    if($count -lt 1){throw [NotSupportedException]::new('It takes too many values.')}
+    $shell.Functions[$first].Name=$name
+    $shell.Functions[$first].Scope=Add-Scope $scope
+    $null=Add-Leads $shell $first 1
+    $written.Function=$first+1
+    return $first
+}
+function Read-TextAt{
+    # The text whose object stands there.
+    [OutputType([string])]
+    param([long]$place)
+    [char[]]$units=[char[]]::new([int]((Read-PscNativeLong $place) -band 2147483647L))
+    for([int]$i=0;$i -lt $units.Length;$i++){$units[$i]=[char][int](((Read-PscNativeLong ($place+16L+[long](2*($i -band -4)))) -shr (16*($i -band 3))) -band 65535L)}
+    return [string]::new($units)
+}
+function Get-MeantScope{
+    # What a token of such a method means. It counts a list beside the code, in which a member or a type stands as its handle.
+    [OutputType([ScriptScope])]
+    param([ScriptShell]$shell,[ScriptScope]$scope,[int]$token)
+    [long]$tokens=Read-Standing $shell (Get-ThingType $shell $scope.Resolver) $scope.Resolver 'm_scope'
+    $tokens=Read-Standing $shell (Get-ThingType $shell $tokens) $tokens 'm_tokens'
+    $tokens=Read-Standing $shell (Get-ThingType $shell $tokens) $tokens '_items'
+    [long]$thing=Read-PscNativeLong ($tokens+16L+8L*($token -band 16777215))
+    [ScriptScope]$meant=New-Scope $scope.Class $scope.Method
+    $meant.Resolver=$scope.Resolver
+    [ScriptTypeReference]$type=Get-ThingType $shell $thing
+    if(Test-Type $type ([ScriptTypeReferenceKind]::Text)){$meant.MeantText=Read-TextAt $thing;return $meant}
+    [string]$title=Get-ClrTitle $shell $type
+    [long]$stub=Read-PscNativeLong ($thing+16L)
+    if($title -ceq 'System.RuntimeTypeHandle'){
+        $meant.MeantType=ConvertFrom-Mirror $shell (Get-HandledType $shell $stub)
+        return $meant
+    }
+    if($title -ceq 'System.RuntimeMethodHandle' -or $title -ceq 'System.RuntimeFieldHandle'){$meant.Meant=Get-HandledMember (Get-StubHandle $shell $stub)}
+    elseif($title -ceq 'System.Reflection.Emit.GenericMethodInfo' -or $title -ceq 'System.Reflection.Emit.GenericFieldInfo'){
+        [string]$held='m_methodHandle'
+        if($title -ceq 'System.Reflection.Emit.GenericFieldInfo'){$held='m_fieldHandle'}
+        [ScriptMemberHandle]$open=Get-HandledMember (Get-StubHandle $shell (Read-Standing $shell $type $thing $held))
+        [ScriptTypeReference]$around=Get-HandledType $shell (Read-Standing $shell $type $thing 'm_context')
+        if($open.Field){$meant.Meant=Get-HandledMember (Get-MemberHandle $shell $around (Get-MirrorClass $shell $around) $true $open.At $null)}
+        else{$meant.Meant=Get-HandledMember (Get-MovedMember $shell $open $around $open.Given)}
+    }
+    elseif($title -ceq 'System.Reflection.Emit.DynamicMethod'){$meant.Meant=Get-HandledMember (Get-StubHandle $shell (Read-Standing $shell $type $thing '_methodHandle'))}
+    else{throw [NotSupportedException]::new('It uses '+$title+' in code that is written while it runs.')}
+    if($null -ne $meant.Meant.Class.Definition){$meant.Class=$meant.Meant.Class}
+    return $meant
+}
+function Get-MeantToken{
+    # A token for such an instruction that the metadata of the class has.
+    [OutputType([int])]
+    param([ScriptScope]$meant,[int]$token)
+    if($null -eq $meant.Meant){return $token}
+    if($meant.Meant.Resolver -ne 0L){return 100663297}
+    if($meant.Meant.Field){return Get-FieldToken $meant.Meant}
+    return Get-MethodToken $meant.Meant
+}
+function ConvertFrom-Mirror{
+    # A type as code uses it: a reference to a place, or an address, which is a number.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -eq $mirror){return $type}
+    if($mirror.Form -ceq '&'){return New-PlaceType (ConvertFrom-Mirror $shell $mirror.Of)}
+    if($mirror.Form -ceq '*'){return New-Type ([ScriptTypeReferenceKind]::I64)}
+    throw [InvalidOperationException]::new('This type has parameters that nobody has filled in.')
+}
+function Set-DelegateMethod{
+    # What the constructor of a delegate writes, for one that reflection makes. 0 says that the method does not fit.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$delegate,[long]$target,[ScriptMemberHandle]$member)
+    [ScriptTypeReference]$kind=Get-ThingType $shell $delegate
+    [int]$place=Get-MethodCode $shell $member
+    [long]$code=$shell.Space+[long]$shell.Functions[$place].At
+    [ScriptTaken]$class=Get-ItsTaken $shell $kind
+    [int]$wants=-1
+    for([int]$i=0;$i -lt $class.Type.Methods.Length;$i++){
+        [PscCliMethodDeclaration]$one=Get-MirrorMethod $class $i
+        if($one.Name -ceq 'Invoke'){$wants=$one.Parameters.Length}
+    }
+    [int]$takes=$shell.Functions[$place].Parameters.Length
+    if($shell.Functions[$place].Fills){$takes--}
+    if($takes -eq $wants){
+        $null=Set-Standing $shell $kind $delegate '_methodPtrAux' $code
+        $null=Set-Standing $shell $kind $delegate '_target' $delegate
+        return 1L
+    }
+    if($takes -ne $wants+1){return 0L}
+    $null=Set-Standing $shell $kind $delegate '_methodPtr' $code
+    $null=Set-Standing $shell $kind $delegate '_target' $target
+    return 1L
+}
 function Get-SignatureAnswer{
     [OutputType([long])]
     param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    if($name -ceq 'B:Box'){return New-BoxAt $shell (Get-HandledType $shell $a[0]) $a[1]}
+    if($name -ceq 'B:Box_Nullable'){
+        [ScriptDefinition]$maybe=Get-Definition $shell (Get-HandledType $shell $a[0])
+        [long]$held=0L
+        for([int]$i=0;$i -lt $maybe.Members.Length;$i++){
+            [ScriptNode]$part=New-Node 'Member' 0 0
+            $part.Form='Member';$part.Type=$maybe.Type
+            [long]$stands=$a[1]+[long]($maybe.Places[$i]*(Get-ItemWidth (Get-Width $part $maybe.Members[$i].ResultReference)))
+            if($maybe.Members[$i].Name -cin 'hasValue','.hasValue'){if(((Read-PscNativeLong $stands) -band 255L) -eq 0L){return 0L}}
+            else{$held=New-BoxAt $shell $maybe.Members[$i].ResultReference $stands}
+        }
+        return $held
+    }
+    # Every object of .NET that has such a handle keeps it in a member of its own.
+    if($name -ceq 'N:GetValue'){$null=Write-PscNativeLong $a[1] (Get-StubHandle $shell $a[0]);return 0L}
+    if($name -ceq 'D:GetDynamicMethodsModule'){return Get-ModuleObject (Find-Core $shell)}
+    if($name -ceq 'Q:ModuleHandle_GetDynamicMethod'){
+        if($null -eq [ScriptLoose]::Members){$null=Get-MemberHandle $shell (New-ClrType 'object') (Find-Taken (Find-Core $shell) (Find-NamedRow (Find-Core $shell) 'System.Object')) $false 0 $null}
+        [ScriptMemberHandle]$written=[ScriptMemberHandle]::new()
+        $written.Class=Find-Taken (Find-Core $shell) (Find-NamedRow (Find-Core $shell) 'System.Reflection.Emit.DynamicMethod')
+        $null=Open-Taken $written.Class
+        $written.Resolver=Read-PscNativeLong $a[4]
+        $written.Place=Get-Place $shell ([long[]]::new(2))
+        [ScriptLoose]::MembersThere.Add($written.Place,[ScriptLoose]::Members.Count)
+        [ScriptLoose]::Members.Add($written)
+        $null=Set-WrittenMethod $shell $written (Get-ByteText $a[1]) $a[2] ([int]$a[3])
+        $null=Write-PscNativeLong $a[5] (New-MethodStub $shell $written.Place)
+        return 0L
+    }
+    if($name -ceq 'Q:Delegate_BindToMethodInfo'){return Set-DelegateMethod $shell (Read-PscNativeLong $a[0]) (Read-PscNativeLong $a[1]) (Get-HandledMember $a[2])}
     if($name -ceq 'Q:Signature_AreEqual'){
         [ScriptTypeReference[]]$one=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[2])) $a[0] ([int]$a[1])
         [ScriptTypeReference[]]$two=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[5])) $a[3] ([int]$a[4])
@@ -58330,6 +58686,8 @@ function Invoke-ObjectWork{
         return Get-TypeSays $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) $asked[[int]$third] $right
     }
     if($name -ceq 'blank'){
+        # The handle of a type leads to its object, which stands far above any number of a kind.
+        if([ScriptLoose]::TypesThere.ContainsKey($third)){return New-LooseObject $shell (Get-HandledType $shell $third)}
         if(($third -band 255L) -ne 1L){return New-LooseFault 'This kind of object is not made without its size.'}
         return New-LooseObject $shell $shell.Definitions[[int]($third -shr 8)].Type
     }
@@ -62563,6 +62921,23 @@ function Test-SameGivens{
     }
     return $null -eq $left -and $null -eq $right
 }
+function Test-FaceMember{
+    # Whether a method that metadata refers to is one of an interface, without asking for its class.
+    [OutputType([bool])]
+    param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$handle)
+    $book=Get-Metadata $from
+    [Reflection.Metadata.EntityHandle]$owner=$handle
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::MethodDefinition){$owner=$book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$handle).GetDeclaringType()}
+    else{$owner=$book.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$handle).Parent}
+    if($owner.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){
+        [PscCliTypeSignature]$made=[PscCliAcquisition]::Specification($book,[Reflection.Metadata.TypeSpecificationHandle]$owner)
+        if([int]$made.Kind -ne 21){return $true}
+        $owner=$made.Parts[0].Referent
+    }
+    [ScriptOutside]$means=Find-Outside $from $owner
+    if($null -eq $means.From){return $true}
+    return (([int](Get-Metadata $means.From).GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($means.Row)).Attributes) -band 32) -ne 0
+}
 function Add-Slots{
     # A place in the table for each method that a class below may replace. One that replaces takes the place it has above.
     [OutputType([int])]
@@ -62591,6 +62966,22 @@ function Add-Slots{
         if($at -lt 0){$at=$count;$count++}
         $slots[$at]=$here
         $shell.Functions[[int]$here.Value].Slot=$at+1
+    }
+    # One that gives a type further down than the one it replaces has a place of its own, and the class says which it replaces.
+    if($null -ne $above){
+        $book=Get-Metadata $taken.From
+        foreach($handle in $book.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($taken.Row)).GetMethodImplementations()){
+            $stated=$book.GetMethodImplementation($handle)
+            if($stated.MethodBody.Kind -ne [Reflection.Metadata.HandleKind]::MethodDefinition -or (Test-FaceMember $taken.From $stated.MethodDeclaration)){continue}
+            [ScriptFound]$meant=Find-FarMember $taken.Scope ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodDeclaration))
+            if($null -eq $meant){continue}
+            if($meant.Class.Places[$meant.At] -lt 0){continue}
+            [int]$old=$shell.Functions[$meant.Class.Places[$meant.At]].Slot
+            if($old -eq 0 -or $old -gt $count){continue}
+            [int]$body=([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodBody) -band 16777215)-$taken.FirstMethod
+            [ScriptNode]$one=$definition.Methods
+            while($null -ne $one){if($one.Form -ceq 'Method' -and $one.From -eq $body){$slots[$old-1]=$one};$one=$one.Next}
+        }
     }
     $definition.Slots=[ScriptNode[]]::new($count)
     for([int]$i=0;$i -lt $count;$i++){$definition.Slots[$i]=$slots[$i]}
@@ -62702,6 +63093,7 @@ function Get-TypeFault{
     # What a type of a signature is, when it has no meaning here, or nothing.
     [OutputType([string])]
     param([ScriptScope]$scope,[PscCliTypeSignature]$type)
+    if([int]$type.Kind -eq 33){return ''}
     switch($type.Kind){
         ([Reflection.Metadata.SignatureTypeCode]::Void) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Boolean) {return ''}
@@ -62773,6 +63165,8 @@ function Get-AcquiredType{
     # An address is a number as wide as one. What stands there is what the instruction says that reads it.
     if($kind -eq 15 -or $kind -eq 24){return New-Type ([ScriptTypeReferenceKind]::I64)}
     if($kind -eq 25){return New-Type ([ScriptTypeReferenceKind]::U64)}
+    # One that is known already, by its number.
+    if($kind -eq 33){return Get-CodedType $scope.Class.From.Shell $type.ParameterIndex}
     if($kind -eq 14){return New-Type ([ScriptTypeReferenceKind]::Text)}
     if($kind -eq 16){return New-PlaceType (Get-AcquiredType $scope $type.Parts[0])}
     if($kind -eq 19){return $scope.Class.Given[$type.ParameterIndex]}
@@ -64005,7 +64399,7 @@ function Add-Cil{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
     [ScriptAssembly]$from=$scope.Class.From
-    if($from.Core){
+    if($from.Core -and $scope.Resolver -eq 0L){
         # A method that is a few instructions where it is called is the same ones where a table leads to it.
         [string]$known=Get-KnownToken $from $method.MetadataToken
         if($known.Length -ne 0){if([int]$known[0] -eq 33 -and $known -cne '!likeness' -and $known -cne '!hash'){return Add-OwnBody $draft $scope $method $node $known}}
@@ -65321,6 +65715,33 @@ function Get-TypeObject{
     [ScriptLoose]::TypesThere.Add($place,$code)
     return $place
 }
+function Add-MemberToken{
+    # ldtoken of a method or a field: the structure around the object that .NET has for its handle.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token)
+    [ScriptShell]$shell=$draft.Shell
+    [ScriptAssembly]$core=Find-Core $shell
+    [long]$member=0L
+    if($null -ne $scope.Meant){$member=$scope.Meant.Place}
+    else{try{$member=Get-TokenMember $scope $token}catch{$null=Set-DraftFault $draft $node ('it takes a member as a value: '+$_.Exception.Message);return 0}}
+    [string]$outer='System.RuntimeMethodHandle'
+    [long]$stub=0L
+    if((Get-HandledMember $member).Field){
+        $outer='System.RuntimeFieldHandle'
+        [ScriptTypeReference]$inner=(Find-Taken $core (Find-NamedRow $core 'System.RuntimeFieldInfoStub')).Definition.Type
+        $stub=New-Standing $shell $inner
+        $null=Set-Standing $shell $inner $stub 'm_fieldHandle' $member
+    }
+    else{$stub=New-MethodStub $shell $member}
+    [ScriptTypeReference]$type=(Find-Taken $core (Find-NamedRow $core $outer)).Definition.Type
+    $null=Get-Definition $shell $type
+    [long[]]$words=[long[]]::new(1)
+    $words[0]=$stub
+    $shell.Stay=1
+    $null=Add-Constant $draft 0 (Get-Place $shell $words)
+    $null=Add-Copied $draft $type
+    return Add-Value $draft $node $stack $type
+}
 function Add-CilToken{
     # ldtoken. A type becomes the structure that .NET hands to Type.GetTypeFromHandle, with the object of the type in it. A member is
     # kept for the instruction behind this one.
@@ -65328,13 +65749,20 @@ function Add-CilToken{
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token)
     [ScriptShell]$shell=$draft.Shell
     [int]$table=$token -shr 24
+    if($null -eq $scope.MeantType -and ($table -eq 4 -or $table -eq 6 -or $table -eq 10 -or $table -eq 43)){
+        [bool]$image=$false
+        if($table -eq 4 -and $null -eq $scope.Meant){$image=(Get-Metadata $scope.Class.From).GetFieldDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($token -band 16777215)).GetRelativeVirtualAddress() -ne 0}
+        if(-not $image -and $null -ne (Find-Core $shell)){return Add-MemberToken $draft $scope $node $stack $token}
+    }
     if($table -eq 4){
         $stack.Token=$token
         $null=Add-Constant $draft 0 0L
         return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I64))
     }
     if($table -ne 1 -and $table -ne 2 -and $table -ne 27){$null=Set-DraftFault $draft $node 'it takes a method as a value';return 0}
-    [ScriptTypeReference]$type=Get-CilType $draft $scope $node $token
+    [ScriptTypeReference]$type=$scope.MeantType
+    # A class may stand here with parameters that nobody has filled in.
+    if($null -eq $type){try{$type=Get-MirrorToken $scope ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))}catch{$null=Set-DraftFault $draft $node ('it uses '+$_.Exception.Message);return 0}}
     if($draft.Fault.Length -ne 0){return 0}
     [ScriptAssembly]$core=Find-Core $shell
     if($null -eq $core){$null=Set-DraftFault $draft $node 'it takes a type as a value, and the assembly with System.Type is not here';return 0}
@@ -65456,10 +65884,96 @@ function Get-Before{
     for([int]$i=0;$i -lt $text.Length;$i++){if([int]$text[$i] -eq [int]$letter[0]){return Get-Part $text 0 $i}}
     return $text
 }
+function Get-MirrorSays{
+    # The same for a type that only reflection speaks of.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[ScriptMirror]$mirror,[string]$name,[ScriptLoose]$other)
+    [int]$kind=Get-ElementKind $shell $type
+    [int]$flags=Get-MirrorFlags $shell $type
+    [bool]$class=$mirror.Form -ceq 'open' -or $mirror.Form -ceq 'made'
+    [bool]$slot=$mirror.Form -ceq 'slot'
+    [bool]$yes=$false
+    switch($name){
+        'IsValueType' {$yes=$kind -eq 17}
+        'IsInterface' {$yes=($flags -band 32) -ne 0}
+        'IsClass' {$yes=$kind -ne 17 -and ($flags -band 32) -eq 0}
+        'IsGenericType' {$yes=$class}
+        'IsGenericTypeDefinition' {$yes=$mirror.Form -ceq 'open'}
+        'ContainsGenericParameters' {$yes=Test-Unfilled $shell $type}
+        'IsByRef' {$yes=$kind -eq 16}
+        'IsPointer' {$yes=$kind -eq 15}
+        'HasElementType' {$yes=$kind -eq 16 -or $kind -eq 15}
+        'IsAbstract' {$yes=($flags -band 128) -ne 0}
+        'IsSealed' {$yes=($flags -band 256) -ne 0}
+        'GetTypeCode' {return New-Loose ([ScriptTypeReferenceKind]::I32) 1L}
+        'InternalGetCorElementType' {return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$kind)}
+        'BaseType' {
+            if($class){return Get-ParentType $shell $type}
+            if($slot){return New-LooseType $shell (New-ClrType 'object')}
+            return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L
+        }
+        'GetElementType' {
+            if($null -eq $mirror.Of){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+            return New-LooseType $shell $mirror.Of
+        }
+        'IsAssignableFrom' {if([ScriptLoose]::TypesThere.ContainsKey($other.Place)){$yes=Test-MirrorIs $shell (Get-HandledType $shell $other.Place) $type}}
+        'IsAssignableTo' {if([ScriptLoose]::TypesThere.ContainsKey($other.Place)){$yes=Test-MirrorIs $shell $type (Get-HandledType $shell $other.Place)}}
+        'IsSubclassOf' {if([ScriptLoose]::TypesThere.ContainsKey($other.Place)){[ScriptTypeReference]$over=Get-HandledType $shell $other.Place;$yes=-not (Test-SameType $type $over) -and (Test-MirrorIs $shell $type $over)}}
+        'ToString' {
+            if($slot){return New-LooseText (Get-SlotName $mirror.From $mirror.Row $mirror.Method $mirror.Index)}
+            [string]$whole=Get-ClrTitle $shell $type
+            if($mirror.Form -ceq 'open'){
+                [ScriptTypeReference[]]$own=Get-ItsGiven $shell $type
+                $whole=$whole+'['
+                for([int]$i=0;$i -lt $own.Length;$i++){if($i -ne 0){$whole=$whole+','};$whole=$whole+(Get-ClrTitle $shell $own[$i])}
+                $whole=$whole+']'
+            }
+            return New-LooseText $whole
+        }
+        'FullName' {
+            if($slot -or ($mirror.Form -cne 'open' -and (Test-Unfilled $shell $type))){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+            return New-LooseText (Get-ClrTitle $shell $type)
+        }
+        'Name' {
+            if($slot){return New-LooseText (Get-SlotName $mirror.From $mirror.Row $mirror.Method $mirror.Index)}
+            if($null -ne $mirror.Of){return New-LooseText ((Get-TypeSays $shell $mirror.Of 'Name' $null).Text+$mirror.Form)}
+            $book=Get-Metadata $mirror.From
+            return New-LooseText $book.GetString($book.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($mirror.Row)).Name)
+        }
+        'Namespace' {
+            if($null -ne $mirror.Of){return Get-TypeSays $shell $mirror.Of 'Namespace' $null}
+            $home=Get-Metadata $mirror.From
+            [Reflection.Metadata.TypeDefinitionHandle]$outer=[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($mirror.Row)
+            while(-not $home.GetTypeDefinition($outer).GetDeclaringType().IsNil){$outer=$home.GetTypeDefinition($outer).GetDeclaringType()}
+            return New-LooseText $home.GetString($home.GetTypeDefinition($outer).Namespace)
+        }
+    }
+    return New-LooseTruth $yes
+}
+function Test-MirrorIs{
+    # Whether the first type is the second, or has it above itself or among its interfaces.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[ScriptTypeReference]$wanted)
+    if(Test-SameType $type $wanted){return $true}
+    if(Test-Object $wanted){return $true}
+    [ScriptTaken]$class=Get-MirrorClass $shell $type
+    if($null -eq $class){return $false}
+    [Collections.Generic.List[ScriptTypeReference]]$faces=[Collections.Generic.List[ScriptTypeReference]]::new()
+    $null=Add-MirrorFaces $class $faces
+    for([int]$i=0;$i -lt $faces.Count;$i++){if(Test-SameType $faces[$i] $wanted){return $true}}
+    while(-not $class.Type.BaseType.IsNil){
+        $type=Get-MirrorToken $class.Scope $class.Type.BaseType
+        if(Test-SameType $type $wanted){return $true}
+        $class=Get-MirrorClass $shell $type
+    }
+    return $false
+}
 function Get-TypeSays{
     # What a type answers to one of Get-TypeQuestions.
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[ScriptTypeReference]$type,[string]$name,[ScriptLoose]$other)
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -ne $mirror){return Get-MirrorSays $shell $type $mirror $name $other}
     [bool]$list=Test-List $type
     [bool]$spreads=Test-Grid $shell $type
     [bool]$value=-not $list -and ((Test-Struct $type) -or -not (Test-Reference $type))
@@ -65695,6 +66209,11 @@ function Add-CilStep{
     [string]$family=$name
     [int]$number=0
     if($step.OperandBytes.Length -ne 0){$number=Get-CilNumber $step}
+    if($scope.Resolver -ne 0L -and $step.Opcode.OperandType -cin [Reflection.Emit.OperandType]::InlineMethod,[Reflection.Emit.OperandType]::InlineField,[Reflection.Emit.OperandType]::InlineType,[Reflection.Emit.OperandType]::InlineTok,[Reflection.Emit.OperandType]::InlineString,[Reflection.Emit.OperandType]::InlineSig){
+        $scope=Get-MeantScope $draft.Shell $scope $number
+        $number=Get-MeantToken $scope $number
+        if($null -ne $scope.Meant){if($scope.Meant.Function -ne 0){$stack.Means=$scope.Meant.Function}}
+    }
     # The short forms: a number behind a dot, or an s for a number of one byte.
     if($name.Length -gt 6){
         [int]$last=[int]$name[$name.Length-1]
@@ -65710,7 +66229,8 @@ function Add-CilStep{
         'ldc.r8' {$null=Add-Constant $draft 0 ([BitConverter]::ToInt64($step.OperandBytes,0));return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::F64))}
         'ldnull' {$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::NoReferent))}
         'ldstr' {
-            [string]$text=(Get-Metadata $scope.Class.From).GetUserString([Reflection.Metadata.Ecma335.MetadataTokens]::UserStringHandle($number -band 0xffffff))
+            [string]$text=$scope.MeantText
+            if($scope.Resolver -eq 0L){$text=(Get-Metadata $scope.Class.From).GetUserString([Reflection.Metadata.Ecma335.MetadataTokens]::UserStringHandle($number -band 0xffffff))}
             $null=Add-Literal $draft $node $text
             return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))
         }
@@ -65800,6 +66320,7 @@ function Get-CilType{
     # The type behind a token.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[int]$token)
+    if($null -ne $scope.MeantType){return $scope.MeantType}
     [ScriptAssembly]$from=$scope.Class.From
     $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)
 
@@ -65821,6 +66342,13 @@ function Find-FarMember{
     [OutputType([ScriptFound])]
     param([ScriptScope]$scope,[int]$token)
     [ScriptAssembly]$from=$scope.Class.From
+    if($null -ne $scope.Meant){
+        # Code that .NET wrote while it runs says which member it is.
+        [ScriptFound]$told=[ScriptFound]::new()
+        $told.Class=$scope.Meant.Class;$told.At=$scope.Meant.At
+        $null=Open-Taken $told.Class
+        return $told
+    }
     [int]$row=$token -band 0xffffff
     [int]$owner=0
     [ScriptFound]$found=[ScriptFound]::new()
@@ -66602,6 +67130,7 @@ function Get-CalledTypes{
     # The types that a token gives a method with parameters of its own, or nothing for any other method.
     [OutputType([ScriptTypeReference[]])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[int]$token)
+    if($null -ne $scope.Meant){if($null -eq $scope.Meant.Given){return $null};return ,$scope.Meant.Given}
     if(($token -shr 24) -ne 43){return $null}
     $made=(Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
     $reader=(Get-Metadata $scope.Class.From).GetBlobReader($made.Signature)
@@ -67042,9 +67571,12 @@ function Get-OwnWord{
         'System.Collections.Generic.ComparerHelpers::CreateDefaultComparer' {return 'orderer'}
         'System.Collections.Generic.ArraySortHelper`1::CreateArraySortHelper' {return 'sorter'}
         'System.Collections.Generic.ArraySortHelper`2::CreateArraySortHelper' {return 'sorter'}
-        'System.Runtime.CompilerServices.RuntimeHelpers::RunClassConstructor' {return 'nothing'}
+
         'System.Runtime.CompilerServices.RuntimeHelpers::RunModuleConstructor' {return 'nothing'}
         'System.Runtime.CompilerServices.RuntimeHelpers::PrepareMethod' {return 'nothing'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::CompileMethod' {return 'nothing'}
+        'System.Reflection.Metadata.MetadataUpdater::get_IsSupported' {return 'false'}
+        'System.LocalAppContextSwitches::get_ForceEmitInvoke' {return 'true'}
         'System.Diagnostics.Tracing.EventSource::get_IsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::InitializeIsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::IsEnabled' {return 'popfalse'}
