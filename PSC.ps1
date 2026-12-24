@@ -31439,23 +31439,23 @@ class PscCilByteCursor {
         if($value -eq 254){if($at -ge $cursor.Bytes.Length){throw [IO.InvalidDataException]::new('Truncated CIL opcode')};$value=0xfe00 -bor $cursor.Bytes[$at];$at++}
         $r.Opcode=[PscCilByteCursor]::Opcode($value);$width=0
         switch($r.Opcode.OperandType){
-            InlineNone {$width=0}
-            ShortInlineVar {$width=1}
-            ShortInlineI {$width=1}
-            ShortInlineBrTarget {$width=1}
-            InlineVar {$width=2}
-            InlineI {$width=4}
-            InlineBrTarget {$width=4}
-            InlineField {$width=4}
-            InlineMethod {$width=4}
-            InlineType {$width=4}
-            InlineTok {$width=4}
-            InlineSig {$width=4}
-            InlineString {$width=4}
-            ShortInlineR {$width=4}
-            InlineI8 {$width=8}
-            InlineR {$width=8}
-            InlineSwitch {
+            ([Reflection.Emit.OperandType]::InlineNone) {$width=0}
+            ([Reflection.Emit.OperandType]::ShortInlineVar) {$width=1}
+            ([Reflection.Emit.OperandType]::ShortInlineI) {$width=1}
+            ([Reflection.Emit.OperandType]::ShortInlineBrTarget) {$width=1}
+            ([Reflection.Emit.OperandType]::InlineVar) {$width=2}
+            ([Reflection.Emit.OperandType]::InlineI) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineBrTarget) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineField) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineMethod) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineType) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineTok) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineSig) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineString) {$width=4}
+            ([Reflection.Emit.OperandType]::ShortInlineR) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineI8) {$width=8}
+            ([Reflection.Emit.OperandType]::InlineR) {$width=8}
+            ([Reflection.Emit.OperandType]::InlineSwitch) {
                 if($cursor.Bytes.Length-$at -lt 4){throw [IO.InvalidDataException]::new('Truncated switch count')}
                 $count=[BitConverter]::ToInt32($cursor.Bytes,$at)
                 if($count -lt 0 -or [long]$count*4+4 -gt $cursor.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Invalid switch extent')}
@@ -47944,22 +47944,22 @@ function Write-PscAcquiredCil([PscCilMethod] $Body,[Reflection.Emit.MethodBuilde
         # Structured emitter supplies the final endfinally and any additional leave.
         if ($null -ne $h -and $r.EndOffset -eq $h.HandlerOffset+$h.HandlerLength -and $op.Name -eq 'endfinally') { continue }
         switch ($op.OperandType) {
-            InlineNone { $il.Emit($op) }
-            ShortInlineVar { $il.Emit($op,[byte]$r.Operand) }
-            InlineVar { $il.Emit($op,[int16]$r.Operand) }
-            ShortInlineI { $il.Emit($op,[sbyte]$r.Operand) }
-            InlineI { $il.Emit($op,[int]$r.Operand) }
-            InlineI8 { $il.Emit($op,[long]$r.Operand) }
-            ShortInlineR { $il.Emit($op,[float]$r.Operand) }
-            InlineR { $il.Emit($op,[double]$r.Operand) }
-            ShortInlineBrTarget {
+            ([Reflection.Emit.OperandType]::InlineNone) { $il.Emit($op) }
+            ([Reflection.Emit.OperandType]::ShortInlineVar) { $il.Emit($op,[byte]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineVar) { $il.Emit($op,[int16]$r.Operand) }
+            ([Reflection.Emit.OperandType]::ShortInlineI) { $il.Emit($op,[sbyte]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineI) { $il.Emit($op,[int]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineI8) { $il.Emit($op,[long]$r.Operand) }
+            ([Reflection.Emit.OperandType]::ShortInlineR) { $il.Emit($op,[float]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineR) { $il.Emit($op,[double]$r.Operand) }
+            ([Reflection.Emit.OperandType]::ShortInlineBrTarget) {
                 $longOp=switch($op.Name){'br.s'{[Reflection.Emit.OpCodes]::Br};'brtrue.s'{[Reflection.Emit.OpCodes]::Brtrue};'brfalse.s'{[Reflection.Emit.OpCodes]::Brfalse};'leave.s'{[Reflection.Emit.OpCodes]::Leave};default{throw "Unsupported short branch $op"}}
                 $il.Emit([Reflection.Emit.OpCode]$longOp,$labels[[int]$r.Operand])
             }
-            InlineBrTarget { $il.Emit($op,$labels[[int]$r.Operand]) }
-            InlineMethod { $il.Emit($op,[Reflection.MethodInfo]$r.Operand) }
-            InlineField { $il.Emit($op,[Reflection.FieldInfo]$r.Operand) }
-            InlineType { $il.Emit($op,[type]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineBrTarget) { $il.Emit($op,$labels[[int]$r.Operand]) }
+            ([Reflection.Emit.OperandType]::InlineMethod) { $il.Emit($op,[Reflection.MethodInfo]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineField) { $il.Emit($op,[Reflection.FieldInfo]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineType) { $il.Emit($op,[type]$r.Operand) }
             default { throw "Unsupported CIL emission $($op.OperandType)." }
         }
     }
