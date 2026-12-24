@@ -4449,6 +4449,122 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/blocks.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 126
 
+          # Libraries of .NET that need more than its core: cryptography with OpenSSL behind it, ASN.1, JSON, XML, regular
+          # expressions, compression, big numbers, tasks, immutable collections and LINQ. All that PowerShell ships stands beside
+          # the assembly named here, and what a line needs is found there. Nothing is copied from it.
+          mkdir -p self/net/sys; ln -sf "$home"/*.dll "$home"/*.so self/net/sys/; cp self/net/Core1.dll self/net/sys/
+          cat > self/net/libraries.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $b=[System.Security.Cryptography.SHA256]::HashData([byte[]](97,98,99))
+          [System.Convert]::ToHexString($b)
+          $abc=[byte[]](97,98,99)
+          [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([byte[]]::new(0)))
+          [System.Convert]::ToHexString([System.Security.Cryptography.SHA1]::HashData($abc))
+          [System.Convert]::ToHexString([System.Security.Cryptography.SHA384]::HashData($abc))
+          [System.Convert]::ToHexString([System.Security.Cryptography.SHA512]::HashData($abc))
+          [System.Convert]::ToHexString([System.Security.Cryptography.MD5]::HashData($abc))
+          $big=[byte[]]::new(1000000); for($i=0;$i -lt $big.Length;$i++){$big[$i]=97}; [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($big))
+          $h=[System.Security.Cryptography.SHA256]::Create(); [System.Convert]::ToHexString($h.ComputeHash($abc)); $h.HashSize; $h.Dispose()
+          $inc=[System.Security.Cryptography.IncrementalHash]::CreateHash([System.Security.Cryptography.HashAlgorithmName]::SHA256); $inc.AppendData($abc); $inc.AppendData($abc); [System.Convert]::ToHexString($inc.GetHashAndReset())
+          $key=[byte[]]::new(20); for($i=0;$i -lt 20;$i++){$key[$i]=11}
+          $hi=[System.Text.Encoding]::ASCII.GetBytes('Hi There')
+          [System.Convert]::ToHexString([System.Security.Cryptography.HMACSHA256]::HashData($key,$hi))
+          $hm=[System.Security.Cryptography.HMACSHA512]::new($key); [System.Convert]::ToHexString($hm.ComputeHash($hi)); $hm.HashSize
+          [System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals([byte[]](1,2),[byte[]](1,2))
+          [System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals([byte[]](1,2),[byte[]](1,3))
+          $o=[System.Security.Cryptography.Oid]::new('1.2.840.113549.1.1.1'); $o.FriendlyName
+          $aes=[System.Security.Cryptography.Aes]::Create(); $aes.KeySize; $aes.BlockSize
+          $aes.Key=[System.Convert]::FromHexString('000102030405060708090a0b0c0d0e0f')
+          $pt=[System.Convert]::FromHexString('00112233445566778899aabbccddeeff')
+          $ct=$aes.EncryptEcb($pt,[System.Security.Cryptography.PaddingMode]::None); [System.Convert]::ToHexString($ct)
+          [System.Convert]::ToHexString($aes.DecryptEcb($ct,[System.Security.Cryptography.PaddingMode]::None))
+          $iv=[byte[]]::new(16); $c2=$aes.EncryptCbc($hi,$iv); [System.Convert]::ToHexString($c2)
+          [System.Text.Encoding]::ASCII.GetString($aes.DecryptCbc($c2,$iv))
+          $aes.IV=$iv; $enc=$aes.CreateEncryptor(); $c3=$enc.TransformFinalBlock($hi,0,$hi.Length); [System.Convert]::ToHexString($c3)
+          [System.Convert]::ToHexString([System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2($hi,$key,1000,[System.Security.Cryptography.HashAlgorithmName]::SHA256,32))
+          [System.Convert]::ToHexString([System.Security.Cryptography.HKDF]::DeriveKey([System.Security.Cryptography.HashAlgorithmName]::SHA256,$key,42,$null,$null))
+          $r1=[System.Security.Cryptography.RandomNumberGenerator]::GetBytes(16); $r1.Length
+          $g=[System.Security.Cryptography.AesGcm]::new($pt,16); $tag=[byte[]]::new(16); $out=[byte[]]::new(8); $g.Encrypt([byte[]]::new(12),$hi,$out,$tag); [System.Convert]::ToHexString($out); [System.Convert]::ToHexString($tag)
+          $back=[byte[]]::new(8); $g.Decrypt([byte[]]::new(12),$out,$tag,$back); [System.Text.Encoding]::ASCII.GetString($back)
+          $rsa=[System.Security.Cryptography.RSA]::Create(2048); $sig=$rsa.SignData($abc,[System.Security.Cryptography.HashAlgorithmName]::SHA256,[System.Security.Cryptography.RSASignaturePadding]::Pkcs1); $sig.Length; $rsa.VerifyData($abc,$sig,[System.Security.Cryptography.HashAlgorithmName]::SHA256,[System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+          $ec=[System.Security.Cryptography.ECDsa]::Create(); $s2=$ec.SignData($abc,[System.Security.Cryptography.HashAlgorithmName]::SHA256); $ec.VerifyData($abc,$s2,[System.Security.Cryptography.HashAlgorithmName]::SHA256)
+          [System.Convert]::ToHexString([System.Security.Cryptography.SHA3_256]::HashData($abc))
+          [System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new('CN=test, O=x').Name
+          $w=[System.Formats.Asn1.AsnWriter]::new([System.Formats.Asn1.AsnEncodingRules]::DER)
+          $null=$w.PushSequence()
+          $w.WriteInteger(5)
+          $w.WriteOctetString([byte[]](1,2,3))
+          $w.WriteObjectIdentifier('1.2.840.113549')
+          $w.WriteCharacterString([System.Formats.Asn1.UniversalTagNumber]::UTF8String,'hello')
+          $w.PopSequence()
+          [System.Convert]::ToHexString($w.Encode())
+          $null=$w.PushSetOf(); $w.WriteInteger(9); $w.WriteInteger(3); $w.PopSetOf(); [System.Convert]::ToHexString($w.Encode())
+          [System.Numerics.BigInteger]::Pow(2,200).ToString()
+          $bi=[System.Numerics.BigInteger]::ModPow(3,1000,1000007); $bi.ToString()
+          [System.Text.RegularExpressions.Regex]::IsMatch('hello world','w\w+d')
+          $mt=[System.Text.RegularExpressions.Regex]::Match('ab12cd345','\d+'); $mt.Value; $mt.Index
+          [System.Text.RegularExpressions.Regex]::Replace('a-b-c','-','+')
+          $rx=[System.Text.RegularExpressions.Regex]::new('(?<k>\w+)=(?<v>\d+)'); $mm=$rx.Match('x=1, yy=22'); $mm.Groups['k'].Value; $mm.NextMatch().Groups['v'].Value
+          [System.Text.RegularExpressions.Regex]::Split('a1b22c','\d+')
+          $jd=[System.Text.Json.JsonDocument]::Parse('{"a":[1,2,{"b":"x"}],"c":true}'); $jd.RootElement.GetProperty('a').GetArrayLength(); $jd.RootElement.GetProperty('a')[2].GetProperty('b').GetString()
+          $jd=[System.Text.Json.JsonDocument]::Parse("true"); $jd.RootElement.GetBoolean()
+          $jn=[System.Text.Json.Nodes.JsonNode]::Parse('{"z":[3,4]}'); $jn['z'][1].ToString(); $jn.ToJsonString()
+          $ms=[System.IO.MemoryStream]::new(); $gz=[System.IO.Compression.GZipStream]::new($ms,[System.IO.Compression.CompressionMode]::Compress); $dat=[System.Text.Encoding]::UTF8.GetBytes('hello hello hello hello'); $gz.Write($dat,0,$dat.Length); $gz.Dispose(); $zz=$ms.ToArray(); $zz.Length
+          $dat=[System.Text.Encoding]::UTF8.GetBytes("hello hello hello hello"); $bs=[System.IO.MemoryStream]::new(); $br=[System.IO.Compression.BrotliStream]::new($bs,[System.IO.Compression.CompressionLevel]::Fastest); $br.Write($dat,0,$dat.Length); $br.Dispose(); $bs.ToArray().Length
+          [System.Linq.Enumerable]::Sum([int[]](1,2,3))
+          [System.Linq.Enumerable]::Range(1,5) | % { $_*2 }
+          $cd=[System.Collections.Concurrent.ConcurrentDictionary[string,int]]::new(); $cd['a']=1; $cd.TryAdd('b',2); $cd.Count
+          $im=[System.Collections.Immutable.ImmutableArray]::Create([int[]](3,1,2)); $im.Length
+          $pq=[System.Collections.Generic.PriorityQueue[string,int]]::new(); $pq.Enqueue('low',5); $pq.Enqueue('hi',1); $pq.Dequeue()
+          $ss=[System.Collections.Generic.SortedSet[int]]::new(); $null=$ss.Add(3); $null=$ss.Add(1); $null=$ss.Add(2); $ss -join ','
+          $u=[System.Uri]::new('http://example.com:8080/a/b?q=1#f'); $u.Host; $u.Port; $u.PathAndQuery
+          [System.Net.WebUtility]::HtmlEncode('<a&b>')
+          [System.Net.WebUtility]::UrlEncode('a b&c')
+          [System.Net.IPAddress]::Parse('127.0.0.1').ToString()
+          $xd=[System.Xml.XmlDocument]::new(); $xd.LoadXml('<r><a x="1">t</a></r>'); $xd.DocumentElement.FirstChild.InnerText
+          [System.Xml.Linq.XElement]::Parse('<r><a>5</a></r>').Element('a').Value
+          [System.IO.Path]::GetFileName('/tmp/abc.txt')
+          [System.IO.File]::WriteAllText('/tmp/psc-x.txt','hey'); [System.IO.File]::ReadAllText('/tmp/psc-x.txt')
+          [System.IO.File]::Exists('/tmp/psc-x.txt'); [System.IO.Directory]::Exists('/tmp')
+          [System.Environment]::GetEnvironmentVariable('HOME')
+          [System.Environment]::ProcessorCount -gt 0
+          [System.DateTime]::UtcNow.Year
+          [System.TimeZoneInfo]::Utc.Id
+          [System.Guid]::NewGuid().ToString().Length
+          $t=[System.Threading.Tasks.Task]::FromResult(5); $t.Result
+          [System.Globalization.CultureInfo]::InvariantCulture.Name
+          [System.String]::Format('{0:N2} {1:X4} {2:yyyy-MM-dd}',1234.5,255,[DateTime]::new(2020,1,2))
+          [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('aGk='))
+          [System.Buffers.Binary.BinaryPrimitives]::ReadInt32BigEndian([byte[]](0,0,1,2))
+          [System.HashCode]::Combine(1,2) -is [int]
+          [System.Threading.Tasks.Task]::FromResult(5).Result
+          [System.HashCode]::Combine(1,2) -is [int]
+          [System.HashCode]::Combine('a',2,3.5) -is [int]
+          [System.Linq.Enumerable]::ToList([int[]](3,1,2)).Count
+          [System.Linq.Enumerable]::Sum([int[]](3,1,2))
+          [System.Linq.Enumerable]::First([string[]]('a','b'))
+          [System.Linq.Enumerable]::ToArray([System.Collections.Generic.List[int]]::new([int[]](4,5))).Length
+          [System.Linq.Enumerable]::Count([System.Collections.Generic.HashSet[string]]::new())
+          [System.Linq.Enumerable]::ToDictionary([int[]](3,1,2),[Func[int,int]]{param($x) $x*10}).Count
+          [Array]::IndexOf([int[]](3,1,2),2)
+          [Array]::Reverse([int[]](1,2)); 1
+          $a=[int[]](5,2,9); [Array]::Sort($a); $a
+          [Array]::Find([int[]](5,2,9),[Predicate[int]]{param($x) $x -gt 5})
+          [Array]::ConvertAll([int[]](5,2,9),[Converter[int,string]]{param($x) "$x!"})
+          [Array]::Exists([string[]]('a','b'),[Predicate[string]]{param($x) $x -eq 'b'})
+          [Tuple]::Create(1,'a').Item2
+          [System.Collections.Generic.KeyValuePair]::Create('k',7).Value
+          [System.Collections.Immutable.ImmutableArray]::Create([int[]](3,1,2)).Length
+          [System.Collections.Immutable.ImmutableList]::Create('a','b').Count
+          [System.Threading.Interlocked]::Exchange([ref]$a,5)
+          [System.Linq.Enumerable]::Aggregate([int[]](1,2,3),[Func[int,int,int]]{param($x,$y) $x*10+$y})
+          [Math]::Max(3,4)
+          [ValueTuple]::Create(1,2).Item1
+          PS
+          said="$(cd self; ./runspace < net/libraries.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/libraries.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 116
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
