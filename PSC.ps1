@@ -12223,6 +12223,11 @@ class ScriptBlob{
     [long[]]$Words
     [int]$Size
 }
+class ScriptWords{
+    # One file of resources: its bytes, and where the value of each name stands.
+    [byte[]]$Data
+    [Collections.Generic.Dictionary[string,int]]$Places
+}
 class ScriptAssembly{
     # An assembly of .NET that a runspace took in: its image, and its classes by their rows in the metadata. A class is there once
     # something has named it.
@@ -12249,6 +12254,8 @@ class ScriptAssembly{
     [Collections.Generic.Dictionary[int,string]]$Known
     # What the image holds behind its fields, by row.
     [Collections.Generic.Dictionary[int,ScriptBlob]]$Blobs
+    # The texts that it has in its resources, by the names of those.
+    [Collections.Generic.Dictionary[string,ScriptWords]]$Words
     # Why a type stays out, once somebody asked.
     [string[]]$Reasons
     # A small one is compiled at once, and says what is not ready.
@@ -37829,6 +37836,11 @@ class PscNativeConstant{
     [PscNativeSignatureTypeCode]$TypeCode
     [PscNativeHandle]$Value
 }
+class PscNativeManifestResource{
+    [int]$Offset
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Implementation
+}
 class PscNativeCustomAttribute{
     [PscNativeHandle]$Parent
     [PscNativeHandle]$Constructor
@@ -38080,6 +38092,13 @@ class PscNativeMetadataReader{
         return $all
     }
     [bool] get_IsAssembly(){return $this.Rows[32] -eq 1}
+    [PscNativeHandle[]] get_ManifestResources(){return $this.Every(40)}
+    [PscNativeManifestResource] GetManifestResource([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,40)
+        [PscNativeManifestResource]$made=[PscNativeManifestResource]::new()
+        $made.Offset=$this.Cell(40,$row,0);$made.Name=$this.Refer(40,$row,2);$made.Implementation=$this.Refer(40,$row,3)
+        return $made
+    }
     [PscNativeHandle[]] get_ExportedTypes(){return $this.Every(39)}
     [PscNativeExportedType] GetExportedType([PscNativeHandle]$handle){
         [int]$row=$this.Open($handle,39)
@@ -38331,6 +38350,17 @@ class PscNativePEMemoryBlock{
     PscNativePEMemoryBlock([byte[]]$data,[int]$from){$this.Bytes=$data;$this.From=$from}
     [PscNativeBlobReader] GetReader(){return [PscNativeBlobReader]::new($this.Bytes,$this.From,$this.Bytes.Length-$this.From)}
 }
+class PscNativeDirectoryEntry{
+    [int]$RelativeVirtualAddress
+    [int]$Size
+}
+class PscNativeCorHeader{
+    [PscNativeDirectoryEntry]$ResourcesDirectory
+}
+class PscNativePEHeaders{
+    # What the image says of itself in front, as far as somebody asks.
+    [PscNativeCorHeader]$CorHeader
+}
 class PscNativePEReader{
     # What [Reflection.PortableExecutable.PEReader] is in a program of the prompt's compiler.
     hidden [byte[]]$Bytes
@@ -38338,6 +38368,7 @@ class PscNativePEReader{
     hidden [int]$SectionCount
     hidden [int]$Metadata
     hidden [int]$MetadataSize
+    [PscNativePEHeaders]$PEHeaders
     PscNativePEReader([PscNativeFileStream]$stream,[PscNativePEStreamOptions]$options){
         [byte[]]$data=$stream.Bytes
         $this.Bytes=$data
@@ -38355,6 +38386,10 @@ class PscNativePEReader{
         $header=$this.Place($header)
         $this.Metadata=$this.Place([BitConverter]::ToInt32($data,$header+8))
         $this.MetadataSize=[BitConverter]::ToInt32($data,$header+12)
+        $this.PEHeaders=[PscNativePEHeaders]::new();$this.PEHeaders.CorHeader=[PscNativeCorHeader]::new()
+        $this.PEHeaders.CorHeader.ResourcesDirectory=[PscNativeDirectoryEntry]::new()
+        $this.PEHeaders.CorHeader.ResourcesDirectory.RelativeVirtualAddress=[BitConverter]::ToInt32($data,$header+24)
+        $this.PEHeaders.CorHeader.ResourcesDirectory.Size=[BitConverter]::ToInt32($data,$header+28)
     }
     hidden [int] Place([int]$address){
         # Where an address of the loaded image stands in the file.
@@ -50039,7 +50074,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','fresh')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','words','fresh')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -50112,6 +50147,80 @@ function New-LooseObject{
     $answer.Place=$at
     return $answer
 }
+function Read-Seven{
+    # A number of seven bits a byte, the lowest first. The answer holds the number and where it ends.
+    [OutputType([int[]])]
+    param([byte[]]$data,[int]$at)
+    [int]$value=0
+    [int]$shift=0
+    while($true){
+        [int]$one=[int]$data[$at]
+        $at++
+        $value=$value -bor (($one -band 127) -shl $shift)
+        $shift=$shift+7
+        if($one -lt 128){break}
+    }
+    [int[]]$both=[int[]]::new(2)
+    $both[0]=$value;$both[1]=$at
+    return ,$both
+}
+function Open-Words{
+    # The file of resources in an assembly whose name ends so, as System.Resources writes them, or nothing.
+    [OutputType([ScriptWords])]
+    param([ScriptAssembly]$from,[string]$name)
+    if($null -eq $from.Words){$from.Words=[Collections.Generic.Dictionary[string,ScriptWords]]::new()}
+    if($from.Words.ContainsKey($name)){return $from.Words[$name]}
+    [ScriptWords]$words=$null
+    $reader=Get-Metadata $from
+    [string]$ending=$name+'.resources'
+    foreach($handle in $reader.ManifestResources){
+        $resource=$reader.GetManifestResource($handle)
+        [string]$title=$reader.GetString($resource.Name)
+        if(-not $resource.Implementation.IsNil -or $title.Length -lt $ending.Length){continue}
+        if((Get-Part $title ($title.Length-$ending.Length) $ending.Length) -cne $ending){continue}
+        [int]$place=(Get-AssemblyImage $from).PEHeaders.CorHeader.ResourcesDirectory.RelativeVirtualAddress+$resource.Offset
+        # How long it is stands in front.
+        [int]$size=[BitConverter]::ToInt32((Get-AssemblyImage $from).GetSectionData($place).GetReader().ReadBytes(4),0)
+        [byte[]]$data=(Get-AssemblyImage $from).GetSectionData($place+4).GetReader().ReadBytes($size)
+        if([BitConverter]::ToInt32($data,0) -ne -1091581234){break}
+        [int]$at=12+[BitConverter]::ToInt32($data,8)
+        [int]$count=[BitConverter]::ToInt32($data,$at+4)
+        [int]$kinds=[BitConverter]::ToInt32($data,$at+8)
+        $at=$at+12
+        for([int]$i=0;$i -lt $kinds;$i++){[int[]]$kind=Read-Seven $data $at;$at=$kind[1]+$kind[0]}
+        while(($at -band 7) -ne 0){$at++}
+        # The sums of the names are for searching. Then comes where each name stands, and where the values begin.
+        [int]$names=$at+4*$count
+        [int]$values=[BitConverter]::ToInt32($data,$names+4*$count)
+        [int]$first=$names+4*$count+4
+        $words=[ScriptWords]::new()
+        $words.Data=$data;$words.Places=[Collections.Generic.Dictionary[string,int]]::new()
+        for([int]$i=0;$i -lt $count;$i++){
+            [int[]]$long=Read-Seven $data ($first+[BitConverter]::ToInt32($data,$names+4*$i))
+            [char[]]$units=[char[]]::new($long[0] -shr 1)
+            for([int]$k=0;$k -lt $units.Length;$k++){$units[$k]=[char]([int]$data[$long[1]+2*$k] -bor ([int]$data[$long[1]+2*$k+1] -shl 8))}
+            [string]$key=[string]::new($units)
+            if(-not $words.Places.ContainsKey($key)){$words.Places.Add($key,$values+[BitConverter]::ToInt32($data,$long[1]+$long[0]))}
+        }
+        break
+    }
+    $from.Shell.Stay=1
+    $from.Words.Add((Get-Part $name 0 $name.Length),$words)
+    return $words
+}
+function Get-Words{
+    # What an assembly says under this name, or the name itself where it says nothing.
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[string]$file,[string]$name)
+    [ScriptWords]$words=Open-Words $from $file
+    if($null -eq $words){return $name}
+    if(-not $words.Places.ContainsKey($name)){return $name}
+    [int[]]$kind=Read-Seven $words.Data $words.Places[$name]
+    # The first kind is a text.
+    if($kind[0] -ne 1){return $name}
+    [int[]]$long=Read-Seven $words.Data $kind[1]
+    return ConvertFrom-Utf8 $words.Data $long[1] ($long[1]+$long[0]) $false
+}
 function Invoke-ObjectWork{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$name,[ScriptLoose]$left,[ScriptLoose]$right,[long]$third)
@@ -50135,6 +50244,11 @@ function Invoke-ObjectWork{
         [ScriptTypeReference]$wanted=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
         if(-not (Test-Definition $wanted) -and -not (Test-Struct $wanted)){return New-LooseFault ('No '+(Get-ClrTitle $shell $wanted)+' is made without its constructor here yet.')}
         return New-LooseObject $shell $wanted
+    }
+    if($name -ceq 'words'){
+        [string]$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'Strings' $left.Text
+        [ScriptLoose]::Floor=Get-PscNativeMark
+        return New-LooseText $said
     }
     if($name -ceq 'clone'){return Copy-LooseObject $shell $left.Place}
     if($name -ceq 'join'){
@@ -55412,7 +55526,7 @@ function Add-CilCall{
     if($draft.Fault.Length -ne 0){return 0}
     if(($token -shr 24) -eq 43){$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken((Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Method)}
     if($null -ne $stack.Limit){$null=Add-Limited $draft $scope $node $stack $token $given;if($draft.Fault.Length -ne 0){return 0}}
-    if($stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($scope.Class.From.Core -and ($token -shr 24) -eq 6))){
+    if($stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($token -shr 24) -eq 6)){
         [string]$known=Get-KnownToken $scope.Class.From $token
         if($known.Length -ne 0){if([int]$known[0] -eq 33){
             if($known -ceq '!likeness' -or $known -ceq '!hash'){return Add-CilUsual $draft $node $stack (Get-Part $known 1 ($known.Length-1)) ($name -ceq 'callvirt')}
@@ -55552,6 +55666,8 @@ function Get-OwnWord{
         }
     }
     switch($whole){
+        'System.SR::GetResourceString' {return 'words'}
+        'System.SR::InternalGetResourceString' {return 'words'}
         'System.Object::GetType' {return 'whosetype'}
         'System.Runtime.CompilerServices.RuntimeHelpers::CreateSpan' {return 'span'}
         'System.Collections.Generic.ComparerHelpers::CreateDefaultEqualityComparer' {return 'comparer'}
@@ -55574,6 +55690,7 @@ function Get-OwnWord{
         'System.RuntimeTypeHandle::InternalAllocNoChecks' {return 'blank'}
         'System.Delegate::GetMethodDesc' {if($member.CallingConvention.IsInstance){return 'methodof'};return ''}
         'System.Runtime.CompilerServices.RuntimeHelpers::GetUninitializedObject' {return 'fresh'}
+        'System.HashCode::GenerateGlobalSeed' {return 'true'}
         'System.Marvin::GenerateSeed' {return 'seed'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsReferenceOrContainsReferences' {return 'refers'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsBitwiseEquatable' {return 'plainbits'}
@@ -55766,6 +55883,13 @@ function Add-CilOwn{
             $null=Add-Step $draft 'label' 0 0 0L 4 $found
             $stack.Count=$rest
             return Add-Value $draft $node $stack $address
+        }
+        'words' {
+            [int]$which=0
+            while(-not [object]::ReferenceEquals([ScriptLoose]::Assemblies[$which],$scope.Class.From)){$which++}
+            $null=Add-ObjectWork $draft $node 'words' $base (-1) (0-$which-1)
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))
         }
         'sametype' {
             # The first words of both say it, but for how long an array is.
