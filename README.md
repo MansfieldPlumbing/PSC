@@ -177,6 +177,8 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | ApkSigning | Sha256, Rsa |
 | BinaryXml | — |
 | Dex | — |
+| AndroidSpeech | — |
+| AndroidSpeechPeer | Dex |
 | Sha256 | — |
 | Rsa | Sha256 |
 | Settings | — |
