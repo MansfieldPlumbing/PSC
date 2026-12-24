@@ -50767,9 +50767,8 @@ function Add-HandleNeed{
         return Add-TypeNeed $needs $own ([PscCliAcquisition]::Specification((Get-Metadata $needs.From),[Reflection.Metadata.TypeSpecificationHandle]$handle))
     }
     [string]$name=Get-NetReference $needs.From $handle
-    if($name -cin 'System.Object','System.String','System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.Double','System.Enum'){return 0}
-    if($name -cin 'System.SByte','System.Int16','System.Single'){return Add-Missing $needs $own 'sbyte, short and float'}
-    if($name -cin 'System.IntPtr','System.UIntPtr'){return Add-Missing $needs $own 'numbers as wide as an address'}
+    if($name -cin 'System.Object','System.String','System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.Double','System.Enum','System.SByte','System.Int16','System.IntPtr','System.UIntPtr','System.Array'){return 0}
+    if($name -ceq 'System.Single'){return Add-Missing $needs $own 'float'}
     return Add-Missing $needs $own $name
 }
 function Add-TypeNeed{
@@ -50779,9 +50778,9 @@ function Add-TypeNeed{
     [int]$kind=[int]$type.Kind
     if($kind -eq 1 -or $kind -eq 2 -or $kind -eq 3 -or $kind -eq 5 -or $kind -eq 7 -or $kind -eq 8 -or $kind -eq 9 -or $kind -eq 10 -or $kind -eq 11 -or $kind -eq 13 -or $kind -eq 14 -or $kind -eq 28){return 0}
     if($kind -eq 64){return Add-HandleNeed $needs $own $type.Referent}
-    if($kind -eq 4 -or $kind -eq 6 -or $kind -eq 12){return Add-Missing $needs $own 'sbyte, short and float'}
-    if($kind -eq 24 -or $kind -eq 25){return Add-Missing $needs $own 'numbers as wide as an address'}
-    if($kind -eq 15 -or $kind -eq 27){return Add-Missing $needs $own 'pointers'}
+    if($kind -eq 4 -or $kind -eq 6 -or $kind -eq 15 -or $kind -eq 24 -or $kind -eq 25){return 0}
+    if($kind -eq 12){return Add-Missing $needs $own 'float'}
+    if($kind -eq 27){return Add-Missing $needs $own 'pointers to methods'}
     # A parameter stands for a type, and a made type is as ready as its parts.
     if($kind -eq 19 -or $kind -eq 30){return 0}
     if($kind -ne 16 -and $kind -ne 29 -and $kind -ne 21){$null=Add-Missing $needs $own 'other types in signatures'}
@@ -50803,7 +50802,11 @@ function Add-MemberNeed{
     }
     else{$owner=Get-NetReference $needs.From $member.Owner}
     [string]$whole=$owner+'::'+$member.Name
-    if($method){if((Get-KnownCall $whole $member).Length -ne 0){return 0}}
+    if($method){
+        [string]$known=Get-KnownToken $needs.From $token
+        # Those that work with types as values need the assembly that has System.Type.
+        if($known.Length -ne 0 -and $known -cne '!gettype' -and $known -cne '!span' -and -not (Test-Front $known '!type.')){return 0}
+    }
     elseif($whole -ceq 'System.String::Empty'){return 0}
     return Add-Missing $needs $own $whole
 }
@@ -50861,18 +50864,16 @@ function Add-StepNeed{
     }
     if($name -ceq 'ldtoken'){return Add-Missing $needs $own 'types as values (ldtoken)'}
     if($name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){return Add-Missing $needs $own 'delegates'}
-    if($name -ceq 'localloc' -or $name -ceq 'cpblk' -or $name -ceq 'initblk' -or $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return Add-Missing $needs $own 'pointers'}
+    if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return Add-Missing $needs $own 'pointers to methods'}
 
 
-    if($name -ceq 'conv.r4' -or $name -ceq 'conv.r.un' -or $name -ceq 'ldc.r4' -or $name -ceq 'ldelem.r4' -or $name -ceq 'stelem.r4'){return Add-Missing $needs $own 'sbyte, short and float'}
-    if($name -ceq 'ldelem.i' -or $name -ceq 'stelem.i'){return Add-Missing $needs $own 'numbers as wide as an address'}
+    if($name -ceq 'conv.r4' -or $name -ceq 'conv.r.un' -or $name -ceq 'ldc.r4' -or $name -ceq 'ldelem.r4' -or $name -ceq 'stelem.r4'){return Add-Missing $needs $own 'float'}
     if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineType){
 
-        if($name -ceq 'sizeof' -or $name -ceq 'mkrefany' -or $name -ceq 'refanyval' -or $name -ceq 'cpobj'){$null=Add-Missing $needs $own 'pointers'}
+        if($name -ceq 'mkrefany' -or $name -ceq 'refanyval' -or $name -ceq 'cpobj'){$null=Add-Missing $needs $own 'pointers'}
         return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
     }
-    # Through an address of its own CIL reaches what has no type here: a small number with a sign, a float, an address.
-    if($name -ceq 'ldind.i1' -or $name -ceq 'ldind.i2' -or $name -ceq 'ldind.r4' -or $name -ceq 'stind.r4'){return Add-Missing $needs $own 'sbyte, short and float'}
+    if($name -ceq 'ldind.r4' -or $name -ceq 'stind.r4'){return Add-Missing $needs $own 'float'}
     if($name -cin 'break','jmp','tail.','arglist','ckfinite'){return Add-Missing $needs $own ('the instruction '+$name)}
     return 0
 }
