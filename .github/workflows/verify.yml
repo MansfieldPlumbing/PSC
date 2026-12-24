@@ -2679,6 +2679,70 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/dynamic.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 351
 
+          # What an assembly needs that is not ready, told without compiling it. Most of these methods run, and the others are refused.
+          cat > self/net/needs.cs <<'CS'
+          namespace Needs {
+              public class Wide {
+                  public static ulong Div(ulong a, ulong b) { return a / b; } public static ulong Rem(ulong a, ulong b) { return a % b; }
+                  // Pairs of every size, so that both tops of 64 bits come up.
+                  public static ulong Mix(int n) { ulong x = 88172645463325252, all = 0; for (int i = 0; i < n; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; ulong a = x >> (i % 7 * 9), b = (x * 6364136223846793005) >> (i % 64) | 1; all = all * 31 + Div(a, b); all = all * 31 + Rem(a, b); } return all; }
+              }
+              public class Half {
+                  public short Small; public int Fine;
+                  public int Read() { return Fine; } public int Look() { return Small; }
+                  public static int Catch(int n) { try { return 10 / n; } catch { return 0; } }
+                  public static int Calls(int n) { return n > 5 ? Catch(n) : Even(n); } public static int Through(int n) { return Calls(n) + 1; }
+                  // These two call each other.
+                  public static int Even(int n) { return n == 0 ? 1 : Odd(n - 1); } public static int Odd(int n) { return n == 0 ? 0 : Even(n - 1); }
+                  public static T Same<T>(T v) { return v; } public static string Join(int n) { return "n" + n; } public static void Into(ref int n) { n++; }
+              }
+              public interface IShow { int Show(); }
+              public struct Two { public int A, B; }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/needs.cs) -OutputAssembly self/net/Needs.dll -OutputType Library"
+          cat > self/net/needs.txt <<'TXT'
+          15 methods with code
+          10 need nothing that is missing (direct coverage)
+          8 of those call only such methods, all the way down (transitive coverage)
+          8 of those call nothing that a class below could replace
+          What most methods hang on: with all that they call, in themselves, and how many it opens alone:
+            3  1  3  try, catch and finally
+            2  2  1  references to places
+            1  1  1  sbyte, short and float
+            1  1  1  methods made from types
+            1  1  0  System.Int32::ToString
+          What to do next, each time what opens most: how many methods run then, and how many more that is:
+            11  +3  try, catch and finally
+            12  +1  references to places
+            13  +1  sbyte, short and float
+            14  +1  methods made from types
+            15  +1  System.Int32::ToString
+          TXT
+          test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
+          # What it finds missing is what the compiler refuses.
+          said="$(cd self; echo "Add-Type -Path 'net/Needs.dll'" | ./runspace | sed -n 's/^\(PSC> \)*\(Needs\.Half\.[A-Za-z]*\) \(stays out\|is not ready\): .*/\2/p' | sort | tr '\n' ' ')"
+          test "$said" = 'Needs.Half.Catch Needs.Half.Into Needs.Half.Join Needs.Half.Look Needs.Half.Same Needs.Half.Small '
+          # Division without a sign, 200,000 pairs of every size.
+          cat > self/net/needs.ps1 <<'PS'
+          Add-Type -Path 'net/Needs.dll'
+          [Needs.Wide]::Mix(200000)
+          [Needs.Wide]::Mix(777)
+          [Needs.Wide]::Div(100,7)
+          [Needs.Wide]::Rem(100,7)
+          [Needs.Half]::Even(10)
+          [Needs.Half]::Odd(10)
+          PS
+          said="$(cd self; ./runspace < net/needs.ps1 | sed 's/^\(PSC> \)*//; /^Needs\.[A-Za-z+.]* [{:] /d; / stays out: /d; / is not ready: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/needs.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 6
+          # PowerShell's own assembly: as many methods with code as .NET's reader counts there.
+          home="$(pwsh -NoProfile -Command '$PSHOME')"
+          wants="$(pwsh -NoProfile -Command '$all=[Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead("$PSHOME/System.Management.Automation.dll")); $read=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($all); $count=0; foreach($each in $read.MethodDefinitions){if($read.GetMethodDefinition($each).RelativeVirtualAddress -ne 0){$count++}}; "$count methods with code"')"
+          said="$(cd self; echo "Show-Missing -Path '$home/System.Management.Automation.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//')"
+          printf '%s\n' "$said"
+          test "$(printf '%s\n' "$said" | head -n 1)" = "$wants"
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
