@@ -38222,7 +38222,8 @@ function Read-Switch{
         $last=$case
         $null=Skip-Lines $reader
     }
-    if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
+    if((Get-Kind $reader) -ne 125){return Set-Fault $reader 'A } belongs here.'}
+    $reader.At=$reader.At+1
     return Complete-Node $reader $node
 }
 function Read-Statement{
