@@ -20,7 +20,7 @@ PSC> $c.Greet('psc')
 Hello psc from Scott
 ~~~
 
-Native `psc` builds it with `Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'`. It takes in classes with members, properties, constructors, static members, base classes and several methods of one name. Interfaces, generics, enums and `try` are not ready. Whatever stays out is named with its reason, and a method that is not ready says so when it is called.
+Native `psc` builds it with `Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'`. It takes in classes with members, properties, constructors, static members, base classes, enums and several methods of one name. Interfaces, generics and `try` are not ready. Whatever stays out is named with its reason, and a method that is not ready says so when it is called.
 
 ## Start in PowerShell
 

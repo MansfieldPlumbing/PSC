@@ -1635,6 +1635,147 @@ jobs:
           PS
           said="$(cd self; ./runspace < net/numsbad.ps1)" || true
           test "$(printf '%s\n' "$said" | grep -c 'This value does not fit its type.')" = 23
+          # Enums and constants: names, flags, texts and numbers that become one, and the methods that choose by them.
+          cat > self/net/enums.cs <<'CS'
+          using System;
+          namespace Enums {
+              public enum Color { Red, Green, Blue = 10, Grass = Green }
+              [Flags] public enum Access { None = 0, Read = 1, Write = 2, Both = 3, Run = 8 }
+              public enum Tone : byte { Low = 1, High = 200 }
+              public enum Far : long { Near = -5, Out = 1234567890123 }
+              public class Pen {
+                  public const int Max = 7; public const string Word = "ink"; public const long Wide = -9; public const bool Yes = true; public const char Letter = 'q'; public const double Half = 0.5; public const Color Usual = Color.Blue; public const string Nothing = null;
+                  public Color Now; public Tone Loud = Tone.High; public Access May { get; set; } public Color[] All = { Color.Blue, Color.Red, Color.Green }; public static Far Away = Far.Out;
+                  public Pen(Color c) { Now = c; }
+                  public Color Next() { switch (Now) { case Color.Red: return Now = Color.Green; case Color.Green: return Now = Color.Blue; default: return Now = Color.Red; } }
+                  public bool Can(Access a) { return (May & a) == a; }
+                  public Access Give(Access a) { return May |= a; }
+                  public static int Number(Color c) { return (int)c; }
+                  public static Color From(int i) { return (Color)i; }
+                  public static string Which(Color c) { return "color"; } public static string Which(int c) { return "int"; }
+                  public static Tone Louder(Tone t) { return t + 1; }
+                  public static Far Step(Far f) { return f - 1; }
+                  public int Reds() { int n = 0; for (int i = 0; i < All.Length; i++) if (All[i] == Color.Red) n++; return n; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/enums.cs) -OutputAssembly self/net/Enums.dll -OutputType Library"
+          cat > self/net/enums.ps1 <<'PS'
+          Add-Type -Path 'net/Enums.dll'
+          [Enums.Color]::Red
+          [Enums.Color]::green
+          [Enums.Color]::Grass
+          $c=[Enums.Color]::Blue
+          $c
+          "it is $c"
+          [int]$c
+          $c+1
+          $c -eq 'blue'
+          $c -eq 'Red'
+          $c -eq 10
+          $c -eq [Enums.Color]::Blue
+          $c -ne [Enums.Color]::Red
+          10 -eq $c
+          'Blue' -eq $c
+          $c -gt [Enums.Color]::Green
+          $c -lt 'Green'
+          $p=[Enums.Pen]::new('Red')
+          $p.Now
+          $p.Next()
+          $p.Next()
+          $p.Next()
+          $p.Now=[Enums.Color]::Green
+          $p.Now
+          $p.Now='Blue'
+          $p.Now
+          $p.Now=1
+          $p.Now
+          $p.Loud
+          $p.May
+          $p.Give('Read')
+          $p.Give(8)
+          $p.May
+          $p.Give('Write, Run')
+          $p.Can('Both')
+          $p.May=0
+          $p.May
+          $p.Can([Enums.Access]::Run)
+          [Enums.Access]::Read -bor [Enums.Access]::Run
+          [Enums.Access]::Both -band 2
+          [Enums.Access]::Both -bxor [Enums.Access]::Read
+          [Enums.Access]'read,write'
+          [Enums.Access]9
+          [Enums.Color]10
+          [Enums.Color]'red'
+          [Enums.Pen]::Number('Blue')
+          [Enums.Pen]::Number(1)
+          [Enums.Pen]::From(1)
+          [Enums.Pen]::From(5)
+          [Enums.Pen]::From(-3)
+          [Enums.Pen]::Which([Enums.Color]::Red)
+          [Enums.Pen]::Which(3)
+          [Enums.Pen]::Louder('Low')
+          [Enums.Pen]::Louder('High')
+          [Enums.Tone]::High
+          [Enums.Pen]::Away
+          [Enums.Pen]::Step('Near')
+          [Enums.Pen]::Step([Enums.Pen]::Away)
+          [Enums.Pen]::Away='Near'
+          [Enums.Pen]::Away
+          [long][Enums.Far]::Out
+          [Enums.Pen]::Max
+          [Enums.Pen]::Word
+          [Enums.Pen]::Wide
+          [Enums.Pen]::Yes
+          [Enums.Pen]::Letter
+          [Enums.Pen]::Half
+          [Enums.Pen]::Usual
+          [Enums.Pen]::Nothing
+          $p.All[0]
+          $p.All
+          $p.All.Length
+          $p.Reds()
+          $p.All[2]='Red'
+          $p.Reds()
+          if([Enums.Color]::Red){'yes'}else{'no'}
+          if($c){'yes'}else{'no'}
+          $c.value__
+          $c.ToString()
+          $s='x'+$c
+          $s
+          [Enums.Color[]]$many=@('Red','Blue')
+          $many[1]
+          -bnot [Enums.Access]::Read
+          [Enums.Color]$typed='Green'
+          $typed
+          $typed='Red'
+          $typed
+          $w='Blue'
+          $typed=$w
+          $typed
+          [Enums.Pen]::Number($w)
+          $i=1
+          [Enums.Color]$i
+          [Enums.Color]'B'
+          $c -in 'Red','Blue'
+          $c -notin 'Red','Green'
+          $c -eq 'nothing'
+          $c -ne 'nothing'
+          $c -eq $null
+          $c -eq [Enums.Tone]::Low
+          $p.May='Read, Run'
+          $p.May.HasFlag([Enums.Access]::Write)
+          $p.May.ToString()
+          -not [Enums.Color]::Red
+          -[Enums.Far]::Near
+          foreach($x in $p.All){"<$x>"}
+          $p.Loud -eq 200
+          $p.Loud='Low'
+          $p.Loud
+          PS
+          said="$(cd self; ./runspace < net/enums.ps1 | sed 's/^\(PSC> \)*//; /^Enums\.[A-Za-z+]* [{:] /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/enums.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 96
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
