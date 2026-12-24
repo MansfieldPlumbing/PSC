@@ -13270,6 +13270,257 @@ class PscDexImage {
     }
 }
 
+# Sha256: SHA-256 (FIPS 180-4) in the language itself, so a build with no .NET cryptography can still digest and sign.
+# Words are held in ulong and masked to 32 bits, so no sum ever overflows.
+class PscSha256 {
+    static [ulong[]] $Rounds = [ulong[]]@(1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298)
+    static [ulong] Rotate([ulong]$Word,[int]$Count){
+        return (($Word -shr $Count) -bor ($Word -shl (32-$Count))) -band [ulong]4294967295
+    }
+    static [byte[]] Hash([byte[]]$Data){
+        if($null -eq $Data){throw [ArgumentNullException]::new('Data')}
+        [ulong]$mask=4294967295
+        [ulong[]]$state=[ulong[]]@(1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225)
+        [long]$bits=[long]$Data.Length*8
+        [int]$padded=(($Data.Length+72) -shr 6) -shl 6
+        [byte[]]$message=[byte[]]::new($padded)
+        [Array]::Copy($Data,$message,$Data.Length)
+        $message[$Data.Length]=128
+        for([int]$i=0;$i -lt 8;$i++){$message[$padded-1-$i]=[byte](($bits -shr ($i*8)) -band 255)}
+        [ulong[]]$w=[ulong[]]::new(64)
+        for([int]$at=0;$at -lt $padded;$at+=64){
+            for([int]$t=0;$t -lt 16;$t++){
+                [int]$o=$at+$t*4
+                $w[$t]=([ulong]$message[$o] -shl 24) -bor ([ulong]$message[$o+1] -shl 16) -bor ([ulong]$message[$o+2] -shl 8) -bor [ulong]$message[$o+3]
+            }
+            for([int]$t=16;$t -lt 64;$t++){
+                [ulong]$early=$w[$t-15]
+                [ulong]$late=$w[$t-2]
+                [ulong]$s0=[PscSha256]::Rotate($early,7) -bxor [PscSha256]::Rotate($early,18) -bxor ($early -shr 3)
+                [ulong]$s1=[PscSha256]::Rotate($late,17) -bxor [PscSha256]::Rotate($late,19) -bxor ($late -shr 10)
+                $w[$t]=($w[$t-16]+$s0+$w[$t-7]+$s1) -band $mask
+            }
+            [ulong]$a=$state[0];[ulong]$b=$state[1];[ulong]$c=$state[2];[ulong]$d=$state[3]
+            [ulong]$e=$state[4];[ulong]$f=$state[5];[ulong]$g=$state[6];[ulong]$h=$state[7]
+            for([int]$t=0;$t -lt 64;$t++){
+                [ulong]$sum1=[PscSha256]::Rotate($e,6) -bxor [PscSha256]::Rotate($e,11) -bxor [PscSha256]::Rotate($e,25)
+                [ulong]$choose=($e -band $f) -bxor ((-bnot $e) -band $g)
+                [ulong]$first=($h+$sum1+$choose+[PscSha256]::Rounds[$t]+$w[$t]) -band $mask
+                [ulong]$sum0=[PscSha256]::Rotate($a,2) -bxor [PscSha256]::Rotate($a,13) -bxor [PscSha256]::Rotate($a,22)
+                [ulong]$major=($a -band $b) -bxor ($a -band $c) -bxor ($b -band $c)
+                [ulong]$second=($sum0+$major) -band $mask
+                $h=$g;$g=$f;$f=$e
+                $e=($d+$first) -band $mask
+                $d=$c;$c=$b;$b=$a
+                $a=($first+$second) -band $mask
+            }
+            $state[0]=($state[0]+$a) -band $mask;$state[1]=($state[1]+$b) -band $mask
+            $state[2]=($state[2]+$c) -band $mask;$state[3]=($state[3]+$d) -band $mask
+            $state[4]=($state[4]+$e) -band $mask;$state[5]=($state[5]+$f) -band $mask
+            $state[6]=($state[6]+$g) -band $mask;$state[7]=($state[7]+$h) -band $mask
+        }
+        [byte[]]$digest=[byte[]]::new(32)
+        for([int]$i=0;$i -lt 8;$i++){
+            $digest[$i*4]=[byte](($state[$i] -shr 24) -band 255)
+            $digest[$i*4+1]=[byte](($state[$i] -shr 16) -band 255)
+            $digest[$i*4+2]=[byte](($state[$i] -shr 8) -band 255)
+            $digest[$i*4+3]=[byte]($state[$i] -band 255)
+        }
+        return $digest
+    }
+}
+
+# Rsa: RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017), the signature APK Signature Scheme v2 uses, on Montgomery arithmetic
+# over 32-bit limbs held in ulong. Numbers cross the boundary as big-endian unsigned bytes, as RSAParameters has them.
+# Its time depends on the key, so it signs builds, not secrets a remote party can time.
+class PscRsa {
+    static [ulong[]] Limbs([byte[]]$Bytes,[int]$Count){
+        [ulong[]]$limbs=[ulong[]]::new($Count)
+        [int]$last=$Bytes.Length-1
+        for([int]$i=0;$i -le $last;$i++){
+            [int]$at=$i -shr 2
+            if($at -ge $Count){if($Bytes[$last-$i] -ne 0){throw [ArgumentException]::new('The number does not fit the modulus.')};continue}
+            $limbs[$at]=$limbs[$at] -bor ([ulong]$Bytes[$last-$i] -shl (($i -band 3)*8))
+        }
+        return $limbs
+    }
+    static [byte[]] Bytes([ulong[]]$Limbs,[int]$Length){
+        [byte[]]$bytes=[byte[]]::new($Length)
+        for([int]$i=0;$i -lt $Length;$i++){
+            [int]$at=$i -shr 2
+            if($at -lt $Limbs.Length){$bytes[$Length-1-$i]=[byte](($Limbs[$at] -shr (($i -band 3)*8)) -band 255)}
+        }
+        return $bytes
+    }
+    # True when a is at least b; both have the same number of limbs.
+    static [bool] AtLeast([ulong[]]$A,[ulong[]]$B){
+        for([int]$i=$A.Length-1;$i -ge 0;$i--){
+            if($A[$i] -gt $B[$i]){return $true}
+            if($A[$i] -lt $B[$i]){return $false}
+        }
+        return $true
+    }
+    # a minus b in place, for a at least b.
+    static [void] Subtract([ulong[]]$A,[ulong[]]$B){
+        [ulong]$borrow=0
+        for([int]$i=0;$i -lt $A.Length;$i++){
+            [ulong]$take=$B[$i]+$borrow
+            if($A[$i] -ge $take){$A[$i]=$A[$i]-$take;$borrow=0}
+            else{$A[$i]=$A[$i]+4294967296UL-$take;$borrow=1}
+        }
+    }
+    # -1/n mod 2^32, by Newton's iteration on the lowest limb.
+    static [ulong] Inverse([ulong]$Low){
+        [ulong]$mask=4294967295
+        [ulong]$inverse=1
+        for([int]$i=0;$i -lt 5;$i++){
+            [ulong]$product=($Low*$inverse) -band $mask
+            [ulong]$factor=(4294967298UL-$product) -band $mask
+            $inverse=($inverse*$factor) -band $mask
+        }
+        return (4294967296UL-$inverse) -band $mask
+    }
+    # a*b/R mod n (CIOS). Every partial sum stays below 2^64.
+    static [ulong[]] Multiply([ulong[]]$A,[ulong[]]$B,[ulong[]]$Modulus,[ulong]$Inverse){
+        [ulong]$mask=4294967295
+        [int]$count=$Modulus.Length
+        [ulong[]]$t=[ulong[]]::new($count+2)
+        for([int]$i=0;$i -lt $count;$i++){
+            [ulong]$carry=0
+            [ulong]$bi=$B[$i]
+            for([int]$j=0;$j -lt $count;$j++){
+                [ulong]$sum=$t[$j]+$A[$j]*$bi+$carry
+                $t[$j]=$sum -band $mask
+                $carry=$sum -shr 32
+            }
+            [ulong]$top=$t[$count]+$carry
+            $t[$count]=$top -band $mask
+            $t[$count+1]=$top -shr 32
+            [ulong]$m=($t[0]*$Inverse) -band $mask
+            [ulong]$first=$t[0]+$m*$Modulus[0]
+            $carry=$first -shr 32
+            for([int]$j=1;$j -lt $count;$j++){
+                [ulong]$sum=$t[$j]+$m*$Modulus[$j]+$carry
+                $t[$j-1]=$sum -band $mask
+                $carry=$sum -shr 32
+            }
+            [ulong]$high=$t[$count]+$carry
+            $t[$count-1]=$high -band $mask
+            $t[$count]=$t[$count+1]+($high -shr 32)
+        }
+        [ulong[]]$result=[ulong[]]::new($count)
+        [Array]::Copy($t,$result,$count)
+        if($t[$count] -ne 0UL -or [PscRsa]::AtLeast($result,$Modulus)){[PscRsa]::Subtract($result,$Modulus)}
+        return $result
+    }
+    # base^exponent mod n, for an odd modulus and a base below it.
+    static [byte[]] Power([byte[]]$Base,[byte[]]$Exponent,[byte[]]$Modulus){
+        [int]$length=$Modulus.Length
+        while($length -gt 0 -and $Modulus[$Modulus.Length-$length] -eq 0){$length--}
+        if($length -eq 0 -or ($Modulus[$Modulus.Length-1] -band 1) -eq 0){throw [ArgumentException]::new('The modulus must be odd.')}
+        [int]$count=($length+3) -shr 2
+        [ulong[]]$n=[PscRsa]::Limbs($Modulus,$count)
+        [ulong[]]$x=[PscRsa]::Limbs($Base,$count)
+        if([PscRsa]::AtLeast($x,$n)){throw [ArgumentException]::new('The base must be below the modulus.')}
+        [ulong]$inverse=[PscRsa]::Inverse($n[0])
+        # R^2 mod n, by doubling 1 once for each bit of R^2.
+        [ulong[]]$square=[ulong[]]::new($count)
+        $square[0]=1
+        for([int]$i=0;$i -lt $count*64;$i++){
+            [ulong]$carry=0
+            for([int]$j=0;$j -lt $count;$j++){
+                [ulong]$doubled=($square[$j] -shl 1) -bor $carry
+                $square[$j]=$doubled -band 4294967295UL
+                $carry=$doubled -shr 32
+            }
+            if($carry -ne 0UL -or [PscRsa]::AtLeast($square,$n)){[PscRsa]::Subtract($square,$n)}
+        }
+        [ulong[]]$one=[ulong[]]::new($count)
+        $one[0]=1
+        [ulong[]]$raised=[PscRsa]::Multiply($x,$square,$n,$inverse)
+        [ulong[]]$result=[PscRsa]::Multiply($one,$square,$n,$inverse)
+        for([int]$i=0;$i -lt $Exponent.Length;$i++){
+            for([int]$bit=7;$bit -ge 0;$bit--){
+                $result=[PscRsa]::Multiply($result,$result,$n,$inverse)
+                if((($Exponent[$i] -shr $bit) -band 1) -ne 0){$result=[PscRsa]::Multiply($result,$raised,$n,$inverse)}
+            }
+        }
+        $result=[PscRsa]::Multiply($result,$one,$n,$inverse)
+        return [PscRsa]::Bytes($result,$length)
+    }
+    # EMSA-PKCS1-v1_5 for SHA-256: 00 01 FF..FF 00, the DigestInfo prefix, then the digest.
+    static [byte[]] Encode([byte[]]$Message,[int]$Length){
+        [byte[]]$prefix=[byte[]]@(0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20)
+        [byte[]]$digest=[PscSha256]::Hash($Message)
+        [int]$fill=$Length-3-$prefix.Length-$digest.Length
+        if($fill -lt 8){throw [ArgumentException]::new('The modulus is too short for SHA-256.')}
+        [byte[]]$encoded=[byte[]]::new($Length)
+        $encoded[1]=1
+        for([int]$i=0;$i -lt $fill;$i++){$encoded[2+$i]=255}
+        [Array]::Copy($prefix,0,$encoded,3+$fill,$prefix.Length)
+        [Array]::Copy($digest,0,$encoded,3+$fill+$prefix.Length,$digest.Length)
+        return $encoded
+    }
+    static [int] Size([byte[]]$Modulus){
+        [int]$length=$Modulus.Length
+        while($length -gt 0 -and $Modulus[$Modulus.Length-$length] -eq 0){$length--}
+        return $length
+    }
+    # The signature of a message under the private exponent d.
+    static [byte[]] Sign([byte[]]$Message,[byte[]]$Modulus,[byte[]]$PrivateExponent){
+        return [PscRsa]::Power([PscRsa]::Encode($Message,[PscRsa]::Size($Modulus)),$PrivateExponent,$Modulus)
+    }
+    # True when the signature is the message's under the public exponent e.
+    static [bool] Verify([byte[]]$Message,[byte[]]$Signature,[byte[]]$Modulus,[byte[]]$PublicExponent){
+        [int]$length=[PscRsa]::Size($Modulus)
+        if($Signature.Length -ne $length){return $false}
+        [byte[]]$opened=[PscRsa]::Power($Signature,$PublicExponent,$Modulus)
+        [byte[]]$expected=[PscRsa]::Encode($Message,$length)
+        for([int]$i=0;$i -lt $length;$i++){if($opened[$i] -ne $expected[$i]){return $false}}
+        return $true
+    }
+    # DER: a tag, its length and its contents.
+    static [byte[]] Element([int]$Tag,[byte[]]$Contents){
+        [int]$size=$Contents.Length
+        [Collections.Generic.List[byte]]$out=[Collections.Generic.List[byte]]::new($size+6)
+        $out.Add([byte]$Tag)
+        if($size -lt 128){$out.Add([byte]$size)}
+        else{
+            [Collections.Generic.List[byte]]$digits=[Collections.Generic.List[byte]]::new(4)
+            [int]$rest=$size
+            while($rest -gt 0){$digits.Insert(0,[byte]($rest -band 255));$rest=$rest -shr 8}
+            $out.Add([byte](128+$digits.Count))
+            $out.AddRange($digits)
+        }
+        $out.AddRange($Contents)
+        return $out.ToArray()
+    }
+    # A DER INTEGER for an unsigned big-endian number.
+    static [byte[]] Integer([byte[]]$Number){
+        [int]$skip=0
+        while($skip -lt $Number.Length-1 -and $Number[$skip] -eq 0){$skip++}
+        [int]$pad=0
+        if(($Number[$skip] -band 128) -ne 0){$pad=1}
+        [byte[]]$digits=[byte[]]::new($Number.Length-$skip+$pad)
+        [Array]::Copy($Number,$skip,$digits,$pad,$Number.Length-$skip)
+        return [PscRsa]::Element(2,$digits)
+    }
+    # SubjectPublicKeyInfo for an RSA key, as APK Signature Scheme v2 stores the signer's key.
+    static [byte[]] PublicKeyInfo([byte[]]$Modulus,[byte[]]$PublicExponent){
+        [byte[]]$algorithm=[byte[]]@(0x30,0x0d,0x06,0x09,0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x01,0x05,0x00)
+        [Collections.Generic.List[byte]]$pair=[Collections.Generic.List[byte]]::new()
+        $pair.AddRange([PscRsa]::Integer($Modulus))
+        $pair.AddRange([PscRsa]::Integer($PublicExponent))
+        [byte[]]$key=[PscRsa]::Element(0x30,$pair.ToArray())
+        [byte[]]$bits=[byte[]]::new($key.Length+1)
+        [Array]::Copy($key,0,$bits,1,$key.Length)
+        [Collections.Generic.List[byte]]$info=[Collections.Generic.List[byte]]::new()
+        $info.AddRange($algorithm)
+        $info.AddRange([PscRsa]::Element(3,$bits))
+        return [PscRsa]::Element(0x30,$info.ToArray())
+    }
+}
+
 # An imported function or object the dynamic linker resolves at load into a
 # writable slot (GLOB_DAT under BIND_NOW, no PLT). Code reaches the slot
 # through a PscElfFixup.
@@ -16393,6 +16644,8 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@())
     [PscFacultyUnit]::new('BinaryXml','PscAxmlDocument',@('PscAxmlAttribute','PscAxmlNodeKind','PscAxmlNode','PscAxmlDocument'),@())
     [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexPool','PscDexImage'),@())
+    [PscFacultyUnit]::new('Sha256','PscSha256',@('PscSha256'),@())
+    [PscFacultyUnit]::new('Rsa','PscRsa',@('PscRsa'),@('Sha256'))
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
     $adb.Kind=[FacultyKind]::Protocol
     $adb
