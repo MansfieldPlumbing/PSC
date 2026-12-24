@@ -12173,6 +12173,8 @@ class ScriptLoose{
     static [Collections.Generic.List[ScriptScope]]$Scopes
     static [Collections.Generic.List[ScriptMeeting]]$Meetings
     static [int]$MeetingEntry
+    # The place of the function that makes exceptions, from 1. See Get-Raiser.
+    static [int]$Raiser
     # The kind of number, the kind of a text, NoReferent for nothing, or Source for whatever else.
     [ScriptTypeReferenceKind]$Kind
     [long]$Bits
@@ -12231,6 +12233,8 @@ class ScriptAssembly{
     # Which assembly it sends on to for a type, once somebody asked, and the names of assemblies that were looked for beside it.
     [Collections.Generic.Dictionary[string,string]]$Forwards
     [Collections.Generic.List[string]]$Asked
+    # What the methods behind its tokens are here, as far as they have a meaning of their own. See Get-KnownCall.
+    [Collections.Generic.Dictionary[int,string]]$Known
     # Why a type stays out, once somebody asked.
     [string[]]$Reasons
     # A small one is compiled at once, and says what is not ready.
@@ -12290,6 +12294,31 @@ class ScriptFound{
     [ScriptTaken]$Class
     [int]$At
 }
+class ScriptClause{
+    # One catch, with a filter or without: where each starts, and which type it wants. $Miss is where what it does not want goes on.
+    [int]$At
+    [int]$Filter
+    [ScriptTypeReference]$Type
+    [int]$Miss
+}
+class ScriptRegion{
+    # A try of CIL with its catches, or with its finally. From and To are its own instructions, First to Last what follows a throw.
+    [int]$From
+    [int]$To
+    [int]$First
+    [int]$Last
+    # A finally runs on every way out, a fault only after a throw.
+    [bool]$Finally
+    [bool]$Fault
+    [ScriptClause[]]$Clauses
+    # Where its guard stands kept, and behind it the number of the way on which its finally was reached, 0 for a throw.
+    [int]$Base
+    [ScriptGuard]$Guard
+    # The label for a jump from inside to its first instruction, and those of the ways that go on behind the finally.
+    [int]$Inner
+    [Collections.Generic.List[int]]$Ways
+    [bool]$Closed
+}
 class ScriptStack{
     # The values that CIL works on. The first stands kept at Base.
     [int]$Base
@@ -12299,6 +12328,8 @@ class ScriptStack{
     [int[]]$Cells
     # The type that constrained. names for the object of the next call.
     [ScriptTypeReference]$Limit
+    # Every try of the method, the innermost first.
+    [ScriptRegion[]]$Regions
     # The method that such a call means when the type already says which, counted from 1.
     [int]$Means
 }
@@ -12327,6 +12358,8 @@ class ScriptShell{
     # Whether a variable was given with a type, which it then keeps.
     [int[]]$Fixed
     [ScriptDefinition[]]$Definitions
+    # The class System.Exception of the core library, once something named it.
+    [ScriptTypeReference]$Failure
     [int]$DefinitionCount
     # How many members of classes belong to no object. Each is a word of its own in front of all objects.
     [int]$CellCount
@@ -12407,6 +12440,8 @@ class ScriptShelf{
 class ScriptGuard{
     # A try around what is being compiled: where its handler is kept, and what runs on every way out.
     [int]$Base
+    # In CIL, where what is thrown arrives.
+    [int]$Label
     [ScriptNode]$Finally
     [ScriptGuard]$Outer
 }
@@ -41963,7 +41998,17 @@ function Add-Message{
     $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
     $null=Add-Step $draft 'jnz' 0 0 0L 5 $check
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($draft.Caught+1)
-    $null=Add-Memory $draft 'load64-base' 0 0 16
+    [ScriptTypeReference]$net=$draft.Shell.Failure
+    if($null -ne $net){
+        # An exception of .NET is asked for its message, which a class of its own may give.
+        [int]$base=$draft.Depth
+        [ScriptNode]$asks=New-Node 'Member' $node.From $node.Size
+        $asks.Name='Message';$asks.First=New-Held $draft $node $net
+        $null=Add-Expression $draft $asks
+        $draft.Depth=$base
+    }
+    elseif($null -ne $draft.Shell.Boxes){$null=Add-Literal $draft $node 'This is an exception of an assembly that came later.'}
+    else{$null=Add-Memory $draft 'load64-base' 0 0 16}
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
     $null=Add-Step $draft 'label' 0 0 0L 4 $text
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($draft.Caught+1)
@@ -49248,6 +49293,14 @@ function Invoke-Line{
             if($place -ge 0){$source=$shell.Functions[$place].Text}
             $null=Write-Fault (Read-Thrown $shell $answer[6]) $source ([int]$answer[2]) ([int]$answer[3])
         }
+        elseif($answer[1] -eq 17L){
+            # An exception of .NET says itself what happened.
+            [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
+            $raise.First=New-Node 'Member' $node.From $node.Size
+            $raise.First.Name='Message';$raise.First.First=New-Node 'Number' $node.From $node.Size
+            $raise.First.First.Type=$shell.Failure;$raise.First.First.Value=$answer[6]
+            return Invoke-Line $shell $text $raise
+        }
         elseif($place -lt 0){$null=Write-Fault (Get-Reason $answer[1]) $text ([int]$answer[2]) ([int]$answer[3])}
         else{$null=Write-Fault ($shell.Functions[$place].Name+': '+(Get-Reason $answer[1])) $shell.Functions[$place].Text ([int]$answer[2]) ([int]$answer[3])}
         return 0
@@ -50703,7 +50756,7 @@ function Add-StepNeed{
     if($name -ceq 'ldtoken'){return Add-Missing $needs $own 'types as values (ldtoken)'}
     if($name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){return Add-Missing $needs $own 'delegates'}
     if($name -ceq 'localloc' -or $name -ceq 'cpblk' -or $name -ceq 'initblk' -or $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return Add-Missing $needs $own 'pointers'}
-    if($name -ceq 'throw' -or $name -ceq 'rethrow'){return Add-Missing $needs $own 'throw'}
+
 
     if($name -ceq 'conv.r4' -or $name -ceq 'conv.r.un' -or $name -ceq 'ldc.r4' -or $name -ceq 'ldelem.r4' -or $name -ceq 'stelem.r4'){return Add-Missing $needs $own 'sbyte, short and float'}
     if($name -ceq 'ldelem.i' -or $name -ceq 'stelem.i'){return Add-Missing $needs $own 'numbers as wide as an address'}
@@ -50734,7 +50787,8 @@ function Read-Needs{
     param([string]$path)
     [ScriptNeeds]$needs=[ScriptNeeds]::new()
     [ScriptAssembly]$from=[ScriptAssembly]::new()
-    $from.Path=$path
+    # The line that names the file goes while this works.
+    $from.Path=Get-Part $path 0 $path.Length
     $needs.From=$from
     $needs.Names=[Collections.Generic.List[string]]::new();$needs.Known=[Collections.Generic.Dictionary[string,int]]::new()
     if(-not (Open-Assembly $from)){return $null}
@@ -50816,7 +50870,7 @@ function Read-Needs{
                 continue
             }
 
-            if($body.ExceptionRegions.Length -ne 0){$null=Add-Missing $needs $own 'try, catch and finally'}
+            foreach($region in $body.ExceptionRegions){if($region.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Catch){$null=Add-HandleNeed $needs $own $region.CatchType}}
 
             if($null -ne $body.Locals){foreach($part in $body.Locals){$null=Add-TypeNeed $needs $own $part}}
             $cursor=[PscCilByteCursor]::Create($body.Cil)
@@ -51411,6 +51465,7 @@ function New-Taken{
     [ScriptLoose]::Taken.Add($taken)
     $definition.Taken=[ScriptLoose]::Taken.Count;$definition.Closed=$true
     $taken.Definition=$definition
+    if($from.Core -and $name -ceq 'System.Exception'){$shell.Failure=$definition.Type}
     if($key.Length -eq 0){$from.Classes[$row]=$taken}
     else{
         $from.Made.Add($key,$taken)
@@ -52534,7 +52589,7 @@ function Add-FarBody{
         [string]$reason=$function.Name+' is not ready: '+$draft.Fault
         if($null -ne $done){$reason=$definition.Name+' cannot begin, its static constructor is not ready: '+$draft.Fault}
         if(-not $bare){$shell.Refused=$draft.Fault}
-        if($loud -and -not $bare){[Console]::WriteLine($reason)}
+        if($loud -and -not $bare -and $scope.Class.From.Small){[Console]::WriteLine($reason)}
         $draft=New-Draft $shell $false
         $draft.OwnPlace=$place
         $null=Open-Method $draft $definition $function
@@ -52555,6 +52610,273 @@ function Get-SwitchWay{
     param([PscCilInstruction]$step,[int]$number)
     return $step.EndOffset+[BitConverter]::ToInt32($step.OperandBytes,4+4*$number)
 }
+function Get-Regions{
+    # The regions of a method. Catches of the same try stand together.
+    [OutputType([ScriptRegion[]])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
+    if($null -eq $method.ExceptionRegions){return ,[ScriptRegion[]]::new(0)}
+    [ScriptRegion[]]$all=[ScriptRegion[]]::new($method.ExceptionRegions.Length)
+    [int]$count=0
+    foreach($clause in $method.ExceptionRegions){
+        [bool]$catches=$clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Catch -or $clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Filter
+        [int]$first=$clause.HandlerOffset
+        if($clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Filter){$first=$clause.FilterOffset}
+        [ScriptRegion]$region=$null
+        if($catches -and $count -ne 0){if($all[$count-1].From -eq $clause.TryOffset -and $all[$count-1].To -eq $clause.TryOffset+$clause.TryLength -and $null -ne $all[$count-1].Clauses){$region=$all[$count-1]}}
+        if($null -eq $region){
+            $region=[ScriptRegion]::new()
+            $region.From=$clause.TryOffset;$region.To=$clause.TryOffset+$clause.TryLength;$region.First=$first;$region.Inner=New-Label $draft
+            $region.Finally=$clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Finally;$region.Fault=$clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Fault
+            $region.Ways=[Collections.Generic.List[int]]::new()
+            if($catches){$region.Clauses=[ScriptClause[]]::new(0)}
+            $all[$count]=$region
+            $count++
+        }
+        if($first -lt $region.First){$region.First=$first}
+        if($clause.HandlerOffset+$clause.HandlerLength -gt $region.Last){$region.Last=$clause.HandlerOffset+$clause.HandlerLength}
+        if($region.From -lt 0 -or $region.To -gt $region.First -or $region.Last -gt $method.Cil.Length){$null=Set-DraftFault $draft $node 'its try and its catch do not follow each other';return $null}
+        if(-not $catches){continue}
+        [ScriptClause]$one=[ScriptClause]::new()
+        $one.At=$clause.HandlerOffset;$one.Filter=-1;$one.Miss=New-Label $draft;$one.Type=New-ClrType 'object'
+        if($clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Filter){$one.Filter=$clause.FilterOffset}
+        else{$one.Type=Get-CilType $draft $scope $node ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($clause.CatchType))}
+        if($draft.Fault.Length -ne 0){return $null}
+        [ScriptClause[]]$more=[ScriptClause[]]::new($region.Clauses.Length+1)
+        for([int]$i=0;$i -lt $region.Clauses.Length;$i++){$more[$i]=$region.Clauses[$i]}
+        $more[$more.Length-1]=$one
+        $region.Clauses=$more
+    }
+    [ScriptRegion[]]$some=[ScriptRegion[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$some[$i]=$all[$i]}
+    return ,$some
+}
+function Find-Inner{
+    # The try that starts at $goal and has $from inside, the innermost one, or nothing. A jump there does not begin it again.
+    [OutputType([ScriptRegion])]
+    param([ScriptRegion[]]$regions,[int]$from,[int]$goal)
+    foreach($one in $regions){if($one.From -eq $goal -and $from -ge $one.From -and $from -lt $one.To){return $one}}
+    return $null
+}
+function Add-RegionStart{
+    # A try begins here, or several that stand around each other.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptStack]$stack,[int]$at)
+    for([int]$i=$stack.Regions.Length-1;$i -ge 0;$i--){
+        [ScriptRegion]$one=$stack.Regions[$i]
+        if($one.From -ne $at){continue}
+        [ScriptGuard]$outer=$draft.Guard
+        $draft.Depth=$one.Base
+        $one.Guard=Add-Guard $draft (New-Label $draft) $null
+        $one.Guard.Label=$draft.LabelCount-1
+        $draft.Guard=$outer
+        $draft.Depth=$stack.Base
+        $null=Add-Step $draft 'label' 0 0 0L 4 $one.Inner
+    }
+    return 1
+}
+function Add-Handlers{
+    # Behind a try: what was thrown arrives, and goes to the first catch that wants it, or into the finally. The answer is whether
+    # the code that follows is reached from here.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptRegion]$region,[int[]]$labels,[ScriptStack[]]$there,[ScriptStack]$stack)
+    if($null -eq $region.Guard){return $false}
+    $stack.Count=0
+    $draft.Depth=$stack.Base
+    $null=Add-Arrival $draft $region.Guard $region.Guard.Label
+    [int]$held=$region.Base+5
+    if($null -eq $region.Clauses){
+        $null=Add-Constant $draft 0 0L
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($region.Base+11)
+        return $true
+    }
+    [int]$have=New-Label $draft
+    [int]$again=New-Label $draft
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $held
+    $null=Add-Constant $draft 1 17L
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $have
+    [int]$maker=Get-Raiser $draft.Shell
+    if($maker -lt 0){
+        # Without the core library a catch still catches, as long as it asks nothing of what it gets. A text says that something is
+        # not ready, and no code of .NET may take that away.
+        foreach($one in $region.Clauses){if($one.Filter -ge 0 -or -not (Test-Object $one.Type)){$null=Set-DraftFault $draft $node 'its catch wants exceptions, and no assembly here has them';return $false}}
+        $null=Add-Constant $draft 1 14L
+        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $again
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    }
+    else{
+        # A check that failed becomes the exception that .NET throws for it. What has none goes on.
+        [int]$kept=Keep-Value $draft
+        $null=Add-Enter $draft $node $maker $kept 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $again
+    }
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($held+1)
+    if($maker -ge 0){
+        $null=Add-Constant $draft 0 17L
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $held
+    }
+    $null=Add-Step $draft 'label' 0 0 0L 4 $have
+    $draft.Depth=$stack.Base
+    foreach($one in $region.Clauses){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($held+1)
+        $draft.Depth=$stack.Base+1
+        if($one.Filter -lt 0){$null=Add-Of $draft $node $one.Type $one.Miss}
+        if($draft.Fault.Length -ne 0){return $false}
+        $draft.Depth=$stack.Base
+        $stack.Types[0]=$one.Type
+        $null=Keep-Value $draft
+        $stack.Count=1
+        [int]$goal=$one.At
+        if($one.Filter -ge 0){
+            # The filter gets it first, and what the filter takes goes on to the catch.
+            $goal=$one.Filter
+            $null=Join-Stack $draft $node $stack $there $one.At $true
+        }
+        $null=Join-Stack $draft $node $stack $there $goal $true
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $labels[$goal]
+        $stack.Count=0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $one.Miss
+        $draft.Depth=$stack.Base
+    }
+    $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Again $draft $held
+    return $false
+}
+function Add-CilLeave{
+    # Out of every try between here and there. Each finally on the way runs, and goes on behind it.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int[]]$labels,[int]$from,[int]$goal,[int]$label)
+    $stack.Count=0
+    $draft.Depth=$stack.Base
+    foreach($one in $stack.Regions){
+        if($from -lt $one.From -or $from -ge $one.To){continue}
+        if($goal -ge $one.From -and $goal -lt $one.To){continue}
+        $null=Add-Unguard $draft $one.Guard
+        if(-not $one.Finally){continue}
+        if($one.Closed){$null=Set-DraftFault $draft $node 'its finally stands before what leaves it';return 0}
+        [int]$next=New-Label $draft
+        $one.Ways.Add($next)
+        $null=Add-Constant $draft 0 ([long]$one.Ways.Count)
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($one.Base+11)
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $labels[$one.First]
+        $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    }
+    return Add-Step $draft 'jmp' 0 0 0L 5 $label
+}
+function Add-CilThrow{
+    # throw, rethrow, endfinally and endfilter. Nothing runs on behind them.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int[]]$labels,[string]$name,[int]$from)
+    if($name -ceq 'throw'){
+        [ScriptTypeReference]$type=Get-Value $draft $node $stack 0 1
+        if($draft.Fault.Length -ne 0){return 0}
+        if(-not (Test-Reference $type)){$null=Set-DraftFault $draft $node ('it throws '+(Get-TypeWord $type));return 0}
+        $stack.Count=$stack.Count-1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        return Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 17 $node)
+    }
+    foreach($one in $stack.Regions){
+        if($from -lt $one.First -or $from -ge $one.Last){continue}
+        if($null -eq $one.Clauses){
+            if($name -cne 'endfinally'){continue}
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($one.Base+11)
+            for([int]$i=0;$i -lt $one.Ways.Count;$i++){
+                $null=Add-Constant $draft 1 ([long]($i+1))
+                $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+                $null=Add-Step $draft 'jz' 0 0 0L 5 $one.Ways[$i]
+            }
+            $one.Closed=$true
+            return Add-Again $draft ($one.Base+5)
+        }
+        if($name -ceq 'rethrow'){return Add-Again $draft ($one.Base+5)}
+        if($name -cne 'endfilter'){continue}
+        foreach($clause in $one.Clauses){
+            if($clause.Filter -lt 0 -or $from -lt $clause.Filter -or $from -ge $clause.At){continue}
+            $null=Get-Value $draft $node $stack 0 1
+            $stack.Count=0
+            $draft.Depth=$stack.Base
+            $null=Add-Step $draft 'test32' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $clause.Miss
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($one.Base+6)
+            $null=Keep-Value $draft
+            return Add-Step $draft 'jmp' 0 0 0L 5 $labels[$clause.At]
+        }
+    }
+    $null=Set-DraftFault $draft $node ($name+' stands outside of what it ends')
+    return 0
+}
+function Get-Raiser{
+    # The place of the function that makes the exception of .NET for a check that failed, or -1 where no assembly has those.
+    [OutputType([int])]
+    param([ScriptShell]$shell)
+    if([ScriptLoose]::Raiser -ne 0){return [ScriptLoose]::Raiser-1}
+    [ScriptAssembly]$from=$null
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){if([ScriptLoose]::Assemblies[$i].Core){$from=[ScriptLoose]::Assemblies[$i]}}
+    if($null -eq $from){return -1}
+    [int[]]$reasons=[int[]]@(1,3,4,7,8,15,11,2,9,12,10,16,20,13)
+    [string[]]$names=[string[]]@('Overflow','Overflow','Overflow','Overflow','Overflow','Overflow','Overflow','DivideByZero','NullReference','NullReference','IndexOutOfRange','InvalidCast','InvalidCast','OutOfMemory')
+    [ScriptFunction]$part=[ScriptFunction]::new()
+    $part.Name='Get-Raised';$part.Return=New-ClrType 'object';$part.Text='';$part.Objects=$true;$part.Calls=[int[]]::new(0)
+    $part.Parameters=[string[]]@('reason');$part.ParameterTypes=[ScriptTypeReference[]]@((New-Type ([ScriptTypeReferenceKind]::I64)))
+    if($shell.FunctionCount -eq $shell.Functions.Length){return -1}
+    [int]$place=$shell.FunctionCount
+    $shell.Functions[$place]=$part
+    $shell.FunctionCount=$place+1
+    $part.At=$shell.Used
+    $shell.Used=$shell.Used+16
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $draft.Return=$part.Return;$draft.Source='';$draft.Own=$part;$draft.OwnPlace=$place;$draft.Method=$true;$draft.ParameterCount=1
+    $draft.Whole=New-Node 'Function' 0 0
+    [ScriptNode]$given=New-Node 'Parameter' 0 0
+    $given.Name='reason'
+    $null=Add-Name $draft $given $part.ParameterTypes[0] 1
+    $part.Method=$given
+    for([int]$i=0;$i -lt $reasons.Length;$i++){
+        [int]$row=Find-NamedRow $from ('System.'+$names[$i]+'Exception')
+        [ScriptTaken]$taken=Find-Taken $from $row
+        if($null -eq $taken){continue}
+        $null=Open-Taken $taken
+        for([int]$k=0;$k -lt $taken.Makers.Length;$k++){
+            # The constructor that takes a text alone.
+            if($taken.Makers[$k] -lt 0){continue}
+            [ScriptFunction]$maker=$shell.Functions[$taken.Makers[$k]]
+            if($maker.Parameters.Length -ne 1){continue}
+            if(-not (Test-Type $maker.ParameterTypes[0] ([ScriptTypeReferenceKind]::Text))){continue}
+            [int]$next=New-Label $draft
+            $null=Add-Variable $draft 'load64-stack' 0 0
+            $null=Add-Constant $draft 1 ([long]$reasons[$i])
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $next
+            $null=Add-Literal $draft $draft.Whole (Get-RaisedText $reasons[$i])
+            [int]$base=Keep-Value $draft
+            $null=Add-Enter $draft $draft.Whole $taken.Makers[$k] $base 1
+            $null=Add-Leaving $draft
+            $null=Add-Step $draft 'label' 0 0 0L 4 $next
+            break
+        }
+    }
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Leaving $draft
+    if($draft.Fault.Length -ne 0){return -1}
+    if((Add-Body $shell $draft $part) -eq 0){return -1}
+    [ScriptLoose]::Raiser=$place+1
+    return $place
+}
+function Get-RaisedText{
+    # What .NET says where the check behind a reason fails.
+    [OutputType([string])]
+    param([int]$reason)
+    if($reason -eq 2){return 'Attempted to divide by zero.'}
+    if($reason -eq 9 -or $reason -eq 12){return 'Object reference not set to an instance of an object.'}
+    if($reason -eq 10){return 'Index was outside the bounds of the array.'}
+    if($reason -eq 16 -or $reason -eq 20){return 'Specified cast is not valid.'}
+    if($reason -eq 13){return 'Insufficient memory to continue the execution of the program.'}
+    return 'Arithmetic operation resulted in an overflow.'
+}
 function Add-Cil{
     # The instructions of a method, one after the other. What they leave for the next one stands kept, so that two ways that
     # meet find everything in the same places.
@@ -52567,7 +52889,7 @@ function Add-Cil{
         $null=Set-DraftFault $draft $node $bare
         return 0
     }
-    if($method.ExceptionRegions.Length -ne 0){$null=Set-DraftFault $draft $node 'try is not ready yet';return 0}
+
     if($null -ne $method.Locals){
         foreach($type in $method.Locals){
             [string]$reason=Get-TypeFault $scope $type
@@ -52591,6 +52913,8 @@ function Add-Cil{
         }
     }
     [ScriptStack]$stack=[ScriptStack]::new()
+    $stack.Regions=Get-Regions $draft $scope $method $node
+    if($draft.Fault.Length -ne 0){return 0}
     $null=Add-Shelf $draft $node $stack $steps $locals
     # A label for each place that something jumps to, and what is kept there.
     [int[]]$labels=[int[]]::new($method.Cil.Length+1)
@@ -52608,12 +52932,26 @@ function Add-Cil{
         if($steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::InlineBrTarget -and $steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::ShortInlineBrTarget){continue}
         [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
         if($goal -lt 0 -or $goal -ge $method.Cil.Length){$null=Set-DraftFault $draft $node 'it jumps out of itself';return 0}
+        if($null -ne (Find-Inner $stack.Regions $steps[$i].Offset $goal)){continue}
         if($labels[$goal] -lt 0){$labels[$goal]=New-Label $draft}
+    }
+    # Each try keeps a guard of eleven words, and one that says which way its finally was reached.
+    foreach($guarded in $stack.Regions){
+        $guarded.Base=$draft.Depth
+        $draft.Depth=$draft.Depth+12
+        if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
+        if($null -eq $guarded.Clauses){if($labels[$guarded.First] -lt 0){$labels[$guarded.First]=New-Label $draft}}
+        else{foreach($clause in $guarded.Clauses){
+            $labels[$clause.At]=New-Label $draft
+            if($clause.Filter -ge 0){$labels[$clause.Filter]=New-Label $draft}
+        }}
     }
     $stack.Base=$draft.Depth;$stack.Types=[ScriptTypeReference[]]::new($method.MaxStack+1)
     [bool]$reached=$true
     for([int]$i=0;$i -lt $steps.Count -and $draft.Fault.Length -eq 0;$i++){
         [PscCilInstruction]$one=$steps[$i]
+        foreach($behind in $stack.Regions){if($behind.First -eq $one.Offset){$reached=Add-Handlers $draft $node $behind $labels $there $stack}}
+        if($draft.Fault.Length -ne 0){break}
         if($labels[$one.Offset] -ge 0){
             if($reached){
                 $null=Join-Stack $draft $node $stack $there $one.Offset $true
@@ -52626,10 +52964,26 @@ function Add-Cil{
             $reached=$true
         }
         elseif(-not $reached){continue}
+        if($stack.Regions.Length -ne 0){$null=Add-RegionStart $draft $stack $one.Offset}
         $draft.Depth=$stack.Base+$stack.Count
         [string]$name=$one.Opcode.Name
         if($one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineBrTarget -or $one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::ShortInlineBrTarget){
             [int]$goal=$one.EndOffset+(Get-CilNumber $one)
+            [ScriptRegion]$inner=Find-Inner $stack.Regions $one.Offset $goal
+            if($name -ceq 'leave' -or $name -ceq 'leave.s'){
+                [int]$label=$labels[$goal]
+                if($null -ne $inner){$label=$inner.Inner}
+                $null=Add-CilLeave $draft $node $stack $labels $one.Offset $goal $label
+                $reached=$false
+                if($null -eq $inner -and $draft.Fault.Length -eq 0){$null=Join-Stack $draft $node $stack $there $goal ($goal -gt $one.Offset)}
+                continue
+            }
+            if($null -ne $inner){
+                $null=Add-CilJump $draft $node $stack $name $inner.Inner
+                if($stack.Count -ne 0){$null=Set-DraftFault $draft $node 'it jumps to a try with values left'}
+                if($name -ceq 'br' -or $name -ceq 'br.s'){$reached=$false}
+                continue
+            }
             $null=Add-CilJump $draft $node $stack $name $labels[$goal]
             if($draft.Fault.Length -ne 0){break}
             $null=Join-Stack $draft $node $stack $there $goal ($goal -gt $one.Offset)
@@ -52647,6 +53001,11 @@ function Add-Cil{
                 $null=Add-Step $draft 'jz' 0 0 0L 5 $labels[$way]
                 $null=Join-Stack $draft $node $stack $there $way ($way -gt $one.Offset)
             }
+            continue
+        }
+        if($name -ceq 'throw' -or $name -ceq 'rethrow' -or $name -ceq 'endfinally' -or $name -ceq 'endfilter'){
+            $null=Add-CilThrow $draft $node $stack $labels $name $one.Offset
+            $reached=$false
             continue
         }
         if($name -ceq 'ret'){
@@ -53720,6 +54079,10 @@ function Add-CilCall{
             $given[$i]=Get-AcquiredType $scope $part
         }
     }
+    if($null -eq $given -and $stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($scope.Class.From.Core -and ($token -shr 24) -eq 6))){
+        # What has a meaning of its own here is not looked for in the core library, even when that stands there.
+        if((Get-KnownToken $scope.Class.From $token).Length -ne 0){return Add-CilForeign $draft $scope $node $stack $name $token}
+    }
     [ScriptFound]$found=Find-FarMember $scope $token
     if($null -eq $found){
         if(($token -shr 24) -eq 6){$null=Set-DraftFault $draft $node 'it calls a method of a class that stayed out';return 0}
@@ -53803,6 +54166,20 @@ function Get-Bare{
     $null=Add-Inherited $shell $bare
     return $bare.Type
 }
+function Get-KnownToken{
+    # The same for a token of a method.
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[int]$token)
+    if($null -eq $from.Known){$from.Known=[Collections.Generic.Dictionary[int,string]]::new()}
+    if($from.Known.ContainsKey($token)){return $from.Known[$token]}
+    [string]$known=''
+    try{
+        [PscCliMemberOperand]$member=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+        if($member.Owner.Kind -ne [Reflection.Metadata.HandleKind]::TypeSpecification){$known=Get-KnownCall ((Get-NetReference $from $member.Owner)+'::'+$member.Name) $member}
+    }catch{$known=''}
+    $from.Known.Add($token,$known)
+    return $known
+}
 function Get-KnownCall{
     # What a method of another assembly is here, by its name and the kinds of its parameters: one word, or nothing where it has no
     # meaning yet. Show-Missing asks the same.
@@ -53882,7 +54259,7 @@ function Add-CilForeign{
     [ScriptAssembly]$from=$scope.Class.From
     [string]$whole='a method made from types'
     [PscCliMemberOperand]$member=$null
-    if(($token -shr 24) -eq 10){
+    if(($token -shr 24) -eq 10 -or ($token -shr 24) -eq 6){
         try{
             $member=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
             $whole=(Get-NetReference $from $member.Owner)+'::'+$member.Name

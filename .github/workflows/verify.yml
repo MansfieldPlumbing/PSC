@@ -2703,20 +2703,18 @@ jobs:
           pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/needs.cs) -OutputAssembly self/net/Needs.dll -OutputType Library"
           cat > self/net/needs.txt <<'TXT'
           15 methods with code
-          13 need nothing that is missing (direct coverage)
-          11 of those call only such methods, all the way down (transitive coverage)
-          11 of those call nothing that a class below could replace
+          14 need nothing that is missing (direct coverage)
+          14 of those call only such methods, all the way down (transitive coverage)
+          14 of those call nothing that a class below could replace
           What most methods hang on: with all that they call, in themselves, and how many it opens alone:
-            3  1  3  try, catch and finally
             1  1  1  sbyte, short and float
           What to do next, each time what opens most: how many methods run then, and how many more that is:
-            14  +3  try, catch and finally
             15  +1  sbyte, short and float
           TXT
           test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
           # What it finds missing is what the compiler refuses.
           said="$(cd self; echo "Add-Type -Path 'net/Needs.dll'" | ./runspace | sed -n 's/^\(PSC> \)*\(Needs\.Half\.[A-Za-z]*\) \(stays out\|is not ready\): .*/\2/p' | sort | tr '\n' ' ')"
-          test "$said" = 'Needs.Half.Catch Needs.Half.Look Needs.Half.Small '
+          test "$said" = 'Needs.Half.Look Needs.Half.Small '
           # Division without a sign, 200,000 pairs of every size.
           cat > self/net/needs.ps1 <<'PS'
           Add-Type -Path 'net/Needs.dll'
@@ -2798,7 +2796,7 @@ jobs:
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 33
           # Show-Missing against the compiler, method by method: here, and on two assemblies that come with PowerShell.
           test "$(cd self; echo "Test-Missing -Path 'net/Many.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '550 of 550 methods compile, and Show-Missing is wrong about 0'
-          test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '13 of 15 methods compile, and Show-Missing is wrong about 0'
+          test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '14 of 15 methods compile, and Show-Missing is wrong about 0'
           mkdir -p self/net/alone; cp "$home/Newtonsoft.Json.dll" "$home/System.Management.Automation.dll" self/net/alone/
           said="$(cd self; echo "Test-Missing -Path 'net/alone/Newtonsoft.Json.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
           printf '%s\n' "$said"
@@ -3483,6 +3481,103 @@ jobs:
           said="$(cd self; ./runspace < net/far.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/far.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 31
+
+          # throw, try, catch, filters and finally in CIL, with .NET's own exception classes from its core library, which stands
+          # beside the assembly here. Nothing of CoreCLR runs.
+          cat > self/net/throws.cs <<'CS'
+          using System;
+          namespace Throws {
+            public class Oops : Exception { public int Code; public Oops(string m, int code) : base(m) { Code = code; } }
+            public class Worse : Oops { public Worse(string m) : base(m + "!", 99) { } }
+            public class Node { public Node Next; public int[] All; public string Name; }
+            public class Of {
+              static string log = "";
+              static void Say(string s) { log += s; }
+              static string Read() { string s = log; log = ""; return s; }
+              static int Fail(int n) { if (n == 1) throw new Oops("one", 1); if (n == 2) throw new Worse("two"); if (n == 3) throw new InvalidOperationException("three"); return n; }
+              public static string Basic(int n) { try { return "ok" + Fail(n).ToString(); } catch (Oops e) { return e.Message + e.Code.ToString(); } catch (Exception e) { return "other " + e.Message; } }
+              public static string Order(int n) { try { Say("a"); try { Say("b"); Fail(n); Say("c"); } finally { Say("d"); } Say("e"); } catch (Worse) { Say("w"); } catch (Oops) { Say("o"); } finally { Say("f"); } Say("g"); return Read(); }
+              public static string Again(int n) { try { try { Fail(n); } catch (Oops e) { Say(e.Code.ToString()); throw; } } catch (Exception e) { Say(e.Message); } return Read(); }
+              public static string Wrap() { try { try { Fail(1); } catch (Oops e) { throw new InvalidOperationException("outer", e); } } catch (Exception e) { return e.Message + ">" + e.InnerException.Message; } return "no"; }
+              public static string Checks(int k) {
+                Node n = null; int zero = k - k; int[] a = new int[2]; object o = "text"; int big = int.MaxValue;
+                try {
+                  switch (k) { case 1: return n.Name; case 2: return (5 / zero).ToString(); case 3: return a[k].ToString(); case 4: return ((Node)o).Name; case 5: return checked(big + k).ToString(); case 6: return new int[-k].Length.ToString(); case 7: return n.All[0].ToString(); }
+                  return "fine";
+                } catch (NullReferenceException) { return "null"; } catch (DivideByZeroException e) { return e.Message; } catch (IndexOutOfRangeException e) { return e.Message; } catch (InvalidCastException) { return "cast"; } catch (OverflowException e) { return e.Message; }
+              }
+              public static int Loop(int n) { int s = 0; for (int i = 0; i < n; i++) { try { if (i % 3 == 0) continue; if (i == 10) break; if (i % 4 == 1) throw new Oops("x", i); s += i; } catch (Oops e) { s += 1000 * e.Code; } finally { s++; } } return s; }
+              public static string When(int n) { try { Fail(n); return "none"; } catch (Oops e) when (e.Code > 50) { return "big"; } catch (Oops e) when (e.Message == "one") { return "one!"; } catch { return "any"; } }
+              public static int Deep(int n) { if (n == 0) throw new Oops("deep", 7); try { return Deep(n - 1); } finally { Say("."); } }
+              public static string Deeper(int n) { try { Deep(n); } catch (Oops e) { return e.Message + Read().Length.ToString() + e.Code.ToString(); } return "no"; }
+              static int Fin(int[] c) { try { c[0]++; return c[0]; } finally { c[0] += 10; } }
+              public static int Finals() { int[] c = new int[1]; int r = Fin(c); return r * 100 + c[0]; }
+              static bool Try(int n, out string s) { s = "in"; try { Fail(n); s = "out"; return true; } catch { s += "!"; return false; } }
+              public static string Outs() { string a, b; bool x = Try(1, out a), y = Try(0, out b); return a + b + (x ? "T" : "F") + (y ? "T" : "F"); }
+              public static string Nested() { try { try { throw new Oops("in", 1); } finally { try { throw new Worse("side"); } catch (Worse e) { Say(e.Message); } } } catch (Oops e) { Say(e.Message); } return Read(); }
+              public static string Replaced() { try { try { throw new Oops("first", 1); } finally { Fail(3); } } catch (Exception e) { return e.Message; } }
+              public static long Speed(int n) { long s = 0; for (int i = 0; i < n; i++) { try { s += i; } finally { s ^= 1; } } return s; }
+              public static int Throwing(int n) { int s = 0; for (int i = 0; i < n; i++) { try { Fail(1); } catch (Oops e) { s += e.Code; } } return s; }
+              public static void Out(int n) { Fail(n); }
+              public static string Head() { int i = 0; try { again: i++; if (i < 5) goto again; Fail(i == 5 ? 2 : 0); } catch (Worse) { return i.ToString(); } return "no"; }
+              public static string Both(int n) { string s = ""; for (int i = 0; i < n; i++) { try { try { Fail(i); s += "k"; } catch (Oops) { s += "o"; continue; } finally { s += "f"; } s += "e"; } catch (InvalidOperationException) { s += "i"; } } return s; }
+              public static string Null() { try { throw null; } catch (NullReferenceException) { return "null"; } }
+              public static object Hold() { try { Fail(2); } catch (Exception e) { return e; } return null; }
+            }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Throws
+          home="$(dirname "$(readlink -f "$(command -v pwsh)")")"; mkdir -p self/net/cor; cp "$home/System.Private.CoreLib.dll" "$home/System.Runtime.dll" self/net/Throws.dll self/net/cor/
+          cat > self/net/throws.ps1 <<'PS'
+          Add-Type -Path 'net/cor/Throws.dll'
+          [Throws.Of]::Basic(0)
+          [Throws.Of]::Basic(1)
+          [Throws.Of]::Basic(2)
+          [Throws.Of]::Basic(3)
+          [Throws.Of]::Order(0)
+          [Throws.Of]::Order(1)
+          [Throws.Of]::Order(2)
+          [Throws.Of]::Again(1)
+          [Throws.Of]::Again(2)
+          [Throws.Of]::Again(3)
+          [Throws.Of]::Wrap()
+          [Throws.Of]::Checks(1)
+          [Throws.Of]::Checks(2)
+          [Throws.Of]::Checks(3)
+          [Throws.Of]::Checks(4)
+          [Throws.Of]::Checks(5)
+          [Throws.Of]::Checks(6)
+          [Throws.Of]::Checks(7)
+          [Throws.Of]::Checks(8)
+          [Throws.Of]::Loop(20)
+          [Throws.Of]::Loop(8)
+          [Throws.Of]::When(0)
+          [Throws.Of]::When(1)
+          [Throws.Of]::When(2)
+          [Throws.Of]::When(3)
+          [Throws.Of]::Deeper(30)
+          [Throws.Of]::Finals()
+          [Throws.Of]::Outs()
+          [Throws.Of]::Nested()
+          [Throws.Of]::Replaced()
+          [Throws.Of]::Speed(100000)
+          [Throws.Of]::Throwing(1000)
+          [Throws.Of]::Head()
+          [Throws.Of]::Both(5)
+          [Throws.Of]::Null()
+          $e=[Throws.Of]::Hold()
+          $e.Message
+          $e.Code
+          try{[Throws.Of]::Out(1)}catch{'caught'}
+          function F{try{[Throws.Of]::Out(2);'no'}catch{'in F'}finally{'end'}}
+          F
+          function G([int]$n){try{[Throws.Of]::Basic($n);[Throws.Of]::Out($n);"$n is fine"}catch{"$n is not"}}
+          G 0
+          G 3
+          PS
+          said="$(cd self; ./runspace < net/throws.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/throws.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 44
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
