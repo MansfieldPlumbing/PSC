@@ -53826,6 +53826,15 @@ function Get-Sorted{
     [ScriptLoose[]]$by=$values
     if($keys.Kind -ne [ScriptTypeReferenceKind]::NoReferent){$by=Get-LooseItems $shell $keys}
     [int]$count=$values.Length
+    # Whole numbers are compared as they stand.
+    [bool]$whole=$true
+    [long[]]$numbers=[long[]]::new($count)
+    for([int]$i=0;$i -lt $count -and $whole;$i++){
+        [ScriptTypeReferenceKind]$form=$by[$i].Kind
+        $whole=$form -eq [ScriptTypeReferenceKind]::I32 -or $form -eq [ScriptTypeReferenceKind]::I64 -or $form -eq [ScriptTypeReferenceKind]::U8
+        $numbers[$i]=$by[$i].Bits
+        if($down){$numbers[$i]=-1L-$by[$i].Bits}
+    }
     [int[]]$order=[int[]]::new($count)
     [int[]]$other=[int[]]::new($count)
     for([int]$i=0;$i -lt $count;$i++){$order[$i]=$i}
@@ -53840,7 +53849,8 @@ function Get-Sorted{
             for([int]$k=$start;$k -lt $end;$k++){
                 [bool]$first=$right -ge $end
                 if(-not $first -and $left -lt $middle){
-                    if($down){$first=-not (Test-Lower $by[$order[$left]] $by[$order[$right]])}
+                    if($whole){$first=$numbers[$order[$left]] -le $numbers[$order[$right]]}
+                    elseif($down){$first=-not (Test-Lower $by[$order[$left]] $by[$order[$right]])}
                     else{$first=-not (Test-Lower $by[$order[$right]] $by[$order[$left]])}
                 }
                 if($first){$other[$k]=$order[$left];$left++}else{$other[$k]=$order[$right];$right++}
