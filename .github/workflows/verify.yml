@@ -678,6 +678,44 @@ jobs:
           echo "Save-Program 'Start-Types' 'self/types.ps1' 'self/types'" | self/fourth/psc
           code=0; said="$(self/types)" || code=$?
           test "$said" = $'kept\nThat does not go here.\nThat does not go here.\nThat does not go here.\nTrue\nFalse\nTrue\nFalse\nTrue\nTrue\nFalse\nTrue\nFalse\nFalse\nTrue\nTrue\nFalse\n2\nTrue\nFalse'; test "$code" = 5
+          # When static members get the values they start with: at the first use of a class from outside.
+          cat > self/ready.ps1 <<'PS'
+          class Log{
+              static [int]$Next
+              static [int] Say([string]$what){[Log]::Next=[Log]::Next+1;Write-Host $what;return [Log]::Next}
+          }
+          class ByMethod{
+              static [int]$First=[Log]::Say('method class is ready')
+              static [void] Go(){Write-Host 'method'}
+          }
+          class ByMaker{
+              static [int]$First=[Log]::Say('made class is ready')
+              [int]$Own
+              ByMaker([int]$own){$this.Own=$own;Write-Host 'made'}
+              [int] Sum(){return $this.Own+[ByMaker]::First}
+          }
+          class Plain{
+              static [int]$First=[Log]::Say('plain class is ready')
+              [int]$Own
+          }
+          class Never{static [int]$First=[Log]::Say('never')}
+          function Start-Ready{
+              [OutputType([int])]
+              param()
+              Write-Host 'start'
+              [ByMethod]::Go()
+              [ByMethod]::Go()
+              [ByMaker]$made=[ByMaker]::new(5)
+              Write-Host $made.Sum()
+              [Plain]$plain=[Plain]::new()
+              Write-Host $plain.Own
+              [Plain]$other=[Plain]@{Own=3}
+              return $other.Own+[Log]::Next
+          }
+          PS
+          echo "Save-Program 'Start-Ready' 'self/ready.ps1' 'self/ready'" | self/fourth/psc
+          code=0; said="$(self/ready)" || code=$?
+          test "$said" = $'start\nmethod class is ready\nmethod\nmethod\nmade class is ready\nmade\n7\nplain class is ready\n0'; test "$code" = 6
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
