@@ -36288,6 +36288,17 @@ function Read-Cell{
     $null=Skip-Lines $reader
     return $true
 }
+function Test-SameGiven{
+    # Whether two methods take values of the same types.
+    [OutputType([bool])]
+    param([ScriptNode]$one,[ScriptNode]$other)
+    while($null -ne $one -and $null -ne $other){
+        if(-not (Test-SameType $one.Type $other.Type)){return $false}
+        $one=$one.Next;$other=$other.Next
+    }
+    return $null -eq $one -and $null -eq $other
+}
+
 function Read-Class{
     # class Name{ [type]$Member ... }. The name is known from its own members on.
     [OutputType([ScriptNode])]
@@ -36337,8 +36348,8 @@ function Read-Class{
             if($null -eq $made){return $null}
             [ScriptNode]$other=$definition.Methods
             while($null -ne $other){
-                if($null -eq $reader.Program -and $other.Name -eq $made.Name -and (Get-Count $other.First) -eq (Get-Count $made.First)){
-                    $reader.Fault='Two methods of one name take different numbers of values for now.';$reader.FaultAt=$made.From;$reader.FaultSize=$made.Size
+                if($other.Name -eq $made.Name -and (Test-SameGiven $other.First $made.First)){
+                    $reader.Fault='Two methods of one name take different values.';$reader.FaultAt=$made.From;$reader.FaultSize=$made.Size
                     return $null
                 }
                 $other=$other.Next
@@ -39646,6 +39657,7 @@ function Add-Foreign{
     if($name -eq 'Guid::NewGuid' -and $count -eq 0){$helper='New-PscNativeIdentity';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::U8))}
     if($name -eq 'string::new' -and $count -eq 1){$helper='Copy-PscNativeText';$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
     if($name -eq 'string::Equals' -and $count -eq 2){$helper='Test-PscNativeTextEqual';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($name -eq 'string::Equals' -and $count -eq 3){$helper='Test-PscNativeTextSame';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
     if($name -eq 'string::IsNullOrEmpty' -and $count -eq 1){$helper='Test-PscNativeTextEmpty';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
     if($name -eq 'Console::Write' -and $count -eq 1){$helper='Write-PscNativePart';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($name -eq 'Console::WriteLine' -and $count -eq 1){$helper='Write-PscNativeLine';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
@@ -39828,6 +39840,103 @@ function Find-Method{
     return $null
 }
 
+function Get-Fit{
+    # How well a value of one type fits a place of another: 0 as it is, more with each kind of change, 9 not at all.
+    [OutputType([int])]
+    param([ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    if(Test-SameType $from $to){return 0}
+    [bool]$number=(Test-Number $to) -or (Test-Type $to ([ScriptTypeReferenceKind]::Bool))
+    if(Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)){if($number){return 5};return 1}
+    if((Test-Number $from) -and (Test-Number $to)){
+        if(Test-Type $to ([ScriptTypeReferenceKind]::F64)){return 3}
+        # What always holds the value comes before what may not.
+        if((Test-Type $from ([ScriptTypeReferenceKind]::U8)) -or ((Test-Small $from) -and -not (Test-Small $to))){return 2}
+        if((Test-Type $to ([ScriptTypeReferenceKind]::I64)) -and ((Test-Type $from ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $from ([ScriptTypeReferenceKind]::U32)))){return 2}
+        if((Test-Type $to ([ScriptTypeReferenceKind]::U64)) -and (Test-Type $from ([ScriptTypeReferenceKind]::U32))){return 2}
+        return 4
+    }
+    if((Test-Definition $from) -or (Test-List $from) -or (Test-Type $from ([ScriptTypeReferenceKind]::Text))){if(Test-Object $to){return 2}}
+    if((Test-Object $from) -and (Test-Definition $to)){return 4}
+    if(Test-Type $to ([ScriptTypeReferenceKind]::Bool)){return 7}
+    if((Test-Type $to ([ScriptTypeReferenceKind]::Text)) -and -not (Test-Object $from)){return 6}
+    if((Test-Type $from ([ScriptTypeReferenceKind]::Bool)) -and $number){return 6}
+    return 9
+}
+function Test-Rival{
+    # Whether another method of this name takes as many values.
+    [OutputType([bool])]
+    param([ScriptNode]$method)
+    [ScriptNode]$at=$method.Next
+    while($null -ne $at){
+        if($at.Form -ceq $method.Form -and $at.Name -eq $method.Name -and (Get-Count $at.First) -eq (Get-Count $method.First)){return $true}
+        $at=$at.Next
+    }
+    return $false
+}
+function Test-Takes{
+    # Whether this is a method of the same name that can take each of these values.
+    [OutputType([bool])]
+    param([ScriptNode]$method,[ScriptNode]$first,[ScriptTypeReference[]]$given)
+    if(-not ($method.Form -ceq $first.Form) -or -not ($method.Name -eq $first.Name) -or (Get-Count $method.First) -ne $given.Length){return $false}
+    [ScriptNode]$at=$method.First
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        if((Get-Fit $given[$i] $at.Type) -eq 9){return $false}
+        $at=$at.Next
+    }
+    return $true
+}
+function Test-Better{
+    # Whether these values fit one method nowhere worse than the other, and somewhere better.
+    [OutputType([bool])]
+    param([ScriptNode]$one,[ScriptNode]$other,[ScriptTypeReference[]]$given)
+    [ScriptNode]$left=$one.First
+    [ScriptNode]$right=$other.First
+    [bool]$better=$false
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        [int]$here=Get-Fit $given[$i] $left.Type
+        [int]$there=Get-Fit $given[$i] $right.Type
+        if($here -gt $there){return $false}
+        if($here -lt $there){$better=$true}
+        $left=$left.Next;$right=$right.Next
+    }
+    return $better
+}
+function Select-Method{
+    # Of the methods with one name and as many values, the one for values of these types. STS finds the one that takes exactly
+    # them. Otherwise it is the one that is better than every other that takes them. With none there is a fault.
+    [OutputType([ScriptNode])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptDefinition]$definition,[ScriptNode]$first,[ScriptTypeReference[]]$given)
+    [ScriptTypeContract]$contract=$definition.Type.Definition
+    [bool]$shared=$first.Form -ceq 'Shared'
+    [bool]$maker=$first.Form -ceq 'Maker'
+    [ScriptTypeMember]$exact=[ScriptTypeContract]::FindDeclaredReference($contract,$first.Name,$given,$shared,$maker)
+    [ScriptNode]$method=$definition.Methods
+    for([int]$i=$definition.Members.Length;$null -ne $exact -and $i -lt $contract.Members.Length;$i++){
+        if([object]::ReferenceEquals($contract.Members[$i],$exact)){return $method}
+        $method=$method.Next
+    }
+    [bool]$some=$false
+    $method=$first
+    while($null -ne $method){
+        if(Test-Takes $method $first $given){
+            $some=$true
+            [bool]$best=$true
+            [ScriptNode]$other=$first
+            while($null -ne $other -and $best){
+                if($other -ne $method -and (Test-Takes $other $first $given)){$best=Test-Better $method $other $given}
+                $other=$other.Next
+            }
+            if($best){return $method}
+        }
+        $method=$method.Next
+    }
+    [string]$types=''
+    for([int]$i=0;$i -lt $given.Length;$i++){if($i -ne 0){$types=$types+', '};$types=$types+(Get-TypeWord $given[$i])}
+    [string]$say='.'+$first.Name+' takes these values: '
+    if($some){$say='.'+$first.Name+' fits these values best: '}
+    $null=Set-DraftFault $draft $node ('No '+$definition.Name+$say+$types+'.')
+    return $null
+}
 function Add-Invoke{
     # Call a method, a static method or a constructor. $call holds the values, and the object in front if there is one.
     [OutputType([ScriptTypeReference])]
@@ -39858,6 +39967,20 @@ function Add-Invoke{
         }
         return Set-DraftFault $draft $node ((Get-Contract $shell.Functions[[int]$method.Value])+' does not take '+(Get-NumberText ([long]$count))+'.')
     }
+    # Where the types have to choose, the values come first and stand where the method wants them.
+    [ScriptTypeReference[]]$kinds=[ScriptTypeReference[]]::new($count)
+    [bool]$chosen=Test-Rival $method
+    if($chosen){
+        [ScriptNode]$value=$call.Second
+        for([int]$i=0;$i -lt $count;$i++){
+            $kinds[$i]=Add-Expression $draft $value.First
+            if($draft.Fault.Length -ne 0){return $null}
+            $null=Keep-Value $draft
+            $value=$value.Next
+        }
+        $method=Select-Method $draft $node $definition $method $kinds
+        if($null -eq $method){return $null}
+    }
     [int]$place=[int]$method.Value
     [ScriptFunction]$callee=$shell.Functions[$place]
     [int]$from=$callee.Parameters.Length-$count
@@ -39866,7 +39989,9 @@ function Add-Invoke{
     if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
     [ScriptNode]$argument=$call.Second
     for([int]$i=$from;$i -lt $callee.Parameters.Length;$i++){
-        [ScriptTypeReference]$given=Add-Wanted $draft $argument.First $callee.ParameterTypes[$i]
+        [ScriptTypeReference]$given=$null
+        if($chosen){$given=$kinds[$i-$from];$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)}
+        else{$given=Add-Wanted $draft $argument.First $callee.ParameterTypes[$i]}
         if($draft.Fault.Length -ne 0){return $null}
         $null=Convert-Given $draft $argument $given $callee.ParameterTypes[$i]
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)
@@ -44165,6 +44290,50 @@ function Add-Class{
     [Console]::WriteLine((Get-Outline $shell $definition))
     return 1
 }
+function Set-Operations{
+    # What a class can do, as STS has it: an operation for each method, behind the members that hold something.
+    [OutputType([int])]
+    param([ScriptDefinition]$definition)
+    [int]$held=$definition.Members.Length
+    [int]$count=Get-Count $definition.Methods
+    [ScriptTypeMember[]]$all=[ScriptTypeMember[]]::new($held+$count)
+    for([int]$i=0;$i -lt $held;$i++){$all[$i]=$definition.Members[$i]}
+    [ScriptNode]$method=$definition.Methods
+    for([int]$i=$held;$i -lt $all.Length;$i++){
+        [ScriptTypeMember]$one=[ScriptTypeMember]::new()
+        $one.Operation=$true;$one.Name=$method.Name;$one.ResultReference=$method.Type
+        $one.Static=$method.Form -ceq 'Shared';$one.Constructor=$method.Form -ceq 'Maker'
+        [int]$given=Get-Count $method.First
+        $one.ParameterNames=[string[]]::new($given);$one.ParameterReferences=[ScriptTypeReference[]]::new($given)
+        [ScriptNode]$parameter=$method.First
+        for([int]$k=0;$k -lt $given;$k++){$one.ParameterNames[$k]=$parameter.Name;$one.ParameterReferences[$k]=$parameter.Type;$parameter=$parameter.Next}
+        $all[$i]=$one
+        $method=$method.Next
+    }
+    $definition.Type.Definition.Members=$all
+    return $count
+}
+function Get-MethodName{
+    # What a method is called among all functions. One that shares its name says how many values it takes, or their types.
+    [OutputType([string])]
+    param([ScriptDefinition]$definition,[ScriptNode]$method)
+    [string]$name=$definition.Name+'.'+$method.Name
+    [string]$more=''
+    [ScriptNode]$other=$definition.Methods
+    while($null -ne $other){
+        if($other -ne $method -and $other.Name -eq $method.Name){
+            if((Get-Count $other.First) -eq (Get-Count $method.First)){
+                $more='('
+                [ScriptNode]$parameter=$method.First
+                while($null -ne $parameter){$more=$more+(Get-TypeWord $parameter.Type);$parameter=$parameter.Next;if($null -ne $parameter){$more=$more+','}}
+                return $name+$more+')'
+            }
+            $more='.'+(Get-NumberText ([long](Get-Count $method.First)))
+        }
+        $other=$other.Next
+    }
+    return $name+$more
+}
 function Add-Contracts{
     # A place for each method of a class, and room for a jump there. The answer is how many, or -1 after a fault.
     [OutputType([int])]
@@ -44173,12 +44342,11 @@ function Add-Contracts{
     [int]$used=$shell.Used
     [int]$count=Get-Count $definition.Methods
     if($first+$count -gt $shell.Functions.Length){$definition.Name='';[Console]::WriteLine('The prompt holds 1024 functions for now.');return -1}
+    $null=Set-Operations $definition
     [ScriptNode]$method=$definition.Methods
     while($null -ne $method){
         [ScriptFunction]$function=[ScriptFunction]::new()
-        $function.Name=$definition.Name+'.'+$method.Name
-        [ScriptNode]$other=$definition.Methods
-        while($null -ne $other){if($other -ne $method -and $other.Name -eq $method.Name){$function.Name=$definition.Name+'.'+$method.Name+'.'+(Get-NumberText ([long](Get-Count $method.First)))};$other=$other.Next}
+        $function.Name=Get-MethodName $definition $method
         $function.Return=$method.Type;$function.Text=$own;$function.Objects=$true
         $function.Method=$method;$function.Source=$text;$function.Base=$base
         [int]$held=0
@@ -44842,7 +45010,7 @@ function Import-PscNativeHelpers([string]$OutputPath){
     $names='Join-PscNativeText','Test-PscNativeTextEqual','Copy-PscNativeText','Write-PscNativeText','Write-PscNativeLine','Write-PscNativePart','ConvertTo-PscNativeText','Write-PscNativeBytes','Write-PscNativeFailure','Get-PscNativeMessage','Select-PscNativeFailure','Compare-PscNativeText','Get-PscNativePlainLength','Test-PscNativeTextStart','Test-PscNativeTextEnd',
         'New-PscNativeByteList','Resize-PscNativeByteList','Add-PscNativeByte','Add-PscNativeBytes','Copy-PscNativeBytes','Measure-PscNativeBytes','ConvertTo-PscNativeBytes','New-PscNativeTextList','Add-PscNativeText','Add-PscNativeTexts','Copy-PscNativeTexts',
         'New-PscNativeTextMap','Find-PscNativeTextMapPlace','Test-PscNativeTextMap','Read-PscNativeTextMapOrZero','Read-PscNativeTextMap','Add-PscNativeTextMapNew','Add-PscNativeTextMap','Copy-PscNativeBlock','Clear-PscNativeBlock',
-        'ConvertTo-PscNativeAscii','Test-PscNativeTextEmpty','Find-PscNativeTextUnit','ConvertTo-PscNativeWideBytes','ConvertFrom-PscNativeWideBytes','ConvertFrom-PscNativeBytes','ConvertFrom-PscNativeHalfBytes','Read-PscNativeByte','Read-PscNativeUnit','New-PscNativeIdentity'
+        'ConvertTo-PscNativeAscii','Test-PscNativeTextEmpty','Find-PscNativeTextUnit','ConvertTo-PscNativeWideBytes','ConvertFrom-PscNativeWideBytes','ConvertFrom-PscNativeBytes','ConvertFrom-PscNativeHalfBytes','Read-PscNativeByte','Read-PscNativeUnit','New-PscNativeIdentity','Test-PscNativeTextSame'
     $text=[Text.StringBuilder]::new()
     # Their definitions stand in the same source as the functions over it.
     $own=(Get-Item -LiteralPath 'function:New-PscNativeByteList').ScriptBlock.Ast;while($null -ne $own.Parent){$own=$own.Parent}
@@ -45082,6 +45250,11 @@ function ConvertTo-PscNativeIr([PscIrMethod]$Ir,[Collections.Generic.Dictionary[
             # An identity is its bytes already, in the local whose address this is.
             if($n.Operand.Equals([Guid].GetMethod('ToByteArray',[type[]]::new(0)))){$n.Operation='local.read';$n.Operand=$places[$n.Inputs[0]];$n.Inputs=$empty;$nodes.Add($n);continue}
             $helper=Get-PscNativeHelper $n.Operand
+            if($helper -ceq 'Test-PscNativeTextEqual' -and $n.Inputs.Length -eq 3 -and $constants.ContainsKey($n.Inputs[2]) -and $constants[$n.Inputs[2]] -eq [int][StringComparison]::OrdinalIgnoreCase){
+                # The rule of that helper: 1 forgives the case of an ASCII letter.
+                $rule=New-PscIrNode $n 'constant' 1 $empty;$rule.Result=[PscIrMethod]::NewValue($Ir,[int]);$nodes.Add($rule)
+                $n.Inputs=[int[]]@($n.Inputs[0],$n.Inputs[1],$rule.Result);$helper='Test-PscNativeTextSame'
+            }
             if($helper -ceq 'Test-PscNativeTextEqual' -and $n.Inputs.Length -eq 3){
                 if(!$constants.ContainsKey($n.Inputs[2]) -or $constants[$n.Inputs[2]] -ne [int][StringComparison]::Ordinal){throw 'Native texts are compared by unit: use Ordinal'}
                 $n.Inputs=[int[]]@($n.Inputs[0],$n.Inputs[1])
@@ -45819,7 +45992,9 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
                 if($helper -and $body.Shape.ModuleVersionId -eq $source.ManifestModule.ModuleVersionId){
                     if($null -eq $helpers){$helpers=Import-PscNativeHelpers ($output+'.helpers.dll')}
                     # A value read by reference is two questions natively: the value or zero, and whether it is there.
-                    if($callee.Name -ceq 'TryGetValue' -and !$helperMethods.ContainsKey('Read-PscNativeTextMapOrZero')){$helperMethods.Add('Read-PscNativeTextMapOrZero',$helpers.GetMethod('Read-PscNativeTextMapOrZero'));if(!$selected.Contains($helperMethods['Read-PscNativeTextMapOrZero'])){$selected.Add($helperMethods['Read-PscNativeTextMapOrZero'])}}
+                    # A comparison of two texts under a rule may be the one that forgives the case of a letter.
+                    $also='';if($callee.Name -ceq 'TryGetValue'){$also='Read-PscNativeTextMapOrZero'}elseif($helper -ceq 'Test-PscNativeTextEqual' -and $callee.GetParameters().Length -eq 3){$also='Test-PscNativeTextSame'}
+                    if($also -and !$helperMethods.ContainsKey($also)){$helperMethods.Add($also,$helpers.GetMethod($also));if(!$selected.Contains($helperMethods[$also])){$selected.Add($helperMethods[$also])}}
                     if(!$helperMethods.ContainsKey($helper)){$helperMethods.Add($helper,$helpers.GetMethod($helper))};$callee=$helperMethods[$helper]
                 }
                 if($callee -isnot [Reflection.MethodInfo] -or (Test-PscNativeEdge $callee.Name)){continue}
