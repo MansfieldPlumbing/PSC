@@ -11659,6 +11659,8 @@ class ScriptTypeObjectDispatch {
 # Record fields have the same meanings as the donor instruction step records.
 class PscNativeInstruction {
     [string] $Op
+    # Which registers it reads and writes, as a number that Get-Reach gives, or 0 before somebody asked. Who changes Op sets it to 0.
+    [int] $Reach
     [int] $Dst
     [int] $Src
     [int] $Reg
@@ -55124,38 +55126,69 @@ function Add-Restore{
     return Add-Step $draft 'pop' 3 0 0L 0 0
 }
 
+function Get-Reach{
+    # How a step uses its registers, by its name: one number for all steps that do it alike. See Get-Touched.
+    [OutputType([int])]
+    param([string]$op)
+    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return 3}
+    if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return 4}
+    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return 2}
+    # Nothing: a label, what moves the stack, and a turn of other threads, which leaves every register as it was. See Add-Round.
+    if($op -ceq 'label' -or $op -ceq 'cmp32-low' -or $op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 1}
+    if($op -ceq 'lea-data'){return 20}
+    if($op -ceq 'load64-base'){return 5}
+    if($op -ceq 'store64-base'){return 6}
+    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return 7}
+    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return 8}
+    if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return 9}
+    if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 10}
+    if($op.EndsWith('-cl',[StringComparison]::Ordinal)){return 11}
+    if($op.EndsWith('sd',[StringComparison]::Ordinal)){return 1}
+    if($op.EndsWith('-element',[StringComparison]::Ordinal)){if($op.StartsWith('store',[StringComparison]::Ordinal)){return 12};return 13}
+    if($op.StartsWith('load32-',[StringComparison]::Ordinal)){return 14}
+    if($op.StartsWith('idiv',[StringComparison]::Ordinal)){return 15}
+    if($op.StartsWith('rep-',[StringComparison]::Ordinal)){return 16}
+    if($op.StartsWith('call',[StringComparison]::Ordinal) -or $op -ceq 'syscall'){return 17}
+    if($op -ceq 'add64-base'){return 18}
+    # What is left works on two registers and leaves the result in the first.
+    return 19
+}
 function Get-Touched{
     # The registers that a step reads, and those it writes sixteen bits higher. The registers that others may change
     # during a call are written by it.
     [OutputType([int])]
     param([PscNativeInstruction]$step,[int]$place)
-    [string]$op=$step.Op
+    [int]$form=$step.Reach
+    if($form -eq 0){$form=Get-Reach $step.Op;$step.Reach=$form}
+    # A jump touches none, and only an address of data stands in the same kind of place.
+    if($place -eq 13 -or ($place -eq 5 -and $form -ne 20)){return 0}
     [int]$d=1 -shl $step.Dst
     [int]$s=1 -shl $step.Src
+    if($form -lt 5){
+        if($form -eq 2){return $s -bor ($d -shl 16)}
+        if($form -eq 3){return $d -shl 16}
+        if($form -eq 4){return $s}
+        return 0
+    }
+    if($form -eq 19){return $d -bor $s -bor ($d -shl 16)}
     [int]$b=1 -shl $step.Base
-    if($op -ceq 'label' -or ($place -eq 5) -and -not ($op -ceq 'lea-data')){return 0}
-    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return $s -bor ($d -shl 16)}
-    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'lea-data' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return $d -shl 16}
-    if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return $s}
-    if($op -ceq 'load64-base'){return $b -bor ($d -shl 16)}
-    if($op -ceq 'store64-base'){return $b -bor $s}
-    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return $d -bor $s}
-    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return $d}
-    # A turn of other threads leaves every register as it was. See Add-Round.
-    if($op -ceq 'cmp32-low' -or $place -eq 13){return 0}
-    if($op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 0}
-    if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return $d -bor ($d -shl 16)}
-    if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 65537}
-    if($op.EndsWith('-cl',[StringComparison]::Ordinal)){return $d -bor 2 -bor ($d -shl 16)}
-    if($op.EndsWith('sd',[StringComparison]::Ordinal)){return 0}
-    if($op.EndsWith('-element',[StringComparison]::Ordinal)){if($op.StartsWith('store',[StringComparison]::Ordinal)){return 3 -bor $s};return 3 -bor ($d -shl 16)}
-    if($op.StartsWith('load32-',[StringComparison]::Ordinal)){return 1 -bor ($d -shl 16)}
-    if($op.StartsWith('idiv',[StringComparison]::Ordinal)){return 7 -bor (5 -shl 16)}
-    if($op.StartsWith('rep-',[StringComparison]::Ordinal)){return 195 -bor (194 -shl 16)}
-    if($op.StartsWith('call',[StringComparison]::Ordinal) -or $op -ceq 'syscall'){return 4039 -shl 16}
-    # What is left works on two registers and leaves the result in the first.
-    if($op -ceq 'add64-base'){return $d -bor $b -bor ($d -shl 16)}
-    return $d -bor $s -bor ($d -shl 16)
+    if($form -lt 11){
+        if($form -eq 5){return $b -bor ($d -shl 16)}
+        if($form -eq 6){return $b -bor $s}
+        if($form -eq 7){return $d -bor $s}
+        if($form -eq 8){return $d}
+        if($form -eq 9){return $d -bor ($d -shl 16)}
+        return 65537
+    }
+    if($form -eq 11){return $d -bor 2 -bor ($d -shl 16)}
+    if($form -eq 12){return 3 -bor $s}
+    if($form -eq 13){return 3 -bor ($d -shl 16)}
+    if($form -eq 14){return 1 -bor ($d -shl 16)}
+    if($form -eq 15){return 7 -bor (5 -shl 16)}
+    if($form -eq 16){return 195 -bor (194 -shl 16)}
+    if($form -eq 17){return 4039 -shl 16}
+    if($form -eq 18){return $d -bor $b -bor ($d -shl 16)}
+    return $d -shl 16
 }
 function Set-Later{
     # The registers that each step reads and writes, and those that a later one still needs.
@@ -55216,7 +55249,7 @@ function Skip-Step{
     # A step that is not needed any more.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$at)
-    $draft.Steps[$at].Op='label';$draft.Place[$at]=0;$draft.Target[$at]=0
+    $draft.Steps[$at].Op='label';$draft.Steps[$at].Reach=1;$draft.Place[$at]=0;$draft.Target[$at]=0
     return 0
 }
 
@@ -55279,7 +55312,7 @@ function Join-Tests{
         if($op.Length -eq 0){continue}
         # After a bare turn: jumping on nothing is jumping on not 1.
         if($bare){$op='jnz';if($zero){$op='jz'}}
-        $jump.Op=$op
+        $jump.Op=$op;$jump.Reach=0
         for([int]$n=$i;$n -lt $last;$n++){if($n -ne $test -or -not $bare){$null=Skip-Step $draft $n;$webs.Touched[$k+$n-$i]=0}}
     }
     return 0
@@ -55338,7 +55371,7 @@ function Set-Number{
     param([PscNativeInstruction]$step,[int]$from,[long]$number,[bool]$do)
     if($step.Src -ne $from -or $step.Dst -eq $from){return $false}
     if(-not (Test-Sum $step.Op) -and -not ($step.Op -ceq 'cmp64') -and -not ($step.Op -ceq 'cmp32')){return $false}
-    if($do){$step.Op=$step.Op+'-imm';$step.Imm=$number;$step.Src=0}
+    if($do){$step.Op=$step.Op+'-imm';$step.Reach=0;$step.Imm=$number;$step.Src=0}
     return $true
 }
 
@@ -55741,7 +55774,7 @@ function Set-Registers{
         if($i -ge $count){$i=$i-$count}
         [PscNativeInstruction]$step=$draft.Steps[$i]
         if($step.Op -ceq 'load64-stack'){$step.Src=$r}else{$step.Dst=$r;$step.Reg=$r}
-        $step.Op='mov64';$draft.Place[$i]=0;$draft.Target[$i]=0
+        $step.Op='mov64';$step.Reach=2;$draft.Place[$i]=0;$draft.Target[$i]=0
     }
     $null=Set-Later $draft $first $webs
     $null=Join-Tests $draft $first $webs
@@ -55767,7 +55800,7 @@ function Add-Holds{
             [int]$at=$holds+$n
             if($turn -eq 1){$at=$leaves-3+$n}
             [PscNativeInstruction]$step=$draft.Steps[$at]
-            $step.Op='store64-stack'
+            $step.Op='store64-stack';$step.Reach=0
             if($turn -eq 1){$step.Op='load64-stack'}
             $step.Dst=$pool[$n];$step.Src=$pool[$n];$step.Reg=$pool[$n]
             $draft.Place[$at]=2;$draft.Target[$at]=$draft.Kept
@@ -71542,7 +71575,7 @@ function Close-Shelf{
     while(-not $ends){
         # The array ends where it goes into its variable.
         $ends=$draft.Place[$at] -eq 1
-        $draft.Steps[$at].Op='label';$draft.Place[$at]=0;$draft.Target[$at]=0
+        $draft.Steps[$at].Op='label';$draft.Steps[$at].Reach=1;$draft.Place[$at]=0;$draft.Target[$at]=0
         $at++
     }
     return 0
