@@ -58308,6 +58308,8 @@ function Invoke-FarService{
         $shell.Stay=1
         return 1
     }
+    # The root of all types is no class of its own here.
+    if($shell.Sought -ceq 'object'){return 0}
     # As it is written, then what PowerShell calls so, then with System in front.
     [string[]]$names=[string[]]::new(3)
     $names[0]=$shell.Sought;$names[1]=Get-NetShort $shell.Sought;$names[2]='System.'+$shell.Sought
