@@ -8533,6 +8533,20 @@ Assert-Hexagon ($joined -gt 300) "sixty random programs do the same in packets (
 $named=$packets::Group($catalog,(ConvertTo-Step @(@{Op='vmpy-h-rnd-sat';d=10;s=6;t=7},@{Op='vmpyie-w-uh';d=0;s=1;t=6},@{Op='phase-pack';d=6;s=4;t=8},@{Op='add';d=7;s=1;t=3})),$option::Create(3,7,$true))
 $place=-1;$phase=-1;$adds=-1;$packet=0;foreach($x in $named){$text=$catalog.All[$x.Op].Name;if($text -ceq 'phase-pack'){$phase=$packet}elseif($text -ceq 'add'){$adds=$packet};if($x.Pack -eq 0){$packet++}}
 Assert-Hexagon ($adds -ge $phase) 'a register that only the text of an instruction names is read there'
+# Six operations of 16-bit sums stand alone unless group 2 is asked for, and then share a packet with two others that they do not touch.
+function Get-PacketCount([object[]]$Steps){[int]$count=0;foreach($one in $Steps){if($one.Pack -eq 0){$count++}};$count}
+$six=@(@{Op='vsub-w';d=8;s=1;t=2},@{Op='vmin-h';d=8;s=1;t=2},@{Op='vmax-h';d=8;s=1;t=2},@{Op='vasr-hv';d=8;s=1;t=2},@{Op='vmpy-acc-ww-h-h';d=8;s=1;t=2},@{Op='vmpy-acc-ww-h-r';d=8;s=1;t=2})
+foreach($one in $six){
+    $steps=ConvertTo-Step @(@{Op='vand';d=20;s=3;t=4},$one,@{Op='vxor';d=21;s=3;t=4})
+    $alone=Get-PacketCount ($packets::Group($catalog,$steps,$option::Create(4,1,$false)));$shared=Get-PacketCount ($packets::Group($catalog,$steps,$option::Create(4,3,$false)))
+    if($alone -ne 3 -or $shared -ne 1){throw "FAIL $($one.Op) makes $alone packets without group 2 and $shared with it"}
+}
+'PASS six more vector operations share packets, and only where group 2 is asked for'
+# A butterfly and a sum of products. An accumulator is read as well as written. LLVM's V73 assembler gives these words for these packets.
+$sums=ConvertTo-Step @(@{Op='vadd-w';d=4;s=1;t=2},@{Op='vsub-w';d=5;s=1;t=2},@{Op='vmpy-ww-h-h';d=6;s=1;t=2},@{Op='vmpy-acc-ww-h-h';d=6;s=3;t=4},@{Op='vmpy-acc-ww-h-r';d=6;s=5;t=1},@{Op='vasr-hv';d=9;s=6;t=0},@{Op='vmin-h';d=9;s=9;t=1},@{Op='vmax-h';d=9;s=9;t=2},@{Op='return'})
+$code=$output::Create($catalog,$target::V73(),'sums.so','sums',$packets::Group($catalog,$sums,$option::Create(4,3,$false)))
+$words=for($at=0;$at -lt $code.CodeBytes;$at+=4){[BitConverter]::ToUInt32($code.Bytes,[int]$code.Entry+$at).ToString('X8')}
+Assert-Hexagon (($words -join ' ') -ceq '1C0241E6 1C424104 1C42C1E5 1C04E3E6 19A1E5C6 1FA0C669 1F01C969 1F02C9E9 529FC000') 'a butterfly and a sum of products have the packets and words that LLVM accepts'
 # Three programs that differ by a count become one: it must do for any count what a program made for that count does.
 function Get-Counted([int]$Count,[int]$First){
     ConvertTo-Step @(@{Op='label';Name='from'},@{Op='lo';x=1;i=(300*$Count) -band 65535},@{Op='hi';x=1;i=(300*$Count) -shr 16},@{Op='lo';x=2;i=(4096+256*($Count%4)) -band 65535;Ring=@{Base=4096;Slots=4;SlotBytes=256}},@{Op='hi';x=2;i=0},@{Op='add';d=3;s=1;t=2},@{Op='label';Name='to'})
@@ -14255,17 +14269,32 @@ class PscDexImage {
         for([int]$i=$At;$i -lt $At+$Count;$i++){$a=($a+$Bytes[$i])%65521u;$s=($s+$a)%65521u}
         return ($s -shl 16) -bor $a
     }
-    # One class: Self extends Super and implements Interfaces. Methods are the
-    # class's own; code items are written in their order, class data sorts
-    # them by method index, direct methods first.
+    # One class: Self extends Super and implements Interfaces.
     static [byte[]] Write([PscDexPool]$Pool,[string]$Self,[uint]$ClassFlags,[string]$Super,[string[]]$Interfaces,[PscDexClassMethod[]]$Methods){
+        return [PscDexImage]::Write($Pool,[PscDexClass[]]@([PscDexClass]::Create($Self,$ClassFlags,$Super,$Interfaces,$Methods)))
+    }
+    # Every class with its own methods. A class that extends or implements
+    # another of them comes after it. Code items are written in the order of
+    # the methods; class data sorts them by method index, direct methods first.
+    static [byte[]] Write([PscDexPool]$Pool,[PscDexClass[]]$Classes){
         if($null -eq $Pool.SortedStrings){throw [InvalidOperationException]::new('Seal the pool before writing.')}
-        if($null -eq $Interfaces){$Interfaces=[string[]]::new(0)}
+        if($null -eq $Classes -or $Classes.Length -eq 0){throw [ArgumentException]::new('A DEX image needs a class.')}
+        [Collections.Generic.Dictionary[string,int]]$defined=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            if(!$defined.TryAdd($Classes[$n].Self,$n)){throw [ArgumentException]::new('A class can be defined once.')}
+        }
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [int]$other=0
+            if($defined.TryGetValue($Classes[$n].Super,[ref]$other) -and $other -ge $n){throw [ArgumentException]::new('A class must follow the one it extends.')}
+            for([int]$k=0;$k -lt $Classes[$n].Interfaces.Length;$k++){
+                if($defined.TryGetValue($Classes[$n].Interfaces[$k],[ref]$other) -and $other -ge $n){throw [ArgumentException]::new('A class must follow the interfaces it implements.')}
+            }
+        }
         [int]$stringCount=$Pool.SortedStrings.Length;[int]$typeCount=$Pool.SortedTypes.Length
         [int]$protoCount=$Pool.SortedProtos.Length;[int]$methodCount=$Pool.SortedMethods.Length
         [int]$headerSize=112;[int]$stringIds=$headerSize;[int]$typeIds=$stringIds+4*$stringCount
         [int]$protoIds=$typeIds+4*$typeCount;[int]$methodIds=$protoIds+12*$protoCount
-        [int]$classDefs=$methodIds+8*$methodCount;[int]$dataAt=$classDefs+32
+        [int]$classDefs=$methodIds+8*$methodCount;[int]$dataAt=$classDefs+32*$Classes.Length
         [Collections.Generic.List[byte]]$d=[Collections.Generic.List[byte]]::new()
         [Collections.Generic.Dictionary[string,int]]$lists=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
         [int]$listCount=0;[int]$firstList=0
@@ -14280,12 +14309,14 @@ class PscDexImage {
             for([int]$k=0;$k -lt $p.Parameters.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($p.Parameters[$k]))}
             $lists.Add($key,$at);$listCount++
         }
-        [int]$interfacesAt=0
-        if($Interfaces.Length -gt 0){
-            $interfacesAt=[PscDexImage]::Align($d,$dataAt,4)
-            if($listCount -eq 0){$firstList=$interfacesAt}
-            [PscDexImage]::U32($d,$Interfaces.Length)
-            for([int]$k=0;$k -lt $Interfaces.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($Interfaces[$k]))}
+        [int[]]$interfacesAt=[int[]]::new($Classes.Length)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [string[]]$interfaces=$Classes[$n].Interfaces
+            if($interfaces.Length -eq 0){continue}
+            $interfacesAt[$n]=[PscDexImage]::Align($d,$dataAt,4)
+            if($listCount -eq 0){$firstList=$interfacesAt[$n]}
+            [PscDexImage]::U32($d,$interfaces.Length)
+            for([int]$k=0;$k -lt $interfaces.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($interfaces[$k]))}
             $listCount++
         }
         [int[]]$stringData=[int[]]::new($stringCount)
@@ -14295,52 +14326,61 @@ class PscDexImage {
             [PscDexImage]::Uleb($d,$value.Length)
             $d.AddRange([Text.Encoding]::UTF8.GetBytes($value));$d.Add(0)
         }
-        [int[]]$codeAt=[int[]]::new($Methods.Length);[int]$codeCount=0;[int]$firstCode=0
-        for([int]$i=0;$i -lt $Methods.Length;$i++){
-            [PscDexCode]$c=$Methods[$i].Code
-            if($null -eq $c){continue}
-            [int]$at=[PscDexImage]::Align($d,$dataAt,4)
-            if($codeCount -eq 0){$firstCode=$at}
-            [PscDexImage]::U16($d,$c.Registers);[PscDexImage]::U16($d,$c.Ins);[PscDexImage]::U16($d,$c.Outs)
-            [PscDexImage]::U16($d,0);[PscDexImage]::U32($d,0);[PscDexImage]::U32($d,$c.Insns.Length -shr 1)
-            $d.AddRange($c.Insns)
-            $codeAt[$i]=$at;$codeCount++
-        }
-        [int]$classData=$dataAt+$d.Count
-        [Collections.Generic.List[int]]$direct=[Collections.Generic.List[int]]::new()
-        [Collections.Generic.List[int]]$virtual=[Collections.Generic.List[int]]::new()
-        for([int]$i=0;$i -lt $Methods.Length;$i++){
-            if($Methods[$i].Method.Class -cne $Self){throw [ArgumentException]::new('A class method must belong to the class.')}
-            if($Methods[$i].Direct){$direct.Add($i)}else{$virtual.Add($i)}
-        }
-        [PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,$direct.Count);[PscDexImage]::Uleb($d,$virtual.Count)
-        for([int]$g=0;$g -lt 2;$g++){
-            [Collections.Generic.List[int]]$group=$direct
-            if($g -eq 1){$group=$virtual}
-            [int[]]$order=$group.ToArray()
-            for([int]$i=1;$i -lt $order.Length;$i++){
-                [int]$v=$order[$i];[int]$j=$i-1
-                while($j -ge 0 -and $Pool.MethodIndex($Methods[$order[$j]].Method) -gt $Pool.MethodIndex($Methods[$v].Method)){$order[$j+1]=$order[$j];$j--}
-                $order[$j+1]=$v
+        [int[][]]$codeAt=[int[][]]::new($Classes.Length);[int]$codeCount=0;[int]$firstCode=0
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [PscDexClassMethod[]]$methods=$Classes[$n].Methods
+            [int[]]$places=[int[]]::new($methods.Length);$codeAt[$n]=$places
+            for([int]$i=0;$i -lt $methods.Length;$i++){
+                [PscDexCode]$c=$methods[$i].Code
+                if($null -eq $c){continue}
+                [int]$at=[PscDexImage]::Align($d,$dataAt,4)
+                if($codeCount -eq 0){$firstCode=$at}
+                [PscDexImage]::U16($d,$c.Registers);[PscDexImage]::U16($d,$c.Ins);[PscDexImage]::U16($d,$c.Outs)
+                [PscDexImage]::U16($d,0);[PscDexImage]::U32($d,0);[PscDexImage]::U32($d,$c.Insns.Length -shr 1)
+                $d.AddRange($c.Insns)
+                $places[$i]=$at;$codeCount++
             }
-            [int]$previous=0
-            for([int]$i=0;$i -lt $order.Length;$i++){
-                [PscDexClassMethod]$m=$Methods[$order[$i]]
-                [int]$index=$Pool.MethodIndex($m.Method)
-                [PscDexImage]::Uleb($d,$index-$previous);$previous=$index
-                [PscDexImage]::Uleb($d,$m.AccessFlags)
-                [int]$code=0
-                if($null -ne $m.Code){$code=$codeAt[$order[$i]]}
-                [PscDexImage]::Uleb($d,$code)
+        }
+        [int[]]$classData=[int[]]::new($Classes.Length)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [PscDexClassMethod[]]$methods=$Classes[$n].Methods
+            [int[]]$places=$codeAt[$n]
+            $classData[$n]=$dataAt+$d.Count
+            [Collections.Generic.List[int]]$direct=[Collections.Generic.List[int]]::new()
+            [Collections.Generic.List[int]]$virtual=[Collections.Generic.List[int]]::new()
+            for([int]$i=0;$i -lt $methods.Length;$i++){
+                if($methods[$i].Method.Class -cne $Classes[$n].Self){throw [ArgumentException]::new('A class method must belong to the class.')}
+                if($methods[$i].Direct){$direct.Add($i)}else{$virtual.Add($i)}
+            }
+            [PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,$direct.Count);[PscDexImage]::Uleb($d,$virtual.Count)
+            for([int]$g=0;$g -lt 2;$g++){
+                [Collections.Generic.List[int]]$group=$direct
+                if($g -eq 1){$group=$virtual}
+                [int[]]$order=$group.ToArray()
+                for([int]$i=1;$i -lt $order.Length;$i++){
+                    [int]$v=$order[$i];[int]$j=$i-1
+                    while($j -ge 0 -and $Pool.MethodIndex($methods[$order[$j]].Method) -gt $Pool.MethodIndex($methods[$v].Method)){$order[$j+1]=$order[$j];$j--}
+                    $order[$j+1]=$v
+                }
+                [int]$previous=0
+                for([int]$i=0;$i -lt $order.Length;$i++){
+                    [PscDexClassMethod]$m=$methods[$order[$i]]
+                    [int]$index=$Pool.MethodIndex($m.Method)
+                    [PscDexImage]::Uleb($d,$index-$previous);$previous=$index
+                    [PscDexImage]::Uleb($d,$m.AccessFlags)
+                    [int]$code=0
+                    if($null -ne $m.Code){$code=$places[$order[$i]]}
+                    [PscDexImage]::Uleb($d,$code)
+                }
             }
         }
         [int]$mapAt=[PscDexImage]::Align($d,$dataAt,4)
         [Collections.Generic.List[long[]]]$map=[Collections.Generic.List[long[]]]::new()
         $map.Add([long[]]@(0x0000,1,0));$map.Add([long[]]@(0x0001,$stringCount,$stringIds));$map.Add([long[]]@(0x0002,$typeCount,$typeIds))
-        $map.Add([long[]]@(0x0003,$protoCount,$protoIds));$map.Add([long[]]@(0x0005,$methodCount,$methodIds));$map.Add([long[]]@(0x0006,1,$classDefs))
+        $map.Add([long[]]@(0x0003,$protoCount,$protoIds));$map.Add([long[]]@(0x0005,$methodCount,$methodIds));$map.Add([long[]]@(0x0006,$Classes.Length,$classDefs))
         $map.Add([long[]]@(0x2002,$stringCount,$stringData[0]))
         if($codeCount -gt 0){$map.Add([long[]]@(0x2001,$codeCount,$firstCode))}
-        $map.Add([long[]]@(0x2000,1,$classData));$map.Add([long[]]@(0x1000,1,$mapAt))
+        $map.Add([long[]]@(0x2000,$Classes.Length,$classData[0]));$map.Add([long[]]@(0x1000,1,$mapAt))
         if($listCount -gt 0){$map.Add([long[]]@(0x1001,$listCount,$firstList))}
         [long[][]]$entries=$map.ToArray()
         for([int]$i=1;$i -lt $entries.Length;$i++){
@@ -14359,7 +14399,7 @@ class PscDexImage {
         [PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,$mapAt)
         [PscDexImage]::U32($h,$stringCount);[PscDexImage]::U32($h,$stringIds);[PscDexImage]::U32($h,$typeCount);[PscDexImage]::U32($h,$typeIds)
         [PscDexImage]::U32($h,$protoCount);[PscDexImage]::U32($h,$protoIds);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0)
-        [PscDexImage]::U32($h,$methodCount);[PscDexImage]::U32($h,$methodIds);[PscDexImage]::U32($h,1);[PscDexImage]::U32($h,$classDefs)
+        [PscDexImage]::U32($h,$methodCount);[PscDexImage]::U32($h,$methodIds);[PscDexImage]::U32($h,$Classes.Length);[PscDexImage]::U32($h,$classDefs)
         [PscDexImage]::U32($h,$d.Count);[PscDexImage]::U32($h,$dataAt)
         for([int]$i=0;$i -lt $stringCount;$i++){[PscDexImage]::U32($h,$stringData[$i])}
         for([int]$i=0;$i -lt $typeCount;$i++){[PscDexImage]::U32($h,$Pool.StringIndex($Pool.SortedTypes[$i]))}
@@ -14374,9 +14414,11 @@ class PscDexImage {
             [PscDexMethodRef]$ref=$Pool.SortedMethods[$i]
             [PscDexImage]::U16($h,$Pool.TypeIndex($ref.Class));[PscDexImage]::U16($h,$Pool.ProtoAt[$ref.Proto.Key()]);[PscDexImage]::U32($h,$Pool.StringIndex($ref.Name))
         }
-        [PscDexImage]::U32($h,$Pool.TypeIndex($Self));[PscDexImage]::U32($h,$ClassFlags);[PscDexImage]::U32($h,$Pool.TypeIndex($Super))
-        [PscDexImage]::U32($h,$interfacesAt);[PscDexImage]::U32($h,0xFFFFFFFFL);[PscDexImage]::U32($h,0)
-        [PscDexImage]::U32($h,$classData);[PscDexImage]::U32($h,0)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [PscDexImage]::U32($h,$Pool.TypeIndex($Classes[$n].Self));[PscDexImage]::U32($h,$Classes[$n].AccessFlags);[PscDexImage]::U32($h,$Pool.TypeIndex($Classes[$n].Super))
+            [PscDexImage]::U32($h,$interfacesAt[$n]);[PscDexImage]::U32($h,0xFFFFFFFFL);[PscDexImage]::U32($h,0)
+            [PscDexImage]::U32($h,$classData[$n]);[PscDexImage]::U32($h,0)
+        }
         if($h.Count -ne $dataAt){throw [InvalidOperationException]::new('The DEX header and id tables do not end where the data begins.')}
         $h.AddRange($d)
         [byte[]]$image=$h.ToArray()
@@ -14384,6 +14426,167 @@ class PscDexImage {
         [Array]::Copy([Security.Cryptography.SHA1]::HashData($tail),0,$image,12,20)
         [Array]::Copy([BitConverter]::GetBytes([PscDexImage]::Adler32($image,12,$image.Length-12)),0,$image,8,4)
         return $image
+    }
+}
+# One class of an image: Self extends Super and implements Interfaces.
+class PscDexClass {
+    [string]$Self
+    [uint]$AccessFlags
+    [string]$Super
+    [string[]]$Interfaces
+    [PscDexClassMethod[]]$Methods
+    static [PscDexClass] Create([string]$Self,[uint]$AccessFlags,[string]$Super,[string[]]$Interfaces,[PscDexClassMethod[]]$Methods){
+        [PscDexClass]$c=[PscDexClass]::new();$c.Self=$Self;$c.AccessFlags=$AccessFlags;$c.Super=$Super;$c.Interfaces=$Interfaces;$c.Methods=$Methods
+        if($null -eq $c.Interfaces){$c.Interfaces=[string[]]::new(0)}
+        return $c
+    }
+}
+# Dalvik code over a sealed pool: the instructions a forwarding method needs.
+# Strings, types and methods are named by what the pool holds, and a name it
+# does not hold is refused.
+class PscDexInstructions {
+    [PscDexPool]$Pool
+    [Collections.Generic.List[byte]]$Code=[Collections.Generic.List[byte]]::new()
+    static [PscDexInstructions] Over([PscDexPool]$Pool){
+        if($null -eq $Pool.SortedStrings){throw [InvalidOperationException]::new('Seal the pool before writing code.')}
+        [PscDexInstructions]$i=[PscDexInstructions]::new();$i.Pool=$Pool;return $i
+    }
+    hidden [void] Unit([int]$Opcode,[int]$High){
+        if($High -lt 0 -or $High -gt 255){throw [ArgumentOutOfRangeException]::new('High')}
+        $this.Code.Add([byte]$Opcode);$this.Code.Add([byte]$High)
+    }
+    hidden [void] Index([int]$Value){
+        if($Value -gt 65535){throw [InvalidOperationException]::new('A 16-bit pool index is needed.')}
+        [PscDexImage]::U16($this.Code,$Value)
+    }
+    [void] ConstString([int]$Register,[string]$Value){$this.Unit(0x1A,$Register);$this.Index($this.Pool.StringIndex($Value))}
+    [void] NewInstance([int]$Register,[string]$Type){$this.Unit(0x22,$Register);$this.Index($this.Pool.TypeIndex($Type))}
+    [void] Const4([int]$Register,[int]$Value){
+        if($Register -lt 0 -or $Register -gt 15 -or $Value -lt -8 -or $Value -gt 7){throw [ArgumentOutOfRangeException]::new('Value')}
+        $this.Unit(0x12,(($Value -band 15) -shl 4) -bor $Register)
+    }
+    [void] MoveResultObject([int]$Register){$this.Unit(0x0C,$Register)}
+    [void] ReturnVoid(){$this.Unit(0x0E,0)}
+    [void] InvokeVirtual([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x6E,$Method,$Registers)}
+    [void] InvokeSuper([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x6F,$Method,$Registers)}
+    [void] InvokeDirect([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x70,$Method,$Registers)}
+    [void] InvokeStatic([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x71,$Method,$Registers)}
+    # Format 35c: up to five registers of four bits each.
+    hidden [void] Invoke([int]$Opcode,[PscDexMethodRef]$Method,[int[]]$Registers){
+        if($Registers.Length -gt 5){throw [ArgumentException]::new('Format 35c holds five registers.')}
+        [int]$packed=0;[int]$fifth=0
+        for([int]$i=0;$i -lt $Registers.Length;$i++){
+            if($Registers[$i] -lt 0 -or $Registers[$i] -gt 15){throw [ArgumentOutOfRangeException]::new('Registers')}
+            if($i -eq 4){$fifth=$Registers[$i]}else{$packed=$packed -bor ($Registers[$i] -shl (4*$i))}
+        }
+        $this.Unit($Opcode,($Registers.Length -shl 4) -bor $fifth)
+        $this.Index($this.Pool.MethodIndex($Method))
+        [PscDexImage]::U16($this.Code,$packed)
+    }
+    [PscDexCode] Finish([int]$Registers,[int]$Ins,[int]$Outs){return [PscDexCode]::Create([ushort]$Registers,[ushort]$Ins,[ushort]$Outs,$this.Code.ToArray())}
+}
+
+# The Java half of an Android text to speech engine, in one DEX: a subclass of
+# TextToSpeechService whose contract methods are native, and the two activities
+# Android asks for the installed languages and a sample sentence. The service
+# loads its libraries and calls start before Android asks it anything, so the
+# native side can register the rest with the prototypes Natives gives.
+class AndroidSpeechPeer {
+    static [string] Descriptor([string]$Package,[string]$Class){return [string]::Concat('L',$Package.Replace('.','/'),'/',[string]::Concat($Class,';'))}
+    static [PscDexMethodRef] Start([string]$Self){return [PscDexMethodRef]::Create($Self,'start',[PscDexProto]::Create('VLL','V',[string[]]@('Ljava/lang/String;','Landroid/content/res/AssetManager;')))}
+    # What the service declares native and the host registers, in this order.
+    static [PscDexMethodRef[]] Natives([string]$Self){
+        [string]$s='Ljava/lang/String;'
+        [PscDexProto]$ask=[PscDexProto]::Create('ILLL','I',[string[]]@($s,$s,$s))
+        [PscDexProto]$name=[PscDexProto]::Create('IL','I',[string[]]@($s))
+        return [PscDexMethodRef[]]@(
+            [PscDexMethodRef]::Create($Self,'onIsLanguageAvailable',$ask),
+            [PscDexMethodRef]::Create($Self,'onLoadLanguage',$ask),
+            [PscDexMethodRef]::Create($Self,'onGetLanguage',[PscDexProto]::Create('L','[Ljava/lang/String;',[string[]]@())),
+            [PscDexMethodRef]::Create($Self,'onGetVoices',[PscDexProto]::Create('L','Ljava/util/List;',[string[]]@())),
+            [PscDexMethodRef]::Create($Self,'onIsValidVoiceName',$name),
+            [PscDexMethodRef]::Create($Self,'onLoadVoice',$name),
+            [PscDexMethodRef]::Create($Self,'onGetDefaultVoiceNameFor',[PscDexProto]::Create('LLLL',$s,[string[]]@($s,$s,$s))),
+            [PscDexMethodRef]::Create($Self,'onSynthesizeText',[PscDexProto]::Create('VLL','V',[string[]]@('Landroid/speech/tts/SynthesisRequest;','Landroid/speech/tts/SynthesisCallback;'))),
+            [PscDexMethodRef]::Create($Self,'onStop',[PscDexProto]::Create('V','V',[string[]]@())),
+            [PscDexMethodRef]::Create($Self,'end',[PscDexProto]::Create('V','V',[string[]]@())))
+    }
+    # Languages are ISO 639-2 with an optional ISO 3166 country, such as eng-USA.
+    static [byte[]] Write([string]$Package,[string]$Service,[string]$Check,[string]$Sample,[string[]]$Libraries,[string[]]$Languages,[string]$Sentence){
+        [string]$self=[AndroidSpeechPeer]::Descriptor($Package,$Service)
+        [string]$checks=[AndroidSpeechPeer]::Descriptor($Package,$Check);[string]$samples=[AndroidSpeechPeer]::Descriptor($Package,$Sample)
+        [string]$tts='Landroid/speech/tts/TextToSpeechService;';[string]$activity='Landroid/app/Activity;';[string]$context='Landroid/content/Context;'
+        [string]$intent='Landroid/content/Intent;';[string]$list='Ljava/util/ArrayList;';[string]$text='Ljava/lang/String;'
+        [PscDexProto]$none=[PscDexProto]::Create('V','V',[string[]]@());[PscDexProto]$bundle=[PscDexProto]::Create('VL','V',[string[]]@('Landroid/os/Bundle;'))
+        [PscDexMethodRef]$load=[PscDexMethodRef]::Create('Ljava/lang/System;','loadLibrary',[PscDexProto]::Create('VL','V',[string[]]@($text)))
+        [PscDexMethodRef]$files=[PscDexMethodRef]::Create($context,'getFilesDir',[PscDexProto]::Create('L','Ljava/io/File;',[string[]]@()))
+        [PscDexMethodRef]$path=[PscDexMethodRef]::Create('Ljava/io/File;','getPath',[PscDexProto]::Create('L',$text,[string[]]@()))
+        [PscDexMethodRef]$assets=[PscDexMethodRef]::Create($context,'getAssets',[PscDexProto]::Create('L','Landroid/content/res/AssetManager;',[string[]]@()))
+        [PscDexMethodRef]$start=[AndroidSpeechPeer]::Start($self);[PscDexMethodRef[]]$natives=[AndroidSpeechPeer]::Natives($self);[PscDexMethodRef]$end=$natives[$natives.Length-1]
+        [PscDexMethodRef]$newIntent=[PscDexMethodRef]::Create($intent,'<init>',$none);[PscDexMethodRef]$newList=[PscDexMethodRef]::Create($list,'<init>',$none)
+        [PscDexMethodRef]$add=[PscDexMethodRef]::Create($list,'add',[PscDexProto]::Create('ZL','Z',[string[]]@('Ljava/lang/Object;')))
+        [PscDexMethodRef]$putList=[PscDexMethodRef]::Create($intent,'putStringArrayListExtra',[PscDexProto]::Create('LLL',$intent,[string[]]@($text,$list)))
+        [PscDexMethodRef]$putText=[PscDexMethodRef]::Create($intent,'putExtra',[PscDexProto]::Create('LLL',$intent,[string[]]@($text,$text)))
+        [PscDexMethodRef]$result=[PscDexMethodRef]::Create($activity,'setResult',[PscDexProto]::Create('VIL','V',[string[]]@('I',$intent)))
+        [PscDexMethodRef]$finish=[PscDexMethodRef]::Create($activity,'finish',$none);[PscDexMethodRef]$opened=[PscDexMethodRef]::Create($activity,'onCreate',$bundle)
+        [PscDexMethodRef]$ttsNew=[PscDexMethodRef]::Create($tts,'<init>',$none);[PscDexMethodRef]$ttsOpen=[PscDexMethodRef]::Create($tts,'onCreate',$none);[PscDexMethodRef]$ttsClose=[PscDexMethodRef]::Create($tts,'onDestroy',$none)
+        [PscDexMethodRef]$activityNew=[PscDexMethodRef]::Create($activity,'<init>',$none)
+        [PscDexMethodRef]$selfLoad=[PscDexMethodRef]::Create($self,'<clinit>',$none);[PscDexMethodRef]$selfNew=[PscDexMethodRef]::Create($self,'<init>',$none)
+        [PscDexMethodRef]$selfOpen=[PscDexMethodRef]::Create($self,'onCreate',$none);[PscDexMethodRef]$selfClose=[PscDexMethodRef]::Create($self,'onDestroy',$none)
+        [PscDexMethodRef]$checkNew=[PscDexMethodRef]::Create($checks,'<init>',$none);[PscDexMethodRef]$checkOpen=[PscDexMethodRef]::Create($checks,'onCreate',$bundle)
+        [PscDexMethodRef]$sampleNew=[PscDexMethodRef]::Create($samples,'<init>',$none);[PscDexMethodRef]$sampleOpen=[PscDexMethodRef]::Create($samples,'onCreate',$bundle)
+        [PscDexPool]$pool=[PscDexPool]::new()
+        [PscDexMethodRef[]]$used=[PscDexMethodRef[]]@($load,$files,$path,$assets,$start,$newIntent,$newList,$add,$putList,$putText,$result,$finish,$opened,$ttsNew,$ttsOpen,$ttsClose,$activityNew,$selfLoad,$selfNew,$selfOpen,$selfClose,$checkNew,$checkOpen,$sampleNew,$sampleOpen)
+        for([int]$i=0;$i -lt $used.Length;$i++){$pool.AddMethod($used[$i])}
+        for([int]$i=0;$i -lt $natives.Length;$i++){$pool.AddMethod($natives[$i])}
+        for([int]$i=0;$i -lt $Libraries.Length;$i++){$pool.AddString($Libraries[$i])}
+        for([int]$i=0;$i -lt $Languages.Length;$i++){$pool.AddString($Languages[$i])}
+        $pool.AddString('availableVoices');$pool.AddString('unavailableVoices');$pool.AddString('sampleText');$pool.AddString($Sentence)
+        $pool.Seal()
+
+        [Collections.Generic.List[PscDexClassMethod]]$serving=[Collections.Generic.List[PscDexClassMethod]]::new()
+        [PscDexInstructions]$c=[PscDexInstructions]::Over($pool)
+        for([int]$i=0;$i -lt $Libraries.Length;$i++){$c.ConstString(0,$Libraries[$i]);$c.InvokeStatic($load,[int[]]@(0))}
+        $c.ReturnVoid();$serving.Add([PscDexClassMethod]::Create($selfLoad,0x10008,$true,$c.Finish(1,0,1)))
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeDirect($ttsNew,[int[]]@(0));$c.ReturnVoid()
+        $serving.Add([PscDexClassMethod]::Create($selfNew,0x10001,$true,$c.Finish(1,1,1)))
+        # The superclass asks for the default language in its onCreate, so start comes first.
+        $c=[PscDexInstructions]::Over($pool)
+        $c.InvokeVirtual($files,[int[]]@(2));$c.MoveResultObject(0);$c.InvokeVirtual($path,[int[]]@(0));$c.MoveResultObject(0)
+        $c.InvokeVirtual($assets,[int[]]@(2));$c.MoveResultObject(1);$c.InvokeDirect($start,[int[]]@(2,0,1))
+        $c.InvokeSuper($ttsOpen,[int[]]@(2));$c.ReturnVoid()
+        $serving.Add([PscDexClassMethod]::Create($selfOpen,1,$false,$c.Finish(3,1,3)))
+        # The superclass stops its synthesis thread first; nothing calls in after that.
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeSuper($ttsClose,[int[]]@(0));$c.InvokeVirtual($end,[int[]]@(0));$c.ReturnVoid()
+        $serving.Add([PscDexClassMethod]::Create($selfClose,1,$false,$c.Finish(1,1,1)))
+        $serving.Add([PscDexClassMethod]::Create($start,0x102,$true,$null))
+        for([int]$i=0;$i -lt $natives.Length;$i++){$serving.Add([PscDexClassMethod]::Create($natives[$i],0x101,$false,$null))}
+
+        # CHECK_VOICE_DATA_PASS with the languages that are there and none missing.
+        [Collections.Generic.List[PscDexClassMethod]]$checking=[Collections.Generic.List[PscDexClassMethod]]::new()
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeDirect($activityNew,[int[]]@(0));$c.ReturnVoid()
+        $checking.Add([PscDexClassMethod]::Create($checkNew,0x10001,$true,$c.Finish(1,1,1)))
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeSuper($opened,[int[]]@(4,5))
+        $c.NewInstance(0,$intent);$c.InvokeDirect($newIntent,[int[]]@(0));$c.NewInstance(1,$list);$c.InvokeDirect($newList,[int[]]@(1))
+        for([int]$i=0;$i -lt $Languages.Length;$i++){$c.ConstString(2,$Languages[$i]);$c.InvokeVirtual($add,[int[]]@(1,2))}
+        $c.ConstString(2,'availableVoices');$c.InvokeVirtual($putList,[int[]]@(0,2,1))
+        $c.NewInstance(1,$list);$c.InvokeDirect($newList,[int[]]@(1));$c.ConstString(2,'unavailableVoices');$c.InvokeVirtual($putList,[int[]]@(0,2,1))
+        $c.Const4(3,1);$c.InvokeVirtual($result,[int[]]@(4,3,0));$c.InvokeVirtual($finish,[int[]]@(4));$c.ReturnVoid()
+        $checking.Add([PscDexClassMethod]::Create($checkOpen,1,$false,$c.Finish(6,2,3)))
+
+        # LANG_AVAILABLE, which is 0, with a sentence.
+        [Collections.Generic.List[PscDexClassMethod]]$sampling=[Collections.Generic.List[PscDexClassMethod]]::new()
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeDirect($activityNew,[int[]]@(0));$c.ReturnVoid()
+        $sampling.Add([PscDexClassMethod]::Create($sampleNew,0x10001,$true,$c.Finish(1,1,1)))
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeSuper($opened,[int[]]@(3,4))
+        $c.NewInstance(0,$intent);$c.InvokeDirect($newIntent,[int[]]@(0));$c.ConstString(1,'sampleText');$c.ConstString(2,$Sentence)
+        $c.InvokeVirtual($putText,[int[]]@(0,1,2));$c.Const4(1,0);$c.InvokeVirtual($result,[int[]]@(3,1,0));$c.InvokeVirtual($finish,[int[]]@(3));$c.ReturnVoid()
+        $sampling.Add([PscDexClassMethod]::Create($sampleOpen,1,$false,$c.Finish(5,2,3)))
+
+        return [PscDexImage]::Write($pool,[PscDexClass[]]@(
+            [PscDexClass]::Create($self,1,$tts,$null,$serving.ToArray()),
+            [PscDexClass]::Create($checks,1,$activity,$null,$checking.ToArray()),
+            [PscDexClass]::Create($samples,1,$activity,$null,$sampling.ToArray())))
     }
 }
 
@@ -17662,13 +17865,13 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vmax-w 00011111001tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmax(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vasr-wv 00011111101tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasr(v{s}.w,v{t}.w)','SDK 6.4.0.2; HVX PRM: amount > 0 shifts right')
         $i=[HexagonCatalog]::Add($c,'vlsr-wv 00011111101tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.w = vlsr(v{s}.w,v{t}.w)','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'vasr-hv 00011111101tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,v{t}.h)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vasr-hv 00011111101tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
         $i=[HexagonCatalog]::Add($c,'vasl-wv 00011111101tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,v{t}.w)','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vmin-w 00011111000tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmin(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vor 00011100001tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d} = vor(v{s},v{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
-        $i=[HexagonCatalog]::Add($c,'vsub-w 00011100010tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vsub(v{s}.w,v{t}.w)','HVX PRM pp.227-230')
+        $i=[HexagonCatalog]::Add($c,'vsub-w 00011100010tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vsub(v{s}.w,v{t}.w)','HVX PRM pp.227-230');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vmpy-h-rnd-sat 00011100001tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmpy(v{s}.h,v{t}.h):<<1:rnd:sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vadd-h 00011111101tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h)','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vadd-h-sat 00011100010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
@@ -17679,8 +17882,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vsplat-h 00011001110sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsplat(r{s})','SDK 6.4.0.2 +hvxv73 128B')
         $i=[HexagonCatalog]::Add($c,'vmpye-w-uh 00011111111tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpye(v{s}.w,v{t}.uh)','SDK 6.4.0.2; Q31 multiply pair, first half');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vmpyo-acc-w-h-rnd-sat-shift 00011100001tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w += vmpyo(v{s}.w,v{t}.h):<<1:rnd:sat:shift','SDK 6.4.0.2; Q31 multiply pair, accumulating half (d read and written)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
-        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-h 00011100000tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,v{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');$i.EvenDestination=$true
-        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-r 00011001101tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,r{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');$i.EvenDestination=$true
+        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-h 00011100000tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,v{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,2);$i.EvenDestination=$true
+        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-r 00011001101tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,r{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,2);$i.EvenDestination=$true
         $i=[HexagonCatalog]::Add($c,'vlut16 00011011vvvvvxxxPP1sssss110ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h = vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
         $i=[HexagonCatalog]::Add($c,'vlut16-or 00011011vvvvvxxxPP1sssss111ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h |= vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
         $i=[HexagonCatalog]::Add($c,'valign 00011011tttttxxxPP0sssss000ddddd',[HexagonRule]::AlignRegister,4,'v{d} = valign(v{s},v{t},r{AlignRegister})','HVX PRM')
@@ -20576,6 +20779,294 @@ class AndroidCanvasBridge {
     }
 }
 
+# What a text to speech engine exchanges with Android, as plain values. The
+# host supplies the JNI entry points. Method identities and class references
+# are acquired once, in Open, and last until Close. Every call takes the JNIEnv
+# of the thread it runs on, because Android asks from several at once.
+class AndroidSpeechBridge {
+    [Func[IntPtr,IntPtr,IntPtr]] $FindClass
+    [Func[IntPtr,IntPtr,IntPtr]] $NewGlobalRef
+    [Action[IntPtr,IntPtr]] $DeleteGlobalRef
+    [Action[IntPtr,IntPtr]] $DeleteLocalRef
+    [Func[IntPtr,byte]] $ExceptionCheck
+    [Action[IntPtr]] $ExceptionDescribe
+    [Action[IntPtr]] $ExceptionClear
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,IntPtr]] $GetMethodID
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,IntPtr]] $NewObjectA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,IntPtr]] $CallObjectMethodA
+    [Action[IntPtr,IntPtr,IntPtr,IntPtr]] $CallVoidMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,int]] $CallIntMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,byte]] $CallBooleanMethodA
+    [Func[IntPtr,IntPtr,int,IntPtr]] $NewString
+    [Func[IntPtr,IntPtr,int]] $GetStringLength
+    [Action[IntPtr,IntPtr,int,int,IntPtr]] $GetStringRegion
+    [Func[IntPtr,int,IntPtr]] $NewByteArray
+    [Action[IntPtr,IntPtr,int,int,IntPtr]] $SetByteArrayRegion
+    [Func[IntPtr,int,IntPtr,IntPtr,IntPtr]] $NewObjectArray
+    [Action[IntPtr,IntPtr,int,IntPtr]] $SetObjectArrayElement
+    [IntPtr] $StringClass
+    [IntPtr] $VoiceClass
+    [IntPtr] $LocaleClass
+    [IntPtr] $ListClass
+    [IntPtr] $SetClass
+    [IntPtr] $TextId
+    [IntPtr] $CharsId
+    [IntPtr] $VoiceNameId
+    [IntPtr] $RateId
+    [IntPtr] $PitchId
+    [IntPtr] $BufferId
+    [IntPtr] $StartId
+    [IntPtr] $AudioId
+    [IntPtr] $DoneId
+    [IntPtr] $ErrorId
+    [IntPtr] $NewVoiceId
+    [IntPtr] $NewLocaleId
+    [IntPtr] $NewListId
+    [IntPtr] $NewSetId
+    [IntPtr] $AddId
+
+    hidden [void] Check([IntPtr] $Env,[string] $Step) {
+        if ($this.ExceptionCheck.Invoke($Env) -eq 0) { return }
+        $this.ExceptionDescribe.Invoke($Env)
+        $this.ExceptionClear.Invoke($Env)
+        throw [InvalidOperationException]::new($Step)
+    }
+
+    hidden [IntPtr] Class([IntPtr] $Env,[string] $Name) {
+        $p = [Runtime.InteropServices.Marshal]::StringToCoTaskMemUTF8($Name)
+        try {
+            $local = $this.FindClass.Invoke($Env,$p)
+            $this.Check($Env,$Name)
+            $kept = $this.NewGlobalRef.Invoke($Env,$local)
+            $this.DeleteLocalRef.Invoke($Env,$local)
+            if ($kept -eq [IntPtr]::Zero) { throw [InvalidOperationException]::new($Name) }
+            return $kept
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeCoTaskMem($p) }
+    }
+
+    hidden [IntPtr] Method([IntPtr] $Env,[IntPtr] $Class,[string] $Name,[string] $Descriptor) {
+        $n = [Runtime.InteropServices.Marshal]::StringToCoTaskMemUTF8($Name)
+        $d = [Runtime.InteropServices.Marshal]::StringToCoTaskMemUTF8($Descriptor)
+        try {
+            $id = $this.GetMethodID.Invoke($Env,$Class,$n,$d)
+            $this.Check($Env,$Name)
+            return $id
+        }
+        finally {
+            [Runtime.InteropServices.Marshal]::FreeCoTaskMem($n)
+            [Runtime.InteropServices.Marshal]::FreeCoTaskMem($d)
+        }
+    }
+
+    [void] Open([IntPtr] $Env) {
+        if ($this.SetClass -ne [IntPtr]::Zero) { return }
+        $request = $this.Class($Env,'android/speech/tts/SynthesisRequest')
+        $callback = $this.Class($Env,'android/speech/tts/SynthesisCallback')
+        $chars = $this.Class($Env,'java/lang/CharSequence')
+        try {
+            $this.TextId = $this.Method($Env,$request,'getCharSequenceText','()Ljava/lang/CharSequence;')
+            $this.VoiceNameId = $this.Method($Env,$request,'getVoiceName','()Ljava/lang/String;')
+            $this.RateId = $this.Method($Env,$request,'getSpeechRate','()I')
+            $this.PitchId = $this.Method($Env,$request,'getPitch','()I')
+            $this.CharsId = $this.Method($Env,$chars,'toString','()Ljava/lang/String;')
+            $this.BufferId = $this.Method($Env,$callback,'getMaxBufferSize','()I')
+            $this.StartId = $this.Method($Env,$callback,'start','(III)I')
+            $this.AudioId = $this.Method($Env,$callback,'audioAvailable','([BII)I')
+            $this.DoneId = $this.Method($Env,$callback,'done','()I')
+            $this.ErrorId = $this.Method($Env,$callback,'error','(I)V')
+        }
+        finally {
+            $this.DeleteGlobalRef.Invoke($Env,$request)
+            $this.DeleteGlobalRef.Invoke($Env,$callback)
+            $this.DeleteGlobalRef.Invoke($Env,$chars)
+        }
+        $this.StringClass = $this.Class($Env,'java/lang/String')
+        $this.VoiceClass = $this.Class($Env,'android/speech/tts/Voice')
+        $this.LocaleClass = $this.Class($Env,'java/util/Locale')
+        $this.ListClass = $this.Class($Env,'java/util/ArrayList')
+        $kept = $this.Class($Env,'java/util/HashSet')
+        $this.NewVoiceId = $this.Method($Env,$this.VoiceClass,'<init>','(Ljava/lang/String;Ljava/util/Locale;IIZLjava/util/Set;)V')
+        $this.NewLocaleId = $this.Method($Env,$this.LocaleClass,'<init>','(Ljava/lang/String;Ljava/lang/String;)V')
+        $this.NewListId = $this.Method($Env,$this.ListClass,'<init>','()V')
+        $this.NewSetId = $this.Method($Env,$kept,'<init>','()V')
+        $this.AddId = $this.Method($Env,$this.ListClass,'add','(Ljava/lang/Object;)Z')
+        # Last, because it says that all of the above is there.
+        $this.SetClass = $kept
+    }
+
+    [void] Close([IntPtr] $Env) {
+        foreach ($kept in [IntPtr[]]@($this.StringClass,$this.VoiceClass,$this.LocaleClass,$this.ListClass,$this.SetClass)) {
+            if ($kept -ne [IntPtr]::Zero) { $this.DeleteGlobalRef.Invoke($Env,$kept) }
+        }
+        $this.StringClass = $this.VoiceClass = $this.LocaleClass = $this.ListClass = $this.SetClass = [IntPtr]::Zero
+    }
+
+    # A Java string's text, or an empty one for null. The reference stays the caller's.
+    [string] ReadText([IntPtr] $Env,[IntPtr] $Value) {
+        if ($Value -eq [IntPtr]::Zero) { return '' }
+        $count = $this.GetStringLength.Invoke($Env,$Value)
+        if ($count -eq 0) { return '' }
+        $letters = [char[]]::new($count)
+        $pin = [Runtime.InteropServices.GCHandle]::Alloc($letters,[Runtime.InteropServices.GCHandleType]::Pinned)
+        try { $this.GetStringRegion.Invoke($Env,$Value,0,$count,$pin.AddrOfPinnedObject()) }
+        finally { $pin.Free() }
+        $this.Check($Env,'GetStringRegion')
+        return [string]::new($letters)
+    }
+
+    # A new local reference.
+    [IntPtr] WriteText([IntPtr] $Env,[string] $Value) {
+        $pin = [Runtime.InteropServices.GCHandle]::Alloc($Value,[Runtime.InteropServices.GCHandleType]::Pinned)
+        try {
+            $made = $this.NewString.Invoke($Env,$pin.AddrOfPinnedObject(),$Value.Length)
+            $this.Check($Env,'NewString')
+            return $made
+        }
+        finally { $pin.Free() }
+    }
+
+    # ---- SynthesisRequest
+
+    [string] RequestText([IntPtr] $Env,[IntPtr] $Request) {
+        $chars = $this.CallObjectMethodA.Invoke($Env,$Request,$this.TextId,[IntPtr]::Zero)
+        $this.Check($Env,'getCharSequenceText')
+        if ($chars -eq [IntPtr]::Zero) { return '' }
+        try {
+            $value = $this.CallObjectMethodA.Invoke($Env,$chars,$this.CharsId,[IntPtr]::Zero)
+            $this.Check($Env,'toString')
+            try { return $this.ReadText($Env,$value) }
+            finally { $this.DeleteLocalRef.Invoke($Env,$value) }
+        }
+        finally { $this.DeleteLocalRef.Invoke($Env,$chars) }
+    }
+
+    [string] RequestVoice([IntPtr] $Env,[IntPtr] $Request) {
+        $value = $this.CallObjectMethodA.Invoke($Env,$Request,$this.VoiceNameId,[IntPtr]::Zero)
+        $this.Check($Env,'getVoiceName')
+        try { return $this.ReadText($Env,$value) }
+        finally { if ($value -ne [IntPtr]::Zero) { $this.DeleteLocalRef.Invoke($Env,$value) } }
+    }
+
+    # Both are percentages of normal.
+    [int] RequestRate([IntPtr] $Env,[IntPtr] $Request) { return $this.Number($Env,$Request,$this.RateId,'getSpeechRate') }
+    [int] RequestPitch([IntPtr] $Env,[IntPtr] $Request) { return $this.Number($Env,$Request,$this.PitchId,'getPitch') }
+
+    hidden [int] Number([IntPtr] $Env,[IntPtr] $Target,[IntPtr] $Id,[string] $Name) {
+        $value = $this.CallIntMethodA.Invoke($Env,$Target,$Id,[IntPtr]::Zero)
+        $this.Check($Env,$Name)
+        return $value
+    }
+
+    # ---- SynthesisCallback. TextToSpeech.SUCCESS is 0; anything else ends the
+    # request, and is also how a stopped one is told.
+
+    [int] BufferSize([IntPtr] $Env,[IntPtr] $Callback) { return $this.Number($Env,$Callback,$this.BufferId,'getMaxBufferSize') }
+
+    # 16-bit PCM, which is AudioFormat.ENCODING_PCM_16BIT, 2.
+    [int] StartPcm16([IntPtr] $Env,[IntPtr] $Callback,[int] $Rate,[int] $Channels) {
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(24)
+        try {
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,0,[long]$Rate)
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,8,2L)
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,16,[long]$Channels)
+            $answer = $this.CallIntMethodA.Invoke($Env,$Callback,$this.StartId,$p)
+            $this.Check($Env,'start')
+            return $answer
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($p) }
+    }
+
+    # At most BufferSize bytes at a time. Blocks while Android has enough to play.
+    [int] Audio([IntPtr] $Env,[IntPtr] $Callback,[byte[]] $Bytes,[int] $Count) {
+        if ($Count -lt 0 -or $Count -gt $Bytes.Length) { throw [ArgumentOutOfRangeException]::new('Count') }
+        $array = $this.NewByteArray.Invoke($Env,$Count)
+        $this.Check($Env,'NewByteArray')
+        $pin = [Runtime.InteropServices.GCHandle]::Alloc($Bytes,[Runtime.InteropServices.GCHandleType]::Pinned)
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(24)
+        try {
+            $this.SetByteArrayRegion.Invoke($Env,$array,0,$Count,$pin.AddrOfPinnedObject())
+            $this.Check($Env,'SetByteArrayRegion')
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$array.ToInt64())
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,8,0L)
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,16,[long]$Count)
+            $answer = $this.CallIntMethodA.Invoke($Env,$Callback,$this.AudioId,$p)
+            $this.Check($Env,'audioAvailable')
+            return $answer
+        }
+        finally {
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($p)
+            $pin.Free()
+            $this.DeleteLocalRef.Invoke($Env,$array)
+        }
+    }
+
+    [int] Done([IntPtr] $Env,[IntPtr] $Callback) { return $this.Number($Env,$Callback,$this.DoneId,'done') }
+
+    # A TextToSpeech error code: -3 synthesis, -4 service, -5 output, -8 invalid request, -9 not installed yet.
+    [void] Fail([IntPtr] $Env,[IntPtr] $Callback,[int] $Code) {
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(8)
+        try {
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,0,0L)
+            [Runtime.InteropServices.Marshal]::WriteInt32($p,0,$Code)
+            $this.CallVoidMethodA.Invoke($Env,$Callback,$this.ErrorId,$p)
+            $this.Check($Env,'error')
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($p) }
+    }
+
+    # ---- Answers about languages and voices, each a new local reference.
+
+    [IntPtr] TextArray([IntPtr] $Env,[string[]] $Values) {
+        $array = $this.NewObjectArray.Invoke($Env,$Values.Length,$this.StringClass,[IntPtr]::Zero)
+        $this.Check($Env,'NewObjectArray')
+        for ($i=0; $i -lt $Values.Length; $i++) {
+            $one = $this.WriteText($Env,$Values[$i])
+            $this.SetObjectArrayElement.Invoke($Env,$array,$i,$one)
+            $this.DeleteLocalRef.Invoke($Env,$one)
+            $this.Check($Env,'SetObjectArrayElement')
+        }
+        return $array
+    }
+
+    # An ArrayList of Voice, one for each name, none of which needs a network.
+    # Languages and Countries are two-letter codes. Quality and Latency are
+    # Voice's own scale, 100 to 500; a low latency is quick.
+    [IntPtr] VoiceList([IntPtr] $Env,[string[]] $Names,[string[]] $Languages,[string[]] $Countries,[int] $Quality,[int] $Latency) {
+        if ($Names.Length -ne $Languages.Length -or $Names.Length -ne $Countries.Length) { throw [ArgumentException]::new('Every voice needs a language and a country.') }
+        $list = $this.NewObjectA.Invoke($Env,$this.ListClass,$this.NewListId,[IntPtr]::Zero)
+        $this.Check($Env,'ArrayList')
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(48)
+        try {
+            for ($i=0; $i -lt $Names.Length; $i++) {
+                $name = $this.WriteText($Env,$Names[$i])
+                $language = $this.WriteText($Env,$Languages[$i])
+                $country = $this.WriteText($Env,$Countries[$i])
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$language.ToInt64())
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,8,$country.ToInt64())
+                $locale = $this.NewObjectA.Invoke($Env,$this.LocaleClass,$this.NewLocaleId,$p)
+                $this.Check($Env,'Locale')
+                $features = $this.NewObjectA.Invoke($Env,$this.SetClass,$this.NewSetId,[IntPtr]::Zero)
+                $this.Check($Env,'HashSet')
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$name.ToInt64())
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,8,$locale.ToInt64())
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,16,[long]$Quality)
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,24,[long]$Latency)
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,32,0L)
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,40,$features.ToInt64())
+                $voice = $this.NewObjectA.Invoke($Env,$this.VoiceClass,$this.NewVoiceId,$p)
+                $this.Check($Env,'Voice')
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$voice.ToInt64())
+                [void]$this.CallBooleanMethodA.Invoke($Env,$list,$this.AddId,$p)
+                $this.Check($Env,'add')
+                foreach ($used in [IntPtr[]]@($name,$language,$country,$locale,$features,$voice)) { $this.DeleteLocalRef.Invoke($Env,$used) }
+            }
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($p) }
+        return $list
+    }
+}
+
 # Terminal: the cell grid, display widths, the DEC ANSI escape parser and SGR. Subsystem's console and the
 # PowerPad terminal pane share these; the transcript, editor and frame ring stay with their hosts.
 class ConsoleStyle {
@@ -20995,7 +21486,9 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ZipArchive','PscZipArchive',@('PscZipEntry','PscZipRecord','PscZipArchive'),@())
     [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@('Sha256','Rsa'))
     [PscFacultyUnit]::new('BinaryXml','PscAxmlDocument',@('PscAxmlAttribute','PscAxmlNodeKind','PscAxmlNode','PscAxmlDocument'),@())
-    [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexPool','PscDexImage'),@())
+    [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexClass','PscDexPool','PscDexInstructions','PscDexImage'),@())
+    [PscFacultyUnit]::new('AndroidSpeech','AndroidSpeechBridge',@('AndroidSpeechBridge'),@())
+    [PscFacultyUnit]::new('AndroidSpeechPeer','AndroidSpeechPeer',@('AndroidSpeechPeer'),@('Dex'))
     [PscFacultyUnit]::new('Sha256','PscSha256',@('PscSha256'),@())
     [PscFacultyUnit]::new('Rsa','PscRsa',@('PscRsa'),@('Sha256'))
     [PscFacultyUnit]::new('Protobuf','ProtobufObject',@('ProtobufField','ProtobufContract','ProtobufSource','ProtobufPart','ProtobufCursor','ProtobufObject'),@('HandleTable','ScriptType','Sha256'))
@@ -34381,6 +34874,8 @@ Conform streams child stdout and stderr to the invoking host as they become avai
 - **Managed:** SMA AST and typed expression lowering, deterministic IL emission, static graph/data realization, reachability and fixed-parameter specialization. Untyped method and function locals may infer independent typed storage in disjoint statement blocks only when each region unconditionally overwrites the local before any reference and every reference belongs to such a region. The analysis retains original AST referents; explicit casts or constraints, qualified or captured references, parameters, foreach binders and cross-region live values retain the existing lowering behavior. A null-initialized local can use a single inferred reference slot when an unconditional null entry dominates every reference in its containing statement block and all later direct writes are null or have the same proven reference result. Function captures consume retained output proofs; source-owned method calls consume their acquired STS signature result invariant without selecting an overload. Constructors of admitted source types contribute that type. One proven local can supply another local's receiver; unresolved cycles, mixed or unknown results, inherited method targets, rebinding through unsupported lvalues and explicit constraints or escapes remain outside this proof. Each lowered write must exactly agree with the proof; null is stored without conversion. `Tests/Test-NullLocal.ps1` compares SMA with authoring, resident and borrowed compilation and refusal controls. This is bounded storage inference, not general flow-join, sequential reassignment or dynamic local support. Positive `-is` tests of object-typed local or parameter storage against closed vector-array or source-owned class types refine reads in a directly guarded true region or on the right of `-and` when the original binding cannot be reassigned there or escape by reference in the owner. Parenthesized direct tests and positive tests in nested conjunctions refine the following right operand or true branch when the complete guard and continuation preserve the binding. Every conjunct must succeed; the full guard is examined for intervening writes, unsupported variable regions and reference escape. Multiple distinct proven bindings can coexist; existing class member binding is unchanged. Original storage and short-circuit evaluation are preserved. No refinement from disjunction, negation, unproven mutations, general flow joins or new interface binding is admitted. `Tests/Test-CompilerCaptureConjunction.ps1` compares both compiler fixes with independent stock PowerShell execution and includes negative shadow, mutation, negation and disjunction controls. `Tests/Test-GuardedClassBinding.ps1` compares SMA, authoring, resident and borrowed execution, short-circuit counts, and refusal controls. Function-output inference distinguishes fallthrough, return, break, continue and throw using typed path outcomes. An admitted path has one terminal write; a freshly initialized vector of at least two elements proves an `object[]` capture, not the original vector element type. Same-capture branches and direct function forwarding preserve that type; early returns in loops are counted when repeatable and break paths write nothing. Variable-size vectors, zero/one versus multiple output joins, and unproven repeated writes retain the existing unknown result. Explicit null terminal writes can join a proven scalar reference type without changing capture storage or the output ABI. Unsealed references require an exact non-enumerable construction or the selected static source method to prove that each return is null or a fresh instance, including a stable local initialized once before use. A method result type alone does not prove that an enumerable subtype cannot escape. Unknown origin, rebinding and reference escape remain unproven. Method expression statements whose admitted lowering returns Void do not write to the function output; a first-pass ambiguous path count is reconsidered using the same lowered expression evidence. Value-producing method calls still count as writes. `Tests/Test-OutputCapture.ps1` compares SMA with authoring, resident and retained program-graph compilation and exercises refusal controls. String-left `*` and `*=` lower as repetition with declared integral, Single, Double, Decimal, Char or Boolean counts, converted to Int32 using SMA scalar conversion rules. Operand evaluation remains left-to-right and once, null-left propagates, a negative count throws, and UTF-16 capacity is checked before allocation. Text, dynamic or nullable counts are not admitted by this increment. The projected `Tests/Test-Repetition.ps1` compares SMA and all three managed compilation paths, including failure categories and explicit overflow and perturbation controls. The supplementary projected `Tests/Test-RefinementBinding.ps1` compares interpreted, authoring, resident and borrowed execution and rejects unproven reads. Predicate loops support `while`, `do ... while` and `do ... until` in the existing typed statement and output lowering. Post-test loops enter the body first and direct unlabeled continue to the tail predicate, while break and return bypass it. The supplementary projected `Tests/Test-PostTestBinding.ps1` compares SMA, authoring, resident and borrowed execution. Labeled transfers remain unsupported. Character membership (`-in`, `-cin` and negated forms) admits typed character and string vectors and homogeneous literal vectors. It preserves the collection element comparison domain: invariant linguistic string comparison or UTF-16 character equality with invariant uppercase for insensitive comparison. The collection is evaluated first, then the searched operand, each once before the search, matching SMA membership evaluation. Heterogeneous and dynamically typed collections remain outside this character membership profile. The supplementary projected `Tests/Test-MembershipBinding.ps1` compares interpreted and three managed compilation paths. Explicit scalar Boolean conversions of Char, Enum and Decimal use the existing predicate semantics. Unary negation promotes narrow integers to Int32 and Single to Double, preserves checked signed Int32/Int64 overflow and lowers unsigned UInt32/UInt64 to a fixed Double result (including positive Double zero, where SMA instead preserves the original unsigned type). Decimal negation invokes the bound operator. Indexed assignment expressions retain their stored value after setup; compound assignment captures the receiver and normalized index before the read/modify/write so computed receivers and indexes are not reacquired. Boolean vector loads use the unsigned byte opcode. The supplementary projected `Tests/LoweringEdges/Test-LoweringEdges.ps1` compares SMA with managed lowering and separately asserts declared overflow and unsigned-zero behavior; it also checks side effects, storage and Boolean element emission. `Tests/LoweringEdges/Test-MetadataEdges.ps1` checks mixed abstract/managed inspection, metadata-only mode refusal and empty terminal source lines. Inspect reads IL only for nonzero CIL RVAs; explicit selected-method JIT preparation still uses the trusted CLR load path. `Tests/LoweringEdges/Test-MvidCoordinate.ps1` checks deterministic MVID normalization of an emitted DLL, including an identical GUID elsewhere in the image. MVID normalization uses the metadata reader's GUID heap coordinate rather than scanning image content.
 - **Native:** pinned Windows NativeAOT compiler plus PSC COFF linker; direct CIL-to-IR-to-x64 ELF leaf emission and decoded-byte ABI checks. The direct backend does not yet replace ILC for general programs.
 AndroidInterop supplies typed JNI 1.6 function slots and checks slot address acquisition from a borrowed JNIEnv. Build it with `-Mode BuildFaculty -Faculty AndroidInterop -RuntimeDirectory <directory>`. The caller owns thread affinity and the environment lifetime.
+
+AndroidSpeech gives a text to speech engine what Android asks of it as plain values: the request's text, voice, rate and pitch, and the callback that takes 16-bit sound. AndroidSpeechPeer writes the Java half into one DEX: a `TextToSpeechService` whose contract methods are native, and the two activities Android asks for languages and a sample. `Natives` gives the prototypes the DEX declares and the host registers.
 
 - **Public faculties:** @@FACULTIES@@. The live `PublicFaculties` property lists the same names. `FacultyUnits` exposes the typed inventory with faculty kinds, declarations and dependencies. Build with `-Mode BuildRuntime`. Faculties lower selected original declarations from the retained module inventory, including nested declaration scopes. Explicit dependency realizations map to their source definitions for signature binding. For admitted exact and closed numeric bindings, persisted dependency methods and explicit constructors select their original STS member first, then match the exact CLR realization by parameter and result references. Ambiguity and realization mismatch are refused; unsupported binding profiles still use the existing CLR compatibility path. BuildRuntime resolves the declared dependency order and builds all faculties in one isolated coordinator with one retained source acquisition, keeping faculty assembly identities out of the caller. Within that coordinator, dependency signature binding consumes the original contracts retained from preceding faculty builds; independent BuildFaculty calls acquire contracts for their own source scope. `BuildRuntime -CompilerRuntimeDirectory <bootstrap> -RuntimeDirectory <empty-output>` admits the existing no-contract compiler realization, composes the original resident dependency scopes without merging their descriptors, and rebuilds the runtime in a separate directory. It refuses missing or incompatible admission receipts, nonempty output directories and external contract inputs. The coordinator acquires its declaration inventory once, uses retained persisted dependency witnesses, retires completed graph scopes outside the remaining transitive dependency closure in reverse order, and closes the admitted session. Selected lowering scopes do not replace the complete source scope. The lowerer returns its exact completed selection to the coordinator, and dependent function scopes are retained by their resolving source context. CLR compatibility projections have their own namespace; emitted types keep their original names and the compiler retains source names in its declaration scope. BuildRuntime without contract inputs also builds the compiler-private `compiler/CompilerDeclarations.dll` and writes a version 2 local selection receipt for it and HandleTable, ScriptType and PrimitiveConversion. The compiler-private selection receipt is separate from the public faculty files. The compiled selection path verifies source, CoreLib, SMA, the existing TypeConverter framework dependency and all four admitted assembly digests once, loads the exact bytes in a private collectible context, and invokes typed delegates. Version 1 receipts require rebuilding. Missing or incompatible receipts refuse that path; no implicit interpreted fallback is permitted after selection is requested. Without an explicit directory the authoring selector is unchanged. The receipt identifies a trusted local build; it is not a signature or independent admission proof. This is explicit compiler self-consumption, not full startup activation. `PscApi.AcquireSelection(api,directory)` acquires an explicit resident selection session from the API source revision. `PscRuntimeSelection.Select(session,signatures,sources)` reuses the admitted selector without reading artifacts again; `Close(session)` withdraws it and requests context unloading. Resident structural specialization accepts the same session as `-RuntimeSelection`, and does not close a caller-owned session. CLI Compile with an explicit `-RuntimeDirectory` uses `Invoke-PscCompile` to acquire one session before lowering, supply it to both structural specialization and ordinary managed lowering (including the managed precursor of Native), and close it in a finally boundary before returning the managed result. The session remains inside the authoring operation, not the process dispatcher. Even an exact-only compilation refuses a missing or incompatible receipt when explicitly requested. Without an explicit directory CLI Compile retains interpreted selection. The retained session may also be supplied to `Export-LoweredAssembly -RuntimeSelection`: ordinary source static/instance calls and explicit constructors use session-owned compiled STS exact and numeric binding and retain the original CLR projection witnesses. Method closure, initializer lowering and recursive function-output inference use the same session; by default a selected compilation owns fresh declaration scopes, including their existing inference caches. `Export-LoweredAssembly -SourceAst <original-root> -RuntimeSelection <session> -RetainedScope <scope>` instead borrows a live resident source graph with a temporary CLR compatibility projection. The original AST, ordered class and enum selection, session and dependency scope must match exactly; acquire any rewritten record source before borrowing. The graph remains caller-owned on success or failure; `RealizedScope` ownership transfer is not admitted with `RetainedScope`. Synthetic function scopes acquire temporary graphs by default. For repeated program compilation, acquire the existing program function class with `Get-ScriptFunctionClass -Root <original-root> -Program`, then `Get-DeclarationScope -Root <function-class-parent-root> -Resolving <source-scope> -RuntimeSelection <session>`. Supply that dependent scope as `-RetainedFunctionScope` together with `-RetainedScope` and `-Program`. Both graphs remain caller-owned and acquire no replacement graphs; the dependent CLR projection resolves against the fresh source CLR projection. Explicit reprojection may substitute only a live projection of the identical direct dependency graph. Function provenance is retained with the scope, independent of active synthetic class caches. Ordinary lowering resolves function source, class and program entry from its selected declarations; borrowed compilation uses the retained referents without reading or displacing the acquisition dictionaries. External acquisition and inference retain identity-keyed conditional weak indexes. Live source or synthetic AST referents preserve their relationships, including null cache entries and parameterless program entries, but the indexes do not own abandoned source or synthetic ASTs. Retained scopes continue to own their declaration evidence and graph withdrawal remains explicit. The resolving source may be any live projection of the identical source graph. Function inference remains projection-local; withdraw the dependent graph before its source graph. Ordinary resident lowering tracks every graph it acquires, including incomplete projections; it withdraws temporary scopes in reverse acquisition order and removes their cache entries on success or failure. An explicit successful RealizedScope handoff retains only the selected graph; caller-owned dependency and declaration scopes are not withdrawn. CLR compatibility projections are collectible. `Get-DeclarationScope -Root <original-root> -RuntimeSelection <session> -RealizationOf <scope>` creates a separate compatibility projection from a live retained graph, including the original enum selection and dependencies; it neither replaces the root cache nor acquires another STS graph. Existing callers may retain prior CLR witnesses, which become eligible for reclamation when no longer referenced. Graph withdrawal remains independent of these witnesses. `PscScriptTypeAcquisition` constructs descriptors directly from the original SMA AST declarations in the selected execution domain. A resident scope stores only its owning session, scope and source coordinates, and CLR projection witnesses; it does not construct an interpreted descriptor graph. The compiled graph retains original imported semantic referents, not their AST ownership. CLR signature projection realizes retained source referents and recursive CTS references without AST evidence; unresolved names retain the compatibility name resolution path. Resident acquisition appends selected source enums after class coordinates, retaining enum identity, underlying integral CTS reference and ordered exact constant values. Enum references use the same source owner map, including imported and reprojected enums; CLR compatibility projection and persisted emission consume the same typed enum shape from the acquired definitions, including exact full-width constants. Resident shape retrieval uses graph coordinates without reacquiring AST initializers; the authoring adapter uses the same enum acquisition operation. Source enum literal expressions bind through the acquired enum member names and exact values in the visible declaration scope; the CLR enum value is a typed expression witness, not the source of the constant. Resident literal binding uses the compiled STS member selector and transports only the selected coordinate, integral CTS type and exact constant; full enum shapes are used for construction, not resident expression binding. Source storage expressions select declared members through STS, validate the exact CLR field against the selected result reference, and follow the semantic base on inherited static or instance lookup. Resident storage binding realizes only the selected result or base, independent of transported signature and base projections; authoring retains compatibility name resolution where the class-only inventory requires it. Resident operation binding also realizes the selected name, parameters and result from the retained graph instead of transported signatures, while retaining coordinate-only inspection and the existing script-function switch compatibility path. Authoring operation binding independently validates the selected result projection against its retained semantic reference; unresolved forms use the existing authoring realization adapter. On a static or instance operation binding miss, distinguish a local operation outside the admitted conversion profile from absence, and select inherited source operations through the retained semantic base reference after checking its CLR realization. Constructors remain local; unsupported profiles retain existing compatibility behavior. Mixed fixed-arity CTS method and constructor overloads whose arguments and reachable parameter signatures are all admitted integral or floating types use one shared adapter to the existing ScriptType primitive selector, including its resident compiled realization when requested. Exact constructor acquisition uses ExactBinding, not CLR default-binder widening. The selected CTS operation is lowered with the existing argument conversions. CLR method groups containing ParamArrayAttribute vector parameters acquire ordinary and expanded forms from the declared metadata. The same ScriptType selector ranks effective parameter types, normal-versus-expanded forms and generic declaration specificity in authoring and resident execution. Existing structural generic inference closes eligible forms. The selected call retains its actual CTS member and an expansion coordinate; ordinary argument lowering converts each operand once and constructs the declared trailing vector only when required. Explicit compatible vectors retain identity. The supported conversion profile remains bounded; ref-like parameter collections, constructor parameter arrays and fully dynamic CTS binding are not covered by this increment. The supplementary projected `Tests/Test-ParamArrayBinding.ps1` compares SMA, authoring, resident and borrowed execution, plus ambiguity and conversion refusals. Exact CTS method signatures exposed on both a derived class and its base are selected only when a unique declaring class strictly descends from every competing owner; same-owner or unrelated ties remain refused. Other compatibility profiles are unchanged. An inherited static operation outside the admitted conversion profile uses its traversed semantic owner as the CTS compatibility receiver. A terminal source method miss permits CTS lookup on the verified System.Object base only, not on the source projection. Explicitly imported CTS enums without a source enum definition retain CLR binding. Binding, imports and graph withdrawal remain available without AST evidence. Caller-held declaration scopes retain their original ASTs. The compiled graph supplies typed acquisition, projection and binding results across the delegate boundary, with refusal status and diagnostic text instead of collectible exceptions. The authoring caller checks the selected member against its CLR realization. Graph scopes may be withdrawn individually through `PscRuntimeSelection.ReleaseGraph`; live importing scopes prevent withdrawal, and retired coordinates are never reused. Previously cached scope witnesses refuse subsequent operations rather than silently reacquiring a different semantic graph. A resident scope cannot import an authoring descriptor graph. ScriptType.dll remains independent of SMA; only the compiler-side adapter consumes AST evidence. Structural contracts can be erased at build time or retained as typed descriptors with revocable role bindings.
 - **Evidence:** differential tests, structural lint, Guard, non-loading binary queries and coverage. An observed call is not a universal binding proof; an ABI check is not a proof of arithmetic equivalence.
