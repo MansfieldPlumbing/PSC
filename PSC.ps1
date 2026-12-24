@@ -57148,7 +57148,7 @@ function Get-Reach{
     if($op -ceq 'label' -or $op -ceq 'cmp32-low' -or $op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 1}
     if($op -ceq 'lea-data'){return 20}
     if($op -ceq 'wide-load' -or $op -ceq 'wide-store'){return 21}
-    if($op -ceq 'wide'){return 1}
+    if($op -ceq 'wide' -or $op -ceq 'loadsd-stack' -or $op -ceq 'storesd-stack'){return 1}
     if($op -ceq 'wide-mask'){return 3}
     if($op -ceq 'load64-base'){return 5}
     if($op -ceq 'store64-base'){return 6}
@@ -57572,7 +57572,7 @@ function Get-Webs{
                 if($open[$one] -lt 0){$open[$one]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
                 [int]$piece=$open[$one]
                 $webs.Piece[$k]=$piece
-                if($op -ceq 'store64-stack'){$from[$piece]=$k;$open[$one]=-1}
+                if($op -ceq 'store64-stack' -or $op -ceq 'storesd-stack'){$from[$piece]=$k;$open[$one]=-1}
             }
         }
         $webs.Pieces=$made;$webs.Links=$joined
@@ -57698,6 +57698,69 @@ function Join-Jumps{
     }
     return 0
 }
+function Set-Reals{
+    # A double goes from the frame into a register of its own kind and back without a detour through a common one. The answer says
+    # whether that changed a step. See Set-Registers, which then lets such values live in those registers.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    # Where the value in each common register comes from: 1 a place in the frame, 2 a register for doubles. And by which step, and
+    # whether something else read it since.
+    [int[]]$kind=[int[]]::new(16)
+    [int[]]$made=[int[]]::new(16)
+    [int[]]$from=[int[]]::new(16)
+    [bool]$changed=$false
+    [int]$read=0
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [int]$place=$draft.Place[$i]
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        [string]$op=$step.Op
+        if($place -eq 4 -or $place -eq 5 -or $place -eq 6 -or $place -eq 8 -or $place -eq 13){for([int]$n=0;$n -lt 16;$n++){$kind[$n]=0};continue}
+        [int]$touched=$webs.Touched[$k]
+        [int]$slot=$webs.Slot[$k]
+        if($op -ceq 'movq-to-sd'){
+            [int]$r=$step.Src
+            [int]$x=$step.Dst
+            [int]$was=$kind[$r]
+            [bool]$stays=$false
+            if($was -ne 0){
+                [int]$j=$made[$r]
+                if($was -eq 1){
+                    $step.Op='loadsd-stack';$step.Reach=0;$draft.Place[$i]=$draft.Place[$j];$draft.Target[$i]=$draft.Target[$j]
+                }
+                elseif($from[$r] -eq $x){$null=Skip-Step $draft $i;$stays=$true}
+                else{$step.Op='wide';$step.Reach=0;$step.Src=$from[$r];$step.Imm=40L;$step.Disp=40L}
+                $changed=$true
+                if(($webs.After[$k] -band (1 -shl $r)) -eq 0 -and ($read -band (1 -shl $r)) -eq 0){$null=Skip-Step $draft $j;$kind[$r]=0}
+            }
+            else{$read=$read -bor (1 -shl $r)}
+            if(-not $stays){for([int]$n=0;$n -lt 16;$n++){if($kind[$n] -eq 2 -and $from[$n] -eq $x){$kind[$n]=0}}}
+            continue
+        }
+        if($slot -ge 0 -and $op -ceq 'store64-stack'){
+            [int]$r=$step.Src
+            if($kind[$r] -eq 2){
+                $step.Op='storesd-stack';$step.Reach=0;$step.Src=$from[$r]
+                $changed=$true
+                if(($webs.After[$k] -band (1 -shl $r)) -eq 0 -and ($read -band (1 -shl $r)) -eq 0){$null=Skip-Step $draft $made[$r];$kind[$r]=0}
+            }
+            else{$read=$read -bor (1 -shl $r)}
+            for([int]$n=0;$n -lt 16;$n++){if($kind[$n] -eq 1 -and $from[$n] -eq $slot){$kind[$n]=0}}
+            continue
+        }
+        $read=$read -bor ($touched -band 65535)
+        for([int]$n=0;$n -lt 16;$n++){if(($touched -band (65536 -shl $n)) -ne 0){$kind[$n]=0;$read=$read -band (65535 -bxor (1 -shl $n))}}
+        if($slot -ge 0 -and $op -ceq 'load64-stack'){$kind[$step.Dst]=1;$made[$step.Dst]=$i;$from[$step.Dst]=$slot;continue}
+        if($op -ceq 'movq-from-sd'){$kind[$step.Dst]=2;$made[$step.Dst]=$i;$from[$step.Dst]=$step.Src;continue}
+        # Whatever else may write a register for doubles writes the one that it names first.
+        if($op -ceq 'cvtsi2sd64' -or $op -ceq 'wide' -or $op -ceq 'wide-load' -or $op.EndsWith('sd',[StringComparison]::Ordinal) -or $op.EndsWith('ss',[StringComparison]::Ordinal) -or $op.EndsWith('-stack',[StringComparison]::Ordinal) -or $op.EndsWith('-element',[StringComparison]::Ordinal) -or $op.EndsWith('-cell',[StringComparison]::Ordinal)){
+            for([int]$n=0;$n -lt 16;$n++){if($kind[$n] -eq 2 -and $from[$n] -eq $step.Dst){$kind[$n]=0}}
+        }
+    }
+    return $changed
+}
 function Set-Registers{
     # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
     # else needs it from its first step to its last.
@@ -57714,6 +57777,10 @@ function Set-Registers{
     if($tries){return Add-Holds $draft $holds $leaves 7}
     $null=Join-Jumps $draft $first
     [ScriptWebs]$webs=Get-Webs $draft $first
+    # Doubles are rare, and code without any is done here.
+    [bool]$reals=$false
+    for([int]$i=0;$i -lt $count;$i++){if($draft.Steps[$i].Op -ceq 'movq-to-sd'){$reals=$true;break}}
+    if($reals){$reals=Set-Reals $draft $first $webs;if($reals){$webs=Get-Webs $draft $first}}
     [int]$pieces=$webs.Parent.Length
     if($pieces -eq 0){return 0}
     # A step in a loop counts eight times as much as one around it.
@@ -57726,6 +57793,8 @@ function Set-Registers{
         if($draft.Place[$i] -eq 5){[int]$goal=$labels[$draft.Target[$i]];if($goal -lt $k){$deeper[$goal]=$deeper[$goal]+1;$deeper[$k+1]=$deeper[$k+1]-1}}
     }
     [int[]]$weights=[int[]]::new($pieces)
+    # How much of that is work with a double.
+    [int[]]$real=[int[]]::new($pieces)
     [int]$depth=0
     for([int]$k=0;$k -lt $count;$k++){
         $depth=$depth+$deeper[$k]
@@ -57735,6 +57804,11 @@ function Set-Registers{
         [int]$web=$webs.Parent[$webs.Piece[$k]]
         [int]$weight=$weights[$web]+(1 -shl (3*$rises))
         if($weight -gt 100000000){$weight=100000000}
+        if($reals){
+            [int]$at=$k+$first
+            if($at -ge $count){$at=$at-$count}
+            if($draft.Steps[$at].Op -ceq 'loadsd-stack' -or $draft.Steps[$at].Op -ceq 'storesd-stack'){$real[$web]=$real[$web]+$weight-$weights[$web]}
+        }
         $weights[$web]=$weight
     }
     # Loading a parameter costs what reading it once does.
@@ -57752,12 +57826,40 @@ function Set-Registers{
         [int]$touched=$webs.Touched[$k]
         $busy[$k]=$webs.After[$k] -bor $touched -bor ($touched -shr 16)
     }
+    # The same for the registers for doubles. No call leaves them as they were, and Windows wants most of them back.
+    [int[]]$filled=[int[]]::new($count)
+    [int]$lowest=8
+    [int]$most=8
+    if($draft.Shell.Windows){$lowest=4;$most=2}
+    if($reals){for([int]$k=0;$k -lt $count;$k++){if(($webs.Touched[$k] -shr 16) -eq 4039){$filled[$k]=65535}}}
     [int[]]$pool=[int[]]@(6,7,8,9,10,11,2,3,12,13)
     [int]$kept=0
     for([int]$n=0;$n -lt $pieces;$n++){
         [int]$web=$order[$n]
         if($webs.Parent[$web] -ne $web){continue}
         if($weights[$web] -lt 1){break}
+        if($real[$web] -ne 0 -and 2*$real[$web] -ge $weights[$web]){
+            # The frame is as good as any place for one that finds no register of its kind.
+            for([int]$x=$lowest;$x -lt $lowest+$most;$x++){
+                [int]$bit=1 -shl $x
+                [int]$at=$web
+                while($at -ge 0){
+                    [int]$k=$webs.From[$at]
+                    while($k -le $webs.To[$at]){if(($filled[$k] -band $bit) -ne 0){break};$k=$k+1}
+                    if($k -le $webs.To[$at]){break}
+                    $at=$next[$at]
+                }
+                if($at -ge 0){continue}
+                $at=$web
+                while($at -ge 0){
+                    for([int]$k=$webs.From[$at];$k -le $webs.To[$at];$k++){$filled[$k]=$filled[$k] -bor $bit}
+                    $register[$at]=32+$x
+                    $at=$next[$at]
+                }
+                break
+            }
+            continue
+        }
         for([int]$p=0;$p -lt 10;$p++){
             [int]$r=$pool[$p]
             # Keeping a register for the caller takes two steps.
@@ -57788,8 +57890,22 @@ function Set-Registers{
         [int]$i=$k+$first
         if($i -ge $count){$i=$i-$count}
         [PscNativeInstruction]$step=$draft.Steps[$i]
+        $draft.Place[$i]=0;$draft.Target[$i]=0
+        if($r -ge 32 -or -not $step.Op.EndsWith('64-stack',[StringComparison]::Ordinal)){
+            # Between two registers for doubles, or between one of those and a common one.
+            [bool]$loads=$step.Op -ceq 'load64-stack' -or $step.Op -ceq 'loadsd-stack'
+            [bool]$wide=$step.Op.EndsWith('sd-stack',[StringComparison]::Ordinal)
+            [bool]$both=$r -ge 32
+            if($both){$r=$r-32}
+            $step.Reach=0;$step.Imm=0L;$step.Disp=0L
+            if($wide -and $both){$step.Op='wide';$step.Imm=40L;$step.Disp=40L}
+            elseif($wide -eq $loads){$step.Op='movq-to-sd'}
+            else{$step.Op='movq-from-sd'}
+            if($loads){$step.Src=$r}else{$step.Dst=$r}
+            continue
+        }
         if($step.Op -ceq 'load64-stack'){$step.Src=$r}else{$step.Dst=$r;$step.Reg=$r}
-        $step.Op='mov64';$step.Reach=2;$draft.Place[$i]=0;$draft.Target[$i]=0
+        $step.Op='mov64';$step.Reach=2
     }
     $null=Set-Later $draft $first $webs
     $null=Join-Tests $draft $first $webs
@@ -57798,7 +57914,8 @@ function Set-Registers{
     for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){
         if($webs.Given[$n] -lt 0){continue}
         [int]$r=$register[$webs.Given[$n]]
-        if($r -ge 0){$null=Add-Step $draft 'load64-stack' $r $r 0L 3 ($n-$draft.NameCount-$draft.Kept)}
+        if($r -ge 32){$null=Add-Step $draft 'loadsd-stack' ($r-32) ($r-32) 0L 3 ($n-$draft.NameCount-$draft.Kept)}
+        elseif($r -ge 0){$null=Add-Step $draft 'load64-stack' $r $r 0L 3 ($n-$draft.NameCount-$draft.Kept)}
     }
     return Add-Holds $draft $holds $leaves $kept
 }
@@ -70069,11 +70186,16 @@ function Get-TurnPiece{
     $null=Add-Step $draft 'pop' 11 0 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     $null=Add-Step $draft 'label' 0 0 0L 4 $many
+    # Values may stand in the upper eight registers for doubles. See Set-Registers.
+    $null=Add-Step $draft 'sub-rsp32' 0 0 64L 0 0
+    for([int]$i=0;$i -lt 8;$i++){$null=Add-Step $draft 'storesd-stack' 0 (8+$i) ([long](8*$i)) 0 0}
     $null=Add-Hold $draft
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
     $null=Add-Step $draft 'mov64' 4 5 0L 0 0
     $null=Add-Step $draft 'pop' 5 0 0L 0 0
+    for([int]$i=0;$i -lt 8;$i++){$null=Add-Step $draft 'loadsd-stack' (8+$i) 0 ([long](8*$i)) 0 0}
+    $null=Add-Step $draft 'add-rsp32' 0 0 64L 0 0
     $null=Add-Step $draft 'pop' 11 0 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
