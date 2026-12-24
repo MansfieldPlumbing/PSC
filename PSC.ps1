@@ -12187,6 +12187,8 @@ class ScriptDraft{
     [int]$End
     # In a method a value alone is dropped. A constructor answers with $this.
     [bool]$Method
+    # The class that the method belongs to.
+    [ScriptDefinition]$Holder
     [bool]$Maker
     # A typed line may read the variables of the shell. Each one it reads becomes a parameter.
     [bool]$Line
@@ -36266,13 +36268,40 @@ function Read-Given{
     return $first
 }
 
+function Add-Start{
+    # A value that a static member starts with. All of a class are given by one method that belongs to no object, in their
+    # order, before the first of its static members is used. It has the name that .NET gives it, which nobody can write. A
+    # member of the same name says whether that has happened.
+    [OutputType([int])]
+    param([ScriptReader]$reader,[ScriptDefinition]$definition,[ScriptNode]$put)
+    [ScriptNode]$start=Find-Method $definition 'Shared' '.cctor' 0
+    if($null -eq $start){
+        if($reader.Program.CellCount -eq 4096){$null=Set-Fault $reader 'A program holds 4096 static members for now.';return 0}
+        [ScriptNode]$done=New-Node 'Cell' $put.From $put.Size
+        $done.Name='.cctor';$done.Type=New-Type ([ScriptTypeReferenceKind]::Bool)
+        $done.Value=[long](32+8*$reader.Program.CellCount)
+        $reader.Program.CellCount=$reader.Program.CellCount+1
+        $done.Next=$definition.Cells
+        $definition.Cells=$done
+        $start=New-Node 'Shared' $put.From $put.Size
+        $start.Name='.cctor';$start.Type=New-Type ([ScriptTypeReferenceKind]::NoValue)
+        $start.Second=$put
+        $start.Next=$definition.Methods
+        $definition.Methods=$start
+        return 1
+    }
+    [ScriptNode]$last=$start.Second
+    while($null -ne $last.Next){$last=$last.Next}
+    $last.Next=$put
+    return 1
+}
 function Read-Cell{
-    # static [type]$Name in a class: one word for the whole program, zero when it starts.
+    # static [type]$Name in a class: one word for the whole program, zero until its value is wanted for the first time.
     [OutputType([bool])]
     param([ScriptReader]$reader,[ScriptDefinition]$definition,[ScriptTypeReference]$type)
     [string]$fault=''
     if($null -eq $reader.Program){$fault='A static member belongs in a program that Save-Program compiles.'}
-    elseif(-not (Test-Number $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::Bool))){$fault='A static member holds a number or a bool for now.'}
+
     elseif((Get-Kind $reader) -ne 2){$fault='A member name belongs here, such as $X.'}
     elseif($reader.Program.CellCount -eq 4096){$fault='A program holds 4096 static members for now.'}
     if($fault.Length -ne 0){$null=Set-Fault $reader $fault;return $false}
@@ -36284,7 +36313,15 @@ function Read-Cell{
     $cell.Next=$definition.Cells
     $definition.Cells=$cell
     $reader.At=$reader.At+1
-    if((Get-Kind $reader) -ne 1 -and (Get-Kind $reader) -ne 125){$null=Set-Fault $reader 'A static member starts as zero for now.';return $false}
+    if((Get-Kind $reader) -eq 61){
+        [ScriptNode]$target=New-Node 'Cell' $cell.From $cell.Size
+        $target.Name=$cell.Name;$target.Type=$definition.Type
+        [ScriptNode]$put=Read-Put $reader $target 61
+        if($null -eq $put){return $false}
+        $null=Add-Start $reader $definition $put
+        if($reader.Fault.Length -ne 0){return $false}
+    }
+    if((Get-Kind $reader) -ne 1 -and (Get-Kind $reader) -ne 125){$null=Set-Fault $reader 'A new line or ; belongs here.';return $false}
     $null=Skip-Lines $reader
     return $true
 }
@@ -36354,7 +36391,7 @@ function Read-Class{
                 }
                 $other=$other.Next
             }
-            if($null -eq $method){$definition.Methods=$made}else{$method.Next=$made}
+            if($null -eq $method){$made.Next=$definition.Methods;$definition.Methods=$made}else{$made.Next=$method.Next;$method.Next=$made}
             $method=$made
             $null=Skip-Lines $reader
             continue
@@ -37327,23 +37364,17 @@ function Read-Assignment{
         }
     }
     [int]$at=$reader.At
-    if($null -ne $reader.Program -and $at+5 -lt $reader.Count){
-        # [Name]::Member=value
-        [int]$sign=$reader.Form[$at+5]
-        if($reader.Form[$at] -eq 91 -and $reader.Form[$at+2] -eq 93 -and $reader.Form[$at+3] -eq 1058 -and ($sign -eq 61 -or $sign -eq 1043 -or $sign -eq 1045 -or ($sign -ge 2000 -and $sign -lt 3000))){
-            [ScriptNode]$cell=Read-New $reader
-            if($null -eq $cell){return $null}
-            return Read-Put $reader $cell $sign
-        }
-    }
-    if((Get-Kind $reader) -ne 2){return Read-Value $reader}
+    # [Name]::Member=value, or a member of what a static method answers.
+    [bool]$shared=$null -ne $reader.Program -and $typed -ge 0
+    if($shared){$shared=$reader.Form[$typed] -eq 1058}
+    if((Get-Kind $reader) -ne 2 -and -not $shared){return Read-Value $reader}
     [int]$mark=$reader.Form[$at+1]
-    if(($mark -eq 91 -or $mark -eq 46) -and $reader.From[$at+1] -eq $reader.From[$at]+$reader.Size[$at]){
+    if($shared -or (($mark -eq 91 -or $mark -eq 46) -and $reader.From[$at+1] -eq $reader.From[$at]+$reader.Size[$at])){
         # Perhaps an element is given a value. Read it, and go back when no such mark follows.
         [ScriptNode]$target=Read-Primary $reader
         if($null -eq $target){return $null}
         $mark=Get-Kind $reader
-        if(($target.Form -ceq 'Index' -or $target.Form -ceq 'Member') -and ($mark -eq 61 -or $mark -eq 1043 -or $mark -eq 1045 -or ($mark -ge 2000 -and $mark -lt 3000))){return Read-Put $reader $target $mark}
+        if(($target.Form -ceq 'Index' -or $target.Form -ceq 'Member' -or $target.Form -ceq 'Cell') -and ($mark -eq 61 -or $mark -eq 1043 -or $mark -eq 1045 -or ($mark -ge 2000 -and $mark -lt 3000))){return Read-Put $reader $target $mark}
         $reader.At=$at
         return Read-Value $reader
     }
@@ -38607,7 +38638,7 @@ function Add-Make{
         $null=Keep-Value $draft
         $field=$field.Next
     }
-    if($null -eq (Find-Method $definition 'Maker' 'new' (-1))){$null=Add-Object $draft $node $node.Type}
+    if($null -eq (Find-Method $definition 'Maker' 'new' (-1))){$null=Add-Reached $draft $node.Type;$null=Add-Object $draft $node $node.Type}
     else{$null=Add-Invoke $draft $node (New-Node 'NewObject' $node.From $node.Size) $node.Type}
     if($draft.Fault.Length -ne 0){return $null}
     [int]$object=Keep-Value $draft
@@ -39125,6 +39156,15 @@ function Add-Barrier{
     return Add-Step $draft 'label' 0 0 0L 4 $fine
 }
 
+function Add-Shared{
+    # Move a static member to or from a register. One byte says how far the first twelve stand from the start of memory.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[string]$op,[int]$register,[ScriptNode]$cell)
+    if($cell.Value -lt 128L){return Add-Memory $draft $op $register 15 ([int]$cell.Value)}
+    $null=Add-Constant $draft 11 $cell.Value
+    $null=Add-Step $draft 'add64' 11 15 0L 0 0
+    return Add-Memory $draft $op $register 11 0
+}
 function Find-Cell{
     # The member of a class that belongs to no object, or nothing with a fault.
     [OutputType([ScriptNode])]
@@ -39136,6 +39176,36 @@ function Find-Cell{
     }
     $null=Set-DraftFault $draft $node ((Get-TypeWord $node.Type)+' has no static member '+$node.Name+' here.')
     return $null
+}
+function Add-Begin{
+    # Give the static members of a class the values they start with, once.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptDefinition]$definition)
+    [ScriptNode]$start=Find-Method $definition 'Shared' '.cctor' 0
+    if($null -eq $start -or $draft.Fault.Length -ne 0){return 0}
+    [int]$place=[int]$start.Value
+    # Those values may use what stands before them.
+    if($place -eq $draft.OwnPlace){return 0}
+    [ScriptNode]$done=$definition.Cells
+    while(-not ($done.Name -ceq '.cctor')){$done=$done.Next}
+    [int]$past=New-Label $draft
+    $null=Add-Shared $draft 'load64-base' 0 $done
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $past
+    $null=Add-Constant $draft 0 1L
+    $null=Add-Shared $draft 'store64-base' 0 $done
+    $null=Add-Enter $draft $start $place $draft.Depth 0
+    return Add-Step $draft 'label' 0 0 0L 4 $past
+}
+function Add-Reached{
+    # The first use of a class from outside, its static methods and its constructors find its static members ready, as
+    # ConvertTo-PscNativeIr has it. Its own methods run later than one of these.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptTypeReference]$type)
+    if($draft.Fault.Length -ne 0){return 0}
+    [ScriptDefinition]$definition=Get-Definition $draft.Shell $type
+    if([object]::ReferenceEquals($definition,$draft.Holder)){return 0}
+    return Add-Begin $draft $definition
 }
 function Add-Put{
     # Give an element or a member a value. For an element the value comes first, then the array and the index, each once.
@@ -39150,6 +39220,7 @@ function Add-Put{
     if($node.First.Form -ceq 'Cell'){
         [ScriptNode]$cell=Find-Cell $draft $node.First
         if($null -eq $cell){return 0}
+        $null=Add-Reached $draft $node.First.Type
         [ScriptNode]$value=$node.Second
         if($node.Name.Length -ne 0){
             $value=New-Node 'Binary' $node.From $node.Size
@@ -39158,7 +39229,15 @@ function Add-Put{
         $from=Add-Expression $draft $value
         if($draft.Fault.Length -ne 0){return 0}
         $null=Convert-Given $draft $node $from $cell.Type
-        $null=Add-Memory $draft 'store64-base' 0 15 ([int]$cell.Value)
+        if(Test-Reference $cell.Type){
+            # Older than all objects, and so what holds this one longest.
+            $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+            $null=Add-Constant $draft 0 $cell.Value
+            $null=Add-Step $draft 'add64' 0 15 0L 0 0
+            $null=Add-Barrier $draft
+            $null=Add-Step $draft 'mov64' 0 2 0L 0 0
+        }
+        $null=Add-Shared $draft 'store64-base' 0 $cell
         $draft.Depth=$base
         return 0
     }
@@ -40031,7 +40110,7 @@ function Add-Method{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptDefinition]$definition,[ScriptFunction]$function)
     [ScriptNode]$method=$function.Method
-    $draft.Source=$function.Source;$draft.Own=$function;$draft.Return=$function.Return;$draft.Method=$true
+    $draft.Source=$function.Source;$draft.Own=$function;$draft.Return=$function.Return;$draft.Method=$true;$draft.Holder=$definition
     $draft.ParameterCount=$function.Parameters.Length
     for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
         [ScriptNode]$name=New-Node 'Parameter' $method.From $method.Size
@@ -40039,6 +40118,7 @@ function Add-Method{
         if((Find-Name $draft.Names $draft.NameCount $name.Name) -ge 0){$null=Set-DraftFault $draft $method 'This parameter is named twice.'}
         $null=Add-Name $draft $name $function.ParameterTypes[$i] ($i+1)
     }
+    if(-not ($method.Form -ceq 'Method')){$null=Add-Begin $draft $definition}
     if($method.Form -ceq 'Maker'){
         $draft.Maker=$true
         [ScriptNode]$self=New-Node 'Variable' $method.From $method.Size
@@ -40249,13 +40329,15 @@ function Add-Expression{
     if($kind -ceq 'Cell'){
         [ScriptNode]$cell=Find-Cell $draft $node
         if($null -eq $cell){return $null}
-        $null=Add-Memory $draft 'load64-base' 0 15 ([int]$cell.Value)
+        $null=Add-Reached $draft $node.Type
+        $null=Add-Shared $draft 'load64-base' 0 $cell
         return $cell.Type
     }
     if($kind -ceq 'Invoke' -or $kind -ceq 'Shared'){return Add-Invoke $draft $node $node $node.Type}
     if($kind -ceq 'NewObject'){
         if(Test-Definition $node.Type){
             if($null -ne $node.Second -or $null -ne (Find-Method (Get-Definition $draft.Shell $node.Type) 'Maker' 'new' (-1))){return Add-Invoke $draft $node $node $node.Type}
+            $null=Add-Reached $draft $node.Type
             $null=Add-Object $draft $node $node.Type
             return $node.Type
         }
@@ -43336,6 +43418,9 @@ function Save-Program{
         $library.Parts[$i].Size=$code.Length
     }
     if($library.Broken){return 0}
+    # How many static members there are is known only now, and objects stand behind them. The start stays as long as it was.
+    $start.Steps=Get-Start $shell $main (Find-Function $shell 'Write-PscNativeFailure')
+    $start.Steps.Entries=$library.Places
     [byte[]]$image=Get-Image $library (Get-BaseName $words[2]) $words[1]
     if($null -eq $image){return 0}
     [byte[]]$name=Get-Utf8 $words[2]
