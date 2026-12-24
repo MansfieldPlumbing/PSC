@@ -12548,6 +12548,8 @@ class ScriptShell{
     [int]$Opener
     [ScriptReach]$Reach
     [string]$Sought
+    # The text of a function that shows an object of .NET, while it is asked for. See Get-Listing.
+    [string]$Listing
     [ScriptTypeReference[]]$SoughtGiven
     # The places that ask an object of unknown class for a member, and the service that finds the code for its class.
     [ScriptSite[]]$Sites
@@ -44426,6 +44428,61 @@ function Add-Table{
     return Add-Service $draft $width $draft.Shell.Entries[12]
 }
 
+function Set-Lister{
+    # The name of the function that shows objects of this class, which is made when the first one is shown. Nobody can type it.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptDefinition]$definition=Get-Definition $shell $type
+    [string]$name='#show'+(Get-NumberText ([long]$definition.Taken))
+    if((Find-Function $shell $name) -ge 0){return $name}
+    if((Find-Function $shell '#cell') -lt 0){
+        $null=Set-Hidden $shell 'function Cell($v){ if($null -eq $v){ return "" }; if($v -is [string]){ return $v }; if($v -is [Collections.IDictionary]){ $s="{"; $i=0; foreach($k in $v.Keys){ if($i -ne 0){ $s=$s+", " }; if($i -eq 4){ $s=$s+"…"; break }; $s=$s+"[$k, "+$v[$k]+"]"; $i=$i+1 }; return $s+"}" }; if($v -is [Collections.IEnumerable]){ $s="{"; $i=0; foreach($e in $v){ if($i -ne 0){ $s=$s+", " }; if($i -eq 4){ $s=$s+"…"; break }; $s=$s+"$e"; $i=$i+1 }; return $s+"}" }; "$v" }' '#cell' $null
+        $null=Set-Hidden $shell 'function Before([string]$v,[int]$n){ $v.PadLeft($n) }' '#before' $null
+        $null=Set-Hidden $shell 'function Behind([string]$v,[int]$n){ $v.PadRight($n) }' '#behind' $null
+        $null=Set-Hidden $shell 'function Point([double]$v){ $v.ToString("F2") }' '#point' $null
+        $null=Set-Hidden $shell 'function Alone([string]$v,[int]$n){ $v }' '#alone' $null
+    }
+    [ScriptReach]$which=[ScriptReach]::new()
+    $which.Definition=$definition
+    $shell.Reach=$which
+    $null=Invoke-Opener $shell (-3)
+    $shell.Reach=$null
+    $null=Set-Hidden $shell $shell.Listing $name $type
+    return $name
+}
+function Set-Hidden{
+    # Compile a function under a name that nobody can type, and lead its calls to others like it.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$text,[string]$name,[ScriptTypeReference]$type)
+    [ScriptReader]$reader=Open-Text $text
+    $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount;$reader.Prompt=$shell
+    [ScriptNode]$node=Read-Function $reader
+    $node.Name=$name
+    if($null -ne $type){$node.First.Type=$type}
+    $null=Rename-Calls $node.Second
+    $shell.Stay=1
+    return Add-Function $shell $reader.Text $node
+}
+function Rename-Calls{
+    # The helpers of Set-Lister by the names they have.
+    [OutputType([int])]
+    param([ScriptNode]$node)
+    while($null -ne $node){
+        if($node.Form -ceq 'Call'){
+            if($node.Name -ceq 'Cell'){$node.Name='#cell'}
+            if($node.Name -ceq 'Before'){$node.Name='#before'}
+            if($node.Name -ceq 'Behind'){$node.Name='#behind'}
+            if($node.Name -ceq 'Point'){$node.Name='#point'}
+            if($node.Name -ceq 'Alone'){$node.Name='#alone'}
+        }
+        $null=Rename-Calls $node.First
+        $null=Rename-Calls $node.Second
+        $null=Rename-Calls $node.Third
+        $null=Rename-Calls $node.Fourth
+        $node=$node.Next
+    }
+    return 0
+}
 function Add-Output{
     # A value that a line leaves is written. $null writes nothing.
     [OutputType([int])]
@@ -44486,7 +44543,15 @@ function Add-Output{
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 $none
     }
-    if((Test-Definition $type) -or ((Test-List $type) -and (Get-ItemKind $type) -eq 5)){$null=Add-Table $draft $node $type}
+    if((Test-Definition $type) -and $draft.Shell.Core -and (Get-Definition $draft.Shell $type).Taken -ne 0){
+        [int]$held=Keep-Value $draft
+        [ScriptNode]$show=New-Node 'Call' $node.From $node.Size
+        $show.Name=Set-Lister $draft.Shell $type
+        $show.First=New-Argument $null (New-Held $draft $node $type)
+        $null=Add-Statement $draft $show
+        $draft.Depth=$held
+    }
+    elseif((Test-Definition $type) -or ((Test-List $type) -and (Get-ItemKind $type) -eq 5)){$null=Add-Table $draft $node $type}
     elseif(Test-List $type){$null=Add-Items $draft $node $type 3}
     else{
         $null=Convert-Kind $draft $node $type (New-Type ([ScriptTypeReferenceKind]::Text)) ''
@@ -55981,7 +56046,7 @@ function Invoke-ObjectWork{
     if($name -ceq 'isa'){
         if($left.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return New-LooseTruth $false}
         [ScriptTypeReference]$sort=Get-CodedType $shell ([int]$third)
-        return New-LooseTruth ((Test-Object $sort) -or (Test-Is $shell (Get-ThingType $shell $left.Place) $sort))
+        return New-LooseTruth (((Test-Object $sort) -and -not (Test-Interface $sort)) -or (Test-Is $shell (Get-ThingType $shell $left.Place) $sort))
     }
     if($name -ceq 'global'){return Get-Global $shell $left.Text}
     if($name -ceq 'among'){
@@ -58146,6 +58211,81 @@ function Import-Once{
     if(-not [IO.File]::Exists($path)){return $false}
     return (Import-Quiet $shell $path) -ne 0
 }
+function Get-Listing{
+    # The text of a function that shows one object of this class: the members that anybody can read, as a table of one line when they
+    # are four or fewer, and each on a line of its own otherwise. What stands for one value is its text.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    [string]$name=$definition.Name
+    if($name -cin 'System.Numerics.BigInteger','System.IntPtr','System.UIntPtr','System.Half','System.Int128','System.UInt128'){return 'function Show($x){ $x.ToString() }'}
+    if($name -ceq 'System.DateTime'){return 'function Show($x){ ""; $x.ToLongDateString()+" "+$x.ToLongTimeString(); "" }'}
+    if($name -ceq 'System.Version'){return 'function Show($x){ ""; "Major  Minor  Build  Revision"; "-----  -----  -----  --------"; "{0,-6} {1,-6} {2,-6} {3}" -f $x.Major,$x.Minor,$x.Build,$x.Revision; "" }'}
+    if($name -ceq 'System.Guid'){return 'function Show($x){ ""; "Guid"; "----"; $x.ToString(); "" }'}
+    [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new()
+    [Collections.Generic.List[bool]]$right=[Collections.Generic.List[bool]]::new()
+    # What has a point is shown with two digits behind it in a table.
+    [Collections.Generic.List[bool]]$broken=[Collections.Generic.List[bool]]::new()
+    if($name -ceq 'System.TimeSpan'){
+        foreach($part in [string[]]@('Days','Hours','Minutes','Seconds','Milliseconds','Ticks','TotalDays','TotalHours','TotalMinutes','TotalSeconds','TotalMilliseconds')){$names.Add($part);$right.Add($true);$broken.Add($false)}
+    }
+    [ScriptTaken]$taken=[ScriptLoose]::Taken[$definition.Taken-1]
+    if($names.Count -ne 0){$taken=$null}
+    while($null -ne $taken){
+        for([int]$row=0;$row -lt $taken.Methods.Length;$row++){
+            [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$taken.Methods[$row]
+            if($null -eq $method){continue}
+            if($method.Parameters.Length -ne 0 -or $method.Name.Length -lt 5 -or ($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -ne [Reflection.MethodAttributes]::Public){continue}
+            if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0 -or -not ((Get-Part $method.Name 0 4) -ceq 'get_')){continue}
+            [string]$one=Get-Part $method.Name 4 ($method.Name.Length-4)
+            if($names.Contains($one)){continue}
+            if($taken.Places[$row] -lt 0){continue}
+            [ScriptTypeReference]$gives=$shell.Functions[$taken.Places[$row]].Return
+            $names.Add($one);$right.Add((Test-Number $gives));$broken.Add((Test-Type $gives ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $gives ([ScriptTypeReferenceKind]::F32)))
+            # A span is a view of something, and shows nothing.
+            if((Get-TypeWord $gives).StartsWith('System.ReadOnlySpan[',[StringComparison]::Ordinal)){$names[$names.Count-1]='#'+$one}
+        }
+        $taken=$taken.Above
+    }
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){
+        [string]$field=$definition.Members[$i].Name
+        if([int]$field[0] -eq 46 -or $names.Contains($field)){continue}
+        $names.Add($field);$right.Add((Test-Number $definition.Members[$i].ResultReference));$broken.Add($false)
+    }
+    if($names.Count -eq 0){return 'function Show($x){ $x.ToString() }'}
+    [int]$widest=0
+    for([int]$i=0;$i -lt $names.Count;$i++){[int]$long=$names[$i].Length;if([int]$names[$i][0] -eq 35){$long=$long-1};if($long -gt $widest){$widest=$long}}
+    [string]$text='function Show($x){ "";'
+    if($names.Count -gt 4){
+        for([int]$i=0;$i -lt $names.Count;$i++){
+            [string]$head=$names[$i]
+            [bool]$bare=[int]$head[0] -eq 35
+            if($bare){$head=Get-Part $head 1 ($head.Length-1)}
+            while($head.Length -lt $widest){$head=$head+' '}
+            if($bare){$text=$text+' '''+$head+' : '';';continue}
+            $text=$text+' try{ '''+$head+' : ''+(Cell $x.'+$names[$i]+') }catch{ '''+$head+' : '' };'
+        }
+        return $text+' "" }'
+    }
+    [string]$heads=''
+    [string]$lines=''
+    [string]$cells=''
+    for([int]$i=0;$i -lt $names.Count;$i++){
+        [string]$n=Get-NumberText ([long]$i)
+        [string]$turn='Before'
+        [string]$cell='Cell'
+        if($broken[$i]){$cell='Point'}
+        # The last column needs nothing behind it.
+        if(-not $right[$i]){$turn='Behind';if($i -eq $names.Count-1){$turn='Alone'}}
+        $text=$text+' try{ $c'+$n+'='+$cell+' $x.'+$names[$i]+' }catch{ $c'+$n+'='''' };'
+        [string]$rule=''
+        while($rule.Length -lt $names[$i].Length){$rule=$rule+'-'}
+        if($i -ne 0){$heads=$heads+'+'' ''+';$lines=$lines+'+'' ''+';$cells=$cells+'+'' ''+'}
+        $heads=$heads+'('+$turn+' '''+$names[$i]+''' $c'+$n+'.Length)'
+        $lines=$lines+'('+$turn+' '''+$rule+''' $c'+$n+'.Length)'
+        $cells=$cells+'('+$turn+' $c'+$n+' '+(Get-NumberText ([long]$names[$i].Length))+')'
+    }
+    return $text+' '+$heads+'; '+$lines+'; '+$cells+'; "" }'
+}
 function Invoke-FarService{
     # What Invoke-Opener asks for.
     [OutputType([int])]
@@ -58153,6 +58293,12 @@ function Invoke-FarService{
     [ScriptShell]$shell=[ScriptLoose]::Shell
     if($ask[0] -ge 0L){
         $null=Open-Taken ([ScriptLoose]::Taken[$shell.Definitions[[int]$ask[0]].Taken-1])
+        $shell.Stay=1
+        $answer[0]=1L
+        return 1
+    }
+    if($ask[0] -eq -3L){
+        $shell.Listing=Get-Listing $shell $shell.Reach.Definition
         $shell.Stay=1
         $answer[0]=1L
         return 1
