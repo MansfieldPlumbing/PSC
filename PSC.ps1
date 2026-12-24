@@ -14359,57 +14359,70 @@ class PscDexImage {
 # Words are held in ulong and masked to 32 bits, so no sum ever overflows.
 class PscSha256 {
     static [ulong[]] $Rounds = [ulong[]]@(1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298)
-    static [ulong] Rotate([ulong]$Word,[int]$Count){
-        return (($Word -shr $Count) -bor ($Word -shl (32-$Count))) -band [ulong]4294967295
-    }
     static [byte[]] Hash([byte[]]$Data){
         if($null -eq $Data){throw [ArgumentNullException]::new('Data')}
+        [ulong[]]$state=[PscSha256]::Begin()
+        [int]$whole=$Data.Length-($Data.Length%64)
+        [PscSha256]::Add($state,$Data,$whole)
+        [byte[]]$rest=[byte[]]::new($Data.Length-$whole)
+        [Array]::Copy($Data,$whole,$rest,0,$rest.Length)
+        return [PscSha256]::End($state,$rest,[long]$Data.Length)
+    }
+    # The same for bytes that come in pieces: Begin, Add for every piece of whole 64s, and End with the rest and the length of all.
+    static [ulong[]] Begin(){
+        return [ulong[]]@(1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225)
+    }
+    static [void] Add([ulong[]]$State,[byte[]]$Data,[int]$Count){
         [ulong]$mask=4294967295
-        [ulong[]]$state=[ulong[]]@(1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225)
-        [long]$bits=[long]$Data.Length*8
-        [int]$padded=(($Data.Length+72) -shr 6) -shl 6
-        [byte[]]$message=[byte[]]::new($padded)
-        [Array]::Copy($Data,$message,$Data.Length)
-        $message[$Data.Length]=128
-        for([int]$i=0;$i -lt 8;$i++){$message[$padded-1-$i]=[byte](($bits -shr ($i*8)) -band 255)}
+        [ulong[]]$k=[PscSha256]::Rounds
         [ulong[]]$w=[ulong[]]::new(64)
-        for([int]$at=0;$at -lt $padded;$at+=64){
+        for([int]$at=0;$at -lt $Count;$at+=64){
             for([int]$t=0;$t -lt 16;$t++){
                 [int]$o=$at+$t*4
-                $w[$t]=([ulong]$message[$o] -shl 24) -bor ([ulong]$message[$o+1] -shl 16) -bor ([ulong]$message[$o+2] -shl 8) -bor [ulong]$message[$o+3]
+                $w[$t]=([ulong]$Data[$o] -shl 24) -bor ([ulong]$Data[$o+1] -shl 16) -bor ([ulong]$Data[$o+2] -shl 8) -bor [ulong]$Data[$o+3]
             }
+            # A word that stands twice in a ulong turns with a shift alone. What is left above 32 bits goes with the mask.
             for([int]$t=16;$t -lt 64;$t++){
-                [ulong]$early=$w[$t-15]
-                [ulong]$late=$w[$t-2]
-                [ulong]$s0=[PscSha256]::Rotate($early,7) -bxor [PscSha256]::Rotate($early,18) -bxor ($early -shr 3)
-                [ulong]$s1=[PscSha256]::Rotate($late,17) -bxor [PscSha256]::Rotate($late,19) -bxor ($late -shr 10)
+                [ulong]$early=$w[$t-15];[ulong]$late=$w[$t-2]
+                [ulong]$early2=$early -bor ($early -shl 32);[ulong]$late2=$late -bor ($late -shl 32)
+                [ulong]$s0=(($early2 -shr 7) -bxor ($early2 -shr 18) -bxor ($early -shr 3)) -band $mask
+                [ulong]$s1=(($late2 -shr 17) -bxor ($late2 -shr 19) -bxor ($late -shr 10)) -band $mask
                 $w[$t]=($w[$t-16]+$s0+$w[$t-7]+$s1) -band $mask
             }
-            [ulong]$a=$state[0];[ulong]$b=$state[1];[ulong]$c=$state[2];[ulong]$d=$state[3]
-            [ulong]$e=$state[4];[ulong]$f=$state[5];[ulong]$g=$state[6];[ulong]$h=$state[7]
+            [ulong]$a=$State[0];[ulong]$b=$State[1];[ulong]$c=$State[2];[ulong]$d=$State[3]
+            [ulong]$e=$State[4];[ulong]$f=$State[5];[ulong]$g=$State[6];[ulong]$h=$State[7]
             for([int]$t=0;$t -lt 64;$t++){
-                [ulong]$sum1=[PscSha256]::Rotate($e,6) -bxor [PscSha256]::Rotate($e,11) -bxor [PscSha256]::Rotate($e,25)
-                [ulong]$choose=($e -band $f) -bxor ((-bnot $e) -band $g)
-                [ulong]$first=($h+$sum1+$choose+[PscSha256]::Rounds[$t]+$w[$t]) -band $mask
-                [ulong]$sum0=[PscSha256]::Rotate($a,2) -bxor [PscSha256]::Rotate($a,13) -bxor [PscSha256]::Rotate($a,22)
+                [ulong]$e2=$e -bor ($e -shl 32);[ulong]$a2=$a -bor ($a -shl 32)
+                [ulong]$sum1=(($e2 -shr 6) -bxor ($e2 -shr 11) -bxor ($e2 -shr 25)) -band $mask
+                [ulong]$choose=$g -bxor ($e -band ($f -bxor $g))
+                [ulong]$first=($h+$sum1+$choose+$k[$t]+$w[$t]) -band $mask
+                [ulong]$sum0=(($a2 -shr 2) -bxor ($a2 -shr 13) -bxor ($a2 -shr 22)) -band $mask
                 [ulong]$major=($a -band $b) -bxor ($a -band $c) -bxor ($b -band $c)
-                [ulong]$second=($sum0+$major) -band $mask
                 $h=$g;$g=$f;$f=$e
                 $e=($d+$first) -band $mask
                 $d=$c;$c=$b;$b=$a
-                $a=($first+$second) -band $mask
+                $a=($first+$sum0+$major) -band $mask
             }
-            $state[0]=($state[0]+$a) -band $mask;$state[1]=($state[1]+$b) -band $mask
-            $state[2]=($state[2]+$c) -band $mask;$state[3]=($state[3]+$d) -band $mask
-            $state[4]=($state[4]+$e) -band $mask;$state[5]=($state[5]+$f) -band $mask
-            $state[6]=($state[6]+$g) -band $mask;$state[7]=($state[7]+$h) -band $mask
+            $State[0]=($State[0]+$a) -band $mask;$State[1]=($State[1]+$b) -band $mask
+            $State[2]=($State[2]+$c) -band $mask;$State[3]=($State[3]+$d) -band $mask
+            $State[4]=($State[4]+$e) -band $mask;$State[5]=($State[5]+$f) -band $mask
+            $State[6]=($State[6]+$g) -band $mask;$State[7]=($State[7]+$h) -band $mask
         }
+    }
+    static [byte[]] End([ulong[]]$State,[byte[]]$Rest,[long]$Length){
+        [long]$bits=$Length*8
+        [int]$padded=(($Rest.Length+72) -shr 6) -shl 6
+        [byte[]]$message=[byte[]]::new($padded)
+        [Array]::Copy($Rest,$message,$Rest.Length)
+        $message[$Rest.Length]=128
+        for([int]$i=0;$i -lt 8;$i++){$message[$padded-1-$i]=[byte](($bits -shr ($i*8)) -band 255)}
+        [PscSha256]::Add($State,$message,$padded)
         [byte[]]$digest=[byte[]]::new(32)
         for([int]$i=0;$i -lt 8;$i++){
-            $digest[$i*4]=[byte](($state[$i] -shr 24) -band 255)
-            $digest[$i*4+1]=[byte](($state[$i] -shr 16) -band 255)
-            $digest[$i*4+2]=[byte](($state[$i] -shr 8) -band 255)
-            $digest[$i*4+3]=[byte]($state[$i] -band 255)
+            $digest[$i*4]=[byte](($State[$i] -shr 24) -band 255)
+            $digest[$i*4+1]=[byte](($State[$i] -shr 16) -band 255)
+            $digest[$i*4+2]=[byte](($State[$i] -shr 8) -band 255)
+            $digest[$i*4+3]=[byte]($State[$i] -band 255)
         }
         return $digest
     }
@@ -14604,6 +14617,1246 @@ class PscRsa {
         $info.AddRange([PscRsa]::Element(3,$bits))
         return [PscRsa]::Element(0x30,$info.ToArray())
     }
+}
+
+# Protobuf is an outside wire form, and ScriptType says what stands in it. A message is a contract. Its fields are
+# storage members, and the type of a member says how the field is written: I32, I64, U32, U64, Bool and enums as
+# varints, F32 and F64 as four and eight bytes, and text, bytes and messages behind their length.
+class ProtobufField {
+    [int] $Number
+    [ScriptTypeMember] $Member
+    # The type of one occurrence. The member of a field that repeats has an array of it.
+    [ScriptTypeReference] $Each
+    [bool] $Repeated
+    # For a field that holds a message, what that message is.
+    [ProtobufContract] $Message
+    # How one occurrence is written: 0 a varint, 1 eight bytes, 2 behind a length, 5 four bytes.
+    [int] $Form
+    static [int] FormOf([ScriptTypeReference]$Type){
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::F32){return 5}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::F64){return 1}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::Text -or $Type.Kind -eq [ScriptTypeReferenceKind]::Array){return 2}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::I32 -or $Type.Kind -eq [ScriptTypeReferenceKind]::I64 -or $Type.Kind -eq [ScriptTypeReferenceKind]::U32 -or $Type.Kind -eq [ScriptTypeReferenceKind]::U64 -or $Type.Kind -eq [ScriptTypeReferenceKind]::Bool){return 0}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::Source){
+            if($Type.Definition.IsEnum){return 0}
+            return 2
+        }
+        throw [NotSupportedException]::new('Protobuf has no form for '+$Type.Spelling)
+    }
+    # A field that repeats may also stand packed, all its numbers behind one length.
+    static [bool] Takes([ProtobufField]$Field,[int]$Form){
+        return $Field.Form -eq $Form -or ($Field.Repeated -and $Form -eq 2)
+    }
+}
+class ProtobufContract {
+    [ScriptTypeReference] $Type
+    hidden [Collections.Generic.List[ProtobufField]] $Fields=[Collections.Generic.List[ProtobufField]]::new()
+    static [ScriptTypeReference] Scalar([ScriptTypeReferenceKind]$Kind){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=$Kind;$made.Spelling=$Kind.ToString();$made.Arguments=[ScriptTypeReference[]]::new(0)
+        return $made
+    }
+    static [ScriptTypeReference] ArrayOf([ScriptTypeReference]$Element,[int]$Rank){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=[ScriptTypeReferenceKind]::Array;$made.Element=$Element;$made.Rank=$Rank
+        $made.Spelling=$Element.Spelling+'[]';$made.Arguments=[ScriptTypeReference[]]::new(0)
+        return $made
+    }
+    static [ScriptTypeReference] Own([string]$Name){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=[ScriptTypeReferenceKind]::Source;$made.Spelling=$Name;$made.Arguments=[ScriptTypeReference[]]::new(0)
+        $made.Definition=[ScriptTypeContract]::new();$made.Definition.Name=$Name
+        $made.Definition.Members=[ScriptTypeMember[]]::new(0)
+        return $made
+    }
+    static [ProtobufContract] Create([string]$Name){
+        [ProtobufContract]$contract=[ProtobufContract]::new()
+        $contract.Type=[ProtobufContract]::Own($Name)
+        return $contract
+    }
+    [ProtobufField] Add([int]$Number,[string]$Name,[ScriptTypeReference]$Each,[bool]$Repeated){
+        if($Number -lt 1 -or $Number -gt 536870911 -or $null -ne $this.At($Number) -or $null -ne $this.Find($Name)){
+            throw [ArgumentException]::new('A field needs a number and a name of its own: '+$Name)
+        }
+        [ProtobufField]$field=[ProtobufField]::new()
+        $field.Number=$Number;$field.Each=$Each;$field.Repeated=$Repeated;$field.Form=[ProtobufField]::FormOf($Each)
+        [ScriptTypeMember]$member=[ScriptTypeMember]::new()
+        $member.Name=$Name;$member.ResultReference=$Each
+        if($Repeated){$member.ResultReference=[ProtobufContract]::ArrayOf($Each,1)}
+        $member.ResultType=$member.ResultReference.Spelling
+        $field.Member=$member
+        $this.Fields.Add($field)
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($this.Fields.Count)
+        for([int]$i=0;$i -lt $members.Length;$i++){$members[$i]=$this.Fields[$i].Member}
+        $this.Type.Definition.Members=$members
+        return $field
+    }
+    [ProtobufField] Add([int]$Number,[string]$Name,[ProtobufContract]$Message,[bool]$Repeated){
+        [ProtobufField]$field=$this.Add($Number,$Name,$Message.Type,$Repeated)
+        $field.Message=$Message
+        return $field
+    }
+    # The field of a number, or null.
+    [ProtobufField] At([int]$Number){
+        for([int]$i=0;$i -lt $this.Fields.Count;$i++){if($this.Fields[$i].Number -eq $Number){return $this.Fields[$i]}}
+        return $null
+    }
+    # The field of a name, or null.
+    [ProtobufField] Find([string]$Name){
+        for([int]$i=0;$i -lt $this.Fields.Count;$i++){if([string]::Equals($this.Fields[$i].Member.Name,$Name,[StringComparison]::Ordinal)){return $this.Fields[$i]}}
+        return $null
+    }
+}
+# The bytes that were acquired. A file stays where it is and is read a window at a time, so a tensor of many megabytes
+# is a place in it until someone asks for its bytes.
+class ProtobufSource {
+    [string] $Path
+    [int] $Length
+    hidden [IO.FileStream] $File
+    hidden [byte[]] $Window
+    hidden [int] $From
+    hidden [int] $Filled
+    hidden [byte[]] $Digest
+    static [ProtobufSource] Open([string]$Path){
+        [ProtobufSource]$source=[ProtobufSource]::new()
+        $source.Path=[IO.Path]::GetFullPath($Path)
+        $source.File=[IO.File]::OpenRead($source.Path)
+        [long]$size=$source.File.Length
+        # Protobuf itself ends at two gigabytes. Larger models keep their tensors in files beside it.
+        if($size -gt [int]::MaxValue){$source.File.Dispose();throw [IO.InvalidDataException]::new('A protobuf file has at most 2147483647 bytes: '+$source.Path)}
+        $source.Length=[int]$size
+        $source.Window=[byte[]]::new(65536)
+        return $source
+    }
+    static [ProtobufSource] Over([byte[]]$Bytes){
+        [ProtobufSource]$source=[ProtobufSource]::new()
+        $source.Path='';$source.Length=$Bytes.Length;$source.Window=$Bytes;$source.Filled=$Bytes.Length
+        return $source
+    }
+    # A number in words, the same in every country.
+    static [string] Figure([long]$Number){return [Convert]::ToString($Number,[Globalization.CultureInfo]::InvariantCulture)}
+    static [IO.InvalidDataException] Fault([string]$What,[int]$At){return [IO.InvalidDataException]::new($What+' at byte '+[ProtobufSource]::Figure($At))}
+    static [void] Close([ProtobufSource]$Source){
+        if($null -ne $Source.File){$Source.File.Dispose()}
+    }
+    hidden static [void] Fill([ProtobufSource]$Source,[byte[]]$Into,[int]$Offset,[int]$Count){
+        $Source.File.Position=$Offset
+        [int]$done=0
+        while($done -lt $Count){
+            [int]$more=$Source.File.Read($Into,$done,$Count-$done)
+            if($more -le 0){throw [IO.EndOfStreamException]::new('The file became shorter while it was read: '+$Source.Path)}
+            $done+=$more
+        }
+    }
+    static [byte] At([ProtobufSource]$Source,[int]$Offset){
+        [int]$place=$Offset-$Source.From
+        if($place -lt 0 -or $place -ge $Source.Filled){
+            if($Offset -lt 0 -or $Offset -ge $Source.Length){throw [ProtobufSource]::Fault('The data ends too early',$Source.Length)}
+            $Source.Filled=0
+            [int]$count=[Math]::Min($Source.Window.Length,$Source.Length-$Offset)
+            [ProtobufSource]::Fill($Source,$Source.Window,$Offset,$count)
+            $Source.From=$Offset;$Source.Filled=$count;$place=0
+        }
+        return $Source.Window[$place]
+    }
+    static [byte[]] Read([ProtobufSource]$Source,[int]$Offset,[int]$Count){
+        if($Offset -lt 0 -or $Count -lt 0 -or $Offset -gt $Source.Length-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
+        [byte[]]$bytes=[byte[]]::new($Count)
+        [int]$place=$Offset-$Source.From
+        if($place -ge 0 -and $place -le $Source.Filled-$Count){[Array]::Copy($Source.Window,$place,$bytes,0,$Count)}
+        else{[ProtobufSource]::Fill($Source,$bytes,$Offset,$Count)}
+        return $bytes
+    }
+    # What the bytes are called: SHA-256 over all of them, worked out when it is first asked for.
+    static [byte[]] Sha256([ProtobufSource]$Source){
+        if($null -eq $Source.Digest){
+            [ulong[]]$state=[PscSha256]::Begin()
+            [int]$at=0;[int]$whole=$Source.Length-($Source.Length%64)
+            while($at -lt $whole){
+                [byte[]]$part=[ProtobufSource]::Read($Source,$at,[Math]::Min(1048576,$whole-$at))
+                [PscSha256]::Add($state,$part,$part.Length);$at+=$part.Length
+            }
+            $Source.Digest=[PscSha256]::End($state,[ProtobufSource]::Read($Source,$whole,$Source.Length-$whole),[long]$Source.Length)
+        }
+        return $Source.Digest
+    }
+}
+# One field as it stands in the bytes, also when no contract knows it.
+class ProtobufPart {
+    [int] $Number
+    # 0 a varint, 1 eight bytes, 2 behind a length, 3 a group, 5 four bytes.
+    [int] $Form
+    # Null when the contract has no field of this number, or has one that is written in another form.
+    [ProtobufField] $Field
+    # Where the field begins, where its content begins and where it ends.
+    [int] $Start
+    [int] $Content
+    [int] $End
+    # The bits of a varint or of a number of four or eight bytes.
+    [long] $Bits
+    [ProtobufObject] $Object
+    # False when a number in front is spelled longer than it has to be.
+    [bool] $Shortest
+}
+class ProtobufCursor {
+    [ProtobufSource] $Source
+    [int] $At
+    [int] $End
+    # False when a varint since then took more bytes than its value needs, or holds more than 64 bits.
+    [bool] $Shortest
+    static [int] Width([long]$Bits){
+        if($Bits -lt 0){return 10}
+        [int]$width=1
+        while($Bits -ge 128){$Bits=$Bits -shr 7;$width++}
+        return $width
+    }
+    static [long] Varint([ProtobufCursor]$Cursor){
+        [long]$bits=0;[int]$begin=$Cursor.At
+        for([int]$shift=0;$shift -lt 70;$shift+=7){
+            if($Cursor.At -ge $Cursor.End){throw [ProtobufSource]::Fault('A number runs past its message',$begin)}
+            [int]$next=[int][ProtobufSource]::At($Cursor.Source,$Cursor.At);$Cursor.At++
+            if($shift -lt 64){$bits=$bits -bor ([long]($next -band 127) -shl $shift)}
+            if($next -lt 128){
+                if($Cursor.At-$begin -ne [ProtobufCursor]::Width($bits) -or ($shift -eq 63 -and $next -gt 1)){$Cursor.Shortest=$false}
+                return $bits
+            }
+        }
+        throw [ProtobufSource]::Fault('A number has more than ten bytes',$begin)
+    }
+    static [long] Fixed([ProtobufCursor]$Cursor,[int]$Count){
+        if($Cursor.End-$Cursor.At -lt $Count){throw [ProtobufSource]::Fault('A number runs past its message',$Cursor.At)}
+        [long]$bits=0
+        for([int]$i=0;$i -lt $Count;$i++){$bits=$bits -bor ([long][ProtobufSource]::At($Cursor.Source,$Cursor.At) -shl (8*$i));$Cursor.At++}
+        return $bits
+    }
+    # Reads what stands in front of a field and says where the field ends. A group ends with the mark of its own number.
+    static [ProtobufPart] Next([ProtobufCursor]$Cursor,[int]$Depth){
+        [ProtobufPart]$part=[ProtobufPart]::new()
+        $part.Start=$Cursor.At;$Cursor.Shortest=$true
+        [long]$mark=[ProtobufCursor]::Varint($Cursor)
+        if($mark -lt 8 -or $mark -gt 4294967295){throw [ProtobufSource]::Fault('There is no field',$part.Start)}
+        $part.Number=[int]($mark -shr 3);$part.Form=[int]($mark -band 7)
+        if($part.Form -eq 0){$part.Bits=[ProtobufCursor]::Varint($Cursor);$part.Content=$Cursor.At}
+        elseif($part.Form -eq 1){$part.Content=$Cursor.At;$part.Bits=[ProtobufCursor]::Fixed($Cursor,8)}
+        elseif($part.Form -eq 5){$part.Content=$Cursor.At;$part.Bits=[ProtobufCursor]::Fixed($Cursor,4)}
+        elseif($part.Form -eq 2){
+            [long]$length=[ProtobufCursor]::Varint($Cursor);$part.Content=$Cursor.At
+            if($length -lt 0 -or $length -gt $Cursor.End-$Cursor.At){throw [ProtobufSource]::Fault('A field runs past its message',$part.Start)}
+            $Cursor.At+=[int]$length
+        }
+        elseif($part.Form -eq 3){
+            $part.Content=$Cursor.At;[bool]$whole=$Cursor.Shortest
+            if($Depth -ge 100){throw [ProtobufSource]::Fault('Messages stand in each other more than 100 deep',$part.Start)}
+            [bool]$open=$true
+            while($open){
+                [ProtobufPart]$inner=[ProtobufCursor]::Next($Cursor,$Depth+1)
+                if($inner.Form -eq 4){
+                    if($inner.Number -ne $part.Number){throw [ProtobufSource]::Fault('A group has the end of another',$part.Start)}
+                    $open=$false
+                }
+            }
+            $Cursor.Shortest=$whole
+        }
+        elseif($part.Form -eq 4){$part.Content=$Cursor.At}
+        else{throw [ProtobufSource]::Fault('A field has an unknown form',$part.Start)}
+        $part.End=$Cursor.At;$part.Shortest=$Cursor.Shortest
+        return $part
+    }
+}
+# A message as it stands: every field in the order of the bytes, repeated ones and unknown ones included. What a file
+# leaves out is absent here and never a zero or an empty text.
+class ProtobufObject {
+    [ProtobufContract] $Contract
+    [ProtobufSource] $Source
+    [ProtobufObject] $Owner
+    [int] $Start
+    [int] $End
+    [Collections.Generic.List[ProtobufPart]] $Parts=[Collections.Generic.List[ProtobufPart]]::new()
+    static [ProtobufObject] Read([ProtobufContract]$Contract,[ProtobufSource]$Source){
+        return [ProtobufObject]::ReadAt($Contract,$Source,$null,0,$Source.Length,0)
+    }
+    hidden static [ProtobufObject] ReadAt([ProtobufContract]$Contract,[ProtobufSource]$Source,[ProtobufObject]$Owner,[int]$Start,[int]$End,[int]$Depth){
+        if($Depth -gt 100){throw [ProtobufSource]::Fault('Messages stand in each other more than 100 deep',$Start)}
+        [ProtobufObject]$message=[ProtobufObject]::new()
+        $message.Contract=$Contract;$message.Source=$Source;$message.Owner=$Owner;$message.Start=$Start;$message.End=$End
+        [ProtobufCursor]$cursor=[ProtobufCursor]::new()
+        $cursor.Source=$Source;$cursor.At=$Start;$cursor.End=$End
+        while($cursor.At -lt $End){
+            [ProtobufPart]$part=[ProtobufCursor]::Next($cursor,$Depth)
+            if($part.Form -eq 4){throw [ProtobufSource]::Fault('A group ends and none began',$part.Start)}
+            [ProtobufField]$field=$Contract.At($part.Number)
+            if($null -ne $field -and [ProtobufField]::Takes($field,$part.Form)){
+                $part.Field=$field
+                if($null -ne $field.Message){$part.Object=[ProtobufObject]::ReadAt($field.Message,$Source,$message,$part.Content,$part.End,$Depth+1)}
+            }
+            $message.Parts.Add($part)
+        }
+        return $message
+    }
+    # The field that a name stands for in this message. What reads many keeps the field, not the name.
+    [ProtobufField] Field([string]$Name){
+        [ProtobufField]$field=$this.Contract.Find($Name)
+        if($null -eq $field){throw [ArgumentException]::new($this.Contract.Type.Spelling+' has no field '+$Name)}
+        return $field
+    }
+    [ProtobufPart[]] All([ProtobufField]$Field){
+        [Collections.Generic.List[ProtobufPart]]$found=[Collections.Generic.List[ProtobufPart]]::new()
+        for([int]$i=0;$i -lt $this.Parts.Count;$i++){if([object]::ReferenceEquals($this.Parts[$i].Field,$Field)){$found.Add($this.Parts[$i])}}
+        return $found.ToArray()
+    }
+    # The last occurrence, which is the one that counts for a number or a text, or null.
+    [ProtobufPart] Last([ProtobufField]$Field){
+        for([int]$i=$this.Parts.Count-1;$i -ge 0;$i--){if([object]::ReferenceEquals($this.Parts[$i].Field,$Field)){return $this.Parts[$i]}}
+        return $null
+    }
+    [bool] Has([ProtobufField]$Field){return $null -ne $this.Last($Field)}
+    [byte[]] Bytes([ProtobufPart]$Part){return [ProtobufSource]::Read($this.Source,$Part.Content,$Part.End-$Part.Content)}
+    # A text, or null when the file has none. Bytes that are no UTF-8 are refused here and stay readable as bytes.
+    [string] Text([ProtobufField]$Field){
+        [ProtobufPart]$part=$this.Last($Field)
+        if($null -eq $part){return $null}
+        return $this.TextOf($part)
+    }
+    [string] TextOf([ProtobufPart]$Part){
+        [Text.UTF8Encoding]$encoding=[Text.UTF8Encoding]::new($false,$true)
+        try{return $encoding.GetString($this.Bytes($Part))}
+        catch{throw [ProtobufSource]::Fault('A text is no UTF-8',$Part.Content)}
+    }
+    [string[]] Texts([ProtobufField]$Field){
+        [ProtobufPart[]]$found=$this.All($Field)
+        [string[]]$texts=[string[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$texts[$i]=$this.TextOf($found[$i])}
+        return $texts
+    }
+    # The bits of each number: a whole number itself, and those of F32 and F64. Packed or not makes no difference.
+    [long[]] Numbers([ProtobufField]$Field){
+        if($null -ne $Field.Message -or $Field.Form -eq 2){throw [ArgumentException]::new($Field.Member.Name+' holds no numbers')}
+        [Collections.Generic.List[long]]$numbers=[Collections.Generic.List[long]]::new()
+        [ProtobufPart[]]$found=$this.All($Field)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            [ProtobufPart]$part=$found[$i]
+            if($part.Form -ne 2){$numbers.Add($part.Bits);continue}
+            [ProtobufCursor]$cursor=[ProtobufCursor]::new()
+            $cursor.Source=$this.Source;$cursor.At=$part.Content;$cursor.End=$part.End
+            while($cursor.At -lt $cursor.End){
+                if($Field.Form -eq 0){$numbers.Add([ProtobufCursor]::Varint($cursor))}
+                elseif($Field.Form -eq 1){$numbers.Add([ProtobufCursor]::Fixed($cursor,8))}
+                else{$numbers.Add([ProtobufCursor]::Fixed($cursor,4))}
+            }
+        }
+        return $numbers.ToArray()
+    }
+    # A whole number, or what to take when the file has none.
+    [long] Number([ProtobufField]$Field,[long]$Absent){
+        [long[]]$numbers=$this.Numbers($Field)
+        if($numbers.Length -eq 0){return $Absent}
+        return $numbers[$numbers.Length-1]
+    }
+    # The one message of a field, or null. Protobuf would run two together, which no longer says what either was.
+    [ProtobufObject] Object([ProtobufField]$Field){
+        [ProtobufPart[]]$found=$this.All($Field)
+        if($found.Length -eq 0){return $null}
+        if($found.Length -gt 1){throw [ProtobufSource]::Fault($this.Contract.Type.Spelling+' has more than one '+$Field.Member.Name,$this.Start)}
+        return $found[0].Object
+    }
+    [ProtobufObject[]] Objects([ProtobufField]$Field){
+        [ProtobufPart[]]$found=$this.All($Field)
+        [ProtobufObject[]]$objects=[ProtobufObject[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$objects[$i]=$found[$i].Object}
+        return $objects
+    }
+    # Every field below here that the contracts don't know. They are kept, and written back, like the others.
+    [ProtobufPart[]] Unknown(){
+        [Collections.Generic.List[ProtobufPart]]$found=[Collections.Generic.List[ProtobufPart]]::new()
+        [ProtobufObject]::AddUnknown($this,$found)
+        return $found.ToArray()
+    }
+    hidden static [void] AddUnknown([ProtobufObject]$Message,[Collections.Generic.List[ProtobufPart]]$Found){
+        for([int]$i=0;$i -lt $Message.Parts.Count;$i++){
+            [ProtobufPart]$part=$Message.Parts[$i]
+            if($null -eq $part.Field){$Found.Add($part)}
+            elseif($null -ne $part.Object){[ProtobufObject]::AddUnknown($part.Object,$Found)}
+        }
+    }
+    # Writes the message from what was read: marks, lengths and numbers are made anew, and only text, bytes and packed
+    # numbers are copied. A number that was spelled longer than it has to be keeps its own spelling.
+    [void] Write([IO.Stream]$Into){
+        for([int]$i=0;$i -lt $this.Parts.Count;$i++){
+            [ProtobufPart]$part=$this.Parts[$i]
+            if($part.Shortest){
+                [ProtobufObject]::WriteVarint($Into,([long]$part.Number -shl 3) -bor [long]$part.Form)
+                if($part.Form -eq 0){[ProtobufObject]::WriteVarint($Into,$part.Bits)}
+                elseif($part.Form -eq 1){[ProtobufObject]::WriteFixed($Into,$part.Bits,8)}
+                elseif($part.Form -eq 5){[ProtobufObject]::WriteFixed($Into,$part.Bits,4)}
+                elseif($part.Form -eq 2){
+                    [int]$length=$part.End-$part.Content
+                    if($null -ne $part.Object){$length=[ProtobufObject]::Size($part.Object)}
+                    [ProtobufObject]::WriteVarint($Into,[long]$length)
+                }
+            }
+            else{
+                [int]$front=$part.Content
+                if($part.Form -eq 1 -or $part.Form -eq 5){$front=$part.End}
+                [ProtobufObject]::Copy($this.Source,$part.Start,$front,$Into)
+            }
+            if($null -ne $part.Object){$part.Object.Write($Into)}
+            elseif($part.Form -eq 2 -or $part.Form -eq 3){[ProtobufObject]::Copy($this.Source,$part.Content,$part.End,$Into)}
+        }
+    }
+    hidden static [int] Size([ProtobufObject]$Message){
+        [int]$size=0
+        for([int]$i=0;$i -lt $Message.Parts.Count;$i++){
+            [ProtobufPart]$part=$Message.Parts[$i]
+            [int]$body=$part.End-$part.Content
+            if($null -ne $part.Object){$body=[ProtobufObject]::Size($part.Object)}
+            if($part.Shortest){
+                $size+=[ProtobufCursor]::Width(([long]$part.Number -shl 3) -bor [long]$part.Form)
+                if($part.Form -eq 0){$size+=[ProtobufCursor]::Width($part.Bits)}
+                elseif($part.Form -eq 2){$size+=[ProtobufCursor]::Width([long]$body)}
+            }
+            else{$size+=$part.Content-$part.Start}
+            $size+=$body
+        }
+        return $size
+    }
+    hidden static [void] WriteVarint([IO.Stream]$Into,[long]$Bits){
+        [int]$width=[ProtobufCursor]::Width($Bits)
+        for([int]$i=0;$i -lt $width;$i++){
+            [int]$next=[int](($Bits -shr (7*$i)) -band 127)
+            # The tenth byte of a number below zero has its one last bit.
+            if($i -eq 9){$next=1}
+            if($i -lt $width-1){$next=$next -bor 128}
+            $Into.WriteByte([byte]$next)
+        }
+    }
+    hidden static [void] WriteFixed([IO.Stream]$Into,[long]$Bits,[int]$Count){
+        for([int]$i=0;$i -lt $Count;$i++){$Into.WriteByte([byte](($Bits -shr (8*$i)) -band 255))}
+    }
+    hidden static [void] Copy([ProtobufSource]$Source,[int]$From,[int]$To,[IO.Stream]$Into){
+        while($From -lt $To){
+            [int]$count=[Math]::Min(1048576,$To-$From)
+            $Into.Write([ProtobufSource]::Read($Source,$From,$count),0,$count)
+            $From+=$count
+        }
+    }
+}
+
+# What ONNX calls the elements of a tensor. Those that ScriptType has are its own scalars. The others are definitions
+# of ONNX and stay themselves: a FLOAT16 is no F32, and nothing here turns one into the other.
+class OnnxElement {
+    [int] $Code
+    [string] $Name
+    # How much room one takes in raw bytes. Small ones share a byte. 0 for text.
+    [int] $Bits
+    [ScriptTypeReference] $Type
+}
+# Every message and field of onnx.proto, as contracts. The numbers are the format, the names are what onnx.proto calls them.
+class OnnxSchema {
+    static [OnnxSchema] $Known=[OnnxSchema]::new()
+    [OnnxElement[]] $Elements
+    [ProtobufContract] $Model=[ProtobufContract]::Create('Model')
+    [ProtobufContract] $Graph=[ProtobufContract]::Create('Graph')
+    [ProtobufContract] $Function=[ProtobufContract]::Create('Function')
+    [ProtobufContract] $Node=[ProtobufContract]::Create('Node')
+    [ProtobufContract] $Attribute=[ProtobufContract]::Create('Attribute')
+    [ProtobufContract] $Tensor=[ProtobufContract]::Create('Tensor')
+    [ProtobufContract] $SparseTensor=[ProtobufContract]::Create('SparseTensor')
+    [ProtobufContract] $ValueInfo=[ProtobufContract]::Create('ValueInfo')
+    [ProtobufContract] $Type=[ProtobufContract]::Create('Type')
+    [ProtobufContract] $TensorType=[ProtobufContract]::Create('TensorType')
+    [ProtobufContract] $SparseType=[ProtobufContract]::Create('SparseTensorType')
+    [ProtobufContract] $SequenceType=[ProtobufContract]::Create('SequenceType')
+    [ProtobufContract] $OptionalType=[ProtobufContract]::Create('OptionalType')
+    [ProtobufContract] $MapType=[ProtobufContract]::Create('MapType')
+    [ProtobufContract] $OpaqueType=[ProtobufContract]::Create('OpaqueType')
+    [ProtobufContract] $Shape=[ProtobufContract]::Create('Shape')
+    [ProtobufContract] $Dimension=[ProtobufContract]::Create('Dimension')
+    [ProtobufContract] $OperatorSet=[ProtobufContract]::Create('OperatorSet')
+    [ProtobufContract] $Entry=[ProtobufContract]::Create('Entry')
+    [ScriptTypeReference] $AttributeKind
+    # What holds values of other types, as definitions of ONNX.
+    [ScriptTypeReference] $Sequence=[ProtobufContract]::Own('Sequence')
+    [ScriptTypeReference] $Optional=[ProtobufContract]::Own('Optional')
+    [ScriptTypeReference] $Map=[ProtobufContract]::Own('Map')
+    [ScriptTypeReference] $Sparse=[ProtobufContract]::Own('SparseTensor')
+    [ScriptTypeReference] $Results=[ProtobufContract]::Own('Results')
+    # The fields that the reader below asks for, held once.
+    [ProtobufField] $ModelGraph
+    [ProtobufField] $ModelFunctions
+    [ProtobufField] $ModelSets
+    [ProtobufField] $GraphNodes
+    [ProtobufField] $GraphName
+    [ProtobufField] $GraphTensors
+    [ProtobufField] $GraphSparse
+    [ProtobufField] $GraphInputs
+    [ProtobufField] $GraphOutputs
+    [ProtobufField] $GraphValues
+    [ProtobufField] $FunctionName
+    [ProtobufField] $FunctionDomain
+    [ProtobufField] $FunctionOverload
+    [ProtobufField] $FunctionInputs
+    [ProtobufField] $FunctionOutputs
+    [ProtobufField] $FunctionNodes
+    [ProtobufField] $FunctionValues
+    [ProtobufField] $FunctionSets
+    [ProtobufField] $NodeInputs
+    [ProtobufField] $NodeOutputs
+    [ProtobufField] $NodeName
+    [ProtobufField] $NodeOperator
+    [ProtobufField] $NodeDomain
+    [ProtobufField] $NodeOverload
+    [ProtobufField] $NodeAttributes
+    [ProtobufField] $AttributeName
+    [ProtobufField] $AttributeRefers
+    [ProtobufField] $AttributeType
+    [ProtobufField] $AttributeGraph
+    [ProtobufField] $AttributeGraphs
+    [ProtobufField] $TensorName
+    [ProtobufField] $TensorDimensions
+    [ProtobufField] $TensorElement
+    [ProtobufField] $TensorRaw
+    [ProtobufField] $TensorSegment
+    [ProtobufField] $TensorFloats
+    [ProtobufField] $TensorWholes
+    [ProtobufField] $TensorTexts
+    [ProtobufField] $TensorLongs
+    [ProtobufField] $TensorDoubles
+    [ProtobufField] $TensorUnsigned
+    [ProtobufField] $TensorOutside
+    [ProtobufField] $TensorPlace
+    [ProtobufField] $SparseValues
+    [ProtobufField] $SparseDimensions
+    [ProtobufField] $ValueName
+    [ProtobufField] $ValueType
+    [ProtobufField] $TypeTensor
+    [ProtobufField] $TypeSequence
+    [ProtobufField] $TypeMap
+    [ProtobufField] $TypeOpaque
+    [ProtobufField] $TypeSparse
+    [ProtobufField] $TypeOptional
+    [ProtobufField] $TensorTypeElement
+    [ProtobufField] $TensorTypeShape
+    [ProtobufField] $SparseTypeElement
+    [ProtobufField] $SparseTypeShape
+    [ProtobufField] $SequenceElement
+    [ProtobufField] $OptionalElement
+    [ProtobufField] $MapKey
+    [ProtobufField] $MapValue
+    [ProtobufField] $OpaqueDomain
+    [ProtobufField] $OpaqueName
+    [ProtobufField] $ShapeDimensions
+    [ProtobufField] $DimensionValue
+    [ProtobufField] $DimensionName
+    [ProtobufField] $SetDomain
+    [ProtobufField] $SetVersion
+    [ProtobufField] $EntryKey
+    [ProtobufField] $EntryValue
+    hidden static [ScriptTypeReference] Enumeration([string]$Name,[string]$Row){
+        [string[]]$names=$Row.Split(' ')
+        [ScriptTypeReference]$made=[ProtobufContract]::Own($Name)
+        $made.Definition.IsEnum=$true;$made.Definition.EnumUnderlying=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I32)
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($names.Length)
+        [decimal[]]$values=[decimal[]]::new($names.Length)
+        for([int]$i=0;$i -lt $names.Length;$i++){
+            $members[$i]=[ScriptTypeMember]::new();$members[$i].Name=$names[$i];$members[$i].Static=$true;$members[$i].ResultReference=$made
+            $values[$i]=[decimal]::new($i)
+        }
+        $made.Definition.Members=$members;$made.Definition.EnumValues=$values
+        return $made
+    }
+    # A row is the format's own name for an element and its width in bits. Its place is its number.
+    hidden [void] Element([Collections.Generic.List[OnnxElement]]$Into,[string]$Row,[ScriptTypeReferenceKind]$Kind){
+        [string[]]$parts=$Row.Split(' ')
+        [string]$name=$parts[0]
+        [int]$bits=[int]::Parse($parts[1])
+        [OnnxElement]$element=[OnnxElement]::new()
+        $element.Code=$Into.Count;$element.Name=$name;$element.Bits=$bits
+        if($Kind -eq [ScriptTypeReferenceKind]::Source){
+            $element.Type=[ProtobufContract]::Own($name);$element.Type.Definition.IsValue=$true
+            if($bits -ge 8){$element.Type.Definition.OddBytes=[int]($bits/8)}
+        }
+        else{$element.Type=[ProtobufContract]::Scalar($Kind)}
+        $Into.Add($element)
+    }
+    hidden [OnnxElement[]] MakeElements(){
+        [Collections.Generic.List[OnnxElement]]$all=[Collections.Generic.List[OnnxElement]]::new()
+        [ScriptTypeReferenceKind]$own=[ScriptTypeReferenceKind]::Source
+        $this.Element($all,'UNDEFINED 0',[ScriptTypeReferenceKind]::Unresolved)
+        $this.Element($all,'FLOAT 32',[ScriptTypeReferenceKind]::F32)
+        $this.Element($all,'UINT8 8',[ScriptTypeReferenceKind]::U8)
+        $this.Element($all,'INT8 8',[ScriptTypeReferenceKind]::I8)
+        $this.Element($all,'UINT16 16',[ScriptTypeReferenceKind]::U16)
+        $this.Element($all,'INT16 16',[ScriptTypeReferenceKind]::I16)
+        $this.Element($all,'INT32 32',[ScriptTypeReferenceKind]::I32)
+        $this.Element($all,'INT64 64',[ScriptTypeReferenceKind]::I64)
+        $this.Element($all,'STRING 0',[ScriptTypeReferenceKind]::Text)
+        $this.Element($all,'BOOL 8',[ScriptTypeReferenceKind]::Bool)
+        $this.Element($all,'FLOAT16 16',$own)
+        $this.Element($all,'DOUBLE 64',[ScriptTypeReferenceKind]::F64)
+        $this.Element($all,'UINT32 32',[ScriptTypeReferenceKind]::U32)
+        $this.Element($all,'UINT64 64',[ScriptTypeReferenceKind]::U64)
+        $this.Element($all,'COMPLEX64 64',$own)
+        $this.Element($all,'COMPLEX128 128',$own)
+        $this.Element($all,'BFLOAT16 16',$own)
+        $this.Element($all,'FLOAT8E4M3FN 8',$own)
+        $this.Element($all,'FLOAT8E4M3FNUZ 8',$own)
+        $this.Element($all,'FLOAT8E5M2 8',$own)
+        $this.Element($all,'FLOAT8E5M2FNUZ 8',$own)
+        $this.Element($all,'UINT4 4',$own)
+        $this.Element($all,'INT4 4',$own)
+        $this.Element($all,'FLOAT4E2M1 4',$own)
+        $this.Element($all,'FLOAT8E8M0 8',$own)
+        $this.Element($all,'UINT2 2',$own)
+        $this.Element($all,'INT2 2',$own)
+        $this.Element($all,'FLOAT6E2M3 6',$own)
+        $this.Element($all,'FLOAT6E3M2 6',$own)
+        return $all.ToArray()
+    }
+    OnnxSchema(){
+        [ScriptTypeReference]$text=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Text)
+        [ScriptTypeReference]$bytes=[ProtobufContract]::ArrayOf([ProtobufContract]::Scalar([ScriptTypeReferenceKind]::U8),1)
+        [ScriptTypeReference]$i32=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I32)
+        [ScriptTypeReference]$i64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I64)
+        [ScriptTypeReference]$u64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::U64)
+        [ScriptTypeReference]$f32=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F32)
+        [ScriptTypeReference]$f64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F64)
+        $this.Elements=$this.MakeElements()
+        $this.AttributeKind=[OnnxSchema]::Enumeration('AttributeType','UNDEFINED FLOAT INT STRING TENSOR GRAPH FLOATS INTS STRINGS TENSORS GRAPHS SPARSE_TENSOR SPARSE_TENSORS TYPE_PROTO TYPE_PROTOS')
+        [ScriptTypeReference]$location=[OnnxSchema]::Enumeration('DataLocation','DEFAULT EXTERNAL')
+
+        $this.EntryKey=$this.Entry.Add(1,'key',$text,$false)
+        $this.EntryValue=$this.Entry.Add(2,'value',$text,$false)
+        $this.SetDomain=$this.OperatorSet.Add(1,'domain',$text,$false)
+        $this.SetVersion=$this.OperatorSet.Add(2,'version',$i64,$false)
+
+        $this.DimensionValue=$this.Dimension.Add(1,'dim_value',$i64,$false)
+        $this.DimensionName=$this.Dimension.Add(2,'dim_param',$text,$false)
+        $null=$this.Dimension.Add(3,'denotation',$text,$false)
+        $this.ShapeDimensions=$this.Shape.Add(1,'dim',$this.Dimension,$true)
+        $this.TensorTypeElement=$this.TensorType.Add(1,'elem_type',$i32,$false)
+        $this.TensorTypeShape=$this.TensorType.Add(2,'shape',$this.Shape,$false)
+        $this.SparseTypeElement=$this.SparseType.Add(1,'elem_type',$i32,$false)
+        $this.SparseTypeShape=$this.SparseType.Add(2,'shape',$this.Shape,$false)
+        $this.SequenceElement=$this.SequenceType.Add(1,'elem_type',$this.Type,$false)
+        $this.OptionalElement=$this.OptionalType.Add(1,'elem_type',$this.Type,$false)
+        $this.MapKey=$this.MapType.Add(1,'key_type',$i32,$false)
+        $this.MapValue=$this.MapType.Add(2,'value_type',$this.Type,$false)
+        $this.OpaqueDomain=$this.OpaqueType.Add(1,'domain',$text,$false)
+        $this.OpaqueName=$this.OpaqueType.Add(2,'name',$text,$false)
+        $this.TypeTensor=$this.Type.Add(1,'tensor_type',$this.TensorType,$false)
+        $this.TypeSequence=$this.Type.Add(4,'sequence_type',$this.SequenceType,$false)
+        $this.TypeMap=$this.Type.Add(5,'map_type',$this.MapType,$false)
+        $null=$this.Type.Add(6,'denotation',$text,$false)
+        $this.TypeOpaque=$this.Type.Add(7,'opaque_type',$this.OpaqueType,$false)
+        $this.TypeSparse=$this.Type.Add(8,'sparse_tensor_type',$this.SparseType,$false)
+        $this.TypeOptional=$this.Type.Add(9,'optional_type',$this.OptionalType,$false)
+
+        [ProtobufContract]$segment=[ProtobufContract]::Create('Segment')
+        $null=$segment.Add(1,'begin',$i64,$false)
+        $null=$segment.Add(2,'end',$i64,$false)
+        $this.TensorDimensions=$this.Tensor.Add(1,'dims',$i64,$true)
+        $this.TensorElement=$this.Tensor.Add(2,'data_type',$i32,$false)
+        $this.TensorSegment=$this.Tensor.Add(3,'segment',$segment,$false)
+        $this.TensorFloats=$this.Tensor.Add(4,'float_data',$f32,$true)
+        $this.TensorWholes=$this.Tensor.Add(5,'int32_data',$i32,$true)
+        $this.TensorTexts=$this.Tensor.Add(6,'string_data',$bytes,$true)
+        $this.TensorLongs=$this.Tensor.Add(7,'int64_data',$i64,$true)
+        $this.TensorName=$this.Tensor.Add(8,'name',$text,$false)
+        $this.TensorRaw=$this.Tensor.Add(9,'raw_data',$bytes,$false)
+        $this.TensorDoubles=$this.Tensor.Add(10,'double_data',$f64,$true)
+        $this.TensorUnsigned=$this.Tensor.Add(11,'uint64_data',$u64,$true)
+        $null=$this.Tensor.Add(12,'doc_string',$text,$false)
+        $this.TensorOutside=$this.Tensor.Add(13,'external_data',$this.Entry,$true)
+        $this.TensorPlace=$this.Tensor.Add(14,'data_location',$location,$false)
+        $null=$this.Tensor.Add(16,'metadata_props',$this.Entry,$true)
+        $this.SparseValues=$this.SparseTensor.Add(1,'values',$this.Tensor,$false)
+        $null=$this.SparseTensor.Add(2,'indices',$this.Tensor,$false)
+        $this.SparseDimensions=$this.SparseTensor.Add(3,'dims',$i64,$true)
+
+        $this.ValueName=$this.ValueInfo.Add(1,'name',$text,$false)
+        $this.ValueType=$this.ValueInfo.Add(2,'type',$this.Type,$false)
+        $null=$this.ValueInfo.Add(3,'doc_string',$text,$false)
+        $null=$this.ValueInfo.Add(4,'metadata_props',$this.Entry,$true)
+
+        $this.AttributeName=$this.Attribute.Add(1,'name',$text,$false)
+        $null=$this.Attribute.Add(2,'f',$f32,$false)
+        $null=$this.Attribute.Add(3,'i',$i64,$false)
+        $null=$this.Attribute.Add(4,'s',$bytes,$false)
+        $null=$this.Attribute.Add(5,'t',$this.Tensor,$false)
+        $this.AttributeGraph=$this.Attribute.Add(6,'g',$this.Graph,$false)
+        $null=$this.Attribute.Add(7,'floats',$f32,$true)
+        $null=$this.Attribute.Add(8,'ints',$i64,$true)
+        $null=$this.Attribute.Add(9,'strings',$bytes,$true)
+        $null=$this.Attribute.Add(10,'tensors',$this.Tensor,$true)
+        $this.AttributeGraphs=$this.Attribute.Add(11,'graphs',$this.Graph,$true)
+        $null=$this.Attribute.Add(13,'doc_string',$text,$false)
+        $null=$this.Attribute.Add(14,'tp',$this.Type,$false)
+        $null=$this.Attribute.Add(15,'type_protos',$this.Type,$true)
+        $this.AttributeType=$this.Attribute.Add(20,'type',$this.AttributeKind,$false)
+        $this.AttributeRefers=$this.Attribute.Add(21,'ref_attr_name',$text,$false)
+        $null=$this.Attribute.Add(22,'sparse_tensor',$this.SparseTensor,$false)
+        $null=$this.Attribute.Add(23,'sparse_tensors',$this.SparseTensor,$true)
+
+        [ProtobufContract]$group=[ProtobufContract]::Create('DeviceGroup')
+        $null=$group.Add(1,'key',$i64,$false)
+        $null=$group.Add(2,'value',$i64,$true)
+        [ProtobufContract]$simple=[ProtobufContract]::Create('SimpleShardedDimension')
+        $null=$simple.Add(1,'dim_value',$i64,$false)
+        $null=$simple.Add(2,'dim_param',$text,$false)
+        $null=$simple.Add(3,'num_shards',$i64,$false)
+        [ProtobufContract]$sharded=[ProtobufContract]::Create('ShardedDimension')
+        $null=$sharded.Add(1,'axis',$i64,$false)
+        $null=$sharded.Add(2,'simple_sharding',$simple,$true)
+        [ProtobufContract]$sharding=[ProtobufContract]::Create('Sharding')
+        $null=$sharding.Add(1,'tensor_name',$text,$false)
+        $null=$sharding.Add(2,'device',$i64,$true)
+        $null=$sharding.Add(3,'index_to_device_group_map',$group,$true)
+        $null=$sharding.Add(4,'sharded_dim',$sharded,$true)
+        [ProtobufContract]$placement=[ProtobufContract]::Create('NodeDevices')
+        $null=$placement.Add(1,'configuration_id',$text,$false)
+        $null=$placement.Add(2,'sharding_spec',$sharding,$true)
+        $null=$placement.Add(3,'pipeline_stage',$i32,$false)
+
+        $this.NodeInputs=$this.Node.Add(1,'input',$text,$true)
+        $this.NodeOutputs=$this.Node.Add(2,'output',$text,$true)
+        $this.NodeName=$this.Node.Add(3,'name',$text,$false)
+        $this.NodeOperator=$this.Node.Add(4,'op_type',$text,$false)
+        $this.NodeAttributes=$this.Node.Add(5,'attribute',$this.Attribute,$true)
+        $null=$this.Node.Add(6,'doc_string',$text,$false)
+        $this.NodeDomain=$this.Node.Add(7,'domain',$text,$false)
+        $this.NodeOverload=$this.Node.Add(8,'overload',$text,$false)
+        $null=$this.Node.Add(9,'metadata_props',$this.Entry,$true)
+        $null=$this.Node.Add(10,'device_configurations',$placement,$true)
+
+        [ProtobufContract]$annotation=[ProtobufContract]::Create('TensorAnnotation')
+        $null=$annotation.Add(1,'tensor_name',$text,$false)
+        $null=$annotation.Add(2,'quant_parameter_tensor_names',$this.Entry,$true)
+        $this.GraphNodes=$this.Graph.Add(1,'node',$this.Node,$true)
+        $this.GraphName=$this.Graph.Add(2,'name',$text,$false)
+        $this.GraphTensors=$this.Graph.Add(5,'initializer',$this.Tensor,$true)
+        $null=$this.Graph.Add(10,'doc_string',$text,$false)
+        $this.GraphInputs=$this.Graph.Add(11,'input',$this.ValueInfo,$true)
+        $this.GraphOutputs=$this.Graph.Add(12,'output',$this.ValueInfo,$true)
+        $this.GraphValues=$this.Graph.Add(13,'value_info',$this.ValueInfo,$true)
+        $null=$this.Graph.Add(14,'quantization_annotation',$annotation,$true)
+        $this.GraphSparse=$this.Graph.Add(15,'sparse_initializer',$this.SparseTensor,$true)
+        $null=$this.Graph.Add(16,'metadata_props',$this.Entry,$true)
+
+        $this.FunctionName=$this.Function.Add(1,'name',$text,$false)
+        $this.FunctionInputs=$this.Function.Add(4,'input',$text,$true)
+        $this.FunctionOutputs=$this.Function.Add(5,'output',$text,$true)
+        $null=$this.Function.Add(6,'attribute',$text,$true)
+        $this.FunctionNodes=$this.Function.Add(7,'node',$this.Node,$true)
+        $null=$this.Function.Add(8,'doc_string',$text,$false)
+        $this.FunctionSets=$this.Function.Add(9,'opset_import',$this.OperatorSet,$true)
+        $this.FunctionDomain=$this.Function.Add(10,'domain',$text,$false)
+        $null=$this.Function.Add(11,'attribute_proto',$this.Attribute,$true)
+        $this.FunctionValues=$this.Function.Add(12,'value_info',$this.ValueInfo,$true)
+        $this.FunctionOverload=$this.Function.Add(13,'overload',$text,$false)
+        $null=$this.Function.Add(14,'metadata_props',$this.Entry,$true)
+
+        [ProtobufContract]$training=[ProtobufContract]::Create('Training')
+        $null=$training.Add(1,'initialization',$this.Graph,$false)
+        $null=$training.Add(2,'algorithm',$this.Graph,$false)
+        $null=$training.Add(3,'initialization_binding',$this.Entry,$true)
+        $null=$training.Add(4,'update_binding',$this.Entry,$true)
+        [ProtobufContract]$devices=[ProtobufContract]::Create('Devices')
+        $null=$devices.Add(1,'name',$text,$false)
+        $null=$devices.Add(2,'num_devices',$i32,$false)
+        $null=$devices.Add(3,'device',$text,$true)
+        $null=$this.Model.Add(1,'ir_version',$i64,$false)
+        $null=$this.Model.Add(2,'producer_name',$text,$false)
+        $null=$this.Model.Add(3,'producer_version',$text,$false)
+        $null=$this.Model.Add(4,'domain',$text,$false)
+        $null=$this.Model.Add(5,'model_version',$i64,$false)
+        $null=$this.Model.Add(6,'doc_string',$text,$false)
+        $this.ModelGraph=$this.Model.Add(7,'graph',$this.Graph,$false)
+        $this.ModelSets=$this.Model.Add(8,'opset_import',$this.OperatorSet,$true)
+        $null=$this.Model.Add(14,'metadata_props',$this.Entry,$true)
+        $null=$this.Model.Add(20,'training_info',$training,$true)
+        $this.ModelFunctions=$this.Model.Add(25,'functions',$this.Function,$true)
+        $null=$this.Model.Add(26,'configuration',$devices,$true)
+    }
+    # The element of a code. A code that came after this list is kept as what it is, unresolved, with its number.
+    static [OnnxElement] ElementOf([long]$Code){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        if($Code -ge 0 -and $Code -lt $schema.Elements.Length){return $schema.Elements[[int]$Code]}
+        [OnnxElement]$element=[OnnxElement]::new()
+        $element.Code=[int]$Code;$element.Name='element '+[ProtobufSource]::Figure($Code)
+        $element.Type=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Unresolved);$element.Type.Spelling=$element.Name
+        return $element
+    }
+}
+# The type of a value: what it holds, and how far it goes in each direction. A direction has a number, a name that the
+# exporter gave it, or '?'. Null directions mean that the file doesn't even say how many there are.
+class OnnxType {
+    [ScriptTypeReference] $Reference
+    [string[]] $Dimensions
+    hidden static [OnnxType] Tensor([OnnxElement]$Element,[string[]]$Dimensions){
+        [OnnxType]$type=[OnnxType]::new()
+        $type.Dimensions=$Dimensions
+        [int]$rank=-1
+        if($null -ne $Dimensions){$rank=$Dimensions.Length}
+        $type.Reference=[ProtobufContract]::ArrayOf($Element.Type,$rank)
+        if($rank -lt 0){$type.Reference.Spelling=$Element.Type.Spelling+'[...]'}
+        elseif($rank -eq 0){$type.Reference.Spelling=$Element.Type.Spelling}
+        else{$type.Reference.Spelling=$Element.Type.Spelling+'['+[string]::Join(',',$Dimensions)+']'}
+        return $type
+    }
+    hidden static [string[]] Directions([ProtobufObject]$Shape){
+        if($null -eq $Shape){return $null}
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [ProtobufObject[]]$found=$Shape.Objects($schema.ShapeDimensions)
+        [string[]]$names=[string[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            # One of the two counts, and where a file has both it is the later one.
+            [ProtobufPart]$number=$found[$i].Last($schema.DimensionValue);[ProtobufPart]$name=$found[$i].Last($schema.DimensionName)
+            if($null -ne $number -and ($null -eq $name -or $number.Start -gt $name.Start)){$names[$i]=[ProtobufSource]::Figure($number.Bits)}
+            elseif($null -ne $name){$names[$i]=$found[$i].TextOf($name);if($names[$i].Length -eq 0){$names[$i]='?'}}
+            else{$names[$i]='?'}
+        }
+        return $names
+    }
+    hidden static [OnnxType] Holding([ScriptTypeReference]$Holder,[OnnxType[]]$Inner){
+        [OnnxType]$type=[OnnxType]::new()
+        $type.Reference=[ScriptTypeReference]::new();$type.Reference.Kind=[ScriptTypeReferenceKind]::Generic
+        $type.Reference.Element=$Holder
+        [ScriptTypeReference[]]$arguments=[ScriptTypeReference[]]::new($Inner.Length)
+        [string[]]$names=[string[]]::new($Inner.Length)
+        for([int]$i=0;$i -lt $Inner.Length;$i++){$arguments[$i]=$Inner[$i].Reference;$names[$i]=$Inner[$i].Reference.Spelling}
+        $type.Reference.Arguments=$arguments;$type.Reference.Spelling=$Holder.Spelling+'['+[string]::Join(',',$names)+']'
+        return $type
+    }
+    static [OnnxType] Unknown(){
+        [OnnxType]$type=[OnnxType]::new()
+        $type.Reference=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Unresolved);$type.Reference.Spelling='?'
+        return $type
+    }
+    static [OnnxType] Of([ProtobufObject]$Type){
+        if($null -eq $Type){return [OnnxType]::Unknown()}
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [ProtobufObject]$inner=$Type.Object($schema.TypeTensor)
+        if($null -ne $inner){return [OnnxType]::Tensor([OnnxSchema]::ElementOf($inner.Number($schema.TensorTypeElement,0)),[OnnxType]::Directions($inner.Object($schema.TensorTypeShape)))}
+        $inner=$Type.Object($schema.TypeSequence)
+        if($null -ne $inner){return [OnnxType]::Holding($schema.Sequence,[OnnxType[]]@([OnnxType]::Of($inner.Object($schema.SequenceElement))))}
+        $inner=$Type.Object($schema.TypeOptional)
+        if($null -ne $inner){return [OnnxType]::Holding($schema.Optional,[OnnxType[]]@([OnnxType]::Of($inner.Object($schema.OptionalElement))))}
+        $inner=$Type.Object($schema.TypeMap)
+        if($null -ne $inner){
+            [OnnxType]$key=[OnnxType]::new();$key.Reference=[OnnxSchema]::ElementOf($inner.Number($schema.MapKey,0)).Type
+            return [OnnxType]::Holding($schema.Map,[OnnxType[]]@($key,[OnnxType]::Of($inner.Object($schema.MapValue))))
+        }
+        $inner=$Type.Object($schema.TypeSparse)
+        if($null -ne $inner){return [OnnxType]::Holding($schema.Sparse,[OnnxType[]]@([OnnxType]::Tensor([OnnxSchema]::ElementOf($inner.Number($schema.SparseTypeElement,0)),[OnnxType]::Directions($inner.Object($schema.SparseTypeShape)))))}
+        [OnnxType]$other=[OnnxType]::Unknown()
+        $inner=$Type.Object($schema.TypeOpaque)
+        if($null -ne $inner){$other.Reference.Spelling='Opaque '+$inner.Text($schema.OpaqueDomain)+'.'+$inner.Text($schema.OpaqueName)}
+        return $other
+    }
+}
+# A tensor that stands in the file, or beside it. Its numbers stay where they are until someone asks for them.
+class OnnxTensor {
+    [ProtobufObject] $Object
+    [string] $Name
+    [OnnxElement] $Element
+    [long[]] $Dimensions
+    [OnnxType] $Type
+    # The numbers are in a file of their own. The entries say which file, from where and how much, in the model's words.
+    [bool] $Outside
+    static [OnnxTensor] Of([ProtobufObject]$Tensor){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxTensor]$made=[OnnxTensor]::new()
+        $made.Object=$Tensor;$made.Name=$Tensor.Text($schema.TensorName)
+        $made.Element=[OnnxSchema]::ElementOf($Tensor.Number($schema.TensorElement,0))
+        $made.Dimensions=$Tensor.Numbers($schema.TensorDimensions)
+        $made.Outside=$Tensor.Number($schema.TensorPlace,0) -eq 1
+        $made.Type=[OnnxType]::Tensor($made.Element,[OnnxTensor]::Words($made.Dimensions))
+        return $made
+    }
+    hidden static [string[]] Words([long[]]$Numbers){
+        [string[]]$words=[string[]]::new($Numbers.Length)
+        for([int]$i=0;$i -lt $words.Length;$i++){$words[$i]=[ProtobufSource]::Figure($Numbers[$i])}
+        return $words
+    }
+    # How many elements the dimensions make.
+    [long] Count(){
+        [long]$count=1
+        for([int]$i=0;$i -lt $this.Dimensions.Length;$i++){
+            if($this.Dimensions[$i] -lt 0){throw [IO.InvalidDataException]::new('A tensor with a direction below zero: '+$this.Name)}
+            $count=$count*$this.Dimensions[$i]
+        }
+        return $count
+    }
+    # An entry about the file beside the model: location, offset, length or checksum. Null when there is none.
+    [string] Entry([string]$Key){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [ProtobufObject[]]$entries=$this.Object.Objects($schema.TensorOutside)
+        for([int]$i=0;$i -lt $entries.Length;$i++){
+            if([string]::Equals($entries[$i].Text($schema.EntryKey),$Key,[StringComparison]::Ordinal)){return $entries[$i].Text($schema.EntryValue)}
+        }
+        return $null
+    }
+    hidden [long] EntryNumber([string]$Key,[long]$Absent){
+        [string]$text=$this.Entry($Key)
+        if([string]::IsNullOrEmpty($text)){return $Absent}
+        [long]$number=0
+        if(![long]::TryParse($text,[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$number)){throw [IO.InvalidDataException]::new("The $Key of tensor $($this.Name) is no number: $text")}
+        return $number
+    }
+    # The file beside the model that has the numbers. A model may only name files in or below its own directory.
+    [string] File(){
+        if(!$this.Outside){return $null}
+        [string]$location=$this.Entry('location')
+        if([string]::IsNullOrEmpty($location) -or $this.Object.Source.Path.Length -eq 0){throw [IO.InvalidDataException]::new('No file is named for tensor '+$this.Name)}
+        [string]$beside=[IO.Path]::GetDirectoryName($this.Object.Source.Path)
+        [string]$path=[IO.Path]::GetFullPath([IO.Path]::Combine($beside,$location))
+        [string]$below=[IO.Path]::GetRelativePath($beside,$path)
+        if([IO.Path]::IsPathRooted($location) -or [IO.Path]::IsPathRooted($below) -or $below -ceq '..' -or $below.StartsWith('../',[StringComparison]::Ordinal) -or $below.StartsWith('..\',[StringComparison]::Ordinal)){
+            throw [IO.InvalidDataException]::new("Tensor $($this.Name) names a file outside the model's directory: $location")
+        }
+        return $path
+    }
+    # Whether the numbers stand as raw bytes, in the model or beside it, and not in a field of numbers.
+    [bool] Raw(){return $this.Outside -or $this.Object.Has([OnnxSchema]::Known.TensorRaw)}
+    # How many raw bytes there are.
+    [long] Size(){
+        if($this.Outside){
+            [long]$from=$this.EntryNumber('offset',0)
+            [long]$length=$this.EntryNumber('length',-1)
+            [long]$there=[IO.FileInfo]::new($this.File()).Length
+            if($length -lt 0){$length=$there-$from}
+            if($from -gt $there -or $length -lt 0 -or $length -gt $there-$from){throw [IO.InvalidDataException]::new("The file of tensor $($this.Name) is shorter than the model says")}
+            return $length
+        }
+        [ProtobufPart]$part=$this.Object.Last([OnnxSchema]::Known.TensorRaw)
+        if($null -eq $part){return -1}
+        return [long]($part.End-$part.Content)
+    }
+    # Raw bytes as they are kept, lowest byte first, from a place in the tensor on. Nothing else of it is read.
+    [byte[]] Bytes([long]$From,[int]$Count){
+        if(!$this.Raw()){throw [InvalidOperationException]::new("Tensor $($this.Name) has its numbers in a field and not as bytes")}
+        if($From -lt 0 -or $Count -lt 0 -or $From -gt $this.Size()-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
+        if(!$this.Outside){return [ProtobufSource]::Read($this.Object.Source,$this.Object.Last([OnnxSchema]::Known.TensorRaw).Content+[int]$From,$Count)}
+        [byte[]]$bytes=[byte[]]::new($Count)
+        [IO.FileStream]$file=[IO.File]::OpenRead($this.File())
+        try{
+            $file.Position=$this.EntryNumber('offset',0)+$From
+            [int]$done=0
+            while($done -lt $Count){
+                [int]$more=$file.Read($bytes,$done,$Count-$done)
+                if($more -le 0){throw [IO.EndOfStreamException]::new("The file of tensor $($this.Name) became shorter while it was read")}
+                $done+=$more
+            }
+        }finally{$file.Dispose()}
+        return $bytes
+    }
+}
+# A value of a graph: what one node makes, or what the graph is given, and all nodes that use it.
+class OnnxValue {
+    [string] $Name
+    [OnnxGraph] $Graph
+    [OnnxType] $Type
+    # What the graph says of the value itself, or null.
+    [ProtobufObject] $Object
+    # What makes it: a node, or null for what the graph is given or has.
+    [OnnxNode] $Maker
+    [OnnxTensor] $Tensor
+    [Collections.Generic.List[OnnxNode]] $Users=[Collections.Generic.List[OnnxNode]]::new()
+    [string] ToString(){return $this.Name+' '+$this.Type.Reference.Spelling}
+}
+# A call of an operator.
+class OnnxNode {
+    [ProtobufObject] $Object
+    [OnnxGraph] $Graph
+    [int] $Index
+    [string] $Name
+    [string] $Operator
+    # The domain in its usual words: the operators of ONNX itself have an empty one in the file.
+    [string] $Domain
+    # The version of the operator set that this graph imports for the domain, or -1 when it imports none.
+    [long] $Version
+    # Null stands for an input or output that the node leaves out.
+    [OnnxValue[]] $Inputs
+    [OnnxValue[]] $Outputs
+    # The graphs that it runs, such as the two of an If.
+    [Collections.Generic.List[OnnxGraph]] $Bodies=[Collections.Generic.List[OnnxGraph]]::new()
+    # The function of the model that it calls, or null.
+    [OnnxGraph] $Function
+    [ProtobufObject[]] Attributes(){return $this.Object.Objects([OnnxSchema]::Known.NodeAttributes)}
+    [ProtobufObject] Attribute([string]$Name){
+        [ProtobufObject[]]$all=$this.Attributes()
+        for([int]$i=0;$i -lt $all.Length;$i++){if([string]::Equals($all[$i].Text([OnnxSchema]::Known.AttributeName),$Name,[StringComparison]::Ordinal)){return $all[$i]}}
+        return $null
+    }
+    hidden static [ScriptTypeReference[]] TypesOf([OnnxValue[]]$Values){
+        [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new($Values.Length)
+        for([int]$i=0;$i -lt $types.Length;$i++){
+            if($null -eq $Values[$i]){$types[$i]=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::NoValue);$types[$i].Spelling='none'}
+            else{$types[$i]=$Values[$i].Type.Reference}
+        }
+        return $types
+    }
+    # The call as ScriptType has an operation: its values are the parameters, with their types, and where the node stands
+    # in which bytes is its source, as for any other member.
+    [ScriptTypeMember] Member(){
+        [ScriptTypeMember]$member=[ScriptTypeMember]::new()
+        $member.Operation=$true;$member.Name=$this.Operator
+        $member.Declaration=$this.Domain+'.'+$this.Operator+' '+[ProtobufSource]::Figure($this.Version)
+        $member.ParameterReferences=[OnnxNode]::TypesOf($this.Inputs)
+        $member.ParameterNames=[string[]]::new($this.Inputs.Length);$member.ParameterTypes=[string[]]::new($this.Inputs.Length)
+        for([int]$i=0;$i -lt $this.Inputs.Length;$i++){
+            $member.ParameterNames[$i]='';$member.ParameterTypes[$i]=$member.ParameterReferences[$i].Spelling
+            if($null -ne $this.Inputs[$i]){$member.ParameterNames[$i]=$this.Inputs[$i].Name}
+        }
+        [ScriptTypeReference[]]$results=[OnnxNode]::TypesOf($this.Outputs)
+        if($results.Length -eq 0){$member.ResultReference=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::NoValue)}
+        elseif($results.Length -eq 1){$member.ResultReference=$results[0]}
+        else{
+            $member.ResultReference=[ScriptTypeReference]::new();$member.ResultReference.Kind=[ScriptTypeReferenceKind]::Generic
+            $member.ResultReference.Element=[OnnxSchema]::Known.Results;$member.ResultReference.Arguments=$results
+            [string[]]$names=[string[]]::new($results.Length)
+            for([int]$i=0;$i -lt $names.Length;$i++){$names[$i]=$results[$i].Spelling}
+            $member.ResultReference.Spelling=[string]::Join(' and ',$names)
+        }
+        $member.ResultType=$member.ResultReference.Spelling
+        $member.SourceFile=$this.Object.Source.Path;$member.SourceSha256=[ProtobufSource]::Sha256($this.Object.Source);$member.SourceOffset=$this.Object.Start
+        return $member
+    }
+    [string] ToString(){return $this.Operator+' '+$this.Name}
+}
+# A graph with its values bound: the main one, the body of a node, or a function of the model.
+class OnnxGraph {
+    [ProtobufObject] $Object
+    [OnnxModel] $Model
+    # The graph that this one stands in. A name that is not found here is looked for there.
+    [OnnxGraph] $Outer
+    [string] $Name
+    # For a function, the domain that it extends and which of several of its name it is. Null for a graph.
+    [string] $Domain
+    [string] $Overload
+    [ProtobufObject[]] $Sets
+    [OnnxNode[]] $Nodes
+    [OnnxValue[]] $Inputs
+    [OnnxValue[]] $Outputs
+    [Collections.Generic.List[OnnxTensor]] $Tensors=[Collections.Generic.List[OnnxTensor]]::new()
+    [Collections.Generic.List[OnnxValue]] $Values=[Collections.Generic.List[OnnxValue]]::new()
+    hidden [Collections.Generic.Dictionary[string,OnnxValue]] $Names=[Collections.Generic.Dictionary[string,OnnxValue]]::new([StringComparer]::Ordinal)
+    # What does not fit together, in words, with the byte where it stands. The graph is kept all the same.
+    [Collections.Generic.List[string]] $Faults=[Collections.Generic.List[string]]::new()
+    hidden [void] Fault([string]$What,[ProtobufObject]$Where){$this.Faults.Add($What+' at byte '+[ProtobufSource]::Figure($Where.Start))}
+    # The value of a name here, or in the graphs around, or null.
+    [OnnxValue] Find([string]$Name){
+        [OnnxGraph]$graph=$this;[OnnxValue]$value=$null
+        while($null -ne $graph){
+            if($graph.Names.TryGetValue($Name,[ref]$value)){return $value}
+            $graph=$graph.Outer
+        }
+        return $null
+    }
+    hidden [OnnxValue] Own([string]$Name){
+        [OnnxValue]$value=$null
+        if($this.Names.TryGetValue($Name,[ref]$value)){return $value}
+        $value=[OnnxValue]::new();$value.Name=$Name;$value.Graph=$this;$value.Type=[OnnxType]::Unknown()
+        $this.Names.Add($Name,$value);$this.Values.Add($value)
+        return $value
+    }
+    hidden [OnnxValue] Declare([ProtobufObject]$Info){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxValue]$value=$this.Own([OnnxGraph]::Word($Info.Text($schema.ValueName)))
+        if($null -eq $value.Object){$value.Object=$Info;$value.Type=[OnnxType]::Of($Info.Object($schema.ValueType))}
+        return $value
+    }
+    hidden static [string] Word([string]$Text){
+        if($null -eq $Text){return ''}
+        return $Text
+    }
+    static [string] DomainOf([string]$Domain){
+        if([string]::IsNullOrEmpty($Domain)){return 'ai.onnx'}
+        return $Domain
+    }
+    # The version of the operator set of a domain that counts here, or -1.
+    [long] VersionOf([string]$Domain){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        for([int]$i=0;$i -lt $this.Sets.Length;$i++){
+            if([string]::Equals([OnnxGraph]::DomainOf($this.Sets[$i].Text($schema.SetDomain)),$Domain,[StringComparison]::Ordinal)){return $this.Sets[$i].Number($schema.SetVersion,0)}
+        }
+        return -1
+    }
+    hidden static [OnnxGraph] Read([OnnxModel]$Model,[OnnxGraph]$Outer,[ProtobufObject]$Object,[ProtobufObject[]]$Sets){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxGraph]$graph=[OnnxGraph]::new()
+        $graph.Object=$Object;$graph.Model=$Model;$graph.Outer=$Outer;$graph.Sets=$Sets;$graph.Name=$Object.Text($schema.GraphName)
+        [ProtobufObject[]]$found=$Object.Objects($schema.GraphInputs)
+        $graph.Inputs=[OnnxValue[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$graph.Inputs[$i]=$graph.Declare($found[$i])}
+        $found=$Object.Objects($schema.GraphValues)
+        for([int]$i=0;$i -lt $found.Length;$i++){$null=$graph.Declare($found[$i])}
+        # An output may be a value from around, so its name is bound after the nodes.
+        $found=$Object.Objects($schema.GraphTensors)
+        for([int]$i=0;$i -lt $found.Length;$i++){$graph.Hold([OnnxTensor]::Of($found[$i]))}
+        $found=$Object.Objects($schema.GraphSparse)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            [ProtobufObject]$numbers=$found[$i].Object($schema.SparseValues)
+            if($null -eq $numbers){$graph.Fault('A sparse tensor has no values',$found[$i]);continue}
+            [OnnxTensor]$tensor=[OnnxTensor]::Of($numbers)
+            [OnnxValue]$value=$graph.Own([OnnxGraph]::Word($tensor.Name))
+            $value.Tensor=$tensor;$graph.Tensors.Add($tensor)
+            $value.Type=[OnnxType]::Holding($schema.Sparse,[OnnxType[]]@([OnnxType]::Tensor($tensor.Element,[OnnxTensor]::Words($found[$i].Numbers($schema.SparseDimensions)))))
+        }
+        $graph.Bind($Object.Objects($schema.GraphNodes))
+        $found=$Object.Objects($schema.GraphOutputs)
+        $graph.Outputs=[OnnxValue[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            [string]$word=[OnnxGraph]::Word($found[$i].Text($schema.ValueName))
+            [OnnxValue]$value=$graph.Find($word)
+            if($null -eq $value){$graph.Fault('Nothing makes the output '+$word,$found[$i])}
+            if($null -eq $value -or [object]::ReferenceEquals($value.Graph,$graph)){$value=$graph.Declare($found[$i])}
+            $graph.Outputs[$i]=$value
+        }
+        return $graph
+    }
+    hidden static [OnnxGraph] ReadFunction([OnnxModel]$Model,[ProtobufObject]$Object){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxGraph]$graph=[OnnxGraph]::new()
+        $graph.Object=$Object;$graph.Model=$Model;$graph.Sets=$Object.Objects($schema.FunctionSets)
+        $graph.Name=$Object.Text($schema.FunctionName);$graph.Domain=[OnnxGraph]::DomainOf($Object.Text($schema.FunctionDomain));$graph.Overload=[OnnxGraph]::Word($Object.Text($schema.FunctionOverload))
+        [string[]]$words=$Object.Texts($schema.FunctionInputs)
+        $graph.Inputs=[OnnxValue[]]::new($words.Length)
+        for([int]$i=0;$i -lt $words.Length;$i++){$graph.Inputs[$i]=$graph.Own($words[$i])}
+        [ProtobufObject[]]$found=$Object.Objects($schema.FunctionValues)
+        for([int]$i=0;$i -lt $found.Length;$i++){$null=$graph.Declare($found[$i])}
+        $graph.Bind($Object.Objects($schema.FunctionNodes))
+        $words=$Object.Texts($schema.FunctionOutputs)
+        $graph.Outputs=[OnnxValue[]]::new($words.Length)
+        for([int]$i=0;$i -lt $words.Length;$i++){
+            if($null -eq $graph.Find($words[$i])){$graph.Fault('Nothing makes the output '+$words[$i]+' of the function',$Object)}
+            $graph.Outputs[$i]=$graph.Own($words[$i])
+        }
+        return $graph
+    }
+    hidden [void] Hold([OnnxTensor]$Tensor){
+        [OnnxValue]$value=$this.Own([OnnxGraph]::Word($Tensor.Name))
+        if($null -ne $value.Tensor){$this.Fault('A second tensor has the name '+$value.Name,$Tensor.Object)}
+        $value.Tensor=$Tensor;$this.Tensors.Add($Tensor)
+        if($value.Type.Reference.Kind -eq [ScriptTypeReferenceKind]::Unresolved){$value.Type=$Tensor.Type}
+    }
+    # Nodes stand in the order in which they may run, so what a node uses was made before it.
+    hidden [void] Bind([ProtobufObject[]]$Found){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        $this.Nodes=[OnnxNode[]]::new($Found.Length)
+        for([int]$i=0;$i -lt $Found.Length;$i++){
+            [ProtobufObject]$message=$Found[$i];[OnnxNode]$node=[OnnxNode]::new()
+            $node.Object=$message;$node.Graph=$this;$node.Index=$i;$node.Name=[OnnxGraph]::Word($message.Text($schema.NodeName))
+            $node.Operator=[OnnxGraph]::Word($message.Text($schema.NodeOperator));$node.Domain=[OnnxGraph]::DomainOf($message.Text($schema.NodeDomain))
+            $node.Version=$this.VersionOf($node.Domain)
+            [string[]]$words=$message.Texts($schema.NodeInputs)
+            $node.Inputs=[OnnxValue[]]::new($words.Length)
+            for([int]$k=0;$k -lt $words.Length;$k++){
+                if($words[$k].Length -eq 0){continue}
+                [OnnxValue]$value=$this.Find($words[$k])
+                if($null -eq $value -or ($null -eq $value.Maker -and $null -eq $value.Tensor -and [object]::ReferenceEquals($value.Graph,$this) -and ![OnnxGraph]::Among($this.Inputs,$value))){
+                    $this.Fault('Nothing makes the input '+$words[$k]+' before the node',$message)
+                    $value=$this.Own($words[$k])
+                }
+                $node.Inputs[$k]=$value;$value.Users.Add($node)
+            }
+            [ProtobufObject[]]$attributes=$node.Attributes()
+            for([int]$k=0;$k -lt $attributes.Length;$k++){
+                [ProtobufObject]$body=$attributes[$k].Object($schema.AttributeGraph)
+                if($null -ne $body){$node.Bodies.Add([OnnxGraph]::Read($this.Model,$this,$body,$this.Sets))}
+                [ProtobufObject[]]$bodies=$attributes[$k].Objects($schema.AttributeGraphs)
+                for([int]$b=0;$b -lt $bodies.Length;$b++){$node.Bodies.Add([OnnxGraph]::Read($this.Model,$this,$bodies[$b],$this.Sets))}
+            }
+            $words=$message.Texts($schema.NodeOutputs)
+            $node.Outputs=[OnnxValue[]]::new($words.Length)
+            for([int]$k=0;$k -lt $words.Length;$k++){
+                if($words[$k].Length -eq 0){continue}
+                [OnnxValue]$value=$this.Own($words[$k])
+                if($null -ne $value.Maker -or $null -ne $value.Tensor -or [OnnxGraph]::Among($this.Inputs,$value)){$this.Fault($words[$k]+' is made a second time by the node',$message)}
+                $value.Maker=$node;$node.Outputs[$k]=$value
+            }
+            $this.Nodes[$i]=$node
+        }
+    }
+    hidden static [bool] Among([OnnxValue[]]$Values,[OnnxValue]$Value){
+        for([int]$i=0;$i -lt $Values.Length;$i++){if([object]::ReferenceEquals($Values[$i],$Value)){return $true}}
+        return $false
+    }
+    # The graph as a contract: what it is given, has and returns are its storage, and its calls are its operations.
+    [ScriptTypeContract] Contract(){
+        [ScriptTypeContract]$contract=[ScriptTypeContract]::new()
+        $contract.Name=[OnnxGraph]::Word($this.Name);$contract.Source=$this.Object.Source.Path
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($this.Values.Count+$this.Nodes.Length)
+        [byte[]]$digest=[ProtobufSource]::Sha256($this.Object.Source)
+        for([int]$i=0;$i -lt $this.Values.Count;$i++){
+            [OnnxValue]$value=$this.Values[$i];[ScriptTypeMember]$member=[ScriptTypeMember]::new()
+            $member.Name=$value.Name;$member.ResultReference=$value.Type.Reference;$member.ResultType=$value.Type.Reference.Spelling
+            [ProtobufObject]$from=$value.Object
+            if($null -eq $from -and $null -ne $value.Tensor){$from=$value.Tensor.Object}
+            if($null -eq $from -and $null -ne $value.Maker){$from=$value.Maker.Object}
+            if($null -ne $from){$member.SourceFile=$from.Source.Path;$member.SourceSha256=$digest;$member.SourceOffset=$from.Start}
+            $members[$i]=$member
+        }
+        for([int]$i=0;$i -lt $this.Nodes.Length;$i++){$members[$this.Values.Count+$i]=$this.Nodes[$i].Member()}
+        $contract.Members=$members
+        return $contract
+    }
+}
+# A model file: its message as it stands, and its graphs with their values bound.
+class OnnxModel {
+    [ProtobufSource] $Source
+    [ProtobufObject] $Object
+    [OnnxGraph] $Graph
+    [OnnxGraph[]] $Functions
+    static [OnnxModel] Open([string]$Path){
+        [ProtobufSource]$file=[ProtobufSource]::Open($Path)
+        try{return [OnnxModel]::Read($file)}catch{[ProtobufSource]::Close($file);throw}
+    }
+    static [OnnxModel] Read([ProtobufSource]$Source){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxModel]$model=[OnnxModel]::new()
+        $model.Source=$Source;$model.Object=[ProtobufObject]::Read($schema.Model,$Source)
+        [ProtobufObject]$main=$model.Object.Object($schema.ModelGraph)
+        if($null -eq $main){throw [IO.InvalidDataException]::new('There is no graph in '+$Source.Path)}
+        [ProtobufObject[]]$found=$model.Object.Objects($schema.ModelFunctions)
+        $model.Functions=[OnnxGraph[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$model.Functions[$i]=[OnnxGraph]::ReadFunction($model,$found[$i])}
+        $model.Graph=[OnnxGraph]::Read($model,$null,$main,$model.Object.Objects($schema.ModelSets))
+        if($found.Length -gt 0){
+            for([int]$i=0;$i -lt $found.Length;$i++){$model.Link($model.Functions[$i])}
+            $model.Link($model.Graph)
+        }
+        return $model
+    }
+    hidden [void] Link([OnnxGraph]$Graph){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        for([int]$i=0;$i -lt $Graph.Nodes.Length;$i++){
+            [OnnxNode]$node=$Graph.Nodes[$i];[string]$overload=[OnnxGraph]::Word($node.Object.Text($schema.NodeOverload))
+            for([int]$k=0;$k -lt $this.Functions.Length;$k++){
+                [OnnxGraph]$function=$this.Functions[$k]
+                if([string]::Equals($function.Name,$node.Operator,[StringComparison]::Ordinal) -and [string]::Equals($function.Domain,$node.Domain,[StringComparison]::Ordinal) -and [string]::Equals($function.Overload,$overload,[StringComparison]::Ordinal)){$node.Function=$function;break}
+            }
+            for([int]$k=0;$k -lt $node.Bodies.Count;$k++){$this.Link($node.Bodies[$k])}
+        }
+    }
+    # Every graph of the model with those inside it, and the functions.
+    [OnnxGraph[]] Graphs(){
+        [Collections.Generic.List[OnnxGraph]]$all=[Collections.Generic.List[OnnxGraph]]::new()
+        [OnnxModel]::AddGraphs($this.Graph,$all)
+        for([int]$i=0;$i -lt $this.Functions.Length;$i++){[OnnxModel]::AddGraphs($this.Functions[$i],$all)}
+        return $all.ToArray()
+    }
+    hidden static [void] AddGraphs([OnnxGraph]$Graph,[Collections.Generic.List[OnnxGraph]]$All){
+        $All.Add($Graph)
+        for([int]$i=0;$i -lt $Graph.Nodes.Length;$i++){for([int]$k=0;$k -lt $Graph.Nodes[$i].Bodies.Count;$k++){[OnnxModel]::AddGraphs($Graph.Nodes[$i].Bodies[$k],$All)}}
+    }
+    [void] Save([string]$Path){
+        # The model reads its bytes from its own file, so that file can't be written at the same time.
+        if([string]::Equals([IO.Path]::GetFullPath($Path),$this.Source.Path,[StringComparison]::Ordinal)){throw [IO.IOException]::new('A model is saved under another name than its own.')}
+        [IO.FileStream]$file=[IO.File]::Create($Path)
+        try{$this.Object.Write($file)}finally{$file.Dispose()}
+    }
+    [void] Close(){[ProtobufSource]::Close($this.Source)}
 }
 
 # Settings: the settings contract of an app, declared once in the app's own script as a function named Settings whose
@@ -19713,6 +20966,8 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexPool','PscDexImage'),@())
     [PscFacultyUnit]::new('Sha256','PscSha256',@('PscSha256'),@())
     [PscFacultyUnit]::new('Rsa','PscRsa',@('PscRsa'),@('Sha256'))
+    [PscFacultyUnit]::new('Protobuf','ProtobufObject',@('ProtobufField','ProtobufContract','ProtobufSource','ProtobufPart','ProtobufCursor','ProtobufObject'),@('HandleTable','ScriptType','Sha256'))
+    [PscFacultyUnit]::new('Onnx','OnnxModel',@('OnnxElement','OnnxSchema','OnnxType','OnnxTensor','OnnxValue','OnnxNode','OnnxGraph','OnnxModel'),@('HandleTable','ScriptType','Sha256','Protobuf'))
     [PscFacultyUnit]::new('Settings','PscSettingsContract',@('PscSettingKind','PscSetting','PscSettingsContract'),@())
     [PscFacultyUnit]::new('SettingsReader','PscSettingsReader',@('PscSettingsReader'),@('Settings'))
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
