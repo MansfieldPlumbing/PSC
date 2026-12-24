@@ -12175,6 +12175,10 @@ class ScriptLoose{
     static [int]$MeetingEntry
     # The place of the function that makes exceptions, from 1. See Get-Raiser.
     static [int]$Raiser
+    # What an object does that no class of it says otherwise: Equals and GetHashCode, by name, as places from 1.
+    static [Collections.Generic.Dictionary[string,int]]$Usual
+    # The objects that stand for types, by the numbers of the types.
+    static [Collections.Generic.Dictionary[int,long]]$TypeObjects
     # The kind of number, the kind of a text, NoReferent for nothing, or Source for whatever else.
     [ScriptTypeReferenceKind]$Kind
     [long]$Bits
@@ -12211,6 +12215,11 @@ class ScriptLoose{
     [int]$Row
     [ScriptTypeReference]$Plain
 }
+class ScriptBlob{
+    # Bytes of an image that code reads where they stand.
+    [long[]]$Words
+    [int]$Size
+}
 class ScriptAssembly{
     # An assembly of .NET that a runspace took in: its image, and its classes by their rows in the metadata. A class is there once
     # something has named it.
@@ -12235,6 +12244,8 @@ class ScriptAssembly{
     [Collections.Generic.List[string]]$Asked
     # What the methods behind its tokens are here, as far as they have a meaning of their own. See Get-KnownCall.
     [Collections.Generic.Dictionary[int,string]]$Known
+    # What the image holds behind its fields, by row.
+    [Collections.Generic.Dictionary[int,ScriptBlob]]$Blobs
     # Why a type stays out, once somebody asked.
     [string[]]$Reasons
     # A small one is compiled at once, and says what is not ready.
@@ -12244,6 +12255,8 @@ class ScriptMeeting{
     # A call through an interface. It keeps the class it met last and where the code for that one starts, as a ScriptSite does.
     [ScriptTaken]$Face
     [int]$At
+    # Or a method that every object has, by its name.
+    [string]$Word
     [long[]]$Last
     [Collections.Generic.Dictionary[long,long]]$Known
 }
@@ -51643,6 +51656,30 @@ function Find-Stated{
     }
     return -1
 }
+function Find-ListMeeting{
+    # The method of an array behind one of an interface. .NET keeps those with a type in a class of their own, whose methods are given
+    # the type of the elements, and System.Array has the others.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[ScriptTaken]$face,[int]$at)
+    [ScriptAssembly]$core=Find-Core $shell
+    if($null -eq $core){return -1}
+    $null=Open-Taken $face
+    if($null -eq $face.Given){
+        [ScriptTaken]$array=Find-Taken $core (Find-NamedRow $core 'System.Array')
+        if($null -eq $array){return -1}
+        return Find-Meeting $array $face $at
+    }
+    [ScriptTaken]$helper=Find-Taken $core (Find-NamedRow $core 'System.SZArrayHelper')
+    if($null -eq $helper -or $null -eq $face.Methods[$at]){return -1}
+    $null=Open-Taken $helper
+    [PscCliMethodDeclaration]$wanted=[PscCliMethodDeclaration]$face.Methods[$at]
+    for([int]$i=0;$i -lt $helper.Methods.Length;$i++){
+        if($null -eq $helper.Methods[$i]){continue}
+        [PscCliMethodDeclaration]$one=[PscCliMethodDeclaration]$helper.Methods[$i]
+        if($one.Name -ceq $wanted.Name -and $one.Parameters.Length -eq $wanted.Parameters.Length){return Find-MadeMethod $helper $i $face.Given}
+    }
+    return -1
+}
 function Invoke-MeetingService{
     # Where the code starts that this object has for a call through an interface. Below zero stands a text that says what is wrong.
     [OutputType([long])]
@@ -51655,10 +51692,16 @@ function Invoke-MeetingService{
     else{
         [string]$name='An array or a text'
         [int]$place=-1
-        if(($word -band 255L) -eq 1L){
-            [ScriptDefinition]$definition=$shell.Definitions[[int]($word -shr 8)]
-            $name=$definition.Name
-            if($definition.Taken -ne 0){$place=Find-Meeting ([ScriptLoose]::Taken[$definition.Taken-1]) $meeting.Face $meeting.At}
+        if($null -ne $meeting.Word){$place=Find-Answer $shell $object $meeting.Word}
+        else{
+            [ScriptTypeReference]$type=Get-TrueType $shell (New-ClrType 'object') $object
+            if(Test-Box $shell $type){$type=(Get-Definition $shell $type).Item}
+            $name=Get-TypeWord $type
+            if(Test-List $type){$place=Find-ListMeeting $shell $type $meeting.Face $meeting.At}
+            else{
+                [ScriptTaken]$class=Get-ItsTaken $shell $type
+                if($null -ne $class){$place=Find-Meeting $class $meeting.Face $meeting.At}
+            }
         }
         if($place -ge 0){
             $code=$shell.Space+[long]$shell.Functions[$place].At
@@ -51666,7 +51709,7 @@ function Invoke-MeetingService{
         }
         $shell.Stay=1
         [ScriptLoose]::Floor=Get-PscNativeMark
-        if($place -lt 0){return 0L-(Get-TextPlace $shell ($name+' has nothing for '+$meeting.Face.Definition.Name+' here.'))}
+        if($place -lt 0){return 0L-(Get-TextPlace $shell ($name+' has nothing here for this call through an interface.'))}
     }
     $meeting.Last[0]=$word;$meeting.Last[1]=$code
     return $code
@@ -53257,6 +53300,7 @@ function Use-Value{
     [ScriptTypeReference]$from=Get-Value $draft $node $stack $register $down
     if($draft.Fault.Length -ne 0){return 0}
     if(-not (Test-Stands $from $type)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $from)+' as '+(Get-TypeWord $type));return 0}
+    if((Test-Type $from ([ScriptTypeReferenceKind]::I64)) -and (Test-Type (Get-StackType $type) ([ScriptTypeReferenceKind]::I32))){$null=Add-Step $draft 'movsxd' $register $register 0L 0 0}
     if((Test-Place $from) -ne (Test-Place $type)){return Add-Shifted $draft $register (Test-Place $from)}
     return Limit-Value $draft $register $type
 }
@@ -53275,6 +53319,9 @@ function Test-Stands{
     [ScriptTypeReference]$wide=Get-StackType $type
     if(Test-SameType $from $wide){return $true}
     # A reference to a place reads what stands there as whatever it says. An address and a reference turn into each other.
+    # Between an int and an address the front goes or comes.
+    if((Test-Type $from ([ScriptTypeReferenceKind]::I64)) -and (Test-Type $wide ([ScriptTypeReferenceKind]::I32))){return $true}
+    if((Test-Type $from ([ScriptTypeReferenceKind]::I32)) -and (Test-Type $wide ([ScriptTypeReferenceKind]::I64))){return $true}
     if((Test-Place $from) -and ((Test-Place $wide) -or (Test-Type $wide ([ScriptTypeReferenceKind]::I64)))){return $true}
     if((Test-Place $wide) -and (Test-Type $from ([ScriptTypeReferenceKind]::I64))){return $true}
     if((Test-Place $from) -or (Test-Place $wide) -or (Test-Struct $from) -or (Test-Struct $wide)){return $false}
@@ -53676,37 +53723,242 @@ function Add-CilElement{
     $null=Add-Step $draft 'cmp64' 1 6 0L 0 0
     return Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 10 $node)
 }
-function Add-Limited{
-    # The object of the next call stands in a place whose type a parameter names. A reference is taken out of it, a number becomes
-    # an object, since only object has methods for it here.
+function Find-Core{
+    # The assembly that has object and the numbers, or nothing.
+    [OutputType([ScriptAssembly])]
+    param([ScriptShell]$shell)
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){if([ScriptLoose]::Assemblies[$i].Core){return [ScriptLoose]::Assemblies[$i]}}
+    return $null
+}
+function Get-CoreName{
+    # What .NET calls a type of STS that has no class of its own, or nothing.
+    [OutputType([string])]
+    param([ScriptTypeReference]$type)
+    if((Test-List $type) -or (Test-AnyArray $type)){return 'System.Array'}
+    if(Test-Object $type){return 'System.Object'}
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::Text,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I8,[ScriptTypeReferenceKind]::I16)
+    [string[]]$names=[string[]]@('Int32','String','Char','Boolean','Int64','Byte','Double','UInt16','UInt32','UInt64','SByte','Int16')
+    for([int]$i=0;$i -lt $kinds.Length;$i++){if(Test-Type $type $kinds[$i]){return 'System.'+$names[$i]}}
+    return ''
+}
+function Get-ItsTaken{
+    # The class of an assembly behind any type: its own, or the one of the core library that .NET has for a number, a text or an array.
+    [OutputType([ScriptTaken])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    if($null -eq $type){return $null}
+    if(-not (Test-Enum $type) -and ((Test-Definition $type) -or (Test-Struct $type) -or (Test-Interface $type))){
+        [ScriptDefinition]$own=Get-Definition $shell $type
+        if($null -eq $own -or $own.Taken -eq 0){return $null}
+        return [ScriptLoose]::Taken[$own.Taken-1]
+    }
+    [ScriptAssembly]$core=Find-Core $shell
+    if($null -eq $core){return $null}
+    [string]$name=Get-CoreName (Get-Under $type)
+    if($name.Length -eq 0){return $null}
+    return Find-Taken $core (Find-NamedRow $core $name)
+}
+function Find-Virtual{
+    # The method by which a class answers for one that every object has, by its place, or -1.
     [OutputType([int])]
-    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token)
+    param([ScriptTaken]$class,[string]$word)
+    [int]$wants=0
+    if($word -ceq 'Equals'){$wants=1}
+    while($null -ne $class){
+        $null=Open-Taken $class
+        for([int]$i=0;$i -lt $class.Methods.Length;$i++){
+            if($null -eq $class.Methods[$i] -or $class.Places[$i] -lt 0){continue}
+            [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$class.Methods[$i]
+            if($method.Name -cne $word -or $method.Parameters.Length -ne $wants -or ($method.Attributes -band [Reflection.MethodAttributes]::Virtual) -eq 0){continue}
+            if(($method.Attributes -band [Reflection.MethodAttributes]::NewSlot) -ne 0){continue}
+            if($wants -eq 1){if([int]$method.Parameters[0].Kind -ne 28){continue}}
+            return $class.Places[$i]
+        }
+        $class=$class.Above
+    }
+    return -1
+}
+function Find-MadeMeeting{
+    # The same as Find-Meeting for a method that is given types.
+    [OutputType([int])]
+    param([ScriptTaken]$class,[ScriptTaken]$face,[int]$at,[ScriptTypeReference[]]$given)
+    $null=Open-Taken $class
+    $null=Open-Taken $face
+    [PscCliMethodDeclaration]$wanted=[PscCliMethodDeclaration]$face.Methods[$at]
+    if($null -eq $wanted){return -1}
+    [ScriptTaken]$level=$class
+    while($null -ne $level){
+        $reader=Get-Metadata $level.From
+        foreach($handle in $reader.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($level.Row)).GetMethodImplementations()){
+            $stated=$reader.GetMethodImplementation($handle)
+            [ScriptFound]$meant=Find-FarMember $level.Scope ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodDeclaration))
+            if($null -eq $meant){continue}
+            if($meant.At -ne $at -or -not [object]::ReferenceEquals($meant.Class,$face)){continue}
+            [ScriptFound]$body=Find-FarMember $level.Scope ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodBody))
+            if($null -ne $body){return Find-MadeMethod $body.Class $body.At $given}
+        }
+        for([int]$i=0;$i -lt $level.Methods.Length;$i++){
+            if($null -eq $level.Methods[$i]){continue}
+            [PscCliMethodDeclaration]$one=[PscCliMethodDeclaration]$level.Methods[$i]
+            if($one.Name -ceq $wanted.Name -and $one.GenericArity -eq $wanted.GenericArity -and $one.Parameters.Length -eq $wanted.Parameters.Length){return Find-MadeMethod $level $i $given}
+        }
+        $level=$level.Above
+    }
+    if($null -eq $wanted.Cil){return -1}
+    return Find-MadeMethod $face $at $given
+}
+function Get-Usual{
+    # The place of what every object does by itself: it is the same as itself alone, and its number is where it stands. A value is the
+    # same as one of its type with the same members, and its number comes from those.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$word,[bool]$value)
+    [string]$key=$word
+    if($value){$key='.'+$word}
+    if($null -eq [ScriptLoose]::Usual){[ScriptLoose]::Usual=[Collections.Generic.Dictionary[string,int]]::new()}
+    if([ScriptLoose]::Usual.ContainsKey($key)){return [ScriptLoose]::Usual[$key]-1}
+    [bool]$same=$word -ceq 'Equals'
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    [ScriptFunction]$part=[ScriptFunction]::new()
+    $part.Name='Get-'+$word;$part.Text='';$part.Objects=$true;$part.Calls=[int[]]::new(0)
+    $part.Return=New-Type ([ScriptTypeReferenceKind]::I32)
+    if($same){$part.Return=New-Type ([ScriptTypeReferenceKind]::Bool);$part.Parameters=[string[]]@('this','other');$part.ParameterTypes=[ScriptTypeReference[]]@($object,$object)}
+    else{$part.Parameters=[string[]]@('this');$part.ParameterTypes=[ScriptTypeReference[]]@($object)}
+    [int]$place=$shell.FunctionCount
+    $shell.Functions[$place]=$part
+    $shell.FunctionCount=$place+1
+    $part.At=$shell.Used
+    $shell.Used=$shell.Used+16
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $draft.Return=$part.Return;$draft.Source='';$draft.Own=$part;$draft.OwnPlace=$place;$draft.Method=$true;$draft.ParameterCount=$part.Parameters.Length
+    $draft.Whole=New-Node 'Function' 0 0
+    for([int]$i=0;$i -lt $part.Parameters.Length;$i++){
+        [ScriptNode]$given=New-Node 'Parameter' 0 0
+        $given.Name=$part.Parameters[$i]
+        $null=Add-Name $draft $given $object ($i+1)
+        $part.Method=$given
+    }
+    [int]$no=New-Label $draft
+    [int]$yes=New-Label $draft
+    [int]$next=New-Label $draft
+    $null=Add-Variable $draft 'load64-stack' 6 0
+    if($same){
+        $null=Add-Variable $draft 'load64-stack' 7 1
+        $null=Add-Step $draft 'cmp64' 6 7 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $yes
+        if($value){
+            $null=Add-Step $draft 'test64' 7 7 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $no
+            $null=Add-Memory $draft 'load64-base' 0 6 0
+            $null=Add-Memory $draft 'load64-base' 2 7 0
+            $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $no
+        }
+    }
+    if($value){
+        # r8 counts the bytes behind the two words in front, r9 is the number so far.
+        $null=Add-Memory $draft 'load64-base' 8 6 8
+        $null=Add-Constant $draft 9 17L
+        $null=Add-Step $draft 'label' 0 0 0L 4 $next
+        $null=Add-Step $draft 'add64-imm8' 8 0 (-8L) 0 0
+        $null=Add-Constant $draft 1 16L
+        $null=Add-Step $draft 'cmp64' 8 1 0L 0 0
+        $null=Add-Step $draft 'jb' 0 0 0L 5 $yes
+        $null=Add-Step $draft 'mov64' 1 6 0L 0 0
+        $null=Add-Step $draft 'add64' 1 8 0L 0 0
+        $null=Add-Memory $draft 'load64-base' 0 1 0
+        if($same){
+            $null=Add-Step $draft 'mov64' 1 7 0L 0 0
+            $null=Add-Step $draft 'add64' 1 8 0L 0 0
+            $null=Add-Memory $draft 'load64-base' 2 1 0
+            $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $no
+        }
+        else{
+            $null=Add-Constant $draft 11 31L
+            $null=Add-Step $draft 'imul64' 9 11 0L 0 0
+            $null=Add-Step $draft 'add64' 9 0 0L 0 0
+        }
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $next
+    }
+    if($same){
+        $null=Add-Step $draft 'label' 0 0 0L 4 $no
+        $null=Add-Constant $draft 0 0L
+        $null=Add-Leaving $draft
+        $null=Add-Step $draft 'label' 0 0 0L 4 $yes
+        $null=Add-Constant $draft 0 1L
+    }
+    else{
+        $null=Add-Step $draft 'label' 0 0 0L 4 $yes
+        if($value){$null=Add-Step $draft 'mov64' 0 9 0L 0 0}
+        else{$null=Add-Step $draft 'mov64' 0 6 0L 0 0;$null=Add-Constant $draft 1 3L;$null=Add-Step $draft 'shr64-cl' 0 0 0L 0 0}
+        $null=Add-Constant $draft 1 2147483647L
+        $null=Add-Step $draft 'and64' 0 1 0L 0 0
+    }
+    $null=Add-Leaving $draft
+    if($draft.Fault.Length -ne 0){return -1}
+    if((Add-Body $shell $draft $part) -eq 0){return -1}
+    [ScriptLoose]::Usual.Add($key,$place+1)
+    return $place
+}
+function Find-Answer{
+    # The method of this kind of object, whose first word says what it is, for Equals or GetHashCode.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[long]$object,[string]$word)
+    [ScriptTypeReference]$type=Get-TrueType $shell (New-ClrType 'object') $object
+    [bool]$value=$false
+    if(Test-Box $shell $type){$type=(Get-Definition $shell $type).Item;$value=$true}
+    if(Test-Struct $type){$value=$true}
+    [int]$place=-1
+    if(-not (Test-List $type)){
+        [ScriptTaken]$class=Get-ItsTaken $shell $type
+        if($null -ne $class){$place=Find-Virtual $class $word}
+        # Equals of a number asks whether the other is of its type too, which an enum is not.
+        if($place -ge 0 -and (Test-Enum $type) -and $word -ceq 'Equals'){$place=-1}
+    }
+    if($place -ge 0){return $place}
+    return Get-Usual $shell $word $value
+}
+function Add-Limited{
+    # The object of the next call stands in a place whose type a parameter names. A class of that type answers without an object where
+    # it can. Otherwise a reference is taken out of the place, and a number becomes an object. A static method is one of that type.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token,[ScriptTypeReference[]]$given)
     [ScriptTypeReference]$limit=$stack.Limit
     $stack.Limit=$null
-    [int]$down=1
-    if(($token -shr 24) -eq 43){$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken((Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Method)}
-    try{$down=1+[PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Parameters.Length}catch{$null=Set-DraftFault $draft $node $_.Exception.Message;return 0}
+    [ScriptShell]$shell=$draft.Shell
+    [PscCliMemberOperand]$member=$null
+    try{$member=[PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))}catch{$null=Set-DraftFault $draft $node $_.Exception.Message;return 0}
+    [int]$down=1+$member.Parameters.Length
+    [ScriptFound]$found=Find-FarMember $scope $token
+    [ScriptTaken]$class=Get-ItsTaken $shell $limit
+    [int]$means=-1
+    if($null -ne $found -and $null -ne $class){
+        if(Test-Interface $found.Class.Definition.Type){
+            if($null -eq $given){$means=Find-Meeting $class $found.Class $found.At}else{$means=Find-MadeMeeting $class $found.Class $found.At $given}
+        }
+    }
+    if(-not $member.CallingConvention.IsInstance){
+        if($means -lt 0){$null=Set-DraftFault $draft $node ((Get-TypeWord $limit)+' has nothing for '+$member.Name+' here');return 0}
+        $stack.Means=$means+1
+        return 1
+    }
     $null=Set-Site $draft $stack $down $limit
     [ScriptTypeReference]$place=Get-Value $draft $node $stack 0 $down
     if($draft.Fault.Length -ne 0){return 0}
     if(-not (Test-Place $place)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $place)+' as a reference to a place');return 0}
-
+    [bool]$value=(Test-Struct $limit) -or -not (Test-Reference $limit)
+    if($null -eq $found -and $means -lt 0 -and $value -and $null -ne $class -and ($member.Name -ceq 'GetHashCode' -or $member.Name -ceq 'Equals' -or (Test-Struct $limit))){
+        # What every object has, where this type says it itself.
+        if(-not (Test-Enum $limit) -or $member.Name -ceq 'GetHashCode'){$means=Find-Virtual $class $member.Name}
+    }
+    if($means -ge 0 -and $value){$stack.Means=$means+1;$stack.Types[$stack.Count-$down]=New-PlaceType $limit;return 1}
     $null=Add-Step $draft 'xor32' 1 1 0L 0 0
     $draft.Depth=$stack.Base+$stack.Count
-    if(Test-Struct $limit){
-        # A value answers for itself, in the place where it stands.
-        [ScriptDefinition]$value=Get-Definition $draft.Shell $limit
-        [ScriptFound]$found=Find-FarMember $scope $token
-        if($null -ne $found){
-            [int]$means=-1
-            if(Test-Interface $found.Class.Definition.Type){$means=Find-Meeting ([ScriptLoose]::Taken[$value.Taken-1]) $found.Class $found.At}
-            if($means -ge 0){$stack.Means=$means+1;return 1}
-        }
-        $null=Add-Boxed $draft $limit;$limit=New-ClrType 'object'}
+    if(Test-Struct $limit){$null=Add-Boxed $draft $limit;$limit=New-ClrType 'object'}
     else{$null=Add-Load $draft $limit}
     $draft.Depth=$stack.Base+$stack.Count
     if(-not (Test-Reference $limit)){$null=Add-Box $draft $node $limit;$limit=New-ClrType 'object'}
     if($draft.Fault.Length -ne 0){return 0}
+    if($means -ge 0 -and (Test-Type $limit ([ScriptTypeReferenceKind]::Text))){$stack.Means=$means+1}
     $stack.Types[$stack.Count-$down]=$limit
     return Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$stack.Count-$down)
 }
@@ -54340,11 +54592,35 @@ function Add-CilBinary{
     if(-not $wide){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
     return Add-Value $draft $node $stack $left
 }
+function Add-CilUsual{
+    # Equals and GetHashCode of any object. What the object is says which method that is, as for one of an interface. The class above
+    # all others is asked without that.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$word,[bool]$asks)
+    [int]$count=1
+    [string]$name='GetHashCode'
+    [ScriptTypeReference]$answer=New-Type ([ScriptTypeReferenceKind]::I32)
+    if($word -ceq 'equals'){$count=2;$name='Equals';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
+    for([int]$i=1;$i -le $count;$i++){$null=Use-Value $draft $node $stack 0 $i (New-ClrType 'object')}
+    if($draft.Fault.Length -ne 0){return 0}
+    [int]$base=$stack.Base+$stack.Count-$count
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    $stack.Count=$stack.Count-$count
+    $draft.Depth=$base+$count
+    if($asks){
+        [ScriptFound]$found=[ScriptFound]::new()
+        $null=Add-Meeting $draft $node $found $base $count
+        [ScriptLoose]::Meetings[[ScriptLoose]::Meetings.Count-1].Word=$name
+    }
+    else{$null=Add-Enter $draft $node (Get-Usual $draft.Shell $name $false) $base $count}
+    return Add-Value $draft $node $stack $answer
+}
 function Add-CilCall{
     # call, callvirt and newobj.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
-    if($null -ne $stack.Limit){$null=Add-Limited $draft $scope $node $stack $token;if($draft.Fault.Length -ne 0){return 0}}
+
     [ScriptTypeReference[]]$given=$null
     if(($token -shr 24) -eq 43){
         # A method with parameters of its own, and the types for them.
@@ -54360,23 +54636,33 @@ function Add-CilCall{
             $given[$i]=Get-AcquiredType $scope $part
         }
     }
+    if($null -ne $stack.Limit){$null=Add-Limited $draft $scope $node $stack $token $given;if($draft.Fault.Length -ne 0){return 0}}
     if($stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($scope.Class.From.Core -and ($token -shr 24) -eq 6))){
         [string]$known=Get-KnownToken $scope.Class.From $token
-        if($known.Length -ne 0){if([int]$known[0] -eq 33){return Add-CilOwn $draft $scope $node $stack (Get-Part $known 1 ($known.Length-1)) ([PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))) $given}}
+        if($known.Length -ne 0){if([int]$known[0] -eq 33){
+            if($known -ceq '!equals' -or $known -ceq '!hash'){return Add-CilUsual $draft $node $stack (Get-Part $known 1 ($known.Length-1)) ($name -ceq 'callvirt')}
+            return Add-CilOwn $draft $scope $node $stack (Get-Part $known 1 ($known.Length-1)) ([PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))) $given}
+        }
     }
     if($null -eq $given -and $stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($scope.Class.From.Core -and ($token -shr 24) -eq 6))){
         # What has a meaning of its own here is not looked for in the core library, even when that stands there.
         if($known.Length -ne 0){return Add-CilForeign $draft $scope $node $stack $name $token}
     }
     [ScriptFound]$found=Find-FarMember $scope $token
+    if($null -eq $found -and $stack.Means -ne 0){$found=[ScriptFound]::new();$found.Class=$scope.Class}
     if($null -eq $found){
         if(($token -shr 24) -eq 6){$null=Set-DraftFault $draft $node 'it calls a method of a class that stayed out';return 0}
         return Add-CilForeign $draft $scope $node $stack $name $token
     }
-    [int]$place=$found.Class.Places[$found.At]
-    [bool]$faces=$name -ceq 'callvirt' -and (Test-Interface $found.Class.Definition.Type)
-    if($stack.Means -ne 0){$place=$stack.Means-1;$stack.Means=0;$faces=$false;$name='call'}
-    if($null -ne $given){
+    [int]$place=-1
+    [bool]$faces=$false
+    if($stack.Means -eq 0){
+        $place=$found.Class.Places[$found.At]
+        $faces=$name -ceq 'callvirt' -and (Test-Interface $found.Class.Definition.Type)
+    }
+    [bool]$settled=$false
+    if($stack.Means -ne 0){$place=$stack.Means-1;$stack.Means=0;$faces=$false;$name='call';$settled=$true}
+    if($null -ne $given -and -not $settled){
         [Reflection.MethodAttributes]$open=([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Attributes
         if($name -ceq 'callvirt' -and ($open -band [Reflection.MethodAttributes]::Virtual) -ne 0 -and ($open -band [Reflection.MethodAttributes]::Final) -eq 0){$null=Set-DraftFault $draft $node 'a class below may replace the method that it calls, which is made from types';return 0}
         $place=Find-MadeMethod $found.Class $found.At $given
@@ -54512,6 +54798,8 @@ function Get-OwnWord{
         'System.SpanHelpers::Memmove' {return 'move'}
         'System.SpanHelpers::ClearWithoutReferences' {return 'zero'}
         'System.SpanHelpers::ClearWithReferences' {return 'zerorefs'}
+        'System.Object::Equals' {if($count -eq 1){return 'equals'};return ''}
+        'System.Object::GetHashCode' {return 'hash'}
         'System.Object::MemberwiseClone' {return 'clone'}
     }
     return ''
