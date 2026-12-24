@@ -12522,6 +12522,8 @@ class ScriptDefinition{
     [ScriptNode]$Starts
     # What all its objects share: a node for each such member, with its type and where it stands behind the base of memory.
     [ScriptNode]$Cells
+    # The words where those of a class of the prompt stand.
+    [long[]]$Shared
     # They begin when one of them is used, and not when a method is. .NET calls that BeforeFieldInit.
     [bool]$Lazy
     # What an enum calls its numbers, as Get-EnumWords writes it.
@@ -41611,11 +41613,13 @@ function Add-Start{
     param([ScriptReader]$reader,[ScriptDefinition]$definition,[ScriptNode]$put)
     [ScriptNode]$start=Find-Method $definition 'Shared' '.cctor' 0
     if($null -eq $start){
-        if($reader.Program.CellCount -eq 4096){$null=Set-Fault $reader 'A program holds 4096 static members for now.';return 0}
+        if($null -ne $reader.Program){if($reader.Program.CellCount -eq 4096){$null=Set-Fault $reader 'A program holds 4096 static members for now.';return 0}}
         [ScriptNode]$done=New-Node 'Cell' $put.From $put.Size
         $done.Name='.cctor';$done.Type=New-Type ([ScriptTypeReferenceKind]::Bool)
-        $done.Value=[long](32+8*$reader.Program.CellCount)
-        $reader.Program.CellCount=$reader.Program.CellCount+1
+        if($null -ne $reader.Program){
+            $done.Value=[long](32+8*$reader.Program.CellCount)
+            $reader.Program.CellCount=$reader.Program.CellCount+1
+        }
         $done.Next=$definition.Cells
         $definition.Cells=$done
         $start=New-Node 'Shared' $put.From $put.Size
@@ -41635,16 +41639,16 @@ function Read-Cell{
     [OutputType([bool])]
     param([ScriptReader]$reader,[ScriptDefinition]$definition,[ScriptTypeReference]$type)
     [string]$fault=''
-    if($null -eq $reader.Program){$fault='A static member belongs in a program that Save-Program compiles.'}
-
-    elseif((Get-Kind $reader) -ne 2){$fault='A member name belongs here, such as $X.'}
-    elseif($reader.Program.CellCount -eq 4096){$fault='A program holds 4096 static members for now.'}
+    if((Get-Kind $reader) -ne 2){$fault='A member name belongs here, such as $X.'}
+    if($null -ne $reader.Program){if($reader.Program.CellCount -eq 4096){$fault='A program holds 4096 static members for now.'}}
     if($fault.Length -ne 0){$null=Set-Fault $reader $fault;return $false}
     [ScriptNode]$cell=New-Node 'Cell' $reader.From[$reader.At] $reader.Size[$reader.At]
     $cell.Name=Get-Part $reader.Text ($reader.From[$reader.At]+1) ($reader.Size[$reader.At]-1)
     $cell.Type=$type
-    $cell.Value=[long](32+8*$reader.Program.CellCount)
-    $reader.Program.CellCount=$reader.Program.CellCount+1
+    if($null -ne $reader.Program){
+        $cell.Value=[long](32+8*$reader.Program.CellCount)
+        $reader.Program.CellCount=$reader.Program.CellCount+1
+    }
     $cell.Next=$definition.Cells
     $definition.Cells=$cell
     $reader.At=$reader.At+1
@@ -41893,6 +41897,7 @@ function Read-Class{
     while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 125){
         [int]$begin=$reader.From[$reader.At]
         if($null -ne $reader.Program){$null=Skip-Attributes $reader}
+        elseif(Test-Word (Get-Word $reader) 'hidden'){$reader.At=$reader.At+1;$null=Skip-Lines $reader}
         [string]$role='Method'
         if(Test-Word (Get-Word $reader) 'static'){$role='Shared';$reader.At=$reader.At+1;$null=Skip-Lines $reader}
         if($null -ne $reader.Program){$null=Skip-Attributes $reader}
@@ -41903,10 +41908,11 @@ function Read-Class{
             if($reader.Fault.Length -ne 0){return $null}
             $null=Skip-Lines $reader
         }
+        elseif((Get-Kind $reader) -eq 2 -and $null -eq $reader.Program){$type=New-ClrType 'object'}
         elseif((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A member with its type belongs here, such as [int]$X, or a method.'}
         elseif((Get-Word $reader) -eq $written){            if($role -ceq 'Shared'){
                 # A static constructor: its statements follow the values that the static members start with.
-                if($null -eq $reader.Program){return Set-Fault $reader 'A static constructor belongs in a program that Save-Program compiles.'}
+
                 $reader.At=$reader.At+1
                 if(-not (Read-Mark $reader 40 'A ( belongs here.')){return $null}
                 if(-not (Read-Mark $reader 41 'A static constructor takes no values.')){return $null}
@@ -60021,11 +60027,29 @@ function Add-Body{
     $function.At=$at;$function.Bytes=$code.Length
     return 1
 }
+function Set-Cells{
+    # The static members of a class of the prompt get their places. They stay there for as long as the prompt.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    [int]$count=Get-Count $definition.Cells
+    if($count -eq 0){return 0}
+    $definition.Shared=[long[]]::new($count)
+    [long]$start=(Get-Place $shell $definition.Shared)+16L
+    [ScriptNode[]]$cells=Get-Turned $definition.Cells
+    for([int]$i=0;$i -lt $count;$i++){
+        $cells[$i].Form='Far'
+        $cells[$i].Value=$start+8L*$i
+        # A value of several members has room of its own.
+        if(Test-Struct $cells[$i].Type){$cells[$i].Value=(Get-Place $shell ([long[]]::new((Get-Longs $cells[$i].Type))))+16L}
+    }
+    return $count
+}
 function Add-Class{
     # Compile the methods of a class. They may call each other, so each has a place, and a jump there, before any has code.
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
     [ScriptDefinition]$definition=$shell.Definitions[[int]$node.Value]
+    $null=Set-Cells $shell $definition
     [int]$first=$shell.FunctionCount
     [int]$used=$shell.Used
     [int]$count=Add-Contracts $shell $definition $text (Get-Part $text $node.From $node.Size) $node.From
