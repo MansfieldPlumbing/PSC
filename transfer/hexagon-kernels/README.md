@@ -70,7 +70,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
 - LLVM 18's V73 assembler accepts every packet, 3,602 in 34 kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
-- Packets are from PSC with all three groups of its planner (`HexagonPacketOptions.Groups` = 7) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
+- Packets are from PSC with all four groups of its planner (`HexagonPacketOptions.Groups` = 15) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
 
 ### Tensor order
 
