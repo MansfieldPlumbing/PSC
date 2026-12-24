@@ -47654,6 +47654,9 @@ function Add-Operations{
     [ScriptNode]$at=$definition.Methods
     while($null -ne $at){
         if($at.Form -ceq 'Maker'){$from.Makers[$at.From]=[int]$at.Value}else{$from.Places[$at.From]=[int]$at.Value}
+        # A name that nobody can write is shown without its dot.
+        if($at.Name -ceq '..ctor'){$shell.Functions[[int]$at.Value].Name=$definition.Name+'.new'}
+        elseif([int]$at.Name[0] -eq 46){$shell.Functions[[int]$at.Value].Name=$definition.Name+$at.Name}
         $at=$at.Next
     }
     $null=Add-Slots $shell $from $definition
