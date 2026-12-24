@@ -15138,24 +15138,29 @@ class OnnxSchema {
     [ProtobufField] $SetVersion
     [ProtobufField] $EntryKey
     [ProtobufField] $EntryValue
-    hidden static [ScriptTypeReference] Enumeration([string]$Name,[string[]]$Names){
+    hidden static [ScriptTypeReference] Enumeration([string]$Name,[string]$Row){
+        [string[]]$names=$Row.Split(' ')
         [ScriptTypeReference]$made=[ProtobufContract]::Own($Name)
         $made.Definition.IsEnum=$true;$made.Definition.EnumUnderlying=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I32)
-        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($Names.Length)
-        [decimal[]]$values=[decimal[]]::new($Names.Length)
-        for([int]$i=0;$i -lt $Names.Length;$i++){
-            $members[$i]=[ScriptTypeMember]::new();$members[$i].Name=$Names[$i];$members[$i].Static=$true;$members[$i].ResultReference=$made
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($names.Length)
+        [decimal[]]$values=[decimal[]]::new($names.Length)
+        for([int]$i=0;$i -lt $names.Length;$i++){
+            $members[$i]=[ScriptTypeMember]::new();$members[$i].Name=$names[$i];$members[$i].Static=$true;$members[$i].ResultReference=$made
             $values[$i]=[decimal]::new($i)
         }
         $made.Definition.Members=$members;$made.Definition.EnumValues=$values
         return $made
     }
-    hidden [void] Element([Collections.Generic.List[OnnxElement]]$Into,[string]$Name,[int]$Bits,[ScriptTypeReferenceKind]$Kind){
+    # A row is the format's own name for an element and its width in bits. Its place is its number.
+    hidden [void] Element([Collections.Generic.List[OnnxElement]]$Into,[string]$Row,[ScriptTypeReferenceKind]$Kind){
+        [string[]]$parts=$Row.Split(' ')
+        [string]$name=$parts[0]
+        [int]$bits=[int]::Parse($parts[1])
         [OnnxElement]$element=[OnnxElement]::new()
-        $element.Code=$Into.Count;$element.Name=$Name;$element.Bits=$Bits
+        $element.Code=$Into.Count;$element.Name=$name;$element.Bits=$bits
         if($Kind -eq [ScriptTypeReferenceKind]::Source){
-            $element.Type=[ProtobufContract]::Own($Name);$element.Type.Definition.IsValue=$true
-            if($Bits -ge 8){$element.Type.Definition.OddBytes=[int]($Bits/8)}
+            $element.Type=[ProtobufContract]::Own($name);$element.Type.Definition.IsValue=$true
+            if($bits -ge 8){$element.Type.Definition.OddBytes=[int]($bits/8)}
         }
         else{$element.Type=[ProtobufContract]::Scalar($Kind)}
         $Into.Add($element)
@@ -15163,35 +15168,35 @@ class OnnxSchema {
     hidden [OnnxElement[]] MakeElements(){
         [Collections.Generic.List[OnnxElement]]$all=[Collections.Generic.List[OnnxElement]]::new()
         [ScriptTypeReferenceKind]$own=[ScriptTypeReferenceKind]::Source
-        $this.Element($all,'UNDEFINED',0,[ScriptTypeReferenceKind]::Unresolved)
-        $this.Element($all,'FLOAT',32,[ScriptTypeReferenceKind]::F32)
-        $this.Element($all,'UINT8',8,[ScriptTypeReferenceKind]::U8)
-        $this.Element($all,'INT8',8,[ScriptTypeReferenceKind]::I8)
-        $this.Element($all,'UINT16',16,[ScriptTypeReferenceKind]::U16)
-        $this.Element($all,'INT16',16,[ScriptTypeReferenceKind]::I16)
-        $this.Element($all,'INT32',32,[ScriptTypeReferenceKind]::I32)
-        $this.Element($all,'INT64',64,[ScriptTypeReferenceKind]::I64)
-        $this.Element($all,'STRING',0,[ScriptTypeReferenceKind]::Text)
-        $this.Element($all,'BOOL',8,[ScriptTypeReferenceKind]::Bool)
-        $this.Element($all,'FLOAT16',16,$own)
-        $this.Element($all,'DOUBLE',64,[ScriptTypeReferenceKind]::F64)
-        $this.Element($all,'UINT32',32,[ScriptTypeReferenceKind]::U32)
-        $this.Element($all,'UINT64',64,[ScriptTypeReferenceKind]::U64)
-        $this.Element($all,'COMPLEX64',64,$own)
-        $this.Element($all,'COMPLEX128',128,$own)
-        $this.Element($all,'BFLOAT16',16,$own)
-        $this.Element($all,'FLOAT8E4M3FN',8,$own)
-        $this.Element($all,'FLOAT8E4M3FNUZ',8,$own)
-        $this.Element($all,'FLOAT8E5M2',8,$own)
-        $this.Element($all,'FLOAT8E5M2FNUZ',8,$own)
-        $this.Element($all,'UINT4',4,$own)
-        $this.Element($all,'INT4',4,$own)
-        $this.Element($all,'FLOAT4E2M1',4,$own)
-        $this.Element($all,'FLOAT8E8M0',8,$own)
-        $this.Element($all,'UINT2',2,$own)
-        $this.Element($all,'INT2',2,$own)
-        $this.Element($all,'FLOAT6E2M3',6,$own)
-        $this.Element($all,'FLOAT6E3M2',6,$own)
+        $this.Element($all,'UNDEFINED 0',[ScriptTypeReferenceKind]::Unresolved)
+        $this.Element($all,'FLOAT 32',[ScriptTypeReferenceKind]::F32)
+        $this.Element($all,'UINT8 8',[ScriptTypeReferenceKind]::U8)
+        $this.Element($all,'INT8 8',[ScriptTypeReferenceKind]::I8)
+        $this.Element($all,'UINT16 16',[ScriptTypeReferenceKind]::U16)
+        $this.Element($all,'INT16 16',[ScriptTypeReferenceKind]::I16)
+        $this.Element($all,'INT32 32',[ScriptTypeReferenceKind]::I32)
+        $this.Element($all,'INT64 64',[ScriptTypeReferenceKind]::I64)
+        $this.Element($all,'STRING 0',[ScriptTypeReferenceKind]::Text)
+        $this.Element($all,'BOOL 8',[ScriptTypeReferenceKind]::Bool)
+        $this.Element($all,'FLOAT16 16',$own)
+        $this.Element($all,'DOUBLE 64',[ScriptTypeReferenceKind]::F64)
+        $this.Element($all,'UINT32 32',[ScriptTypeReferenceKind]::U32)
+        $this.Element($all,'UINT64 64',[ScriptTypeReferenceKind]::U64)
+        $this.Element($all,'COMPLEX64 64',$own)
+        $this.Element($all,'COMPLEX128 128',$own)
+        $this.Element($all,'BFLOAT16 16',$own)
+        $this.Element($all,'FLOAT8E4M3FN 8',$own)
+        $this.Element($all,'FLOAT8E4M3FNUZ 8',$own)
+        $this.Element($all,'FLOAT8E5M2 8',$own)
+        $this.Element($all,'FLOAT8E5M2FNUZ 8',$own)
+        $this.Element($all,'UINT4 4',$own)
+        $this.Element($all,'INT4 4',$own)
+        $this.Element($all,'FLOAT4E2M1 4',$own)
+        $this.Element($all,'FLOAT8E8M0 8',$own)
+        $this.Element($all,'UINT2 2',$own)
+        $this.Element($all,'INT2 2',$own)
+        $this.Element($all,'FLOAT6E2M3 6',$own)
+        $this.Element($all,'FLOAT6E3M2 6',$own)
         return $all.ToArray()
     }
     OnnxSchema(){
@@ -15203,8 +15208,8 @@ class OnnxSchema {
         [ScriptTypeReference]$f32=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F32)
         [ScriptTypeReference]$f64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F64)
         $this.Elements=$this.MakeElements()
-        $this.AttributeKind=[OnnxSchema]::Enumeration('AttributeType',[string[]]@('UNDEFINED','FLOAT','INT','STRING','TENSOR','GRAPH','FLOATS','INTS','STRINGS','TENSORS','GRAPHS','SPARSE_TENSOR','SPARSE_TENSORS','TYPE_PROTO','TYPE_PROTOS'))
-        [ScriptTypeReference]$location=[OnnxSchema]::Enumeration('DataLocation',[string[]]@('DEFAULT','EXTERNAL'))
+        $this.AttributeKind=[OnnxSchema]::Enumeration('AttributeType','UNDEFINED FLOAT INT STRING TENSOR GRAPH FLOATS INTS STRINGS TENSORS GRAPHS SPARSE_TENSOR SPARSE_TENSORS TYPE_PROTO TYPE_PROTOS')
+        [ScriptTypeReference]$location=[OnnxSchema]::Enumeration('DataLocation','DEFAULT EXTERNAL')
 
         $this.EntryKey=$this.Entry.Add(1,'key',$text,$false)
         $this.EntryValue=$this.Entry.Add(2,'value',$text,$false)
