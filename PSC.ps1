@@ -8530,6 +8530,8 @@ class ScriptTypeContract {
     [int] $OddBytes
     [decimal[]] $EnumValues
     [string] $Name
+    # Where a list of definitions had it the last time. See Find-Contract.
+    hidden [int] $Near
     [string] $Source
     [ScriptTypeMember[]] $Members
     [string[]] $BaseTypes
@@ -44398,6 +44400,15 @@ function Add-Primitive{
     }
     $null=Add-Step $draft 'load64-stack' 1 0 0L 2 ($base+1)
     if($node.Name -eq 'Read-Unit'){$null=Add-Step $draft 'load16-element' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::I32)}
+    if($node.Name -eq 'Read-Units' -or $node.Name -eq 'Write-Units'){
+        # Four units at once, wherever the first of them stands.
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        if($node.Name -eq 'Read-Units'){$null=Add-Memory $draft 'load64-base' 0 0 16;return New-Type ([ScriptTypeReferenceKind]::I64)}
+        $null=Add-Step $draft 'load64-stack' 2 0 0L 2 ($base+2)
+        $null=Add-Memory $draft 'store64-base' 2 0 16
+        return New-Type ([ScriptTypeReferenceKind]::I32)
+    }
     if($node.Name -eq 'Write-Out'){
         $null=Add-Step $draft 'mov64' 6 0 0L 0 0
         $null=Add-Step $draft 'mov64' 2 1 0L 0 0
@@ -44851,7 +44862,11 @@ function Find-Contract{
     # The place of the class with this contract, or -1.
     [OutputType([int])]
     param([ScriptDefinition[]]$definitions,[int]$count,[ScriptTypeContract]$contract)
-    for([int]$i=0;$i -lt $count;$i++){if([object]::ReferenceEquals($definitions[$i].Type.Definition,$contract)){return $i}}
+    if($null -eq $contract){return -1}
+    # Most are asked for again and again, and stand where they stood.
+    [int]$near=$contract.Near
+    if($near -lt $count){if([object]::ReferenceEquals($definitions[$near].Type.Definition,$contract)){return $near}}
+    for([int]$i=0;$i -lt $count;$i++){if([object]::ReferenceEquals($definitions[$i].Type.Definition,$contract)){$contract.Near=$i;return $i}}
     return -1
 }
 
@@ -47263,6 +47278,39 @@ function Add-ForEach{
     return Add-Step $draft 'label' 0 0 0L 4 $leave
 }
 
+function Add-Apart{
+    # Most texts that are compared with one that stands in the source differ from it in the first letter. When both of these are
+    # plain, that is the answer, and nothing else has to look. The text to compare is in rsi.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$work,[int]$done)
+    if($node.Second.Form -cne 'Text' -or $null -eq $node.Second.Name){return 0}
+    if($node.Second.Name.Length -eq 0){return 0}
+    [int]$first=[int]$node.Second.Name[0]
+    if($first -lt 33 -or $first -gt 126){return 0}
+    [int]$slow=New-Label $draft
+    $null=Add-Step $draft 'mov64' 0 6 0L 0 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $slow
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    $null=Add-Step $draft 'load16-element' 0 0 0L 0 0
+    $null=Add-Step $draft 'cmp32-imm' 0 0 ([long]$first) 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $slow
+    [int]$small=$first -bor 32
+    if($work -eq 1 -and $small -gt 96 -and $small -lt 123){
+        # Either case of the same letter.
+        $null=Add-Step $draft 'cmp32-imm' 0 0 ([long]($first -bxor 32)) 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $slow
+    }
+    $null=Add-Step $draft 'cmp32-imm' 0 0 33L 0 0
+    $null=Add-Step $draft 'jl' 0 0 0L 5 $slow
+    $null=Add-Step $draft 'cmp32-imm' 0 0 126L 0 0
+    $null=Add-Step $draft 'jg' 0 0 0L 5 $slow
+    [long]$answer=0L
+    if($node.Name -ceq 'ne' -or $node.Name -ceq 'cne'){$answer=1L}
+    $null=Add-Constant $draft 0 $answer
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    return Add-Step $draft 'label' 0 0 0L 4 $slow
+}
 function Add-TextBinary{
     # An operator whose left side is text. That text is in rax.
     [OutputType([ScriptTypeReference])]
@@ -47282,6 +47330,8 @@ function Add-TextBinary{
     [int]$work=1
     if($name -ceq 'ceq' -or $name -ceq 'cne'){$work=2}
     [int]$leave=Add-Exit $draft 6 $node
+    [int]$done=New-Label $draft
+    $null=Add-Apart $draft $node $work $done
     $null=Add-Service $draft $work $draft.Shell.NumberEntry
     $null=Add-Step $draft 'cmp32-imm' 0 0 2L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $leave
@@ -47289,6 +47339,7 @@ function Add-TextBinary{
         $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
         $null=Add-Step $draft 'eor32' 0 1 0L 0 0
     }
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
     return New-Type ([ScriptTypeReferenceKind]::Bool)
 }
 
@@ -49957,7 +50008,7 @@ function Add-Call{
     $draft.Direct=$false;$draft.Raw=$false
     if($node.Name -eq 'Write-Host'){return Set-DraftFault $draft $node 'Write-Host gives no value.'}
     [ScriptShell]$shell=$draft.Shell
-    if($shell.Support){if($node.Name -eq 'New-Text' -or $node.Name -eq 'Read-Unit' -or $node.Name -eq 'Write-Unit' -or $node.Name -eq 'Write-Byte' -or $node.Name -eq 'Write-Out'){return Add-Primitive $draft $node}}
+    if($shell.Support){if($node.Name -eq 'New-Text' -or $node.Name -eq 'Read-Unit' -or $node.Name -eq 'Write-Unit' -or $node.Name -eq 'Read-Units' -or $node.Name -eq 'Write-Units' -or $node.Name -eq 'Write-Byte' -or $node.Name -eq 'Write-Out'){return Add-Primitive $draft $node}}
     if($null -ne $shell.Sources -and ($node.Name -eq 'Get-PscNativeEntry' -or $node.Name -eq 'Get-PscNativeSource')){
         [ScriptNode]$word=$null
         if($null -ne $node.First){$word=$node.First.First}
@@ -58850,8 +58901,8 @@ function Get-SignatureAnswer{
         $null=Write-PscNativeLong $a[5] (New-MethodStub $shell $written.Place)
         return 0L
     }
-    if($name -ceq 'E:get_MethodDesc'){return Get-DelegateMember $shell $a[0]}
-    if($name -ceq 'Q:Delegate_CreateMethodInfo'){$null=Write-PscNativeLong $a[1] (New-MethodStub $shell $a[0]);return 0L}
+    if($name -ceq 'E:get_MethodDesc'){return Get-DelegateCode $shell $a[0]}
+    if($name -ceq 'Q:Delegate_CreateMethodInfo'){$null=Write-PscNativeLong $a[1] (New-MethodStub $shell (Get-DelegateMember $shell $a[0]));return 0L}
     if($name -ceq 'E:BindToMethodInfo'){return Set-DelegateMethod $shell $a[0] $a[1] (Get-HandledMember (Get-StubHandle $shell $a[2]))}
     if($name -ceq 'Q:Signature_AreEqual'){
         [ScriptTypeReference[]]$one=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[2])) $a[0] ([int]$a[1])
@@ -59153,21 +59204,26 @@ function Find-AssemblyNamed{
     return $null
 }
 function Get-DelegateMember{
-    # The handle of the method that a delegate calls.
+    # The handle of the method whose code starts here, which a delegate calls.
     [OutputType([long])]
-    param([ScriptShell]$shell,[long]$delegate)
-    [ScriptTypeReference]$kind=Get-ThingType $shell $delegate
-    [long]$code=Read-Standing $shell $kind $delegate '_methodPtrAux'
-    if($code -eq 0L){$code=Read-Standing $shell $kind $delegate '_methodPtr'}
+    param([ScriptShell]$shell,[long]$code)
     [int]$place=-1
     for([int]$i=0;$i -lt $shell.FunctionCount;$i++){if($shell.Space+[long]$shell.Functions[$i].At -eq $code){$place=$i;break}}
-    # Where the code starts says which method it is too, as far as somebody only compares two.
-    if($place -lt 0){return $code}
+    if($place -lt 0){throw [NotSupportedException]::new('The method behind this delegate is not known here.')}
     for([int]$i=0;$i -lt [ScriptLoose]::Taken.Count;$i++){
         [ScriptTaken]$class=[ScriptLoose]::Taken[$i]
         if($null -eq $class.Places){continue}
         for([int]$k=0;$k -lt $class.Places.Length;$k++){if($class.Places[$k] -eq $place){return Get-MemberHandle $shell (Get-OwnersType $class) $class $false $k $null}}
     }
+    throw [NotSupportedException]::new('The method behind this delegate is not known here.')
+}
+function Get-DelegateCode{
+    # Where the method starts that a delegate calls. That says which one it is, as far as somebody only compares two.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$delegate)
+    [ScriptTypeReference]$kind=Get-ThingType $shell $delegate
+    [long]$code=Read-Standing $shell $kind $delegate '_methodPtrAux'
+    if($code -eq 0L){$code=Read-Standing $shell $kind $delegate '_methodPtr'}
     return $code
 }
 function Get-AssemblyAnswer{
@@ -70071,8 +70127,16 @@ function Get-SupportText{
  [OutputType([string])]
  param([string]$text,[int]$count)
  [string]$made=New-Text $count
- for([int]$i=0;$i -lt $count;$i++){$null=Write-Unit $made $i (Read-Unit $text $i)}
+ $null=Copy-Units $made 0 $text $count
  return $made
+}
+function Copy-Units{
+ [OutputType([int])]
+ param([string]$made,[int]$at,[string]$text,[int]$count)
+ [int]$i=0
+ for(;$i+4 -le $count;$i=$i+4){$null=Write-Units $made ($at+$i) (Read-Units $text $i)}
+ for(;$i -lt $count;$i++){$null=Write-Unit $made ($at+$i) (Read-Unit $text $i)}
+ return $count
 }
 function Join-Text{
  [OutputType([string])]
@@ -70080,8 +70144,8 @@ function Join-Text{
  [int]$one=$left.Length
  [int]$two=$right.Length
  [string]$made=New-Text ($one+$two)
- for([int]$i=0;$i -lt $one;$i++){$null=Write-Unit $made $i (Read-Unit $left $i)}
- for([int]$i=0;$i -lt $two;$i++){$null=Write-Unit $made ($one+$i) (Read-Unit $right $i)}
+ $null=Copy-Units $made 0 $left $one
+ $null=Copy-Units $made $one $right $two
  return $made
 }
 function Get-NumberText{
@@ -70158,7 +70222,12 @@ function Test-Same{
  [int]$end=$left.Length
  [int]$last=$right.Length
  # The first unit that differs decides, when it is plain on both sides. Anything else may be nothing to a culture.
- for([int]$i=0;$i -lt $end -or $i -lt $last;$i++){
+ [int]$same=0
+ while($same+4 -le $end -and $same+4 -le $last){
+  if((Read-Units $left $same) -ne (Read-Units $right $same)){break}
+  $same=$same+4
+ }
+ for([int]$i=$same;$i -lt $end -or $i -lt $last;$i++){
   [int]$a=32
   [int]$b=32
   if($i -lt $end){$a=Read-Unit $left $i}
@@ -70173,6 +70242,7 @@ function Test-Same{
     if($c -eq $d){continue}
    }
   }
+  if($a -gt 31 -and $a -lt 127 -and $b -gt 31 -and $b -lt 127){return 0}
   if((Test-Plain $a) -and (Test-Plain $b)){return 0}
   return 2
  }
@@ -70215,7 +70285,7 @@ function Join-Texts{
  foreach($text in $texts){
   if($at -ne 0){$null=Write-Unit $made ($at-1) 32}
   [int]$end=$text.Length
-  for([int]$i=0;$i -lt $end;$i++){$null=Write-Unit $made ($at+$i) (Read-Unit $text $i)}
+  $null=Copy-Units $made $at $text $end
   $at=$at+$end+1
  }
  return $made
