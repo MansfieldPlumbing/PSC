@@ -8531,6 +8531,9 @@ class ScriptTypeContract {
     [string[]] $BaseTypes
     [ScriptTypeContract[]] $BaseContracts
     [ScriptTypeReference[]] $BaseReferences
+    # An interface is a contract that nothing but others fulfil. A class names those that it fulfils, with their types.
+    [bool] $IsInterface
+    [ScriptTypeReference[]] $InterfaceReferences
     # Negative coordinates distinguish absence (-1) from ambiguity (-2).
     static [int] FindMemberIndex([ScriptTypeContract]$Contract,[string]$Name,[StringComparison]$Comparison){
         [int]$selected=-1
@@ -12168,6 +12171,8 @@ class ScriptLoose{
     static [ScriptAssembly[]]$Assemblies
     static [Collections.Generic.List[ScriptTaken]]$Taken
     static [Collections.Generic.List[ScriptScope]]$Scopes
+    static [Collections.Generic.List[ScriptMeeting]]$Meetings
+    static [int]$MeetingEntry
     # The kind of number, the kind of a text, NoReferent for nothing, or Source for whatever else.
     [ScriptTypeReferenceKind]$Kind
     [long]$Bits
@@ -12217,6 +12222,13 @@ class ScriptLoose{
     # A small one is compiled at once, and says what is not ready.
     [bool]$Small
 }
+class ScriptMeeting{
+    # A call through an interface. It keeps the class it met last and where the code for that one starts, as a ScriptSite does.
+    [ScriptTaken]$Face
+    [int]$At
+    [long[]]$Last
+    [Collections.Generic.Dictionary[long,long]]$Known
+}
 class ScriptTaken{
     # A class of an assembly that something has named. Its members are read when something uses them.
     [ScriptAssembly]$From
@@ -12224,6 +12236,8 @@ class ScriptTaken{
     [PscCliTypeDeclaration]$Type
     [ScriptDefinition]$Definition
     [ScriptTaken]$Above
+    # The interfaces that it says it fulfils, as far as they are known here.
+    [ScriptTaken[]]$Faces
     # The types that a made type is made from, in the order of its parameters.
     [ScriptTypeReference[]]$Given
     # The places of its methods that have parameters of their own, by row and the numbers of the types.
@@ -12271,6 +12285,8 @@ class ScriptStack{
     [int[]]$Cells
     # The type that constrained. names for the object of the next call.
     [ScriptTypeReference]$Limit
+    # The method that such a call means when the type already says which, counted from 1.
+    [int]$Means
 }
 class ScriptSite{
     # A place in compiled code that asks an object for a member by its name, where the class of the object is known only when the
@@ -38293,7 +38309,7 @@ function Test-Definition{
     # Whether a type is a class of a program or of the prompt.
     [OutputType([bool])]
     param([ScriptTypeReference]$type)
-    return Test-Type $type ([ScriptTypeReferenceKind]::Source)
+    return (Test-Type $type ([ScriptTypeReferenceKind]::Source)) -and -not (Test-Interface $type)
 }
 
 function Set-Layout{
@@ -39153,6 +39169,11 @@ class PscNativeMethodSpecification{
     [PscNativeHandle]$Method
     [PscNativeHandle]$Signature
 }
+class PscNativeMethodImplementation{
+    [PscNativeHandle]$Type
+    [PscNativeHandle]$MethodBody
+    [PscNativeHandle]$MethodDeclaration
+}
 class PscNativeInterfaceImplementation{
     [PscNativeHandle]$Interface
 }
@@ -39244,6 +39265,7 @@ class PscNativeTypeDefinition{
     [PscNativeHandle[]] GetFields(){return $this.Reader.Members(4,$this.Row)}
     [PscNativeHandle[]] GetMethods(){return $this.Reader.Members(6,$this.Row)}
     [PscNativeHandle[]] GetInterfaceImplementations(){return $this.Reader.Those(9,0,$this.Row)}
+    [PscNativeHandle[]] GetMethodImplementations(){return $this.Reader.Those(25,0,$this.Row)}
     [PscNativeHandle[]] GetGenericParameters(){return $this.Reader.Those(42,2,$this.Row -shl 1)}
 }
 class PscNativeMetadataReader{
@@ -39507,6 +39529,12 @@ class PscNativeMetadataReader{
         $made.Interface=$this.Refer(9,$this.Open($handle,9),1)
         return $made
     }
+    [PscNativeMethodImplementation] GetMethodImplementation([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,25)
+        [PscNativeMethodImplementation]$made=[PscNativeMethodImplementation]::new()
+        $made.Type=[PscNativeHandle]::new([PscNativeHandleKind]::TypeDefinition,$this.Cell(25,$row,0));$made.MethodBody=$this.Refer(25,$row,1);$made.MethodDeclaration=$this.Refer(25,$row,2)
+        return $made
+    }
     [PscNativeMemberReference] GetMemberReference([PscNativeHandle]$handle){
         [int]$row=$this.Open($handle,10)
         [PscNativeMemberReference]$made=[PscNativeMemberReference]::new()
@@ -39732,7 +39760,7 @@ function Get-NetNames{
         'Reflection.Metadata.ExceptionRegionKind','Reflection.Metadata.MethodBodyBlock','Reflection.Metadata.TypeLayout',
         'Reflection.Metadata.ModuleDefinition','Reflection.Metadata.AssemblyDefinition','Reflection.Metadata.TypeDefinition',
         'Reflection.Metadata.FieldDefinition','Reflection.Metadata.MethodDefinition','Reflection.Metadata.TypeReference',
-        'Reflection.Metadata.MemberReference','Reflection.Metadata.InterfaceImplementation','Reflection.Metadata.StandaloneSignature',
+        'Reflection.Metadata.MemberReference','Reflection.Metadata.InterfaceImplementation','Reflection.Metadata.MethodImplementation','Reflection.Metadata.StandaloneSignature',
         'Reflection.Metadata.Constant','Reflection.Metadata.CustomAttribute','Reflection.Metadata.TypeSpecification',
         'Reflection.Metadata.MethodSpecification','Reflection.Metadata.GenericParameter','Reflection.Metadata.GenericParameterConstraint')
     return ,$names
@@ -41555,11 +41583,13 @@ function Add-Kind{
     return Add-Step $draft 'shr64-cl' 2 0 0L 0 0
 }
 function Test-ArrayOf{
-    # Whether an array of the first type stands where one of the second is wanted: the same, or with references to classes below.
+    # Whether a thing of the first type stands where one of the second is wanted: a class that fulfils an interface, or an array of the
+    # same or with references to classes below.
     [OutputType([bool])]
     param([ScriptTypeReference]$from,[ScriptTypeReference]$to)
     while((Test-List $from) -and (Test-List $to)){$from=$from.Element;$to=$to.Element}
     if(Test-List $to){return $false}
+    if(Test-Interface $to){return Test-Meets $from $to}
     if(Test-Object $to){return Test-Reference $from}
     return (Test-SameType $from $to) -or (Test-Derived $from $to)
 }
@@ -41568,6 +41598,14 @@ function Add-Of{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$type,[int]$other)
     [ScriptShell]$shell=$draft.Shell
+    if(Test-Interface $type){
+        # The service knows what a class fulfils.
+        [int]$asked=Keep-Value $draft
+        $null=Add-ObjectWork $draft $node 'of' $asked (-1) (0-(Get-TypeCode $shell $type)-1)
+        $draft.Depth=$asked
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        return Add-Step $draft 'jz' 0 0 0L 5 $other
+    }
     if(Test-Object $type){return 0}
     [ScriptTypeReference]$wanted=$type
     if(-not (Test-Reference $type)){
@@ -41766,6 +41804,7 @@ function Convert-Kind{
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$from,[ScriptTypeReference]$to,[string]$what)
     if($draft.Fault.Length -ne 0 -or (Test-SameType $from $to)){return 0}
     if($null -ne $draft.Shell.Boxes){
+        if((Test-Object $from) -and (Test-Object $to)){return 0}
         if((Test-List $from) -and (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){return Add-Spelled $draft $node $to}
         # Behind [object] stands anything, and the thing itself says what it is.
         if((Test-Object $to) -and -not (Test-Reference $from)){return Add-Box $draft $node $from}
@@ -42304,11 +42343,50 @@ function New-ClrType{
     return $type
 }
 
-function Test-Object{
-    # Whether this is object, which refers to anything that is not a number.
+function Test-Interface{
+    # Whether this is an interface of an assembly.
     [OutputType([bool])]
     param([ScriptTypeReference]$type)
-    return (Test-Type $type ([ScriptTypeReferenceKind]::Clr)) -and $type.Spelling -ceq 'object'
+    if($null -eq $type){return $false}
+    if($type.Kind -ne [ScriptTypeReferenceKind]::Source -or $null -eq $type.Definition){return $false}
+    return $type.Definition.IsInterface
+}
+function Test-Meets{
+    # Whether a class says, itself or above, that it fulfils an interface. One made from other types counts for another when both are
+    # made from the same open type and each type it is made from is the same, or both refer to something.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    if($null -eq $from){return $false}
+    if($from.Kind -ne [ScriptTypeReferenceKind]::Source){return $false}
+    if(Test-Alike $from $to){return $true}
+    [ScriptTypeContract]$at=$from.Definition
+    while($null -ne $at){
+        [ScriptTypeReference[]]$faces=$at.InterfaceReferences
+        if($null -ne $faces){for([int]$i=0;$i -lt $faces.Length;$i++){if(Test-Alike $faces[$i] $to){return $true}}}
+        if($null -eq $at.BaseContracts){return $false}
+        if($at.BaseContracts.Length -ne 1){return $false}
+        $at=$at.BaseContracts[0]
+    }
+    return $false
+}
+function Test-Alike{
+    # The same interface, or the same open one for other classes in place of these.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$one,[ScriptTypeReference]$other)
+    if(Test-SameType $one $other){return $true}
+    if($null -eq $one.Element -or $null -eq $other.Element -or $one.Kind -ne $other.Kind){return $false}
+    if(-not (Test-SameType $one.Element $other.Element) -or $one.Arguments.Length -ne $other.Arguments.Length){return $false}
+    for([int]$i=0;$i -lt $one.Arguments.Length;$i++){
+        if(Test-SameType $one.Arguments[$i] $other.Arguments[$i]){continue}
+        if(-not (Test-Reference $one.Arguments[$i]) -or -not (Test-Reference $other.Arguments[$i]) -or (Test-Struct $one.Arguments[$i]) -or (Test-Struct $other.Arguments[$i])){return $false}
+    }
+    return $true
+}
+function Test-Object{
+    # Whether this is object, which refers to anything that is not a number. Behind an interface too stands an object of any class.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    return ((Test-Type $type ([ScriptTypeReferenceKind]::Clr)) -and $type.Spelling -ceq 'object') -or (Test-Interface $type)
 }
 
 function Test-Type{
@@ -42350,7 +42428,7 @@ function Get-TypeCode{
     [int]$depth=0
     while(Test-List $type){$depth=$depth+1;$type=$type.Element}
     [int]$at=0
-    if(Test-Definition $type){$at=Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition}
+    if((Test-Definition $type) -or (Test-Interface $type)){$at=Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition}
     # An enum counts from one, since 0 is object.
     if(Test-Enum $type){$at=1+(Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition)}
     return ([int]$type.Kind)+256*$depth+65536*$at
@@ -52095,7 +52173,7 @@ function Read-Needs{
         try{$declared[$row]=[PscCliAcquisition]::Declaration((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))}
         catch{$null=Add-Missing $needs $own (Get-NeedText $_.Exception.Message);continue}
         [PscCliTypeDeclaration]$type=$declared[$row]
-        if(($type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){$null=Add-Missing $needs $own 'interfaces'}
+
 
         foreach($field in $type.Fields){
             [int]$at=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field.Handle) -band 0xffffff
@@ -52363,7 +52441,7 @@ function Get-ClrTitle{
     [OutputType([string])]
     param([ScriptShell]$shell,[ScriptTypeReference]$type)
     if(Test-List $type){return (Get-ClrTitle $shell $type.Element)+'[]'}
-    if((Test-Definition $type) -or (Test-Enum $type)){
+    if((Test-Definition $type) -or (Test-Interface $type) -or (Test-Enum $type)){
         [int]$at=Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition
         if($at -ge 0){if($null -ne $shell.Definitions[$at].Title){return $shell.Definitions[$at].Title};return $shell.Definitions[$at].Name}
     }
@@ -52568,7 +52646,7 @@ function New-Taken{
         if($taken.Type.GenericParameters.Length -ne $many){$reason='it is made from other types, and nothing says which'}
         else{$reason=Get-ClassFault $taken.Scope $taken.Type}
         if($reason.Length -eq 0 -and $many -ne 0){$reason=Get-GivenFault $from $taken.Type $given}
-        if($reason.Length -eq 0 -and ((Get-AboveRow $taken.Type) -ne 0 -or $taken.Type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification)){
+        if($reason.Length -eq 0 -and -not $taken.Type.BaseType.IsNil -and ((Get-AboveRow $taken.Type) -ne 0 -or $taken.Type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification)){
             $taken.Above=Get-Taken $taken.Scope $taken.Type.BaseType
             if($null -eq $taken.Above){
                 $reason='its base class '+(Get-NetReference $from $taken.Type.BaseType)+' stayed out'
@@ -52600,7 +52678,9 @@ function New-Taken{
     $definition.Title=$title
     $definition.Name=$name;$definition.Type=New-DefinitionType $name
     $definition.Type.Definition.Source=$from.Path
-    if((Get-NetReference $from $taken.Type.BaseType) -ceq 'System.ValueType'){$definition.Type.Definition.IsValue=$true}
+    [string]$base=''
+    if(($taken.Type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){$definition.Type.Definition.IsInterface=$true}else{$base=Get-NetReference $from $taken.Type.BaseType}
+    if($base -ceq 'System.ValueType'){$definition.Type.Definition.IsValue=$true}
     $definition.Lazy=($taken.Type.Attributes -band [Reflection.TypeAttributes]::BeforeFieldInit) -ne 0
     $definition.Members=[ScriptTypeMember[]]::new(0);$definition.Places=[int[]]::new(0)
     $definition.Type.Definition.Members=$definition.Members
@@ -52615,13 +52695,166 @@ function New-Taken{
     }
     $shell.Definitions[$shell.DefinitionCount]=$definition
     $shell.DefinitionCount=$shell.DefinitionCount+1
-    if((Get-NetReference $from $taken.Type.BaseType) -ceq 'System.Enum'){
+    if($base -ceq 'System.Enum'){
         # An enum is little more than its names, and its numbers become objects of a class of their own.
         $definition.Closed=$false;$taken.Opened=$true
         $null=Set-EnumContract $taken
         $null=Add-EnumNames $taken
     }
     return $taken
+}
+function Set-Faces{
+    # Find the interfaces of a class. One of another assembly is left out, and whoever asks for that one finds the class without it.
+    [OutputType([int])]
+    param([ScriptTaken]$taken)
+    [int]$many=$taken.Type.Interfaces.Length
+    [ScriptTaken[]]$all=[ScriptTaken[]]::new($many)
+    [int]$count=0
+    for([int]$i=0;$i -lt $many;$i++){
+        [ScriptTaken]$face=$null
+        try{$face=Get-Taken $taken.Scope $taken.Type.Interfaces[$i]}catch{$face=$null}
+        if($null -eq $face){continue}
+        $null=Open-Taken $face
+        $all[$count]=$face
+        $count++
+    }
+    $taken.Faces=[ScriptTaken[]]::new($count)
+    [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$taken.Faces[$i]=$all[$i];$types[$i]=$all[$i].Definition.Type}
+    $taken.Definition.Type.Definition.InterfaceReferences=$types
+    return $count
+}
+function Find-Node{
+    # The construct of a method by its place, or nothing.
+    [OutputType([ScriptNode])]
+    param([ScriptDefinition]$definition,[int]$place)
+    [ScriptNode]$method=$definition.Methods
+    while($null -ne $method){
+        if([int]$method.Value -eq $place -and $method.Form -cne 'Maker'){return $method}
+        $method=$method.Next
+    }
+    return $null
+}
+function Find-Meeting{
+    # The method of a class behind one of an interface, by its place, or -1. The lowest class that names the interface decides: first
+    # by what it says about that one method, then by a public method of the same name and types. A class below that may have replaced it.
+    [OutputType([int])]
+    param([ScriptTaken]$class,[ScriptTaken]$face,[int]$at)
+    [ScriptShell]$shell=$class.From.Shell
+    $null=Open-Taken $class
+    $null=Open-Taken $face
+    [ScriptTaken]$own=$null
+    [ScriptTaken]$level=$class
+    while($null -ne $level){
+        [ScriptTaken]$holder=$level
+        $level=$level.Above
+        [ScriptTaken]$meant=$null
+        for([int]$i=0;$i -lt $holder.Faces.Length;$i++){
+            if([object]::ReferenceEquals($holder.Faces[$i],$face)){$meant=$holder.Faces[$i];break}
+            if($null -eq $meant -and (Test-Alike $holder.Faces[$i].Definition.Type $face.Definition.Type)){$meant=$holder.Faces[$i]}
+        }
+        if($null -eq $meant){continue}
+        if($null -eq $own){$own=$meant}
+        [int]$place=Find-Stated $holder $meant $at
+        if($place -lt 0){
+            [ScriptNode]$wanted=Find-Node $meant.Definition $meant.Places[$at]
+            if($null -eq $wanted){return -1}
+            [ScriptNode]$method=$holder.Definition.Methods
+            while($null -ne $method -and $place -lt 0){
+                if($method.Form -ceq 'Method' -and $method.Name -ceq $wanted.Name -and (Test-SameType $method.Type $wanted.Type)){if(Test-SameGivens $method $wanted){$place=[int]$method.Value}}
+                $method=$method.Next
+            }
+        }
+        if($place -lt 0){continue}
+        [int]$slot=$shell.Functions[$place].Slot
+        if($slot -ne 0){if($null -ne $class.Definition.Slots[$slot-1]){return [int]$class.Definition.Slots[$slot-1].Value}}
+        return $place
+    }
+    # The interface may say itself what happens where a class does not.
+    if($null -eq $own -or $null -eq $own.Methods[$at]){return -1}
+    if($null -eq ([PscCliMethodDeclaration]$own.Methods[$at]).Cil){return -1}
+    return $own.Places[$at]
+}
+function Find-Stated{
+    # The method that a class names for this one of an interface, or -1.
+    [OutputType([int])]
+    param([ScriptTaken]$class,[ScriptTaken]$face,[int]$at)
+    $reader=Get-Metadata $class.From
+    foreach($handle in $reader.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($class.Row)).GetMethodImplementations()){
+        $stated=$reader.GetMethodImplementation($handle)
+        [ScriptFound]$meant=Find-FarMember $class.Scope ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodDeclaration))
+        if($null -eq $meant){continue}
+        if($meant.At -ne $at -or -not [object]::ReferenceEquals($meant.Class,$face)){continue}
+        [ScriptFound]$body=Find-FarMember $class.Scope ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodBody))
+        if($null -ne $body){return $body.Class.Places[$body.At]}
+    }
+    return -1
+}
+function Invoke-MeetingService{
+    # Where the code starts that this object has for a call through an interface. Below zero stands a text that says what is wrong.
+    [OutputType([long])]
+    param([int]$number,[long]$object,[long]$right,[long]$more,[long]$from)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [ScriptMeeting]$meeting=[ScriptLoose]::Meetings[$number]
+    [long]$word=(Read-Word $shell $object) -shr 32
+    [long]$code=0L
+    if($meeting.Known.ContainsKey($word)){$code=$meeting.Known[$word]}
+    else{
+        [string]$name='An array or a text'
+        [int]$place=-1
+        if(($word -band 255L) -eq 1L){
+            [ScriptDefinition]$definition=$shell.Definitions[[int]($word -shr 8)]
+            $name=$definition.Name
+            if($definition.Taken -ne 0){$place=Find-Meeting ([ScriptLoose]::Taken[$definition.Taken-1]) $meeting.Face $meeting.At}
+        }
+        if($place -ge 0){
+            $code=$shell.Space+[long]$shell.Functions[$place].At
+            $meeting.Known.Add($word,$code)
+        }
+        $shell.Stay=1
+        [ScriptLoose]::Floor=Get-PscNativeMark
+        if($place -lt 0){return 0L-(Get-TextPlace $shell ($name+' has nothing for '+$meeting.Face.Definition.Name+' here.'))}
+    }
+    $meeting.Last[0]=$word;$meeting.Last[1]=$code
+    return $code
+}
+function Add-Meeting{
+    # Call a method of an interface on the object that stands first among the kept values.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptFound]$found,[int]$base,[int]$count)
+    [ScriptShell]$shell=$draft.Shell
+    [ScriptMeeting]$meeting=[ScriptMeeting]::new()
+    $meeting.Face=$found.Class;$meeting.At=$found.At;$meeting.Last=[long[]]::new(2);$meeting.Known=[Collections.Generic.Dictionary[long,long]]::new()
+    [int]$number=[ScriptLoose]::Meetings.Count
+    [ScriptLoose]::Meetings.Add($meeting)
+    $shell.Stay=1
+    [long]$last=(Get-Place $shell $meeting.Last)+16L
+    [int]$slow=New-Label $draft
+    [int]$ready=New-Label $draft
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
+    $null=Add-Kind $draft
+    $null=Add-Constant $draft 1 $last
+    $null=Add-Memory $draft 'load64-base' 0 1 0
+    $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $slow
+    $null=Add-Memory $draft 'load64-base' 0 1 8
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $ready
+    $null=Add-Step $draft 'label' 0 0 0L 4 $slow
+    $null=Add-Step $draft 'load64-stack' 6 0 0L 2 $base
+    $null=Add-Step $draft 'movimm32' 7 0 ([long]$number) 0 0
+    $draft.Depth=$base+$count
+    $null=Add-Maker $draft $node 8 ([ScriptLoose]::MeetingEntry) 0
+    $null=Add-Thrown $draft $node
+    $null=Add-Step $draft 'label' 0 0 0L 4 $ready
+    [int]$code=Keep-Value $draft
+    for([int]$i=0;$i -lt $count;$i++){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0
+    }
+    if($count -gt $draft.Out){$draft.Out=$count}
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $code
+    $draft.Depth=$base
+    return Add-Step $draft 'call-reg' 0 0 0L 0 0
 }
 function Open-Taken{
     # Read the members of a class and give its methods their places. The class above it comes first.
@@ -52631,6 +52864,7 @@ function Open-Taken{
     $taken.Opened=$true
     if($null -ne $taken.Above){$null=Open-Taken $taken.Above}
     $taken.Definition.Closed=$false
+    $null=Set-Faces $taken
     $null=Add-Fields $taken
     $null=Add-Operations $taken
     return Add-Inherited $taken.From.Shell $taken.Definition
@@ -52786,6 +53020,8 @@ function Add-Opener{
     $shell.Functions=$functions;$shell.Definitions=$definitions
     [ScriptLoose]::Assemblies=[ScriptAssembly[]]::new(64)
     [ScriptLoose]::Taken=[Collections.Generic.List[ScriptTaken]]::new();[ScriptLoose]::Scopes=[Collections.Generic.List[ScriptScope]]::new()
+    [ScriptLoose]::Meetings=[Collections.Generic.List[ScriptMeeting]]::new()
+    [ScriptLoose]::MeetingEntry=Add-Entry $shell (Get-PscNativeEntry 'Invoke-MeetingService')
     $shell.SiteEntry=Add-Entry $shell (Get-PscNativeEntry 'Invoke-SiteService')
     # Code of a line keeps where the program had its registers in the words behind r15, and whatever enters the program from there
     # looks for them. This comes from the program itself, and makes the same words.
@@ -53074,7 +53310,7 @@ function Get-ClassFault{
     # Why a type cannot be a class here, or nothing.
     [OutputType([string])]
     param([ScriptScope]$scope,[PscCliTypeDeclaration]$type)
-    if(($type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){return 'interfaces are not ready yet'}
+    if(($type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){return ''}
 
 
     if($type.BaseType.IsNil){return 'it has no base class'}
@@ -54186,7 +54422,16 @@ function Add-Limited{
     if(-not (Test-SameType $place.Element $limit)){$null=Set-DraftFault $draft $node ('it takes a place of '+(Get-TypeWord $place.Element)+' for one of '+(Get-TypeWord $limit));return 0}
     $null=Add-Step $draft 'xor32' 1 1 0L 0 0
     $draft.Depth=$stack.Base+$stack.Count
-    if(Test-Struct $limit){$null=Get-Definition $draft.Shell $limit;$null=Add-Boxed $draft $limit;$limit=New-ClrType 'object'}
+    if(Test-Struct $limit){
+        # A value answers for itself, in the place where it stands.
+        [ScriptDefinition]$value=Get-Definition $draft.Shell $limit
+        [ScriptFound]$found=Find-FarMember $scope $token
+        if($null -ne $found){
+            [int]$means=-1
+            if(Test-Interface $found.Class.Definition.Type){$means=Find-Meeting ([ScriptLoose]::Taken[$value.Taken-1]) $found.Class $found.At}
+            if($means -ge 0){$stack.Means=$means+1;return 1}
+        }
+        $null=Add-Boxed $draft $limit;$limit=New-ClrType 'object'}
     else{$null=Add-Load $draft $limit}
     $draft.Depth=$stack.Base+$stack.Count
     if(-not (Test-Reference $limit)){$null=Add-Box $draft $node $limit;$limit=New-ClrType 'object'}
@@ -54762,6 +55007,8 @@ function Add-CilCall{
         return Add-CilForeign $draft $scope $node $stack $name $token
     }
     [int]$place=$found.Class.Places[$found.At]
+    [bool]$faces=$name -ceq 'callvirt' -and (Test-Interface $found.Class.Definition.Type)
+    if($stack.Means -ne 0){$place=$stack.Means-1;$stack.Means=0;$faces=$false;$name='call'}
     if($null -ne $given){
         [Reflection.MethodAttributes]$open=([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Attributes
         if($name -ceq 'callvirt' -and ($open -band [Reflection.MethodAttributes]::Virtual) -ne 0 -and ($open -band [Reflection.MethodAttributes]::Final) -eq 0){$null=Set-DraftFault $draft $node 'a class below may replace the method that it calls, which is made from types';return 0}
@@ -54811,7 +55058,8 @@ function Add-CilCall{
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
     }
-    if($name -ceq 'callvirt' -and $callee.Slot -ne 0){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
+    if($faces){$null=Add-Meeting $draft $node $found $base $callee.Parameters.Length}
+    elseif($name -ceq 'callvirt' -and $callee.Slot -ne 0){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
     $stack.Count=$stack.Count-$count
     if($fresh){
