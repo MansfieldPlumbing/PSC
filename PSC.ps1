@@ -50832,8 +50832,13 @@ function Add-Statement{
         }
         [ScriptTypeReference]$type=Add-Wanted $draft $node.First $draft.Return
         if($draft.Fault.Length -ne 0){return 1}
-        if($node.Name.Length -ne 0 -and -not (Test-List $type)){$null=Set-DraftFault $draft $node 'A comma after return goes with an array.';return 1}
+        # What nobody knows the type of may still turn out to be the array that this gives.
+        if($node.Name.Length -ne 0 -and -not (Test-List $type) -and -not ((Test-Object $type) -and (Test-List $draft.Return))){$null=Set-DraftFault $draft $node 'A comma after return goes with an array.';return 1}
         if($draft.Method){$null=Convert-Given $draft $node $type $draft.Return;$type=$draft.Return}
+        elseif($null -ne $draft.Shell.Boxes -and $null -ne $draft.Return -and -not $draft.Open -and (Test-Object $type)){
+            # At the prompt it becomes what the function says, or that says why it cannot, when it runs.
+            if(-not (Test-Object $draft.Return)){$null=Convert-Given $draft $node $type $draft.Return;$type=$draft.Return}
+        }
         if($draft.Fault.Length -ne 0){return 1}
         return Add-Result $draft $node $type
     }
@@ -50924,6 +50929,21 @@ function Add-Statement{
         # The last thing a function leaves is its result.
         if($tail){return Add-Result $draft $node $rest}
         if($draft.Open){$null=Set-Looser $draft $node '>' 'This value would become output.';return 0}
+        if($null -ne $draft.Shell.Boxes -and (Test-Object $rest) -and ($kind -ceq 'Invoke' -or $kind -ceq 'Shared')){
+            # Nobody knows yet whether that method leaves anything. When it does, this says so.
+            [int]$silent=New-Label $draft
+            $null=Add-Constant $draft 11 $draft.Shell.Nothing
+            $null=Add-Step $draft 'cmp64' 0 11 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $silent
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $silent
+            [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
+            $raise.First=New-Node 'Text' $node.From $node.Size
+            $raise.First.Name='This value would become output. Return it, or give it to a variable or to $null.'
+            $null=Add-Throw $draft $raise
+            $null=Add-Step $draft 'label' 0 0 0L 4 $silent
+            return 0
+        }
     }
     $null=Set-DraftFault $draft $node 'This value would become output. Return it, or give it to a variable or to $null.'
     return 0
@@ -56671,7 +56691,12 @@ function Read-Held{
     # What a word is in a variable of this type.
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$name,[ScriptTypeReference]$type,[long]$word)
-    if(Test-Struct $type){return New-LooseFault ('$'+$name+' holds a value of several members, which a function does not read here yet.')}
+    if(Test-Struct $type){
+        # A copy of all its members, as one object.
+        [ScriptLoose]$copy=New-LooseObject $shell $type
+        if($word -ne 0L){for([int]$i=0;$i -lt (Get-Longs $type);$i++){$null=Write-PscNativeLong ($copy.Place+16L+8L*$i) (Read-Word $shell ($word+16L+8L*$i))}}
+        return $copy
+    }
     if(-not (Test-Flat $type)){return Read-Loose $shell $word}
     [ScriptTypeReference]$under=Get-Under $type
     [ScriptLoose]$value=New-Loose $under.Kind $word
