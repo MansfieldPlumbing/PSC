@@ -9449,6 +9449,39 @@ class HandleCollector {
         if($null -eq $context -or $null -eq $context.Space){throw [ArgumentException]::new('Invalid cleanup context')}
         [HandleCollector]::CollectCore($context.Space,$context)
     }
+    # Withdrawn cells that wait only for each other. Retained edges count and are never traced, so a cycle of them is never
+    # reclaimed. This names what is left, with whatever hangs on it, and changes nothing: ReleaseRetention on one edge of
+    # the cycle lets go of all. A lease, an unfinished operation, a failed cleanup or a live cell that retains or belongs to
+    # one of these is a reason from outside, so that one is not left yet.
+    static [uint64[]] Leftover([HandleTable]$Table){
+        [Threading.Monitor]::Enter($Table.Gate)
+        try{
+            [bool[]]$left=[bool[]]::new($Table.High)
+            for([int]$i=1;$i -lt $Table.High;$i++){
+                [HandleTableCell]$cell=[HandleTable]::CellAt($Table,$i)
+                $left[$i]=$cell.State -eq [HandleTableState]::Revoking -and $cell.Pins -eq 0 -and $null -eq $cell.CompletionFence
+            }
+            [bool]$changed=$true
+            while($changed){
+                $changed=$false
+                foreach($ends in $Table.Retentions.Values){
+                    [int]$target=[int][HandleTable]::Slot($ends[1])
+                    if($left[$target] -and !$left[[int][HandleTable]::Slot($ends[0])]){$left[$target]=$false;$changed=$true}
+                }
+                for([int]$i=1;$i -lt $Table.High;$i++){
+                    if(!$left[$i]){continue}
+                    [int]$child=[HandleTable]::CellAt($Table,$i).FirstChild
+                    while($child -ne 0){
+                        if(!$left[$child]){$left[$i]=$false;$changed=$true;break}
+                        $child=[HandleTable]::CellAt($Table,$child).NextSibling
+                    }
+                }
+            }
+            [Collections.Generic.List[uint64]]$found=[Collections.Generic.List[uint64]]::new()
+            for([int]$i=1;$i -lt $Table.High;$i++){if($left[$i]){$found.Add([HandleTable]::Make([HandleTable]::CellAt($Table,$i).Generation,[uint32]$i))}}
+            return $found.ToArray()
+        }finally{[Threading.Monitor]::Exit($Table.Gate)}
+    }
     # Claim finalization under Gate, run user cleanup outside it; no reuse before success.
     static [void] Collect([HandleTable]$Table) { [HandleCollector]::CollectCore($Table,$null) }
     hidden static [void] CollectCore([HandleTable]$Table,[HandleCleanupContext]$context) {
