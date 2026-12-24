@@ -61460,6 +61460,8 @@ function Test-Is{
     param([ScriptShell]$shell,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
     if((Test-Interface $to) -and -not (Test-Object $from)){return Test-Fulfils $shell $from $to}
     if((Test-List $from) -and (Test-List $to)){
+        # An array of structs holds those themselves, so it is one of objects to nobody.
+        if((Test-Struct $from.Element) -or (Test-Struct $to.Element)){return Test-SameType $from.Element $to.Element}
         if((Test-Reference $from.Element) -and (Test-Reference $to.Element)){return Test-Is $shell $from.Element $to.Element}
     }
     if(Test-AnyArray $to){return (Test-List $from) -or (Test-AnyArray $from)}
@@ -63011,6 +63013,8 @@ function Get-OwnWord{
             for([int]$i=0;$i -lt $asked.Length;$i++){if($asks -ceq $asked[$i]){return 'type.'+$asks}}
         }
     }
+    # Nobody listens to what .NET tells about itself.
+    if((Test-Front $whole 'System.Diagnostics.Tracing.NativeRuntimeEventSource::Log') -and [int]$member.Type.Kind -eq 1){return 'nothing'}
     switch($whole){
         'System.SR::GetResourceString' {return 'words'}
         'System.Runtime.InteropServices.Marshal::GetLastPInvokeError' {return 'lasterror'}
@@ -63107,6 +63111,10 @@ function Get-OwnWord{
         'System.Environment::GetEnvironmentVariableCore_NoArrayPool' {return 'environ'}
         # One thread runs all code here, so waiting is over at once and nobody else is to be told.
         'System.RuntimeTypeHandle::FreeGCHandle' {return 'popzero'}
+        'System.Diagnostics.Debugger::CustomNotification' {return 'nothing'}
+        'System.Threading.Thread::SetIsBackground' {return 'nothing'}
+        'System.Threading.Thread::InformThreadNameChange' {return 'nothing'}
+        'System.Diagnostics.Tracing.EventPipeInternal::EventActivityIdControl' {return 'popfalse2'}
         'System.Threading.Thread::SpinWaitInternal' {return 'nothing'}
         'System.Threading.Thread::LongSpinWaitInternal' {return 'nothing'}
         'System.Threading.Thread::SetWaitSleepJoinState' {return 'nothing'}
@@ -64078,7 +64086,7 @@ function Add-CilUnsafe{
             $null=Get-Definition $draft.Shell $old
             if((Get-Longs $old) -eq (Get-Longs $item)){$stack.Types[$rest]=$item;return 1}
         }
-        if((Test-Struct $old) -ne (Test-Struct $item) -or (Get-RowWidth $old) -ne (Get-RowWidth $item)){
+        if((Test-Struct $old) -ne (Test-Struct $item) -or (Test-Reference $old) -ne (Test-Struct $old) -or (Test-Reference $item) -ne (Test-Struct $item) -or (Get-RowWidth $old) -ne (Get-RowWidth $item)){
             # .NET throws here as well. Code for several types often has this behind a question about their size.
             [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
             $raise.First=New-Node 'Text' $node.From $node.Size
