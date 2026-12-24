@@ -12625,6 +12625,8 @@ class ScriptFunction{
     [int]$Straight
     # What the body of a method from an assembly is compiled with, until that is done: a number, or 0. See Add-FarBody.
     [int]$Scope
+    # The same after it is compiled.
+    [int]$Read
 }
 
 class ScriptForeign{
@@ -12823,10 +12825,19 @@ class TypeScriptPass{
     [Collections.Generic.List[int]]$Taken
     [int]$Loops
 }
+class ScriptSmall{
+    # The instructions of a method that is so small that they stand where it is called, or nothing for any other. See Add-InPlace.
+    [PscCilInstruction[]]$Steps
+    # Whether it takes its values in their order before it does anything else, and none again.
+    [bool]$Straight
+}
 class ScriptLoose{
     # What stands behind [object] while an operator looks at it: a number with its bits, a text, or neither.
     static [ScriptShell]$Shell
     # Below this nothing is given back while a line runs. See Set-FloorMark.
+    # What Get-Small found, by the place of the method, and how many of those stand in one another now.
+    static [Collections.Generic.Dictionary[int,ScriptSmall]]$Small
+    static [int]$Nested
     static [long]$Floor
     # The same number where compiled code finds it, and behind it the place of the one that other threads need, or 0. See Get-GivePiece.
     static [long[]]$Low
@@ -48655,6 +48666,15 @@ function Add-Move{
     [int[]]$marks=[int[]]::new($longs)
     $null=Set-Referring $draft.Shell $type $marks 0
     for([int]$i=0;$i -lt $longs;$i++){
+        if($i+1 -lt $longs -and $type.Definition.OddBytes -eq 0){
+            if($marks[$i] -eq 0 -and $marks[$i+1] -eq 0){
+                # Two longs at once: who reads all sixteen bytes next need not wait for two halves.
+                $null=Add-Memory $draft 'wide-load' 7 6 (16+8*$i)
+                $null=Add-Memory $draft 'wide-store' 7 0 (16+8*$i)
+                $i++
+                continue
+            }
+        }
         $null=Add-Memory $draft 'load64-base' 2 6 (16+8*$i)
         [int]$rest=$type.Definition.OddBytes-8*$i
         if($type.Definition.OddBytes -ne 0 -and $rest -lt 8){
@@ -48725,6 +48745,7 @@ function Add-ShelfRoom{
     # then what it left there before was taken away.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$longs)
+    if($longs -gt 1 -and ($draft.Shelf.Longs -band 1) -ne 0){$draft.Shelf.Longs=$draft.Shelf.Longs+1}
     $null=Add-Variable $draft 'load64-stack' 0 $draft.Shelf.At
     if($draft.Shelf.Longs -ne 0){
         $null=Add-Constant $draft 1 (8L*$draft.Shelf.Longs)
@@ -69776,6 +69797,9 @@ function Get-ShelfPiece{
     # What the program has behind r15 stands kept behind ours: the next free place, and the end of all.
     $null=Add-Memory $draft 'load64-base' 9 15 40
     $null=Add-Memory $draft 'load64-base' 0 9 0
+    # At a multiple of sixteen bytes, for what a register of so many bytes reads there is slower across two lines of the cache.
+    $null=Add-Step $draft 'add64-imm8' 0 0 15L 0 0
+    $null=Add-Step $draft 'and64-imm' 0 0 (-16L) 0 0
     # Its end: two longs say what it is.
     $null=Add-Step $draft 'mov64' 1 6 0L 0 0
     $null=Add-Step $draft 'imul64-imm' 1 0 8L 0 0
@@ -71962,6 +71986,7 @@ function Add-FarBody{
     [ScriptFunction]$function=$shell.Functions[$place]
     if($function.Scope -eq 0){return 1}
     [ScriptScope]$scope=[ScriptLoose]::Scopes[$function.Scope-1]
+    $function.Read=$function.Scope
     $function.Scope=0
     $shell.Refused=''
     [ScriptDefinition]$definition=$scope.Class.Definition
@@ -73234,6 +73259,7 @@ function Add-Shelf{
     for([int]$i=$locals;$i -lt $draft.NameCount;$i++){
         if(-not (Test-Struct $draft.Types[$i])){continue}
         $null=Get-Definition $draft.Shell $draft.Types[$i]
+        if((Get-Longs $draft.Types[$i]) -gt 1 -and ($many -band 1) -ne 0){$many=$many+1}
         $stack.Cells[$i]=$many+1
         $many=$many+(Get-Longs $draft.Types[$i])
     }
@@ -73286,6 +73312,7 @@ function Add-Shelved{
     if($at -ge $stack.Cells.Length){return $false}
     if($stack.Cells[$at] -eq 0){return $false}
     $null=Add-Variable $draft 'load64-stack' 0 $draft.Shelf.At
+    if(Test-Struct $draft.Types[$at]){$null=Add-Constant $draft 1 (8L*($stack.Cells[$at]-1));$draft.Odd=$true;return $true}
     $null=Add-Constant $draft 1 ([long](($stack.Cells[$at]-1)*(8 -shr (Get-Shift (Get-ItemWidth $draft.Types[$at])))))
     return $true
 }
@@ -76069,6 +76096,173 @@ function Test-Wide{
     if((Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I16))){return $true}
     return (Test-Type $type ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64))
 }
+function Get-Small{
+    # Whether the instructions of this method may stand where it is called: few, without variables of its own, without a try, and with
+    # no way back. What .NET says of a method that must stand alone counts.
+    [OutputType([ScriptSmall])]
+    param([ScriptShell]$shell,[int]$place,[ScriptScope]$scope)
+    if($null -eq [ScriptLoose]::Small){[ScriptLoose]::Small=[Collections.Generic.Dictionary[int,ScriptSmall]]::new()}
+    if([ScriptLoose]::Small.ContainsKey($place)){return [ScriptLoose]::Small[$place]}
+    [ScriptSmall]$small=[ScriptSmall]::new()
+    [ScriptLoose]::Small.Add($place,$small)
+    $shell.Stay=1
+    [PscCliMethodDeclaration]$method=$scope.Method
+    if($null -eq $method.Cil){return $small}
+    if($method.Cil.Length -gt 48 -or ([int]$method.Implementation -band 40) -ne 0){return $small}
+    if($null -ne $method.Locals){if($method.Locals.Length -ne 0){return $small}}
+    if($null -ne $method.ExceptionRegions){if($method.ExceptionRegions.Length -ne 0){return $small}}
+    [ScriptDefinition]$definition=$scope.Class.Definition
+    if($scope.Class.From.Core){
+        # Some of its methods are the same instructions wherever they stand, and some ask who called them.
+        if((Get-KnownToken $scope.Class.From $method.MetadataToken).Length -ne 0){return $small}
+        if((Find-RuntimeAsk $scope $method) -ge 0){return $small}
+        if($definition.Name -cin 'System.Reflection.Assembly','System.Type','System.Activator'){return $small}
+    }
+    if((Get-AsideKind $scope $method).Length -ne 0){return $small}
+    if(-not $definition.Lazy -and (($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0 -or $method.Name -ceq '.ctor')){if($null -ne (Find-Method $definition 'Shared' '.cctor' 0)){return $small}}
+    [Collections.Generic.List[PscCilInstruction]]$steps=[Collections.Generic.List[PscCilInstruction]]::new()
+    $cursor=[PscCilByteCursor]::Create($method.Cil)
+    try{
+        [PscCilInstruction]$step=[PscCilByteCursor]::Next($cursor)
+        while($null -ne $step){$steps.Add($step);$step=[PscCilByteCursor]::Next($cursor)}
+    }catch{return $small}
+    [int]$many=$method.Parameters.Length
+    if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -eq 0){$many++}
+    [bool]$straight=$true
+    for([int]$i=0;$i -lt $steps.Count;$i++){
+        [string]$name=$steps[$i].Opcode.Name
+        if($name -cin 'switch','throw','rethrow','endfinally','endfilter','jmp','arglist','localloc','calli','tail.','leave','leave.s'){return $small}
+        if((Test-Front $name 'ldarga') -or (Test-Front $name 'starg') -or (Test-Front $name 'ldloc') -or (Test-Front $name 'stloc')){return $small}
+        if($steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineBrTarget -or $steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::ShortInlineBrTarget){
+            [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
+            if($goal -le $steps[$i].Offset -or $goal -ge $method.Cil.Length){return $small}
+        }
+        [bool]$takes=Test-Front $name 'ldarg'
+        if($takes -ne ($i -lt $many)){$straight=$false}
+        elseif($takes){if((Get-SmallNumber $steps[$i]) -ne $i){$straight=$false}}
+    }
+    if($steps.Count -lt $many){$straight=$false}
+    if($steps[$steps.Count-1].Opcode.Name -cne 'ret'){return $small}
+    [PscCilInstruction[]]$all=[PscCilInstruction[]]::new($steps.Count)
+    for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=$steps[$i]}
+    $small.Steps=$all;$small.Straight=$straight
+    return $small
+}
+function Get-SmallNumber{
+    # Which parameter an instruction takes.
+    [OutputType([int])]
+    param([PscCilInstruction]$step)
+    [string]$name=$step.Opcode.Name
+    [int]$last=[int]$name[$name.Length-1]
+    if($last -ge 48 -and $last -le 57){return $last-48}
+    [int]$number=Get-CilNumber $step
+    if($number -lt 0){$number=$number+256}
+    return $number
+}
+function Add-InPlace{
+    # The instructions of a small method where it is called. Its values stand on the stack already, each as its parameter, and what it
+    # gives stands there afterwards in their place. 0 says that it is not so small, or needs more than can stand here: then it is called.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$place,[int]$first,[int]$count)
+    if([ScriptLoose]::Nested -ge 6 -or $draft.Library -or $draft.Count -gt 20000){return 0}
+    [ScriptFunction]$callee=$draft.Shell.Functions[$place]
+    [int]$number=$callee.Scope
+    if($number -eq 0){$number=$callee.Read}
+    if($number -eq 0){return 0}
+    [ScriptScope]$scope=[ScriptLoose]::Scopes[$number-1]
+    if($scope.Resolver -ne 0L){return 0}
+    [ScriptSmall]$small=Get-Small $draft.Shell $place $scope
+    if($null -eq $small.Steps){return 0}
+    [PscCilInstruction[]]$steps=$small.Steps
+    [int]$before=$draft.Count
+    [int]$exits=$draft.ExitCount
+    [int]$had=$stack.Count
+    [ScriptTypeReference[]]$types=$stack.Types
+    [ScriptTypeReference[]]$more=[ScriptTypeReference[]]::new($first+$count+$scope.Method.MaxStack+2)
+    for([int]$i=0;$i -lt $first;$i++){$more[$i]=$types[$i]}
+    for([int]$i=0;$i -lt $count;$i++){$more[$first+$i]=Get-StackType $callee.ParameterTypes[$i]}
+    $stack.Types=$more
+    $stack.Count=$first+$count
+    if($callee.Method.Form -ceq 'Method'){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($stack.Base+$first)
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    }
+    [int]$empty=$first+$count
+    [int]$from=0
+    if($small.Straight){$empty=$first;$from=$count}
+    [int[]]$labels=[int[]]::new($scope.Method.Cil.Length)
+    for([int]$i=$from;$i -lt $steps.Length;$i++){
+        if($steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::InlineBrTarget -and $steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::ShortInlineBrTarget){continue}
+        [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
+        if($labels[$goal] -eq 0){$labels[$goal]=(New-Label $draft)+1}
+    }
+    [bool]$gives=-not (Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue))
+    [ScriptTypeReference]$result=Get-Under $callee.Return
+    [int]$end=-1
+    [bool]$reached=$true
+    [bool]$good=$true
+    [ScriptLoose]::Nested=[ScriptLoose]::Nested+1
+    for([int]$i=$from;$i -lt $steps.Length -and $good;$i++){
+        [PscCilInstruction]$one=$steps[$i]
+        if($labels[$one.Offset] -ne 0){
+            # Two ways meet only where neither has left anything.
+            if($reached){$good=$stack.Count -eq $empty}else{$stack.Count=$empty}
+            $null=Add-Step $draft 'label' 0 0 0L 4 ($labels[$one.Offset]-1)
+            $reached=$true
+        }
+        elseif(-not $reached){continue}
+        $draft.Depth=$stack.Base+$stack.Count
+        [string]$name=$one.Opcode.Name
+        if($one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineBrTarget -or $one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::ShortInlineBrTarget){
+            $null=Add-CilJump $draft $node $stack $name ($labels[$one.EndOffset+(Get-CilNumber $one)]-1)
+            if($stack.Count -ne $empty){$good=$false}
+            if($name -ceq 'br' -or $name -ceq 'br.s'){$reached=$false}
+        }
+        elseif(Test-Front $name 'ldarg'){
+            [int]$which=Get-SmallNumber $one
+            if($which -ge $count){$good=$false;continue}
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($stack.Base+$first+$which)
+            $null=Add-Value $draft $node $stack $callee.ParameterTypes[$which]
+        }
+        elseif($name -ceq 'ret'){
+            if($gives){
+                if($stack.Count -ne $empty+1){$good=$false;continue}
+                [int]$steady=$draft.Count
+                $null=Use-Value $draft $node $stack 0 1 $callee.Return
+                if(Test-Type $result ([ScriptTypeReferenceKind]::U32)){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+                if(Test-Type $result ([ScriptTypeReferenceKind]::F32)){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
+                # Most stands there already, as it is.
+                if($draft.Count -eq $steady+1 -and $stack.Count-1 -eq $first){$draft.Count=$steady}
+                else{
+                    $draft.Depth=$stack.Base+$first
+                    $null=Keep-Value $draft
+                }
+            }
+            elseif($stack.Count -ne $empty){$good=$false;continue}
+            if($i -ne $steps.Length-1){
+                if($end -lt 0){$end=New-Label $draft}
+                $null=Add-Step $draft 'jmp' 0 0 0L 5 $end
+            }
+            $reached=$false
+        }
+        else{$null=Add-CilStep $draft $scope $node $stack $one 0}
+        if($draft.Fault.Length -ne 0){$good=$false}
+    }
+    [ScriptLoose]::Nested=[ScriptLoose]::Nested-1
+    if(-not $good){
+        # It is called after all, and says itself what is not ready.
+        $draft.Fault='';$draft.Count=$before;$draft.ExitCount=$exits
+        $stack.Types=$types;$stack.Count=$had;$stack.Limit=$null;$stack.Means=0
+        $small.Steps=$null
+        return 0
+    }
+    if($end -ge 0){$null=Add-Step $draft 'label' 0 0 0L 4 $end}
+    $stack.Count=$first
+    if($gives){$stack.Types[$first]=Get-StackType $result;$stack.Count=$first+1}
+    $draft.Depth=$stack.Base+$stack.Count
+    return 1
+}
 function Add-CilCall{
     # call, callvirt and newobj.
     [OutputType([int])]
@@ -76202,6 +76396,10 @@ function Add-CilCall{
         # Most need nothing.
         if($draft.Count -eq $before+1){$draft.Count=$before}else{$null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)}
     }
+    [bool]$alone=$name -ceq 'callvirt' -and ($callee.Slot -ne 0 -or $faces)
+    if(-not $fresh -and -not $blank -and -not $lowest -and -not $faces -and -not $alone){
+        if((Add-InPlace $draft $node $stack $place ($stack.Count-$count) $count) -ne 0){return 1}
+    }
     [int]$room=$draft.Shelf.Longs
     if($fresh -or $callee.Fills){
         $draft.Depth=$base+$count+1
@@ -76211,6 +76409,7 @@ function Add-CilCall{
         $null=Get-Definition $draft.Shell $filled
         if($fresh){for([int]$i=$count-1;$i -ge 0;$i--){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i);$null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i+1)}}
         $null=Add-ShelfRoom $draft (Get-Longs $filled)
+        $room=$draft.Shelf.Longs-(Get-Longs $filled)
         if($fresh){
             $null=Add-Blank $draft (Get-Longs $filled)
             $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
@@ -76235,7 +76434,16 @@ function Add-CilCall{
     if($lowest){[ScriptMeeting]$met=Add-Meeting $draft $node $found $base $callee.Parameters.Length;$met.Given=$given}
     elseif($faces){$null=Add-Meeting $draft $node $found $base $callee.Parameters.Length}
     elseif($name -ceq 'callvirt' -and $callee.Slot -ne 0 -and -not $row){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
-    else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
+    else{
+        [bool]$stands=$false
+        if($fresh){
+            # Its constructor fills the room that stands before the values.
+            [int]$whole=$stack.Count
+            $stands=(Add-InPlace $draft $node $stack $place ($whole-$count) ($count+1)) -ne 0
+            $stack.Count=$whole
+        }
+        if(-not $stands){$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
+    }
     $stack.Count=$stack.Count-$count
     if($fresh){
         $null=Add-Variable $draft 'load64-stack' 0 $draft.Shelf.At
