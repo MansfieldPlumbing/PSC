@@ -40797,80 +40797,213 @@ function Test-Decimal{
 }
 
 function Read-Number{
-    # A literal gathers below zero, where one more value fits. An int holds it when it can, a long otherwise.
+    # A number as PowerShell writes it: 5, 0x1F, 0b101, 1.5 or 1e3, with a letter for its type behind it and kb to pb behind that.
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[bool]$negative)
     [int]$at=$reader.At
     [int]$from=$reader.From[$at]
     [int]$end=$from+$reader.Size[$at]
     [string]$text=$reader.Text
-    [ScriptNode]$node=New-Node 'Number' $from 0
-    [bool]$wide=$false
-    [int]$tail=Get-Unit $text ($end-1)
+    [int]$first=$from
+    if($negative){$first=$from-1}
     [int]$stop=$end
-    if($tail -eq 76 -or $tail -eq 108){$wide=$true;$stop=$end-1}
-    # 1u and 1ul have no sign.
-    [bool]$bare=$false
-    [int]$second=Get-Unit $text ($stop-1)
-    if(($second -eq 85 -or $second -eq 117) -and $stop-1 -gt $from){
-        $bare=$true;$stop=$stop-1
-        if($negative){return Set-Fault $reader 'A number without a sign is not below zero.'}
+    [int]$shift=0
+    if($end-$from -gt 2 -and ((Get-Unit $text ($end-1)) -bor 32) -eq 98){
+        [int]$many=(Get-Unit $text ($end-2)) -bor 32
+        if($many -eq 107){$shift=10}
+        if($many -eq 109){$shift=20}
+        if($many -eq 103){$shift=30}
+        if($many -eq 116){$shift=40}
+        if($many -eq 112){$shift=50}
+        if($shift -ne 0){$stop=$end-2}
     }
-    if(Test-Decimal $text $from $end){
+    [int]$start=$from
+    [int]$bits=0
+    if((Get-Unit $text $from) -eq 48 -and $stop -gt $from+1){
+        [int]$mark=(Get-Unit $text ($from+1)) -bor 32
+        if($mark -eq 120){$bits=4;$start=$from+2}
+        if($mark -eq 98){$bits=1;$start=$from+2}
+    }
+    # l, s, y, d and n say the type, and u in front of the first three that there is no sign.
+    [int]$letter=0
+    [bool]$bare=$false
+    if($stop -gt $start){
+        [int]$tail=(Get-Unit $text ($stop-1)) -bor 32
+        if($tail -eq 108 -or $tail -eq 115 -or $tail -eq 121 -or $tail -eq 110 -or ($tail -eq 100 -and $bits -ne 4)){$letter=$tail;$stop=$stop-1}
+        if($letter -ne 110 -and $letter -ne 100 -and $stop -gt $start){if(((Get-Unit $text ($stop-1)) -bor 32) -eq 117){$bare=$true;$stop=$stop-1}}
+    }
+    if($bare -and $negative){return Set-Fault $reader 'A number without a sign is not below zero.'}
+    [ScriptNode]$node=New-Node 'Number' $first ($end-$first)
+    [long]$sign=-9223372036854775807L-1L
+    if($bits -eq 0 -and (Test-Decimal $text $start $stop)){
+        if($letter -eq 100){
+            [ScriptNode]$exact=Read-Exact $reader $first $stop $end $negative 'System.Decimal'
+            if($null -eq $exact -or $shift -eq 0){return $exact}
+            [ScriptNode]$product=New-Node 'Binary' $first ($end-$first)
+            $product.Name='mul';$product.First=$exact
+            $node.Type=New-Type ([ScriptTypeReferenceKind]::I64);$node.Value=1L -shl $shift
+            $product.Second=$node
+            return $product
+        }
+        [long]$real=Read-Decimal $text $start $stop
+        if($shift -ne 0 -and $real -ne 0L){
+            [long]$power=($real -shr 52)+[long]$shift
+            if($power -ge 2047L){$real=2047L -shl 52}
+            elseif($power -gt [long]$shift){$real=$real+(([long]$shift) -shl 52)}
+        }
+        if($negative){$real=$real -bor $sign}
         $node.Type=New-Type ([ScriptTypeReferenceKind]::F64)
-        $node.Value=Read-Decimal $text $from $end
-        if($negative){$node.Value=$node.Value -bor (-9223372036854775807L-1L);$node.From=$from-1}
-        $node.Size=$end-$node.From
+        $node.Value=$real
         $reader.At=$at+1
-        return $node
+        return Read-Kind $reader $node $letter $bare
     }
     [long]$value=0L
-    [int]$i=$from
-    [int]$mark=Get-Unit $text ($from+1)
-    if($mark -eq 120 -or $mark -eq 88){
-        $i=$from+2
-        [int]$digits=0
+    [bool]$wide=$false
+    [int]$i=$start
+    if($bits -ne 0){
+        [int]$held=0
         while($i -lt $stop){
             [int]$unit=Get-Unit $text $i
             [int]$digit=$unit-48
             if($unit -ge 65){$digit=($unit -band 223)-55}
-            if($digit -lt 0 -or $digit -gt 15 -or ($unit -gt 57 -and $unit -lt 65)){return Set-Fault $reader 'This is not a number.'}
-            $digits=$digits+1
-            if($digits -gt 16){return Set-Fault $reader 'This number does not fit a long.'}
-            $value=($value -shl 4) -bor ([long]$digit)
+            if($digit -lt 0 -or $digit -ge (1 -shl $bits) -or ($unit -gt 57 -and $unit -lt 65)){return Set-Fault $reader 'This is not a number.'}
+            $held=$held+$bits
+            if($held -gt 64){return Set-Fault $reader 'This number does not fit a long.'}
+            $value=($value -shl $bits) -bor ([long]$digit)
             $i=$i+1
         }
-        if($i -eq $from+2){return Set-Fault $reader 'This is not a number.'}
-        if($digits -le 8 -and $wide -eq $false -and -not $bare){$value=($value -shl 32) -shr 32}
-        # The sign bit of a longer literal belongs to a long.
-        if($digits -gt 8 -and $value -lt 0L){$wide=$true}
-        if($bare){$node.Value=$value;$node.Type=New-Type ([ScriptTypeReferenceKind]::U32);if($wide -or $digits -gt 8){$node.Type=New-Type ([ScriptTypeReferenceKind]::U64)};$reader.At=$at+1;$node.Size=$end-$from;return $node}
+        if($held -eq 0 -and $bits -eq 1){return Set-Fault $reader 'This is not a number.'}
+        # The highest bit of a literal that fills its type is its sign.
+        [int]$full=0
+        if(-not $bare){
+            if($held -eq 32 -and ($bits -eq 1 -or $letter -ne 108)){$full=32}
+            if($held -eq 16 -and ($bits -eq 1 -or $letter -eq 115)){$full=16}
+            if($held -eq 8 -and ($bits -eq 1 -or $letter -eq 121)){$full=8}
+        }
+        if($full -ne 0){$value=($value -shl (64-$full)) -shr (64-$full)}
+        if($held -gt 32 -and $value -lt 0L){$wide=$true}
         if($negative){
-            if($value -eq (-9223372036854775807L-1L)){return Set-Fault $reader 'This number does not fit a long.'}
+            if($value -eq $sign){return Set-Fault $reader 'This number does not fit a long.'}
             $value=0L-$value
         }
     }else{
+        # A literal gathers below zero, where one more value fits.
+        [bool]$over=$false
         while($i -lt $stop){
             [int]$unit=Get-Unit $text $i
             if(-not (Test-Digit $unit)){return Set-Fault $reader 'This is not a number.'}
             [int]$digit=$unit-48
-            if($value -lt -922337203685477580L -or ($value -eq -922337203685477580L -and $digit -gt 8)){return Set-Fault $reader 'This number does not fit a long.'}
-            $value=$value*10L-[long]$digit
+            if($value -lt -922337203685477580L -or ($value -eq -922337203685477580L -and $digit -gt 8)){$over=$true}
+            if(-not $over){$value=$value*10L-[long]$digit}
             $i=$i+1
         }
         if(-not $negative){
-            if($value -eq (-9223372036854775807L-1L)){return Set-Fault $reader 'This number does not fit a long.'}
-            $value=0L-$value
+            if($value -eq $sign){$over=$true}else{$value=0L-$value}
         }
+        if($over){
+            [string]$digits=Get-Part $text $start ($stop-$start)
+            while($digits.Length -gt 1 -and [int]$digits[0] -eq 48){$digits=Get-Part $digits 1 ($digits.Length-1)}
+            if($shift -ne 0){return Set-Fault $reader 'This number does not fit a long.'}
+            if($bare){
+                if($digits.Length -gt 20 -or ($digits.Length -eq 20 -and (Test-Above $digits '18446744073709551615'))){return Set-Fault $reader 'This number does not fit a long.'}
+                # Half of it fits a long, and the last bit comes behind that.
+                [long]$ahead=0L
+                for([int]$k=0;$k -lt $digits.Length-1;$k++){$ahead=$ahead*10L+[long]([int]$digits[$k]-48)}
+                [int]$least=[int]$digits[$digits.Length-1]-48
+                $ahead=$ahead*5L+[long]($least -shr 1)
+                $value=($ahead -shl 1) -bor [long]($least -band 1)
+            }
+            elseif($letter -eq 110){return Read-Exact $reader $first $stop $end $negative 'System.Numerics.BigInteger'}
+            elseif($letter -eq 0 -or $letter -eq 100){
+                if($digits.Length -lt 29 -or ($digits.Length -eq 29 -and -not (Test-Above $digits '79228162514264337593543950335'))){return Read-Exact $reader $first $stop $end $negative 'System.Decimal'}
+                if($letter -ne 0){return Set-Fault $reader 'This number does not fit a decimal.'}
+                $node.Type=New-Type ([ScriptTypeReferenceKind]::F64)
+                $node.Value=Read-Decimal $text $start $stop
+                if($negative){$node.Value=$node.Value -bor $sign}
+                $reader.At=$at+1
+                return $node
+            }
+            else{return Set-Fault $reader 'This number does not fit a long.'}
+        }
+    }
+    if($shift -ne 0){
+        [long]$grown=$value -shl $shift
+        if(($grown -shr $shift) -ne $value){return Set-Fault $reader 'This number does not fit a long.'}
+        $value=$grown
     }
     $node.Value=$value
     $node.Type=New-Type ([ScriptTypeReferenceKind]::I32)
     if($wide -or $value -gt 2147483647L -or $value -lt -2147483648L){$node.Type=New-Type ([ScriptTypeReferenceKind]::I64)}
-    if($bare){$node.Type=New-Type ([ScriptTypeReferenceKind]::U32);if($wide -or $value -gt 4294967295L){$node.Type=New-Type ([ScriptTypeReferenceKind]::U64)}}
+    if($bare){
+        $node.Type=New-Type ([ScriptTypeReferenceKind]::U32)
+        if($value -lt 0L -or $value -gt 4294967295L){$node.Type=New-Type ([ScriptTypeReferenceKind]::U64)}
+    }
     $reader.At=$at+1
-    $node.Size=$end-$from
-    if($negative){$node.From=$from-1;$node.Size=$node.Size+1}
+    return Read-Kind $reader $node $letter $bare
+}
+function Test-Above{
+    # Whether the first of two rows of digits, equally long, is the larger number.
+    [OutputType([bool])]
+    param([string]$digits,[string]$most)
+    for([int]$i=0;$i -lt $most.Length;$i++){if([int]$digits[$i] -ne [int]$most[$i]){return [int]$digits[$i] -gt [int]$most[$i]}}
+    return $false
+}
+function Read-Exact{
+    # A number that only a class of .NET holds exactly, which reads its digits.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[int]$from,[int]$stop,[int]$end,[bool]$negative,[string]$class)
+    [ScriptTypeReference]$type=$null
+    if($null -ne $reader.Prompt){$type=Find-Definition $reader $class}
+    if($null -eq $type){return Set-Fault $reader 'This number needs the core library of .NET.'}
+    [ScriptNode]$digits=New-Node 'Text' $from ($end-$from)
+    $digits.Name=Get-Part $reader.Text $from ($stop-$from)
+    [ScriptNode]$node=New-Node 'Shared' $from ($end-$from)
+    $node.Name='Parse';$node.Type=$type
+    $node.Second=New-Argument $null $digits
+    if($class -ceq 'System.Decimal'){
+        # The style of a number with an exponent.
+        [ScriptNode]$style=New-Node 'Number' $from ($end-$from)
+        $style.Type=New-Type ([ScriptTypeReferenceKind]::I32);$style.Value=167L
+        $null=New-Argument $node.Second $style
+    }
+    $reader.Objects=$true
+    $reader.At=$reader.At+1
     return $node
+}
+function Read-Kind{
+    # The number as the type that the letter behind it names. A range that is too small for it is a fault.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$node,[int]$letter,[bool]$bare)
+    [bool]$real=Test-Type $node.Type ([ScriptTypeReferenceKind]::F64)
+    if($letter -eq 0 -and (-not $bare -or -not $real)){return $node}
+    [ScriptTypeReference]$type=$null
+    if($letter -eq 100 -or $letter -eq 110){
+        [string]$class='System.Decimal'
+        if($letter -eq 110){$class='System.Numerics.BigInteger'}
+        if($null -ne $reader.Prompt){$type=Find-Definition $reader $class}
+        if($null -eq $type){$reader.At=$reader.At-1;return Set-Fault $reader 'This number needs the core library of .NET.'}
+        $reader.Objects=$true
+    }
+    elseif($letter -eq 108 -or $letter -eq 0){
+        $type=New-Type ([ScriptTypeReferenceKind]::I64)
+        if($bare){$type=New-Type ([ScriptTypeReferenceKind]::U64)}
+        if($letter -eq 0){$type=New-Type ([ScriptTypeReferenceKind]::U32)}
+        if(-not $real){$node.Type=$type;return $node}
+    }
+    else{
+        [long]$most=32767L
+        if($letter -eq 121){$most=127L}
+        [long]$least=0L-$most-1L
+        if($bare){$most=$most*2L+1L;$least=0L}
+        if(-not $real -and ($node.Value -gt $most -or $node.Value -lt $least)){$reader.At=$reader.At-1;return Set-Fault $reader 'This number does not fit its type.'}
+        $type=New-Type ([ScriptTypeReferenceKind]::I16)
+        if($bare){$type=New-Type ([ScriptTypeReferenceKind]::U16)}
+        if($letter -eq 121){$type=New-Type ([ScriptTypeReferenceKind]::I8);if($bare){$type=New-Type ([ScriptTypeReferenceKind]::U8)}}
+    }
+    [ScriptNode]$cast=New-Node 'Cast' $node.From $node.Size
+    $cast.Type=$type
+    $cast.First=$node
+    return $cast
 }
 
 function Get-Escape{
@@ -57931,7 +58064,7 @@ function Get-NetShort{
     [OutputType([string])]
     param([string]$name)
     [string[]]$pairs=[string[]]@('regex','System.Text.RegularExpressions.Regex','hashtable','System.Collections.Hashtable','timespan','System.TimeSpan','bigint','System.Numerics.BigInteger',
-        'ipaddress','System.Net.IPAddress','xml','System.Xml.XmlDocument','cultureinfo','System.Globalization.CultureInfo','mailaddress','System.Net.Mail.MailAddress')
+        'ipaddress','System.Net.IPAddress','xml','System.Xml.XmlDocument','uri','System.Uri','cultureinfo','System.Globalization.CultureInfo','mailaddress','System.Net.Mail.MailAddress')
     for([int]$i=0;$i -lt $pairs.Length;$i+=2){if($name -eq $pairs[$i]){return $pairs[$i+1]}}
     return ''
 }
