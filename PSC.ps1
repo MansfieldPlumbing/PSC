@@ -12338,6 +12338,7 @@ class ScriptAssembly{
     # A type with parameters is open, and stands for one class for each choice of other types that something names. The key is its
     # row and the numbers of those types. The open one is a type of STS too, which every made type refers to.
     [Collections.Generic.Dictionary[string,ScriptTaken]]$Made
+    [Collections.Generic.Dictionary[string,ScriptTaken]]$Making
     [ScriptTypeReference[]]$Open
     # Which row a reference to a member means, in this assembly or the one that has its type, and which types its tokens mean.
     [Collections.Generic.Dictionary[int,int]]$Rows
@@ -58291,6 +58292,8 @@ function Find-Made{
     param([ScriptAssembly]$from,[int]$row,[ScriptTypeReference[]]$given)
     [string]$key=Get-GivenKey $from.Shell $row $given
     if($from.Made.ContainsKey($key)){return $from.Made[$key]}
+    [ScriptTaken]$half=Find-Half $from $key $key
+    if($null -ne $half){return $half}
     return New-Taken $from $row $given $key
 }
 function Get-Taken{
@@ -58431,6 +58434,16 @@ function New-FarNode{
     }
     return $node
 }
+function Find-Half{
+    # A class that is being made right now, and stands on something made from itself, or nothing.
+    [OutputType([ScriptTaken])]
+    param([ScriptAssembly]$from,[string]$making,[string]$key)
+    if($null -eq $from.Making){return $null}
+    if(-not $from.Making.ContainsKey($making)){return $null}
+    [ScriptTaken]$half=$from.Making[$making]
+    if($null -eq $half.Definition){$null=Add-TakenDefinition $half $key}
+    return $half
+}
 function Find-Taken{
     # The class in this row of an assembly, known by its name from now on, or nothing. Then Reasons says why.
     [OutputType([ScriptTaken])]
@@ -58438,43 +58451,20 @@ function Find-Taken{
     if($row -lt 2 -or $row -ge $from.Classes.Length){return $null}
     if($null -ne $from.Classes[$row]){return $from.Classes[$row]}
     if($null -ne $from.Reasons[$row]){return $null}
+    [ScriptTaken]$half=Find-Half $from ('#'+(Get-NumberText ([long]$row))) ''
+    if($null -ne $half){return $half}
     return New-Taken $from $row $null ''
 }
-function New-Taken{
-    # A class of an assembly that something names for the first time. $given and $key say what a made one is made from.
-    [OutputType([ScriptTaken])]
-    param([ScriptAssembly]$from,[int]$row,[ScriptTypeReference[]]$given,[string]$key)
+function Add-TakenDefinition{
+    # The class of the shell for one of an assembly, by its name and what it is made from. What it stands on may not be known yet: a class
+    # can stand on one that is made from the class itself.
+    [OutputType([int])]
+    param([ScriptTaken]$taken,[string]$key)
+    [ScriptAssembly]$from=$taken.From
     [ScriptShell]$shell=$from.Shell
-    [ScriptTaken]$taken=[ScriptTaken]::new()
-    $taken.From=$from;$taken.Row=$row;$taken.Given=$given
-    $taken.Scope=New-Scope $taken $null
-    [string]$name='A type'
-    [string]$reason=''
-    try{
-        $taken.Type=[PscCliAcquisition]::Declaration((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))
-        $name=Get-NetReference $from ([Reflection.Metadata.EntityHandle]$taken.Type.Handle)
-        [int]$many=0
-        if($null -ne $given){$many=$given.Length}
-        if($taken.Type.GenericParameters.Length -ne $many){$reason='it is made from other types, and nothing says which'}
-        else{$reason=Get-ClassFault $taken.Scope $taken.Type}
-        if($reason.Length -eq 0 -and $many -ne 0){$reason=Get-GivenFault $from $taken.Type $given}
-        [string]$over='System.Object'
-        if(-not $taken.Type.BaseType.IsNil){$over=Get-NetReference $from $taken.Type.BaseType}
-        if($reason.Length -eq 0 -and $over -cne 'System.Object' -and ($over -cne 'System.ValueType' -or $name -ceq 'System.Enum') -and $over -cne 'System.Enum'){
-            $taken.Above=Get-Taken $taken.Scope $taken.Type.BaseType
-            if($null -eq $taken.Above){
-                $reason='its base class '+(Get-NetReference $from $taken.Type.BaseType)+' stayed out'
-                if($taken.Type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){$reason=$reason+': '+$from.Reasons[(Get-AboveRow $taken.Type)]}
-            }
-        }
-    }catch{$reason=$_.Exception.Message}
-    if($reason.Length -eq 0 -and $shell.DefinitionCount+2 -gt $shell.Definitions.Length){$reason='the prompt holds '+(Get-NumberText ([long]$shell.Definitions.Length))+' classes for now'}
-    if($reason.Length -ne 0){
-        # An open type may still be made from other types than these.
-        if($key.Length -eq 0){$from.Reasons[$row]=$reason}else{$from.Shell.Refused=$reason}
-        if($from.Small -and -not (Test-Hidden $name)){[Console]::WriteLine($name+' stays out: '+$reason+'.')}
-        return $null
-    }
+    [ScriptTypeReference[]]$given=$taken.Given
+    [int]$row=$taken.Row
+    [string]$name=Get-NetReference $from ([Reflection.Metadata.EntityHandle]$taken.Type.Handle)
     [string]$title=$null
     if($key.Length -ne 0){
         # Box`1 made from int is Box[int] here, and Box`1[System.Int32] in .NET. It is a type of its own, and refers to the open one
@@ -58500,11 +58490,9 @@ function New-Taken{
     $definition.Lazy=($taken.Type.Attributes -band [Reflection.TypeAttributes]::BeforeFieldInit) -ne 0
     $definition.Members=[ScriptTypeMember[]]::new(0);$definition.Places=[int[]]::new(0)
     $definition.Type.Definition.Members=$definition.Members
-    if($null -ne $taken.Above){$definition.Type.Definition.BaseContracts=[ScriptTypeContract[]]@($taken.Above.Definition.Type.Definition)}
     [ScriptLoose]::Taken.Add($taken)
     $definition.Taken=[ScriptLoose]::Taken.Count;$definition.Closed=$true
     $taken.Definition=$definition
-    if($from.Core -and $name -ceq 'System.Exception'){$shell.Failure=$definition.Type}
     if($key.Length -eq 0){$from.Classes[$row]=$taken}
     else{
         $from.Made.Add($key,$taken)
@@ -58512,6 +58500,58 @@ function New-Taken{
     }
     $shell.Definitions[$shell.DefinitionCount]=$definition
     $shell.DefinitionCount=$shell.DefinitionCount+1
+    return $shell.DefinitionCount
+}
+function New-Taken{
+    # A class of an assembly that something names for the first time. $given and $key say what a made one is made from.
+    [OutputType([ScriptTaken])]
+    param([ScriptAssembly]$from,[int]$row,[ScriptTypeReference[]]$given,[string]$key)
+    [ScriptShell]$shell=$from.Shell
+    [ScriptTaken]$taken=[ScriptTaken]::new()
+    $taken.From=$from;$taken.Row=$row;$taken.Given=$given
+    $taken.Scope=New-Scope $taken $null
+    # What it is known by while it is made.
+    [string]$making=$key
+    [string]$name='A type'
+    [string]$reason=''
+    try{
+        $taken.Type=[PscCliAcquisition]::Declaration((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))
+        $name=Get-NetReference $from ([Reflection.Metadata.EntityHandle]$taken.Type.Handle)
+        [int]$many=0
+        if($null -ne $given){$many=$given.Length}
+        if($key.Length -eq 0 -and -not $taken.Type.BaseType.IsNil){if($taken.Type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){$making='#'+(Get-NumberText ([long]$row))}}
+        if($making.Length -ne 0){
+            if($null -eq $from.Making){$from.Making=[Collections.Generic.Dictionary[string,ScriptTaken]]::new()}
+            $from.Making.Add($making,$taken)
+        }
+        if($taken.Type.GenericParameters.Length -ne $many){$reason='it is made from other types, and nothing says which'}
+        else{$reason=Get-ClassFault $taken.Scope $taken.Type}
+        if($reason.Length -eq 0 -and $many -ne 0){$reason=Get-GivenFault $from $taken.Type $given}
+        [string]$over='System.Object'
+        if(-not $taken.Type.BaseType.IsNil){$over=Get-NetReference $from $taken.Type.BaseType}
+        if($reason.Length -eq 0 -and $over -cne 'System.Object' -and ($over -cne 'System.ValueType' -or $name -ceq 'System.Enum') -and $over -cne 'System.Enum'){
+            $taken.Above=Get-Taken $taken.Scope $taken.Type.BaseType
+            if($null -eq $taken.Above){
+                $reason='its base class '+(Get-NetReference $from $taken.Type.BaseType)+' stayed out'
+                if($taken.Type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){$reason=$reason+': '+$from.Reasons[(Get-AboveRow $taken.Type)]}
+            }
+        }
+    }catch{$reason=$_.Exception.Message}
+    if($making.Length -ne 0){$null=$from.Making.Remove($making)}
+    if($reason.Length -eq 0 -and $shell.DefinitionCount+2 -gt $shell.Definitions.Length){$reason='the prompt holds '+(Get-NumberText ([long]$shell.Definitions.Length))+' classes for now'}
+    if($reason.Length -ne 0){
+        # An open type may still be made from other types than these.
+        if($key.Length -eq 0){$from.Reasons[$row]=$reason}else{$from.Shell.Refused=$reason;if($null -ne $taken.Definition){$null=$from.Made.Remove($key)}}
+        if($from.Small -and -not (Test-Hidden $name)){[Console]::WriteLine($name+' stays out: '+$reason+'.')}
+        return $null
+    }
+    # Another one may have asked for it while it was made. See Find-Made.
+    if($null -eq $taken.Definition){$null=Add-TakenDefinition $taken $key}
+    [ScriptDefinition]$definition=$taken.Definition
+    if($null -ne $taken.Above){$definition.Type.Definition.BaseContracts=[ScriptTypeContract[]]@($taken.Above.Definition.Type.Definition)}
+    [string]$base=''
+    if(-not $taken.Type.BaseType.IsNil){$base=Get-NetReference $from $taken.Type.BaseType}
+    if($from.Core -and $name -ceq 'System.Exception'){$shell.Failure=$definition.Type}
     if($base -ceq 'System.Enum'){
         # An enum is little more than its names, and its numbers become objects of a class of their own.
         $definition.Closed=$false;$taken.Opened=$true
@@ -64656,6 +64696,7 @@ function Get-OwnWord{
         'System.GC::_CollectionCount' {return 'popfalse2'}
         'System.GC::GetMaxGeneration' {return 'popfalse2'}
         'System.Diagnostics.StackTrace::GetStackFramesInternal' {return 'nothing'}
+        'System.Diagnostics.StackFrameHelper::CreateStackTraceSymbols' {return 'popnull'}
         'System.Exception::GetFrozenStackTrace' {return 'nothing'}
         'System.Exception::PrepareForForeignExceptionRaise' {return 'nothing'}
         'System.Exception::IsImmutableAgileException' {return 'popfalse'}
