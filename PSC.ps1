@@ -45008,7 +45008,7 @@ function Import-PscNativeHelpers([string]$OutputPath){
     $names='Join-PscNativeText','Test-PscNativeTextEqual','Copy-PscNativeText','Write-PscNativeText','Write-PscNativeLine','Write-PscNativePart','ConvertTo-PscNativeText','Write-PscNativeBytes','Write-PscNativeFailure','Get-PscNativeMessage','Select-PscNativeFailure','Compare-PscNativeText','Get-PscNativePlainLength','Test-PscNativeTextStart','Test-PscNativeTextEnd',
         'New-PscNativeByteList','Resize-PscNativeByteList','Add-PscNativeByte','Add-PscNativeBytes','Copy-PscNativeBytes','Measure-PscNativeBytes','ConvertTo-PscNativeBytes','New-PscNativeTextList','Add-PscNativeText','Add-PscNativeTexts','Copy-PscNativeTexts',
         'New-PscNativeTextMap','Find-PscNativeTextMapPlace','Test-PscNativeTextMap','Read-PscNativeTextMapOrZero','Read-PscNativeTextMap','Add-PscNativeTextMapNew','Add-PscNativeTextMap','Copy-PscNativeBlock','Clear-PscNativeBlock',
-        'ConvertTo-PscNativeAscii','Test-PscNativeTextEmpty','Find-PscNativeTextUnit','ConvertTo-PscNativeWideBytes','ConvertFrom-PscNativeWideBytes','ConvertFrom-PscNativeBytes','ConvertFrom-PscNativeHalfBytes','Read-PscNativeByte','Read-PscNativeUnit','New-PscNativeIdentity'
+        'ConvertTo-PscNativeAscii','Test-PscNativeTextEmpty','Find-PscNativeTextUnit','ConvertTo-PscNativeWideBytes','ConvertFrom-PscNativeWideBytes','ConvertFrom-PscNativeBytes','ConvertFrom-PscNativeHalfBytes','Read-PscNativeByte','Read-PscNativeUnit','New-PscNativeIdentity','Test-PscNativeTextSame'
     $text=[Text.StringBuilder]::new()
     # Their definitions stand in the same source as the functions over it.
     $own=(Get-Item -LiteralPath 'function:New-PscNativeByteList').ScriptBlock.Ast;while($null -ne $own.Parent){$own=$own.Parent}
@@ -45248,6 +45248,11 @@ function ConvertTo-PscNativeIr([PscIrMethod]$Ir,[Collections.Generic.Dictionary[
             # An identity is its bytes already, in the local whose address this is.
             if($n.Operand.Equals([Guid].GetMethod('ToByteArray',[type[]]::new(0)))){$n.Operation='local.read';$n.Operand=$places[$n.Inputs[0]];$n.Inputs=$empty;$nodes.Add($n);continue}
             $helper=Get-PscNativeHelper $n.Operand
+            if($helper -ceq 'Test-PscNativeTextEqual' -and $n.Inputs.Length -eq 3 -and $constants.ContainsKey($n.Inputs[2]) -and $constants[$n.Inputs[2]] -eq [int][StringComparison]::OrdinalIgnoreCase){
+                # The rule of that helper: 1 forgives the case of an ASCII letter.
+                $rule=New-PscIrNode $n 'constant' 1 $empty;$rule.Result=[PscIrMethod]::NewValue($Ir,[int]);$nodes.Add($rule)
+                $n.Inputs=[int[]]@($n.Inputs[0],$n.Inputs[1],$rule.Result);$helper='Test-PscNativeTextSame'
+            }
             if($helper -ceq 'Test-PscNativeTextEqual' -and $n.Inputs.Length -eq 3){
                 if(!$constants.ContainsKey($n.Inputs[2]) -or $constants[$n.Inputs[2]] -ne [int][StringComparison]::Ordinal){throw 'Native texts are compared by unit: use Ordinal'}
                 $n.Inputs=[int[]]@($n.Inputs[0],$n.Inputs[1])
@@ -45985,7 +45990,9 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
                 if($helper -and $body.Shape.ModuleVersionId -eq $source.ManifestModule.ModuleVersionId){
                     if($null -eq $helpers){$helpers=Import-PscNativeHelpers ($output+'.helpers.dll')}
                     # A value read by reference is two questions natively: the value or zero, and whether it is there.
-                    if($callee.Name -ceq 'TryGetValue' -and !$helperMethods.ContainsKey('Read-PscNativeTextMapOrZero')){$helperMethods.Add('Read-PscNativeTextMapOrZero',$helpers.GetMethod('Read-PscNativeTextMapOrZero'));if(!$selected.Contains($helperMethods['Read-PscNativeTextMapOrZero'])){$selected.Add($helperMethods['Read-PscNativeTextMapOrZero'])}}
+                    # A comparison of two texts under a rule may be the one that forgives the case of a letter.
+                    $also='';if($callee.Name -ceq 'TryGetValue'){$also='Read-PscNativeTextMapOrZero'}elseif($helper -ceq 'Test-PscNativeTextEqual' -and $callee.GetParameters().Length -eq 3){$also='Test-PscNativeTextSame'}
+                    if($also -and !$helperMethods.ContainsKey($also)){$helperMethods.Add($also,$helpers.GetMethod($also));if(!$selected.Contains($helperMethods[$also])){$selected.Add($helperMethods[$also])}}
                     if(!$helperMethods.ContainsKey($helper)){$helperMethods.Add($helper,$helpers.GetMethod($helper))};$callee=$helperMethods[$helper]
                 }
                 if($callee -isnot [Reflection.MethodInfo] -or (Test-PscNativeEdge $callee.Name)){continue}
