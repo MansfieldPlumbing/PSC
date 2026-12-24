@@ -167,6 +167,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | NativeEncoding | — |
 | ElfEncoding | — |
 | PacketIssue | — |
+| Hexagon | NativeEncoding, ElfEncoding |
 | AndroidInterop | — |
 | Surface | — |
 | AndroidSurface | Surface |
