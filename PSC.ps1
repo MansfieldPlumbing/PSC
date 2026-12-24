@@ -54015,6 +54015,24 @@ function Add-Seats{
     $shell.Stay=1
     return 2*$count
 }
+function Add-Seat{
+    # A place for a function that is still being compiled. What its body names gets the places behind it, and nobody finds it here.
+    [OutputType([int])]
+    param([ScriptShell]$shell)
+    [ScriptFunction]$held=[ScriptFunction]::new()
+    $held.Name='';$held.Text='';$held.Source='';$held.Parameters=[string[]]::new(0);$held.ParameterTypes=[ScriptTypeReference[]]::new(0)
+    $held.Defaults=[ScriptNode[]]::new(0);$held.Calls=[int[]]::new(0);$held.Free=[string[]]::new(0)
+    $shell.Functions[$shell.FunctionCount]=$held
+    $shell.FunctionCount=$shell.FunctionCount+1
+    return 1
+}
+function Remove-Seat{
+    # Nothing came of it. The place is free again unless others follow it already.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[int]$place)
+    if($shell.FunctionCount -eq $place+1){$shell.FunctionCount=$place}
+    return 1
+}
 function Add-Function{
     # Compile a definition and give it a place. A later definition of the same name takes over from the earlier one:
     # its callers keep their code and are led on.
@@ -54037,7 +54055,7 @@ function Add-Function{
     $own.Parameters=[string[]]::new($count);$own.ParameterTypes=[ScriptTypeReference[]]::new($count)
     [int]$place=Find-Function $shell $node.Name
     [bool]$new=$place -lt 0
-    if($new){$place=$shell.FunctionCount;if($place -eq $shell.Functions.Length){$null=Add-Seats $shell}}
+    if($new){$place=$shell.FunctionCount;if($place -eq $shell.Functions.Length){$null=Add-Seats $shell};$null=Add-Seat $shell}
     while($true){
         $draft.Source=$text;$draft.Open=$null -eq $node.Type -and $null -ne $shell.Boxes;$draft.Tail=$true
         $own.Return=$node.Type
@@ -54063,7 +54081,7 @@ function Add-Function{
         if(($draft.Way -band 6) -eq 6){[int]$held=Find-Name $shell.Names $shell.NameCount $draft.Loosen;if($held -ge 0){$null=Set-Loose $shell $held}}
         $draft=Get-Looser $shell $draft
     }
-    if($draft.Fault.Length -ne 0){$null=Write-Fault $draft.Fault $text $draft.FaultAt $draft.FaultSize;return 0}
+    if($draft.Fault.Length -ne 0){$null=Write-Fault $draft.Fault $text $draft.FaultAt $draft.FaultSize;if($new){$null=Remove-Seat $shell $place};return 0}
     $own.Holds=$draft.Holds;$own.Runs=$draft.Runs
     $own.Free=[string[]]::new($draft.FreeCount)
     for([int]$i=0;$i -lt $draft.FreeCount;$i++){$own.Free[$i]=$draft.Free[$i]}
@@ -54081,12 +54099,11 @@ function Add-Function{
     [ScriptNode]$whole=New-Node 'Function' 0 $node.Size
     [int]$at=$shell.Used
     [byte[]]$code=Complete-Draft $draft $whole $at
-    if($at+$code.Length+16 -gt $shell.SpaceBytes){[Console]::WriteLine('There is no room for more code.');return 0}
+    if($at+$code.Length+16 -gt $shell.SpaceBytes){[Console]::WriteLine('There is no room for more code.');if($new){$null=Remove-Seat $shell $place};return 0}
     $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $at $code
     $shell.Used=(($at+$code.Length+15) -shr 4) -shl 4
     $own.At=$at;$own.Bytes=$code.Length
-    if($new){$shell.FunctionCount=$place+1}
-    else{
+    if(-not $new){
         [ScriptFunction]$old=$shell.Functions[$place]
         $own.Revision=$old.Revision+1
         [PscNativeInstruction]$lead=[PscNativeInstruction]::new()
