@@ -12326,6 +12326,9 @@ class ScriptLoose{
     static [Collections.Generic.Dictionary[long,int]]$TypesThere
     # The handles of members that reflection has, by what they mean and by where they stand.
     static [Collections.Generic.List[ScriptMemberHandle]]$Members
+    # What was asked about a type or a member before, with its answer. See Add-Remembered.
+    static [long]$Remembered
+    static [string[]]$AskNames
     # What reflection shows of object.
     static [ScriptTaken]$Root
     static [Collections.Generic.Dictionary[string,int]]$MemberKeys
@@ -49317,6 +49320,15 @@ function Get-CoreClass{
     if($found -eq 0){return $null}
     return $shell.Definitions[$found-1].Type
 }
+function Add-WhoseQuick{
+    # The type of the object in rax, when one of its kind was asked for that before. Its first word says what kind it is.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$known)
+    $null=Add-Memory $draft 'load64-base' 0 0 0
+    $null=Add-Constant $draft 1 32L
+    $null=Add-Step $draft 'shr64-cl' 0 0 0L 0 0
+    return Add-Remembered $draft 0 $known
+}
 function Add-GetType{
     # The object of .NET that stands for the type of what is in rax.
     [OutputType([ScriptTypeReference])]
@@ -49328,7 +49340,10 @@ function Add-GetType{
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
     [int]$kept=Keep-Value $draft
+    [int]$known=New-Label $draft
+    $null=Add-WhoseQuick $draft $known
     $null=Add-ObjectWork $draft $node 'whose' $kept (-1) (-1)
+    $null=Add-Step $draft 'label' 0 0 0L 4 $known
     $draft.Depth=$base
     return Get-CoreClass $draft.Shell 'System.RuntimeType'
 }
@@ -57041,6 +57056,55 @@ function Find-RuntimeAsk{
     for([int]$i=0;$i -lt $names.Length;$i++){if($names[$i] -ceq $short){return $i}}
     return -1
 }
+function Get-Memory{
+    # Where the answers stand that code finds again without asking: 4096 pairs of two longs, a question and what came back.
+    [OutputType([long])]
+    param([ScriptShell]$shell)
+    if([ScriptLoose]::Remembered -eq 0L){
+        # Its pairs start where the lowest 16 bits of an address are free.
+        [ScriptLoose]::Remembered=(Get-Place $shell ([long[]]::new(8194)))+16L
+        $shell.Stay=1
+    }
+    return [ScriptLoose]::Remembered
+}
+function Set-Remembered{
+    # Keep an answer that will never be another one. The thing asked about never goes away either.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[long]$thing,[int]$question,[long]$answer)
+    [long]$at=(Get-Memory $shell)+(($thing+592L*$question) -band 65520L)
+    $null=Write-PscNativeLong $at (1024L*$thing+$question)
+    $null=Write-PscNativeLong ($at+8L) $answer
+    return 0
+}
+function Add-Remembered{
+    # The answer in rax when this question about the thing in rax was answered before, and then on to $known. Otherwise it goes on here.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$question,[int]$known)
+    [int]$slow=New-Label $draft
+    $null=Add-Constant $draft 11 ([long]$question)
+    $null=Add-Constant $draft 1 10L
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'shl64-cl' 2 0 0L 0 0
+    $null=Add-Step $draft 'add64' 2 11 0L 0 0
+    $null=Add-Constant $draft 11 (592L*$question)
+    $null=Add-Step $draft 'add64' 0 11 0L 0 0
+    $null=Add-Step $draft 'and64-imm' 0 0 65520L 0 0
+    $null=Add-Constant $draft 11 (Get-Memory $draft.Shell)
+    $null=Add-Step $draft 'add64' 11 0 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 0 11 0
+    $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $slow
+    $null=Add-Memory $draft 'load64-base' 0 11 8
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $known
+    return Add-Step $draft 'label' 0 0 0L 4 $slow
+}
+function Test-Lasting{
+    # Whether a question of .NET to its runtime has one answer for a type or a member, for as long as that is there.
+    [OutputType([bool])]
+    param([string]$name)
+    if(Test-Front $name 'T:'){return $true}
+    return $name -cin 'H:get_IsTypeDesc','Q:TypeHandle_GetCorElementType','Y:GetParentType','Y:IsDelegate','R:GetAttributes','R:GetToken','R:GetArrayRank','R:IsGenericVariable','R:GetGenericVariableIndex','R:ContainsGenericVariables','R:GetElementTypeHandle','R:GetNumVirtuals','R:GetUtf8NameInternal','R:GetAssemblyIfExists','M:GetAttributes','M:GetMethodTable','M:GetSlot','M:GetMethodDef','M:GetUtf8NameInternal','M:HasMethodInstantiation','M:IsGenericMethodDefinition','M:GetGenericParameterCount','M:IsDynamicMethod','M:IsConstructor','M:IsAsyncMethod','F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:GetToken'
+}
 function Add-RuntimeBody{
     # A method whose code .NET keeps in its runtime. What it is given goes to a place that stays, each value as C has it: an address, a
     # number, or the last word of a small structure. Then the type system says the answer. See Invoke-RuntimeAsk.
@@ -57087,6 +57151,14 @@ function Add-RuntimeBody{
             $null=Add-Memory $draft 'store64-base' 0 11 (8+8*$i)
         }
     }
+    [int]$known=New-Label $draft
+    [bool]$lasts=Test-Lasting $names[$ask]
+    if($lasts){
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'load64-base' 0 11 8
+        if($names[$ask] -ceq 'H:get_IsTypeDesc'){$null=Add-Memory $draft 'load64-base' 0 0 0}
+        $null=Add-Remembered $draft (64+$ask) $known
+    }
     $null=Add-Constant $draft 0 ([long]$ask)
     $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
     $null=Add-Memory $draft 'store64-base' 0 11 0
@@ -57106,6 +57178,7 @@ function Add-RuntimeBody{
         $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
         $null=Add-Memory $draft 'load64-base' 0 11 0
     }
+    if($lasts){$null=Add-Step $draft 'label' 0 0 0L 4 $known}
     return Add-Leaving $draft
 }
 function Get-HandledType{
@@ -57469,8 +57542,9 @@ function Invoke-RuntimeAsk{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell)
     [long]$at=[ScriptLoose]::Asks
-    [string[]]$names=Get-RuntimeAsks
-    [string]$name=$names[[int](Read-PscNativeLong $at)]
+    if($null -eq [ScriptLoose]::AskNames){[ScriptLoose]::AskNames=Get-RuntimeAsks;$shell.Stay=1;[ScriptLoose]::Floor=Get-PscNativeMark}
+    [int]$number=[int](Read-PscNativeLong $at)
+    [string]$name=[ScriptLoose]::AskNames[$number]
     [long[]]$a=[long[]]::new(16)
     for([int]$i=0;$i -lt 16;$i++){$a[$i]=Read-PscNativeLong ($at+8L+8L*$i)}
     [long]$answer=0L
@@ -57490,6 +57564,10 @@ function Invoke-RuntimeAsk{
     $shell.Stay=1
     [ScriptLoose]::Floor=Get-PscNativeMark
     if($failed.Length -ne 0){return New-LooseFault $failed}
+    if(Test-Lasting $name){
+        # That one changed what it was asked about to what stands there.
+        $null=Set-Remembered $shell $a[0] (64+$number) $answer
+    }
     $null=Write-PscNativeLong $at $answer
     return New-LooseTruth $true
 }
@@ -59401,12 +59479,19 @@ function Invoke-ObjectWork{
         if($refused -ne 0L){return New-LooseFault ('The system starts no more threads: '+(Get-NumberText $refused))}
         return New-LooseTruth $true
     }
-    if($name -ceq 'whose'){return New-LooseType $shell (Get-ThingType $shell $left.Place)}
+    if($name -ceq 'whose'){
+        [ScriptLoose]$its=New-LooseType $shell (Get-ThingType $shell $left.Place)
+        $null=Set-Remembered $shell ((Read-PscNativeLong $left.Place) -shr 32) 0 $its.Place
+        return $its
+    }
     if($name -ceq 'type'){
         [string[]]$asked=Get-TypeQuestions
         # An object is asked for its type first.
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return Get-TypeSays $shell (Get-ThingType $shell $left.Place) $asked[[int]$third] $right}
-        return Get-TypeSays $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) $asked[[int]$third] $right
+        [ScriptLoose]$says=Get-TypeSays $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) $asked[[int]$third] $right
+        # Yes, no and a number stay what they are. So does another type.
+        if($null -eq $says.Fault -and $null -eq $says.Text -and [int]$third -ne 13 -and [int]$third -ne 14 -and [int]$third -ne 15 -and [int]$third -ne 16 -and [int]$third -ne 26){$null=Set-Remembered $shell $left.Place (1+[int]$third) $says.Bits}
+        return $says
     }
     if($name -ceq 'blank'){
         # The handle of a type leads to its object, which stands far above any number of a kind.
@@ -66858,14 +66943,15 @@ function Add-CilType{
     [ScriptTypeReference]$first=$stack.Types[$rest]
     if((Test-Place $first) -or (Test-Struct $first) -or -not (Test-Reference $first)){$null=Set-DraftFault $draft $node ('it asks '+(Get-TypeWord $first)+' for its type');return 0}
     [bool]$types=$word -ceq 'whosetype' -or $word -ceq 'type.BaseType' -or $word -ceq 'type.GetElementType' -or $word -ceq 'type.InternalGetUnderlyingType'
-    if($word -ceq 'whosetype'){$null=Add-ObjectWork $draft $node 'whose' $base (-1) (-1)}
+    [int]$known=New-Label $draft
+    if($word -ceq 'whosetype'){$null=Add-WhoseQuick $draft $known;$null=Add-ObjectWork $draft $node 'whose' $base (-1) (-1)}
     else{
         [string]$name=Get-Part $word 5 ($word.Length-5)
         [string[]]$names=Get-TypeQuestions
         [int]$number=0
         while($names[$number] -cne $name){$number++}
         [int]$second=-1
-        if($count -ge 2){$second=$base+1}
+        if($count -ge 2){$second=$base+1}else{$null=Add-Remembered $draft (1+$number) $known}
         $null=Add-ObjectWork $draft $node 'type' $base $second (0-$number-1)
         if($name -ceq 'GetTypeCode' -or $name -ceq 'InternalGetCorElementType' -or $name -ceq 'GetCorElementTypeOfElementType'){$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
         if($name -ceq 'ToString' -or $name -ceq 'FullName' -or $name -ceq 'Name' -or $name -ceq 'Namespace'){$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
@@ -66877,6 +66963,7 @@ function Add-CilType{
         $answer=(Find-Taken $core (Find-NamedRow $core 'System.RuntimeType')).Definition.Type
     }
     elseif(-not (Test-Reference $answer)){$null=Add-Memory $draft 'load64-base' 0 0 16}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $known
     $stack.Count=$rest
     return Add-Value $draft $node $stack $answer
 }
