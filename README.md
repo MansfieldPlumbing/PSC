@@ -170,6 +170,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | AndroidInterop | — |
 | Surface | — |
 | AndroidSurface | Surface |
+| Terminal | — |
 | PieceTable | — |
 | ZipArchive | — |
 | ApkSigning | — |
