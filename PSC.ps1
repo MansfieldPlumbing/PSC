@@ -48165,6 +48165,29 @@ function Find-Turner{
             $method=$method.Next
         }
     }
+    if((Test-Type $from ([ScriptTypeReferenceKind]::Text)) -and (Test-Definition $to)){
+        # A text becomes what the class reads out of it, or what its constructor makes of one.
+        [ScriptNode]$reader=(Get-Definition $shell $to).Methods
+        [ScriptNode]$maker=$null
+        while($null -ne $reader){
+            if($null -ne $reader.First -and (Get-Count $reader.First) -eq 1){
+                if(Test-Type $reader.First.Type ([ScriptTypeReferenceKind]::Text)){
+                    if($reader.Form -ceq 'Shared' -and $reader.Name -ceq 'Parse' -and (Test-SameType $reader.Type $to)){
+                        [ScriptNode]$read=New-Node 'Shared' 0 0
+                        $read.Name='Parse';$read.Type=$to
+                        return $read
+                    }
+                    if($reader.Form -ceq 'Maker'){$maker=$reader}
+                }
+            }
+            $reader=$reader.Next
+        }
+        if($null -ne $maker){
+            [ScriptNode]$fresh=New-Node 'NewObject' 0 0
+            $fresh.Name='new';$fresh.Type=$to
+            return $fresh
+        }
+    }
     return $null
 }
 function Get-Turns{
@@ -58217,7 +58240,7 @@ function Get-Listing{
     [OutputType([string])]
     param([ScriptShell]$shell,[ScriptDefinition]$definition)
     [string]$name=$definition.Name
-    if($name -cin 'System.Numerics.BigInteger','System.IntPtr','System.UIntPtr','System.Half','System.Int128','System.UInt128'){return 'function Show($x){ $x.ToString() }'}
+    if($name -cin 'System.Decimal','System.Numerics.BigInteger','System.IntPtr','System.UIntPtr','System.Half','System.Int128','System.UInt128'){return 'function Show($x){ $x.ToString() }'}
     if($name -ceq 'System.DateTime'){return 'function Show($x){ ""; $x.ToLongDateString()+" "+$x.ToLongTimeString(); "" }'}
     if($name -ceq 'System.Version'){return 'function Show($x){ ""; "Major  Minor  Build  Revision"; "-----  -----  -----  --------"; "{0,-6} {1,-6} {2,-6} {3}" -f $x.Major,$x.Minor,$x.Build,$x.Revision; "" }'}
     if($name -ceq 'System.Guid'){return 'function Show($x){ ""; "Guid"; "----"; $x.ToString(); "" }'}
