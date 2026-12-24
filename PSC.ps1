@@ -42565,6 +42565,7 @@ function ConvertFrom-Utf8{
         $units[$count]=[char]$point
         $count=$count+1
     }
+    if($count -eq $units.Length){return [string]::new($units)}
     return Get-Part ([string]::new($units)) 0 $count
 }
 
@@ -46912,6 +46913,21 @@ function Get-NumberText{
     [OutputType([string])]
     param([long]$value)
     if($value -eq 0L){return '0'}
+    if($value -gt 0L -and $value -lt 1000L){
+        # Most are small.
+        [int]$small=[int]$value
+        [int]$places=1
+        if($small -ge 10){$places=2}
+        if($small -ge 100){$places=3}
+        [char[]]$few=[char[]]::new($places)
+        for([int]$i=$places-1;$i -ge 0;$i--){
+            # A tenth of it, which this gives for all of them.
+            [int]$tenth=($small*205) -shr 11
+            $few[$i]=[char](48+$small-10*$tenth)
+            $small=$tenth
+        }
+        return [string]::new($few)
+    }
     [char[]]$units=[char[]]::new(20)
     [int]$at=20
     [long]$left=$value
@@ -47484,6 +47500,15 @@ function New-Box{
     [long[]]$text=[long[]]::new(1)
     $text[0]=Add-BoxPart $shell $box (New-Type ([ScriptTypeReferenceKind]::Text))
     $shell.Tables[$number]=Get-Place $shell $text
+    # Each enum has a text of its own, but as numbers those of one kind are all alike.
+    if(Test-Enum $type){
+        for([int]$i=0;$i -lt $number;$i++){
+            [ScriptDefinition]$other=$shell.Definitions[$i]
+            if($null -eq $other -or $shell.Boxes[$i] -eq 0L){continue}
+            if($null -eq $other.Item){continue}
+            if(Test-Enum $other.Item){if((Get-Under $other.Item).Kind -eq (Get-Under $type).Kind){$shell.Boxes[$number]=$shell.Boxes[$i];return $box}}
+        }
+    }
     [ScriptTypeReferenceKind[]]$kinds=Get-BoxKinds
     [long[]]$parts=[long[]]::new($kinds.Length)
     for([int]$i=0;$i -lt $kinds.Length;$i++){$parts[$i]=Add-BoxPart $shell $box (New-Type $kinds[$i])}
@@ -61801,7 +61826,12 @@ function Get-MethodName{
     [string]$name=$definition.Name+'.'+$method.Name
     [string]$more=''
     [ScriptNode]$other=$definition.Methods
+    # A large class has hundreds, and nearly all of them differ here already.
+    [int]$long=$method.Name.Length
+    [int]$first=[int]$method.Name[0] -bor 32
     while($null -ne $other){
+        if($other.Name.Length -ne $long){$other=$other.Next;continue}
+        if(([int]$other.Name[0] -bor 32) -ne $first){$other=$other.Next;continue}
         if($other -ne $method -and $other.Name -eq $method.Name){
             if((Get-Count $other.First) -eq (Get-Count $method.First)){
                 $more='('
@@ -68296,9 +68326,14 @@ function Get-GivenKey{
     # A row and the types it is made with, as a text. Each type has one number.
     [OutputType([string])]
     param([ScriptShell]$shell,[int]$row,[ScriptTypeReference[]]$given)
-    [string]$key=Get-NumberText ([long]$row)
-    for([int]$i=0;$i -lt $given.Length;$i++){$key=$key+' '+(Get-NumberText ([long](Get-TypeCode $shell $given[$i])))}
-    return $key
+    # Two units for each number: nobody reads it.
+    [char[]]$units=[char[]]::new(2+2*$given.Length)
+    $units[0]=[char]($row -band 65535);$units[1]=[char](($row -shr 16) -band 65535)
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        [int]$code=Get-TypeCode $shell $given[$i]
+        $units[2+2*$i]=[char]($code -band 65535);$units[3+2*$i]=[char](($code -shr 16) -band 65535)
+    }
+    return [string]::new($units)
 }
 function Get-BareName{
     # The name of an open type without the marks that count its parameters: Box for Box`1.
@@ -72865,6 +72900,25 @@ function Add-Cil{
             $null=Add-Leaving $draft
             $reached=$false
             continue
+        }
+        if($i+1 -lt $steps.Count -and $name -ceq 'call' -and $from.Core -and $scope.Resolver -eq 0L){
+            # Whether the processor has something is known here, and only one of two ways is left. The other one needs no code.
+            [string]$turns=$steps[$i+1].Opcode.Name
+            if($labels[$steps[$i+1].Offset] -lt 0 -and ($turns -cin 'brtrue','brtrue.s','brfalse','brfalse.s')){
+                [string]$settled=Get-KnownToken $from (Get-CilNumber $one)
+                if($settled -ceq '!true' -or $settled -ceq '!false'){
+                    [int]$goal=$steps[$i+1].EndOffset+(Get-CilNumber $steps[$i+1])
+                    if($null -eq (Find-Inner $stack.Regions $steps[$i+1].Offset $goal)){
+                        $i++
+                        if(($settled -ceq '!true') -eq ([int]$turns[2] -eq 116)){
+                            $null=Add-Step $draft 'jmp' 0 0 0L 5 $labels[$goal]
+                            $null=Join-Stack $draft $node $stack $there $goal ($goal -gt $steps[$i].Offset)
+                            $reached=$false
+                        }
+                        continue
+                    }
+                }
+            }
         }
         if($i+1 -lt $steps.Count){
             if($labels[$steps[$i+1].Offset] -lt 0){
