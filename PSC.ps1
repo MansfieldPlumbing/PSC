@@ -42796,7 +42796,15 @@ function Get-Checks{
     [ScriptNode]$first=$statements
     while($null -ne $parameters){
         [ScriptNode]$check=$parameters.Third
+        [ScriptNode]$stays=$null
+        [ScriptNode]$after=$null
         while($null -ne $check){
+            $after=$check.Next
+            if($check.Name -ceq 'Alias' -or $check.Name -ceq 'Named'){
+                # Other names, which a call or a pipeline may use.
+                $check.Next=$stays;$stays=$check;$check=$after
+                continue
+            }
             [ScriptNode]$call=New-Node 'Call' $check.From $check.Size
             $call.Name='Assert-PscValid';$call.First=New-Argument $null (New-Word $check $check.Name)
             [ScriptNode]$given=New-Argument $call.First (New-Word $check $parameters.Name)
@@ -42806,9 +42814,9 @@ function Get-Checks{
             $null=New-Argument $given $check.First
             $call.Next=$first
             $first=$call
-            $check=$check.Next
+            $check=$after
         }
-        $parameters.Third=$null
+        $parameters.Third=$stays
         $parameters=$parameters.Next
     }
     return $first
@@ -42831,6 +42839,10 @@ function Read-Attributes{
             if(-not (Read-Check $reader $holds $name)){return 0}
             continue
         }
+        if($null -ne $holds -and (Test-Word $name 'Alias')){
+            if(-not (Read-Check $reader $holds 'ValidateAlias')){return 0}
+            continue
+        }
         [int]$close=Find-Closing $reader ($reader.At+1)
         if($close -lt 0 -or $reader.Form[$close+1] -ne 93){$null=Set-Fault $reader 'A ) and a ] belong behind an attribute.';return 0}
         if($parameter){
@@ -42838,6 +42850,11 @@ function Read-Attributes{
                 if($reader.Form[$i] -ne 4){continue}
                 $reader.At=$i
                 if(Test-Word (Get-Word $reader) 'ValueFromRemainingArguments'){$holds.Fourth=New-Node 'Rest' $reader.From[$i] 0}
+                if(Test-Word (Get-Word $reader) 'ValueFromPipelineByPropertyName'){
+                    [ScriptNode]$named=New-Node 'Check' $reader.From[$i] 0
+                    $named.Name='Named';$named.Next=$holds.Third
+                    $holds.Third=$named
+                }
                 if(Test-Word (Get-Word $reader) 'ValueFromPipeline'){
                     # =$false behind it takes that back.
                     [bool]$so=$true
@@ -42861,23 +42878,60 @@ function Test-Phase{
     return $reader.Form[$reader.At+1] -eq 123 -or $reader.Form[$reader.At+1] -eq 1
 }
 function New-Received{
-    # The blocks of a function behind a |, where a parameter has the value of the moment.
+    # The blocks of a function behind a |, where a parameter has the value of the moment, or what that has under its name.
     [OutputType([ScriptNode])]
     param([ScriptNode]$parameters,[ScriptNode]$statements,[ScriptNode]$phases)
+    [ScriptNode]$sets=$null
+    [ScriptNode]$last=$null
     [ScriptNode]$parameter=$parameters
-    while($null -ne $parameter){if($parameter.Value -eq 1L){break};$parameter=$parameter.Next}
-    if($null -eq $parameter){return $phases}
-    [ScriptNode]$set=New-Node 'Assign' $parameter.From $parameter.Size
-    $set.Name=$parameter.Name
-    $set.First=New-Node 'Variable' $parameter.From $parameter.Size
-    $set.First.Name='_'
+    [bool]$whole=$false
+    while($null -ne $parameter){
+        [bool]$takes=$parameter.Value -eq 1L -and -not $whole
+        [ScriptNode]$names=New-Node 'List' $parameter.From $parameter.Size
+        $names.Name='comma'
+        [ScriptNode]$end=Add-Item $names $null (New-Word $parameter $parameter.Name)
+        [bool]$named=$false
+        [ScriptNode]$check=$parameter.Third
+        while($null -ne $check){
+            if($check.Name -ceq 'Named'){$named=$true}
+            if($check.Name -ceq 'Alias'){
+                [ScriptNode]$other=$check.First.First
+                while($null -ne $other){
+                    if($other.First.Form -ceq 'Text'){$end=Add-Item $names $end (New-Word $parameter $other.First.Name)}
+                    $other=$other.Next
+                }
+            }
+            $check=$check.Next
+        }
+        if($takes -or $named){
+            [ScriptNode]$set=New-Node 'Assign' $parameter.From $parameter.Size
+            $set.Name=$parameter.Name
+            $set.First=New-Node 'Variable' $parameter.From $parameter.Size
+            $set.First.Name='_'
+            if($named){
+                [ScriptNode]$call=New-Node 'Call' $parameter.From $parameter.Size
+                $call.Name='Get-PscByName';$call.First=New-Argument $null $set.First
+                [ScriptNode]$given=New-Argument $call.First $names
+                [ScriptNode]$now=New-Node 'Variable' $parameter.From $parameter.Size
+                $now.Name=$parameter.Name
+                if($takes){$now.Name='_'}
+                $null=New-Argument $given $now
+                $set.First=$call
+            }
+            if($takes){$whole=$true}
+            if($null -eq $last){$sets=$set}else{$last.Next=$set}
+            $last=$set
+        }
+        $parameter=$parameter.Next
+    }
+    if($null -eq $sets){return $phases}
     [ScriptNode]$own=New-Phases $statements.From
     if($null -eq $phases){
-        [ScriptNode]$end=New-Node 'Script' $statements.From $statements.Size
-        $end.First=$statements
-        $null=Add-Phase $own 'End' $end
+        [ScriptNode]$final=New-Node 'Script' $statements.From $statements.Size
+        $final.First=$statements
+        $null=Add-Phase $own 'End' $final
         [ScriptNode]$each=New-Node 'Script' $statements.From $statements.Size
-        $each.First=$set
+        $each.First=$sets
         $null=Add-Phase $own 'Process' $each
         return $own
     }
@@ -42886,7 +42940,7 @@ function New-Received{
     while($null -ne $phase){
         [ScriptNode]$script=New-Node 'Script' $phase.From $phase.Size
         $script.First=$phase.First.First
-        if($phase.Name -ceq 'Process'){$set.Next=$script.First;$script.First=$set}
+        if($phase.Name -ceq 'Process'){$last.Next=$script.First;$script.First=$sets}
         $null=Add-Phase $own $phase.Name $script
         $phase=$phase.Next
     }
@@ -45655,7 +45709,7 @@ function Read-Unary{
         }}
         if($null -ne $reader.Prompt -and $reader.Form[$at+1] -eq 4 -and $reader.Form[$at+2] -eq 93){
             [string]$such=Get-Part $reader.Text $reader.From[$at+1] $reader.Size[$at+1]
-            if(($such -eq 'ordered' -and $reader.Form[$at+3] -eq 1065) -or ($such -eq 'pscustomobject' -and $reader.Form[$at+3] -ne 1058 -and $reader.Form[$at+3] -ne 46 -and $reader.Form[$at+3] -ne 41)){return Read-Row $reader $such}
+            if(($such -eq 'ordered' -and $reader.Form[$at+3] -eq 1065) -or ($such -eq 'pscustomobject' -and $reader.Form[$at+3] -ne 1058 -and $reader.Form[$at+3] -ne 46 -and $reader.Form[$at+3] -ne 41 -and $reader.Form[$at+3] -ne 59 -and $reader.Form[$at+3] -ne 125 -and $reader.Form[$at+3] -ne 44 -and $reader.Form[$at+3] -ne 45 -and $reader.Form[$at+3] -gt 1)){return Read-Row $reader $such}
         }
         [ScriptTypeReference]$type=Read-TypeName $reader
         if($null -eq $type){return $null}
@@ -45953,13 +46007,20 @@ function Read-Bare{
     $made.From=$from;$made.Size=$end-$from
     return $made
 }
+function Get-ShortNames{
+    # The short names of commands, each in front of its whole one.
+    [OutputType([string[]])]
+    param()
+    [string[]]$names=[string[]]@('?','Where-Object','%','ForEach-Object','cd','Set-Location','chdir','Set-Location','clc','Clear-Content','copy','Copy-Item','cpi','Copy-Item','del','Remove-Item','dir','Get-ChildItem','echo','Write-Output','epcsv','Export-Csv','erase','Remove-Item','fl','Format-List','foreach','ForEach-Object','ft','Format-Table','gal','Get-Alias','gc','Get-Content','gci','Get-ChildItem','gcm','Get-Command','gi','Get-Item','gl','Get-Location','gm','Get-Member','gps','Get-Process','group','Group-Object','gu','Get-Unique','gv','Get-Variable','iex','Invoke-Expression','ipcsv','Import-Csv','measure','Measure-Object','mi','Move-Item','move','Move-Item','ni','New-Item','nv','New-Variable','pwd','Get-Location','rd','Remove-Item','ren','Rename-Item','ri','Remove-Item','rni','Rename-Item','rvpa','Resolve-Path','select','Select-Object','set','Set-Variable','sl','Set-Location','sv','Set-Variable','type','Get-Content','where','Where-Object','write','Write-Output','tee','Tee-Object','sort','Sort-Object','sleep','Start-Sleep','compare','Compare-Object','diff','Compare-Object')
+    return ,$names
+}
 function Get-StageName{
-    # The whole name of a command behind a |, for its short ones.
+    # The whole name of a command, for its short ones.
     [OutputType([string])]
     param([string]$name)
-    [string[]]$short=[string[]]@('%','foreach','?','where','select','sort','measure','echo','write','group','gu','gc','type','rvpa','sleep','tee','ft','fl')
-    [string[]]$long=[string[]]@('ForEach-Object','ForEach-Object','Where-Object','Where-Object','Select-Object','Sort-Object','Measure-Object','Write-Output','Write-Output','Group-Object','Get-Unique','Get-Content','Get-Content','Resolve-Path','Start-Sleep','Tee-Object','Format-Table','Format-List')
-    for([int]$i=0;$i -lt $short.Length;$i++){if($name -eq $short[$i]){return $long[$i]}}
+    if($name.Length -gt 7){return $name}
+    [string[]]$names=Get-ShortNames
+    for([int]$i=0;$i -lt $names.Length;$i=$i+2){if($name -eq $names[$i]){return $names[$i+1]}}
     return $name
 }
 function Read-Script{
@@ -46061,6 +46122,7 @@ function Read-Common{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[ScriptNode]$node,[bool]$piped)
     [bool]$mute=$false
+    [string]$tells=''
     [ScriptNode]$before=$null
     [ScriptNode]$argument=$node.First
     while($null -ne $argument){
@@ -46069,8 +46131,19 @@ function Read-Common{
             if(($name -eq 'ErrorAction' -or $name -eq 'EA') -and $argument.First.Form -ceq 'Text'){$mute=$argument.First.Name -eq 'SilentlyContinue' -or $argument.First.Name -eq 'Ignore'}
             if($null -eq $before){$node.First=$argument.Next}else{$before.Next=$argument.Next}
         }
+        elseif(($name -eq 'Verbose' -or $name -eq 'Debug')){
+            $tells=$name+'Preference'
+            if($null -eq $before){$node.First=$argument.Next}else{$before.Next=$argument.Next}
+        }
         else{$before=$argument}
         $argument=$argument.Next
+    }
+    if($tells.Length -ne 0 -and -not $piped){
+        # The command runs in a block of its own, where the preference is another one.
+        [ScriptNode]$says=New-Node 'Assign' $node.From $node.Size
+        $says.Name=$tells;$says.First=New-Word $node 'Continue';$says.Next=$node
+        $node=New-Here $reader $says $node.From
+        $node.Value=1L
     }
     if(-not $mute -or $piped){return $node}
     [ScriptNode]$try=New-Node 'Try' $node.From $node.Size
@@ -46900,6 +46973,25 @@ function Read-Phases{
     }
     return Complete-Node $reader $phases
 }
+function Add-Others{
+    # $args holds what a call gives beside the parameters.
+    [OutputType([int])]
+    param([ScriptNode]$function)
+    if(-not (Test-Names $function.Second 'args')){return 0}
+    [ScriptNode]$last=$null
+    [ScriptNode]$parameter=$function.First
+    while($null -ne $parameter){
+        if($null -ne $parameter.Fourth -or $parameter.Name -eq 'args'){return 0}
+        $last=$parameter;$parameter=$parameter.Next
+    }
+    $parameter=New-Node 'Parameter' $function.From 1
+    $parameter.Name='args';$parameter.Type=New-ListType (New-ClrType 'object')
+    $parameter.Fourth=New-Node 'Rest' $function.From 0
+    $parameter.First=New-Node 'List' $function.From 1
+    $parameter.First.Name=''
+    if($null -eq $last){$function.First=$parameter}else{$last.Next=$parameter}
+    return 1
+}
 function Read-Function{
     # function Name{ [OutputType([int])] param([int]$a,[long]$b) statements }
     [OutputType([ScriptNode])]
@@ -46936,6 +47028,7 @@ function Read-Function{
     $reader.At=$body
     $node.Second=Read-Block $reader
     if($null -eq $reader.Program -and $null -ne $node.Second){$node.Second=Get-Checks $node.First $node.Second}
+    if($null -eq $reader.Program -and $null -ne $node.Second){$null=Add-Others $node}
     $reader.Form[$body]=$kind
     if($reader.Objects){$node.Value=1L}
     if($null -eq $reader.Program -and $null -ne $node.Second){$node.Third=New-Received $node.First $node.Second $null}
@@ -52196,6 +52289,16 @@ function Add-Left{
     [int]$port=Keep-Value $draft
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jnz' 0 0 0L 5 $holds
+    if($draft.Shell.Core -and $null -ne $draft.Shell.Boxes){
+        # The same as what a line of its own leaves. The command that shows objects is compiled when the first one gets here.
+        [int]$deep=$draft.Depth
+        [int]$plain=New-Label $draft
+        $null=Set-Screen $draft 1L
+        $null=Add-Site $draft $node $kept 'Invoke' '#Show-PscLeft' $null $plain $none
+        $draft.Depth=$deep
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $none
+        $null=Add-Step $draft 'label' 0 0 0L 4 $plain
+    }
     $null=Add-ObjectWork $draft $node 'show' $kept (-1) (-1)
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $none
     $null=Add-Step $draft 'label' 0 0 0L 4 $holds
@@ -53704,11 +53807,10 @@ if($null -eq $from -or $from -isnot [System.Collections.IDictionary]){return $fr
 $o=[PSCustomObject]::new()
 foreach($k in $from.Keys){$o.PscSet([string]$k,$from[$k])}
 return $o}'}
-    if($name -eq 'Copy-Item'){return 'function Copy-Item{param([Parameter(ValueFromPipeline)]$Path,[string]$Destination=''.'',[switch]$Recurse,[switch]$Force)
+    if($name -eq 'Copy-Item'){return 'function Copy-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[string]$Destination=''.'',[switch]$Recurse,[switch]$Force)
 process{
- foreach($one in $Path){
-  [string]$p="$one";if($one -is [System.IO.FileSystemInfo]){$p=$one.FullName}
-  $p=[System.IO.Path]::GetFullPath((Get-PscPath $p));$to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
+ foreach($p in (Get-PscFiles $Path)){
+  $to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
   if([System.IO.Directory]::Exists($to)){$to=Join-Path $to ([System.IO.Path]::GetFileName($p))}
   if([System.IO.File]::Exists($p)){[System.IO.File]::Copy($p,$to,$true)}
   elseif([System.IO.Directory]::Exists($p)){
@@ -53764,15 +53866,28 @@ process{if($null -ne $_){$rows.Add($_)}}
 end{
  if($rows.Count -gt 0){
   $f=[PscFormat]::new();$f.Rows=$rows.ToArray();$f.Table=$true;$f.Bare=$HideTableHeaders
-  if($null -eq $Property){$all=Get-PscMemberNames $rows[0];$f.Heads=$all;$f.Asks=$all}
+  if($null -eq $Property -and $null -ne (Get-PscView (Get-PscKind $rows[0]))){$f.Heads=$null}
+  elseif($null -eq $Property){$all=Get-PscMemberNames $rows[0];$f.Heads=$all;$f.Asks=$all}
   else{$both=Select-PscAsks $rows[0] $Property;$f.Heads=$both[0];$f.Asks=$both[1]}
   $f
  }
 }}'}
-    if($name -eq 'Get-ChildItem'){return 'function Get-ChildItem{param([string]$Path=''.'',[string]$Filter=''*'',[string[]]$Include,[string[]]$Exclude,[switch]$Recurse,[switch]$File,[switch]$Directory,[switch]$Force,[switch]$Hidden,[switch]$Name,[int]$Depth=-1)
-$full=[System.IO.Path]::GetFullPath((Get-PscPath $Path));$mask=$Filter
+    if($name -eq 'Get-Alias'){return 'class AliasInfo{[string]$Name;[string]$Definition;[string]$CommandType=''Alias'';[string]$DisplayName;[string]$Version='''';[string]$Source='''';[string]ToString(){return $this.Name}}
+function Get-Alias{param([string[]]$Name=@(''*''),[string[]]$Definition)
+$all=Get-PscTold ''aliases'' $null;$got=[System.Collections.Generic.List[object]]::new()
+for([int]$i=0;$i -lt $all.Length;$i+=2){
+ $ok=$false
+ if($null -ne $Definition){foreach($d in $Definition){if($all[$i+1] -like $d){$ok=$true}}}else{foreach($n in $Name){if($all[$i] -like $n){$ok=$true}}}
+ if($ok){$a=[AliasInfo]::new();$a.Name=$all[$i];$a.Definition=$all[$i+1];$a.DisplayName=$all[$i]+'' -> ''+$all[$i+1];$got.Add($a)}
+}
+if($got.Count -eq 0 -and $null -eq $Definition){foreach($n in $Name){if(-not $n.Contains(''*'')){throw "This command cannot find a matching alias because an alias with the name ''$n'' does not exist."}}}
+$got | Sort-Object Name}'}
+    if($name -eq 'Get-ChildItem'){return 'function Get-ChildItem{param([Alias(''LiteralPath'',''PSPath'')][object[]]$Path=@(''.''),[string]$Filter=''*'',[string[]]$Include,[string[]]$Exclude,[switch]$Recurse,[switch]$File,[switch]$Directory,[switch]$Force,[switch]$Hidden,[switch]$Name,[int]$Depth=-1)
+foreach($given in $Path){
+[string]$text="$given";if($given -is [System.IO.FileSystemInfo]){$text=$given.FullName}
+$full=[System.IO.Path]::GetFullPath((Get-PscPath $text));$mask=$Filter
 if($full.Contains(''*'') -or $full.Contains(''?'')){$mask=[System.IO.Path]::GetFileName($full);$full=[System.IO.Path]::GetDirectoryName($full)}
-if([System.IO.File]::Exists($full)){return [System.IO.FileInfo]::new($full)}
+if([System.IO.File]::Exists($full)){[System.IO.FileInfo]::new($full);continue}
 if(-not [System.IO.Directory]::Exists($full)){throw "Cannot find path ''$full'' because it does not exist."}
 $open=[System.Collections.Generic.List[object]]::new();$open.Add($full)
 $levels=[System.Collections.Generic.List[object]]::new();$levels.Add(0)
@@ -53797,13 +53912,39 @@ while($at -lt $open.Count){
   if($ok){if($Name){$one.Name}else{$one}}
  }
 }
-}'}
-    if($name -eq 'Get-Content'){return 'function Get-Content{param([string]$Path,[int]$TotalCount=-1,[int]$Tail=-1,[switch]$Raw)
-if($Raw){return [System.IO.File]::ReadAllText((Get-PscPath $Path))}
-$all=[System.IO.File]::ReadAllLines((Get-PscPath $Path))
-if($TotalCount -ge 0){return $all | Select-Object -First $TotalCount}
-if($Tail -ge 0){return $all | Select-Object -Last $Tail}
-return $all}'}
+}}'}
+    if($name -eq 'Get-Command'){return 'class CommandInfo{[string]$Name;[string]$CommandType;[string]$DisplayName;[string]$Version='''';[string]$Source='''';[string]$Definition='''';[string]$Verb='''';[string]$Noun='''';[string]$ModuleName='''';[string]ToString(){return $this.Name}}
+function Get-Command{param([string[]]$Name,[object]$CommandType,[string]$Verb,[string]$Noun,[switch]$All,[object]$Module)
+$found=[System.Collections.Generic.List[object]]::new();$want=$Name;if($null -eq $want){$want=@(''*'')}
+$typed=Get-PscTold ''functions'' $null;$built=Get-PscTold ''commands'' $null;$short=Get-PscTold ''aliases'' $null
+foreach($n in $want){
+ $before=$found.Count
+ for([int]$i=0;$i -lt $short.Length;$i+=2){if($short[$i] -like $n){$c=[CommandInfo]::new();$c.Name=$short[$i];$c.CommandType=''Alias'';$c.Definition=$short[$i+1];$c.DisplayName=$short[$i]+'' -> ''+$short[$i+1];$found.Add($c)}}
+ foreach($f in $typed){if($f -like $n){$c=[CommandInfo]::new();$c.Name=$f;$c.CommandType=''Function'';$c.DisplayName=$f;$found.Add($c)}}
+ foreach($f in $built){if($f -like $n){$c=[CommandInfo]::new();$c.Name=$f;$c.CommandType=''Cmdlet'';$c.DisplayName=$f;$c.Version=''7.0.0.0'';$c.Source=''PSC'';$c.ModuleName=''PSC'';$found.Add($c)}}
+ if($found.Count -eq $before -and -not $n.Contains(''*'')){throw "The term ''$n'' is not recognized as a name of a cmdlet, function, script file, or executable program."}
+}
+foreach($c in $found){
+ $at=$c.Name.IndexOf(''-'');if($at -gt 0){$c.Verb=$c.Name.Substring(0,$at);$c.Noun=$c.Name.Substring($at+1)}
+ if($Verb -ne '''' -and -not ($c.Verb -like $Verb)){continue}
+ if($Noun -ne '''' -and -not ($c.Noun -like $Noun)){continue}
+ if($null -ne $CommandType -and "$CommandType" -ne $c.CommandType -and "$CommandType" -ne ''All''){continue}
+ $c
+}}'}
+    if($name -eq 'Get-Content'){return 'function Get-Content{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[Alias(''First'',''Head'')][int]$TotalCount=-1,[Alias(''Last'')][int]$Tail=-1,[switch]$Raw,[object]$Encoding,[switch]$AsByteStream)
+process{
+ foreach($p in (Get-PscFiles $Path)){
+  if(-not [System.IO.File]::Exists($p)){throw "Cannot find path ''$p'' because it does not exist."}
+  if($AsByteStream){[System.IO.File]::ReadAllBytes($p)}
+  elseif($Raw){[System.IO.File]::ReadAllText($p)}
+  else{
+   $all=[System.IO.File]::ReadAllLines($p)
+   if($TotalCount -ge 0){$all | Select-Object -First $TotalCount}
+   elseif($Tail -ge 0){$all | Select-Object -Last $Tail}
+   else{$all}
+  }
+ }
+}}'}
     if($name -eq 'Get-Date'){return 'function Get-Date{param([object]$Date,[int]$Year=0,[int]$Month=0,[int]$Day=0,[int]$Hour=-1,[int]$Minute=-1,[int]$Second=-1,[string]$Format='''',[switch]$AsUTC,[object]$UnixTimeSeconds)
 $d=[DateTime]::Now
 if($null -ne $Date){if($Date -is [DateTime]){$d=$Date}else{$d=[DateTime]::Parse("$Date",[System.Globalization.CultureInfo]::InvariantCulture)}}
@@ -53817,12 +53958,50 @@ if($Second -ge 0){$d=$d.AddSeconds($Second-$d.Second)}
 if($AsUTC){$d=$d.ToUniversalTime()}
 if($Format -ne ''''){return $d.ToString($Format,[System.Globalization.CultureInfo]::CurrentCulture)}
 return $d}'}
-    if($name -eq 'Get-Item'){return 'function Get-Item{param([string]$Path,[switch]$Force)
-$full=[System.IO.Path]::GetFullPath((Get-PscPath $Path))
-if([System.IO.Directory]::Exists($full)){return [System.IO.DirectoryInfo]::new($full)}
-if([System.IO.File]::Exists($full)){return [System.IO.FileInfo]::new($full)}
-throw "Cannot find path ''$full'' because it does not exist."}'}
+    if($name -eq 'Get-Item'){return 'function Get-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[switch]$Force)
+process{
+ foreach($full in (Get-PscFiles $Path)){
+  if([System.IO.Directory]::Exists($full)){[System.IO.DirectoryInfo]::new($full)}
+  elseif([System.IO.File]::Exists($full)){[System.IO.FileInfo]::new($full)}
+  else{throw "Cannot find path ''$full'' because it does not exist."}
+ }
+}}'}
     if($name -eq 'Get-Location'){return 'function Get-Location{$p=[PathInfo]::new();$p.Path=[System.IO.Directory]::GetCurrentDirectory();return $p}'}
+    if($name -eq 'Get-Member'){return 'class MemberDefinition{[string]$TypeName;[string]$Name;[string]$MemberType;[string]$Definition;[string]ToString(){return $this.Definition}}
+function Get-Member{param([Parameter(ValueFromPipeline)][object]$InputObject,[string[]]$Name,[object]$MemberType,[switch]$Static,[switch]$Force)
+begin{$seen=@{};$kinds=$null;if($null -ne $MemberType){$kinds=("$MemberType" -split ''[ ,]+'')}}
+process{
+$x=$InputObject;if($null -eq $x){return}
+$own=$x -is [PSCustomObject]
+if($own){$type=''System.Management.Automation.PSCustomObject''}elseif($Static -and $x -is [type]){$type="$x"}else{$type=$x.GetType().FullName}
+if($seen.Contains($type)){return};$seen.Add($type,1)
+$told=[System.Collections.Generic.List[object]]::new()
+foreach($line in (Get-PscTold ''members'' $x)){
+ $p=$line.Split(''|'')
+ if($own -and $p[1] -clike ''Psc*'' -or $p[1] -clike ''get_*'' -or $p[1] -clike ''set_*''){continue}
+ $told.Add($p)
+}
+if(-not $Static){
+ foreach($line in ''Method|Equals|bool Equals(System.Object obj)'',''Method|GetHashCode|int GetHashCode()'',''Method|GetType|type GetType()'',''Method|ToString|string ToString()''){
+  $p=$line.Split(''|'');$has=$false;foreach($t in $told){if($t[2] -ceq $p[2]){$has=$true}}
+  if(-not $has){$told.Add($p)}
+ }
+ if($own){foreach($n in $x.PscNames.ToArray()){$v=$x.$n;$w=''System.Object'';if($null -ne $v){$w=Get-PscTypeWord $v};$told.Add([string[]]@(''NoteProperty'',$n,"$w $n=$v"))}}
+ if($x -is [System.IO.FileSystemInfo]){$told.Add([string[]]@(''ScriptProperty'',''BaseName'',''System.Object BaseName {get=$this.Name;}''));$told.Add([string[]]@(''CodeProperty'',''Mode'',''System.String Mode{get=Mode;}''))}
+}
+$by=@{};$keys=[System.Collections.Generic.List[string]]::new()
+foreach($p in $told){
+ [string]$kind=$p[0]
+ if($Static){if(-not $kind.StartsWith(''Static'')){continue};$kind=$kind.Substring(6)}elseif($kind.StartsWith(''Static'')){continue}
+ if($null -ne $kinds){$ok=$false;foreach($n in $kinds){if($n -eq '''' ){continue};if($kind -eq $n -or $n -eq ''All'' -or ($n -eq ''Methods'' -and $kind -like ''*Method'') -or ($n -eq ''Properties'' -and $kind -like ''*Property'')){$ok=$true}};if(-not $ok){continue}}
+ $key=$kind+'' ''+$p[1]
+ if($by.Contains($key)){$m=$by[$key];if($kind -eq ''Method''){$m.Definition=$m.Definition+'', ''+$p[2]}}
+ else{$m=[MemberDefinition]::new();$m.TypeName=$type;$m.Name=$p[1];$m.MemberType=$kind;$m.Definition=$p[2];$by.Add($key,$m);$keys.Add($key)}
+}
+$sorted=@($keys | Sort-Object)
+if($null -eq $Name){foreach($k in $sorted){$by[$k]}}
+else{foreach($n in $Name){foreach($k in $sorted){if($by[$k].Name -like $n){$by[$k]}}}}
+}}'}
     if($name -eq 'Get-Process'){return 'function Get-Process{param([string[]]$Name,[int]$Id=-1)
 if($Id -ge 0){return [System.Diagnostics.Process]::GetProcessById($Id)}
 foreach($p in ([System.Diagnostics.Process]::GetProcesses() | Sort-Object ProcessName,Id)){
@@ -53830,6 +54009,14 @@ foreach($p in ([System.Diagnostics.Process]::GetProcesses() | Sort-Object Proces
  if(-not $ok){foreach($n in $Name){if($p.ProcessName -like $n){$ok=$true}}}
  if($ok){$p}
 }}'}
+    if($name -eq 'Get-PscAsked'){return 'function Get-PscAsked{param([object]$x,[object]$ask)
+if($ask -is [scriptblock]){try{$v=$x | ForEach-Object $ask}catch{$v=$null};return ,$v}
+[string]$name=$ask
+if($name -eq ''''){return $x}
+if($name.StartsWith(''*'')){return (Get-PscFileCell $x $name.Substring(1))}
+$v=$null
+try{$v=$x.$name}catch{}
+return ,$v}'}
     if($name -eq 'Get-PscAutomatic'){return 'function Get-PscAutomatic{param([string]$name)
 if($name -eq ''PID''){return [Environment]::ProcessId}
 if($name -eq ''HOME''){return [Environment]::GetEnvironmentVariable(''HOME'')}
@@ -53846,6 +54033,12 @@ if($name -eq ''PSUICulture''){return [System.Globalization.CultureInfo]::Current
 if($name -eq ''PSHOME''){return [AppContext]::BaseDirectory.TrimEnd(''/'')}
 if($name -eq ''PSVersionTable''){return [ordered]@{PSVersion=[Version]::new(7,7,1);PSEdition=''Core'';OS=[Environment]::OSVersion.ToString();Platform=[string][Environment]::OSVersion.Platform}}
 return $null}'}
+    if($name -eq 'Get-PscByName'){return 'function Get-PscByName{param([object]$x,[object[]]$names,[object]$else)
+if($null -eq $x -or $x -is [string] -or $x -is [System.ValueType]){return $else}
+if($x -is [System.IO.FileSystemInfo]){foreach($n in $names){if($n -eq ''PSPath'' -or $n -eq ''LiteralPath''){return $x.FullName}}}
+$has=Get-PscMemberNames $x
+foreach($n in $names){foreach($m in $has){if($m -eq $n){return $x.$n}}}
+return $else}'}
     if($name -eq 'Get-PscCell'){return 'function Get-PscCell{param([object]$v,[bool]$table)
 if($null -eq $v){return ''''}
 if($v -is [string]){return $v}
@@ -53887,6 +54080,48 @@ if($x -is [System.Diagnostics.Process]){
 }
 if($x -is [DateTime]){return $x.ToLongDateString()+'' ''+$x.ToLongTimeString()}
 return $null}'}
+    if($name -eq 'Get-PscFileCell'){return 'class PscNames{
+ static [hashtable]$Users
+ static [hashtable]$Groups
+ static [hashtable]Read([string]$file){$all=@{};if([System.IO.File]::Exists($file)){foreach($line in [System.IO.File]::ReadAllLines($file)){$p=$line.Split('':'');if($p.Length -gt 2){$all[$p[2]]=$p[0]}}};return $all}
+}
+function Get-PscFileCell{param([object]$x,[string]$what)
+if($what -eq ''Directory''){if($x -is [System.IO.DirectoryInfo]){if($null -eq $x.Parent){return ''''};return $x.Parent.FullName};return $x.DirectoryName}
+if($what -eq ''Time''){return $x.LastWriteTime.ToString(''d'')+'' ''+$x.LastWriteTime.ToString(''HH:mm'')}
+if($what -eq ''WinTime''){return $x.LastWriteTime.ToString(''d'')+''  ''+$x.LastWriteTime.ToString(''t'').PadLeft(8)}
+if($what -eq ''Length''){if($x -is [System.IO.FileInfo]){return $x.Length};return $null}
+if($what -eq ''Name''){if($null -ne $x.LinkTarget){return $x.Name+'' -> ''+$x.LinkTarget};return $x.Name}
+$own=Get-PscTold ''owner'' $x.FullName
+if($own.Length -ne 3){return ''''}
+if($what -eq ''Size''){return $own[2]}
+if($null -eq [PscNames]::Users){[PscNames]::Users=[PscNames]::Read(''/etc/passwd'');[PscNames]::Groups=[PscNames]::Read(''/etc/group'')}
+if($what -eq ''User''){$n=[PscNames]::Users[$own[0]];if($null -eq $n){return $own[0]};return $n}
+$n=[PscNames]::Groups[$own[1]];if($null -eq $n){return $own[1]};return $n}'}
+    if($name -eq 'Get-PscFiles'){return 'function Get-PscFiles{param([object]$Path,[bool]$plain=$false)
+foreach($one in $Path){
+ [string]$p="$one";if($one -is [System.IO.FileSystemInfo]){$p=$one.FullName}
+ $p=[System.IO.Path]::GetFullPath((Get-PscPath $p))
+ if($plain -or [System.IO.File]::Exists($p) -or [System.IO.Directory]::Exists($p) -or -not ($p.Contains(''*'') -or $p.Contains(''?'') -or $p.Contains(''[''))){$p;continue}
+ $found=@(''/'');if([OperatingSystem]::IsWindows()){$found=@([System.IO.Path]::GetPathRoot($p))}
+ $parts=$p.Substring($found[0].Length).Split([System.IO.Path]::DirectorySeparatorChar)
+ for([int]$i=0;$i -lt $parts.Length;$i++){
+  $next=[System.Collections.Generic.List[object]]::new();$part=$parts[$i]
+  foreach($d in $found){
+   if($part.Contains(''*'') -or $part.Contains(''?'') -or $part.Contains(''['')){
+    if([System.IO.Directory]::Exists($d)){
+     $names=@([System.IO.Directory]::GetFileSystemEntries($d) | Sort-Object)
+     foreach($f in $names){$n=[System.IO.Path]::GetFileName($f);if($n -like $part -and ($part.StartsWith(''.'') -or -not $n.StartsWith(''.''))){$next.Add($f)}}
+    }
+   }
+   else{$f=[System.IO.Path]::Combine($d,$part);if([System.IO.File]::Exists($f) -or [System.IO.Directory]::Exists($f)){$next.Add($f)}}
+  }
+  $found=$next.ToArray()
+ }
+ foreach($f in $found){$f}
+}}'}
+    if($name -eq 'Get-PscKind'){return 'function Get-PscKind{param([object]$x)
+if($x -is [System.IO.FileSystemInfo]){return ''FileSystem''}
+return $x.GetType().Name}'}
     if($name -eq 'Get-PscMatches'){return 'function Get-PscMatches{return [PscMatch]::Last}'}
     if($name -eq 'Get-PscMember'){return 'function Get-PscMember($item,$what){if($what -is [scriptblock]){return ($item | ForEach-Object $what)};return $item.$what}'}
     if($name -eq 'Get-PscMemberNames'){return 'function Get-PscMemberNames{param([object]$x)
@@ -53913,9 +54148,19 @@ return $self}'}
     if($name -eq 'Get-PscSplat'){return 'function Get-PscSplat{param([object]$from,[string]$name,[int]$at)
 if($from -is [System.Collections.IDictionary]){foreach($k in $from.Keys){if("$k" -eq $name){return ,$from[$k]}};return $null}
 return ,@($from)[$at]}'}
+    if($name -eq 'Get-PscTypeWord'){return 'function Get-PscTypeWord{param([object]$v)
+if($v -is [string]){return ''string''};if($v -is [int]){return ''int''};if($v -is [long]){return ''long''};if($v -is [double]){return ''double''};if($v -is [bool]){return ''bool''};if($v -is [char]){return ''char''}
+if($v -is [DateTime]){return ''datetime''};if($v -is [TimeSpan]){return ''timespan''};if($v -is [version]){return ''version''};if($v -is [guid]){return ''guid''};if($v -is [byte]){return ''byte''};if($v -is [decimal]){return ''decimal''}
+if($v -is [object[]]){return ''Object[]''}
+return $v.GetType().FullName}'}
     if($name -eq 'Get-PscView'){return 'function Get-PscView{param([string]$kind)
 if($kind -eq ''DictionaryEntry''){return ''Name|30|0|Key'',''Value|0|0|Value''}
 if($kind -eq ''PSVariable''){return ''Name|30|0|Name'',''Value|0|0|Value''}
+if($kind -eq ''MemberDefinition''){return ''@   TypeName: |TypeName'',''Name|0|0|Name'',''MemberType|0|0|MemberType'',''Definition|0|0|Definition''}
+if($kind -eq ''CommandInfo'' -or $kind -eq ''AliasInfo''){return ''CommandType|15|0|CommandType'',''Name|50|0|DisplayName'',''Version|10|0|Version'',''Source|0|0|Source''}
+if($kind -eq ''FileSystem''){
+ if([OperatingSystem]::IsWindows()){return ''@    Directory: |*Directory'',''Mode|7|0|Mode'',''LastWriteTime|25|1|*WinTime'',''Length|14|1|*Length'',''Name|0|0|*Name''}
+ return ''@    Directory: |*Directory'',''UnixMode|10|0|UnixMode'',''User|10|1|*User'',''Group|10|0|*Group'',''LastWriteTime|16|1|*Time'',''Size|12|1|*Size'',''Name|0|0|*Name''}
 if($kind -eq ''GroupInfo''){return ''Count|5|1|Count'',''Name|25|0|Name'',''Group|0|0|Group''}
 if($kind -eq ''Version''){return ''Major|6|0|Major'',''Minor|6|0|Minor'',''Build|6|0|Build'',''Revision|8|0|Revision''}
 if($kind -eq ''RuntimeType'' -or $kind -eq ''Type''){return ''IsPublic|8|0|IsPublic'',''IsSerial|8|0|IsSerializable'',''Name|40|0|Name'',''BaseType|0|0|BaseType''}
@@ -54052,11 +54297,10 @@ end{
   $all
  }
 }}'}
-    if($name -eq 'Move-Item'){return 'function Move-Item{param([Parameter(ValueFromPipeline)]$Path,[string]$Destination,[switch]$Force)
+    if($name -eq 'Move-Item'){return 'function Move-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[string]$Destination,[switch]$Force)
 process{
- foreach($one in $Path){
-  [string]$p="$one";if($one -is [System.IO.FileSystemInfo]){$p=$one.FullName}
-  $p=[System.IO.Path]::GetFullPath((Get-PscPath $p));$to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
+ foreach($p in (Get-PscFiles $Path)){
+  $to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
   if([System.IO.Directory]::Exists($to)){$to=Join-Path $to ([System.IO.Path]::GetFileName($p))}
   if([System.IO.File]::Exists($p)){[System.IO.File]::Move($p,$to,[bool]$Force)}
   elseif([System.IO.Directory]::Exists($p)){[System.IO.Directory]::Move($p,$to)}
@@ -54094,6 +54338,8 @@ Close-PscScreen
 [PscScreen]::Kind=$kind;[PscScreen]::Fixed=$false;[PscScreen]::Bare=$false
 [PscScreen]::Rows=[System.Collections.Generic.List[object]]::new()
 $view=Get-PscView $kind;if($view -is [string]){$view=@($view)}
+[PscScreen]::Per='''';[PscScreen]::Group=''''
+if($null -ne $view -and $view[0].StartsWith(''@'')){$p=$view[0].Substring(1).Split(''|'');[PscScreen]::Over=$p[0];[PscScreen]::Per=$p[1];$less=[string[]]::new($view.Length-1);for([int]$i=0;$i -lt $less.Length;$i++){$less[$i]=$view[$i+1]};$view=$less}
 if($null -ne $view -and $view[0] -eq ''#''){
  $n=$view.Length-1;$asks=[object[]]::new($n);$heads=$asks
  $widths=[int[]]::new($n);$right=[bool[]]::new($n)
@@ -54288,6 +54534,9 @@ end{
  static [object[]]$Heads
  static [int[]]$Widths
  static [bool[]]$Right
+ static [string]$Per=''''
+ static [string]$Over=''''
+ static [string]$Group=''''
  static [bool]$Fixed=$false
  static [bool]$Bare=$false
  static [bool]$Auto=$false
@@ -54298,14 +54547,11 @@ end{
  static [System.Text.StringBuilder]$Text
  static [void]Line([string]$line){if($null -ne [PscScreen]::Text){$null=[PscScreen]::Text.Append($line).Append([Environment]::NewLine)}else{Write-Host $line}}
 }'}
-    if($name -eq 'Remove-Item'){return 'function Remove-Item{param([Parameter(ValueFromPipeline)]$Path,[switch]$Recurse,[switch]$Force)
+    if($name -eq 'Remove-Item'){return 'function Remove-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[switch]$Recurse,[switch]$Force)
 process{
- foreach($one in $Path){
-  [string]$p="$one";if($one -is [System.IO.FileSystemInfo]){$p=$one.FullName}
-  $p=[System.IO.Path]::GetFullPath((Get-PscPath $p))
+ foreach($p in (Get-PscFiles $Path)){
   if([System.IO.File]::Exists($p)){[System.IO.File]::Delete($p)}
   elseif([System.IO.Directory]::Exists($p)){[System.IO.Directory]::Delete($p,[bool]$Recurse)}
-  elseif($p.Contains(''*'')){foreach($f in (Get-ChildItem $p -Force)){Remove-Item $f.FullName -Recurse:$Recurse}}
   else{throw "Cannot find path ''$p'' because it does not exist."}
  }
 }}'}
@@ -54368,27 +54614,37 @@ end{[System.IO.File]::WriteAllText((Get-PscPath $Path),$t.ToString())}}'}
     if($name -eq 'Show-PscFormat'){return 'function Show-PscFormat{param([object]$f)
 Close-PscScreen
 if($f.Rows.Length -eq 0){return}
+if($null -eq $f.Heads){foreach($x in $f.Rows){Show-PscRow $x (Get-PscKind $x)};Close-PscScreen;return}
 [PscScreen]::Rows=[System.Collections.Generic.List[object]]::new()
 $n=$f.Asks.Length
-[PscScreen]::Kind=''#'';[PscScreen]::Fixed=$false;[PscScreen]::Table=$f.Table;[PscScreen]::Auto=$true;[PscScreen]::Bare=$f.Bare
+[PscScreen]::Kind=''#'';[PscScreen]::Per='''';[PscScreen]::Fixed=$false;[PscScreen]::Table=$f.Table;[PscScreen]::Auto=$true;[PscScreen]::Bare=$f.Bare
 [PscScreen]::Asks=$f.Asks;[PscScreen]::Heads=$f.Heads;[PscScreen]::Widths=[int[]]::new($n);[PscScreen]::Right=[bool[]]::new($n)
 foreach($x in $f.Rows){Show-PscRow $x ''#''}
 Close-PscScreen}'}
+    if($name -eq 'Show-PscLeft'){return 'function Show-PscLeft{param([object]$x)
+if($x -is [System.Array]){foreach($e in $x){Show-PscLeft $e}}else{Show-PscValue $x}}'}
     if($name -eq 'Show-PscRow'){return 'function Show-PscRow{param([object]$x,[string]$kind)
 if($kind -ne [PscScreen]::Kind){Open-PscView $x $kind}
+if([PscScreen]::Per -ne ''''){
+ [string]$now=Get-PscAsked $x ([PscScreen]::Per)
+ if($now -cne [PscScreen]::Group){
+  if([PscScreen]::Rows.Count -ne 0 -or [PscScreen]::Fixed){Step-PscScreen;[PscScreen]::Open=$false;[PscScreen]::Kind='''';Open-PscView $x $kind}
+  [PscScreen]::Group=$now
+ }
+}
 if([PscScreen]::Asks.Length -eq 0){[PscScreen]::Line($x.ToString());[PscScreen]::Kind='''';return}
 if(-not [PscScreen]::Table){
  $wide=0
  foreach($h in [PscScreen]::Heads){if($h.Length -gt $wide){$wide=$h.Length}}
  [PscScreen]::Line('''')
- for([int]$i=0;$i -lt [PscScreen]::Asks.Length;$i++){$v=$null;$ask=[PscScreen]::Asks[$i];try{if($ask -is [scriptblock]){$v=$x | ForEach-Object $ask}elseif($ask -eq ''''){$v=$x}else{$v=$x.$ask}}catch{};[PscScreen]::Line([PscScreen]::Heads[$i].PadRight($wide)+'' : ''+(Get-PscCell $v $false))}
+ for([int]$i=0;$i -lt [PscScreen]::Asks.Length;$i++){$v=Get-PscAsked $x ([PscScreen]::Asks[$i]);[PscScreen]::Line([PscScreen]::Heads[$i].PadRight($wide)+'' : ''+(Get-PscCell $v $false))}
  [PscScreen]::Open=$true
  return
 }
 $n=[PscScreen]::Asks.Length
 $row=[string[]]::new($n)
 for([int]$i=0;$i -lt $n;$i++){
- $v=$null;$ask=[PscScreen]::Asks[$i];try{if($ask -is [scriptblock]){$v=$x | ForEach-Object $ask}elseif($ask -eq ''''){$v=$x}else{$v=$x.$ask}}catch{}
+ $v=Get-PscAsked $x ([PscScreen]::Asks[$i])
  if(-not [PscScreen]::Fixed -and [PscScreen]::Rows.Count -eq 0 -and [PscScreen]::Auto){[PscScreen]::Right[$i]=$v -is [System.ValueType] -and $v -isnot [DateTime] -and $v -isnot [Enum] -and $v -isnot [char] -and $v -isnot [Guid]}
  $row[$i]=Get-PscCell $v ([PscScreen]::Auto)
 }
@@ -54400,7 +54656,7 @@ if($x -is [string] -or $x -is [System.ValueType] -and (Test-PscPlain $x)){Step-P
 if($x -is [DateTime]){Step-PscScreen;[PscScreen]::Line('''');[PscScreen]::Line($x.ToLongDateString()+'' ''+$x.ToLongTimeString());[PscScreen]::Line('''');return}
 if($x -is [System.Collections.IDictionary]){foreach($k in $x.Keys){Show-PscRow ([System.Collections.DictionaryEntry]::new($k,$x[$k])) ''DictionaryEntry''};return}
 if($x -is [PscFormat]){Show-PscFormat $x;return}
-$kind=$x.GetType().Name
+$kind=Get-PscKind $x
 Show-PscRow $x $kind
 }'}
     if($name -eq 'Split-Path'){return 'function Split-Path{param([string]$Path,[switch]$Parent,[switch]$Leaf,[switch]$Extension,[switch]$LeafBase,[switch]$Qualifier,[switch]$NoQualifier,[switch]$IsAbsolute)
@@ -54457,6 +54713,7 @@ for([int]$i=0;$i -lt $n;$i++){
 if($count -ne $n){$less=[int[]]::new($count);for([int]$i=0;$i -lt $count;$i++){$less[$i]=$widths[$i]};$widths=$less}
 [PscScreen]::Widths=$widths
 [PscScreen]::Line('''')
+if([PscScreen]::Per -ne ''''){[PscScreen]::Line([PscScreen]::Over+[PscScreen]::Group);[PscScreen]::Line('''')}
 if(-not [PscScreen]::Bare){
  $line=[string[]]::new($n);$rule=[string[]]::new($n)
  for([int]$i=0;$i -lt $n;$i++){$line[$i]=$heads[$i];$rule[$i]=''-''*$heads[$i].Length}
@@ -54465,9 +54722,12 @@ if(-not [PscScreen]::Bare){
 foreach($row in [PscScreen]::Rows){Write-PscRow $row}
 [PscScreen]::Rows.Clear()
 }'}
-    if($name -eq 'Test-Path'){return 'function Test-Path{param([string]$Path,[string]$PathType=''Any'')
-if($PathType -ne ''Container'' -and [System.IO.File]::Exists((Get-PscPath $Path))){return $true}
-return $PathType -ne ''Leaf'' -and [System.IO.Directory]::Exists((Get-PscPath $Path))}'}
+    if($name -eq 'Test-Path'){return 'function Test-Path{param([Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[string]$PathType=''Any'')
+foreach($one in $Path){
+ $some=$false
+ foreach($p in (Get-PscFiles $one)){if(($PathType -ne ''Container'' -and [System.IO.File]::Exists($p)) -or ($PathType -ne ''Leaf'' -and [System.IO.Directory]::Exists($p))){$some=$true}}
+ $some
+}}'}
     if($name -eq 'Test-PscMatch'){return 'function Test-PscMatch{param([object]$left,[object]$pattern,[bool]$case,[bool]$not)
 $regex=[PscMatch]::Get($pattern,$case)
 if($left -isnot [string] -and $left -is [System.Collections.IEnumerable] -and $left -isnot [System.Collections.IDictionary]){
@@ -54492,6 +54752,11 @@ if($from -is [System.Collections.IDictionary]){foreach($k in $from.Keys){if("$k"
 if($null -eq $from -or $at -lt 0){return $false}
 return $at -lt @($from).Count}'}
     if($name -eq 'Write-Debug'){return 'function Write-Debug{param([string]$Message)if($DebugPreference -eq ''Continue''){Write-Host "DEBUG: $Message"}}'}
+    if($name -eq 'Write-Error'){return 'function Write-Error{param([string]$Message,[object]$Exception,[string]$ErrorId,[object]$Category,[object]$TargetObject)
+if($null -ne $Exception -and $Message -eq ''''){$Message=$Exception.Message}
+if($ErrorActionPreference -eq ''Stop''){throw $Message}
+if($ErrorActionPreference -eq ''SilentlyContinue'' -or $ErrorActionPreference -eq ''Ignore''){return}
+[Console]::Out.Flush();[Console]::Error.WriteLine(''Write-Error: ''+$Message)}'}
     if($name -eq 'Write-Information'){return 'function Write-Information{param([object]$MessageData,[object]$Tags)if($InformationPreference -eq ''Continue''){Write-Host "$MessageData"}}'}
     if($name -eq 'Write-Output'){return 'function Write-Output{param([Parameter(ValueFromPipeline,ValueFromRemainingArguments)]$InputObject,[switch]$NoEnumerate)process{if($NoEnumerate){,$InputObject}else{$InputObject}}}'}
     if($name -eq 'Write-PscHost'){return 'function Write-PscHost{param([Parameter(ValueFromRemainingArguments)]$Object,[object]$Separator='' '',[object]$ForegroundColor,[object]$BackgroundColor,[switch]$NoNewline)
@@ -54514,6 +54779,13 @@ for([int]$i=0;$i -lt [PscScreen]::Widths.Length;$i++){
     if($name -eq 'Write-Verbose'){return 'function Write-Verbose{param([string]$Message)if($VerbosePreference -eq ''Continue''){Write-Host "VERBOSE: $Message"}}'}
     if($name -eq 'Write-Warning'){return 'function Write-Warning{param([string]$Message)Write-Host "WARNING: $Message"}'}
     return ''
+}
+function Get-CommandNames{
+    # The commands that anybody may name.
+    [OutputType([string[]])]
+    param()
+    [string[]]$names=[string[]]@('Add-Content','Add-Member','Clear-Content','Compare-Object','ConvertFrom-Csv','ConvertFrom-Json','ConvertTo-Csv','ConvertTo-Json','Copy-Item','Export-Csv','ForEach-Object','Format-List','Format-Table','Get-Alias','Get-ChildItem','Get-Command','Get-Content','Get-Date','Get-Item','Get-Location','Get-Member','Get-Process','Get-Random','Get-Unique','Get-Variable','Group-Object','Import-Csv','Invoke-Expression','Join-Path','Join-String','Measure-Object','Move-Item','New-Guid','New-Item','New-TimeSpan','New-Variable','Out-File','Out-String','Remove-Item','Rename-Item','Resolve-Path','Select-Object','Set-Content','Set-Location','Set-Variable','Sort-Object','Split-Path','Start-Sleep','Tee-Object','Test-Path','Where-Object','Write-Debug','Write-Error','Write-Host','Write-Information','Write-Output','Write-Verbose','Write-Warning')
+    return ,$names
 }
 function Find-Function{
     [OutputType([int])]
@@ -55877,6 +56149,13 @@ function Join-Rest{
         $before.Next=$argument.Next
         $argument=$argument.Next
     }
+    if($null -ne $place -and $null -eq $list -and $rest.Name -eq 'args'){
+        # One value is an array of one, whatever it is.
+        $list=New-Node 'List' $place.First.From $place.First.Size
+        $list.Name='comma'
+        $null=Add-Item $list $null $place.First
+        $place.First=$list
+    }
     return 1
 }
 function Open-Splats{
@@ -55935,6 +56214,26 @@ function New-Figure{
     $made.Type=New-Type ([ScriptTypeReferenceKind]::I32);$made.Value=[long]$value
     return $made
 }
+function Find-Alias{
+    # The parameter that has this as another name, or an empty text.
+    [OutputType([string])]
+    param([ScriptNode]$parameters,[string]$name)
+    while($null -ne $parameters){
+        [ScriptNode]$check=$parameters.Third
+        while($null -ne $check){
+            if($check.Name -ceq 'Alias'){
+                [ScriptNode]$other=$check.First.First
+                while($null -ne $other){
+                    if($other.First.Form -ceq 'Text' -and $other.First.Name -eq $name){return $parameters.Name}
+                    $other=$other.Next
+                }
+            }
+            $check=$check.Next
+        }
+        $parameters=$parameters.Next
+    }
+    return ''
+}
 function Set-Flags{
     # A switch takes no value of what stands behind it, and any other name wants one.
     [OutputType([int])]
@@ -55951,6 +56250,10 @@ function Set-Flags{
     while($null -ne $argument){
         if($argument.Name.Length -ne 0 -and $argument.Value -lt 2L){
             [int]$at=Find-Given $names $count $argument.Name
+            if($at -lt 0){
+                [string]$whole=Find-Alias $parameters $argument.Name
+                if($whole.Length -ne 0){$argument.Name=$whole;$at=Find-Given $names $count $whole}
+            }
             if($at -ge 0){
                 if($marks[$at] -ne 2L){if($argument.Value -eq 1L){$null=Set-DraftFault $draft $argument ('The parameter '+$argument.Name+' wants a value.');return 0}}
                 else{
@@ -57731,6 +58034,20 @@ function Add-Call{
         [int]$words=Keep-Value $draft
         $null=Add-ObjectWork $draft $node 'global' $words (-1) (-1)
         $draft.Depth=$low
+        return New-ClrType 'object'
+    }
+    if($null -ne $shell.Boxes -and $node.Name -eq 'Get-PscTold' -and (Get-Count $node.First) -eq 2){
+        [int]$under=$draft.Depth
+        [ScriptTypeReference]$which=Add-Expression $draft $node.First.First
+        $null=Convert-Kind $draft $node $which (New-Type ([ScriptTypeReferenceKind]::Text)) ''
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$topic=Keep-Value $draft
+        $which=Add-Expression $draft $node.First.Next.First
+        $null=Convert-Kind $draft $node $which (New-ClrType 'object') ''
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$matter=Keep-Value $draft
+        $null=Add-ObjectWork $draft $node 'told' $topic $matter (-1)
+        $draft.Depth=$under
         return New-ClrType 'object'
     }
     if($null -ne $shell.Boxes -and $node.Name -eq 'Get-PscNames' -and $null -ne $node.First){
@@ -64860,7 +65177,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers','inquire','named','sized','members')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers','inquire','named','sized','members','told')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -65291,6 +65608,171 @@ function Test-Lower{
         return (Compare-Words $before $after $false) -eq -1
     }
     return $answer.Bits -ne 0L
+}
+function Get-ToldWord{
+    # A type as Get-Member writes it.
+    [OutputType([string])]
+    param([ScriptTypeReference]$type)
+    if($null -eq $type){return 'int'}
+    if(Test-Place $type){return '[ref] '+(Get-ToldWord $type.Element)}
+    if(Test-List $type){return (Get-ToldWord $type.Element)+'[]'}
+    [string]$word=Get-TypeWord $type
+    if($word -ceq 'object'){return 'System.Object'}
+    [string[]]$long=[string[]]@('System.Object','System.DateTime','System.TimeSpan','System.Version','System.Guid','System.Type','System.Globalization.CultureInfo','System.Array','System.Uri','System.Decimal','System.IntPtr','System.UIntPtr','System.DateTimeOffset')
+    [string[]]$short=[string[]]@('System.Object','datetime','timespan','version','guid','type','cultureinfo','array','uri','decimal','System.IntPtr','System.UIntPtr','DateTimeOffset')
+    for([int]$i=0;$i -lt $long.Length;$i++){if($word -ceq $long[$i]){return $short[$i]}}
+    return $word
+}
+function Get-ParameterNames{
+    # What the parameters of a method are called in its assembly.
+    [OutputType([string[]])]
+    param([ScriptAssembly]$from,[PscCliMethodDeclaration]$method)
+    [string[]]$names=[string[]]::new($method.Parameters.Length)
+    if($names.Length -ne 0){
+        $reader=Get-Metadata $from
+        foreach($handle in $reader.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method.MetadataToken)).GetParameters()){
+            $parameter=$reader.GetParameter($handle)
+            if($parameter.SequenceNumber -gt 0 -and $parameter.SequenceNumber -le $names.Length){$names[$parameter.SequenceNumber-1]=$reader.GetString($parameter.Name)}
+        }
+    }
+    return ,$names
+}
+function Get-ToldLine{
+    # int IndexOf(char value, int startIndex)
+    [OutputType([string])]
+    param([ScriptFunction]$function,[string]$name,[bool]$own,[string[]]$called)
+    [string]$text=(Get-ToldWord $function.Return)+' '+$name+'('
+    [int]$from=0
+    if($own){$from=1}
+    [int]$until=$function.Parameters.Length
+    if($function.Fills){$until=$until-1}
+    for([int]$i=$from;$i -lt $until;$i++){
+        if($i -gt $from){$text=$text+', '}
+        $text=$text+(Get-ToldWord $function.ParameterTypes[$i])
+        [string]$word=$function.Parameters[$i]
+        if($null -ne $called){if($i-$from -lt $called.Length){if($null -ne $called[$i-$from]){$word=$called[$i-$from]}}}
+        $text=$text+' '+$word
+    }
+    return $text+')'
+}
+function Get-ToldMembers{
+    # What a class has: the kind, the name and the line of each member, with a | between them.
+    [OutputType([string[]])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [Collections.Generic.List[string]]$lines=[Collections.Generic.List[string]]::new()
+    [ScriptTaken]$taken=Get-ItsTaken $shell $type
+    while($null -ne $taken){
+        $null=Open-Taken $taken
+        for([int]$row=0;$row -lt $taken.Methods.Length;$row++){
+            [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$taken.Methods[$row]
+            if($null -eq $method -or $taken.Places[$row] -lt 0){continue}
+            [string]$name=$method.Name
+            [string]$of=''
+            if(([int]$method.Attributes -band 7) -eq 1){
+                # What a class does for an interface alone has the name of that in front.
+                [int]$cut=-1
+                [int]$early=-1
+                for([int]$i=0;$i -lt $name.Length;$i++){
+                    if([int]$name[$i] -eq 60){$cut=-1;$i=$name.Length}
+                    elseif([int]$name[$i] -eq 46){$early=$cut;$cut=$i}
+                }
+                if($cut -gt 0 -and $early -gt 0){
+                    $of=Get-Part $name ($early+1) ($cut-$early)
+                    $name=Get-Part $name ($cut+1) ($name.Length-$cut-1)
+                    if($name.StartsWith('get_',[StringComparison]::Ordinal) -or $name.StartsWith('set_',[StringComparison]::Ordinal)){continue}
+                }
+            }
+            if((([int]$method.Attributes -band 7) -ne 6 -and $of.Length -eq 0) -or $name.StartsWith('.',[StringComparison]::Ordinal) -or $name.StartsWith('op_',[StringComparison]::Ordinal)){continue}
+            [bool]$shared=($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0
+            [ScriptFunction]$function=$shell.Functions[$taken.Places[$row]]
+            [string]$kind='Method'
+            [string]$line=''
+            [string[]]$called=Get-ParameterNames $taken.From $method
+            [bool]$gets=$name.StartsWith('get_',[StringComparison]::Ordinal)
+            if($gets -or $name.StartsWith('set_',[StringComparison]::Ordinal)){
+                if(-not $gets){continue}
+                $kind='Property'
+                $name=Get-Part $name 4 ($name.Length-4)
+                $line=Get-ToldLine $function $name (-not $shared) $called
+                $line=Get-Part $line 0 ($line.Length-1)
+                if($line.EndsWith('(',[StringComparison]::Ordinal)){$line=(Get-Part $line 0 ($line.Length-1))+' {get;'}
+                else{$kind='ParameterizedProperty';$line=$line+') {get;'}
+                for([int]$other=0;$other -lt $taken.Methods.Length;$other++){
+                    [PscCliMethodDeclaration]$puts=[PscCliMethodDeclaration]$taken.Methods[$other]
+                    if($null -ne $puts){if($puts.Name -ceq 'set_'+$name -and ([int]$puts.Attributes -band 7) -eq 6){$line=$line+'set;';break}}
+                }
+                $line=$line+'}'
+            }
+            else{$line=Get-ToldLine $function ($of+$name) (-not $shared) $called}
+            if($shared){$kind='Static'+$kind}
+            $line=$kind+'|'+$name+'|'+$line
+            if(-not $lines.Contains($line)){$lines.Add($line)}
+        }
+        $taken=$taken.Above
+    }
+    if((Test-Definition $type) -or (Test-Struct $type)){
+        [ScriptDefinition]$definition=Get-Definition $shell $type
+        if($definition.Taken -eq 0){
+            [ScriptNode]$at=$definition.Methods
+            while($null -ne $at){
+                if($at.Form -ceq 'Method' -and [int]$at.Name[0] -ne 46){
+                    [string]$own='Method|'+$at.Name+'|'+(Get-ToldLine $shell.Functions[[int]$at.Value] $at.Name $true $null)
+                    if(-not $lines.Contains($own)){$lines.Add($own)}
+                }
+                $at=$at.Next
+            }
+        }
+        for([int]$i=0;$i -lt $definition.Members.Length;$i++){
+            [string]$field=$definition.Members[$i].Name
+            if([int]$field[0] -eq 46){continue}
+            [string]$word=Get-ToldWord $definition.Members[$i].ResultReference
+            if($definition.Taken -eq 0){$lines.Add('Property|'+$field+'|'+$word+' '+$field+' {get;set;}')}
+        }
+    }
+    return ,$lines.ToArray()
+}
+function Get-Told{
+    # What the prompt can say about an object, a file or itself, as texts.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[string]$what,[ScriptLoose]$about)
+    [string[]]$told=[string[]]::new(0)
+    if($what -ceq 'members'){$told=Get-ToldMembers $shell (Get-ThingType $shell $about.Place)}
+    if($what -ceq 'functions'){
+        # Those that somebody typed.
+        [Collections.Generic.List[string]]$typed=[Collections.Generic.List[string]]::new()
+        for([int]$i=0;$i -lt $shell.FunctionCount;$i++){
+            [ScriptFunction]$one=$shell.Functions[$i]
+            if($one.Name.Length -eq 0 -or $null -ne $one.Method){continue}
+            if([int]$one.Name[0] -eq 35 -or $typed.Contains($one.Name)){continue}
+            if((Get-CommandText $one.Name).Length -eq 0){$typed.Add($one.Name)}
+        }
+        $told=$typed.ToArray()
+    }
+    if($what -ceq 'aliases'){$told=Get-ShortNames}
+    if($what -ceq 'command'){if((Get-CommandText $about.Text).Length -ne 0){$told=[string[]]::new(1);$told[0]=$about.Text}}
+    if($what -ceq 'commands'){$told=Get-CommandNames}
+    if($what -ceq 'owner'){
+        # The numbers of whom a file belongs to, by lstat.
+        [ScriptForeign]$foreign=Open-Foreign $shell
+        if($foreign.Fault.Length -eq 0){
+            [byte[]]$path=Get-Utf8 $about.Text
+            [long[]]$words=[long[]]::new(($path.Length -shr 3)+1)
+            for([int]$i=0;$i -lt $path.Length;$i++){$words[$i -shr 3]=$words[$i -shr 3] -bor ([long]$path[$i] -shl (8*($i -band 7)))}
+            [long[]]$facts=[long[]]::new(18)
+            [long]$answer=Invoke-Asked $foreign.Asking 6L ((Get-Place $shell $words)+16L) ((Get-Place $shell $facts)+16L) 0L 0L 0L 0L
+            if($answer -eq 0L){
+                $told=[string[]]::new(3)
+                $told[0]=Get-NumberText ($facts[3] -shr 32)
+                $told[1]=Get-NumberText ($facts[4] -band 4294967295L)
+                $told[2]=Get-NumberText $facts[6]
+            }
+        }
+    }
+    [ScriptLoose[]]$listing=[ScriptLoose[]]::new($told.Length)
+    for([int]$i=0;$i -lt $told.Length;$i++){$listing[$i]=New-Loose ([ScriptTypeReferenceKind]::Text) 0L;$listing[$i].Text=$told[$i]}
+    $null=Set-Floor
+    $shell.Stay=1
+    return New-LooseList $shell $listing $listing.Length
 }
 function Get-Global{
     # What a variable of the prompt holds now.
@@ -69055,6 +69537,7 @@ function Invoke-ObjectWork{
         return New-LooseTruth (((Test-Object $sort) -and -not (Test-Interface $sort)) -or (Test-Is $shell (Get-ThingType $shell $left.Place) $sort))
     }
     if($name -ceq 'global'){return Get-Global $shell $left.Text}
+    if($name -ceq 'told'){return Get-Told $shell $left.Text $right}
     if($name -ceq 'among'){
         # Whether one of the values of the first equals the second. 1 more asks for the same letters, 2 more turns the answer round,
         # and with 4 more the values stand on the right.
@@ -71880,7 +72363,7 @@ function Add-SiteCode{
         # One of the commands that write on the screen, for an object of this class.
         $ask=New-Node 'Call' 0 0
         $ask.Name=Get-Part $site.Name 1 ($site.Name.Length-1)
-        if($ask.Name -ceq 'Show-PscValue'){$ask.First=New-Argument $null $which}
+        if($ask.Name.StartsWith('Show-',[StringComparison]::Ordinal)){$ask.First=New-Argument $null $which}
         $null=Add-Expression $draft $ask
         $null=Add-Step $draft 'xor32' 0 0 0L 0 0
     }
