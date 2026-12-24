@@ -59564,8 +59564,17 @@ function Get-Compiled{
         $null=Add-Name $draft $parameter $parameter.Type ($i+1)
         $parameter=$parameter.Next
     }
-    [int]$ended=Add-Statements $draft $node.Second
-    $null=Add-Ending $draft $node $ended
+    if($node.Name -ceq 'Test-PscNativeTextEqual' -and $draft.ParameterCount -eq 2){
+        # The same answer, for eight letters at once. Hosted code goes through them one by one, as it stands written.
+        $null=Add-Variable $draft 'load64-stack' 0 0
+        $null=Add-Variable $draft 'load64-stack' 1 1
+        $null=Add-LetterSame $draft
+        $null=Add-Leaving $draft
+    }
+    else{
+        [int]$ended=Add-Statements $draft $node.Second
+        $null=Add-Ending $draft $node $ended
+    }
     $draft.Whole=$node
     return $draft
 }
@@ -77925,7 +77934,23 @@ function Add-LetterSame{
     $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
     $null=Add-Step $draft 'cmp64' 8 0 0L 0 0
     $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
-    # Four letters at once, and then what is left of the last eight bytes, which are there in full.
+    # Eight letters at once, then four, and then what is left of the last eight bytes, which are there in full.
+    [int]$wide=New-Label $draft
+    [int]$less=New-Label $draft
+    $null=Add-Step $draft 'label' 0 0 0L 4 $wide
+    $null=Add-Step $draft 'cmp64-imm' 8 0 8L 0 0
+    $null=Add-Step $draft 'jl' 0 0 0L 5 $less
+    $null=Add-Memory $draft 'wide-load' 0 6 16
+    $null=Add-Memory $draft 'wide-load' 1 7 16
+    $null=Add-Wide $draft 0x6674L 0 1
+    $null=Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0
+    $null=Add-Step $draft 'cmp32-imm' 0 0 65535L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
+    $null=Add-Step $draft 'add64-imm8' 7 0 16L 0 0
+    $null=Add-Step $draft 'add64-imm8' 8 0 (-8L) 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $wide
+    $null=Add-Step $draft 'label' 0 0 0L 4 $less
     $null=Add-Constant $draft 1 4L
     $null=Add-Step $draft 'label' 0 0 0L 4 $next
     $null=Add-Step $draft 'cmp64' 8 1 0L 0 0
