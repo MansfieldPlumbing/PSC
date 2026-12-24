@@ -56171,6 +56171,13 @@ function Add-DelegateBody{
         $null=Add-Step $draft 'xor32' 0 0 0L 0 0
         return Add-Leaving $draft
     }
+    if($method.Name -ceq 'BeginInvoke' -or $method.Name -ceq 'EndInvoke'){
+        # .NET has not had these since it left Windows, and says so.
+        [ScriptNode]$raise=New-Node 'Raise' 0 $node.Size
+        $raise.First=New-Node 'Text' 0 $node.Size
+        $raise.First.Name='Operation is not supported on this platform.'
+        return Add-Throw $draft $raise
+    }
     if($method.Name -cne 'Invoke'){$null=Set-DraftFault $draft $node 'it has no CIL';return 0}
     # The room for a value of several members stands behind the parameters.
     [int]$count=$draft.ParameterCount
