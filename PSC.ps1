@@ -12248,6 +12248,21 @@ class ScriptStack{
     [int]$Count
     [ScriptTypeReference[]]$Types
 }
+class ScriptSite{
+    # A place in compiled code that asks an object for a member by its name, where the class of the object is known only when the
+    # code runs. It keeps the class it met last and the code for that one, so the same class again costs one comparison.
+    [string]$Name
+    # What it asks: Member for a value, Invoke for a method, Put to give a member a value.
+    [string]$Work
+    # The types of what is handed over.
+    [ScriptTypeReference[]]$Types
+    # The class of the last object as its first word has it, and where the code for that starts.
+    [long[]]$Last
+    # The same for every class that came by.
+    [int]$Count
+    [long[]]$Known
+    [long[]]$Codes
+}
 class ScriptShell{
     [ScriptFunction[]]$Functions
     [int]$FunctionCount
@@ -12313,6 +12328,10 @@ class ScriptShell{
     [int]$AssemblyCount
     [int]$Opener
     [string]$Sought
+    # The places that ask an object of unknown class for a member, and the service that finds the code for its class.
+    [ScriptSite[]]$Sites
+    [int]$SiteCount
+    [int]$SiteEntry
     # Where a method goes that has no code yet.
     [int]$BodyEntry
     [int]$FullEntry
@@ -42391,82 +42410,108 @@ function Test-Leaving{
     if($place -lt 0){return $false}
     return $draft.Shell.Functions[$place].Leaves
 }
+function Add-Site{
+    # Ask the kept object, which is not nothing, for a member. The code for its class takes the object and the values and gives an
+    # object. $other is where an array, a text or a number goes, and $none an object without such a member.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$kept,[string]$work,[string]$name,[ScriptNode]$values,[int]$other,[int]$none)
+    [ScriptShell]$shell=$draft.Shell
+    [int]$base=$draft.Depth
+    [ScriptSite]$site=[ScriptSite]::new()
+    $site.Name=$name;$site.Work=$work;$site.Last=[long[]]::new(2)
+    $site.Known=[long[]]::new(4);$site.Codes=[long[]]::new(4)
+    [int]$count=Get-Count $values
+    $site.Types=[ScriptTypeReference[]]::new($count)
+    [int[]]$places=[int[]]::new($count+1)
+    $places[0]=$kept
+    [ScriptNode]$value=$values
+    for([int]$i=0;$i -lt $count;$i++){$site.Types[$i]=$value.First.Type;$places[$i+1]=[int]$value.First.Value;$value=$value.Next}
+    [int]$number=$shell.SiteCount
+    if($null -eq $shell.Sites){$shell.Sites=[ScriptSite[]]::new(64)}
+    if($number -eq $shell.Sites.Length){
+        [ScriptSite[]]$sites=[ScriptSite[]]::new(2*$number)
+        for([int]$i=0;$i -lt $number;$i++){$sites[$i]=$shell.Sites[$i]}
+        $shell.Sites=$sites
+    }
+    $shell.Sites[$number]=$site
+    $shell.SiteCount=$number+1
+    $shell.Stay=1
+    [long]$last=(Get-Place $shell $site.Last)+16L
+    [int]$slow=New-Label $draft
+    [int]$ready=New-Label $draft
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
+    $null=Add-Kind $draft
+    $null=Add-Constant $draft 1 $last
+    $null=Add-Memory $draft 'load64-base' 0 1 0
+    $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $slow
+    $null=Add-Memory $draft 'load64-base' 0 1 8
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $ready
+    $null=Add-Step $draft 'label' 0 0 0L 4 $slow
+    $null=Add-Step $draft 'load64-stack' 6 0 0L 2 $kept
+    $null=Add-Step $draft 'movimm32' 7 0 ([long]$number) 0 0
+    $null=Add-Maker $draft $node 8 $shell.SiteEntry 0
+    $null=Add-Constant $draft 1 1L
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $none
+    $null=Add-Constant $draft 1 2L
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+    $null=Add-Thrown $draft $node
+    $null=Add-Step $draft 'label' 0 0 0L 4 $ready
+    [int]$code=Keep-Value $draft
+    for([int]$i=0;$i -le $count;$i++){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $places[$i]
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0
+    }
+    if($count+1 -gt $draft.Out){$draft.Out=$count+1}
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $code
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $draft.Depth=$base
+    return 1
+}
+function Add-Thrown{
+    # Below zero rax is where a text stands that says what went wrong. This throws it, and goes on with anything else.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$fine=New-Label $draft
+    $null=Add-Constant $draft 1 (-9223372036854775807L-1L)
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $fine
+    $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'sub64' 0 1 0L 0 0
+    [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
+    $raise.First=New-Held $draft $node (New-Type ([ScriptTypeReferenceKind]::Text))
+    $null=Add-Throw $draft $raise
+    return Add-Step $draft 'label' 0 0 0L 4 $fine
+}
 function Add-Far{
-    # A member or a method of [object], whose class is known only while this runs. Each class that has one gets its own code.
-    # $values are the kept values of a method, or nothing for a member.
+    # A member or a method of [object], whose class is known only while this runs. $values are the kept values of a method, or
+    # nothing for a member.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[int]$kept,[string]$name,[bool]$method,[ScriptNode]$values)
-    [ScriptShell]$shell=$draft.Shell
     [ScriptTypeReference]$object=New-ClrType 'object'
     [int]$base=$draft.Depth
     [int]$answer=Keep-Value $draft
     [int]$done=New-Label $draft
     [int]$other=New-Label $draft
     [int]$none=New-Label $draft
-    [int]$count=Get-Count $values
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
     $null=Add-Settle $draft
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     if($method){$null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)}else{$null=Add-Step $draft 'jz' 0 0 0L 5 $none}
-    $null=Add-Kind $draft
-    $null=Add-Step $draft 'mov64' 0 2 0L 0 0
-    [int]$kind=Keep-Value $draft
-    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
-        [ScriptDefinition]$definition=$shell.Definitions[$i]
-        if($shell.Boxes[$i] -ne 0L -or (Test-Enum $definition.Type)){continue}
-        if($method){if($null -eq (Find-Method $definition 'Method' $name $count)){continue}}
-        elseif((Find-Field $definition.Members $definition.Members.Length $name) -lt 0 -and $null -eq (Find-Method $definition 'Method' ('get_'+$name) 0)){continue}
-        [int]$steps=$draft.Count
-        [int]$exits=$draft.ExitCount
-        [int]$depth=$draft.Depth
-        [int]$next=New-Label $draft
-        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kind
-        $null=Add-Constant $draft 1 ([long](1 -bor ($i -shl 8)))
-        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
-        $null=Add-Step $draft 'jnz' 0 0 0L 5 $next
-        [ScriptNode]$holder=New-Node 'Held' $node.From $node.Size
-        $holder.Type=$definition.Type;$holder.Value=[long]$kept
-        [ScriptNode]$ask=New-Node 'Member' $node.From $node.Size
-        if($method){$ask.Form='Invoke';$ask.Second=$values}
-        $ask.Name=$name;$ask.First=$holder
-        [bool]$exact=$draft.Exact
-        $draft.Exact=$true
-        [ScriptTypeReference]$type=Add-Expression $draft $ask
-        $draft.Exact=$exact
-        $null=Convert-Kind $draft $node $type $object ''
-        if($draft.Fault.Length -ne 0){
-            # This class has it and it cannot be used like this. Only who meets one of these hears of it.
-            $draft.Fault='';$draft.Loosen='';$draft.Count=$steps;$draft.ExitCount=$exits;$draft.Depth=$depth
-            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kind
-            $null=Add-Constant $draft 1 ([long](1 -bor ($i -shl 8)))
-            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
-            $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 24 $node)
-            continue
-        }
-        $draft.Depth=$depth
-        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $answer
-        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
-        $null=Add-Step $draft 'label' 0 0 0L 4 $next
-    }
-    # None of these. What is no object of a class has a length and a count.
-    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kind
-    $null=Add-Constant $draft 1 255L
-    $null=Add-Step $draft 'and64' 1 0 0L 0 0
-    $null=Add-Constant $draft 11 1L
-    $null=Add-Step $draft 'cmp64' 1 11 0L 0 0
-    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
-    $null=Add-Constant $draft 1 ([long]($shell.DefinitionCount -shl 8))
-    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
-    $null=Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 23 $node)
-    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
-    $null=Add-ByClass $draft (Get-Place $shell $shell.Boxes)
-    $null=Add-Step $draft 'test64' 0 0 0L 0 0
-    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
-    # An object without that member. PowerShell has nothing there, and no method to call.
-    if($method){$null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 24 $node)}else{$null=Add-Step $draft 'jmp' 0 0 0L 5 $none}
+    [string]$work='Member'
+    [int]$lacks=$none
+    # PowerShell has nothing where an object lacks a member, and no method to call.
+    if($method){$work='Invoke';$lacks=Add-Exit $draft 24 $node}
+    $null=Add-Site $draft $node $kept $work $name $values $other $lacks
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $answer
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    # What is no object of a class has a length and a count.
     $null=Add-Step $draft 'label' 0 0 0L 4 $other
     [bool]$known=$false
-    if($method -and $count -eq 0 -and (Test-Word $name 'ToString')){
+    if($method -and $null -eq $values -and (Test-Word $name 'ToString')){
         $known=$true
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
         $null=Convert-Kind $draft $node $object (New-Type ([ScriptTypeReferenceKind]::Text)) ''
@@ -42477,6 +42522,7 @@ function Add-Far{
     else{$null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 24 $node)}
     $null=Add-Step $draft 'label' 0 0 0L 4 $none
     if(-not $method -and ((Test-Word $name 'Count') -or (Test-Word $name 'Length'))){
+        # The count of nothing is 0, and that of one object 1. Neither has a length but 0 and 1.
         $null=Add-Step $draft 'xor32' 0 0 0L 0 0
         $null=Convert-Kind $draft $node (New-Type ([ScriptTypeReferenceKind]::I32)) $object ''
     }
@@ -42491,57 +42537,17 @@ function Add-FarPut{
     # Give a member of [object] a value. Both are kept.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[int]$kept,[int]$value)
-    [ScriptShell]$shell=$draft.Shell
     [int]$base=$draft.Depth
-    [int]$done=New-Label $draft
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
+    $null=Add-Settle $draft
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node.First.First)
-    $null=Add-Kind $draft
-    $null=Add-Step $draft 'mov64' 0 2 0L 0 0
-    [int]$kind=Keep-Value $draft
-    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
-        [ScriptDefinition]$definition=$shell.Definitions[$i]
-        if($shell.Boxes[$i] -ne 0L -or (Test-Enum $definition.Type)){continue}
-        [bool]$property=(Find-Field $definition.Members $definition.Members.Length $node.First.Name) -lt 0
-        if($property -and $null -eq (Find-Method $definition 'Method' ('set_'+$node.First.Name) 1)){continue}
-        [int]$steps=$draft.Count
-        [int]$exits=$draft.ExitCount
-        [int]$depth=$draft.Depth
-        [int]$next=New-Label $draft
-        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kind
-        $null=Add-Constant $draft 1 ([long](1 -bor ($i -shl 8)))
-        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
-        $null=Add-Step $draft 'jnz' 0 0 0L 5 $next
-        [ScriptNode]$holder=New-Node 'Held' $node.From $node.Size
-        $holder.Type=$definition.Type;$holder.Value=[long]$kept
-        [ScriptNode]$given=New-Node 'Held' $node.Second.From $node.Second.Size
-        $given.Type=New-ClrType 'object';$given.Value=[long]$value
-        if($property){
-            [ScriptNode]$set=New-Node 'Invoke' $node.From $node.Size
-            $set.Name='set_'+$node.First.Name;$set.First=$holder;$set.Second=New-Argument $null $given
-            $null=Add-Invoke $draft $node $set $null
-        }
-        else{
-            [ScriptNode]$member=New-Node 'Member' $node.First.From $node.First.Size
-            $member.Name=$node.First.Name;$member.First=$holder
-            [ScriptNode]$put=New-Node 'Put' $node.From $node.Size
-            $put.First=$member;$put.Second=$given
-            $null=Add-Put $draft $put
-        }
-        if($draft.Fault.Length -ne 0){
-            $draft.Fault='';$draft.Loosen='';$draft.Count=$steps;$draft.ExitCount=$exits
-        }
-        else{$null=Add-Step $draft 'jmp' 0 0 0L 5 $done;$null=Add-Step $draft 'label' 0 0 0L 4 $next}
-        $draft.Depth=$depth
-    }
-    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kind
-    $null=Add-Constant $draft 1 ([long]($shell.DefinitionCount -shl 8))
-    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
-    $null=Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 23 $node)
-    $null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 24 $node)
+    [ScriptNode]$given=New-Node 'Held' $node.Second.From $node.Second.Size
+    $given.Type=New-ClrType 'object';$given.Value=[long]$value
+    [int]$lacks=Add-Exit $draft 24 $node
+    $null=Add-Site $draft $node $kept 'Put' $node.First.Name (New-Argument $null $given) $lacks $lacks
     $draft.Depth=$base
-    return Add-Step $draft 'label' 0 0 0L 4 $done
+    return 1
 }
 function Add-KindOf{
     # What the kept object is, into rdx, and what it holds into rax. Nothing at all goes to $other. rcx is lost.
@@ -50577,6 +50583,86 @@ function Invoke-BodyService{
     [ScriptLoose]::Floor=Get-PscNativeMark
     return $shell.Space+[long]$shell.Functions[$place].At
 }
+function Invoke-SiteService{
+    # The code of a site for the class of this object. 1 says that it has no such member, 2 that it is of no class, and below zero
+    # stands a text that says what is wrong.
+    [OutputType([long])]
+    param([int]$number,[long]$object,[long]$right,[long]$more,[long]$from)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [ScriptSite]$site=$shell.Sites[$number]
+    [long]$word=(Read-Word $shell $object) -shr 32
+    if(($word -band 255L) -ne 1L){return 2L}
+    if($shell.Boxes[[int]($word -shr 8)] -ne 0L){return 2L}
+    [long]$code=0L
+    for([int]$i=0;$i -lt $site.Count;$i++){if($site.Known[$i] -eq $word){$code=$site.Codes[$i]}}
+    if($code -eq 0L){
+        $code=Add-SiteCode $shell $site $shell.Definitions[[int]($word -shr 8)]
+        $shell.Stay=1
+        [ScriptLoose]::Floor=Get-PscNativeMark
+        if($code -le 2L){return $code}
+        [int]$many=$site.Count
+        if($many -eq $site.Known.Length){
+            [long[]]$known=[long[]]::new(2*$many)
+            [long[]]$codes=[long[]]::new(2*$many)
+            for([int]$i=0;$i -lt $many;$i++){$known[$i]=$site.Known[$i];$codes[$i]=$site.Codes[$i]}
+            $site.Known=$known;$site.Codes=$codes
+        }
+        $site.Known[$many]=$word;$site.Codes[$many]=$code
+        $site.Count=$many+1
+        [ScriptLoose]::Floor=Get-PscNativeMark
+    }
+    $site.Last[0]=$word;$site.Last[1]=$code
+    return $code
+}
+function Add-SiteCode{
+    # A function that does for objects of one class what a site asks.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptSite]$site,[ScriptDefinition]$definition)
+    [int]$count=$site.Types.Length
+    [bool]$held=(Find-Field $definition.Members $definition.Members.Length $site.Name) -ge 0
+    if($site.Work -ceq 'Invoke'){if($null -eq (Find-Method $definition 'Method' $site.Name $count)){return 1L}}
+    elseif($site.Work -ceq 'Member'){if(-not $held -and $null -eq (Find-Method $definition 'Method' ('get_'+$site.Name) 0)){return 1L}}
+    elseif(-not $held -and $null -eq (Find-Method $definition 'Method' ('set_'+$site.Name) 1)){return 1L}
+    [ScriptFunction]$function=[ScriptFunction]::new()
+    $function.Name=$definition.Name+'.'+$site.Name;$function.At=$shell.Used;$function.Text='';$function.Source=''
+    $shell.Used=$shell.Used+16
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $draft.Return=$object;$draft.Source='';$draft.Own=$function;$draft.Method=$true;$draft.Exact=$true;$draft.ParameterCount=$count+1
+    $draft.Whole=New-Node 'Function' 0 0
+    [ScriptNode]$self=New-Node 'Variable' 0 0
+    $self.Name='this'
+    $null=Add-Name $draft $self $definition.Type 1
+    [ScriptNode]$first=$null
+    [ScriptNode]$last=$null
+    for([int]$i=0;$i -lt $count;$i++){
+        [ScriptNode]$value=New-Node 'Variable' 0 0
+        $value.Name='value'+(Get-NumberText ([long]($i+1)))
+        $null=Add-Name $draft $value $site.Types[$i] ($i+2)
+        $last=New-Argument $last $value
+        if($null -eq $first){$first=$last}
+    }
+    [ScriptNode]$ask=New-Node 'Member' 0 0
+    $ask.Name=$site.Name;$ask.First=$self
+    if($site.Work -ceq 'Put' -and $held){
+        [ScriptNode]$put=New-Node 'Put' 0 0
+        $put.First=$ask;$put.Second=$first.First
+        $null=Add-Put $draft $put
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    }
+    else{
+        if($site.Work -cne 'Member'){$ask.Form='Invoke';$ask.Second=$first}
+        if($site.Work -ceq 'Put'){$ask.Name='set_'+$site.Name}
+        [ScriptTypeReference]$type=Add-Expression $draft $ask
+        if($draft.Fault.Length -eq 0){$null=Convert-Kind $draft $draft.Whole $type $object ''}
+    }
+    if($draft.Fault.Length -eq 0){
+        $null=Add-Leaving $draft
+        if((Add-Body $shell $draft $function) -eq 0){return $shell.Space+[long]$shell.FullEntry}
+        return $shell.Space+[long]$function.At
+    }
+    return 0L-(Get-TextPlace $shell ($function.Name+': '+$draft.Fault))
+}
 function Set-FloorMark{
     # Give back what a function made, unless something stands there that stays.
     [OutputType([long])]
@@ -50595,6 +50681,7 @@ function Add-Opener{
     $shell.Functions=$functions;$shell.Definitions=$definitions
     [ScriptLoose]::Assemblies=[ScriptAssembly[]]::new(64)
     [ScriptLoose]::Taken=[Collections.Generic.List[ScriptTaken]]::new();[ScriptLoose]::Scopes=[Collections.Generic.List[ScriptScope]]::new()
+    $shell.SiteEntry=Add-Entry $shell (Get-PscNativeEntry 'Invoke-SiteService')
     # Code of a line keeps where the program had its registers in the words behind r15, and whatever enters the program from there
     # looks for them. This comes from the program itself, and makes the same words.
     [ScriptDraft]$door=New-Draft $shell $false
