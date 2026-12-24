@@ -39056,6 +39056,79 @@ function Read-Ahead{
     return Read-Open $reader $kind $say
 }
 
+function Read-Attributes{
+    # What stands in [Name( )] in front of a parameter or of param. $holds learns whether a pipeline gives its values.
+    [OutputType([int])]
+    param([ScriptReader]$reader,[ScriptNode]$holds)
+    while($null -eq $reader.Program -and (Get-Kind $reader) -eq 91 -and $reader.Form[$reader.At+1] -eq 4 -and $reader.Form[$reader.At+2] -eq 40){
+        $reader.At=$reader.At+1
+        [string]$name=Get-Word $reader
+        [bool]$parameter=Test-Word $name 'Parameter'
+        if($null -eq $holds -and -not (Test-Word $name 'CmdletBinding')){$reader.At=$reader.At-1;return 0}
+        if(-not $parameter -and -not (Test-Word $name 'CmdletBinding') -and -not (Test-Word $name 'Alias') -and -not (Test-Word $name 'AllowNull') -and -not (Test-Word $name 'AllowEmptyString') -and -not (Test-Word $name 'AllowEmptyCollection') -and -not (Test-Word $name 'SupportsWildcards')){
+            $null=Set-Fault $reader 'This attribute has no meaning here yet.'
+            return 0
+        }
+        [int]$close=Find-Closing $reader ($reader.At+1)
+        if($close -lt 0 -or $reader.Form[$close+1] -ne 93){$null=Set-Fault $reader 'A ) and a ] belong behind an attribute.';return 0}
+        if($parameter){
+            for([int]$i=$reader.At+2;$i -lt $close;$i++){
+                if($reader.Form[$i] -ne 4){continue}
+                $reader.At=$i
+                if(Test-Word (Get-Word $reader) 'ValueFromPipeline'){
+                    # =$false behind it takes that back.
+                    [bool]$so=$true
+                    if($reader.Form[$i+1] -eq 61 -and $reader.Form[$i+2] -eq 2){$reader.At=$i+2;$so=-not (Test-Word (Get-Word $reader) '$false')}
+                    if($so){$holds.Value=1L}
+                }
+            }
+        }
+        $reader.At=$close+2
+        $null=Skip-Lines $reader
+    }
+    return 1
+}
+function Test-Phase{
+    # Whether begin, process or end comes here.
+    [OutputType([bool])]
+    param([ScriptReader]$reader)
+    if($null -ne $reader.Program -or (Get-Kind $reader) -ne 4){return $false}
+    [string]$word=Get-Word $reader
+    if(-not (Test-Word $word 'begin') -and -not (Test-Word $word 'process') -and -not (Test-Word $word 'end')){return $false}
+    return $reader.Form[$reader.At+1] -eq 123 -or $reader.Form[$reader.At+1] -eq 1
+}
+function New-Received{
+    # The blocks of a function behind a |, where a parameter has the value of the moment.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$parameters,[ScriptNode]$statements,[ScriptNode]$phases)
+    [ScriptNode]$parameter=$parameters
+    while($null -ne $parameter){if($parameter.Value -eq 1L){break};$parameter=$parameter.Next}
+    if($null -eq $parameter){return $phases}
+    [ScriptNode]$set=New-Node 'Assign' $parameter.From $parameter.Size
+    $set.Name=$parameter.Name
+    $set.First=New-Node 'Variable' $parameter.From $parameter.Size
+    $set.First.Name='_'
+    [ScriptNode]$own=New-Phases $statements.From
+    if($null -eq $phases){
+        [ScriptNode]$end=New-Node 'Script' $statements.From $statements.Size
+        $end.First=$statements
+        $null=Add-Phase $own 'End' $end
+        [ScriptNode]$each=New-Node 'Script' $statements.From $statements.Size
+        $each.First=$set
+        $null=Add-Phase $own 'Process' $each
+        return $own
+    }
+    $own.Size=$phases.Size
+    [ScriptNode]$phase=$phases.First
+    while($null -ne $phase){
+        [ScriptNode]$script=New-Node 'Script' $phase.From $phase.Size
+        $script.First=$phase.First.First
+        if($phase.Name -ceq 'Process'){$set.Next=$script.First;$script.First=$set}
+        $null=Add-Phase $own $phase.Name $script
+        $phase=$phase.Next
+    }
+    return $own
+}
 function Read-Parameters{
     # ([int]$a,[long]$b) from its opening parenthesis: Parameter constructs joined by Next.
     [OutputType([ScriptNode])]
@@ -39065,6 +39138,8 @@ function Read-Parameters{
     [ScriptNode]$last=$null
     while((Get-Kind $reader) -ne 41 -and $reader.Fault.Length -eq 0){
         [ScriptNode]$parameter=New-Node 'Parameter' $reader.From[$reader.At] 0
+        $null=Read-Attributes $reader $parameter
+        if($reader.Fault.Length -ne 0){return $null}
         # Without a type it takes anything, and PSC says of each what it is.
         if((Get-Kind $reader) -eq 2 -and $null -ne $reader.Program){return Set-Fault $reader 'A parameter needs a type in front, such as [int].'}
         if((Get-Kind $reader) -eq 2){$parameter.Type=New-ClrType 'object'}
@@ -41592,11 +41667,27 @@ function Read-Script{
     [int]$open=$reader.At
     $reader.At=$open+1
     $null=Skip-Lines $reader
+    $null=Read-Attributes $reader $null
     if((Get-Kind $reader) -eq 4 -and (Test-Word (Get-Word $reader) 'param')){
         $reader.At=$reader.At+1
         $script.Second=Read-Parameters $reader
         if($reader.Fault.Length -ne 0){return $null}
         $open=$reader.At-1
+        $null=Skip-Lines $reader
+    }
+    if(Test-Phase $reader){
+        # Its values come one by one from a |. Without any it works once.
+        [int]$around=$reader.Blocks
+        $reader.Blocks=$around+1
+        $script.Third=Read-Phases $reader
+        $reader.Blocks=$around
+        if($null -eq $script.Third){return $null}
+        $script.First=New-Once $script.Third
+        $script.Third=New-Received $script.Second $script.First $script.Third
+        [int]$begins=$script.From+1
+        $script=Complete-Node $reader $script
+        if($null -ne $script){$script.Name=Get-Part $reader.Text $begins ($script.Size-2)}
+        return $script
     }
     [int]$start=$script.From+1
     [int]$kind=$reader.Form[$open]
@@ -41610,6 +41701,7 @@ function Read-Script{
     $script.First=Read-Block $reader
     $reader.Blocks=$blocks
     $reader.Form[$open]=$kind
+    if($null -eq $reader.Program -and $null -ne $script.First){$script.Third=New-Received $script.Second $script.First $null}
     $script=Complete-Node $reader $script
     # What stands between its braces is its text.
     if($null -ne $script){$script.Name=Get-Part $reader.Text $start ($script.Size-2)}
@@ -41707,6 +41799,13 @@ function Read-Value{
         $reader.At=$reader.At+1
         $null=Skip-Lines $reader
         [int]$mark=Get-Kind $reader
+        if(($mark -eq 38 -or $mark -eq 46) -and $null -eq $reader.Program){
+            [ScriptNode]$run=Read-Run $reader
+            if($null -eq $run){return $null}
+            if($null -eq $last){$pipe.Second=$run}else{$last.Next=$run}
+            $last=$run
+            continue
+        }
         if($mark -ne 4 -and $mark -ne 37 -and $mark -ne 63){return Set-Fault $reader 'A command belongs behind a |.'}
         $reader.Piped=$true
         [ScriptNode]$stage=Read-Call $reader
@@ -42283,6 +42382,7 @@ function Read-Function{
                 $node.Third=Read-Phases $reader
                 if($null -eq $node.Third){return $null}
                 $node.Second=New-Once $node.Third
+                $node.Third=New-Received $node.First $node.Second $node.Third
                 return Complete-Node $reader $node
             }
         }
@@ -42295,6 +42395,7 @@ function Read-Function{
     $node.Second=Read-Block $reader
     $reader.Form[$body]=$kind
     if($reader.Objects){$node.Value=1L}
+    if($null -eq $reader.Program -and $null -ne $node.Second){$node.Third=New-Received $node.First $node.Second $null}
     if($filter){
         [ScriptNode]$each=New-Node 'Script' $node.From 0
         $each.First=$node.Second
@@ -42322,6 +42423,7 @@ function Read-Contract{
     $null=Skip-Lines $reader
     if(-not (Read-Mark $reader 123 'A { belongs here.')){return $null}
     $null=Skip-Lines $reader
+    $null=Read-Attributes $reader $null
     [int]$at=$reader.At
     if((Get-Kind $reader) -eq 91 -and $reader.Form[$at+1] -eq 4 -and $reader.Form[$at+2] -eq 40){
         $reader.At=$at+1
@@ -42336,6 +42438,7 @@ function Read-Contract{
         if(-not (Read-Mark $reader 41 'A ) belongs here.')){return $null}
         if(-not (Read-Mark $reader 93 'A ] belongs here.')){return $null}
         $null=Skip-Lines $reader
+        $null=Read-Attributes $reader $null
         if(-not (Test-Word (Get-Word $reader) 'param')){return Set-Fault $reader 'param belongs here.'}
     }
     if($null -eq $node.First -and (Test-Word (Get-Word $reader) 'param')){
@@ -46201,14 +46304,30 @@ function New-Item{
     $item.Name='_'
     return $item
 }
+function Set-StepFault{
+    [OutputType([ScriptNode])]
+    param([ScriptDraft]$draft,[ScriptNode]$stage)
+    $null=Set-DraftFault $draft $stage 'Behind a | a block stands here itself for now.'
+    return $null
+}
 function Get-Step{
     # The command behind a |. A function of the prompt becomes ForEach-Object with the blocks of the function.
     [OutputType([ScriptNode])]
     param([ScriptDraft]$draft,[ScriptNode]$stage,[ScriptFlow]$flow)
-    [ScriptNode]$body=Find-Body $draft $stage
+    [ScriptNode]$body=$null
+    if($stage.Form -ceq 'Run'){
+        if(-not ($stage.Second.Form -ceq 'Script')){return Set-StepFault $draft $stage}
+        [ScriptNode]$block=Copy-Node $stage.Second $stage.From $stage.Size
+        $body=New-Node 'Function' $stage.From $stage.Size
+        $body.First=$block.Second;$body.Second=$block.First;$body.Third=$block.Third
+    }
+    else{$body=Find-Body $draft $stage}
     if($null -eq $body){return $stage}
-    [ScriptInlay]$scope=Open-Scope $draft $stage $body.First $body.Second
-    $flow.Scope=$scope
+    # A point leaves it on the variables around it.
+    if($stage.Form -ceq 'Run' -and $stage.Value -eq 2L){
+        if($null -ne $body.First){$null=Set-DraftFault $draft $stage 'Behind a | a point takes a block without parameters for now.';return $null}
+    }
+    else{$flow.Scope=Open-Scope $draft $stage $body.First $body.Second}
     if($null -ne $body.Third){return $body.Third}
     # Without such blocks its statements run once, after the last value. $input is an array of all of them.
     [ScriptNode]$step=New-Phases $stage.From
