@@ -50734,7 +50734,8 @@ function Read-Needs{
     param([string]$path)
     [ScriptNeeds]$needs=[ScriptNeeds]::new()
     [ScriptAssembly]$from=[ScriptAssembly]::new()
-    $from.Path=$path
+    # The line that names the file goes while this works.
+    $from.Path=Get-Part $path 0 $path.Length
     $needs.From=$from
     $needs.Names=[Collections.Generic.List[string]]::new();$needs.Known=[Collections.Generic.Dictionary[string,int]]::new()
     if(-not (Open-Assembly $from)){return $null}
