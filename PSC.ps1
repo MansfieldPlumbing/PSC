@@ -12156,6 +12156,23 @@ class ScriptLoose{
     [int]$Box
     # Why there is no answer.
     [string]$Fault
+}class ScriptNeeds{
+    # What the methods of an assembly need that is not ready here. Each need is a number, the place of its name.
+    [ScriptAssembly]$From
+    [Collections.Generic.List[string]]$Names
+    [Collections.Generic.Dictionary[string,int]]$Known
+    # By row, for each type and each method: its own needs, and for a method the rows of those it calls.
+    [Collections.Generic.List[int][]]$Types
+    [Collections.Generic.List[int][]]$Methods
+    [Collections.Generic.List[int][]]$Calls
+    # The type of a method or a field, the static constructor of a type, and whether a method has code.
+    [int[]]$Owners
+    [int[]]$FieldOwners
+    [PscCliTypeSignature[]]$FieldTypes
+    [int[]]$Starts
+    [bool[]]$Code
+    # Whether a method calls one that a class below may replace. Which one runs is known only then.
+    [bool[]]$Open
 }class ScriptAssembly{
     # An assembly of .NET that a runspace took in: its image, and what became of each of its types, fields and methods, by their
     # rows in its metadata. A place is that of a function of the shell, -1 for a method that has none.
@@ -12222,6 +12239,8 @@ class ScriptShell{
     [int]$MoveEntry
     # The file that Add-Type names, until the program around the prompt has seen to it.
     [string]$Asked
+    # Whether only to say what is missing for it.
+    [bool]$Asks
     # Whether this holds the functions that a library brings along.
     [bool]$Support
     # The texts that a program is made of. A name that is not known yet is looked up in them, in this order.
@@ -37496,6 +37515,10 @@ class PscNativeStandaloneSignature{
 class PscNativeTypeSpecification{
     [PscNativeHandle]$Signature
 }
+class PscNativeMethodSpecification{
+    [PscNativeHandle]$Method
+    [PscNativeHandle]$Signature
+}
 class PscNativeInterfaceImplementation{
     [PscNativeHandle]$Interface
 }
@@ -37795,6 +37818,12 @@ class PscNativeMetadataReader{
         $made.Signature=$this.Refer(27,$this.Open($handle,27),0)
         return $made
     }
+    [PscNativeMethodSpecification] GetMethodSpecification([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,43)
+        [PscNativeMethodSpecification]$made=[PscNativeMethodSpecification]::new()
+        $made.Method=$this.Refer(43,$row,0);$made.Signature=$this.Refer(43,$row,1)
+        return $made
+    }
     [PscNativeConstant] GetConstant([PscNativeHandle]$handle){
         [int]$row=$this.Open($handle,11)
         [PscNativeConstant]$made=[PscNativeConstant]::new()
@@ -38046,7 +38075,8 @@ function Get-NetNames{
         'Reflection.Metadata.ModuleDefinition','Reflection.Metadata.AssemblyDefinition','Reflection.Metadata.TypeDefinition',
         'Reflection.Metadata.FieldDefinition','Reflection.Metadata.MethodDefinition','Reflection.Metadata.TypeReference',
         'Reflection.Metadata.MemberReference','Reflection.Metadata.InterfaceImplementation','Reflection.Metadata.StandaloneSignature',
-        'Reflection.Metadata.Constant','Reflection.Metadata.CustomAttribute','Reflection.Metadata.TypeSpecification')
+        'Reflection.Metadata.Constant','Reflection.Metadata.CustomAttribute','Reflection.Metadata.TypeSpecification',
+        'Reflection.Metadata.MethodSpecification')
     return ,$names
 }
 function Get-NetClass{
@@ -48996,12 +49026,15 @@ function Read-Input{
 }
 
 function Read-Asked{
-    # Add-Type -Path 'file': which file. It stands alone, because what follows is read before the file is.
+    # Add-Type -Path 'file' and Show-Missing -Path 'file': which file. The first stands alone, because what follows is read before
+    # the file is.
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
     [ScriptNode]$path=$node.First
     [bool]$right=$null -eq $node.Next -and $null -ne $path
     if($right){$right=$path.Name -eq 'Path' -and $path.First.Form -ceq 'Text' -and $null -eq $path.Next}
+    $shell.Asks=$node.Name -eq 'Show-Missing'
+    if(-not $right -and $shell.Asks){return Write-Fault 'Alone on its line, this takes a file in quotes: Show-Missing -Path ''Thing.dll''' $text $node.From $node.Size}
     if(-not $right){return Write-Fault 'Alone on its line, this takes a file in quotes: Add-Type -Path ''Thing.dll''' $text $node.From $node.Size}
     if(-not (Test-FileName $path.First.Name)){return Write-Fault 'A file name is plain ASCII for now.' $text $path.From $path.Size}
     $shell.Asked=$path.First.Name
@@ -49955,12 +49988,354 @@ function Start-Runspace{
     [ScriptShell]$shell=New-Shell
     $null=Add-Boxes $shell
     while((Invoke-Prompt $shell) -ne 0){
-        $null=Import-Assembly $shell $shell.Asked
+        if($shell.Asks){$null=Show-Missing $shell.Asked}else{$null=Import-Assembly $shell $shell.Asked}
         # What an assembly brings stays.
         $shell.Stay=0
     }
     [Console]::WriteLine('')
     return 0
+}
+function Add-Missing{
+    # Note once that something needs this.
+    [OutputType([int])]
+    param([ScriptNeeds]$needs,[Collections.Generic.List[int]]$own,[string]$name)
+    [int]$at=0
+    if($needs.Known.ContainsKey($name)){$at=$needs.Known[$name]}
+    else{$at=$needs.Names.Count;$needs.Known.Add($name,$at);$needs.Names.Add($name)}
+    if(-not $own.Contains($at)){$own.Add($at)}
+    return $at
+}
+function Add-HandleNeed{
+    # The needs of a type that is named by a token.
+    [OutputType([int])]
+    param([ScriptNeeds]$needs,[Collections.Generic.List[int]]$own,[Reflection.Metadata.EntityHandle]$handle)
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
+        [Collections.Generic.List[int]]$type=$needs.Types[[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($handle) -band 0xffffff]
+        if($null -eq $type){return 0}
+        for([int]$i=0;$i -lt $type.Count;$i++){if(-not $own.Contains($type[$i])){$own.Add($type[$i])}}
+        return $type.Count
+    }
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){
+        return Add-TypeNeed $needs $own ([PscCliAcquisition]::Specification((Get-Metadata $needs.From),[Reflection.Metadata.TypeSpecificationHandle]$handle))
+    }
+    [string]$name=Get-NetReference $needs.From $handle
+    if($name -cin 'System.Object','System.String','System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.Double','System.Enum'){return 0}
+    if($name -cin 'System.SByte','System.Int16','System.Single'){return Add-Missing $needs $own 'sbyte, short and float'}
+    if($name -cin 'System.IntPtr','System.UIntPtr'){return Add-Missing $needs $own 'numbers as wide as an address'}
+    return Add-Missing $needs $own $name
+}
+function Add-TypeNeed{
+    # The needs of a type as a signature has it.
+    [OutputType([int])]
+    param([ScriptNeeds]$needs,[Collections.Generic.List[int]]$own,[PscCliTypeSignature]$type)
+    [int]$kind=[int]$type.Kind
+    if($kind -eq 1 -or $kind -eq 2 -or $kind -eq 3 -or $kind -eq 5 -or $kind -eq 7 -or $kind -eq 8 -or $kind -eq 9 -or $kind -eq 10 -or $kind -eq 11 -or $kind -eq 13 -or $kind -eq 14 -or $kind -eq 28){return 0}
+    if($kind -eq 64){return Add-HandleNeed $needs $own $type.Referent}
+    if($kind -eq 4 -or $kind -eq 6 -or $kind -eq 12){return Add-Missing $needs $own 'sbyte, short and float'}
+    if($kind -eq 24 -or $kind -eq 25){return Add-Missing $needs $own 'numbers as wide as an address'}
+    if($kind -eq 15 -or $kind -eq 27){return Add-Missing $needs $own 'pointers'}
+    if($kind -eq 19 -or $kind -eq 21){$null=Add-Missing $needs $own 'types made from other types'}
+    elseif($kind -eq 30){$null=Add-Missing $needs $own 'methods made from types'}
+    elseif($kind -eq 16){$null=Add-Missing $needs $own 'references to places'}
+    elseif($kind -ne 29){$null=Add-Missing $needs $own 'other types in signatures'}
+    if($null -ne $type.Parts){foreach($part in $type.Parts){if($null -ne $part){$null=Add-TypeNeed $needs $own $part}}}
+    return 1
+}
+function Add-MemberNeed{
+    # The needs of a member of another assembly, and of the type it belongs to. Some have a meaning here.
+    [OutputType([int])]
+    param([ScriptNeeds]$needs,[Collections.Generic.List[int]]$own,[int]$token,[bool]$method)
+    [PscCliMemberOperand]$member=[PscCliAcquisition]::Member((Get-Metadata $needs.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+    [string]$owner=''
+    if($member.Owner.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){
+        $null=Add-HandleNeed $needs $own $member.Owner
+        [PscCliTypeSignature]$made=[PscCliAcquisition]::Specification((Get-Metadata $needs.From),[Reflection.Metadata.TypeSpecificationHandle]$member.Owner)
+        if([int]$made.Kind -ne 21){return 1}
+        # A member of a type that this assembly has itself is not one of another.
+        if($made.Parts[0].Referent.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){return 1}
+        $owner=Get-NetReference $needs.From $made.Parts[0].Referent
+    }
+    else{$owner=Get-NetReference $needs.From $member.Owner}
+    [string]$whole=$owner+'::'+$member.Name
+    if($method -and $whole -cin 'System.Object::.ctor','System.String::Concat','System.String::get_Length','System.Console::WriteLine'){
+        # Only where all that they take is text.
+        [bool]$texts=$true
+        if($null -ne $member.Parameters){foreach($type in $member.Parameters){if([int]$type.Kind -ne 14){$texts=$false}}}
+        if($texts){return 0}
+    }
+    return Add-Missing $needs $own $whole
+}
+function Add-StepNeed{
+    # What one instruction needs, and which method it calls.
+    [OutputType([int])]
+    param([ScriptNeeds]$needs,[int]$row,[PscCilInstruction]$step)
+    [Collections.Generic.List[int]]$own=$needs.Methods[$row]
+    [string]$name=$step.Opcode.Name
+    [int]$token=0
+    if($step.OperandBytes.Length -eq 4){$token=[BitConverter]::ToInt32($step.OperandBytes,0)}
+    [int]$table=$token -shr 24
+    [int]$at=$token -band 0xffffff
+    if($name -ceq 'call' -or $name -ceq 'callvirt' -or $name -ceq 'newobj'){
+        if($table -eq 43){
+            $null=Add-Missing $needs $own 'methods made from types'
+            $made=(Get-Metadata $needs.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+            $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($made.Method)
+            $table=$token -shr 24;$at=$token -band 0xffffff
+        }
+        if($table -ne 6){return Add-MemberNeed $needs $own $token $true}
+        if(-not $needs.Calls[$row].Contains($at)){$needs.Calls[$row].Add($at)}
+        if($name -ceq 'callvirt'){
+            [Reflection.MethodAttributes]$kind=(Get-Metadata $needs.From).GetMethodDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::MethodDefinitionHandle($at)).Attributes
+            if(($kind -band [Reflection.MethodAttributes]::Virtual) -ne 0 -and ($kind -band [Reflection.MethodAttributes]::Final) -eq 0){$needs.Open[$row]=$true}
+        }
+        return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x02000000 -bor $needs.Owners[$at]))
+    }
+    if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineField){
+        if($name -ceq 'ldflda' -or $name -ceq 'ldsflda'){$null=Add-Missing $needs $own 'references to places'}
+        if($table -ne 4){return Add-MemberNeed $needs $own $token $false}
+        [int]$holder=$needs.FieldOwners[$at]
+        if($null -ne $needs.FieldTypes[$at]){$null=Add-TypeNeed $needs $own $needs.FieldTypes[$at]}
+        # The first look at a static member begins its class.
+        if([int]$name[2] -eq 115 -and $needs.Starts[$holder] -ne 0 -and $needs.Starts[$holder] -ne $row){if(-not $needs.Calls[$row].Contains($needs.Starts[$holder])){$needs.Calls[$row].Add($needs.Starts[$holder])}}
+        return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x02000000 -bor $holder))
+    }
+    if($name -ceq 'ldtoken'){return Add-Missing $needs $own 'types as values (ldtoken)'}
+    if($name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){return Add-Missing $needs $own 'delegates'}
+    if($name -ceq 'localloc' -or $name -ceq 'cpblk' -or $name -ceq 'initblk' -or $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return Add-Missing $needs $own 'pointers'}
+    if($name -ceq 'throw' -or $name -ceq 'rethrow'){return Add-Missing $needs $own 'throw'}
+    if($name -ceq 'constrained.'){return Add-Missing $needs $own 'calls on a value whose type is a parameter'}
+    if($name -ceq 'conv.r4' -or $name -ceq 'conv.r.un' -or $name -ceq 'ldc.r4' -or $name -ceq 'ldelem.r4' -or $name -ceq 'stelem.r4'){return Add-Missing $needs $own 'sbyte, short and float'}
+    if($name -ceq 'ldelem.i' -or $name -ceq 'stelem.i'){return Add-Missing $needs $own 'numbers as wide as an address'}
+    if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineType){
+        if($name -ceq 'ldelema' -or $name -ceq 'initobj' -or $name -ceq 'ldobj' -or $name -ceq 'stobj' -or $name -ceq 'unbox'){$null=Add-Missing $needs $own 'references to places'}
+        if($name -ceq 'sizeof' -or $name -ceq 'mkrefany' -or $name -ceq 'refanyval' -or $name -ceq 'cpobj'){$null=Add-Missing $needs $own 'pointers'}
+        return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+    }
+    if((Test-Front $name 'ldloca') -or (Test-Front $name 'ldarga') -or (Test-Front $name 'ldind') -or (Test-Front $name 'stind')){return Add-Missing $needs $own 'references to places'}
+    if($name -cin 'break','jmp','volatile.','readonly.','tail.','unaligned.','arglist','ckfinite'){return Add-Missing $needs $own ('the instruction '+$name)}
+    return 0
+}
+function Get-NeedText{
+    # What it says when a signature holds something that is not read yet.
+    [OutputType([string])]
+    param([string]$message)
+    if(-not (Test-Front $message 'Unsupported CLI signature element: ')){return $message}
+    [string]$number=Get-Part $message 35 ($message.Length-35)
+    if($number -ceq '27'){return 'pointers to functions'}
+    if($number -ceq '31' -or $number -ceq '32'){return 'types with a remark for the compiler (modreq, modopt)'}
+    if($number -ceq '69'){return 'values that may not be moved (pinned)'}
+    return $message
+}
+function Read-Needs{
+    # Go through an assembly without compiling any of it.
+    [OutputType([ScriptNeeds])]
+    param([string]$path)
+    [ScriptNeeds]$needs=[ScriptNeeds]::new()
+    [ScriptAssembly]$from=[ScriptAssembly]::new()
+    $from.Path=$path
+    $needs.From=$from
+    $needs.Names=[Collections.Generic.List[string]]::new();$needs.Known=[Collections.Generic.Dictionary[string,int]]::new()
+    try{
+        $stream=[IO.File]::OpenRead($path)
+        $from.Image=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+        $from.Metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader((Get-AssemblyImage $from))
+    }catch{[Console]::WriteLine($_.Exception.Message);return $null}
+    [int]$types=(Get-Metadata $from).TypeDefinitions.Count
+    [int]$fields=(Get-Metadata $from).FieldDefinitions.Count
+    [int]$methods=(Get-Metadata $from).MethodDefinitions.Count
+    $needs.Types=[Collections.Generic.List[int][]]::new($types+1)
+    $needs.Methods=[Collections.Generic.List[int][]]::new($methods+1);$needs.Calls=[Collections.Generic.List[int][]]::new($methods+1)
+    $needs.Owners=[int[]]::new($methods+1);$needs.FieldOwners=[int[]]::new($fields+1);$needs.FieldTypes=[PscCliTypeSignature[]]::new($fields+1);$needs.Starts=[int[]]::new($types+1);$needs.Code=[bool[]]::new($methods+1);$needs.Open=[bool[]]::new($methods+1)
+    [PscCliTypeDeclaration[]]$declared=[PscCliTypeDeclaration[]]::new($types+1)
+    for([int]$row=1;$row -le $types;$row++){$needs.Types[$row]=[Collections.Generic.List[int]]::new()}
+    for([int]$row=1;$row -le $methods;$row++){$needs.Methods[$row]=[Collections.Generic.List[int]]::new();$needs.Calls[$row]=[Collections.Generic.List[int]]::new()}
+    for([int]$row=1;$row -le $types;$row++){
+        [Collections.Generic.List[int]]$own=$needs.Types[$row]
+        try{$declared[$row]=[PscCliAcquisition]::Declaration((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))}
+        catch{$null=Add-Missing $needs $own (Get-NeedText $_.Exception.Message);continue}
+        [PscCliTypeDeclaration]$type=$declared[$row]
+        if(($type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){$null=Add-Missing $needs $own 'interfaces'}
+        if($type.GenericParameters.Length -ne 0){$null=Add-Missing $needs $own 'types made from other types'}
+        foreach($field in $type.Fields){
+            [int]$at=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field.Handle) -band 0xffffff
+            $needs.FieldOwners[$at]=$row;$needs.FieldTypes[$at]=$field.Type
+        }
+        foreach($method in $type.Methods){
+            [int]$at=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$method) -band 0xffffff
+            $needs.Owners[$at]=$row
+            if((Get-Metadata $from).GetString((Get-Metadata $from).GetMethodDefinition($method).Name) -ceq '.cctor'){$needs.Starts[$row]=$at}
+        }
+    }
+    # The class above a class counts too, and it may stand behind it.
+    for([int]$row=1;$row -le $types;$row++){
+        if($null -eq $declared[$row]){continue}
+        [int]$above=$row
+        for([int]$deep=0;$above -ne 0 -and $deep -lt 100;$deep++){
+            [PscCliTypeDeclaration]$type=$declared[$above]
+            if($null -eq $type){break}
+            if($above -ne $row){$null=Add-HandleNeed $needs $needs.Types[$row] ([Reflection.Metadata.EntityHandle]$type.Handle)}
+            if($type.BaseType.IsNil){break}
+            [int]$higher=Get-AboveRow $type
+            if($higher -eq 0){
+                if($type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){$null=Add-Missing $needs $needs.Types[$row] 'types made from other types';break}
+                [string]$base=Get-NetReference $from $type.BaseType
+                if($base -ceq 'System.ValueType'){$null=Add-Missing $needs $needs.Types[$row] 'values of several members (structs)'}
+                elseif($base -ceq 'System.MulticastDelegate'){$null=Add-Missing $needs $needs.Types[$row] 'delegates'}
+                elseif($base -cne 'System.Object' -and $base -cne 'System.Enum'){$null=Add-Missing $needs $needs.Types[$row] $base}
+            }
+            $above=$higher
+        }
+    }
+    for([int]$row=1;$row -le $methods;$row++){
+        [Collections.Generic.List[int]]$own=$needs.Methods[$row]
+        $null=Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x02000000 -bor $needs.Owners[$row]))
+        [Reflection.Metadata.MethodDefinitionHandle]$handle=[Reflection.Metadata.Ecma335.MetadataTokens]::MethodDefinitionHandle($row)
+        $needs.Code[$row]=(Get-Metadata $from).GetMethodDefinition($handle).RelativeVirtualAddress -ne 0
+        try{
+            [PscCliMethodDeclaration]$body=[PscCliAcquisition]::Method((Get-AssemblyImage $from),(Get-Metadata $from),$handle)
+            if($null -eq $body.Cil){
+                if(($body.Attributes -band [Reflection.MethodAttributes]::Abstract) -eq 0){$null=Add-Missing $needs $own 'code that is not CIL'}
+                continue
+            }
+            if($body.GenericArity -ne 0){$null=Add-Missing $needs $own 'methods made from types'}
+            if($body.ExceptionRegions.Length -ne 0){$null=Add-Missing $needs $own 'try, catch and finally'}
+            if($body.Parameters.Length -gt 15){$null=Add-Missing $needs $own 'more than 15 values'}
+            $null=Add-TypeNeed $needs $own $body.Return
+            foreach($part in $body.Parameters){$null=Add-TypeNeed $needs $own $part}
+            if($null -ne $body.Locals){foreach($part in $body.Locals){$null=Add-TypeNeed $needs $own $part}}
+            $cursor=[PscCilByteCursor]::Create($body.Cil)
+            [PscCilInstruction]$step=[PscCilByteCursor]::Next($cursor)
+            while($null -ne $step){
+                [PscCilInstruction]$next=[PscCilByteCursor]::Next($cursor)
+                [bool]$fills=$false
+                if($null -ne $next -and $step.Opcode.Name -ceq 'ldtoken'){$fills=Test-Filled $from $step $next}
+                if($fills){$step=[PscCilByteCursor]::Next($cursor);continue}
+                $null=Add-StepNeed $needs $row $step
+                $step=$next
+            }
+        }catch{$null=Add-Missing $needs $own (Get-NeedText $_.Exception.Message)}
+    }
+    return $needs
+}
+function Get-BitCount{
+    [OutputType([int])]
+    param([long]$bits)
+    [int]$count=0
+    # The top bit is the sign, and the smallest number has none below it.
+    if($bits -lt 0L){$count=1;$bits=$bits -band [long]::MaxValue}
+    while($bits -ne 0L){$bits=$bits -band ($bits-1L);$count++}
+    return $count
+}
+function Read-Openings{
+    # For each need the methods that wait for it alone, when these needs are met already.
+    [OutputType([int])]
+    param([ScriptNeeds]$needs,[long[]]$bits,[long[]]$have,[int[]]$opens)
+    [int]$wide=$have.Length
+    for([int]$n=0;$n -lt $opens.Length;$n++){$opens[$n]=0}
+    for([int]$row=1;$row -lt $needs.Methods.Length;$row++){
+        if(-not $needs.Code[$row]){continue}
+        [int]$left=0
+        [int]$which=0
+        for([int]$k=0;$k -lt $wide;$k++){
+            [long]$word=$bits[$row*$wide+$k] -band (-1L -bxor $have[$k])
+            if($word -eq 0L){continue}
+            $left=$left+(Get-BitCount $word)
+            if($left -gt 1){break}
+            for([int]$n=0;$n -lt 64;$n++){if(($word -band (1L -shl $n)) -ne 0L){$which=64*$k+$n}}
+        }
+        if($left -eq 1){$opens[$which]++}
+    }
+    return 1
+}
+function Show-Missing{
+    # What stops an assembly from running here, by how many of its methods hang on each thing, the methods they call included.
+    [OutputType([int])]
+    param([string]$path)
+    [ScriptNeeds]$needs=Read-Needs $path
+    if($null -eq $needs){return 0}
+    [int]$methods=$needs.Methods.Length-1
+    [int]$kinds=$needs.Names.Count
+    # For each method a bit for each need, and one more for a call that a class below may answer.
+    [int]$wide=($kinds+64) -shr 6
+    [long[]]$bits=[long[]]::new(($methods+1)*$wide)
+    [int[]]$direct=[int[]]::new($kinds)
+    [int]$total=0
+    [int]$alone=0
+    for([int]$row=1;$row -le $methods;$row++){
+        [Collections.Generic.List[int]]$own=$needs.Methods[$row]
+        for([int]$i=0;$i -lt $own.Count;$i++){$bits[$row*$wide+($own[$i] -shr 6)]=$bits[$row*$wide+($own[$i] -shr 6)] -bor (1L -shl ($own[$i] -band 63))}
+        if($needs.Open[$row]){$bits[$row*$wide+($kinds -shr 6)]=$bits[$row*$wide+($kinds -shr 6)] -bor (1L -shl ($kinds -band 63))}
+        if(-not $needs.Code[$row]){continue}
+        $total++
+        if($own.Count -eq 0){$alone++}
+        for([int]$i=0;$i -lt $own.Count;$i++){$direct[$own[$i]]++}
+    }
+    # What a method calls it needs as well. This goes round until nothing is added, since calls run in circles.
+    [bool]$again=$true
+    while($again){
+        $again=$false
+        for([int]$row=$methods;$row -ge 1;$row--){
+            [Collections.Generic.List[int]]$calls=$needs.Calls[$row]
+            for([int]$i=0;$i -lt $calls.Count;$i++){
+                [int]$to=$row*$wide
+                [int]$of=$calls[$i]*$wide
+                for([int]$k=0;$k -lt $wide;$k++){
+                    [long]$more=$bits[$to+$k] -bor $bits[$of+$k]
+                    if($more -ne $bits[$to+$k]){$bits[$to+$k]=$more;$again=$true}
+                }
+            }
+        }
+    }
+    [int]$ready=0
+    [int]$sure=0
+    [int[]]$reach=[int[]]::new($kinds)
+    for([int]$row=1;$row -le $methods;$row++){
+        if(-not $needs.Code[$row]){continue}
+        [bool]$free=$true
+        [bool]$open=($bits[$row*$wide+($kinds -shr 6)] -band (1L -shl ($kinds -band 63))) -ne 0L
+        if($open){$bits[$row*$wide+($kinds -shr 6)]=$bits[$row*$wide+($kinds -shr 6)] -bxor (1L -shl ($kinds -band 63))}
+        for([int]$k=0;$k -lt $wide;$k++){
+            [long]$word=$bits[$row*$wide+$k]
+            if($word -eq 0L){continue}
+            $free=$false
+            for([int]$n=0;$n -lt 64;$n++){if(($word -band (1L -shl $n)) -ne 0L){$reach[64*$k+$n]++}}
+        }
+        if($free){$ready++;if(-not $open){$sure++}}
+    }
+    [int[]]$opens=[int[]]::new($kinds)
+    [long[]]$have=[long[]]::new($wide)
+    $null=Read-Openings $needs $bits $have $opens
+    [Console]::WriteLine((Get-NumberText ([long]$total))+' methods with code')
+    [Console]::WriteLine((Get-NumberText ([long]$alone))+' need nothing that is missing (direct coverage)')
+    [Console]::WriteLine((Get-NumberText ([long]$ready))+' of those call only such methods, all the way down (transitive coverage)')
+    [Console]::WriteLine((Get-NumberText ([long]$sure))+' of those call nothing that a class below could replace')
+    [Console]::WriteLine('What most methods hang on: with all that they call, in themselves, and how many it opens alone:')
+    [bool[]]$shown=[bool[]]::new($kinds)
+    for([int]$turn=0;$turn -lt 20 -and $turn -lt $kinds;$turn++){
+        [int]$best=-1
+        for([int]$n=0;$n -lt $kinds;$n++){if(-not $shown[$n]){if($best -lt 0){$best=$n}elseif($reach[$n] -gt $reach[$best]){$best=$n}}}
+        if($reach[$best] -eq 0){break}
+        $shown[$best]=$true
+        [Console]::WriteLine('  '+(Get-NumberText ([long]$reach[$best]))+'  '+(Get-NumberText ([long]$direct[$best]))+'  '+(Get-NumberText ([long]$opens[$best]))+'  '+$needs.Names[$best])
+    }
+    # A method that needs two things counts once, with the second.
+    [Console]::WriteLine('What to do next, each time what opens most: how many methods run then, and how many more that is:')
+    for([int]$turn=0;$turn -lt 20 -and $ready -lt $total;$turn++){
+        if($turn -ne 0){$null=Read-Openings $needs $bits $have $opens}
+        [int]$best=-1
+        for([int]$n=0;$n -lt $kinds;$n++){
+            if(($have[$n -shr 6] -band (1L -shl ($n -band 63))) -ne 0L){continue}
+            if($best -lt 0){$best=$n;continue}
+            # When nothing opens a method by itself, the one that most hang on comes first.
+            if($opens[$n] -gt $opens[$best] -or ($opens[$n] -eq $opens[$best] -and $reach[$n] -gt $reach[$best])){$best=$n}
+        }
+        if($best -lt 0){break}
+        if($reach[$best] -eq 0){break}
+        $have[$best -shr 6]=$have[$best -shr 6] -bor (1L -shl ($best -band 63))
+        $ready=$ready+$opens[$best]
+        [Console]::WriteLine('  '+(Get-NumberText ([long]$ready))+'  +'+(Get-NumberText ([long]$opens[$best]))+'  '+$needs.Names[$best])
+    }
+    return 1
 }
 function Import-Assembly{
     # Take the classes of an assembly in. What cannot be taken in is named, with the reason.
@@ -50542,6 +50917,7 @@ function Add-Filled{
     if((Test-Type $item ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $item ([ScriptTypeReferenceKind]::Char))){$width=2}
     if((Test-Type $item ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::U32))){$width=4}
     if((Test-Type $item ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $item ([ScriptTypeReferenceKind]::F64))){$width=8}
+    if(Test-Type $item ([ScriptTypeReferenceKind]::U64)){$width=8}
     # How much stands there: a number, or a type that has a size and nothing else.
     [int]$size=0
     switch([int]$type.Kind){
@@ -51310,6 +51686,40 @@ function Add-CilTurn{
     $stack.Count=$stack.Count-1
     return Add-Value $draft $node $stack $to
 }
+function Add-WideDivision{
+    # The quotient or the rest of two numbers of 64 bits without a sign. The processor's own division here has a sign, so it divides
+    # half of the first number, and what that leaves out is at most one more. rax and rcx hold them, and rcx is not 0.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[bool]$rest)
+    [int]$large=New-Label $draft
+    [int]$last=New-Label $draft
+    [int]$ready=New-Label $draft
+    $null=Add-Step $draft 'mov64' 8 0 0L 0 0
+    $null=Add-Constant $draft 2 (-9223372036854775807L-1L)
+    $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+    $null=Add-Step $draft 'jae' 0 0 0L 5 $large
+    $null=Add-Step $draft 'mov64' 9 1 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 1 0 1L 0 0
+    $null=Add-Step $draft 'shr64-cl' 0 1 0L 0 0
+    $null=Add-Step $draft 'mov64' 1 9 0L 0 0
+    $null=Add-Step $draft 'idiv64-rcx' 0 0 0L 0 0
+    $null=Add-Step $draft 'add64' 0 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'imul64' 2 1 0L 0 0
+    $null=Add-Step $draft 'sub64' 8 2 0L 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $last
+    # A number with its top bit set goes into another once or not at all.
+    $null=Add-Step $draft 'label' 0 0 0L 4 $large
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $last
+    $null=Add-Step $draft 'cmp64' 8 1 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $ready
+    $null=Add-Step $draft 'add64-imm8' 0 0 1L 0 0
+    $null=Add-Step $draft 'sub64' 8 1 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $ready
+    if($rest){$null=Add-Step $draft 'mov64' 0 8 0L 0 0}
+    return 0
+}
 function Add-CilBinary{
     # An operator with two sides. A result that is too large loses its front, unless the name says .ovf.
     [OutputType([int])]
@@ -51334,10 +51744,13 @@ function Add-CilBinary{
     [bool]$divides=(Test-Front $name 'div') -or (Test-Front $name 'rem')
     if($divides){
         [bool]$bare=$name.Length -gt 3
-        if($bare -and $wide){$null=Set-DraftFault $draft $node ($name+' of long is not ready yet');return 0}
-        if($bare){$null=Add-Step $draft 'mov32' 0 0 0L 0 0;$null=Add-Step $draft 'mov32' 1 1 0L 0 0}
+        if($bare -and -not $wide){$null=Add-Step $draft 'mov32' 0 0 0L 0 0;$null=Add-Step $draft 'mov32' 1 1 0L 0 0}
         $null=Add-Step $draft 'test64' 1 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 2 $node)
+        if($bare -and $wide){
+            $null=Add-WideDivision $draft ([int]$name[0] -eq 114)
+            return Add-Value $draft $node $stack $left
+        }
         # By -1 the lowest value has no answer. The processor would stop there.
         [int]$usual=New-Label $draft
         [int]$done=New-Label $draft
@@ -51522,7 +51935,7 @@ function Invoke-Text{
             if($at.Form -ceq 'Ask'){if($at.Name.Length -eq 0){$null=Show-Functions $shell}else{$null=Show-Function $shell $at.Name}}
             elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Save-Program'){$null=Save-Program $text $at}
             elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Save-Function'){$null=Save-Function $shell $text $at}
-            elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Add-Type'){$null=Read-Asked $shell $text $first.Next}
+            elseif($at.Form -ceq 'Call' -and ($at.Name -eq 'Add-Type' -or $at.Name -eq 'Show-Missing')){$null=Read-Asked $shell $text $first.Next}
             else{$null=Invoke-Line $shell $text $at}
         }
         $at=$at.Next
