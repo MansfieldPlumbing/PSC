@@ -5754,6 +5754,257 @@ jobs:
           TXT
           (cd self; ./runspace < net/shapes.ps1) | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; /^Cor[. ]/d; s/ *$//; /^$/d' | diff - self/net/shapes.txt
 
+          # Classes that build on another one, with methods that replace others, and static members, as in PowerShell.
+          cat > self/net/classes.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          class G{ static [string]$log='' }
+          function Lg([string]$s){[G]::log+=$s; 3}
+          class A{ [int]$a=(Lg 'Ai ')
+          A(){ [G]::log+='Ac ' }
+          A([int]$q){ [G]::log+="Aq$q "; $this.a=$q }
+          [string] Who(){return 'A'}
+          [string] Hi(){return "hi "+$this.Who()}
+          [int] Twice([int]$n){ if($n -le 0){return 0}
+          return 2+$this.Twice($n-1) }
+          static [string] Name(){return 'sA'}
+          static [int]$shared=4
+          }
+          $a=[A]::new(); [G]::log
+          function Ask([A]$x){$x.Who()+$x.Hi()+$x.Twice(3)}
+          Ask $a
+          class B:A{ [int]$b=(Lg 'Bi ')
+          B(){ [G]::log+='Bc ' }
+          B([int]$k):base($k+1){ [G]::log+='Bk ' }
+          [string] Who(){return 'B<'+([A]$this).Who()+'>'}
+          [int] Twice([int]$n){return 100+([A]$this).Twice($n)}
+          [int] OnlyB(){return $this.a+$this.b} }
+          [G]::log=''; $b=[B]::new(); [G]::log
+          $b.Hi(); $b.Who(); $b.Twice(2); $b.OnlyB() -gt 0
+          $a.Who(); $a.Hi(); $a.Twice(2)
+          Ask $a
+          Ask $b
+          [G]::log=''; $c=[B]::new(5); $c.a; [G]::log
+          $b -is [A]; $a -is [B]; $b -is [B]
+          $b.GetType().Name; $b.GetType().BaseType.Name
+          [B]::Name(); [B]::shared; [B]::shared=9; [A]::shared
+          class C:B{ [string]$c='cc' }
+          $y=[C]::new(); $y.Who(); $y.Hi(); $y.c; "$y"; Ask $y
+          class D:C{
+          [string] Who(){return 'D+'+([C]$this).Who()}
+          [string] ToString(){return 'I am D'} }
+          $d=[D]::new(); $d.Who(); $d.Hi(); "$d"; $y.Who(); $b.Who(); $a.Who(); Ask $d
+          $all=@($a,$b,$y,$d); $all | % {$_.Who()}
+          foreach($o in $all){$o.Hi()}
+          [A]$q=$d; $q.Hi(); $q=$a; $q.Hi()
+          ($all | ? {$_ -is [C]}).Count
+          $sb={param($z) $z.Who()}; & $sb $d; & $sb $a
+          class S{ [int]$n
+          [string] ToString(){return "S$($this.n)"} }
+          class T:S{ T([int]$n){$this.n=$n} }
+          $t=[T]::new(3); "$t"; [string]$t; $t.ToString()
+          "$([S]::new())"
+          class Shape{ [double] Area(){return 0}
+          [string] Say(){return "$($this.GetType().Name) $($this.Area())"} }
+          class Sq:Shape{ [double]$s
+          Sq([double]$s){$this.s=$s}
+          [double] Area(){return $this.s*$this.s} }
+          class Ci:Shape{ [double]$r
+          Ci([double]$r){$this.r=$r}
+          [double] Area(){return 3*$this.r*$this.r} }
+          [Shape[]]$sh=@([Sq]::new(2),[Ci]::new(1),[Shape]::new()); $sh | % {$_.Say()}
+          $sum=0; foreach($k in $sh){$sum+=$k.Area()}; $sum
+          class E2:Exception{ [int]$code
+          E2([string]$m,[int]$c):base($m){$this.code=$c} }
+          $e=[E2]::new('bad',7); $e.Message; $e.code; $e -is [Exception]
+          try{throw $e}catch{"$_"}
+          class L2:System.Collections.Generic.List[int]{ [int] Sum(){$s=0; foreach($i in $this){$s+=$i}; return $s} }
+          $l=[L2]::new(); $l.Add(4); $l.Add(5); $l.Count; $l.Sum()
+          class Sa{ static [int]$n=5; static [string]$s='x'; [int]$v; static [int] Up(){[Sa]::n++; return [Sa]::n}
+          hidden [int]$q=3; $any='z'; $none }
+          [Sa]::n
+          [Sa]::Up()
+          [Sa]::n=40; [Sa]::Up()
+          [Sa]::s
+          [Sa]::s='longer'; [Sa]::s.Length
+          [Sa]::s+=' yet'; [Sa]::s
+          $a=[Sa]::new(); $a.any; $a.any=5; $a.any; $null -eq $a.none; $a.q
+          class Sb{ static [Sb]$one; static [object[]]$all=@(1,'b',2.5); static [hashtable]$h=@{k='v'}; static [int]$made; [int]$id
+          Sb(){[Sb]::made++; $this.id=[Sb]::made}
+          static Sb(){ [Sb]::made=100 }
+          static [Sb] Get(){ if($null -eq [Sb]::one){[Sb]::one=[Sb]::new()}; return [Sb]::one}
+          }
+          [Sb]::Get().id; [Sb]::Get().id
+          [Sb]::all.Count; [Sb]::all[1]
+          [Sb]::h['k']
+          [Sb]::made
+          [Sb]::new().id
+          [Sb]::made
+          1..3 | % {[Sb]::made+=$_}; [Sb]::made
+          function F{[Sb]::made=7;[Sb]::made*2}
+          F
+          [Sb]::made
+          class Sc{ static [double]$d=1.5; static [DateTime]$t=[DateTime]::new(2024,1,2); static [bool]$b=$true; static [char]$c='q'; static [long]$l=5000000000 }
+          [Sc]::d*2; [Sc]::t.Year; [Sc]::b; [Sc]::c; [Sc]::l
+          [Sc]::t=[Sc]::t.AddYears(1); [Sc]::t.Year
+          $a.any
+          1..100000 | % {[Sc]::d=$_*0.5}; [Sc]::d
+          [Sb]::all=1..5; [Sb]::all.Count; for($i=0;$i -lt 20000;$i++){$t=[string]$i}; [Sb]::all[4]
+          PS
+          said="$(cd self; ./runspace < net/classes.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/classes.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 92
+
+          # Errors as objects: what a catch with a type takes, what goes on, and classes that build on an exception, as in
+          # PowerShell.
+          cat > self/net/errors.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          try{[int]"a"}catch{$_.Exception.Message.Length -gt 5}
+          try{throw "x"}catch{$_.Exception.Message;"$_"}
+          try{throw [ArgumentException]::new("bad")}catch{$_.Exception.GetType().FullName;$_.Exception -is [ArgumentException];"$_"}
+          try{throw [ArgumentException]::new("bad")}catch [ArgumentNullException]{'null'}catch [ArgumentException]{'arg'}catch{'other'}
+          try{throw [InvalidOperationException]::new("bad")}catch [ArgumentNullException]{'null'}catch [ArgumentException]{'arg'}catch{'other'}
+          try{try{throw [InvalidOperationException]::new("deep")}catch [ArgumentException]{'arg'}}catch{"out $_"}
+          try{try{throw [InvalidOperationException]::new("deep")}catch [ArgumentException],[FormatException]{'arg'}finally{'fin'}}catch [InvalidOperationException]{"out $($_.Exception.Message)"}
+          try{1/0}catch [DivideByZeroException]{'div'}
+          try{1/0}catch{'any'}
+          try{try{throw "a"}catch{throw}}catch{"o $_"}
+          try{try{throw "a"}catch{$k=$_.Exception;throw}}catch{"o $_ $($_.Exception.Message)"}
+          class MyE:Exception{ [int]$code
+          MyE([string]$m,[int]$c):base($m){$this.code=$c} }
+          class MyF:MyE{ MyF():base('f',3){} }
+          function Go($n){ if($n -eq 1){throw [MyE]::new('one',1)}; if($n -eq 2){throw [MyF]::new()}; 'fine' }
+          foreach($i in 0..2){try{Go $i}catch [MyF]{"F $($_.Exception.code)"}catch [MyE]{"E $($_.Exception.code) $_"}}
+          $ex=[MyE]::new('kept',9); try{throw $ex}catch{$_.Exception.code; [object]::ReferenceEquals($_.Exception,$ex)}
+          function Rx{try{return 5}catch [MyE]{return 6}}
+          Rx
+          function R2{try{throw [MyE]::new('q',2)}catch [MyE]{return $_.Exception.code}}
+          R2
+          $list=[Collections.Generic.List[int]]::new(); try{$list[5]}catch{'none'}
+          try{$list.RemoveAt(4)}catch{$_.Exception.GetType().Name -ne ''}
+          try{throw [MyE]::new('inner',1)}catch{try{throw [Exception]::new('outer',$_.Exception)}catch{$_.Exception.InnerException.Message;$_.Exception.InnerException.code}}
+          $r=try{throw 'v'}catch{'got'}; $r
+          PS
+          said="$(cd self; ./runspace < net/errors.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/errors.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 26
+
+          # Words of the language that the prompt took in late: enums, a ? b : c, ??, two variables at once, -as, values that
+          # parameters have when nobody gives any, and texts without quotes. The same lines in PowerShell say what is right.
+          cat > self/net/words.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          enum A { X = 1 -shl 3; Y; Z=0x20
+          W = -2; V='5' }
+          [int][A]::X;[int][A]::Y;[int][A]::W;[int][A]::V
+          [Flags()] enum F { None; R=1; W=2; X=4; All=7 }
+          [F]3; [F]'R,X'; [F]::All
+          enum B:byte { One=1; Two }
+          [B]::Two.GetType().Name; [byte][B]::Two
+          enum C { Red; Green }
+          [C]'gre'
+          "[C]::Red"; $c=[C]::Green; $c.value__; $c -eq 1; $c+1; $c -band 1; @([C]::Red,[C]::Green).Count
+          class T { [C]$c=[C]::Green; [F]$f }
+          $t=[T]::new(); $t.c='red'; $t.c; $t.f=5; $t.f
+          $t.f -band [F]::R
+          ($t.f -bor [F]::W).GetType().Name
+          $t.f.HasFlag([F]::X)
+          switch([C]::Green){Green{'g'} default{'d'}}
+          [C].IsEnum
+          [enum]::GetNames([C]) -join ' '
+          $c.ToString()
+          [int]$c
+          'green' -eq $c
+          $c -eq 'GREEN'
+          $c -gt 'Red'
+          $h=@{[C]::Red='rr'}; $h[[C]::Red]
+          function Q([C]$c=[C]::Green){"q $c"}
+          Q
+          Q red
+          Q 0
+          [enum]::Parse([C],'Red')
+          $c -as [int]
+          1 -as [C]
+          enum E { a; A2=5; b }
+          [int][E]::b
+          $o=@([C]::Red,[C]::Green,[C]::Red) | Sort-Object; "$o"
+          $true ? 1 : 2
+          $false ? 1 : 'b'
+          $x=5; $x -gt 3 ? 'big' : 'small'
+          $x -gt 3 ? ($x -lt 4 ? 'a' : 'b') : 'c'
+          $n=$null; $n ?? 7
+          $n ?? $null ?? 'last'
+          $x ?? 9
+          $q ?? 'none'
+          $n ??= 3; $n
+          $n ??= 4; $n
+          '' ?? 'e'
+          $x + 1 ?? 2
+          $a,$b=1,2; "$a $b"
+          $a,$b=$b,$a; "$a $b"
+          $a,$b=1,2,3; "$a|$b"
+          $a,$b,$c=1,2; "$a|$b|$c"; $null -eq $c
+          $l=@(4,5,6); $a,$b=$l; "$a|$b"
+          $a,$b=$l[0..1]; "$a|$b"
+          $a,$b=5; "$a|$b"
+          $a,$b='x'; "$a|$b"
+          function P{1;2;3}
+          $a,$b=P; "$a|$b"
+          function Two($p){$u,$v=$p,($p+1); "$u $v"; $u,$v=$v,$u; "$u $v"}
+          Two 3
+          '5' -as [int]
+          'q' -as [int]; $null -eq ('q' -as [int])
+          5 -as [string]
+          ('5' -as [int]).GetType().Name
+          $x -as [double]
+          @(1,2) -as [string]
+          function F($a,$b=$a+1){"$a $b"}
+          F 1
+          F 1 5
+          function G([int]$n=(1+2)){$n}
+          G
+          G 9
+          function H2($n=[DateTime]::MaxValue,$l=@(1,2),$e=@{}){$n.Year;$l.Count;$e.Count}
+          H2
+          function One($l=@(1)){$l.GetType().Name;$l.Count}
+          One
+          $out=10; function Out1($v=$out*2){$v}
+          Out1
+          $out=11; Out1
+          function Chain($a=1,$b=$a*2,$c=$a+$b){"$a $b $c"}
+          Chain
+          Chain 5
+          Chain -c 1
+          Chain -b 7
+          $s={param($p=3,$r=$p+1) "$p $r"}
+          & $s
+          & $s 8
+          & $s 8 9
+          1,2 | % $s
+          function T([string]$path){$path}
+          T src/a*.ps1
+          T ./x.txt
+          T C:\dir\f.txt
+          T ~/n
+          T *.ps1
+          T ..
+          T -path a.b
+          $d='q'; T src/$d/x.$d
+          T a-b_c
+          T $d.Length
+          T 3
+          T -3
+          function QQ([DayOfWeek]$c=[DayOfWeek]::Friday){"q $c"}
+          QQ
+          QQ monday
+          1..3 | % {$_ -gt 1 ? 'y' : 'n'}
+          $h=@{a=1}; $h.zz ?? 'no'
+          $h['a'] ?? 'no'
+          [int]$z=$null ?? 4; $z
+          $(if($true){1}else{2}) + 1
+          PS
+          said="$(cd self; ./runspace < net/words.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/words.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 108
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
