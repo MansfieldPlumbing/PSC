@@ -1476,6 +1476,39 @@ jobs:
           # Where a type that is known beforehand cannot say what PowerShell would ask the object, the line is refused.
           said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Bases.dll'" "\$d=[Zoo.Dog]::new('a')" '$d.Child().Learn()' '[Zoo.Farm]::Take($d.Child())' | ./runspace)"
           [[ "$said" == *'A class below Zoo.Animal has a Learn of its own.'*'Which .Take this means depends on'* ]]
+          # A class inside another one is written with a + between them, as in PowerShell.
+          cat > self/net/inner.cs <<'CS'
+          namespace Nest {
+              public class Outer {
+                  public int X = 3; static int made;
+                  public class In { public int Y; public Deep D; public In(Outer o) { Y = o.X + made; made++; D = new Deep(); } public class Deep { public string S = "deep"; public override string ToString() { return S; } } }
+                  private class Hidden { public int Z = 9; }
+                  public static class Tool { public static int Two(int n) { return n * 2 + new Hidden().Z; } }
+                  public In Make() { return new In(this); }
+              }
+              class Internal { public class Seen { public int A = 1; } }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/inner.cs) -OutputAssembly self/net/Inner.dll -OutputType Library"
+          cat > self/net/inner.ps1 <<'PS'
+          Add-Type -Path 'net/Inner.dll'
+          $o=[Nest.Outer]::new()
+          $i=$o.Make()
+          $i.Y
+          [Nest.Outer+In]$k=[Nest.Outer+In]::new($o)
+          $k.Y
+          $k.D.S
+          [Nest.Outer+Tool]::Two(4)
+          $z=[Nest.Outer+In+Deep]::new()
+          "$z"
+          [Nest.Outer+In[]]$li=[Nest.Outer+In[]]::new(2)
+          $li.Length
+          "$i"
+          3+4
+          PS
+          said="$(cd self; ./runspace < net/inner.ps1 | sed 's/^\(PSC> \)*//; /^Nest\.[A-Za-z+]* [{:] /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/inner.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 8
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
