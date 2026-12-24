@@ -49181,10 +49181,22 @@ function Add-GetType{
     $draft.Depth=$base
     return Get-CoreClass $draft.Shell 'System.RuntimeType'
 }
+function Test-Longer{
+    # Whether another method of this name takes more values, of which it may know the last ones itself.
+    [OutputType([bool])]
+    param([ScriptDefinition]$definition,[ScriptNode]$method)
+    if($null -eq $method){return $false}
+    [ScriptNode]$at=$definition.Methods
+    while($null -ne $at){
+        if($at.Form -ceq $method.Form -and $at.Name -eq $method.Name -and (Get-Count $at.First) -gt (Get-Count $method.First)){return $true}
+        $at=$at.Next
+    }
+    return $false
+}
 function Test-Reaching{
     # Whether these values want another method than the one that takes as many.
     [OutputType([bool])]
-    param([ScriptNode]$method,[ScriptTypeReference[]]$given)
+    param([ScriptNode]$method,[ScriptTypeReference[]]$given,[bool]$longer)
     [ScriptNode]$at=$method
     while($null -ne $at){
         if(Test-Takes $at $method $given){
@@ -49195,7 +49207,14 @@ function Test-Reaching{
                 if($other -ne $at -and (Test-Takes $other $method $given)){$best=Test-Better $at $other $given}
                 $other=$other.Next
             }
-            if($best){return $false}
+            if($best){
+                # When it has to change a value first, one that takes more of them may still fit better.
+                if(-not $longer){return $false}
+                [ScriptNode]$wants=$at.First
+                [bool]$close=$true
+                for([int]$i=0;$i -lt $given.Length;$i++){if((Get-Fit $given[$i] $wants.Type) -ge 4){$close=$false};$wants=$wants.Next}
+                return -not $close
+            }
         }
         $at=$at.Next
     }
@@ -49205,7 +49224,8 @@ function Add-Widest{
     # Look for such a method. The values are kept, each once, and stand in Defaults in front of what the method says itself.
     [OutputType([ScriptReach])]
     param([ScriptDraft]$draft,[ScriptDefinition]$definition,[string]$kind,[string]$name,[ScriptNode]$values,[ScriptNode]$method)
-    if($null -ne $method){if(-not (Test-Rival $method)){return $null}}
+    [bool]$longer=Test-Longer $definition $method
+    if($null -ne $method){if(-not $longer -and -not (Test-Rival $method)){return $null}}
     if($kind -ceq 'Maker' -and $null -eq (Find-Method $definition $kind $name (-1))){return $null}
     [int]$count=Get-Count $values
     [ScriptNode]$at=$values
@@ -49225,7 +49245,7 @@ function Add-Widest{
         if($null -eq $first){$first=$last}
         $at=$at.Next
     }
-    if($null -ne $method){if(-not (Test-Reaching $method $reach.Given)){
+    if($null -ne $method){if(-not (Test-Reaching $method $reach.Given $longer)){
         # One of those that take as many does. It gets the values as they stand in the text.
         $draft.Count=$steps;$draft.Depth=$base
         return $null
@@ -49278,7 +49298,9 @@ function Add-Widened{
     [int]$from=$until-(Get-Count $reach.Defaults)
     [ScriptNode]$argument=$reach.Defaults
     for([int]$i=$from;$i -lt $until;$i++){
-        $null=Convert-Given $draft $node (Add-Expression $draft $argument.First) $callee.ParameterTypes[$i]
+        [ScriptTypeReference]$comes=Add-Expression $draft $argument.First
+        # No text that the method itself names stays none. Only one that somebody hands over becomes an empty one.
+        if($argument.First.Form -cne 'Number' -or -not (Test-Type $comes ([ScriptTypeReferenceKind]::Text))){$null=Convert-Given $draft $node $comes $callee.ParameterTypes[$i]}
         if($draft.Fault.Length -ne 0){return $null}
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)
         $argument=$argument.Next
@@ -57070,7 +57092,9 @@ function Invoke-ObjectWork{
         return New-LooseNone $shell
     }
     if($name -ceq 'words'){
+        # The core library calls its file Strings, and the others SR.
         [string]$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'Strings' $left.Text
+        if($said -ceq $left.Text){$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'SR' $left.Text}
         [ScriptLoose]::Floor=Get-PscNativeMark
         return New-LooseText $said
     }
@@ -61363,7 +61387,8 @@ function Read-ConstantNode{
     [ScriptNode]$node=New-Node 'Number' 0 0
     $node.Type=$type
     if(Test-Type (Get-Under $type) ([ScriptTypeReferenceKind]::Text)){
-        if([int]$constant.TypeCode -ne 14){$node.Form='None';return $node}
+        # No text at all, which nobody makes an empty one of.
+        if([int]$constant.TypeCode -ne 14){return $node}
         [char[]]$units=[char[]]::new($blob.RemainingBytes -shr 1)
         for([int]$i=0;$i -lt $units.Length;$i++){
             [int]$low=[int]$blob.ReadByte()
@@ -64844,6 +64869,11 @@ function Add-CilTurn{
         $stack.Count=$stack.Count-1
         return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I64))
     }
+    if((Test-Type $type ([ScriptTypeReferenceKind]::Text)) -and ($name -ceq 'conv.u' -or $name -ceq 'conv.i')){
+        # How older compilers get to the letters of a text: its address, and get_OffsetToStringData on top.
+        $stack.Count=$stack.Count-1
+        return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I64))
+    }
     if(Test-Type $type ([ScriptTypeReferenceKind]::F32)){
         if($name -ceq 'neg'){
             $null=Add-Constant $draft 1 2147483648L
@@ -65713,7 +65743,8 @@ function Get-OwnWord{
         'System.SpanHelpers::Memmove' {return 'carry'}
         'System.SpanHelpers::ClearWithoutReferences' {return 'zero'}
         'System.SpanHelpers::ClearWithReferences' {return 'zerorefs'}
-        'System.Object::Equals' {if($count -eq 1){return 'likeness'};return ''}
+        'System.Object::Equals' {if($count -eq 1){return 'likeness'};return 'bothalike'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::get_OffsetToStringData' {return 'lettersbehind'}
         'System.Object::GetHashCode' {return 'hash'}
         'System.Object::MemberwiseClone' {return 'clone'}
     }
@@ -65982,6 +66013,36 @@ function Add-CilOwn{
             $null=Add-Memory $draft 'load64-base' 0 0 16
             $stack.Count=$rest
             return Add-Value $draft $node $stack $truth
+        }
+        'lettersbehind' {
+            # How far behind the place of a text its first letter stands. See Add-CilTurn.
+            $null=Add-Constant $draft 0 16L
+            return Add-Value $draft $node $stack $whole
+        }
+        'bothalike' {
+            # Two of the same, or two where the first says so.
+            [int]$over=New-Label $draft
+            [int]$self=New-Label $draft
+            [int]$not=New-Label $draft
+            $null=Get-Value $draft $node $stack 0 2
+            $null=Get-Value $draft $node $stack 1 1
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $self
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $not
+            $null=Add-Step $draft 'test64' 1 1 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $not
+            $null=Add-CilUsual $draft $node $stack 'likeness' $true
+            if($draft.Fault.Length -ne 0){return 0}
+            $null=Add-Step $draft 'jmp' 0 0 0L 5 $over
+            $null=Add-Step $draft 'label' 0 0 0L 4 $self
+            $null=Add-Constant $draft 0 1L
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
+            $null=Add-Step $draft 'jmp' 0 0 0L 5 $over
+            $null=Add-Step $draft 'label' 0 0 0L 4 $not
+            $null=Add-Constant $draft 0 0L
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
+            return Add-Step $draft 'label' 0 0 0L 4 $over
         }
         'holdsrefs' {
             $null=Add-ObjectWork $draft $node 'refers' (-1) (-1) $base
