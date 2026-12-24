@@ -453,6 +453,46 @@ jobs:
           echo "Save-Program 'Start-Keys' 'self/keys.ps1' 'self/keys'" | self/fourth/psc
           code=0; said="$(self/keys)" || code=$?
           test "$said" = $'6 2\n2\nAn item with the same key has already been added. Key: TWO\nThe given key \'three\' was not present in the dictionary.\n7 7 121'; test "$code" = 4
+          # Methods of one name with as many values: the types of the values choose, and what fits best comes first.
+          cat > self/over.ps1 <<'PS'
+          class A{ [int]$V }
+          class B{ [int]$V }
+          class Pick{
+              [int]$Made
+              Pick([int]$n){$this.Made=$n}
+              Pick([string]$s){$this.Made=100+$s.Length}
+              static [string] Of([A]$a){return 'A'}
+              static [string] Of([B]$b){return 'B'}
+              static [string] Of([object]$o){return 'object'}
+              static [string] Of([uint64]$h){return 'handle'}
+              static [string] Wide([long]$n){return 'long'}
+              static [string] Wide([double]$n){return 'double'}
+              static [string] Two([A]$a,[long]$n){return 'A long'}
+              static [string] Two([A]$a,[string]$s){return 'A string'}
+              static [int] Two([A]$a){return 1}
+              [string] Say([int[]]$list){return "list $($list.Length)"}
+              [string] Say([A]$a){if($null -eq $a){return 'none'};return "A $($a.V) $($this.Made)"}
+          }
+          function Start-Over{
+              [OutputType([int])]
+              param()
+              [A]$a=[A]::new();$a.V=4
+              [B]$b=[B]::new()
+              [object]$o=$b
+              [Console]::WriteLine([Pick]::Of($a)+' '+[Pick]::Of($b)+' '+[Pick]::Of($o)+' '+[Pick]::Of([uint64]5)+' '+[Pick]::Of('text'))
+              [Console]::WriteLine([Pick]::Wide(5)+' '+[Pick]::Wide(5L)+' '+[Pick]::Wide(5.5))
+              [Console]::WriteLine([Pick]::Two($a,7)+', '+[Pick]::Two($a,'x')+', '+[Pick]::Two($a))
+              [Pick]$one=[Pick]::new(3)
+              [Pick]$two=[Pick]::new('four')
+              [int[]]$list=[int[]]::new(6)
+              [Console]::WriteLine("$($one.Made) $($two.Made)")
+              [Console]::WriteLine($one.Say($a)+', '+$two.Say($list))
+              return $two.Made-100
+          }
+          PS
+          echo "Save-Program 'Start-Over' 'self/over.ps1' 'self/over'" | self/fourth/psc
+          code=0; said="$(self/over)" || code=$?
+          test "$said" = $'A B object handle object\nlong long double\nA long, A string, 1\n3 104\nA 4 3, list 6'; test "$code" = 4
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
