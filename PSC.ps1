@@ -13383,6 +13383,10 @@ class ScriptDraft{
     [int]$Record
     [ScriptShape[]]$Shapes
     [int]$ShapeCount
+    # Where the number of the site stands that the next one is, plus 1, when only a value says which member it asks for. See Add-NamedFar.
+    [int]$Site
+    # Where that name stands.
+    [int]$Named
     [ScriptShape]$Outer
     [int]$Way
     # What this reads from outside by name, with all that it calls, and whether it runs a block that may read anything.
@@ -45290,9 +45294,18 @@ function Read-Primary{
         if($reader.Form[$at+1] -eq 46 -and $reader.From[$at+1] -eq $reader.From[$at]+1){break}
         $reader.At=$at+1
         [ScriptNode]$member=New-Node 'Member' $node.From 0
+        $member.First=$node
+        if($null -eq $reader.Program -and $reader.From[$at+1] -eq $reader.From[$at]+1 -and ($reader.Form[$at+1] -eq 2 -or $reader.Form[$at+1] -eq 6 -or $reader.Form[$at+1] -eq 40)){
+            # A value says which member. A text that stands written is a name like any other.
+            $member.Fourth=Read-Single $reader
+            if($reader.Fault.Length -ne 0){return $null}
+            $member.Name='*'
+            if($member.Fourth.Form -ceq 'Text'){$member.Name=$member.Fourth.Name;$member.Fourth=$null}
+            $node=Complete-Node $reader $member
+            continue
+        }
         if($reader.Form[$at+1] -ne 4 -or $reader.From[$at+1] -ne $reader.From[$at]+1){return Set-Fault $reader 'A member name belongs here.'}
         $member.Name=Get-Word $reader
-        $member.First=$node
         $reader.At=$at+2
         if($reader.Form[$at+2] -eq 40 -and $reader.From[$at+2] -eq $reader.From[$at+1]+$reader.Size[$at+1]){
             $member.Form='Invoke'
@@ -49993,6 +50006,38 @@ function Add-KeyPut{
     $draft.Depth=$base
     return 1
 }
+function Add-NamedPut{
+    # Give the member that a value names a value: the object once, then the name once, then the value.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    if($null -eq $draft.Shell.Boxes){$null=Set-DraftFault $draft $node 'Only the runspace finds a member by a value.';return 0}
+    [ScriptTypeReference]$from=Add-Expression $draft $node.First.First
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Convert-Kind $draft $node $from $object ''
+    [int]$thing=Keep-Value $draft
+    $from=Add-Expression $draft $node.First.Fourth
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Convert-Kind $draft $node $from $object ''
+    [ScriptNode]$place=New-Node 'Member' $node.First.From $node.First.Size
+    $place.Name=$node.First.Name
+    $place.First=New-Node 'Held' $node.First.First.From $node.First.First.Size
+    $place.First.Type=$object;$place.First.Value=[long]$thing
+    $place.Fourth=New-Node 'Held' $node.First.Fourth.From $node.First.Fourth.Size
+    $place.Fourth.Type=$object;$place.Fourth.Value=[long](Keep-Value $draft)
+    [ScriptNode]$value=$node.Second
+    if($node.Name.Length -ne 0){
+        $value=New-Node 'Binary' $node.From $node.Size
+        $value.Name=$node.Name;$value.First=$place;$value.Second=$node.Second
+    }
+    $from=Add-Expression $draft $value
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Convert-Given $draft $node $from $object
+    [int]$held=Keep-Value $draft
+    [ScriptNode]$put=New-Node 'Put' $node.From $node.Size
+    $put.First=$place;$put.Second=$node.Second
+    return Add-FarPut $draft $put $thing $held
+}
 function Add-Put{
     # Give an element or a member a value. For an element the value comes first, then the array and the index, each once.
     # For a member its object comes first.
@@ -50036,6 +50081,7 @@ function Add-Put{
         $draft.Depth=$base
         return 0
     }
+    if($node.First.Form -ceq 'Member' -and $null -ne $node.First.Fourth){$null=Add-NamedPut $draft $node;$draft.Depth=$base;return 0}
     if($null -ne $draft.Shell.Boxes -and ($node.First.Form -ceq 'Index' -or $node.First.Form -ceq 'Member')){if((Add-KeyPut $draft $node) -ne 0){$draft.Depth=$base;return 0}}
     if($node.First.Form -ceq 'Index'){$node.First.Value=1L}
     if($node.First.Form -ceq 'Member'){if((Add-Property $draft $node) -ne 0){return 0}}
@@ -51975,6 +52021,58 @@ function Add-Run{
     $draft.Depth=$level
     return $object
 }
+function New-Site{
+    # Give a site its number.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptSite]$site)
+    [int]$number=$shell.SiteCount
+    if($null -eq $shell.Sites){$shell.Sites=[ScriptSite[]]::new(64)}
+    if($number -eq $shell.Sites.Length){
+        [ScriptSite[]]$sites=[ScriptSite[]]::new(2*$number)
+        for([int]$i=0;$i -lt $number;$i++){$sites[$i]=$shell.Sites[$i]}
+        $shell.Sites=$sites
+    }
+    $shell.Sites[$number]=$site
+    $shell.SiteCount=$number+1
+    $shell.Stay=1
+    return $number
+}
+function Get-NamedSite{
+    # The site that asks for a member whose name a value says, or that gives it a value. All places in code that come by the same name
+    # share it.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$name,[bool]$gives)
+    [string]$work='Member'
+    if($gives){$work='Put'}
+    for([int]$i=0;$i -lt $shell.SiteCount;$i++){
+        [ScriptSite]$old=$shell.Sites[$i]
+        if($old.Way -eq -1 -and $old.Work -ceq $work -and $old.Name -ceq $name){return $i}
+    }
+    [ScriptSite]$site=[ScriptSite]::new()
+    $site.Name=$name;$site.Work=$work;$site.Way=-1;$site.Last=[long[]]::new(2);$site.Last[0]=-1L
+    $site.Known=[long[]]::new(4);$site.Codes=[long[]]::new(4)
+    $site.Types=[ScriptTypeReference[]]::new(0)
+    if($gives){$site.Types=[ScriptTypeReference[]]::new(1);$site.Types[0]=New-ClrType 'object'}
+    [int]$number=New-Site $shell $site
+    $null=Set-Floor
+    return $number
+}
+function Add-NamedFar{
+    # Find the site for the name that this value says, and keep its number for the site that comes next.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$name,[int]$gives)
+    [ScriptTypeReference]$type=Add-Expression $draft $name
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Convert-Kind $draft $name $type (New-Type ([ScriptTypeReferenceKind]::Text)) ''
+    $null=Convert-Kind $draft $name (New-Type ([ScriptTypeReferenceKind]::Text)) (New-ClrType 'object') ''
+    if($draft.Fault.Length -ne 0){return 0}
+    [int]$text=Keep-Value $draft
+    $draft.Named=$text
+    $null=Add-ObjectWork $draft $name 'named' $text (-1) (-1-$gives)
+    $null=Convert-Kind $draft $name (New-ClrType 'object') (New-Type ([ScriptTypeReferenceKind]::I32)) ''
+    $draft.Site=(Keep-Value $draft)+1
+    return 1
+}
 function Add-Site{
     # Ask the kept object, which is not nothing, for a member. The code for its class takes the object and the values and gives an
     # object. $other is where an array, a text or a number goes, and $none an object without such a member.
@@ -51991,21 +52089,16 @@ function Add-Site{
     $places[0]=$kept
     [ScriptNode]$value=$values
     for([int]$i=0;$i -lt $count;$i++){$site.Types[$i]=$value.First.Type;$places[$i+1]=[int]$value.First.Value;$value=$value.Next}
-    [int]$number=$shell.SiteCount
-    if($null -eq $shell.Sites){$shell.Sites=[ScriptSite[]]::new(64)}
-    if($number -eq $shell.Sites.Length){
-        [ScriptSite[]]$sites=[ScriptSite[]]::new(2*$number)
-        for([int]$i=0;$i -lt $number;$i++){$sites[$i]=$shell.Sites[$i]}
-        $shell.Sites=$sites
-    }
-    $shell.Sites[$number]=$site
-    $shell.SiteCount=$number+1
-    $shell.Stay=1
+    [int]$named=$draft.Site
+    $draft.Site=0
+    [int]$number=0
+    if($named -eq 0){$number=New-Site $shell $site}
     [long]$last=(Get-Place $shell $site.Last)+16L
     [int]$slow=New-Label $draft
     [int]$ready=New-Label $draft
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
     $null=Add-Kind $draft
+    if($named -ne 0){$null=Add-Step $draft 'jmp' 0 0 0L 5 $slow}
     if($work -ceq 'Run'){
         # Blocks are all of one class. Which one it is says its number.
         $null=Add-Constant $draft 1 $shell.BlockKind
@@ -52022,7 +52115,7 @@ function Add-Site{
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $ready
     $null=Add-Step $draft 'label' 0 0 0L 4 $slow
     $null=Add-Step $draft 'load64-stack' 6 0 0L 2 $kept
-    $null=Add-Step $draft 'movimm32' 7 0 ([long]$number) 0 0
+    if($named -ne 0){$null=Add-Step $draft 'load64-stack' 7 0 0L 2 ($named-1)}else{$null=Add-Step $draft 'movimm32' 7 0 ([long]$number) 0 0}
     $null=Add-Maker $draft $node 8 $shell.SiteEntry 0
     $null=Add-Constant $draft 1 1L
     $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
@@ -52066,6 +52159,7 @@ function Add-Far{
     param([ScriptDraft]$draft,[ScriptNode]$node,[int]$kept,[string]$name,[bool]$method,[ScriptNode]$values)
     [ScriptTypeReference]$object=New-ClrType 'object'
     [int]$base=$draft.Depth
+    [int]$named=$draft.Named
     [int]$answer=Keep-Value $draft
     [int]$done=New-Label $draft
     [int]$other=New-Label $draft
@@ -52100,6 +52194,7 @@ function Add-Far{
     }
     if(-not $method -and (Test-Word $name 'Count')){$known=$true;$null=Add-ObjectWork $draft $node 'many' $kept (-1) (-1)}
     if(-not $method -and (Test-Word $name 'Length')){$known=$true;$null=Add-ObjectWork $draft $node 'size' $kept (-1) (-1)}
+    if(-not $method -and $null -ne $node.Fourth){$known=$true;$null=Add-ObjectWork $draft $node 'sized' $kept $named (-1)}
     if($known){$null=Add-Step $draft 'store64-stack' 0 0 0L 2 $answer;$null=Add-Step $draft 'jmp' 0 0 0L 5 $done}
     else{$null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 24 $node)}
     $null=Add-Step $draft 'label' 0 0 0L 4 $none
@@ -52126,6 +52221,7 @@ function Add-FarPut{
     $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node.First.First)
     [ScriptNode]$given=New-Node 'Held' $node.Second.From $node.Second.Size
     $given.Type=New-ClrType 'object';$given.Value=[long]$value
+    if($null -ne $node.First.Fourth){if((Add-NamedFar $draft $node.First.Fourth 1) -eq 0){return 0}}
     [int]$lacks=Add-Exit $draft 24 $node
     $null=Add-Site $draft $node $kept 'Put' $node.First.Name (New-Argument $null $given) $lacks $lacks
     $draft.Depth=$base
@@ -56404,6 +56500,19 @@ function Add-Expression{
     }
     if($kind -ceq 'Run'){return Add-Run $draft $node}
     if($kind -ceq 'Text'){$null=Add-Literal $draft $node $node.Name;return New-Type ([ScriptTypeReferenceKind]::Text)}
+    if($kind -ceq 'Member' -and $null -ne $node.Fourth){
+        [ScriptTypeReference]$whole=Add-Expression $draft $node.First
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$level=$draft.Depth
+        if($null -eq $draft.Shell.Boxes -or $draft.Shell.SiteEntry -eq 0){return Set-DraftFault $draft $node 'Only the runspace finds a member by a value.'}
+        $null=Convert-Kind $draft $node $whole (New-ClrType 'object') ''
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$one=Keep-Value $draft
+        if((Add-NamedFar $draft $node.Fourth 0) -eq 0){return $null}
+        [ScriptTypeReference]$far=Add-Far $draft $node $one $node.Name $false $null
+        $draft.Depth=$level
+        return $far
+    }
     if($kind -ceq 'Member'){
         [ScriptTypeReference]$holder=Add-Expression $draft $node.First
         if($draft.Fault.Length -ne 0){return $null}
@@ -62899,7 +63008,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers','inquire')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers','inquire','named','sized')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -67156,6 +67265,7 @@ function Invoke-ObjectWork{
         $null=Set-Floor
         return $module
     }
+    if($name -ceq 'named'){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-NamedSite $shell $left.Text ($third -ne 0L)))}
     if($name -ceq 'inquire'){return Invoke-RuntimeAsk $shell}
     if($name -ceq 'refers'){
         # Whether what an array of this kind holds refers to anything.
@@ -67217,6 +67327,13 @@ function Invoke-ObjectWork{
     if($name -ceq 'array'){return ConvertTo-LooseArray $shell $left ([int]$third)}
     if($name -ceq 'many'){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-LooseCount $left))}
     if($name -ceq 'size'){
+        if($left.Kind -eq [ScriptTypeReferenceKind]::Text){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$left.Text.Length)}
+        return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-LooseCount $left))
+    }
+    if($name -ceq 'sized'){
+        # What is no object of a class has a length and a count, and no other member.
+        if($right.Text -eq 'Count'){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-LooseCount $left))}
+        if($right.Text -ne 'Length'){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
         if($left.Kind -eq [ScriptTypeReferenceKind]::Text){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$left.Text.Length)}
         return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-LooseCount $left))
     }
