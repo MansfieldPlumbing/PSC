@@ -57813,8 +57813,7 @@ function Add-TypeNeed{
     if($kind -eq 4 -or $kind -eq 6 -or $kind -eq 12 -or $kind -eq 15 -or $kind -eq 24 -or $kind -eq 25 -or $kind -eq 27){return 0}
     # A parameter stands for a type, and a made type is as ready as its parts.
     if($kind -eq 19 -or $kind -eq 30){return 0}
-    if($kind -eq 20){$null=Add-Missing $needs $own 'arrays of more than one dimension'}
-    elseif($kind -ne 16 -and $kind -ne 29 -and $kind -ne 21){$null=Add-Missing $needs $own 'other types in signatures'}
+    if($kind -ne 16 -and $kind -ne 20 -and $kind -ne 29 -and $kind -ne 21){$null=Add-Missing $needs $own 'other types in signatures'}
     if($null -ne $type.Parts){foreach($part in $type.Parts){if($null -ne $part){$null=Add-TypeNeed $needs $own $part}}}
     return 1
 }

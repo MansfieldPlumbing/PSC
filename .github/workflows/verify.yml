@@ -2688,7 +2688,7 @@ jobs:
                   public static ulong Mix(int n) { ulong x = 88172645463325252, all = 0; for (int i = 0; i < n; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; ulong a = x >> (i % 7 * 9), b = (x * 6364136223846793005) >> (i % 64) | 1; all = all * 31 + Div(a, b); all = all * 31 + Rem(a, b); } return all; }
               }
               public class Half {
-                  public int[,] Small; public int Fine;
+                  public System.Xml.XmlNode Small; public int Fine;
                   public int Read() { return Fine; } public int Look() { return Small == null ? 1 : 0; }
                   public static int Catch(int n) { try { return 10 / n; } catch { return 0; } }
                   public static int Calls(int n) { return n > 5 ? Catch(n) : Even(n); } public static int Through(int n) { return Calls(n) + 1; }
@@ -2707,9 +2707,9 @@ jobs:
           14 of those call only such methods, all the way down (transitive coverage)
           14 of those call nothing that a class below could replace
           What most methods hang on: with all that they call, in themselves, and how many it opens alone:
-            1  1  1  arrays of more than one dimension
+            1  1  1  System.Xml.XmlNode
           What to do next, each time what opens most: how many methods run then, and how many more that is:
-            15  +1  arrays of more than one dimension
+            15  +1  System.Xml.XmlNode
           TXT
           test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
           # What it finds missing is what the compiler refuses.
