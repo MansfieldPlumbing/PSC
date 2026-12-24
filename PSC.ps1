@@ -29882,8 +29882,8 @@ Save-Program 'Start-NativePrompt' 'PSC.ps1' 'psc-next'
 
 The first line answers 42. The others write a Linux program, a Windows program and the next psc. The entry function takes nothing and returns an int, which becomes the exit code. A name that ends in `.exe` is written for Windows. More source files may follow the name of the program, and what the first file lacks comes from them.
 
-- **It has:** functions, classes, enums, arrays, text, lists, dictionaries, sets, `try`, and checks for overflow, null and array bounds.
-- **It does not have yet:** script blocks, delegates, `[type]` values, calls to Windows functions declared in source, and the other modes of PSC.ps1. HandleTable, HandleCollector and PowerPad do not compile with it yet.
+- **It has:** functions, classes with static members and several methods of one name, enums, arrays, text, lists, dictionaries, sets, `try`, exceptions, `[type]` values, `[Action]` and `[Func[...]]` for methods, and checks for overflow, null and array bounds. HandleTable and HandleCollector compile with it as they stand in PSC.ps1.
+- **It does not have yet:** script blocks, pipelines, base classes, `catch` for one kind of exception, threads, calls to Windows functions declared in source, and the other modes of PSC.ps1. PowerPad does not compile with it yet.
 
 CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
 
@@ -34733,6 +34733,161 @@ function New-PscNativeObject{
     return [PscNativeObject]::new()
 }
 
+class PscNativeThread{
+    # What [Threading.Thread] is in a program of the prompt's compiler. There is one.
+    [int]$ManagedThreadId=1
+    static [PscNativeThread]$CurrentThread=[PscNativeThread]::new()
+}
+class PscNativeStopwatch{
+    # What [Diagnostics.Stopwatch] is in a program of the prompt's compiler. It counts in the steps of the system's clock.
+    [bool]$IsRunning
+    [long]$Before
+    [long]$From
+    static [long]$Frequency=(Get-PscNativeClockRate)
+    static [PscNativeStopwatch] StartNew(){
+        [PscNativeStopwatch]$new=[PscNativeStopwatch]::new()
+        $new.Start()
+        return $new
+    }
+    static [long] GetTimestamp(){return Get-PscNativeClock}
+    [void] Start(){
+        if($this.IsRunning){return}
+        $this.IsRunning=$true
+        $this.From=Get-PscNativeClock
+    }
+    [void] Stop(){
+        $this.Before=$this.get_ElapsedTicks()
+        $this.IsRunning=$false
+    }
+    [void] Reset(){$this.Before=0L;$this.IsRunning=$false}
+    [void] Restart(){$this.Reset();$this.Start()}
+    [long] get_ElapsedTicks(){
+        if($this.IsRunning){return $this.Before+(Get-PscNativeClock)-$this.From}
+        return $this.Before
+    }
+    [long] get_ElapsedMilliseconds(){
+        [long]$ticks=$this.get_ElapsedTicks()
+        [long]$rate=[PscNativeStopwatch]::Frequency
+        # Whole seconds first, so that a long time does not run out of a long.
+        [long]$rest=$ticks%$rate
+        [long]$parts=$rest*1000L
+        return 1000L*(($ticks-$rest)/$rate)+($parts-$parts%$rate)/$rate
+    }
+}
+class PscNativeMemory{
+    # What [Runtime.InteropServices.Marshal] is in a program of the prompt's compiler: memory that no object holds, until it is
+    # given back. A block has a power of two in bytes. In front of what it gives stand 16 bytes: which power, below zero when it
+    # is free, and then the next free block of that power.
+    hidden static [long[]]$Free=[long[]]::new(40)
+    hidden static [long]$Next
+    hidden static [long]$End
+    # How many blocks are held.
+    static [int]$Held
+    static [IntPtr] AllocHGlobal([int]$size){
+        if($size -lt 0){throw [OutOfMemoryException]::new('Insufficient memory to continue the execution of the program.')}
+        [int]$power=5
+        while((1L -shl $power) -lt [long]$size+16L){$power=$power+1}
+        [long]$bytes=1L -shl $power
+        [long]$at=[PscNativeMemory]::Free[$power]
+        if($at -ne 0L){[PscNativeMemory]::Free[$power]=Read-PscNativeLong ($at+8L)}
+        elseif($power -ge 20){$at=New-PscNativePages $bytes}
+        else{
+            if([PscNativeMemory]::End-[PscNativeMemory]::Next -lt $bytes){
+                [PscNativeMemory]::Next=New-PscNativePages 1048576L
+                [PscNativeMemory]::End=[PscNativeMemory]::Next+1048576L
+            }
+            $at=[PscNativeMemory]::Next
+            [PscNativeMemory]::Next=$at+$bytes
+        }
+        $null=Write-PscNativeLong $at ([long]$power)
+        [PscNativeMemory]::Held=[PscNativeMemory]::Held+1
+        return $at+16L
+    }
+    static [void] FreeHGlobal([IntPtr]$address){
+        if($address -eq 0L){return}
+        [long]$at=$address-16L
+        [long]$power=Read-PscNativeLong $at
+        if($power -lt 5L -or $power -gt 32L){throw [InvalidOperationException]::new('Nobody holds this memory.')}
+        $null=Write-PscNativeLong $at (-$power)
+        $null=Write-PscNativeLong ($at+8L) ([PscNativeMemory]::Free[[int]$power])
+        [PscNativeMemory]::Free[[int]$power]=$at
+        [PscNativeMemory]::Held=[PscNativeMemory]::Held-1
+    }
+    static [int] ReadInt32([IntPtr]$address){return Read-PscNativeInt $address}
+    static [int] ReadInt32([IntPtr]$address,[int]$offset){return Read-PscNativeInt ($address+[long]$offset)}
+    static [void] WriteInt32([IntPtr]$address,[int]$value){$null=Write-PscNativeInt $address $value}
+    static [void] WriteInt32([IntPtr]$address,[int]$offset,[int]$value){$null=Write-PscNativeInt ($address+[long]$offset) $value}
+    static [long] ReadInt64([IntPtr]$address){return Read-PscNativeLong $address}
+    static [long] ReadInt64([IntPtr]$address,[int]$offset){return Read-PscNativeLong ($address+[long]$offset)}
+    static [void] WriteInt64([IntPtr]$address,[long]$value){$null=Write-PscNativeLong $address $value}
+    static [void] WriteInt64([IntPtr]$address,[int]$offset,[long]$value){$null=Write-PscNativeLong ($address+[long]$offset) $value}
+}
+function New-PscNativePages{
+    # Realized by the compiler: so many bytes of empty memory from the system.
+    [OutputType([long])]
+    param([long]$bytes)
+    return 0L
+}
+function Read-PscNativeInt{
+    # Realized by the compiler: four bytes at this address.
+    [OutputType([int])]
+    param([long]$address)
+    return 0
+}
+function Read-PscNativeLong{
+    # Realized by the compiler: eight bytes at this address.
+    [OutputType([long])]
+    param([long]$address)
+    return 0L
+}
+function Write-PscNativeInt{
+    # Realized by the compiler: a value into four bytes at this address.
+    [OutputType([int])]
+    param([long]$address,[int]$value)
+    return 0
+}
+function Write-PscNativeLong{
+    # Realized by the compiler: a value into eight bytes at this address.
+    [OutputType([int])]
+    param([long]$address,[long]$value)
+    return 0
+}
+function Get-PscNativeClock{
+    # Realized by the compiler: a clock that only goes forward.
+    [OutputType([long])]
+    param()
+    return 0L
+}
+function Get-PscNativeClockRate{
+    # Realized by the compiler: how many steps that clock makes in a second.
+    [OutputType([long])]
+    param()
+    return 1L
+}
+function Wait-PscNativeTime{
+    # Realized by the compiler: do nothing for so many milliseconds.
+    [OutputType([int])]
+    param([int]$milliseconds)
+    return 0
+}
+function Send-PscNativeObject{
+    # [Threading.Monitor]::PulseAll. Nobody else can wait, but only who holds an object may wake the others.
+    [OutputType([int])]
+    param([PscNativeObject]$gate)
+    if($null -eq $gate){throw [ArgumentNullException]::new('obj')}
+    if($gate.Entered -eq 0){throw [InvalidOperationException]::new('Object synchronization method was called from an unsynchronized block of code.')}
+    return 0
+}
+function Wait-PscNativeObject{
+    # [Threading.Monitor]::Wait. Nobody else runs that could wake this one, so the time passes and the answer is no.
+    [OutputType([bool])]
+    param([PscNativeObject]$gate,[int]$milliseconds)
+    if($null -eq $gate){throw [ArgumentNullException]::new('obj')}
+    if($gate.Entered -eq 0){throw [InvalidOperationException]::new('Object synchronization method was called from an unsynchronized block of code.')}
+    if($milliseconds -lt 0){throw [InvalidOperationException]::new('This would wait forever: the program has no other thread.')}
+    $null=Wait-PscNativeTime $milliseconds
+    return $false
+}
 function Enter-PscNativeObject{
     [OutputType([int])]
     param([PscNativeObject]$gate)
@@ -34797,6 +34952,16 @@ class PscNativeList{
         # What left the list is not kept alive by it.
         [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
         $this.Items[$this.Count]=$none[0]
+    }
+    [void] RemoveRange([int]$index,[int]$count){
+        if($index -lt 0){throw [ArgumentOutOfRangeException]::new('index','Non-negative number required.')}
+        if($count -lt 0){throw [ArgumentOutOfRangeException]::new('count','Non-negative number required.')}
+        if($count -gt $this.Count-$index){throw [ArgumentException]::new('Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.')}
+        [PscNativeItem[]]$none=[PscNativeItem[]]::new(1)
+        for([int]$i=$index;$i -lt $this.Count;$i++){
+            if($i -lt $this.Count-$count){$this.Items[$i]=$this.Items[$i+$count]}else{$this.Items[$i]=$none[0]}
+        }
+        $this.Count=$this.Count-$count
     }
     [int] IndexOf([PscNativeItem]$item){
         for([int]$i=0;$i -lt $this.Count;$i++){
@@ -34983,8 +35148,17 @@ class PscNativeSet{
 }
 
 class PscNativeFill{
-    # [Array]::Fill for any type of element.
+    # [Array]::Fill and [Array]::Copy for any type of element.
     static [void] Fill([PscNativeItem[]]$all,[PscNativeItem]$item){for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=$item}}
+    static [void] Copy([PscNativeItem[]]$source,[int]$from,[PscNativeItem[]]$target,[int]$to,[int]$count){
+        if($count -lt 0){throw [ArgumentOutOfRangeException]::new('length')}
+        if($from -lt 0){throw [ArgumentOutOfRangeException]::new('sourceIndex')}
+        if($to -lt 0){throw [ArgumentOutOfRangeException]::new('destinationIndex')}
+        if($count -gt $source.Length-$from){throw [ArgumentException]::new("Source array was not long enough. Check the source index, length, and the array's lower bounds. (Parameter 'sourceArray')")}
+        if($count -gt $target.Length-$to){throw [ArgumentException]::new("Destination array was not long enough. Check the destination index, length, and the array's lower bounds. (Parameter 'destinationArray')")}
+        if($from -lt $to){for([int]$i=$count-1;$i -ge 0;$i--){$target[$to+$i]=$source[$from+$i]}}
+        else{for([int]$i=0;$i -lt $count;$i++){$target[$to+$i]=$source[$from+$i]}}
+    }
 }
 
 class PscNativeOrder{
@@ -35277,6 +35451,20 @@ function ConvertTo-PscNativeAscii {
         $bytes[$i]=[byte]$unit
     }
     return ,$bytes
+}
+function Test-PscNativeTextBlank {
+    # [string]::IsNullOrWhiteSpace
+    [OutputType([int])]
+    param([string]$text)
+    if($null -eq $text){return 1}
+    for([int]$i=0;$i -lt $text.Length;$i++){
+        [int]$unit=[int]$text[$i]
+        if($unit -ge 9 -and $unit -le 13){continue}
+        if($unit -eq 32 -or $unit -eq 133 -or $unit -eq 160 -or $unit -eq 5760 -or $unit -eq 8232 -or $unit -eq 8233 -or $unit -eq 8239 -or $unit -eq 8287 -or $unit -eq 12288){continue}
+        if($unit -ge 8192 -and $unit -le 8202){continue}
+        return 0
+    }
+    return 1
 }
 function Test-PscNativeTextEmpty {
     # [string]::IsNullOrEmpty
@@ -36567,7 +36755,7 @@ function Read-Class{
     if($null -eq $reader.Definitions){return Set-Fault $reader 'No class can be defined here.'}
     [int]$at=$reader.DefinitionCount
     [string]$written=$name
-    if($null -ne $reader.Key -or $null -ne $reader.Item -or $written -ceq 'PscNativeException'){$name=Get-PatternWord $written $reader.Key $reader.Item}
+    if($null -ne $reader.Key -or $null -ne $reader.Item -or (Get-NetName $written).Length -ne 0){$name=Get-PatternWord $written $reader.Key $reader.Item}
     [ScriptDefinition]$definition=[ScriptDefinition]::new()
     $definition.Name=$name;$definition.Item=$reader.Item;$definition.Key=$reader.Key
     if(-not ($name -ceq $written)){$definition.Pattern=$written}
@@ -36725,6 +36913,12 @@ function Read-TypeName{
     if($null -ne $reader.Item -and $name -ceq 'PscNativeItem'){$type=$reader.Item}
     if($null -ne $reader.Key -and $name -ceq 'PscNativeKey'){$type=$reader.Key}
     if($null -eq $type -and $null -ne $reader.Pattern){if($name -ceq $reader.Pattern){$type=Get-PatternClass $reader.Program $name $reader.Key $reader.Item}}
+    if($null -eq $type -and $null -ne $reader.Program -and $end -ge 0){
+        [int]$ends=$start
+        while($ends+2 -lt $end -and $reader.Form[$ends+1] -eq 46){$ends=$ends+2}
+        [string]$stands=Get-NetClass (Get-Part $reader.Text $reader.From[$start] ($reader.From[$ends]+$reader.Size[$ends]-$reader.From[$start]))
+        if($stands.Length -ne 0){$type=Get-PatternClass $reader.Program $stands $null $null;$reader.DefinitionCount=$reader.Program.DefinitionCount;$reader.At=$ends;$reader.Objects=$true}
+    }
     if($null -eq $type -and $null -ne $reader.Program -and $end -ge 0){
         # All kinds of [Exception] are one class. It keeps the name of its kind.
         [int]$last=$end-2
@@ -36916,11 +37110,30 @@ function Get-PatternClass{
     return $shell.Definitions[$count].Type
 }
 
+function Get-NetName{
+    # What a class of this file that stands for one of .NET is called there, or nothing.
+    [OutputType([string])]
+    param([string]$pattern)
+    if($pattern -ceq 'PscNativeException'){return 'Exception'}
+    if($pattern -ceq 'PscNativeThread'){return 'Threading.Thread'}
+    if($pattern -ceq 'PscNativeStopwatch'){return 'Diagnostics.Stopwatch'}
+    if($pattern -ceq 'PscNativeMemory'){return 'Runtime.InteropServices.Marshal'}
+    return ''
+}
+function Get-NetClass{
+    # The class of this file that stands for a class of .NET, or nothing. All kinds of exception have their own way.
+    [OutputType([string])]
+    param([string]$name)
+    [string[]]$patterns=[string[]]@('PscNativeThread','PscNativeStopwatch','PscNativeMemory')
+    if($name.Length -gt 7){if((Get-Part $name 0 7) -eq 'System.'){$name=Get-Part $name 7 ($name.Length-7)}}
+    for([int]$i=0;$i -lt $patterns.Length;$i++){if($name -ceq $patterns[$i] -or $name -eq (Get-NetName $patterns[$i])){return $patterns[$i]}}
+    return ''
+}
 function Get-PatternWord{
     # What a class made from a pattern is called: a collection as in .NET.
     [OutputType([string])]
     param([string]$pattern,[ScriptTypeReference]$key,[ScriptTypeReference]$item)
-    if($pattern -ceq 'PscNativeException'){return 'Exception'}
+    if((Get-NetName $pattern).Length -ne 0){return Get-NetName $pattern}
     [string]$name=$pattern
     if($pattern -ceq 'PscNativeList'){$name='Collections.Generic.List'}
     if($pattern -ceq 'PscNativeSet'){$name='Collections.Generic.HashSet'}
@@ -36973,6 +37186,7 @@ function Find-Foreign{
     if($reader.Form[$end+1] -ne 4){return -1}
     [string]$type=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.From[$end-1]-$reader.From[$at]-1)
     if((Test-Word $type 'string') -or (Test-Word $type 'object') -or (Test-Word $type 'Guid') -or (Test-Word $type 'long') -or (Test-Word $type 'int')){return $end+1}
+    if((Test-Word $type 'uint') -or (Test-Word $type 'uint32') -or (Test-Word $type 'IntPtr')){return $end+1}
     if((Test-Word $type 'Math') -or (Test-Word $type 'Convert') -or (Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
     if($type -eq 'Threading.Monitor' -or $type -eq 'System.Threading.Monitor'){return $end+1}
     if((Test-Word $type 'StringComparison') -or (Test-Word $type 'StringComparer')){return $end+1}
@@ -38841,7 +39055,8 @@ function Get-ScalarType{
     [OutputType([ScriptTypeReference])]
     param([string]$name)
     if((Test-Word $name 'int') -or (Test-Word $name 'int32')){return New-Type ([ScriptTypeReferenceKind]::I32)}
-    if((Test-Word $name 'long') -or (Test-Word $name 'int64')){return New-Type ([ScriptTypeReferenceKind]::I64)}
+    # An address takes 64 bits here. The conversion of a program for a smaller machine would choose another kind.
+    if((Test-Word $name 'long') -or (Test-Word $name 'int64') -or (Test-Word $name 'IntPtr')){return New-Type ([ScriptTypeReferenceKind]::I64)}
     if((Test-Word $name 'bool')){return New-Type ([ScriptTypeReferenceKind]::Bool)}
     if((Test-Word $name 'string')){return New-Type ([ScriptTypeReferenceKind]::Text)}
     if((Test-Word $name 'double')){return New-Type ([ScriptTypeReferenceKind]::F64)}
@@ -40154,6 +40369,9 @@ function Add-Foreign{
     if($name -eq 'StringComparison::OrdinalIgnoreCase' -or $name -eq 'StringComparer::OrdinalIgnoreCase'){$null=Add-Constant $draft 0 1L;return New-Type ([ScriptTypeReferenceKind]::I32)}
     if($name -eq 'long::MaxValue'){$null=Add-Constant $draft 0 9223372036854775807L;return New-Type ([ScriptTypeReferenceKind]::I64)}
     if($name -eq 'int::MaxValue'){$null=Add-Constant $draft 0 2147483647L;return New-Type ([ScriptTypeReferenceKind]::I32)}
+    if($name -eq 'int::MinValue'){$null=Add-Constant $draft 0 (-2147483648L);return New-Type ([ScriptTypeReferenceKind]::I32)}
+    if($name -eq 'uint::MaxValue' -or $name -eq 'uint32::MaxValue'){$null=Add-Constant $draft 0 4294967295L;return New-Type ([ScriptTypeReferenceKind]::U32)}
+    if($name -eq 'IntPtr::Zero'){$null=Add-Constant $draft 0 0L;return New-Type ([ScriptTypeReferenceKind]::I64)}
     [int]$at=0
     while([int]$name[$at] -ne 58){$at=$at+1}
     if(Test-Exception (Get-Part $name 0 $at)){
@@ -40182,6 +40400,9 @@ function Add-Foreign{
     if($name -eq 'object::new' -and $count -eq 0){$helper='New-PscNativeObject';$answer=New-ClrType 'object'}
     if($name -eq 'Threading.Monitor::Enter' -and $count -eq 1){$helper='Enter-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($name -eq 'Threading.Monitor::Exit' -and $count -eq 1){$helper='Exit-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($name -eq 'Threading.Monitor::PulseAll' -and $count -eq 1){$helper='Send-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($name -eq 'Threading.Monitor::Wait' -and $count -eq 2){$helper='Wait-PscNativeObject';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($name -eq 'string::IsNullOrWhiteSpace' -and $count -eq 1){$helper='Test-PscNativeTextBlank';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
     if($name -eq 'Guid::NewGuid' -and $count -eq 0){$helper='New-PscNativeIdentity';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::U8))}
     if($name -eq 'string::new' -and $count -eq 1){$helper='Copy-PscNativeText';$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
     if($name -eq 'string::Equals' -and $count -eq 2){$helper='Test-PscNativeTextEqual';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
@@ -40189,6 +40410,20 @@ function Add-Foreign{
     if($name -eq 'string::IsNullOrEmpty' -and $count -eq 1){$helper='Test-PscNativeTextEmpty';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
     if($name -eq 'Console::Write' -and $count -eq 1){$helper='Write-PscNativePart';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($name -eq 'Console::WriteLine' -and $count -eq 1){$helper='Write-PscNativeLine';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($name -eq 'Array::Copy' -and $count -eq 3){
+        # From the front of both.
+        [ScriptNode]$front=New-Node 'Number' $node.From $node.Size
+        $front.Type=New-Type ([ScriptTypeReferenceKind]::I32)
+        [ScriptNode]$to=$first.Next
+        $first.Next=New-Argument $null $front
+        $first.Next.Next=New-Argument $null $to.First
+        $first.Next.Next.Next=New-Argument $null $front
+        $first.Next.Next.Next.Next=$to.Next
+        $count=5
+    }
+    if($name -eq 'Array::Copy' -and $count -eq 5 -and (Test-List $type) -and -not (Test-ListType $type ([ScriptTypeReferenceKind]::U8))){
+        return Add-Pattern $draft $node 'PscNativeFill' $null $type.Element 'Copy' $first $base
+    }
     if($name -eq 'Array::Copy' -and $count -eq 5){$helper='Copy-PscNativeBlock';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($name -eq 'Array::Clear' -and $count -eq 3){$helper='Clear-PscNativeBlock';$answer=New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($name -eq 'Text.Encoding::ASCII.GetBytes' -and $count -eq 1){$helper='ConvertTo-PscNativeAscii';$answer=New-ListType (New-Type ([ScriptTypeReferenceKind]::U8))}
@@ -40877,9 +41112,18 @@ function Add-Expression{
         }
         if(Test-Definition $holder){
             $node.Type=$holder
+            [ScriptDefinition]$definition=Get-Definition $draft.Shell $holder
+            # A property of .NET is a method that nobody gives a value.
+            if((Find-Field $definition.Members $definition.Members.Length $node.Name) -lt 0 -and $null -ne (Find-Method $definition 'Method' ('get_'+$node.Name) 0)){
+                [int]$below=$draft.Depth
+                [ScriptNode]$ask=New-Node 'Invoke' $node.From $node.Size
+                $ask.Name='get_'+$node.Name;$ask.First=New-Held $draft $node $holder
+                [ScriptTypeReference]$given=Add-Invoke $draft $node $ask $null
+                $draft.Depth=$below
+                return $given
+            }
             [int]$member=Find-Member $draft $node
             if($member -lt 0){return $null}
-            [ScriptDefinition]$definition=Get-Definition $draft.Shell $holder
             [int]$none=Add-Exit $draft 12 $node.First
             $null=Add-Step $draft 'test64' 0 0 0L 0 0
             $null=Add-Step $draft 'jz' 0 0 0L 5 $none
@@ -42421,7 +42665,7 @@ function Get-WindowsNames{
     # What a program for Windows asks of kernel32.dll. The place in this list is the place in the table that Windows fills.
     [OutputType([string])]
     param()
-    return 'CloseHandle CreateFileW ExitProcess FlushInstructionCache GetConsoleOutputCP GetLastError GetStdHandle MultiByteToWideChar ReadFile SetConsoleOutputCP VirtualAlloc VirtualProtect WriteFile'
+    return 'CloseHandle CreateFileW ExitProcess FlushInstructionCache GetConsoleOutputCP GetLastError GetStdHandle MultiByteToWideChar QueryPerformanceCounter QueryPerformanceFrequency ReadFile SetConsoleOutputCP Sleep VirtualAlloc VirtualProtect WriteFile'
 }
 
 function Get-WindowsName{
@@ -43449,6 +43693,37 @@ function Get-Entering{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Get-MemoryEdge{
+    # The functions of Get-Edge that read and write memory at an address. They are the same on both systems.
+    [OutputType([ScriptDraft])]
+    param([ScriptDraft]$draft,[string]$name)
+    $null=Add-Taken $draft 1 0
+    if($name -eq 'Read-PscNativeLong'){
+        $null=Add-Memory $draft 'load64-base' 0 1 0
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Write-PscNativeLong'){
+        $null=Add-Taken $draft 0 1
+        $null=Add-Memory $draft 'store64-base' 0 1 0
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    # Four bytes: element 0 of an array that would start 16 bytes before.
+    $null=Add-Step $draft 'mov64' 0 1 0L 0 0
+    $null=Add-Step $draft 'add64-imm8' 0 0 (-16L) 0 0
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    if($name -eq 'Read-PscNativeInt'){
+        $null=Add-Step $draft 'load32-element' 0 0 0L 0 0
+        $null=Add-Step $draft 'movsxd' 0 0 0L 0 0
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    $null=Add-Taken $draft 2 1
+    $null=Add-Step $draft 'store32-element' 0 2 0L 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
+}
 function Get-Edge{
     # The functions of a program that the system or the processor realizes. Their text only says what they promise. All
     # others are nothing here, and compile from their text.
@@ -43510,7 +43785,45 @@ function Get-Edge{
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
         return $draft
     }
+    if($name -eq 'Read-PscNativeInt' -or $name -eq 'Read-PscNativeLong' -or $name -eq 'Write-PscNativeInt' -or $name -eq 'Write-PscNativeLong'){return Get-MemoryEdge $draft $name}
     if($shell.Windows){return Get-WindowsEdge $draft $name}
+    if($name -eq 'New-PscNativePages'){
+        # mmap(anywhere, room, read and write, private and anonymous, -1, 0)
+        $null=Add-Taken $draft 6 0
+        $null=Add-Mapping $draft 34
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Get-PscNativeClockRate'){
+        $null=Add-Constant $draft 0 1000000000L
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Get-PscNativeClock'){
+        # clock_gettime(monotonic, two words): seconds and billionths.
+        $null=Add-Step $draft 'sub-rsp32' 0 0 16L 0 0
+        $null=Add-Step $draft 'movimm32' 7 0 1L 0 0
+        $null=Add-Step $draft 'mov64' 6 4 0L 0 0
+        $null=Add-System $draft 228
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 0 0
+        $null=Add-Constant $draft 1 1000000000L
+        $null=Add-Step $draft 'imul64' 0 1 0L 0 0
+        $null=Add-Step $draft 'load64-stack' 1 1 8L 0 0
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $null=Add-Step $draft 'add-rsp32' 0 0 16L 0 0
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Wait-PscNativeTime'){
+        # poll(nothing, 0, milliseconds)
+        $null=Add-Taken $draft 2 0
+        $null=Add-Step $draft 'xor32' 7 7 0L 0 0
+        $null=Add-Step $draft 'xor32' 6 6 0L 0 0
+        $null=Add-System $draft 7
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
     if($name -eq 'Write-PscNativeBytes'){
         # write(target, bytes, count) until nothing is left. Linux keeps every register but rax, rcx and r11.
         [int]$again=New-Label $draft
@@ -43705,6 +44018,42 @@ function Get-WindowsEdge{
         $null=Add-Step $draft 'label' 0 0 0L 4 $bad
         $null=Add-Step $draft 'ud2' 0 0 0L 0 0
         $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'New-PscNativePages'){
+        # VirtualAlloc(anywhere, room, reserve and commit, read and write)
+        $null=Open-Call $draft 32
+        $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+        $null=Add-Handed $draft 2 0
+        $null=Add-Step $draft 'movimm32' 8 0 12288L 0 0
+        $null=Add-Step $draft 'movimm32' 9 0 4L 0 0
+        $null=Add-Import $draft 'VirtualAlloc'
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $done
+        $null=Add-Step $draft 'ud2' 0 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Get-PscNativeClock' -or $name -eq 'Get-PscNativeClockRate'){
+        [string]$asked='QueryPerformanceCounter'
+        if($name -eq 'Get-PscNativeClockRate'){$asked='QueryPerformanceFrequency'}
+        $null=Open-Call $draft 48
+        $null=Add-Room $draft 1 40
+        $null=Add-Import $draft $asked
+        $null=Add-Step $draft 'load64-stack' 0 0 40L 0 0
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Wait-PscNativeTime'){
+        $null=Open-Call $draft 32
+        $null=Add-Handed $draft 1 0
+        $null=Add-Import $draft 'Sleep'
         $null=Add-Step $draft 'xor32' 0 0 0L 0 0
         $null=Close-Call $draft
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
@@ -44011,7 +44360,7 @@ function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet PscNativeFill PscNativeOrder Get-PscNativeFloor Get-PscNativeTextSum Test-PscNativeTextSame PscNativeException New-PscNativeException Get-PscNativeExceptionText ScriptTypeReferenceKind ScriptTypeReference ScriptTypeMember ScriptTypeBinding ScriptTypeContract ScriptTypeCatalog PscNativeTypes Read-PscNativeNumber Read-PscNativeName Find-PscNativeTypeRow Read-PscNativeTypeCode Open-PscNativeTypes Get-PscNativePlainText Copy-PscNativeCatalog Read-PscNativeCatalog Read-PscNativeKind Get-PscNativeType Get-PscNativeTypeOf Test-PscNativeAssignable Test-PscNativeInstance PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet PscNativeFill PscNativeOrder Get-PscNativeFloor Get-PscNativeTextSum Test-PscNativeTextSame PscNativeException New-PscNativeException Get-PscNativeExceptionText ScriptTypeReferenceKind ScriptTypeReference ScriptTypeMember ScriptTypeBinding ScriptTypeContract ScriptTypeCatalog PscNativeTypes Read-PscNativeNumber Read-PscNativeName Find-PscNativeTypeRow Read-PscNativeTypeCode Open-PscNativeTypes Get-PscNativePlainText Copy-PscNativeCatalog Read-PscNativeCatalog Read-PscNativeKind Get-PscNativeType Get-PscNativeTypeOf Test-PscNativeAssignable Test-PscNativeInstance PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeThread PscNativeStopwatch PscNativeMemory New-PscNativePages Read-PscNativeInt Read-PscNativeLong Write-PscNativeInt Write-PscNativeLong Get-PscNativeClock Get-PscNativeClockRate Wait-PscNativeTime Send-PscNativeObject Wait-PscNativeObject Test-PscNativeTextBlank PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.

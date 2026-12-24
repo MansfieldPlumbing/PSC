@@ -117,8 +117,8 @@ Save-Program 'Start-NativePrompt' 'PSC.ps1' 'psc-next'
 
 The first line answers 42. The others write a Linux program, a Windows program and the next psc. The entry function takes nothing and returns an int, which becomes the exit code. A name that ends in `.exe` is written for Windows. More source files may follow the name of the program, and what the first file lacks comes from them.
 
-- **It has:** functions, classes, enums, arrays, text, lists, dictionaries, sets, `try`, and checks for overflow, null and array bounds.
-- **It does not have yet:** script blocks, delegates, `[type]` values, calls to Windows functions declared in source, and the other modes of PSC.ps1. HandleTable, HandleCollector and PowerPad do not compile with it yet.
+- **It has:** functions, classes with static members and several methods of one name, enums, arrays, text, lists, dictionaries, sets, `try`, exceptions, `[type]` values, `[Action]` and `[Func[...]]` for methods, and checks for overflow, null and array bounds. HandleTable and HandleCollector compile with it as they stand in PSC.ps1.
+- **It does not have yet:** script blocks, pipelines, base classes, `catch` for one kind of exception, threads, calls to Windows functions declared in source, and the other modes of PSC.ps1. PowerPad does not compile with it yet.
 
 CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
 
