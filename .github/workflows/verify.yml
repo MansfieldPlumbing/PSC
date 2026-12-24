@@ -1513,6 +1513,128 @@ jobs:
           said="$(cd self; ./runspace < net/inner.ps1 | sed 's/^\(PSC> \)*//; /^Nest\.[A-Za-z+]* [{:] /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/inner.ps1')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 8
+          # Whole numbers of every width: conversions with and without a check, sums that have no sign, and a switch.
+          cat > self/net/nums.cs <<'CS'
+          namespace Nums {
+              public class Conv {
+                  public ulong Big; public ulong[] Many = new ulong[3];
+                  public static long All(long v) { return unchecked((sbyte)v * 3L + (short)v * 5L + (byte)v * 7L + (ushort)v * 11L + (int)v * 13L + (uint)v * 17L); }
+                  public static long AllI(int v) { return unchecked((sbyte)v * 3L + (short)v * 5L + (byte)v * 7L + (ushort)v * 11L + (uint)v * 17L + (long)(ulong)v % 1000); }
+                  public static int I1(long v) { return checked((sbyte)v); } public static int U1(long v) { return checked((byte)v); }
+                  public static int I2(int v) { return checked((short)v); } public static int U2(int v) { return checked((ushort)v); }
+                  public static int I4(long v) { return checked((int)v); } public static uint U4(long v) { return checked((uint)v); }
+                  public static ulong U8(long v) { return checked((ulong)v); } public static long I8(ulong v) { return checked((long)v); }
+                  public static int I4U(uint v) { return checked((int)v); } public static int I1U(ulong v) { return checked((sbyte)v); } public static uint U4I(int v) { return checked((uint)v); } public static ulong U8I(int v) { return checked((ulong)v); }
+                  public static uint Add(uint a, uint b) { return checked(a + b); } public static uint Sub(uint a, uint b) { return checked(a - b); } public static uint Mul(uint a, uint b) { return checked(a * b); }
+                  public static ulong AddL(ulong a, ulong b) { return checked(a + b); } public static ulong SubL(ulong a, ulong b) { return checked(a - b); }
+                  public static string Say(int n) { switch (n) { case 0: return "zero"; case 1: case 2: return "few"; case 3: return "three"; case 4: goto case 0; case 100: return "hundred"; default: return "many"; } }
+                  public static int Nest(int a, int b) { int r = 0; for (int i = 0; i < a; i++) { switch (i % 5) { case 0: r += b; break; case 1: r -= 1; continue; case 2: r *= 2; break; case 3: if (b > 3) break; r++; break; case 4: r ^= i; break; } r += 7; } return r; }
+                  public ulong Put(int i, ulong v) { Many[i] = v; Big += v; return Many[i] ^ Big; }
+                  public static bool LessU(ulong a, ulong b) { return a < b; } public static ulong Shift(ulong a, int n) { return (a >> n) | (a << 3); }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/nums.cs) -OutputAssembly self/net/Nums.dll -OutputType Library"
+          cat > self/net/nums.ps1 <<'PS'
+          Add-Type -Path 'net/Nums.dll'
+          [Nums.Conv]::All(0)
+          [Nums.Conv]::All(-1)
+          [Nums.Conv]::All(127)
+          [Nums.Conv]::All(128)
+          [Nums.Conv]::All(-129)
+          [Nums.Conv]::All(65535)
+          [Nums.Conv]::All(40000)
+          [Nums.Conv]::All(-2147483649)
+          [Nums.Conv]::All(4294967295)
+          [Nums.Conv]::All(1234567890123)
+          [Nums.Conv]::AllI(0)
+          [Nums.Conv]::AllI(-1)
+          [Nums.Conv]::AllI(128)
+          [Nums.Conv]::AllI(-129)
+          [Nums.Conv]::AllI(40000)
+          [Nums.Conv]::AllI(-2147483648)
+          [Nums.Conv]::I1(-128)
+          [Nums.Conv]::I1(127)
+          [Nums.Conv]::U1(0)
+          [Nums.Conv]::U1(255)
+          [Nums.Conv]::I2(-32768)
+          [Nums.Conv]::I2(32767)
+          [Nums.Conv]::U2(0)
+          [Nums.Conv]::U2(65535)
+          [Nums.Conv]::I4(-2147483648)
+          [Nums.Conv]::I4(2147483647)
+          [Nums.Conv]::U4(0)
+          [Nums.Conv]::U4(4294967295)
+          [Nums.Conv]::U8(0)
+          [Nums.Conv]::U8(9223372036854775807)
+          [Nums.Conv]::I8(0)
+          [Nums.Conv]::I8(9223372036854775807)
+          [Nums.Conv]::I4U(0)
+          [Nums.Conv]::I4U(2147483647)
+          [Nums.Conv]::I1U(0)
+          [Nums.Conv]::I1U(127)
+          [Nums.Conv]::U4I(0)
+          [Nums.Conv]::U4I(2147483647)
+          [Nums.Conv]::U8I(0)
+          [Nums.Conv]::U8I(2147483647)
+          [Nums.Conv]::Add(4294967290,5)
+          [Nums.Conv]::Sub(5,5)
+          [Nums.Conv]::Mul(65535,65537)
+          [Nums.Conv]::AddL(9223372036854775807,9223372036854775807)
+          [Nums.Conv]::SubL(7,7)
+          [Nums.Conv]::Say(0)
+          [Nums.Conv]::Say(2)
+          [Nums.Conv]::Say(3)
+          [Nums.Conv]::Say(4)
+          [Nums.Conv]::Say(99)
+          [Nums.Conv]::Say(100)
+          [Nums.Conv]::Say(-1)
+          [Nums.Conv]::Nest(23,2)
+          [Nums.Conv]::Nest(23,9)
+          $c=[Nums.Conv]::new()
+          $c.Put(0,9223372036854775807)
+          $c.Put(1,9223372036854775807)
+          $c.Put(2,1)
+          $c.Big
+          $c.Many[1]
+          [Nums.Conv]::LessU(1,$c.Big)
+          [Nums.Conv]::Shift($c.Big,60)
+          PS
+          said="$(cd self; ./runspace < net/nums.ps1 | sed 's/^\(PSC> \)*//; /^Nums\.[A-Za-z+]* [{:] /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/nums.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 61
+          # And each of these is one too much for its type.
+          cat > self/net/numsbad.ps1 <<'PS'
+          Add-Type -Path 'net/Nums.dll'
+          [Nums.Conv]::I1(-129)
+          [Nums.Conv]::I1(128)
+          [Nums.Conv]::U1(-1)
+          [Nums.Conv]::U1(256)
+          [Nums.Conv]::I2(-32769)
+          [Nums.Conv]::I2(32768)
+          [Nums.Conv]::U2(-1)
+          [Nums.Conv]::U2(65536)
+          [Nums.Conv]::I4(-2147483649)
+          [Nums.Conv]::I4(2147483648)
+          [Nums.Conv]::U4(-1)
+          [Nums.Conv]::U4(4294967296)
+          [Nums.Conv]::U8(-1)
+          [Nums.Conv]::I4U(2147483648)
+          [Nums.Conv]::I1U(128)
+          [Nums.Conv]::U4I(-1)
+          [Nums.Conv]::U8I(-1)
+          [Nums.Conv]::Add(4294967290,6)
+          [Nums.Conv]::Sub(5,6)
+          [Nums.Conv]::Mul(65536,65536)
+          $c=[Nums.Conv]::new()
+          $c.Put(0,9223372036854775807)
+          $c.Put(1,9223372036854775807)
+          [Nums.Conv]::AddL($c.Big,2)
+          [Nums.Conv]::SubL(1,$c.Big)
+          [Nums.Conv]::I8($c.Big)
+          PS
+          said="$(cd self; ./runspace < net/numsbad.ps1)" || true
+          test "$(printf '%s\n' "$said" | grep -c 'This value does not fit its type.')" = 23
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
