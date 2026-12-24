@@ -1,0 +1,13 @@
+Source,Address,Licence,UsedFor,Note
+windows crate 0.58.0 (Microsoft),https://crates.io/crates/windows/0.58.0,MIT or Apache-2.0,"operator numbers up to 149, field order and sizes",facts only
+DirectML reference (Microsoft),https://learn.microsoft.com/en-us/windows/win32/api/directml/,CC BY 4.0,"names, feature levels, which fields are inputs, and the order of operators after 149",numbers after 149 are counted from the page's order and unchecked; neither model uses them
+"Mesa 25.2.8, freedreno and Turnip",https://docs.mesa3d.org/drivers/freedreno.html,MIT,"the Adreno instruction set (about 5,200 lines of machine-readable description), the A740's entry, and a Vulkan driver that talks to Android's own graphics driver",Read and described in our own words. Tables generated from its description would carry its MIT notice
+Mesa ir3 notes,https://docs.mesa3d.org/drivers/freedreno/ir3-notes.html,MIT,"how instructions, delays and registers work",
+tinygrad,https://github.com/tinygrad/tinygrad,MIT,proof that a program can open the phone's graphics driver and send its own commands with no Vulkan,"Its Adreno path stops at the 700 series, so it proves the 600 series only"
+libadrenotools,https://gitee.com/yuzu-mirror/libadrenotools,BSD-2-Clause,an ordinary app can load Turnip on Android 9 and later without root,
+Collabora on Turnip,"https://www.collabora.com/news-and-blog/news-and-events/mesa-on-android-how-we-brought-turnip,-skiavk,-and-cuttlefish-to-ci.html","page, read only",what Turnip supports,
+Android GPU system call filtering,https://source.android.com/docs/security/features/gpu-syscall-filtering,CC BY 4.0,whether Android closes the direct road,Describes Pixel with Mali only; says nothing of Adreno
+Kokoroku and PSC,github.com/MansfieldPlumbing,the owner's,"Hexagon kernels, encoder, matrix taps",
+Subsystem-Research,github.com/MansfieldPlumbing,"the owner's, except shaders made from ggml","gemm.spv, gemm.hlsl, add.hlsl, attention.hlsl, the gemm_q4 shaders and the 4-bit order. The parked shaders under wip/d3d12-kernels come from ggml",ggml is MIT and needs its notice kept
+Demucs on Hexagon and Demucs.ps1,not published here,the owner's,"kernels, C stand-ins, the Demucs graph",
+ggml,https://github.com/ggml-org/ggml,MIT,the byte order of GGUF Q4_0,one fact; no code
