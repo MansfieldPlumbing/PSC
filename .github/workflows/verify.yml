@@ -2703,26 +2703,24 @@ jobs:
           pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/needs.cs) -OutputAssembly self/net/Needs.dll -OutputType Library"
           cat > self/net/needs.txt <<'TXT'
           15 methods with code
-          10 need nothing that is missing (direct coverage)
-          8 of those call only such methods, all the way down (transitive coverage)
-          8 of those call nothing that a class below could replace
+          11 need nothing that is missing (direct coverage)
+          9 of those call only such methods, all the way down (transitive coverage)
+          9 of those call nothing that a class below could replace
           What most methods hang on: with all that they call, in themselves, and how many it opens alone:
             3  1  3  try, catch and finally
             2  2  1  references to places
-            1  1  1  methods made from types
             1  1  1  sbyte, short and float
             1  1  0  System.Int32::ToString
           What to do next, each time what opens most: how many methods run then, and how many more that is:
-            11  +3  try, catch and finally
-            12  +1  references to places
-            13  +1  methods made from types
+            12  +3  try, catch and finally
+            13  +1  references to places
             14  +1  sbyte, short and float
             15  +1  System.Int32::ToString
           TXT
           test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
           # What it finds missing is what the compiler refuses.
           said="$(cd self; echo "Add-Type -Path 'net/Needs.dll'" | ./runspace | sed -n 's/^\(PSC> \)*\(Needs\.Half\.[A-Za-z]*\) \(stays out\|is not ready\): .*/\2/p' | sort | tr '\n' ' ')"
-          test "$said" = 'Needs.Half.Catch Needs.Half.Into Needs.Half.Join Needs.Half.Look Needs.Half.Same Needs.Half.Small '
+          test "$said" = 'Needs.Half.Catch Needs.Half.Into Needs.Half.Join Needs.Half.Look Needs.Half.Small '
           # Division without a sign, 200,000 pairs of every size.
           cat > self/net/needs.ps1 <<'PS'
           Add-Type -Path 'net/Needs.dll'
@@ -2804,7 +2802,7 @@ jobs:
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 33
           # Show-Missing against the compiler, method by method: here, and on two assemblies that come with PowerShell.
           test "$(cd self; echo "Test-Missing -Path 'net/Many.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '550 of 550 methods compile, and Show-Missing is wrong about 0'
-          test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '10 of 15 methods compile, and Show-Missing is wrong about 0'
+          test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '11 of 15 methods compile, and Show-Missing is wrong about 0'
           said="$(cd self; echo "Test-Missing -Path '$home/Newtonsoft.Json.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
           printf '%s\n' "$said"
           case "$said" in *' methods compile, and Show-Missing is wrong about 0') ;; *) exit 1;; esac
@@ -2854,6 +2852,191 @@ jobs:
           said="$(cd self; ./runspace < net/sites.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/sites.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 32
+
+          # Types and methods made from other types: each set of types has its own members, shared values and code, and an array of
+          # a class below is one of the class above too.
+          cat > self/net/made.cs <<'CS'
+          namespace Made {
+              public class Box<T> {
+                  public T Value; public static int Count; public static T Last; private T[] old = new T[4]; private int at;
+                  public Box(T value) { Value = value; Count++; Last = value; }
+                  public Box() { Count += 100; }
+                  public T Get() { return Value; } public T Swap(T other) { T was = Value; Value = other; old[at++ % 4] = was; return was; }
+                  public T Before(int back) { return old[(at - back) % 4]; } public int Kept() { return at; }
+                  public Box<T> Copy() { return new Box<T>(Value); } public Box<Box<T>> Wrap() { return new Box<Box<T>>(this); }
+                  public virtual string Name() { return "box"; } public object AsObject() { return Value; } public bool Is(object o) { return o is T; } public T Cast(object o) { return (T)o; }
+                  public Pair<T, U> With<U>(U other) { return new Pair<T, U>(Value, other); }
+              }
+              public class Pair<A, B> {
+                  public A First; public B Second; static Pair() { Begun = 7; } public static int Begun;
+                  public Pair(A first, B second) { First = first; Second = second; }
+                  public Pair<B, A> Turn() { return new Pair<B, A>(Second, First); }
+                  public class In { public A Left; public B Right; public int Two() { return 2; } }
+                  public In Inner() { In i = new In(); i.Left = First; i.Right = Second; return i; }
+              }
+              public class Named : Box<string> { public Named(string s) : base(s) { } public override string Name() { return "named " + Value; } public int Long() { return Value.Length; } }
+              public class Double<T> : Box<T> { public T Other; public Double(T a, T b) : base(a) { Other = b; } public override string Name() { return "double"; } public T Sum(bool first) { return first ? Value : Other; } }
+              public class Node<T> { public T Item; public Node<T> Next; public Node(T item, Node<T> next) { Item = item; Next = next; } }
+              public class Stack<T> {
+                  Node<T> top; public int Size; public void Push(T item) { top = new Node<T>(item, top); Size++; } public T Pop() { T item = top.Item; top = top.Next; Size--; return item; } public T[] All() { T[] all = new T[Size]; Node<T> at = top; for (int i = 0; i < all.Length; i++) { all[i] = at.Item; at = at.Next; } return all; }
+              }
+              public class Row<T> {
+                  T[] items = new T[2]; int count;
+                  public int Count { get { return count; } } public T this[int i] { get { return items[i]; } set { items[i] = value; } }
+                  public void Add(T item) { if (count == items.Length) { T[] more = new T[count * 2]; for (int i = 0; i < count; i++) more[i] = items[i]; items = more; } items[count++] = item; }
+              }
+              public class Only<T> where T : class { public T It; public bool None() { return It == null; } }
+              public class Values<T> where T : struct { public T It; }
+              public class Animal { public virtual string Say() { return "..."; } } public class Dog : Animal { public override string Say() { return "woof"; } }
+              public class Pen<T> where T : Animal { public T Pet; public Pen(T pet) { Pet = pet; } }
+              public class Use {
+                  public static T Same<T>(T v) { return v; } public static A First<A, B>(A a, B b) { return a; } public static T[] Three<T>(T a, T b, T c) { return new T[] { a, b, c }; }
+                  public static int Count<T>(T[] all) { return all.Length; } public static T Pick<T>(T[] all, int i) { return i < all.Length ? all[i] : Pick<T>(all, i - all.Length); }
+                  public static int Ints() { return Same<int>(5) + First<int, string>(6, "x") + Pick(new int[] { 1, 2, 3 }, 7); }
+                  public static string Texts() { return Same("a") + First("b", 5) + Pick(Three("x", "y", "z"), 1) + new Pair<int, string>(1, "p").Turn().First; }
+                  public static long Sum(int n) { Row<long> r = new Row<long>(); for (int i = 0; i < n; i++) r.Add(i * 3L); long s = 0; for (int i = 0; i < r.Count; i++) s += r[i]; return s; }
+                  public static double Halves(int n) { Stack<double> s = new Stack<double>(); for (int i = 0; i < n; i++) s.Push(i / 2.0); double all = 0; while (s.Size > 0) all += s.Pop(); return all; }
+                  public static int Deep(int n) { return Down<int>(n); } static int Down<T>(int n) { return n == 0 ? new Pair<T, T[]>(default(T), null).Inner().Two() : Down<T>(n - 1); }
+                  public static Box<int> Five() { return new Box<int>(5); } public static string Pens() { Pen<Dog> p = new Pen<Dog>(new Dog()); return p.Pet.Say(); }
+                  public static object Any() { return new Box<Box<string>>(new Box<string>("deep")); }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/made.cs) -OutputAssembly self/net/Made.dll -OutputType Library"
+          cat > self/net/lists.cs <<'CS'
+          namespace Lists {
+              public class Animal { public string Name = "a"; } public class Dog : Animal { public Dog() { Name = "d"; } }
+              public class Of {
+                  public static bool Objects(object o) { return o is object[]; } public static bool Animals(object o) { return o is Animal[]; } public static bool Dogs(object o) { return o is Dog[]; }
+                  public static bool Texts(object o) { return o is string[]; } public static bool Ints(object o) { return o is int[]; } public static bool Deep(object o) { return o is object[][]; } public static bool DeepDogs(object o) { return o is Animal[][]; }
+                  public static string All(object o) { string a = (Objects(o) ? "1" : "0") + (Animals(o) ? "1" : "0") + (Dogs(o) ? "1" : "0"); a = a + (Texts(o) ? "1" : "0"); return a + (Ints(o) ? "1" : "0") + (Deep(o) ? "1" : "0") + (DeepDogs(o) ? "1" : "0"); }
+                  public static object Make(int i) {
+                      if (i == 0) return new object[] { 1, "x" }; if (i == 1) return new Dog[] { new Dog() }; if (i == 2) return new Animal[2]; if (i == 3) return new string[] { "s" }; if (i == 4) return new int[3];
+                      if (i == 5) return new object[][] { new object[1] }; if (i == 6) return new Dog[][] { new Dog[1] }; if (i == 7) return new int[][] { new int[1] }; if (i == 8) return "text"; if (i == 9) return null; if (i == 10) return new Dog(); return i;
+                  }
+                  public static int Long(object o) { return ((object[])o).Length; } public static string First(object o) { Animal[] a = o as Animal[]; return a == null ? "none" : a[0].Name; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/lists.cs) -OutputAssembly self/net/Lists.dll -OutputType Library"
+          cat > self/net/made.ps1 <<'PS'
+          Add-Type -Path 'net/Made.dll'
+          $b=[Made.Box[int]]::new(5)
+          $b.Get()
+          $b.Swap(6)
+          $b.Value
+          $b.Before(1)
+          $b.Kept()
+          $b.Value=9
+          $b.Copy().Get()
+          [Made.Box[int]]::Count
+          [Made.Box[int]]::Last
+          $s=[Made.Box[string]]::new('hi')
+          $s.Get()
+          $s.Swap('ho')
+          $s.Get()+$s.Before(1)
+          [Made.Box[string]]::Count
+          [Made.Box[int]]::Count
+          [Made.Box[double]]::new().Get()
+          [Made.Box[double]]::Count
+          "$b"
+          "$s"
+          "$($b.Wrap())"
+          $b.Wrap().Get().Get()
+          $b.Name()
+          $b.AsObject()
+          $b.Is(5)
+          $b.Is('5')
+          $s.Is('5')
+          $b.Cast(3)
+          $p=[Made.Pair[int,string]]::new(1,'one')
+          $p.First
+          $p.Second
+          $q=$p.Turn()
+          $q.First
+          $q.Second
+          "$q"
+          [Made.Pair[int,string]]::Begun
+          $i=$p.Inner()
+          $i.Left
+          $i.Right
+          $i.Two()
+          "$i"
+          $n=[Made.Named]::new('rex')
+          $n.Name()
+          $n.Long()
+          $n.Get()
+          $n.Swap('max')
+          $n.Name()
+          $d=[Made.Double[double]]::new(1.5,2.5)
+          $d.Name()
+          $d.Sum($true)
+          $d.Sum($false)
+          $d.Other
+          $d.Get()
+          $k=[Made.Stack[string]]::new()
+          $k.Push('a')
+          $k.Push('b')
+          $k.Push('c')
+          $k.Pop()
+          $k.Size
+          $k.All()
+          $r=[Made.Row[object]]::new()
+          $r.Add(1)
+          $r.Add('two')
+          $r.Add(3.5)
+          $r.Count
+          $o=[Made.Only[string]]::new()
+          $o.None()
+          $o.It='x'
+          $o.None()
+          $v=[Made.Values[int]]::new()
+          $v.It=4
+          $v.It
+          [Made.Use]::Ints()
+          [Made.Use]::Texts()
+          [Made.Use]::Sum(1000)
+          [Made.Use]::Halves(100)
+          [Made.Use]::Five().Value
+          [Made.Use]::Pens()
+          "$([Made.Use]::Any())"
+          $w=[Made.Box[Made.Box[int]]]::new($b)
+          $w.Value.Value
+          [made.box[INT]]::new(4).Value
+          $x=[Made.Box[int[]]]::new(@(1,2,3))
+          $x.Value.Length
+          $x.Value
+          "$x"
+          $y=[Made.Pair[Made.Box[int],Made.Pair[string,double]]]::new($b,$null)
+          $y.First.Value
+          "$y"
+          function Peek($x){$x.Value}
+          Peek $b
+          Peek $s
+          Peek $w.Value
+          Add-Type -Path 'net/Lists.dll'
+          [Lists.Of]::All([Lists.Of]::Make(0))
+          [Lists.Of]::All([Lists.Of]::Make(1))
+          [Lists.Of]::All([Lists.Of]::Make(2))
+          [Lists.Of]::All([Lists.Of]::Make(3))
+          [Lists.Of]::All([Lists.Of]::Make(4))
+          [Lists.Of]::All([Lists.Of]::Make(5))
+          [Lists.Of]::All([Lists.Of]::Make(6))
+          [Lists.Of]::All([Lists.Of]::Make(7))
+          [Lists.Of]::All([Lists.Of]::Make(8))
+          [Lists.Of]::All([Lists.Of]::Make(9))
+          [Lists.Of]::All([Lists.Of]::Make(10))
+          [Lists.Of]::All([Lists.Of]::Make(11))
+          [Lists.Of]::All(@(1,'a'))
+          [Lists.Of]::All([int[]]@(1,2))
+          [Lists.Of]::Long([Lists.Of]::Make(1))
+          [Lists.Of]::Long([Lists.Of]::Make(7))
+          [Lists.Of]::First([Lists.Of]::Make(1))
+          [Lists.Of]::First([Lists.Of]::Make(3))
+          PS
+          said="$(cd self; ./runspace < net/made.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/made.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 90
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
