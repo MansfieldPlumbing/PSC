@@ -12125,6 +12125,8 @@ class ScriptFunction{
     [ScriptTypeReference[]]$ParameterTypes
     # What a call that leaves a parameter out gives it, or nothing.
     [ScriptNode[]]$Defaults
+    # Whether it hands on what it leaves as it goes, and has no result.
+    [bool]$Leaves
     # The places of the functions it calls.
     [int[]]$Calls
     [int]$At
@@ -12234,6 +12236,10 @@ class ScriptShell{
     [long[]]$Above
     # For a class that stands for a number behind [object]: where the parts stand that turn the number into each other kind.
     [long[]]$Boxes
+    # What a function gives that left nothing, which is something else than $null where a sequence is made of it.
+    [long]$Nothing
+    # Where values go that a function leaves: the array of one that holds the last of them, or 0 for the prompt itself.
+    [long[]]$Port
     # Where the service starts that works with what stands behind [object].
     [int]$ObjectEntry
     # How deep the stack goes below the front of a library or a program.
@@ -12303,6 +12309,9 @@ class ScriptDraft{
     [bool]$LooseResult
     # The variable, or : for the result, that just turned out to be one of them.
     [string]$Loosen
+    # What the call that follows leaves goes where the values of this code go, or is wanted one by one.
+    [bool]$Direct
+    [bool]$Raw
     # The function leaves more than one value. See Add-Left.
     [bool]$Leaves
     # What a line leaves is taken apart already.
@@ -38717,7 +38726,16 @@ function Read-List{
     # Values with commas between them are one array.
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
-    if((Get-Kind $reader) -eq 44){return Set-Fault $reader 'A comma in front is ready after return only.'}
+    if((Get-Kind $reader) -eq 44){
+        # A comma in front makes an array of the one value behind it.
+        if($null -ne $reader.Program){return Set-Fault $reader 'A comma in front is ready after return only.'}
+        [ScriptNode]$alone=New-Node 'List' $reader.From[$reader.At] 0
+        $alone.Name='comma'
+        $reader.At=$reader.At+1
+        $null=Skip-Lines $reader
+        $null=Add-Item $alone $null (Read-Unary $reader)
+        return Complete-Node $reader $alone
+    }
     [ScriptNode]$first=Read-Unary $reader
     if((Get-Kind $reader) -ne 44 -or $reader.Fault.Length -ne 0 -or $reader.Apart){return $first}
     [ScriptNode]$list=New-Node 'List' $first.From 0
@@ -38747,7 +38765,7 @@ function Read-Array{
         [ScriptNode]$value=Read-Value $reader
         $reader.Apart=$apart
         if($null -ne $value){
-            if($value.Form -ceq 'List'){$lists=$lists+1;$list.First=$value.First;$list.Name=''}
+            if($value.Form -ceq 'List' -and -not ($value.Name -ceq 'comma')){$lists=$lists+1;$list.First=$value.First;$list.Name=''}
             else{$last=Add-Item $list $last $value}
             $count=$count+1
             if($lists -gt 0 -and $count -gt 1){return Set-Fault $reader 'Inside @( ) this takes one list with commas, or one value on each line.'}
@@ -39822,6 +39840,8 @@ function Add-Boxes{
     [ScriptTypeReferenceKind[]]$kinds=Get-BoxKinds
     for([int]$i=0;$i -lt $kinds.Length;$i++){$null=New-Box $shell (New-Type $kinds[$i])}
     [ScriptLoose]::Shell=$shell
+    $shell.Port=[long[]]::new(1)
+    $shell.Nothing=Get-TextPlace $shell ''
     $shell.ObjectEntry=Add-Entry $shell (Get-PscNativeEntry 'Invoke-ObjectService')
     return $shell.DefinitionCount
 }
@@ -40008,11 +40028,31 @@ function Add-Unbox{
     $draft.Depth=$kept
     return Add-Step $draft 'label' 0 0 0L 4 $done
 }
+function Add-Settle{
+    # What a function gave that left nothing is $null from here on.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    if($null -eq $draft.Shell.Boxes){return 0}
+    [int]$some=New-Label $draft
+    $null=Add-Constant $draft 11 $draft.Shell.Nothing
+    $null=Add-Step $draft 'cmp64' 0 11 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $some
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    return Add-Step $draft 'label' 0 0 0L 4 $some
+}
+function Add-Port{
+    # Where values go: read it, or change it.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[string]$op,[int]$register)
+    $null=Add-Constant $draft 11 (Get-Place $draft.Shell $draft.Shell.Port)
+    return Add-Memory $draft $op $register 11 16
+}
 function Add-Narrow{
     # What a place refers to that says less, as one of this type. Nothing stays nothing.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$to)
     [int]$none=New-Label $draft
+    $null=Add-Settle $draft
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $none
     $null=Add-Of $draft $node $to (Add-Exit $draft 16 $node)
@@ -40924,6 +40964,16 @@ function Add-Same{
     [ScriptTypeReference]$right=Add-Expression $draft $node.Second
     $draft.Depth=$draft.Depth-1
     if($draft.Fault.Length -ne 0){return $null}
+    if((Test-Object $right) -and $null -ne $draft.Shell.Boxes){
+        # The value itself says what it is, and whether it is nothing.
+        [int]$level=$draft.Depth
+        $draft.Depth=$level+1
+        [ScriptNode]$near=New-Node 'Held' $node.First.From $node.First.Size
+        $near.Type=$left;$near.Value=[long]$kept
+        [ScriptTypeReference]$truth=Add-Loose $draft $node $name $near (New-Held $draft $node.Second $right)
+        $draft.Depth=$level
+        return $truth
+    }
     [bool]$first=(Test-Number $left) -or (Test-Enum $left) -or (Test-Type $left ([ScriptTypeReferenceKind]::Bool))
     [bool]$second=(Test-Number $right) -or (Test-Enum $right) -or (Test-Type $right ([ScriptTypeReferenceKind]::Bool))
     if($first -or $second){
@@ -41242,8 +41292,12 @@ function Add-Guard{
     [int]$base=$draft.Depth
     $guard.Base=$base;$guard.Finally=$finally;$guard.Outer=$draft.Guard
     $draft.Guard=$guard
-    $draft.Depth=$base+10
+    $draft.Depth=$base+11
     if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
+    if($null -ne $draft.Shell.Boxes){
+        $null=Add-Port $draft 'load64-base' 0
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+10)
+    }
     $null=Add-Cell $draft 'load64-base' 0 'Handler'
     $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
     $null=Add-Step $draft 'mov64' 0 4 0L 0 0
@@ -41286,6 +41340,11 @@ function Add-Arrival{
     $null=Add-Step $draft 'store64-stack' 2 2 0L 2 ($base+2)
     $null=Add-Step $draft 'store64-stack' 8 8 0L 2 ($base+3)
     $null=Add-Step $draft 'store64-stack' 9 9 0L 2 ($base+4)
+    if($null -ne $draft.Shell.Boxes){
+        # Values go again where they went when the try began.
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($guard.Base+10)
+        $null=Add-Port $draft 'store64-base' 0
+    }
     $null=Add-Cell $draft 'load64-base' 0 'Lowest'
     $null=Add-Lower $draft 0 ($guard.Base+3)
     $null=Add-Memory $draft 'store64-base' 0 15 16
@@ -41736,19 +41795,26 @@ function Add-List{
     if($null -ne $want){$type=Get-ItemType $want}
     [ScriptNode]$item=$node.First
     while($null -ne $item){
+        if($node.Name -ceq 'at' -and $null -eq $node.First.Next -and (Test-Leaving $draft $item.First)){
+            # The values that the function leaves are those of the array.
+            $draft.Raw=$true
+            [ScriptTypeReference]$given=Add-Expression $draft $item.First
+            if($null -ne $want -and $draft.Fault.Length -eq 0){$null=Convert-Kind $draft $node $given $want '';$given=$want}
+            return $given
+        }
         [ScriptTypeReference]$kind=Add-Expression $draft $item.First
         if($draft.Fault.Length -ne 0){return $null}
         if((Test-List $kind) -or ((Test-Object $kind) -and $node.Name -ceq 'at')){if($null -ne $draft.Shell.Boxes -and $node.Name -ceq 'at'){
             # @( ) around one value that may be an array: its values, or that one.
             if($null -ne $node.First.Next){return Set-DraftFault $draft $item 'One of several values in @( ) that is an array stands there with commas for now.'}
-            [int]$alone=-1
-            if($item.First.Form -ceq 'Call' -or $item.First.Form -ceq 'Invoke'){$alone=-2}
+
             [int]$kept=Keep-Value $draft
-            $null=Add-ObjectWork $draft $node 'copy' $kept (-1) $alone
+            $null=Add-ObjectWork $draft $node 'again' $kept (-1) (-1)
             $draft.Depth=$base
             [ScriptTypeReference]$copy=New-ListType (New-ClrType 'object')
             if($null -eq $want -or (Test-SameType $want $copy)){return $copy}
-            return Set-DraftFault $draft $node 'Values cannot change their type inside @( ) here yet.'
+            $null=Convert-Kind $draft $node $copy $want ''
+            return $want
         }}
         if($null -ne $draft.Shell.Boxes -and $null -eq $want){
             # Values of more than one type, or nothing, or an array: this holds anything.
@@ -41757,6 +41823,15 @@ function Add-List{
         }
         elseif(Test-List $kind){return Set-DraftFault $draft $item 'An array inside an array is not ready yet.'}
         $item.Type=$kind
+        if($null -ne $draft.Shell.Boxes -and $node.Name -ceq 'at' -and $null -eq $node.First.Next -and (Test-Type $kind ([ScriptTypeReferenceKind]::NoReferent)) -and -not ($item.First.Form -ceq 'None')){
+            # A call that gives nothing.
+            $null=Add-Constant $draft 0 0L
+            [ScriptTypeReference]$empty=New-ListType (New-ClrType 'object')
+            if($null -ne $want){$empty=$want}
+            $null=Add-New $draft $node $empty
+            $draft.Depth=$base
+            return $empty
+        }
         if($null -eq $want -and $null -eq $draft.Shell.Boxes){
             if($null -eq $type){$type=$kind}
             if(-not (Test-SameType $type $kind)){
@@ -41764,10 +41839,13 @@ function Add-List{
                 if((Test-Type $type ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $kind ([ScriptTypeReferenceKind]::F64))){$type=New-Type ([ScriptTypeReferenceKind]::F64)}else{$type=New-Type ([ScriptTypeReferenceKind]::I64)}
             }
         }
+        if(Test-Object $kind){$null=Add-Settle $draft}
         $null=Keep-Value $draft
         $count=$count+1
         $item=$item.Next
     }
+    # PowerShell makes an array of objects. Where nobody else gets to see it, the values keep their own form.
+    if($null -ne $draft.Shell.Boxes -and $null -eq $want -and $node.Value -ne 1L){$type=New-ClrType 'object'}
     if($null -eq $type -and $null -ne $draft.Shell.Boxes){$type=New-ClrType 'object'}
     if($null -eq $type){return Set-DraftFault $draft $node 'An empty array needs a type in front: [int[]]@().'}
     [ScriptTypeReference]$whole=New-ListType $type
@@ -41801,6 +41879,7 @@ function Add-Wanted{
 function Add-ForEach{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($node.First.Form -ceq 'List' -or ($node.First.Form -ceq 'Binary' -and $node.First.Name -ceq 'range')){$node.First.Value=1L}
     [ScriptTypeReference]$type=Add-Expression $draft $node.First
     if($draft.Fault.Length -ne 0){return 0}
     if($draft.Fault.Length -eq 0 -and ((Test-Pattern $draft.Shell $type 'PscNativeList') -or (Test-Pattern $draft.Shell $type 'PscNativeSet'))){
@@ -42068,6 +42147,11 @@ function Add-Range{
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
     $null=Add-Step $draft 'label' 0 0 0L 4 $done
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $array
+    if($node.Value -ne 1L -and $null -ne $draft.Shell.Boxes){
+        # Someone may put anything into it.
+        $type=New-ListType (New-ClrType 'object')
+        $null=Add-ObjectWork $draft $node 'all' $array (-1) (-1)
+    }
     $draft.Depth=$base
     return $type
 }
@@ -42116,39 +42200,51 @@ function Add-One{
     return Add-Step $draft 'label' 0 0 0L 4 $done
 }
 function Add-Left{
-    # The value in rax is one of several that this function leaves. They stand in a chain that a variable without a name holds.
+    # The value in rax is one that this function leaves. It goes on at once: to the prompt, which writes it, or behind the
+    # others in the array that the caller holds out.
     [OutputType([int])]
-    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$value,[ScriptTypeReference]$type,[bool]$whole)
-    $null=Convert-Kind $draft $node $type (New-ClrType 'object') ''
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$type,[bool]$whole)
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    $null=Convert-Kind $draft $node $type $object ''
     if($draft.Fault.Length -ne 0){return 0}
     [int]$base=$draft.Depth
     [int]$none=New-Label $draft
-    [int]$at=Find-Name $draft.Names $draft.NameCount '>'
+    [int]$holds=New-Label $draft
     [int]$kept=Keep-Value $draft
-    if($value.Form -ceq 'Call' -or $value.Form -ceq 'Invoke' -or $value.Form -ceq 'Shared'){
-        # A call that gives nothing leaves nothing.
-        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    if(Test-Object $type){
+        $null=Add-Constant $draft 11 $draft.Shell.Nothing
+        $null=Add-Step $draft 'cmp64' 0 11 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 $none
     }
-    $null=Add-Variable $draft 'load64-stack' 0 $at
+    $null=Add-Port $draft 'load64-base' 0
+    [int]$port=Keep-Value $draft
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $holds
+    $null=Add-ObjectWork $draft $node 'show' $kept (-1) (-1)
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $none
+    $null=Add-Step $draft 'label' 0 0 0L 4 $holds
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $port
+    $null=Add-Memory $draft 'load64-base' 0 0 16
     [int]$before=Keep-Value $draft
     [int]$mark=-1
     if($whole){$mark=-2}
     $null=Add-ObjectWork $draft $node 'leave' $before $kept $mark
-    $null=Add-Variable $draft 'store64-stack' 0 $at
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $port
+    $null=Add-Barrier $draft
+    $null=Add-Memory $draft 'store64-base' 2 0 16
     $draft.Depth=$base
     return Add-Step $draft 'label' 0 0 0L 4 $none
 }
-function Add-Out{
-    # All that this function left, as its result.
-    [OutputType([int])]
+function Test-Leaving{
+    # Whether this calls a function that hands on what it leaves.
+    [OutputType([bool])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
-    [int]$base=$draft.Depth
-    $null=Add-Variable $draft 'load64-stack' 0 (Find-Name $draft.Names $draft.NameCount '>')
-    [int]$kept=Keep-Value $draft
-    $null=Add-ObjectWork $draft $node 'out' $kept (-1) (-1)
-    $draft.Depth=$base
-    return $draft.Count
+    if($null -eq $draft.Shell.Boxes -or -not ($node.Form -ceq 'Call')){return $false}
+    if($null -ne $draft.Own){if($draft.Own.Name -eq $node.Name){return $draft.Leaves}}
+    [int]$place=Find-Function $draft.Shell $node.Name
+    if($place -lt 0){return $false}
+    return $draft.Shell.Functions[$place].Leaves
 }
 function Add-Far{
     # A member or a method of [object], whose class is known only while this runs. Each class that has one gets its own code.
@@ -42164,6 +42260,7 @@ function Add-Far{
     [int]$none=New-Label $draft
     [int]$count=Get-Count $values
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
+    $null=Add-Settle $draft
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     if($method){$null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)}else{$null=Add-Step $draft 'jz' 0 0 0L 5 $none}
     $null=Add-Kind $draft
@@ -42229,8 +42326,8 @@ function Add-Far{
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
         $null=Convert-Kind $draft $node $object (New-Type ([ScriptTypeReferenceKind]::Text)) ''
     }
-    if(-not $method -and (Test-Word $name 'Count')){$known=$true;$null=Add-ObjectWork $draft $node 'count' $kept (-1) (-1)}
-    if(-not $method -and (Test-Word $name 'Length')){$known=$true;$null=Add-ObjectWork $draft $node 'length' $kept (-1) (-1)}
+    if(-not $method -and (Test-Word $name 'Count')){$known=$true;$null=Add-ObjectWork $draft $node 'many' $kept (-1) (-1)}
+    if(-not $method -and (Test-Word $name 'Length')){$known=$true;$null=Add-ObjectWork $draft $node 'size' $kept (-1) (-1)}
     if($known){$null=Add-Step $draft 'store64-stack' 0 0 0L 2 $answer;$null=Add-Step $draft 'jmp' 0 0 0L 5 $done}
     else{$null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 24 $node)}
     $null=Add-Step $draft 'label' 0 0 0L 4 $none
@@ -43450,6 +43547,9 @@ function Add-Self{
 function Add-Call{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    [bool]$direct=$draft.Direct
+    [bool]$raw=$draft.Raw
+    $draft.Direct=$false;$draft.Raw=$false
     if($node.Name -eq 'Write-Host'){return Set-DraftFault $draft $node 'Write-Host gives no value.'}
     [ScriptShell]$shell=$draft.Shell
     if($shell.Support){if($node.Name -eq 'New-Text' -or $node.Name -eq 'Read-Unit' -or $node.Name -eq 'Write-Unit' -or $node.Name -eq 'Write-Byte' -or $node.Name -eq 'Write-Out'){return Add-Primitive $draft $node}}
@@ -43525,6 +43625,30 @@ function Add-Call{
         }
     }
     for([int]$i=0;$i -lt $count;$i++){if($filled[$i] -eq 0){return Set-DraftFault $draft $node ($callee.Name+' needs a value for '+$callee.Parameters[$i]+'.')}}
+    if($callee.Leaves -and -not $direct){
+        # What it leaves is gathered here. Values that went elsewhere before go there again afterwards.
+        [ScriptTypeReference]$many=New-ListType (New-ClrType 'object')
+        $null=Add-Port $draft 'load64-base' 0
+        [int]$before=Keep-Value $draft
+        $null=Add-Constant $draft 0 1L
+        $null=Add-New $draft $node $many
+        [int]$port=Keep-Value $draft
+        $null=Add-Port $draft 'store64-base' 0
+        [int]$above=$draft.Depth
+        $null=Add-Enter $draft $node $place $base $count
+        $draft.Depth=$above
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $before
+        $null=Add-Port $draft 'store64-base' 0
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $port
+        $null=Add-Memory $draft 'load64-base' 0 0 16
+        [int]$last=Keep-Value $draft
+        [string]$what='out'
+        if($raw){$what='each'}
+        $null=Add-ObjectWork $draft $node $what $last (-1) (-1)
+        $draft.Depth=$base
+        if($raw){return $many}
+        return New-ClrType 'object'
+    }
     $null=Add-Enter $draft $node $place $base $count
     if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     return $callee.Return
@@ -43600,6 +43724,7 @@ function Convert-Given{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
     if($draft.Fault.Length -ne 0){return 0}
+    if((Test-Object $from) -and (Test-Object $to)){return Add-Settle $draft}
     if((Test-Type $from ([ScriptTypeReferenceKind]::Text)) -and (Test-Type $to ([ScriptTypeReferenceKind]::Text))){if($null -ne $draft.Shell.Sources){return 0};return Add-Plain $draft $node}
     if((Test-Type $to ([ScriptTypeReferenceKind]::Bool)) -and -not (Test-Type $from ([ScriptTypeReferenceKind]::Bool))){return Convert-Kind $draft $node $from (New-Type ([ScriptTypeReferenceKind]::Bool)) ''}
     return Convert-Kind $draft $node $from $to ''
@@ -43841,6 +43966,11 @@ function Add-Assignment{
     if($at -ge 0){$want=$draft.Types[$at]}
     [ScriptTypeReference]$type=Add-Wanted $draft $node.First $want
     if($draft.Fault.Length -ne 0){return 0}
+    if($null -ne $draft.Shell.Boxes -and (Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)) -and -not ($node.First.Form -ceq 'None') -and $null -eq $node.Type){
+        # A call that gives nothing gives that.
+        $null=Add-Constant $draft 0 $draft.Shell.Nothing
+        $type=New-ClrType 'object'
+    }
     if(Test-Word $node.Name 'null'){return 0}
     # The value may have made it known.
     $at=Find-Place $draft $node
@@ -43998,16 +44128,18 @@ function Add-Statement{
         [bool]$empty=$draft.Maker -or (Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue))
         if($draft.Leaves){
             if($null -ne $node.First){
+                $draft.Direct=$node.Name.Length -eq 0 -and (Test-Leaving $draft $node.First)
                 [ScriptTypeReference]$last=Add-Expression $draft $node.First
                 if($draft.Fault.Length -ne 0){return 1}
-                if(-not (Test-Type $last ([ScriptTypeReferenceKind]::NoReferent)) -or $node.First.Form -ceq 'None'){$null=Add-Left $draft $node $node.First $last ($node.Name.Length -ne 0)}
+                if(-not (Test-Type $last ([ScriptTypeReferenceKind]::NoReferent)) -or $node.First.Form -ceq 'None'){$null=Add-Left $draft $node $last ($node.Name.Length -ne 0)}
             }
-            $null=Add-Out $draft $node
+            $null=Add-Step $draft 'xor32' 0 0 0L 0 0
             $null=Add-Leaving $draft
             return 1
         }
+        if($draft.Open -and $null -ne $node.First){if($node.Name.Length -ne 0 -or (Test-Leaving $draft $node.First)){$null=Set-Looser $draft $node '>' 'This leaves values one by one.';return 1}}
         if($null -eq $node.First -and $draft.Open -and (Test-Object $draft.Return)){
-            $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+            $null=Add-Constant $draft 0 $draft.Shell.Nothing
             $null=Add-Leaving $draft
             return 1
         }
@@ -44090,14 +44222,17 @@ function Add-Statement{
     }
     if($kind -ceq 'Call'){if($node.Name -eq 'Write-Host'){$null=Add-Write $draft $node;return 0}}
     if($draft.Line -and -not ($kind -ceq 'GiveBack')){
+        $draft.Direct=Test-Leaving $draft $node
         [ScriptTypeReference]$left=Add-Expression $draft $node
         return Add-Output $draft $node $left
     }
     # A method drops what a statement leaves, and a method that returns nothing leaves nothing anywhere.
     if($draft.Open -or $draft.Method -or $kind -ceq 'Invoke' -or $kind -ceq 'Shared' -or $kind -ceq 'Call' -or $kind -ceq 'Foreign'){
+        if($draft.Open -and -not $draft.Leaves -and ((Test-Leaving $draft $node) -or ($kind -ceq 'List' -and $node.Name -ceq 'comma'))){$null=Set-Looser $draft $node '>' 'This leaves values one by one.';return 0}
+        $draft.Direct=$draft.Leaves -and (Test-Leaving $draft $node)
         [ScriptTypeReference]$rest=Add-Expression $draft $node
-        if($draft.Method -or (Test-Type $rest ([ScriptTypeReferenceKind]::NoReferent)) -or $draft.Fault.Length -ne 0){return 0}
-        if($draft.Leaves){$null=Add-Left $draft $node $node $rest $false;return 0}
+        if($draft.Method -or ((Test-Type $rest ([ScriptTypeReferenceKind]::NoReferent)) -and -not ($kind -ceq 'None')) -or $draft.Fault.Length -ne 0){return 0}
+        if($draft.Leaves){$null=Add-Left $draft $node $rest $false;return 0}
         # The last thing a function leaves is its result.
         if($tail){return Add-Result $draft $node $rest}
         if($draft.Open){$null=Set-Looser $draft $node '>' 'This value would become output.';return 0}
@@ -44120,15 +44255,14 @@ function Add-Ending{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[int]$ended)
     if($draft.Leaves){
-        if($ended -ne 0){return 0}
         if($draft.End -lt 0){$draft.End=New-Label $draft}
-        return Add-Out $draft $node
+        return Add-Step $draft 'xor32' 0 0 0L 0 0
     }
     if($null -eq $draft.Return){$null=Set-Void $draft}
     if($ended -ne 0){return 0}
     if($draft.Open -and (Test-Object $draft.Return)){
         if($draft.End -lt 0){$draft.End=New-Label $draft}
-        return Add-Step $draft 'xor32' 0 0 0L 0 0
+        return Add-Constant $draft 0 $draft.Shell.Nothing
     }
     if($draft.Open -and -not (Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue))){$null=Set-Looser $draft $node ':' 'Some path through this function returns nothing.';return 0}
     if(-not (Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue))){$null=Set-DraftFault $draft $node 'Some path through this function returns nothing.';return 0}
@@ -47927,6 +48061,7 @@ function Get-Contract{
         if($i -gt 0){$text=$text+', '}
         $text=$text+'['+(Get-TypeWord $function.ParameterTypes[$i])+']$'+$function.Parameters[$i]
     }
+    if($function.Leaves){return $text+') -> values'}
     return $text+') -> '+(Get-TypeWord $function.Return)
 }
 
@@ -47968,6 +48103,7 @@ function Test-SameContract{
     [OutputType([bool])]
     param([ScriptFunction]$a,[ScriptFunction]$b)
     if(-not (Test-SameType $a.Return $b.Return)){return $false}
+    if($a.Leaves -ne $b.Leaves){return $false}
     if($a.Parameters.Length -ne $b.Parameters.Length){return $false}
     for([int]$i=0;$i -lt $a.Parameters.Length;$i++){if(-not (Test-SameType $a.ParameterTypes[$i] $b.ParameterTypes[$i])){return $false}}
     return $true
@@ -47996,6 +48132,8 @@ function Add-Function{
         $draft.Source=$text;$draft.Open=$null -eq $node.Type -and $null -ne $shell.Boxes;$draft.Tail=$true
         $own.Return=$node.Type
         if($draft.LooseResult){$own.Return=New-ClrType 'object'}
+        $own.Leaves=$draft.Leaves
+        if($draft.Leaves){$own.Return=New-Type ([ScriptTypeReferenceKind]::NoValue)}
         $draft.Own=$own;$draft.OwnPlace=$place;$draft.Return=$own.Return;$draft.ParameterCount=$count
         $parameter=$node.First
         for([int]$i=0;$i -lt $count;$i++){
@@ -48005,11 +48143,7 @@ function Add-Function{
             $null=Add-Name $draft $parameter $parameter.Type ($i+1)
             $parameter=$parameter.Next
         }
-        if($draft.Leaves){
-            [ScriptNode]$hidden=New-Node 'Variable' $node.From 0
-            $hidden.Name='>'
-            $null=Add-Name $draft $hidden (New-ClrType 'object') 0
-        }
+
         [int]$ended=Add-Statements $draft $node.Second
         $null=Add-Ending $draft $node $ended
         # Each round lets one more variable hold anything, so this ends.
@@ -48245,7 +48379,7 @@ function Set-Classes{
     param([ScriptShell]$shell)
     [int]$count=0
     for([int]$i=0;$i -lt $shell.NameCount;$i++){
-        if($shell.Touched[$i] -eq 0 -or $shell.Fixed[$i] -ne 0 -or $shell.Values[$i] -eq 0L -or -not ((Test-Definition $shell.Types[$i]) -or (Test-Object $shell.Types[$i]))){continue}
+        if($shell.Touched[$i] -eq 0 -or $shell.Fixed[$i] -ne 0 -or $shell.Values[$i] -eq 0L -or ($null -ne $shell.Boxes -and $shell.Values[$i] -eq $shell.Nothing) -or -not ((Test-Definition $shell.Types[$i]) -or (Test-Object $shell.Types[$i]))){continue}
         [ScriptTypeReference]$whole=Get-TrueType $shell $shell.Types[$i] $shell.Values[$i]
         if(Test-SameType $whole $shell.Types[$i]){continue}
         $shell.Types[$i]=$whole;$shell.Touched[$i]=2
@@ -48303,6 +48437,10 @@ function Invoke-Line{
         [ScriptTypeReference]$to=$node.Type
         if(-not $fixed -and $held -ge 0){if($shell.Fixed[$held] -ne 0){$to=$shell.Types[$held];$fixed=$true}}
         $type=Add-Wanted $draft $node.First $to
+        if($null -ne $shell.Boxes -and $draft.Fault.Length -eq 0 -and -not $fixed -and (Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)) -and -not ($node.First.Form -ceq 'None')){
+            $null=Add-Constant $draft 0 $shell.Nothing
+            $type=New-ClrType 'object'
+        }
         if($held -lt 0 -and $before -eq 256){$null=Set-DraftFault $draft $node 'The prompt holds 256 variables for now.'}
         if($fixed){$null=Convert-Given $draft $node $type $to;$type=$to}
         if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){
@@ -48329,6 +48467,7 @@ function Invoke-Line{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     [byte[]]$code=Complete-Draft $draft $node (Get-LineStub $shell 0)
     if($code.Length -gt 16000){$shell.NameCount=$before;[Console]::WriteLine('This line is too long for now.');return 0}
+    if($null -ne $shell.Port){$shell.Port[0]=0L}
     $null=Invoke-Draft $shell $draft $code $shell.Values
     $null=Limit-Names $shell $before
     $null=Set-Classes $shell
@@ -48353,7 +48492,8 @@ function Invoke-Line{
         else{$null=Write-Fault ($shell.Functions[$place].Name+': '+(Get-Reason $answer[1])) $shell.Functions[$place].Text ([int]$answer[2]) ([int]$answer[3])}
         return 0
     }
-    if($draft.Shown -and $answer[0] -ne 0L){
+    [bool]$none=$null -ne $shell.Boxes -and $answer[0] -eq $shell.Nothing
+    if($draft.Shown -and $answer[0] -ne 0L -and -not $none){
         # Now the line knows what it left, and shows that.
         [ScriptNode]$left=New-Node 'Number' $node.From $node.Size
         $left.Type=Get-TrueType $shell (New-ClrType 'object') $answer[0];$left.Value=$answer[0]
@@ -48363,7 +48503,7 @@ function Invoke-Line{
     [int]$mark=0
     if($fixed){$mark=1}
     # A variable without a type of its own knows what its object is, which may be more than was known before the line ran.
-    if($keep -and -not $fixed -and $answer[0] -ne 0L -and ((Test-Definition $type) -or (Test-Object $type))){
+    if($keep -and -not $fixed -and $answer[0] -ne 0L -and -not $none -and ((Test-Definition $type) -or (Test-Object $type))){
         [ScriptTypeReference]$whole=Get-TrueType $shell $type $answer[0]
         if((Test-Definition $whole) -or $null -ne $shell.Boxes){$type=$whole}
         if(Test-Box $shell $whole){$answer[0]=Read-Word $shell ($answer[0]+16L);$type=(Get-Definition $shell $whole).Item}
@@ -48737,6 +48877,7 @@ function Read-Loose{
 function Read-LooseAt{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[long]$address)
+    if($address -eq $shell.Nothing){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
     [int]$word=[int]((Read-PscNativeLong $address) -shr 32)
     [int]$low=$word -band 255
     if($low -eq 1){
@@ -48917,14 +49058,39 @@ function Get-LooseFlat{
     for([int]$i=0;$i -lt $count;$i++){$all[$i]=$flat[$i]}
     return ,$all
 }
+function New-LooseNone{
+    # No value at all.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell)
+    [ScriptLoose]$none=New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L
+    $none.Place=$shell.Nothing
+    return $none
+}
+function Show-Loose{
+    # Write each value on a line of its own.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[ScriptLoose]$value)
+    [ScriptLoose[]]$items=Get-LooseFlat $shell $value
+    for([int]$i=0;$i -lt $items.Length;$i++){
+        if($items[$i].Kind -eq [ScriptTypeReferenceKind]::NoReferent){continue}
+        [string]$text=ConvertTo-LooseText $items[$i]
+        if($null -eq $text){return New-LooseFault 'An object is shown only by a line of its own here yet.'}
+        [Console]::WriteLine($text)
+    }
+    return New-LooseNone $shell
+}
 function Get-LooseOutput{
     # What a function gives back. Each value it left stands in an array of two, behind the one before. An array among them gives
     # its values, one value is that value, and none is nothing.
     [OutputType([ScriptLoose])]
-    param([ScriptShell]$shell,[ScriptLoose]$last)
+    param([ScriptShell]$shell,[ScriptLoose]$last,[bool]$apart)
     [int]$parts=0
     [long]$at=$last.Bits
-    if($last.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $last}
+    if($last.Kind -eq [ScriptTypeReferenceKind]::NoReferent){
+        [ScriptLoose[]]$no=[ScriptLoose[]]::new(0)
+        if($apart){return New-LooseList $shell $no 0}
+        return New-LooseNone $shell
+    }
     while($at -ne 0L){$parts++;$at=Read-PscNativeLong ($at+16L)}
     [long[]]$places=[long[]]::new($parts)
     $at=$last.Bits
@@ -48937,7 +49103,8 @@ function Get-LooseOutput{
         [ScriptLoose[]]$items=Get-LooseItems $shell $one
         for([int]$k=0;$k -lt $items.Length;$k++){$all=Add-LooseItem $all $count $items[$k];$count++}
     }
-    if($count -eq 0){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+    if($apart){return New-LooseList $shell $all $count}
+    if($count -eq 0){return New-LooseNone $shell}
     if($count -eq 1){return $all[0]}
     return New-LooseList $shell $all $count
 }
@@ -48945,7 +49112,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','copy','count','length','text','one','leave','out','array')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -48991,8 +49158,8 @@ function Invoke-ObjectWork{
     if($name -ceq 'at'){return Get-LooseAt $shell $left $right}
     if($name -ceq 'put'){return Set-LooseAt $shell $left $right (Read-Loose $shell $third)}
     if($name -ceq 'array'){return ConvertTo-LooseArray $shell $left ([int]$third)}
-    if($name -ceq 'count'){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-LooseCount $left))}
-    if($name -ceq 'length'){
+    if($name -ceq 'many'){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-LooseCount $left))}
+    if($name -ceq 'size'){
         if($left.Kind -eq [ScriptTypeReferenceKind]::Text){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$left.Text.Length)}
         return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-LooseCount $left))
     }
@@ -49005,7 +49172,8 @@ function Invoke-ObjectWork{
         # An array on its way out of a function: none of its values is nothing, and one is that value.
         if(-not (Test-LooseList $left) -or (Get-LooseCount $left) -gt 1){return $left}
         [ScriptLoose[]]$items=Get-LooseItems $shell $left
-        if($items.Length -eq 0){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+        if($items.Length -eq 0){return New-LooseNone $shell}
+        if(Test-LooseList $items[0]){return New-LooseFault 'An array with one array in it does not leave a function here yet.'}
         return $items[0]
     }
     if($name -ceq 'leave'){
@@ -49019,11 +49187,13 @@ function Invoke-ObjectWork{
         }
         return New-LooseList $shell $pair 2
     }
-    if($name -ceq 'out'){return Get-LooseOutput $shell $left}
+    if($name -ceq 'out'){return Get-LooseOutput $shell $left $false}
+    if($name -ceq 'each'){return Get-LooseOutput $shell $left $true}
+    if($name -ceq 'show'){return Show-Loose $shell $left}
     if($name -ceq 'flat'){[ScriptLoose[]]$flat=Get-LooseFlat $shell $left;return New-LooseList $shell $flat $flat.Length}
     [ScriptLoose[]]$items=Get-LooseItems $shell $left
-    # @( ) around a variable that holds nothing is an array with nothing in it.
-    if($name -ceq 'copy' -and $third -eq 0L -and $left.Kind -eq [ScriptTypeReferenceKind]::NoReferent){$items=[ScriptLoose[]]::new(1);$items[0]=$left}
+    # @( ) around $null is an array with $null in it.
+    if($name -ceq 'again' -and $left.Place -ne $shell.Nothing -and $left.Kind -eq [ScriptTypeReferenceKind]::NoReferent){$items=[ScriptLoose[]]::new(1);$items[0]=$left}
     return New-LooseList $shell $items $items.Length
 }
 function ConvertTo-LooseText{
@@ -49551,7 +49721,7 @@ function Write-Loose{
     # The value as something that [object] refers to. The answer is its place.
     [OutputType([long])]
     param([ScriptShell]$shell,[ScriptLoose]$value)
-    if($value.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return 0L}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $value.Place}
     if($value.Place -ne 0L){return $value.Place}
     if($value.Kind -eq [ScriptTypeReferenceKind]::Source){return $value.Bits}
     if($value.Kind -eq [ScriptTypeReferenceKind]::Text){return Get-TextPlace $shell $value.Text}
