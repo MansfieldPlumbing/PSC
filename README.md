@@ -1,4 +1,6 @@
-# PSC
+# PSC: PowerShell Contracts
+
+PowerShell is not C. A contract is all you need.
 
 A single-file compiler and semantic development environment for typed PowerShell and SM source.
 
