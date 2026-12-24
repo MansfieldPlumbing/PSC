@@ -12853,6 +12853,401 @@ class PscApkSigner {
         return $result
     }
 }
+# Android binary XML (ResourceTypes.h; Pwsh New-BinaryAxmlManifest and
+# New-LauncherDrawableAxml, MIT): an RES_XML_TYPE document holding a UTF-16
+# string pool, a resource map, then namespace and element chunks. The caller
+# chooses the strings, their order and the resource ids; a name is the index
+# of its last occurrence in the pool.
+class PscAxmlAttribute {
+    [string]$Namespace
+    [string]$Name
+    [string]$Text
+    [byte]$Type
+    [uint]$Data
+    static [PscAxmlAttribute] Typed([string]$Namespace,[string]$Name,[byte]$Type,[uint]$Data){
+        [PscAxmlAttribute]$a=[PscAxmlAttribute]::new();$a.Namespace=$Namespace;$a.Name=$Name;$a.Type=$Type;$a.Data=$Data;return $a
+    }
+    # TYPE_STRING: the raw value and the data both name the string.
+    static [PscAxmlAttribute] String([string]$Namespace,[string]$Name,[string]$Value){
+        if($null -eq $Value){throw [ArgumentNullException]::new('Value')}
+        [PscAxmlAttribute]$a=[PscAxmlAttribute]::new();$a.Namespace=$Namespace;$a.Name=$Name;$a.Text=$Value;$a.Type=3;return $a
+    }
+}
+enum PscAxmlNodeKind { StartNamespace; EndNamespace; StartElement; EndElement }
+class PscAxmlNode {
+    [PscAxmlNodeKind]$Kind
+    [uint]$Line
+    [string]$Prefix
+    [string]$Uri
+    [string]$Name
+    [PscAxmlAttribute[]]$Attributes
+    static [PscAxmlNode] Namespace([PscAxmlNodeKind]$Kind,[string]$Prefix,[string]$Uri,[uint]$Line){
+        if($Kind -ne [PscAxmlNodeKind]::StartNamespace -and $Kind -ne [PscAxmlNodeKind]::EndNamespace){throw [ArgumentException]::new('Kind')}
+        [PscAxmlNode]$n=[PscAxmlNode]::new();$n.Kind=$Kind;$n.Prefix=$Prefix;$n.Uri=$Uri;$n.Line=$Line;return $n
+    }
+    static [PscAxmlNode] Start([string]$Name,[uint]$Line,[PscAxmlAttribute[]]$List){
+        [PscAxmlNode]$n=[PscAxmlNode]::new();$n.Kind=[PscAxmlNodeKind]::StartElement;$n.Name=$Name;$n.Line=$Line
+        if($null -eq $List){$List=[PscAxmlAttribute[]]::new(0)}
+        $n.Attributes=$List;return $n
+    }
+    static [PscAxmlNode] End([string]$Name,[uint]$Line){
+        [PscAxmlNode]$n=[PscAxmlNode]::new();$n.Kind=[PscAxmlNodeKind]::EndElement;$n.Name=$Name;$n.Line=$Line;return $n
+    }
+}
+class PscAxmlDocument {
+    # ResStringPool_header: UTF-16, no styles, padded to 4 bytes.
+    static [byte[]] StringPool([string[]]$Strings){
+        if($null -eq $Strings){throw [ArgumentNullException]::new('Strings')}
+        [Collections.Generic.List[byte]]$data=[Collections.Generic.List[byte]]::new()
+        [uint[]]$offsets=[uint[]]::new($Strings.Length)
+        for([int]$i=0;$i -lt $Strings.Length;$i++){
+            [string]$s=$Strings[$i]
+            if($s.Length -gt 0x7FFF){throw [ArgumentOutOfRangeException]::new('Strings')}
+            $offsets[$i]=[uint]$data.Count
+            $data.AddRange([BitConverter]::GetBytes([ushort]$s.Length))
+            $data.AddRange([Text.Encoding]::Unicode.GetBytes($s))
+            $data.Add(0);$data.Add(0)
+        }
+        while(($data.Count%4) -ne 0){$data.Add(0)}
+        [int]$start=28+4*$Strings.Length
+        [Collections.Generic.List[byte]]$chunk=[Collections.Generic.List[byte]]::new()
+        $chunk.AddRange([BitConverter]::GetBytes([ushort]1));$chunk.AddRange([BitConverter]::GetBytes([ushort]28))
+        $chunk.AddRange([BitConverter]::GetBytes([uint]($start+$data.Count)));$chunk.AddRange([BitConverter]::GetBytes([uint]$Strings.Length))
+        $chunk.AddRange([BitConverter]::GetBytes([uint]0));$chunk.AddRange([BitConverter]::GetBytes([uint]0))
+        $chunk.AddRange([BitConverter]::GetBytes([uint]$start));$chunk.AddRange([BitConverter]::GetBytes([uint]0))
+        for([int]$i=0;$i -lt $offsets.Length;$i++){$chunk.AddRange([BitConverter]::GetBytes($offsets[$i]))}
+        $chunk.AddRange($data)
+        return $chunk.ToArray()
+    }
+    static [int] Index([Collections.Generic.Dictionary[string,int]]$Pool,[string]$Value){
+        # PowerShell passes `$null to a string parameter as ''; both mean none.
+        if([string]::IsNullOrEmpty($Value)){return -1}
+        [int]$at=0
+        if(!$Pool.TryGetValue($Value,[ref]$at)){throw [ArgumentException]::new("'$Value' is not in the string pool.")}
+        return $at
+    }
+    static [byte[]] Write([string[]]$Strings,[uint[]]$ResourceIds,[PscAxmlNode[]]$Nodes){
+        if($null -eq $ResourceIds){$ResourceIds=[uint[]]::new(0)}
+        if($null -eq $Nodes -or $Nodes.Length -eq 0){throw [ArgumentException]::new('A document needs nodes.')}
+        [Collections.Generic.Dictionary[string,int]]$pool=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $Strings.Length;$i++){$pool[$Strings[$i]]=$i}
+        [byte[]]$poolChunk=[PscAxmlDocument]::StringPool($Strings)
+        [Collections.Generic.List[byte]]$b=[Collections.Generic.List[byte]]::new()
+        $b.AddRange([BitConverter]::GetBytes([ushort]0x0180));$b.AddRange([BitConverter]::GetBytes([ushort]8))
+        $b.AddRange([BitConverter]::GetBytes([uint](8+4*$ResourceIds.Length)))
+        for([int]$i=0;$i -lt $ResourceIds.Length;$i++){$b.AddRange([BitConverter]::GetBytes($ResourceIds[$i]))}
+        for([int]$i=0;$i -lt $Nodes.Length;$i++){
+            [PscAxmlNode]$n=$Nodes[$i]
+            if($n.Kind -eq [PscAxmlNodeKind]::StartNamespace -or $n.Kind -eq [PscAxmlNodeKind]::EndNamespace){
+                [ushort]$type=0x0100
+                if($n.Kind -eq [PscAxmlNodeKind]::EndNamespace){$type=0x0101}
+                $b.AddRange([BitConverter]::GetBytes($type));$b.AddRange([BitConverter]::GetBytes([ushort]16));$b.AddRange([BitConverter]::GetBytes([uint]24))
+                $b.AddRange([BitConverter]::GetBytes($n.Line));$b.AddRange([BitConverter]::GetBytes([uint]0xFFFFFFFFu))
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Prefix)))
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Uri)))
+                continue
+            }
+            if($n.Kind -eq [PscAxmlNodeKind]::EndElement){
+                $b.AddRange([BitConverter]::GetBytes([ushort]0x0103));$b.AddRange([BitConverter]::GetBytes([ushort]16));$b.AddRange([BitConverter]::GetBytes([uint]24))
+                $b.AddRange([BitConverter]::GetBytes($n.Line));$b.AddRange([BitConverter]::GetBytes([uint]0xFFFFFFFFu))
+                $b.AddRange([BitConverter]::GetBytes([int]-1));$b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Name)))
+                continue
+            }
+            [int]$count=$n.Attributes.Length
+            $b.AddRange([BitConverter]::GetBytes([ushort]0x0102));$b.AddRange([BitConverter]::GetBytes([ushort]16));$b.AddRange([BitConverter]::GetBytes([uint](36+20*$count)))
+            $b.AddRange([BitConverter]::GetBytes($n.Line));$b.AddRange([BitConverter]::GetBytes([uint]0xFFFFFFFFu))
+            $b.AddRange([BitConverter]::GetBytes([int]-1));$b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Name)))
+            $b.AddRange([BitConverter]::GetBytes([ushort]20));$b.AddRange([BitConverter]::GetBytes([ushort]20));$b.AddRange([BitConverter]::GetBytes([ushort]$count))
+            $b.AddRange([BitConverter]::GetBytes([ushort]0));$b.AddRange([BitConverter]::GetBytes([ushort]0));$b.AddRange([BitConverter]::GetBytes([ushort]0))
+            for([int]$k=0;$k -lt $count;$k++){
+                [PscAxmlAttribute]$a=$n.Attributes[$k]
+                [int]$raw=-1;[uint]$data=$a.Data
+                if($null -ne $a.Text){$raw=[PscAxmlDocument]::Index($pool,$a.Text);$data=[uint]$raw}
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$a.Namespace)))
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$a.Name)))
+                $b.AddRange([BitConverter]::GetBytes($raw))
+                $b.AddRange([BitConverter]::GetBytes([ushort]8));$b.Add(0);$b.Add($a.Type)
+                $b.AddRange([BitConverter]::GetBytes($data))
+            }
+        }
+        [Collections.Generic.List[byte]]$document=[Collections.Generic.List[byte]]::new()
+        $document.AddRange([BitConverter]::GetBytes([ushort]0x0003));$document.AddRange([BitConverter]::GetBytes([ushort]8))
+        $document.AddRange([BitConverter]::GetBytes([uint](8+$poolChunk.Length+$b.Count)))
+        $document.AddRange($poolChunk);$document.AddRange($b)
+        return $document.ToArray()
+    }
+}
+# Dalvik executable for one class (dex 039; Pwsh New-JavaPeerDex and
+# ConvertTo-DexImage, MIT). A pool collects strings, types, prototypes and
+# method references and sorts them as the format requires, so the caller can
+# encode instructions against final indices before the image is written.
+class PscDexProto {
+    [string]$Shorty
+    [string]$Return
+    [string[]]$Parameters
+    static [PscDexProto] Create([string]$Shorty,[string]$Return,[string[]]$Types){
+        if($null -eq $Types){$Types=[string[]]::new(0)}
+        [PscDexProto]$p=[PscDexProto]::new();$p.Shorty=$Shorty;$p.Return=$Return;$p.Parameters=$Types;return $p
+    }
+    [string] Key(){return $this.Return+'('+[string]::Join(',',$this.Parameters)+')'}
+}
+class PscDexMethodRef {
+    [string]$Class
+    [string]$Name
+    [PscDexProto]$Proto
+    static [PscDexMethodRef] Create([string]$Class,[string]$Name,[PscDexProto]$Proto){
+        [PscDexMethodRef]$m=[PscDexMethodRef]::new();$m.Class=$Class;$m.Name=$Name;$m.Proto=$Proto;return $m
+    }
+    [string] Key(){return $this.Class+'->'+$this.Name+$this.Proto.Key()}
+}
+class PscDexCode {
+    [ushort]$Registers
+    [ushort]$Ins
+    [ushort]$Outs
+    [byte[]]$Insns
+    static [PscDexCode] Create([ushort]$Registers,[ushort]$Ins,[ushort]$Outs,[byte[]]$Insns){
+        if($null -eq $Insns -or ($Insns.Length%2) -ne 0){throw [ArgumentException]::new('Dalvik code is whole 16-bit units.')}
+        [PscDexCode]$c=[PscDexCode]::new();$c.Registers=$Registers;$c.Ins=$Ins;$c.Outs=$Outs;$c.Insns=$Insns;return $c
+    }
+}
+class PscDexClassMethod {
+    [PscDexMethodRef]$Method
+    [uint]$AccessFlags
+    [bool]$Direct
+    [PscDexCode]$Code
+    static [PscDexClassMethod] Create([PscDexMethodRef]$Method,[uint]$AccessFlags,[bool]$Direct,[PscDexCode]$Code){
+        [PscDexClassMethod]$m=[PscDexClassMethod]::new();$m.Method=$Method;$m.AccessFlags=$AccessFlags;$m.Direct=$Direct;$m.Code=$Code;return $m
+    }
+}
+class PscDexPool {
+    [Collections.Generic.Dictionary[string,int]]$StringSet=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    [Collections.Generic.Dictionary[string,int]]$TypeSet=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    [Collections.Generic.List[PscDexProto]]$Protos=[Collections.Generic.List[PscDexProto]]::new()
+    [Collections.Generic.List[PscDexMethodRef]]$Methods=[Collections.Generic.List[PscDexMethodRef]]::new()
+    [string[]]$SortedStrings
+    [string[]]$SortedTypes
+    [PscDexProto[]]$SortedProtos
+    [PscDexMethodRef[]]$SortedMethods
+    [Collections.Generic.Dictionary[string,int]]$StringAt
+    [Collections.Generic.Dictionary[string,int]]$TypeAt
+    [Collections.Generic.Dictionary[string,int]]$ProtoAt
+    [Collections.Generic.Dictionary[string,int]]$MethodAt
+    [void] Open(){if($null -ne $this.SortedStrings){throw [InvalidOperationException]::new('The pool is sealed.')}}
+    [void] AddString([string]$Value){$this.Open();$null=$this.StringSet.TryAdd($Value,0)}
+    [void] AddType([string]$Descriptor){$this.Open();$null=$this.TypeSet.TryAdd($Descriptor,0);$this.AddString($Descriptor)}
+    [void] AddProto([PscDexProto]$Proto){
+        $this.Open()
+        for([int]$i=0;$i -lt $this.Protos.Count;$i++){if($this.Protos[$i].Key() -ceq $Proto.Key()){return}}
+        $this.Protos.Add($Proto);$this.AddString($Proto.Shorty);$this.AddType($Proto.Return)
+        for([int]$i=0;$i -lt $Proto.Parameters.Length;$i++){$this.AddType($Proto.Parameters[$i])}
+    }
+    [void] AddMethod([PscDexMethodRef]$Method){
+        $this.Open()
+        for([int]$i=0;$i -lt $this.Methods.Count;$i++){if($this.Methods[$i].Key() -ceq $Method.Key()){return}}
+        $this.Methods.Add($Method);$this.AddType($Method.Class);$this.AddString($Method.Name);$this.AddProto($Method.Proto)
+    }
+    # -1, 0 or 1 for two type lists: element by element, a prefix first.
+    [int] CompareTypes([string[]]$A,[string[]]$B){
+        [int]$n=[Math]::Min($A.Length,$B.Length)
+        for([int]$i=0;$i -lt $n;$i++){
+            [int]$c=$this.TypeAt[$A[$i]].CompareTo($this.TypeAt[$B[$i]])
+            if($c -ne 0){return $c}
+        }
+        return $A.Length.CompareTo($B.Length)
+    }
+    [void] Seal(){
+        $this.Open()
+        [string[]]$strings=[string[]]::new($this.StringSet.Count);$this.StringSet.Keys.CopyTo($strings,0)
+        [Array]::Sort($strings,[StringComparer]::Ordinal)
+        $this.StringAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $strings.Length;$i++){$this.StringAt.Add($strings[$i],$i)}
+        # Types follow their descriptors' string order.
+        [string[]]$types=[string[]]::new($this.TypeSet.Count);$this.TypeSet.Keys.CopyTo($types,0)
+        [Array]::Sort($types,[StringComparer]::Ordinal)
+        $this.TypeAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $types.Length;$i++){$this.TypeAt.Add($types[$i],$i)}
+        [PscDexProto[]]$protoOrder=$this.Protos.ToArray()
+        for([int]$i=1;$i -lt $protoOrder.Length;$i++){
+            [PscDexProto]$p=$protoOrder[$i];[int]$j=$i-1
+            while($j -ge 0){
+                [int]$c=$this.TypeAt[$protoOrder[$j].Return].CompareTo($this.TypeAt[$p.Return])
+                if($c -eq 0){$c=$this.CompareTypes($protoOrder[$j].Parameters,$p.Parameters)}
+                if($c -le 0){break}
+                $protoOrder[$j+1]=$protoOrder[$j];$j--
+            }
+            $protoOrder[$j+1]=$p
+        }
+        $this.ProtoAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $protoOrder.Length;$i++){$this.ProtoAt.Add($protoOrder[$i].Key(),$i)}
+        [PscDexMethodRef[]]$methodOrder=$this.Methods.ToArray()
+        for([int]$i=1;$i -lt $methodOrder.Length;$i++){
+            [PscDexMethodRef]$m=$methodOrder[$i];[int]$j=$i-1
+            while($j -ge 0){
+                [PscDexMethodRef]$o=$methodOrder[$j]
+                [int]$c=$this.TypeAt[$o.Class].CompareTo($this.TypeAt[$m.Class])
+                if($c -eq 0){$c=$this.StringAt[$o.Name].CompareTo($this.StringAt[$m.Name])}
+                if($c -eq 0){$c=$this.ProtoAt[$o.Proto.Key()].CompareTo($this.ProtoAt[$m.Proto.Key()])}
+                if($c -le 0){break}
+                $methodOrder[$j+1]=$methodOrder[$j];$j--
+            }
+            $methodOrder[$j+1]=$m
+        }
+        $this.MethodAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $methodOrder.Length;$i++){$this.MethodAt.Add($methodOrder[$i].Key(),$i)}
+        $this.SortedTypes=$types;$this.SortedProtos=$protoOrder;$this.SortedMethods=$methodOrder
+        $this.SortedStrings=$strings
+    }
+    [int] StringIndex([string]$Value){return $this.StringAt[$Value]}
+    [int] TypeIndex([string]$Descriptor){return $this.TypeAt[$Descriptor]}
+    [int] MethodIndex([PscDexMethodRef]$Method){return $this.MethodAt[$Method.Key()]}
+}
+class PscDexImage {
+    static [void] U16([Collections.Generic.List[byte]]$B,[int]$Value){$B.Add([byte]($Value -band 0xFF));$B.Add([byte](($Value -shr 8) -band 0xFF))}
+    static [void] U32([Collections.Generic.List[byte]]$B,[long]$Value){for([int]$i=0;$i -lt 4;$i++){$B.Add([byte](($Value -shr (8*$i)) -band 0xFF))}}
+    static [void] Uleb([Collections.Generic.List[byte]]$B,[long]$Value){
+        if($Value -lt 0){throw [ArgumentOutOfRangeException]::new('Value')}
+        do{[byte]$next=[byte]($Value -band 0x7F);$Value=$Value -shr 7;if($Value -ne 0){$next=$next -bor 0x80};$B.Add($next)}while($Value -ne 0)
+    }
+    static [int] Align([Collections.Generic.List[byte]]$B,[int]$Base,[int]$Boundary){
+        while((($Base+$B.Count)%$Boundary) -ne 0){$B.Add(0)}
+        return $Base+$B.Count
+    }
+    static [uint] Adler32([byte[]]$Bytes,[int]$At,[int]$Count){
+        [uint]$a=1;[uint]$s=0
+        for([int]$i=$At;$i -lt $At+$Count;$i++){$a=($a+$Bytes[$i])%65521u;$s=($s+$a)%65521u}
+        return ($s -shl 16) -bor $a
+    }
+    # One class: Self extends Super and implements Interfaces. Methods are the
+    # class's own; code items are written in their order, class data sorts
+    # them by method index, direct methods first.
+    static [byte[]] Write([PscDexPool]$Pool,[string]$Self,[uint]$ClassFlags,[string]$Super,[string[]]$Interfaces,[PscDexClassMethod[]]$Methods){
+        if($null -eq $Pool.SortedStrings){throw [InvalidOperationException]::new('Seal the pool before writing.')}
+        if($null -eq $Interfaces){$Interfaces=[string[]]::new(0)}
+        [int]$stringCount=$Pool.SortedStrings.Length;[int]$typeCount=$Pool.SortedTypes.Length
+        [int]$protoCount=$Pool.SortedProtos.Length;[int]$methodCount=$Pool.SortedMethods.Length
+        [int]$headerSize=112;[int]$stringIds=$headerSize;[int]$typeIds=$stringIds+4*$stringCount
+        [int]$protoIds=$typeIds+4*$typeCount;[int]$methodIds=$protoIds+12*$protoCount
+        [int]$classDefs=$methodIds+8*$methodCount;[int]$dataAt=$classDefs+32
+        [Collections.Generic.List[byte]]$d=[Collections.Generic.List[byte]]::new()
+        [Collections.Generic.Dictionary[string,int]]$lists=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        [int]$listCount=0;[int]$firstList=0
+        for([int]$i=0;$i -lt $protoCount;$i++){
+            [PscDexProto]$p=$Pool.SortedProtos[$i]
+            if($p.Parameters.Length -eq 0){continue}
+            [string]$key=[string]::Join(',',$p.Parameters)
+            if($lists.ContainsKey($key)){continue}
+            [int]$at=[PscDexImage]::Align($d,$dataAt,4)
+            if($listCount -eq 0){$firstList=$at}
+            [PscDexImage]::U32($d,$p.Parameters.Length)
+            for([int]$k=0;$k -lt $p.Parameters.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($p.Parameters[$k]))}
+            $lists.Add($key,$at);$listCount++
+        }
+        [int]$interfacesAt=0
+        if($Interfaces.Length -gt 0){
+            $interfacesAt=[PscDexImage]::Align($d,$dataAt,4)
+            if($listCount -eq 0){$firstList=$interfacesAt}
+            [PscDexImage]::U32($d,$Interfaces.Length)
+            for([int]$k=0;$k -lt $Interfaces.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($Interfaces[$k]))}
+            $listCount++
+        }
+        [int[]]$stringData=[int[]]::new($stringCount)
+        for([int]$i=0;$i -lt $stringCount;$i++){
+            $stringData[$i]=$dataAt+$d.Count
+            [string]$value=$Pool.SortedStrings[$i]
+            [PscDexImage]::Uleb($d,$value.Length)
+            $d.AddRange([Text.Encoding]::UTF8.GetBytes($value));$d.Add(0)
+        }
+        [int[]]$codeAt=[int[]]::new($Methods.Length);[int]$codeCount=0;[int]$firstCode=0
+        for([int]$i=0;$i -lt $Methods.Length;$i++){
+            [PscDexCode]$c=$Methods[$i].Code
+            if($null -eq $c){continue}
+            [int]$at=[PscDexImage]::Align($d,$dataAt,4)
+            if($codeCount -eq 0){$firstCode=$at}
+            [PscDexImage]::U16($d,$c.Registers);[PscDexImage]::U16($d,$c.Ins);[PscDexImage]::U16($d,$c.Outs)
+            [PscDexImage]::U16($d,0);[PscDexImage]::U32($d,0);[PscDexImage]::U32($d,$c.Insns.Length -shr 1)
+            $d.AddRange($c.Insns)
+            $codeAt[$i]=$at;$codeCount++
+        }
+        [int]$classData=$dataAt+$d.Count
+        [Collections.Generic.List[int]]$direct=[Collections.Generic.List[int]]::new()
+        [Collections.Generic.List[int]]$virtual=[Collections.Generic.List[int]]::new()
+        for([int]$i=0;$i -lt $Methods.Length;$i++){
+            if($Methods[$i].Method.Class -cne $Self){throw [ArgumentException]::new('A class method must belong to the class.')}
+            if($Methods[$i].Direct){$direct.Add($i)}else{$virtual.Add($i)}
+        }
+        [PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,$direct.Count);[PscDexImage]::Uleb($d,$virtual.Count)
+        for([int]$g=0;$g -lt 2;$g++){
+            [Collections.Generic.List[int]]$group=$direct
+            if($g -eq 1){$group=$virtual}
+            [int[]]$order=$group.ToArray()
+            for([int]$i=1;$i -lt $order.Length;$i++){
+                [int]$v=$order[$i];[int]$j=$i-1
+                while($j -ge 0 -and $Pool.MethodIndex($Methods[$order[$j]].Method) -gt $Pool.MethodIndex($Methods[$v].Method)){$order[$j+1]=$order[$j];$j--}
+                $order[$j+1]=$v
+            }
+            [int]$previous=0
+            for([int]$i=0;$i -lt $order.Length;$i++){
+                [PscDexClassMethod]$m=$Methods[$order[$i]]
+                [int]$index=$Pool.MethodIndex($m.Method)
+                [PscDexImage]::Uleb($d,$index-$previous);$previous=$index
+                [PscDexImage]::Uleb($d,$m.AccessFlags)
+                [int]$code=0
+                if($null -ne $m.Code){$code=$codeAt[$order[$i]]}
+                [PscDexImage]::Uleb($d,$code)
+            }
+        }
+        [int]$mapAt=[PscDexImage]::Align($d,$dataAt,4)
+        [Collections.Generic.List[long[]]]$map=[Collections.Generic.List[long[]]]::new()
+        $map.Add([long[]]@(0x0000,1,0));$map.Add([long[]]@(0x0001,$stringCount,$stringIds));$map.Add([long[]]@(0x0002,$typeCount,$typeIds))
+        $map.Add([long[]]@(0x0003,$protoCount,$protoIds));$map.Add([long[]]@(0x0005,$methodCount,$methodIds));$map.Add([long[]]@(0x0006,1,$classDefs))
+        $map.Add([long[]]@(0x2002,$stringCount,$stringData[0]))
+        if($codeCount -gt 0){$map.Add([long[]]@(0x2001,$codeCount,$firstCode))}
+        $map.Add([long[]]@(0x2000,1,$classData));$map.Add([long[]]@(0x1000,1,$mapAt))
+        if($listCount -gt 0){$map.Add([long[]]@(0x1001,$listCount,$firstList))}
+        [long[][]]$entries=$map.ToArray()
+        for([int]$i=1;$i -lt $entries.Length;$i++){
+            [long[]]$e=$entries[$i];[int]$j=$i-1
+            while($j -ge 0 -and $entries[$j][2] -gt $e[2]){$entries[$j+1]=$entries[$j];$j--}
+            $entries[$j+1]=$e
+        }
+        [PscDexImage]::U32($d,$entries.Length)
+        for([int]$i=0;$i -lt $entries.Length;$i++){
+            [PscDexImage]::U16($d,[int]$entries[$i][0]);[PscDexImage]::U16($d,0);[PscDexImage]::U32($d,$entries[$i][1]);[PscDexImage]::U32($d,$entries[$i][2])
+        }
+        [Collections.Generic.List[byte]]$h=[Collections.Generic.List[byte]]::new()
+        $h.AddRange([byte[]]@(0x64,0x65,0x78,0x0A,0x30,0x33,0x39,0x00))
+        [PscDexImage]::U32($h,0);$h.AddRange([byte[]]::new(20))
+        [PscDexImage]::U32($h,$dataAt+$d.Count);[PscDexImage]::U32($h,$headerSize);[PscDexImage]::U32($h,0x12345678)
+        [PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,$mapAt)
+        [PscDexImage]::U32($h,$stringCount);[PscDexImage]::U32($h,$stringIds);[PscDexImage]::U32($h,$typeCount);[PscDexImage]::U32($h,$typeIds)
+        [PscDexImage]::U32($h,$protoCount);[PscDexImage]::U32($h,$protoIds);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0)
+        [PscDexImage]::U32($h,$methodCount);[PscDexImage]::U32($h,$methodIds);[PscDexImage]::U32($h,1);[PscDexImage]::U32($h,$classDefs)
+        [PscDexImage]::U32($h,$d.Count);[PscDexImage]::U32($h,$dataAt)
+        for([int]$i=0;$i -lt $stringCount;$i++){[PscDexImage]::U32($h,$stringData[$i])}
+        for([int]$i=0;$i -lt $typeCount;$i++){[PscDexImage]::U32($h,$Pool.StringIndex($Pool.SortedTypes[$i]))}
+        for([int]$i=0;$i -lt $protoCount;$i++){
+            [PscDexProto]$p=$Pool.SortedProtos[$i]
+            [PscDexImage]::U32($h,$Pool.StringIndex($p.Shorty));[PscDexImage]::U32($h,$Pool.TypeIndex($p.Return))
+            [int]$list=0
+            if($p.Parameters.Length -gt 0){$list=$lists[[string]::Join(',',$p.Parameters)]}
+            [PscDexImage]::U32($h,$list)
+        }
+        for([int]$i=0;$i -lt $methodCount;$i++){
+            [PscDexMethodRef]$ref=$Pool.SortedMethods[$i]
+            [PscDexImage]::U16($h,$Pool.TypeIndex($ref.Class));[PscDexImage]::U16($h,$Pool.ProtoAt[$ref.Proto.Key()]);[PscDexImage]::U32($h,$Pool.StringIndex($ref.Name))
+        }
+        [PscDexImage]::U32($h,$Pool.TypeIndex($Self));[PscDexImage]::U32($h,$ClassFlags);[PscDexImage]::U32($h,$Pool.TypeIndex($Super))
+        [PscDexImage]::U32($h,$interfacesAt);[PscDexImage]::U32($h,0xFFFFFFFFL);[PscDexImage]::U32($h,0)
+        [PscDexImage]::U32($h,$classData);[PscDexImage]::U32($h,0)
+        if($h.Count -ne $dataAt){throw [InvalidOperationException]::new('The DEX header and id tables do not end where the data begins.')}
+        $h.AddRange($d)
+        [byte[]]$image=$h.ToArray()
+        [byte[]]$tail=[byte[]]::new($image.Length-32);[Array]::Copy($image,32,$tail,0,$tail.Length)
+        [Array]::Copy([Security.Cryptography.SHA1]::HashData($tail),0,$image,12,20)
+        [Array]::Copy([BitConverter]::GetBytes([PscDexImage]::Adler32($image,12,$image.Length-12)),0,$image,8,4)
+        return $image
+    }
+}
 
 class PscElfExport {
     [string]$Name
@@ -15350,6 +15745,8 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('PieceTable','PscPieceTable',@('PscDocumentPiece','PscDocumentEdit','PscDocumentGroup','PscPieceTable'),@())
     [PscFacultyUnit]::new('ZipArchive','PscZipArchive',@('PscZipEntry','PscZipRecord','PscZipArchive'),@())
     [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@())
+    [PscFacultyUnit]::new('BinaryXml','PscAxmlDocument',@('PscAxmlAttribute','PscAxmlNodeKind','PscAxmlNode','PscAxmlDocument'),@())
+    [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexPool','PscDexImage'),@())
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
     $adb.Kind=[FacultyKind]::Protocol
     $adb

@@ -173,6 +173,8 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | PieceTable | — |
 | ZipArchive | — |
 | ApkSigning | — |
+| BinaryXml | — |
+| Dex | — |
 | Adb | — |
 
 <details>
