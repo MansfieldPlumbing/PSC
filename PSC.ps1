@@ -45039,7 +45039,7 @@ function Add-Flowing{
     # What a statement leaves inside a pipeline goes to the next command.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[bool]$whole)
-    if($node.Form -ceq 'Pipe'){$null=Add-Pipe $draft $node 'on';return 0}
+    if($node.Form -ceq 'Pipe'){$null=Add-Pipe $draft $node 'further';return 0}
     # A function that leaves several gives them as an array.
     $draft.Raw=Test-Leaving $draft $node
     if($node.Form -ceq 'List' -or ($node.Form -ceq 'Binary' -and $node.Name -ceq 'range')){$node.Value=1L}
@@ -45427,7 +45427,7 @@ function Add-Pipe{
         $null=Add-Step $draft 'label' 0 0 0L 4 $last.Entry
         if($last.Depth -gt $draft.Depth){$draft.Depth=$last.Depth}
         if(-not ($way -ceq 'drop')){$null=Add-Variable $draft 'load64-stack' 0 ($last.Value-1)}
-        if($way -ceq 'on'){
+        if($way -ceq 'further'){
             if(Test-Stopping $last){$draft.Inside=$last}
             $null=Add-Handover $draft $node $last.Type}
         elseif($way -ceq 'show'){$null=Add-Output $draft $node $last.Type}
@@ -54589,10 +54589,11 @@ function Invoke-Loose{
     # What is left asks which of two comes first.
     [bool]$exact=$name.Length -eq 3
     if($exact){$name=Get-Part $name 1 2}
-    if($left.Kind -eq $text -or $left.Kind -eq [ScriptTypeReferenceKind]::Char){
+    if($left.Kind -eq [ScriptTypeReferenceKind]::Char){return New-LooseFault 'Whether a char comes before something else is not ready here.'}
+    if($left.Kind -eq $text){
         [string]$after=''
         if($right.Kind -ne [ScriptTypeReferenceKind]::NoReferent){$after=ConvertTo-LooseText $right}
-        elseif($left.Kind -eq $text){return New-LooseTruth ($name -ceq 'gt' -or $name -ceq 'ge')}
+        else{return New-LooseTruth ($name -ceq 'gt' -or $name -ceq 'ge')}
         if($null -eq $after){return New-LooseFault 'This object has no text of its own here yet.'}
         [int]$which=Compare-Words (ConvertTo-LooseText $left) $after $exact
         if($which -eq 2){return New-LooseFault 'Which of two texts comes first is ready only for ASCII letters here.'}
