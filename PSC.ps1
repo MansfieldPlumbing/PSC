@@ -12251,6 +12251,8 @@ class ScriptAssembly{
     # The rows of its types by name, and whether this is the assembly that has object and the numbers.
     [Collections.Generic.Dictionary[string,int]]$Names
     [bool]$Core
+    # The object that stands for it as a module, or 0.
+    [long]$Module
     # Which assembly it sends on to for a type, once somebody asked, and the names of assemblies that were looked for beside it.
     [Collections.Generic.Dictionary[string,string]]$Forwards
     [Collections.Generic.List[string]]$Asked
@@ -49979,10 +49981,8 @@ function Get-LoosePart{
         }
         [long]$word=Read-PscNativeLong ($value.Bits+16L+[long]$width*($from+$i))
         if($form -eq 4 -or $form -eq 5){$items[$i]=Read-Loose $shell $word;continue}
-        if($width -eq 4){if($under.Kind -eq [ScriptTypeReferenceKind]::I32){$word=($word -shl 32) -shr 32}else{$word=$word -band 4294967295L}}
-        if($width -eq 2){$word=$word -band 65535L}
-        if($width -eq 1){$word=$word -band 255L}
-        $items[$i]=New-Loose $under.Kind $word
+        if($width -eq 4 -and $under.Kind -eq [ScriptTypeReferenceKind]::F32){$word=$word -band 4294967295L}
+        $items[$i]=New-Loose $under.Kind (Limit-Bits $under $word)
         $items[$i].Text=$words
         $items[$i].Box=$own
     }
@@ -50159,7 +50159,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -50306,6 +50306,57 @@ function Get-Words{
     [int[]]$long=Read-Seven $words.Data $kind[1]
     return ConvertFrom-Utf8 $words.Data $long[1] ($long[1]+$long[0]) $false
 }
+function Get-EnumLists{
+    # The numbers of an enum, the lowest first, and its names in the same order, as two arrays in one.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [string]$words=(Get-Definition $shell $type).Words
+    [ScriptTypeReferenceKind]$kind=(Get-Under $type).Kind
+    # .NET keeps them without a sign.
+    if($kind -eq [ScriptTypeReferenceKind]::I32){$kind=[ScriptTypeReferenceKind]::U32}
+    if($kind -eq [ScriptTypeReferenceKind]::I64){$kind=[ScriptTypeReferenceKind]::U64}
+    if($kind -eq [ScriptTypeReferenceKind]::I16){$kind=[ScriptTypeReferenceKind]::U16}
+    if($kind -eq [ScriptTypeReferenceKind]::I8){$kind=[ScriptTypeReferenceKind]::U8}
+    [int]$count=0
+    for([int]$i=2;$i -lt $words.Length;$i++){if([int]$words[$i] -eq 44){$count++}}
+    [ScriptLoose[]]$numbers=[ScriptLoose[]]::new($count)
+    [ScriptLoose[]]$names=[ScriptLoose[]]::new($count)
+    [int]$at=2
+    for([int]$i=0;$i -lt $count;$i++){
+        [long]$number=0L
+        [bool]$below=[int]$words[$at] -eq 45
+        if($below){$at++}
+        while([int]$words[$at] -ne 32){$number=$number*10L-[long]([int]$words[$at]-48);$at++}
+        if(-not $below){$number=0L-$number}
+        if($kind -eq [ScriptTypeReferenceKind]::U32){$number=$number -band 4294967295L}
+        if($kind -eq [ScriptTypeReferenceKind]::U16){$number=$number -band 65535L}
+        if($kind -eq [ScriptTypeReferenceKind]::U8){$number=$number -band 255L}
+        [int]$start=$at+1
+        while([int]$words[$at] -ne 44){$at++}
+        $numbers[$i]=New-Loose $kind $number
+        $names[$i]=New-LooseText (Get-Part $words $start ($at-$start))
+        $at++
+    }
+    [ScriptLoose[]]$both=[ScriptLoose[]]::new(2)
+    $both[0]=ConvertTo-LooseArray $shell (New-LooseList $shell $numbers $count) (Get-TypeCode $shell (New-ListType (New-Type $kind)))
+    $both[1]=ConvertTo-LooseArray $shell (New-LooseList $shell $names $count) (Get-TypeCode $shell (New-ListType (New-Type ([ScriptTypeReferenceKind]::Text))))
+    if($null -ne $both[0].Fault){return $both[0]}
+    if($null -ne $both[1].Fault){return $both[1]}
+    return New-LooseList $shell $both 2
+}
+function Limit-Bits{
+    # A long as a number of this type: what does not fit is cut off, and the sign goes to the front again.
+    [OutputType([long])]
+    param([ScriptTypeReference]$type,[long]$bits)
+    [int]$gone=0
+    [bool]$sign=$true
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))){$gone=32}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char))){$gone=48}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool))){$gone=56}
+    if($gone -eq 0){return $bits}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I8))){return ($bits -shl $gone) -shr $gone}
+    return $bits -band ((1L -shl (64-$gone))-1L)
+}
 function Invoke-ObjectWork{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$name,[ScriptLoose]$left,[ScriptLoose]$right,[long]$third)
@@ -50316,8 +50367,9 @@ function Invoke-ObjectWork{
     }
     if($name -ceq 'whose'){return New-LooseType $shell (Get-ThingType $shell $left.Place)}
     if($name -ceq 'type'){
-        if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [string[]]$asked=Get-TypeQuestions
+        # An object is asked for its type first.
+        if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return Get-TypeSays $shell (Get-ThingType $shell $left.Place) $asked[[int]$third] $right}
         return Get-TypeSays $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) $asked[[int]$third] $right
     }
     if($name -ceq 'blank'){
@@ -50329,6 +50381,58 @@ function Invoke-ObjectWork{
         [ScriptTypeReference]$wanted=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
         if(-not (Test-Definition $wanted) -and -not (Test-Struct $wanted)){return New-LooseFault ('No '+(Get-ClrTitle $shell $wanted)+' is made without its constructor here yet.')}
         return New-LooseObject $shell $wanted
+    }
+    if($name -ceq 'enumwords'){
+        if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
+        [ScriptLoose]$lists=Get-EnumLists $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place]))
+        [ScriptLoose]::Floor=Get-PscNativeMark
+        return $lists
+    }
+    if($name -ceq 'enumbox'){
+        # A number as an object of an enum.
+        if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
+        [ScriptTypeReference]$enum=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
+        $null=Get-Definition $shell $enum
+        [ScriptLoose]$boxed=New-Loose (Get-Under $enum).Kind (Limit-Bits (Get-Under $enum) $third)
+        $boxed.Box=Get-Number $shell (Get-Box $shell $enum)
+        [ScriptLoose]::Floor=Get-PscNativeMark
+        return $boxed
+    }
+    if($name -ceq 'starter'){
+        # Where the constructor without parameters starts, and 1 more when all may call it.
+        if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
+        [ScriptTypeReference]$begun=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
+        [ScriptTaken]$maker=Get-ItsTaken $shell $begun
+        [long]$start=0L
+        if($null -ne $maker){
+            $null=Open-Taken $maker
+            for([int]$i=0;$i -lt $maker.Methods.Length;$i++){
+                if($null -eq $maker.Methods[$i] -or $maker.Places[$i] -lt 0){continue}
+                [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$maker.Methods[$i]
+                if($method.Name -cne '.ctor' -or $method.Parameters.Length -ne 0){continue}
+                $start=$shell.Space+[long]$shell.Functions[$maker.Places[$i]].At
+                if(($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -eq [Reflection.MethodAttributes]::Public){$start=$start+1L}
+            }
+        }
+        if($start -eq 0L -and ((Test-Struct $begun) -or -not (Test-Reference $begun))){$start=1L}
+        $shell.Stay=1
+        [ScriptLoose]::Floor=Get-PscNativeMark
+        if($start -eq 0L){return New-LooseFault ('Cannot dynamically create an instance of type '''+(Get-ClrTitle $shell $begun)+'''. Reason: No parameterless constructor defined.')}
+        return New-Loose ([ScriptTypeReferenceKind]::I64) $start
+    }
+    if($name -ceq 'moduleof'){
+        # The file a type is from, or the core library for what has none.
+        [ScriptAssembly]$core=Find-Core $shell
+        [ScriptAssembly]$source=$core
+        if([ScriptLoose]::TypesThere.ContainsKey($left.Place)){
+            [ScriptTaken]$whose=Get-ItsTaken $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place]))
+            if($null -ne $whose){$source=$whose.From}
+        }
+        if($source.Module -eq 0L){$source.Module=New-Standing $shell (Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeModule')).Definition.Type}
+        [ScriptLoose]$module=New-Loose ([ScriptTypeReferenceKind]::Source) $source.Module
+        $module.Place=$source.Module
+        [ScriptLoose]::Floor=Get-PscNativeMark
+        return $module
     }
     if($name -ceq 'words'){
         [string]$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'Strings' $left.Text
@@ -51782,7 +51886,7 @@ function New-Taken{
         if($reason.Length -eq 0 -and $many -ne 0){$reason=Get-GivenFault $from $taken.Type $given}
         [string]$over='System.Object'
         if(-not $taken.Type.BaseType.IsNil){$over=Get-NetReference $from $taken.Type.BaseType}
-        if($reason.Length -eq 0 -and $over -cne 'System.Object' -and $over -cne 'System.ValueType' -and $over -cne 'System.Enum'){
+        if($reason.Length -eq 0 -and $over -cne 'System.Object' -and ($over -cne 'System.ValueType' -or $name -ceq 'System.Enum') -and $over -cne 'System.Enum'){
             $taken.Above=Get-Taken $taken.Scope $taken.Type.BaseType
             if($null -eq $taken.Above){
                 $reason='its base class '+(Get-NetReference $from $taken.Type.BaseType)+' stayed out'
@@ -51817,7 +51921,8 @@ function New-Taken{
     $definition.Type.Definition.Source=$from.Path
     [string]$base=''
     if(($taken.Type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){$definition.Type.Definition.IsInterface=$true}else{$base=Get-NetReference $from $taken.Type.BaseType}
-    if($base -ceq 'System.ValueType'){$definition.Type.Definition.IsValue=$true}
+    # The class that all enums stand on is a class like any other.
+    if($base -ceq 'System.ValueType' -and $name -cne 'System.Enum'){$definition.Type.Definition.IsValue=$true}
     $definition.Lazy=($taken.Type.Attributes -band [Reflection.TypeAttributes]::BeforeFieldInit) -ne 0
     $definition.Members=[ScriptTypeMember[]]::new(0);$definition.Places=[int[]]::new(0)
     $definition.Type.Definition.Members=$definition.Members
@@ -52731,14 +52836,26 @@ function Add-EnumNames{
     }
     $definition.Type.Definition.Members=$members
     [bool]$flags=$false
-    foreach($handle in (Get-Metadata $from).GetTypeDefinition($taken.Type.Handle).GetCustomAttributes()){
-        $constructor=(Get-Metadata $from).GetCustomAttribute($handle).Constructor
-        if($constructor.Kind -ne [Reflection.Metadata.HandleKind]::MemberReference){continue}
-        if((Get-NetReference $from (Get-Metadata $from).GetMemberReference($constructor).Parent) -ceq 'System.FlagsAttribute'){$flags=$true}
-    }
+    [string[]]$marks=Get-Marks $taken
+    for([int]$i=0;$i -lt $marks.Length;$i++){if($marks[$i] -ceq 'System.FlagsAttribute'){$flags=$true}}
     $definition.Words=Get-EnumWords $names $numbers $flags (Test-Type $definition.Type.Definition.EnumUnderlying ([ScriptTypeReferenceKind]::U64))
     $null=New-Box $from.Shell $definition.Type
     return $count
+}
+function Get-Marks{
+    # The names of the attributes that stand on a class.
+    [OutputType([string[]])]
+    param([ScriptTaken]$taken)
+    $reader=Get-Metadata $taken.From
+    [Collections.Generic.List[string]]$marks=[Collections.Generic.List[string]]::new()
+    foreach($handle in $reader.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($taken.Row)).GetCustomAttributes()){
+        $attribute=$reader.GetCustomAttribute($handle)
+        [string]$name=''
+        if($attribute.Constructor.Kind -eq [Reflection.Metadata.HandleKind]::MemberReference){$name=Get-NetReference $taken.From $reader.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$attribute.Constructor).Parent}
+        elseif($attribute.Constructor.Kind -eq [Reflection.Metadata.HandleKind]::MethodDefinition){$name=Get-NetReference $taken.From ([Reflection.Metadata.EntityHandle]$reader.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$attribute.Constructor).GetDeclaringType())}
+        $null=$marks.Add($name)
+    }
+    return ,$marks.ToArray()
 }
 function Get-Repeat{
     # How many of its one member a structure holds in a row, as InlineArrayAttribute says, or 1.
@@ -53768,6 +53885,8 @@ function Test-Stands{
     if((Test-Place $from) -or (Test-Place $wide) -or (Test-Struct $from) -or (Test-Struct $wide)){return $false}
     if(-not (Test-Reference $wide) -or -not (Test-Reference $from)){return $false}
     if(Test-Derived $from $wide){return $true}
+    # A value in an object is of these classes too, and nothing here tells it from any other object.
+    if(Test-Object $from){if((Get-TypeWord $wide) -cin 'System.Enum','System.ValueType'){return $true}}
     # The class that .NET has for a text or an array says which interfaces it fulfils, and CIL casts to no other one.
     if(Test-Interface $wide){if((Test-List $from) -or (Test-AnyArray $from) -or (Test-Type $from ([ScriptTypeReferenceKind]::Text))){return $true}}
     if((Test-AnyArray $wide) -and ((Test-List $from) -or (Test-AnyArray $from))){return $true}
@@ -54200,7 +54319,9 @@ function Get-ItsTaken{
     }
     [ScriptAssembly]$core=Find-Core $shell
     if($null -eq $core){return $null}
-    [string]$name=Get-CoreName (Get-Under $type)
+    [string]$name=Get-CoreName $type
+    # What an enum can do stands in the class that all of them are of.
+    if(Test-Enum $type){$name='System.Enum'}
     if($name.Length -eq 0){return $null}
     return Find-Taken $core (Find-NamedRow $core $name)
 }
@@ -54393,7 +54514,11 @@ function Add-Limited{
     try{$member=[PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))}catch{$null=Set-DraftFault $draft $node $_.Exception.Message;return 0}
     [int]$down=1+$member.Parameters.Length
     [ScriptFound]$found=Find-FarMember $scope $token
-    [ScriptTaken]$class=Get-ItsTaken $shell $limit
+    # What every object has, an enum answers as its number.
+    [ScriptTypeReference]$asked=$limit
+    if($null -eq $found){$asked=Get-Under $limit}
+    [ScriptTaken]$class=Get-ItsTaken $shell $asked
+    [bool]$enum=$null -ne $found -and (Test-Enum $limit)
     [int]$means=-1
     if($null -ne $found -and $null -ne $class){
         if(Test-Interface $found.Class.Definition.Type){
@@ -54414,7 +54539,7 @@ function Add-Limited{
         # What every object has, where this type says it itself.
         if(-not (Test-Enum $limit) -or $member.Name -ceq 'GetHashCode'){$means=Find-Virtual $class $member.Name}
     }
-    if($means -ge 0 -and $value){$stack.Means=$means+1;$stack.Types[$stack.Count-$down]=New-PlaceType $limit;return 1}
+    if($means -ge 0 -and $value -and -not $enum){$stack.Means=$means+1;$stack.Types[$stack.Count-$down]=New-PlaceType $limit;return 1}
     $null=Add-Step $draft 'xor32' 1 1 0L 0 0
     $draft.Depth=$stack.Base+$stack.Count
     if(Test-Struct $limit){$null=Add-Boxed $draft $limit;$limit=New-ClrType 'object'}
@@ -54422,7 +54547,7 @@ function Add-Limited{
     $draft.Depth=$stack.Base+$stack.Count
     if(-not (Test-Reference $limit)){$null=Add-Box $draft $node $limit;$limit=New-ClrType 'object'}
     if($draft.Fault.Length -ne 0){return 0}
-    if($means -ge 0 -and (Test-Type $limit ([ScriptTypeReferenceKind]::Text))){$stack.Means=$means+1}
+    if($means -ge 0 -and ($enum -or (Test-Type $limit ([ScriptTypeReferenceKind]::Text)))){$stack.Means=$means+1}
     $stack.Types[$stack.Count-$down]=$limit
     return Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$stack.Count-$down)
 }
@@ -54553,6 +54678,8 @@ function Get-TypeObject{
     [ScriptTaken]$class=Find-Taken $core (Find-NamedRow $core 'System.RuntimeType')
     if($null -eq $class){return 0L}
     [long]$place=New-Standing $shell $class.Definition.Type
+    # What .NET has there is the address of its own table. Here it is the object again, so that the one leads to the other.
+    $null=Set-Standing $shell $class.Definition.Type $place 'm_handle' $place
     [ScriptLoose]::TypeObjects.Add($code,$place)
     [ScriptLoose]::TypesThere.Add($place,$code)
     return $place
@@ -54590,7 +54717,7 @@ function Get-TypeQuestions{
     # What code asks a type, as .NET calls it. The first ones are answered with yes or no.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('IsValueType','IsEnum','IsPrimitive','IsArray','IsInterface','IsClass','IsGenericType','IsGenericTypeDefinition','IsByRef','IsPointer','IsAbstract','IsSealed','IsAssignableFrom','IsAssignableTo','IsInstanceOfType','IsSubclassOf','HasElementType','ContainsGenericParameters','GetTypeCode','Name','FullName','Namespace','ToString','BaseType','GetElementType')
+    [string[]]$names=[string[]]@('IsValueType','IsEnum','IsPrimitive','IsArray','IsInterface','IsClass','IsGenericType','IsGenericTypeDefinition','IsByRef','IsPointer','IsAbstract','IsSealed','IsAssignableFrom','IsAssignableTo','IsInstanceOfType','IsSubclassOf','HasElementType','ContainsGenericParameters','GetTypeCode','Name','FullName','Namespace','ToString','BaseType','GetElementType','IsDefined','InternalGetUnderlyingType','InternalGetCorElementType')
     return ,$names
 }
 function Get-TypeFlags{
@@ -54678,6 +54805,13 @@ function Get-TypeSays{
             if($own -ceq 'System.DateTime'){return New-Loose ([ScriptTypeReferenceKind]::I32) 16L}
             return New-Loose ([ScriptTypeReferenceKind]::I32) 1L
         }
+        'InternalGetCorElementType' {
+            # As metadata numbers them.
+            [string]$number=Get-CoreName (Get-Under $type)
+            [string[]]$kinds=[string[]]@('System.Boolean','System.Char','System.SByte','System.Byte','System.Int16','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.Single','System.Double')
+            for([int]$i=0;$i -lt $kinds.Length;$i++){if($number -ceq $kinds[$i]){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]($i+2))}}
+            return New-LooseFault 'This type is not a number.'
+        }
         'BaseType' {
             [ScriptTypeReference]$over=New-ClrType 'object'
             [ScriptTaken]$class=$null
@@ -54693,6 +54827,7 @@ function Get-TypeSays{
             if($null -ne $class){$over=$class.Definition.Type}
             return New-LooseType $shell $over
         }
+        'InternalGetUnderlyingType' {return New-LooseType $shell (Get-Under $type)}
         'GetElementType' {
             if(-not $list){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
             return New-LooseType $shell $type.Element
@@ -54712,6 +54847,16 @@ function Get-TypeSays{
         [string]$short=Get-Part $front ($dot+1) ($front.Length-$dot-1)
         while($list){$short=$short+'[]';$type=$type.Element;$list=Test-List $type}
         return New-LooseText $short
+    }
+    if($name -ceq 'IsDefined'){
+        # Whether an attribute stands on the class itself.
+        [ScriptTaken]$marked=$null
+        if(-not $list){if(Test-Enum $type){$marked=[ScriptLoose]::Taken[(Get-Definition $shell $type).Taken-1]}else{$marked=Get-ItsTaken $shell $type}}
+        if($null -ne $marked -and [ScriptLoose]::TypesThere.ContainsKey($other.Place)){
+            [string]$mark=Get-ClrTitle $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$other.Place]))
+            [string[]]$marks=Get-Marks $marked
+            for([int]$i=0;$i -lt $marks.Length;$i++){if($marks[$i] -ceq $mark){$answer=$true}}
+        }
     }
     if($name -ceq 'IsInstanceOfType'){if($other.Kind -ne [ScriptTypeReferenceKind]::NoReferent){$answer=Test-Is $shell (Get-ThingType $shell $other.Place) $type}}
     if($name -ceq 'IsAssignableFrom' -or $name -ceq 'IsAssignableTo' -or $name -ceq 'IsSubclassOf'){
@@ -54755,7 +54900,7 @@ function Add-CilType{
     [ScriptTypeReference]$answer=New-Type ([ScriptTypeReferenceKind]::Bool)
     [ScriptTypeReference]$first=$stack.Types[$rest]
     if((Test-Place $first) -or (Test-Struct $first) -or -not (Test-Reference $first)){$null=Set-DraftFault $draft $node ('it asks '+(Get-TypeWord $first)+' for its type');return 0}
-    [bool]$types=$word -ceq 'whosetype' -or $word -ceq 'type.BaseType' -or $word -ceq 'type.GetElementType'
+    [bool]$types=$word -ceq 'whosetype' -or $word -ceq 'type.BaseType' -or $word -ceq 'type.GetElementType' -or $word -ceq 'type.InternalGetUnderlyingType'
     if($word -ceq 'whosetype'){$null=Add-ObjectWork $draft $node 'whose' $base (-1) (-1)}
     else{
         [string]$name=Get-Part $word 5 ($word.Length-5)
@@ -54763,9 +54908,9 @@ function Add-CilType{
         [int]$number=0
         while($names[$number] -cne $name){$number++}
         [int]$second=-1
-        if($count -eq 2){$second=$base+1}
+        if($count -ge 2){$second=$base+1}
         $null=Add-ObjectWork $draft $node 'type' $base $second (0-$number-1)
-        if($name -ceq 'GetTypeCode'){$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
+        if($name -ceq 'GetTypeCode' -or $name -ceq 'InternalGetCorElementType'){$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
         if($name -ceq 'ToString' -or $name -ceq 'FullName' -or $name -ceq 'Name' -or $name -ceq 'Namespace'){$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
     }
     if($draft.Fault.Length -ne 0){return 0}
@@ -55062,6 +55207,11 @@ function Add-CilField{
         }
     }
     if($name -ceq 'ldsfld'){
+        # .NET itself puts the empty text there, and no code does.
+        if($taken.From.Core -and $taken.Definition.Name -ceq 'System.String' -and $taken.Type.Fields[$row].Name -ceq 'Empty'){
+            $null=Add-Literal $draft $node ''
+            return Add-Value $draft $node $stack $type
+        }
         $null=Add-Shared $draft 'load64-base' 0 $taken.Cells[$row]
         return Add-Value $draft $node $stack $type
     }
@@ -56098,7 +56248,8 @@ function Get-OwnWord{
     if((Test-Front $whole 'System.Type::') -or (Test-Front $whole 'System.RuntimeType::')){
         [string]$asks=$member.Name
         if(Test-Front $asks 'get_'){$asks=Get-Part $asks 4 ($asks.Length-4)}
-        if($count -le 1){
+        if($asks -ceq 'get_IsActualEnum' -or $asks -ceq 'IsActualEnum'){return 'type.IsEnum'}
+        if($count -le 1 -or $asks -ceq 'IsDefined'){
             [string[]]$asked=Get-TypeQuestions
             for([int]$i=0;$i -lt $asked.Length;$i++){if($asks -ceq $asked[$i]){return 'type.'+$asks}}
         }
@@ -56107,6 +56258,19 @@ function Get-OwnWord{
         'System.SR::GetResourceString' {return 'words'}
         'System.SR::InternalGetResourceString' {return 'words'}
         'System.Object::GetType' {return 'whosetype'}
+        'System.Enum::InternalGetCorElementType' {return 'type.InternalGetCorElementType'}
+        'System.Enum::InternalBoxEnum' {return 'enumbox'}
+        'System.RuntimeTypeHandle::GetActivationInfo' {return 'starter'}
+        'System.RuntimeType+ActivatorCache::CreateUninitializedObject' {return 'freshof'}
+        'System.Enum::InternalGetUnderlyingType' {return 'type.InternalGetUnderlyingType'}
+        'System.RuntimeTypeHandle::GetModule' {return 'moduleof'}
+        'System.Reflection.RuntimeModule::get_RuntimeType' {return 'popnull'}
+        'System.Enum::GetEnumValuesAndNames' {return 'enumwords'}
+        'System.RuntimeTypeHandle::GetGCHandle' {return 'holdnone'}
+        'System.Runtime.InteropServices.GCHandle::InternalCompareExchange' {return 'tradeheld'}
+        'Interop+Sys::GetSystemTimeAsTicks' {return 'clock.ticks'}
+        'Interop+Sys::GetTimestamp' {return 'clock.nanoseconds'}
+        'Interop+Sys::GetLowResolutionTimestamp' {return 'clock.milliseconds'}
         'System.Runtime.CompilerServices.RuntimeHelpers::CreateSpan' {return 'span'}
         'System.Collections.Generic.ComparerHelpers::CreateDefaultEqualityComparer' {return 'comparer'}
         'System.Collections.Generic.ComparerHelpers::CreateDefaultComparer' {return 'orderer'}
@@ -56299,6 +56463,29 @@ function Add-CilOwn{
     [int]$rest=$stack.Count-$count
     [int]$base=$stack.Base+$rest
     $draft.Depth=$stack.Base+$stack.Count
+    if(Test-Front $word 'clock.'){
+        # Linux writes seconds and nanoseconds just below the stack, where nothing else stands.
+        [long]$ticking=1L
+        [long]$each=1000000000L
+        if($word -ceq 'clock.ticks'){$ticking=0L;$each=10000000L}
+        if($word -ceq 'clock.milliseconds'){$each=1000L}
+        $null=Add-Constant $draft 7 $ticking
+        $null=Add-Step $draft 'mov64' 6 4 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 6 0 (-64L) 0 0
+        $null=Add-System $draft 228
+        $null=Add-Memory $draft 'load64-base' 0 6 8
+        if($each -ne 1000000000L){
+            $null=Add-Constant $draft 1 ([long](1000000000L/$each))
+            $null=Add-Step $draft 'xor32' 2 2 0L 0 0
+            $null=Add-Step $draft 'idiv64-rcx' 0 0 0L 0 0
+        }
+        $null=Add-Memory $draft 'load64-base' 1 6 0
+        $null=Add-Constant $draft 2 $each
+        $null=Add-Step $draft 'imul64' 1 2 0L 0 0
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $stack.Count=$rest
+        return Add-Value $draft $node $stack $address
+    }
     if(Test-Front $word 'single'){
         # The same with doubles, and a float again.
         [ScriptTypeReference]$float=New-Type ([ScriptTypeReferenceKind]::F32)
@@ -56339,6 +56526,15 @@ function Add-CilOwn{
         'popfalse2' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack $whole}
         'poptrue' {$stack.Count=$rest;$null=Add-Constant $draft 0 1L;return Add-Value $draft $node $stack $whole}
         'popzero' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack $address}
+        'popnull' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::NoReferent))}
+        'moduleof' {
+            $null=Add-ObjectWork $draft $node 'moduleof' $base (-1) (-1)
+            $stack.Count=$rest
+            $null=Add-Value $draft $node $stack (New-ClrType 'object')
+            [ScriptAssembly]$library=Find-Core $draft.Shell
+            $stack.Types[$rest]=(Find-Taken $library (Find-NamedRow $library 'System.Reflection.RuntimeModule')).Definition.Type
+            return 1
+        }
         'kind' {
             # Which class an object is of, as a number. .NET has an address there, and what it finds behind that is not here:
             # see Add-CilField.
@@ -56354,6 +56550,41 @@ function Add-CilOwn{
             $null=Add-ObjectWork $draft $node 'blank' (-1) (-1) $base
             $stack.Count=$rest
             return Add-Value $draft $node $stack (New-ClrType 'object')
+        }
+        'enumbox' {
+            $null=Get-Value $draft $node $stack 1 2
+            $null=Add-Memory $draft 'load64-base' 0 1 16
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
+            $null=Add-ObjectWork $draft $node 'enumbox' $base (-1) ($base+1)
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack (New-ClrType 'object')
+        }
+        'freshof' {
+            $null=Add-ObjectWork $draft $node 'fresh' ($base+1) (-1) (-1)
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack (New-ClrType 'object')
+        }
+        'starter' {
+            # Where .NET would have the code that makes room for an object is nothing, as that is done here.
+            $null=Add-ObjectWork $draft $node 'starter' $base (-1) (-1)
+            $null=Add-Memory $draft 'load64-base' 8 0 16
+            $null=Add-Constant $draft 1 (-2L)
+            $null=Add-Step $draft 'mov64' 9 8 0L 0 0
+            $null=Add-Step $draft 'and64' 9 1 0L 0 0
+            for([int]$i=1;$i -lt 5;$i++){
+                $null=Get-Value $draft $node $stack 0 ($count-$i)
+                $null=Add-Step $draft 'xor32' 2 2 0L 0 0
+                if($i -ge 3){$null=Add-Step $draft 'mov64' 2 9 0L 0 0}
+                $null=Add-Memory $draft 'store64-base' 2 0 16
+            }
+            $null=Add-Constant $draft 1 1L
+            $null=Add-Step $draft 'and64' 8 1 0L 0 0
+            $null=Get-Value $draft $node $stack 0 1
+            $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+            $null=Add-Step $draft 'mov64' 2 8 0L 0 0
+            $null=Add-Store $draft $truth
+            $stack.Count=$rest
+            return 1
         }
         'fresh' {
             $null=Add-ObjectWork $draft $node 'fresh' $base (-1) (-1)
@@ -56438,6 +56669,36 @@ function Add-CilOwn{
             $null=Add-Step $draft 'add64-imm8' 0 0 16L 0 0
             $stack.Count=$rest
             return Add-Value $draft $node $stack $address
+        }
+        'holdnone' {
+            $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
+            $null=Add-ObjectWork $draft $node 'hold' $base (-1) (-1)
+            $null=Add-Step $draft 'add64-imm8' 0 0 16L 0 0
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack $address
+        }
+        'tradeheld' {
+            $null=Get-Value $draft $node $stack 0 3
+            $null=Add-Step $draft 'add64-imm8' 0 0 (-16L) 0 0
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
+            $stack.Types[$rest]=New-PlaceType (New-ClrType 'object')
+            return Add-CilTrade $draft $node $stack 'trade' (New-ClrType 'object') $rest $count
+        }
+        'enumwords' {
+            # The type and two places come as structures, and both arrays go where the places say.
+            $null=Get-Value $draft $node $stack 1 4
+            $null=Add-Memory $draft 'load64-base' 0 1 24
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
+            $null=Add-ObjectWork $draft $node 'enumwords' $base (-1) (-1)
+            for([int]$i=0;$i -lt 2;$i++){
+                $null=Add-Step $draft 'load64-stack' 1 0 0L 2 ($base+1+$i)
+                $null=Add-Memory $draft 'load64-base' 1 1 16
+                $null=Add-Memory $draft 'load64-base' 2 0 (16+8*$i)
+                $null=Add-Memory $draft 'store64-base' 2 1 0
+            }
+            $stack.Count=$rest
+            return 1
         }
         'holdone' {
             $null=Add-ObjectWork $draft $node 'hold' $base (-1) (-1)
@@ -57026,6 +57287,62 @@ function Add-TextSame{
     $null=Add-Step $draft 'xor32' 0 0 0L 0 0
     return Add-Step $draft 'label' 0 0 0L 4 $done
 }
+function Add-LetterSame{
+    # Whether the texts in rax and rcx have the same letters, as .NET compares them where nothing is said about a language. Nothing is
+    # only the same as nothing.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    [int]$done=New-Label $draft
+    [int]$other=New-Label $draft
+    [int]$same=New-Label $draft
+    [int]$next=New-Label $draft
+    [int]$last=New-Label $draft
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $same
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'test64' 1 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 7 1 0L 0 0
+    $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 8 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 0 7 0L 0 0
+    $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+    $null=Add-Step $draft 'cmp64' 8 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+    # Four letters at once, and then what is left of the last eight bytes, which are there in full.
+    $null=Add-Constant $draft 1 4L
+    $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    $null=Add-Step $draft 'cmp64' 8 1 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $last
+    $null=Add-Memory $draft 'load64-base' 0 6 16
+    $null=Add-Memory $draft 'load64-base' 2 7 16
+    $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'add64-imm8' 6 0 8L 0 0
+    $null=Add-Step $draft 'add64-imm8' 7 0 8L 0 0
+    $null=Add-Step $draft 'add64-imm8' 8 0 (-4L) 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $next
+    $null=Add-Step $draft 'label' 0 0 0L 4 $last
+    $null=Add-Step $draft 'test64' 8 8 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $same
+    $null=Add-Constant $draft 1 64L
+    for([int]$i=0;$i -lt 4;$i++){$null=Add-Step $draft 'add64' 8 8 0L 0 0}
+    $null=Add-Step $draft 'sub64' 1 8 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 0 6 16
+    $null=Add-Memory $draft 'load64-base' 2 7 16
+    $null=Add-Step $draft 'shl64-cl' 0 0 0L 0 0
+    $null=Add-Step $draft 'shl64-cl' 2 2 0L 0 0
+    $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'label' 0 0 0L 4 $same
+    $null=Add-Constant $draft 0 1L
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    $null=Add-Constant $draft 0 0L
+    return Add-Step $draft 'label' 0 0 0L 4 $done
+}
 function Add-CilForeign{
     # A call into another assembly. The few that have a meaning here become what the prompt has for the same thing.
     [OutputType([int])]
@@ -57081,7 +57398,7 @@ function Add-CilForeign{
             $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
             $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
         }
-        else{$null=Add-TextSame $draft $node}
+        else{$null=Add-LetterSame $draft}
         if($known -ceq 'other'){$null=Add-Step $draft 'movimm32' 1 0 1L 0 0;$null=Add-Step $draft 'eor32' 0 1 0L 0 0}
         $stack.Count=$stack.Count-2
         return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Bool))
