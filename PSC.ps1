@@ -42134,6 +42134,7 @@ function New-Named{
     [ScriptNode]$node=New-Node 'Variable' $from $size
     $node.Name=Get-PlainName $name
     if($node.Name.Length -gt 4 -and $null -eq $reader.Program){if([int]$node.Name[3] -eq 58 -and (Test-Word (Get-Part $node.Name 0 3) 'env')){return New-Environment $reader $node $null}}
+    if($null -ne $reader.Prompt -and (Test-Word $node.Name 'Matches')){$node.Form='Call';$node.Name='Get-PscMatches';return $node}
     $null=Set-Constant $node
     return $node
 }
@@ -45414,6 +45415,29 @@ function Test-TypeAlone{
     if($kind -eq 5){return (Get-OperatorName $reader 1).Length+(Get-OperatorName $reader 2).Length+(Get-OperatorName $reader 3).Length+(Get-OperatorName $reader 6).Length -ne 0}
     return $kind -eq 0 -or $kind -eq 1 -or $kind -eq 41 -or $kind -eq 44 -or $kind -eq 46 -or $kind -eq 93 -or $kind -eq 125
 }
+function Read-Settled{
+    # ($x=5) gives the variable its value and is that value. ($x++) is the value from before.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[int]$from)
+    [ScriptNode]$node=Read-Assignment $reader
+    if($null -eq $node -or $reader.Fault.Length -ne 0){return $node}
+    if($node.Form -cne 'Assign' -and $node.Form -cne 'Put'){return $node}
+    [int]$mark=$reader.Form[$reader.At-1]
+    [ScriptNode]$value=$null
+    if($node.Form -ceq 'Put'){$value=Copy-Node $node.First $node.From $node.Size}
+    else{$value=New-Node 'Variable' $node.From $node.Size;$value.Name=$node.Name}
+    if($mark -eq 1043 -or $mark -eq 1045){
+        [ScriptNode]$back=New-Node 'Binary' $node.From $node.Size
+        $back.Name='sub'
+        if($mark -eq 1045){$back.Name='add'}
+        $back.First=$value
+        $back.Second=New-Node 'Number' $node.From $node.Size
+        $back.Second.Type=New-Type ([ScriptTypeReferenceKind]::I32);$back.Second.Value=1L
+        $value=$back
+    }
+    $node.Next=$value
+    return New-Here $reader $node $from
+}
 function Read-Single{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
@@ -45444,7 +45468,9 @@ function Read-Single{
         $null=Skip-Lines $reader
         [bool]$apart=$reader.Apart
         $reader.Apart=$false
-        [ScriptNode]$inner=Read-Value $reader
+        [int]$starts=Get-Kind $reader
+        [ScriptNode]$inner=$null
+        if($null -eq $reader.Program -and ($starts -eq 2 -or $starts -eq 91)){$inner=Read-Settled $reader $from}else{$inner=Read-Value $reader}
         $reader.Apart=$apart
         $null=Skip-Lines $reader
         if(-not (Read-Mark $reader 41 'A ) belongs here.')){return $null}
@@ -45507,6 +45533,7 @@ function Read-Unary{
         if($word -eq '-bnot'){$name='bnot'}
         if($word -eq '-inot'){$name='not'}
         if($word -eq '-join' -and $null -eq $reader.Program){$name='join'}
+        if($word -eq '-split' -and $null -eq $reader.Program){$name='split'}
         if($name.Length -eq 0){return Set-Fault $reader 'This operator needs a value before it.'}
     }
     if($name.Length -ne 0){
@@ -45600,6 +45627,16 @@ function Get-OperatorName{
         if($word -eq '-is'){return 'is'}
         if($word -eq '-isnot'){return 'isnot'}
         if($word -eq '-as' -and $null -eq $reader.Program){return 'as'}
+        if($null -eq $reader.Program){
+            if($word -eq '-match' -or $word -eq '-imatch'){return 'match'}
+            if($word -eq '-notmatch' -or $word -eq '-inotmatch'){return 'notmatch'}
+            if($word -eq '-cmatch'){return 'cmatch'}
+            if($word -eq '-cnotmatch'){return 'cnotmatch'}
+            if($word -eq '-replace' -or $word -eq '-ireplace'){return 'replace'}
+            if($word -eq '-creplace'){return 'creplace'}
+            if($word -eq '-split' -or $word -eq '-isplit'){return 'split'}
+            if($word -eq '-csplit'){return 'csplit'}
+        }
         if($word -eq '-shl'){return 'shl'}
         if($word -eq '-shr'){return 'shr'}
         return ''
@@ -52663,6 +52700,36 @@ function Add-Format{
     $draft.Depth=$base
     return $text
 }
+function Add-Matching{
+    # -match, -replace and -split are commands of the prompt that know regular expressions.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [string]$name=$node.Name
+    [bool]$case=[int]$name[0] -eq 99
+    if($case){$name=Get-Part $name 1 ($name.Length-1)}
+    if(-not $draft.Shell.Core){return Set-DraftFault $draft $node 'This operator needs the core library of .NET here.'}
+    [ScriptNode]$call=New-Node 'Call' $node.From $node.Size
+    $call.Name='Test-PscMatch'
+    if($name -ceq 'replace'){$call.Name='Edit-PscMatch'}
+    if($name -ceq 'split'){$call.Name='Split-PscText'}
+    [ScriptNode]$second=$node.Second
+    if($null -eq $second){$second=New-Node 'None' $node.From $node.Size}
+    $call.First=New-Argument $null $node.First
+    [ScriptNode]$last=New-Argument $call.First $second
+    $last=New-Argument $last (New-YesNo $node $case)
+    if($call.Name -ceq 'Test-PscMatch'){$last=New-Argument $last (New-YesNo $node ($name -ceq 'notmatch'))}
+    [ScriptTypeReference]$type=Add-Call $draft $call
+    if($draft.Fault.Length -ne 0){return $null}
+    return $type
+}
+function New-YesNo{
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$node,[bool]$value)
+    [ScriptNode]$made=New-Node 'Number' $node.From $node.Size
+    $made.Type=New-Type ([ScriptTypeReferenceKind]::Bool)
+    if($value){$made.Value=1L}
+    return $made
+}
 function Add-Binary{
     # Code for an operator. The answer is the type of what it leaves in rax.
     [OutputType([ScriptTypeReference])]
@@ -52673,6 +52740,7 @@ function Add-Binary{
         if($name -ceq 'join'){return Add-Joined $draft $node $node.First $node.Second}
         if($name -ceq 'like' -or $name -ceq 'notlike' -or $name -ceq 'clike' -or $name -ceq 'cnotlike'){return Add-Likes $draft $node}
         if($name -ceq 'format'){return Add-Format $draft $node}
+        if($name -ceq 'match' -or $name -ceq 'notmatch' -or $name -ceq 'cmatch' -or $name -ceq 'cnotmatch' -or $name -ceq 'replace' -or $name -ceq 'creplace' -or $name -ceq 'split' -or $name -ceq 'csplit'){return Add-Matching $draft $node}
     }
     if($name -ceq 'is' -or $name -ceq 'isnot'){return Add-Isa $draft $node}
     if($name -ceq 'as'){return Add-As $draft $node}
@@ -53338,6 +53406,24 @@ if($null -eq $from -or $from -isnot [System.Collections.IDictionary]){return $fr
 $o=[PSCustomObject]::new()
 foreach($k in $from.Keys){$o.PscSet([string]$k,$from[$k])}
 return $o}'}
+    if($name -eq 'Edit-PscMatch'){return 'function Edit-PscMatch{param([object]$left,[object]$pattern,[bool]$case)
+$with='''';$what=$pattern
+if($pattern -is [array]){$what=$pattern[0];if($pattern.Length -gt 1){$with=$pattern[1]}}
+$regex=[PscMatch]::Get($what,$case)
+$many=$left -isnot [string] -and $left -is [System.Collections.IEnumerable]
+$all=[System.Collections.Generic.List[object]]::new()
+foreach($one in @($left)){
+ [string]$text="$one"
+ if($with -is [scriptblock]){
+  $made=[System.Text.StringBuilder]::new();[int]$at=0
+  $m=$regex.Match($text)
+  while($m.Success){$null=$made.Append($text.Substring($at,$m.Index-$at));$piece=$m | ForEach-Object $with;$null=$made.Append("$piece");$at=$m.Index+$m.Length;$m=$m.NextMatch()}
+  $all.Add($made.Append($text.Substring($at)).ToString())
+ }
+ else{$all.Add($regex.Replace([string]$text,[string]$with))}
+}
+if($many){return ,$all.ToArray()}
+return $all[0]}'}
     if($name -eq 'Format-List'){return 'function Format-List{param([object[]]$Property,[switch]$AutoSize,[switch]$HideTableHeaders,[switch]$Wrap,[object]$GroupBy)
 begin{$rows=[System.Collections.Generic.List[object]]::new()}
 process{if($null -ne $_){$rows.Add($_)}}
@@ -53394,6 +53480,7 @@ if($v -is [System.Collections.IEnumerable]){
  return $s+''}''
 }
 return "$v"}'}
+    if($name -eq 'Get-PscMatches'){return 'function Get-PscMatches{return [PscMatch]::Last}'}
     if($name -eq 'Get-PscMember'){return 'function Get-PscMember($item,$what){if($what -is [scriptblock]){return ($item | ForEach-Object $what)};return $item.$what}'}
     if($name -eq 'Get-PscMemberNames'){return 'function Get-PscMemberNames{param([object]$x)
 if($null -eq $x){return ,[object[]]@()}
@@ -53712,6 +53799,15 @@ end{
   return $null
  }
 }'}
+    if($name -eq 'PscMatch'){return 'class PscMatch{
+ static [System.Collections.Hashtable]$Last
+ static [System.Text.RegularExpressions.Regex]Get([object]$pattern,[bool]$case){
+  if($pattern -is [System.Text.RegularExpressions.Regex]){return $pattern}
+  $how=[System.Text.RegularExpressions.RegexOptions]::None
+  if(-not $case){$how=[System.Text.RegularExpressions.RegexOptions]::IgnoreCase}
+  return [System.Text.RegularExpressions.Regex]::new("$pattern",$how)
+ }
+}'}
     if($name -eq 'PscScreen'){return 'class PscScreen{
  static [string]$Kind=''''
  static [object[]]$Asks
@@ -53826,6 +53922,26 @@ if($LeafBase){if($dot -lt 0){return $name};return $name.Substring(0,$dot)}
 if($at -lt 0){return ''''}
 if($at -eq 0){return $mark}
 return $whole.Substring(0,$at)}'}
+    if($name -eq 'Split-PscText'){return 'function Split-PscText{param([object]$left,[object]$pattern,[bool]$case)
+$all=[System.Collections.Generic.List[object]]::new()
+if($null -eq $pattern){
+ foreach($one in @($left)){foreach($w in [System.Text.RegularExpressions.Regex]::Split("$one".Trim(),''\s+'')){$all.Add($w)}}
+ return ,$all.ToArray()
+}
+$what=$pattern;[int]$most=0;$how=''''
+if($pattern -is [array]){$what=$pattern[0];if($pattern.Length -gt 1){$most=[int]$pattern[1]};if($pattern.Length -gt 2){$how="$($pattern[2])"}}
+if($what -is [scriptblock]){
+ foreach($one in @($left)){
+  $piece=[System.Text.StringBuilder]::new()
+  foreach($c in "$one".ToCharArray()){if([bool]($c | ForEach-Object $what)){$all.Add($piece.ToString());$null=$piece.Clear()}else{$null=$piece.Append($c)}}
+  $all.Add($piece.ToString())
+ }
+ return ,$all.ToArray()
+}
+if($how -like ''*SimpleMatch*''){$what=[System.Text.RegularExpressions.Regex]::Escape("$what")}
+$regex=[PscMatch]::Get($what,$case)
+foreach($one in @($left)){foreach($w in $regex.Split("$one",[Math]::Max(0,$most))){$all.Add($w)}}
+return ,$all.ToArray()}'}
     if($name -eq 'Start-Sleep'){return 'function Start-Sleep{param([double]$Seconds=0,[int]$Milliseconds=0)[System.Threading.Thread]::Sleep([int]($Seconds*1000)+$Milliseconds)}'}
     if($name -eq 'Step-PscScreen'){return 'function Step-PscScreen{
 if([PscScreen]::Kind -eq '''' -or -not [PscScreen]::Table -or [PscScreen]::Fixed){return}
@@ -53857,6 +53973,23 @@ foreach($row in [PscScreen]::Rows){Write-PscRow $row}
     if($name -eq 'Test-Path'){return 'function Test-Path{param([string]$Path,[string]$PathType=''Any'')
 if($PathType -ne ''Container'' -and [System.IO.File]::Exists($Path)){return $true}
 return $PathType -ne ''Leaf'' -and [System.IO.Directory]::Exists($Path)}'}
+    if($name -eq 'Test-PscMatch'){return 'function Test-PscMatch{param([object]$left,[object]$pattern,[bool]$case,[bool]$not)
+$regex=[PscMatch]::Get($pattern,$case)
+if($left -isnot [string] -and $left -is [System.Collections.IEnumerable] -and $left -isnot [System.Collections.IDictionary]){
+ $all=[System.Collections.Generic.List[object]]::new()
+ foreach($one in $left){if($regex.IsMatch("$one") -ne $not){$all.Add($one)}}
+ return ,$all.ToArray()
+}
+$found=$regex.Match("$left")
+if($found.Success){
+ $h=@{};$groups=$found.Groups
+ for([int]$i=0;$i -lt $groups.Count;$i++){
+  $g=$groups[$i]
+  if($g.Success){[string]$name=$g.Name;[object]$key=$name;[int]$number=0;if([int]::TryParse($name,[ref]$number)){$key=$number};$h[$key]=$g.Value}
+ }
+ [PscMatch]::Last=$h
+}
+return $found.Success -ne $not}'}
     if($name -eq 'Test-PscPlain'){return 'function Test-PscPlain{param([object]$x)
 return $x -isnot [DateTime] -and $x -isnot [TimeSpan] -and $x -isnot [Guid] -and $x -isnot [System.Collections.DictionaryEntry] -and ($x -is [System.IConvertible] -or $x.GetType().Name -in ''BigInteger'',''IntPtr'',''UIntPtr'',''Half'',''Int128'',''UInt128'')}'}
     if($name -eq 'Write-Output'){return 'function Write-Output{param([Parameter(ValueFromPipeline,ValueFromRemainingArguments)]$InputObject,[switch]$NoEnumerate)process{if($NoEnumerate){,$InputObject}else{$InputObject}}}'}
@@ -57337,6 +57470,7 @@ function Add-Expression{
     if($kind -ceq 'Same'){return Add-SameObject $draft $node}
     if($kind -ceq 'Call'){return Add-Call $draft $node}
     if($kind -ceq 'Table'){return Add-Keyed $draft $node}
+    if($kind -ceq 'Unary' -and $node.Name -ceq 'split'){return Add-Matching $draft $node}
     if($kind -ceq 'Unary' -and $node.Name -ceq 'join'){return Add-Joined $draft $node $node.First $null}
     if($kind -ceq 'Index' -and $null -ne $draft.Shell.Boxes){
         [ScriptTypeReference]$of=Get-Peek $draft $node.First
@@ -57665,9 +57799,14 @@ function Add-Assignment{
         if($draft.Fault.Length -ne 0){return 0}
     }
     elseif($fixed){
-        if(-not (Test-SameType $node.Type $draft.Types[$at])){$null=Set-DraftFault $draft $node ('$'+$node.Name+' is already '+(Get-TypeWord $draft.Types[$at])+'.');return 0}
-        $draft.Fixed[$at]=1
-        if($draft.Given[$at] -lt 0){$draft.Shell.Fixed[-1-$draft.Given[$at]]=1}
+        if($null -ne $draft.Shell.Boxes -and (Test-Object $draft.Types[$at]) -and -not (Test-Object $node.Type)){
+            # It holds anything already, so only this value becomes what the type says.
+            $null=Convert-Given $draft $node $type $node.Type
+            $type=$node.Type
+        }
+        elseif(-not (Test-SameType $node.Type $draft.Types[$at])){$null=Set-DraftFault $draft $node ('$'+$node.Name+' is already '+(Get-TypeWord $draft.Types[$at])+'.');return 0}
+        else{$draft.Fixed[$at]=1}
+        if($draft.Fixed[$at] -ne 0 -and $draft.Given[$at] -lt 0){$draft.Shell.Fixed[-1-$draft.Given[$at]]=1}
     }
     # A variable has a value of several members for itself.
     if(Test-Struct $type){$null=Add-Copied $draft $type}
