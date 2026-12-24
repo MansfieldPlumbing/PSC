@@ -50612,11 +50612,9 @@ function Add-Round{
     if($draft.Library -or $null -eq [ScriptLoose]::Threads){return 0}
     [long]$flag=[ScriptLoose]::Threads.Flag
     if($flag -eq 0L){return 0}
-    [int]$on=New-Label $draft
     $null=Add-Step $draft 'cmp32-low' 0 0 $flag 0 0
-    $null=Add-Step $draft 'jz' 0 0 0L 5 $on
-    $null=Add-Step $draft 'call-rel' 0 15 0L 8 (Get-Service $draft ([ScriptLoose]::Threads.Turn) 0)
-    return Add-Step $draft 'label' 0 0 0L 4 $on
+    # The call and the way back stand behind all other code. See Complete-Draft.
+    return Add-Step $draft 'jnz' 0 0 0L 13 ([ScriptLoose]::Threads.Turn)
 }
 function Add-Do{
     [OutputType([int])]
@@ -50994,7 +50992,7 @@ function Get-Touched{
     if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return $d -bor $s}
     if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return $d}
     # A turn of other threads leaves every register as it was. See Add-Round.
-    if($op -ceq 'cmp32-low' -or ($op -ceq 'call-rel' -and $step.Src -eq 15)){return 0}
+    if($op -ceq 'cmp32-low' -or $place -eq 13){return 0}
     if($op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 0}
     if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return $d -bor ($d -shl 16)}
     if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 65537}
@@ -51799,6 +51797,13 @@ function Get-Encoded{
     $table[$at+5]=$low;$table[$at+6]=$high;$table[$at+7]=[long]$length
     return $at
 }
+function Set-Distance{
+    # Four bytes of code that say how far something is.
+    [OutputType([int])]
+    param([byte[]]$code,[int]$at,[int]$distance)
+    for([int]$j=0;$j -lt 4;$j++){$code[$at+$j]=[byte]($distance -band 255);$distance=$distance -shr 8}
+    return 0
+}
 function Complete-Draft{
     # Put the entrance in front, the exits behind, and give every step its final place.
     [OutputType([byte[]])]
@@ -51909,6 +51914,9 @@ function Complete-Draft{
         $literals[$i]=$offset
         $offset=$offset+16+2*$draft.Literals[$i].Length
     }
+    # A turn of other threads: a call and a jump back, five bytes each.
+    [int]$turn=$offset
+    for([int]$i=0;$i -lt $total;$i++){if($draft.Place[$i] -eq 13){$offset=$offset+10}}
     [byte[]]$code=[byte[]]::new($offset)
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){
         $null=Write-Literal $code $literals[$i] $draft.Literals[$i]
@@ -51930,6 +51938,13 @@ function Complete-Draft{
             $distance=$entry-($at+$end)
         }
         if($place -eq 8){$distance=$draft.Target[$i]-($at+$end);if($draft.Library){$distance=$draft.Services[$draft.Target[$i]]-($at+$end)}}
+        if($place -eq 13){
+            $distance=$turn-$end
+            $code[$turn]=[byte]232;$code[$turn+5]=[byte]233
+            $null=Set-Distance $code ($turn+1) ($draft.Target[$i]-($at+$turn+5))
+            $null=Set-Distance $code ($turn+6) ($end-($turn+10))
+            $turn=$turn+10
+        }
         if($place -eq 11){$distance=$draft.Doors[$draft.Target[$i]]-($at+$end)}
         if($place -eq 9){$distance=$literals[$draft.Target[$i]]-$end}
         [long]$word=$low[$i]
