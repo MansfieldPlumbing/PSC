@@ -43,7 +43,7 @@ A kernel is a static method that returns step tables. `[HexagonStep]::FromTables
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
 - LLVM 18's V73 assembler accepts every packet of all nine.
-- Packets are from PSC with all three groups of its planner (`HexagonPacketOptions.Groups` = 7) and the issue records of #85. Without #85 the FFT takes 257,210.
+- Packets are from PSC with all three groups of its planner (`HexagonPacketOptions.Groups` = 7) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
 
 ### Tensor order
 
