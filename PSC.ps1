@@ -12827,7 +12827,13 @@ class PscApkSigner {
     }
     # Every section in 1 MiB chunks, each digested behind 0xA5 and its length;
     # the chunk digests digested again behind 0x5A and their count.
-    static [byte[]] ContentDigest([byte[][]]$Sections){
+    static [byte[]] ContentDigest([byte[][]]$Sections){return [PscApkSigner]::DigestSections($Sections,$false)}
+    # SHA-256 from .NET, or PscSha256 for a build with no .NET cryptography.
+    static [byte[]] Hash([byte[]]$Data,[bool]$Own){
+        if($Own){return [PscSha256]::Hash($Data)}
+        return [Security.Cryptography.SHA256]::HashData($Data)
+    }
+    static [byte[]] DigestSections([byte[][]]$Sections,[bool]$Own){
         [int]$chunkSize=1048576;[int]$count=0
         [Collections.Generic.List[byte]]$digests=[Collections.Generic.List[byte]]::new()
         for([int]$s=0;$s -lt $Sections.Length;$s++){
@@ -12837,19 +12843,31 @@ class PscApkSigner {
                 [byte[]]$chunk=[byte[]]::new(5+$length);$chunk[0]=0xA5
                 [Array]::Copy([BitConverter]::GetBytes([uint]$length),0,$chunk,1,4)
                 [Array]::Copy($section,$at,$chunk,5,$length)
-                $digests.AddRange([Security.Cryptography.SHA256]::HashData($chunk))
+                $digests.AddRange([PscApkSigner]::Hash($chunk,$Own))
                 $count++
             }
         }
         [byte[]]$top=[byte[]]::new(5+$digests.Count);$top[0]=0x5A
         [Array]::Copy([BitConverter]::GetBytes([uint]$count),0,$top,1,4)
         $digests.CopyTo($top,5)
-        return [Security.Cryptography.SHA256]::HashData($top)
+        return [PscApkSigner]::Hash($top,$Own)
     }
     # Certificate is the signer's DER X.509 certificate and Key its RSA private
     # key. The caller owns both; nothing here reads or writes a key store.
     static [PscApkSignature] Sign([byte[]]$Apk,[byte[]]$Certificate,[Security.Cryptography.RSA]$Key){
         if($null -eq $Certificate -or $Certificate.Length -eq 0 -or $null -eq $Key){throw [ArgumentException]::new('A certificate and its RSA key are required.')}
+        return [PscApkSigner]::Build($Apk,$Certificate,$Key,$null,$null,$null)
+    }
+    # The same signature from the key's numbers alone, big-endian as RSAParameters
+    # has them, with PscSha256 and PscRsa in place of .NET cryptography.
+    static [PscApkSignature] SignWith([byte[]]$Apk,[byte[]]$Certificate,[byte[]]$Modulus,[byte[]]$PublicExponent,[byte[]]$PrivateExponent){
+        if($null -eq $Certificate -or $Certificate.Length -eq 0 -or $null -eq $Modulus -or $null -eq $PublicExponent -or $null -eq $PrivateExponent){
+            throw [ArgumentException]::new('A certificate and its RSA key are required.')
+        }
+        return [PscApkSigner]::Build($Apk,$Certificate,$null,$Modulus,$PublicExponent,$PrivateExponent)
+    }
+    static [PscApkSignature] Build([byte[]]$Apk,[byte[]]$Certificate,[Security.Cryptography.RSA]$Key,[byte[]]$Modulus,[byte[]]$PublicExponent,[byte[]]$PrivateExponent){
+        [bool]$own=$null -eq $Key
         [int]$eocdAt=[PscApkSigner]::EndOfDirectory($Apk)
         [int]$directorySize=[int][BitConverter]::ToUInt32($Apk,$eocdAt+12)
         [int]$directoryAt=[int][BitConverter]::ToUInt32($Apk,$eocdAt+16)
@@ -12858,19 +12876,28 @@ class PscApkSigner {
         [byte[]]$contents=[PscApkSigner]::Slice($Apk,0,$directoryAt)
         [byte[]]$directory=[PscApkSigner]::Slice($Apk,$directoryAt,$directorySize)
         [byte[]]$eocd=[PscApkSigner]::Slice($Apk,$eocdAt,$Apk.Length-$eocdAt)
-        [byte[]]$digest=[PscApkSigner]::ContentDigest([byte[][]]@($contents,$directory,$eocd))
+        [byte[]]$digest=[PscApkSigner]::DigestSections([byte[][]]@($contents,$directory,$eocd),$own)
         [byte[]]$algorithm=[BitConverter]::GetBytes([uint]0x0103)
         [byte[]]$digestEntry=[PscApkSigner]::Join([byte[][]]@($algorithm,[PscApkSigner]::Prefixed($digest)))
         [byte[]]$signedData=[PscApkSigner]::Join([byte[][]]@(
             [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($digestEntry)),
             [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($Certificate)),
             [PscApkSigner]::Prefixed([byte[]]::new(0))))
-        [byte[]]$signature=$Key.SignData($signedData,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        [byte[]]$signature=$null
+        [byte[]]$publicKey=$null
+        if($own){
+            $signature=[PscRsa]::Sign($signedData,$Modulus,$PrivateExponent)
+            $publicKey=[PscRsa]::PublicKeyInfo($Modulus,$PublicExponent)
+        }
+        else{
+            $signature=$Key.SignData($signedData,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $publicKey=$Key.ExportSubjectPublicKeyInfo()
+        }
         [byte[]]$signatureEntry=[PscApkSigner]::Join([byte[][]]@($algorithm,[PscApkSigner]::Prefixed($signature)))
         [byte[]]$signer=[PscApkSigner]::Join([byte[][]]@(
             [PscApkSigner]::Prefixed($signedData),
             [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($signatureEntry)),
-            [PscApkSigner]::Prefixed($Key.ExportSubjectPublicKeyInfo())))
+            [PscApkSigner]::Prefixed($publicKey)))
         [byte[]]$signers=[PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($signer))
         [byte[]]$pair=[PscApkSigner]::Join([byte[][]]@([BitConverter]::GetBytes([ulong](4+$signers.Length)),[BitConverter]::GetBytes([uint]0x7109871A),$signers))
         [byte[]]$size=[BitConverter]::GetBytes([ulong]($pair.Length+24))
@@ -16717,7 +16744,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('Terminal','ConsoleParser',@('ConsoleStyle','ConsoleCells','ConsoleWidth','ConsoleActionKind','ConsoleAction','ConsoleParser','ConsoleSgr'),@())
     [PscFacultyUnit]::new('PieceTable','PscPieceTable',@('PscDocumentPiece','PscDocumentEdit','PscDocumentGroup','PscPieceTable'),@())
     [PscFacultyUnit]::new('ZipArchive','PscZipArchive',@('PscZipEntry','PscZipRecord','PscZipArchive'),@())
-    [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@())
+    [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@('Sha256','Rsa'))
     [PscFacultyUnit]::new('BinaryXml','PscAxmlDocument',@('PscAxmlAttribute','PscAxmlNodeKind','PscAxmlNode','PscAxmlDocument'),@())
     [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexPool','PscDexImage'),@())
     [PscFacultyUnit]::new('Sha256','PscSha256',@('PscSha256'),@())
