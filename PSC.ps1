@@ -43973,7 +43973,7 @@ function Add-Move{
             [int]$size=4
             while($rest -gt 0){
                 if($rest -ge $size){
-                    $null=Add-Constant $draft 1 ([long]($at/$size))
+                    $null=Add-Constant $draft 1 ([long]($at -shr (Get-Shift $size)))
                     [string]$op='store32-element'
                     if($size -eq 2){$op='store16-element'}
                     if($size -eq 1){$op='store8-element'}
