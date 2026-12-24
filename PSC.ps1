@@ -47660,13 +47660,7 @@ function Add-Operations{
         $at=$at.Next
     }
     $null=Add-Slots $shell $from $definition
-    # A name that nobody can write is shown without its dot.
-    $at=$definition.Methods
-    while($null -ne $at){
-        if($at.Name -ceq '..ctor'){$shell.Functions[[int]$at.Value].Name=$definition.Name+'.new'}
-        elseif([int]$at.Name[0] -eq 46){$shell.Functions[[int]$at.Value].Name=$definition.Name+$at.Name}
-        $at=$at.Next
-    }
+
     return 1
 }
 function Get-MethodFault{
