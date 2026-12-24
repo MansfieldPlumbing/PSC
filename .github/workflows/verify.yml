@@ -2276,6 +2276,409 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/untyped.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 228
 
+          # Arrays of anything, members and methods of values whose class is known only while they run, and functions that leave several values. The last part mixes them: one object under several names, what is thrown on the way, .NET objects in such arrays, and $null apart from nothing at all.
+          cat > self/net/dynamic.ps1 <<'PS'
+          Add-Type -Path 'net/Boxes.dll'
+          $w=@(1,'a',2.5)
+          $w
+          $w[1]
+          $w[0]+1
+          $w.Length
+          $w.Count
+          $w[-1]
+          $w[9]
+          "$w"
+          $e=@()
+          $e.Count
+          $e+=5
+          $e+='x'
+          $e
+          $e.Count
+          $a=1,2,3
+          $a+=4
+          $a
+          $a[3]
+          $a+$w
+          ($a+$w).Count
+          $a[1..2]
+          $a[0,2]
+          $a[-1..0]
+          $a -eq 2
+          $a -gt 2
+          $a -ne 2
+          @('a','b','A') -eq 'a'
+          if($a -eq 9){'has'}else{'no'}
+          if($a -eq 2){'has'}else{'no'}
+          if($e){'full'}
+          $n=@()
+          if($n){'full'}else{'empty'}
+          -not $n
+          foreach($i in $w){"<$i>"}
+          foreach($i in 5){"<$i>"}
+          foreach($i in 'abc'){"<$i>"}
+          foreach($i in $null){"<$i>"}
+          function Evens($n){foreach($i in 1..$n){if($i % 2 -eq 0){$i}}}
+          Evens 7
+          Evens 1
+          $v=Evens 9
+          $v.Count
+          $v[1]
+          Evens 3
+          $v=Evens 3
+          $v+1
+          function Two{1;'b'}
+          Two
+          $t=Two
+          $t[1]
+          (Two).Count
+          function Three($x){$x;$x+1;return $x+2;'never'}
+          Three 5
+          function Arr{return @(1,2,3)}
+          (Arr).Count
+          $r=Arr
+          $r[2]
+          function One{return @(7)}
+          (One)+1
+          function Zero{return @()}
+          $z=Zero
+          "[$z]"
+          @(Zero).Count
+          @(One).Count
+          @(Arr).Count
+          @($null).Count
+          function Keep{return ,@(7)}
+          (Keep).Count
+          function Len($x){$x.Length}
+          Len 'hello'
+          Len @(1,2)
+          Len 5
+          function Cnt($x){$x.Count}
+          Cnt 'hello'
+          Cnt @(1,2)
+          Cnt 5
+          Cnt
+          function At($x,$i){$x[$i]}
+          At @(1,2,3) 1
+          At 'hello' 1
+          At @('p','q') -1
+          At @(1,2) 5
+          function Name($d){$d.Name}
+          $d=[Boxes.Dog]::new()
+          $d.Name='Rex'
+          Name $d
+          function SetName($d,$n){$d.Name=$n}
+          SetName $d 'Max'
+          $d.Name
+          function Speak($d){$d.Say()}
+          Speak $d
+          Speak ([Boxes.Animal]::new())
+          function Legs($d){$d.Legs}
+          Legs $d
+          $b=[Boxes.Bag]::new()
+          function Fill($b,$v){$b.Add($v)}
+          Fill $b 5
+          Fill $b 'x'
+          function Get2($b,$i){$b.Get($i)}
+          Get2 $b 0
+          Get2 $b 1
+          $b.Count
+          Cnt $b
+          function Total($list){$s=0;foreach($i in $list){$s+=$i};$s}
+          Total @(1,2,3.5)
+          Total 1,2,3
+          Total 5
+          Total @()
+          function Rev($list){$r=@();foreach($i in $list){$r=@($i)+$r};$r}
+          Rev 1,2,3
+          Rev 'a','b'
+          $m=@(1,2),@(3,4)
+          $m.Count
+          $m[1][0]
+          $m[0]
+          $m
+          $c=@($a)
+          $c[0]=99
+          $a[0]
+          $c[0]
+          $w[1]='z'
+          $w
+          function Put($x,$i,$v){$x[$i]=$v}
+          Put $w 0 'first'
+          $w[0]
+          $ints=1,2,3
+          Put $ints 1 50
+          $ints[1]
+          Put $ints 2 '7'
+          $ints
+          $h=@($null,1)
+          $h.Count
+          "$h"
+          $k=@(1,2)
+          $k+=@(3,4)
+          $k.Count
+          $k+=$null
+          $k.Count
+          $k*1
+          "a"+$k
+          function Str($x){$x.ToString()}
+          Str 5
+          Str 2.5
+          Str 'q'
+          Str $true
+          $x=5
+          $x.Count
+          foreach($i in 1..3){@($i,"n$i")}
+          $o=@()
+          foreach($i in 1..3){$o+=$i*$i}
+          $o
+          $o[1]+$o[2]
+          "$($o[0])-$($o[2])"
+          function Pair($a,$b){@($a,$b)}
+          Pair 1 'x'
+          (Pair 1 'x')[1]
+          (Pair 3 4)[0]+1
+          function Filter2($l,$min){foreach($i in $l){if($i -ge $min){$i}}}
+          Filter2 1,5,3,9 4
+          Total (Filter2 1,5,3,9 4)
+          $ds=@([Boxes.Dog]::new(),[Boxes.Dog]::new())
+          $ds.Count
+          $ds[0].Name='one'
+          $ds[1].Name='two'
+          foreach($d in $ds){$d.Name}
+          $mix=@([Boxes.Dog]::new(),[Boxes.Bird]::new(),5)
+          $mix.Count
+          $mix[1].Wings=2
+          $mix[1].Wings
+          $mix[0].Name='m'
+          $mix[0].Say()
+          function Names($l){foreach($d in $l){$d.Name}}
+          Names $ds
+          function Speak($l){foreach($d in $l){$d.Say()}}
+          Speak $ds
+          function Miss($d){$d.Nothing}
+          "<$(Miss $ds[0])>"
+          function Inc($d){$d.Legs+=1;$d.Legs}
+          Inc $ds[0]
+          Inc $ds[0]
+          $arr=@(1,2,3)
+          $arr[0]+=10
+          $arr
+          $arr[1]++
+          $arr[1]
+          function Bump($l){$l[0]+=5;$l[1]++;$l}
+          Bump $arr
+          $arr
+          $s='hello'
+          $s[0]
+          $s[-1]
+          $s[1..3]
+          function First($s){$s[0]}
+          First $s
+          First @()
+          $g=@()
+          foreach($i in 1..300){$g+=$i}
+          $g.Count
+          $g[299]
+          function Build($n){$r=@();for($i=0;$i -lt $n;$i++){$r+="v$i"};$r}
+          (Build 50).Count
+          (Build 3)
+          $t=(Build 3)
+          $t[2]
+          function Sort2($l){$a=@($l);for($i=0;$i -lt $a.Count;$i++){for($k=0;$k -lt $a.Count-1;$k++){if($a[$k] -gt $a[$k+1]){$x=$a[$k];$a[$k]=$a[$k+1];$a[$k+1]=$x}}};$a}
+          Sort2 5,3,9,1
+          function Has($l,$v){foreach($i in $l){if($i -eq $v){return $true}};$false}
+          Has 1,2,3 2
+          Has 'a','b' 'c'
+          function Max($l){$m=$l[0];foreach($i in $l){if($i -gt $m){$m=$i}};$m}
+          Max 3,8,2
+          Max 3,8.5,2
+          function Map2($l){foreach($i in $l){$i*2}}
+          Map2 1,2,3
+          Map2 'a','b'
+          Map2 @()
+          function Sq($x){$x*$x}
+          foreach($i in 1..4){Sq $i}
+          Sq (Sq 3)
+          function Tree($n){if($n -gt 0){$n;Tree ($n-1);Tree ($n-2)}}
+          Tree 3
+          (Tree 5).Count
+          function Uses($a){$b=$a;$b+=1;$a;$b}
+          Uses 5
+          Uses 'x'
+          function Swi($x){switch($x){1{'one'}2{'two'}default{'many'}}}
+          Swi 1
+          Swi 5
+          function Whl($n){while($n -gt 0){$n;$n--}}
+          Whl 3
+          function Trys($x){try{$x/0}catch{'oops'}}
+          Trys 5
+          function Fin($x){try{$x}finally{Write-Host 'done'}}
+          Fin 5
+          $both=@(1,2)+@('a')
+          $both
+          $both.Length
+          $nested=1,(2,3),4
+          $nested.Count
+          $nested[1].Count
+          $nested
+          [string]$j=$both
+          $j
+          [int[]]$typed=1,2,3
+          $typed+=4
+          $typed
+          $typed.Count
+          [string[]]$names='a','b'
+          $names+='c'
+          "$names"
+          $both -eq 'A'
+          1..3 -ne 2
+          if(1..3 -eq 2){'yes'}
+          @(0) -and 1
+          @(0,0) -and 1
+          [bool]@()
+          [bool]@(0)
+          [bool]@(5)
+          [int[]]$q='1','2.5',3
+          $q
+          $q[1]+1
+          [string[]]$u=1,2.5,$true
+          $u
+          $u[0]+$u[1]
+          [double[]]$dd=1,2
+          $dd[0]/4
+          [int[]]$one1=5
+          $one1.Count
+          function Tot([int[]]$l){$s=0;foreach($i in $l){$s+=$i};$s}
+          Tot 1,2,3
+          Tot '4','5'
+          Tot 7
+          function Sj([string[]]$l){$r='';foreach($i in $l){$r+=$i};$r}
+          Sj 1,2,'c'
+          function Dw($n){do{$n;$n--}while($n -gt 0)}
+          Dw 3
+          Swi 2
+          function Ret($x){switch($x){1{return 'a'}default{return 'b'}}}
+          Ret 1
+          Ret 2
+          [byte[]]$by=1,255
+          $by[1]
+          $by.Count
+          [bool[]]$bo=0,1,'x'
+          $bo
+          [object[]]$oo=1,2
+          $oo[0]='k'
+          $oo
+          [long[]]$ll=1,2,3
+          $ll[2]+1
+          function N1{$null;5}
+          (N1).Count
+          function N2{5;$null}
+          (N2).Count
+          function N3{$null}
+          (N3).Count
+          @(N3).Count
+          function N4{}
+          @(N4).Count
+          function N5{$null;$null}
+          @(N5).Count
+          function N6{$x=$null;$x}
+          @(N6).Count
+          function N7{return $null}
+          @(N7).Count
+          function N8{return}
+          @(N8).Count
+          function N9{N4;1}
+          @(N9).Count
+          function N10{N3;1}
+          @(N10).Count
+          function N11($x){$x}
+          @(N11 $null).Count
+          @(N11 @()).Count
+          @(N11 (N4)).Count
+          $e=N4
+          @($e).Count
+          $n=N3
+          @($n).Count
+          $a=@(1,2);$b=$a;$b[0]=9;$a[0]
+          $c=@($a);$c[1]=7;$a[1]
+          function Mut($l){$l[0]='changed'}
+          Mut $a
+          $a[0]
+          $d=[Boxes.Dog]::new();$d.Name='rex'
+          $m=@($d,1,$d)
+          $m[0].Name='max'
+          $m[2].Name
+          $d.Name
+          $d.Legs=3
+          $m[2].Legs
+          $x=$m[0]
+          $x.Name='zed'
+          $d.Name
+          function RenAll($l,$n){$l[0].Name=$n;$l}
+          (RenAll $m 'q')[2].Name
+          $d.Name
+          $m+=$d
+          $m[3].Name='w'
+          $m[0].Name
+          function Thr($x){if($x -gt 2){throw "big $x"};$x}
+          function Mid($x){$x;Thr $x;'after'}
+          try{Mid 5}catch{"caught $_"}
+          try{$r=Mid 5}catch{'c'}
+          Mid 1
+          function Each($l){foreach($i in $l){try{Thr $i}catch{"no $i"}}}
+          Each 1,3,2,9
+          function Fin2($x){try{Thr $x}finally{'fin'}}
+          Fin2 1
+          try{Fin2 9}catch{'out'}
+          function Inner2{1;@(2,3)}
+          function Outer{Inner2;Inner2}
+          (Outer).Count
+          Outer
+          function Wrap{return ,@(Inner2)}
+          (Wrap).Count
+          @(Wrap).Count
+          function Wrap2{,@(1,2)}
+          (Wrap2).Count
+          @(Wrap2).Count
+          $qq=@(,@(1,2))
+          $qq.Count
+          $qq[0].Count
+          function Objs{[Boxes.Dog]::new();[Boxes.Bird]::new();'s'}
+          $o=Objs
+          $o.Count
+          $o[0].Name='k'
+          $o[0].Say()
+          $o[1].Wings
+          $bag=[Boxes.Bag]::new()
+          $bag.Add($o[0])
+          $g=$bag.Get(0)
+          $g.Name='viaBag'
+          $o[0].Name
+          $bag.Add($m)
+          $bag.Get(1).Count
+          $z=@($bag.Get(1))
+          $z.Count
+          try{$m[0].NoMethod()}catch{'nomethod'}
+          try{$nul=$null;$nul.Say()}catch{'nullcall'}
+          $k=$m
+          $k[1]=$k
+          $k[1].Count
+          function Rec($n){if($n -eq 0){return};$n;Rec ($n-1)}
+          (Rec 4).Count
+          Rec 2
+          function Bx($n){$t=0;foreach($i in 1..$n){$t+=$i};$t}
+          Bx 10
+          function Cond($l){if($l){'t'}else{'f'}}
+          Cond @()
+          Cond @(0)
+          Cond @(0,0)
+          Cond $d
+          Cond $null
+          PS
+          said="$(cd self; ./runspace < net/dynamic.ps1 | sed 's/^\(PSC> \)*//; /^Boxes\.[A-Za-z+]* [{:] /d; / -> [^ ]*  [0-9]* bytes$/d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/dynamic.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 351
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
