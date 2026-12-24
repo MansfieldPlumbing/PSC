@@ -12710,7 +12710,7 @@ class PscElfImport {
 # end of the instruction (Offset+4+Tail). A64PageLoad: ADRP Xn then LDR Xn,[Xn]
 # at Offset, completed to load the 64-bit word at the target. A64PageAdd: ADRP
 # then ADD, completed to the target's address. Register fields are kept.
-enum PscElfFixupKind { X64Rip32; A64PageLoad; A64PageAdd }
+enum PscElfFixupKind { X64Rip32; A64PageLoad; A64PageAdd; A64PageLoad32; A64Adr }
 class PscElfFixup {
     [int]$Offset
     [PscElfFixupKind]$Kind
@@ -12727,6 +12727,27 @@ class PscElfFixup {
     }
 }
 
+# A pointer-sized place inside writable data that receives the address of
+# Target at load, through the target's RELATIVE relocation.
+class PscElfPointerSlot {
+    [int]$At
+    [PscElfExport]$Target
+    static [PscElfPointerSlot] Create([int]$At,[PscElfExport]$Target){
+        if($null -eq $Target){throw [ArgumentNullException]::new('Target')}
+        if($At -lt 0){throw [ArgumentOutOfRangeException]::new('At')}
+        [PscElfPointerSlot]$slot=[PscElfPointerSlot]::new();$slot.At=$At;$slot.Target=$Target;return $slot
+    }
+}
+# A linked image and where its parts landed: one address for each export, in
+# the order given, and one slot address for each import.
+class PscElfLinkedImage {
+    [byte[]]$Bytes
+    [long[]]$ExportAt
+    [long[]]$ImportAt
+    static [PscElfLinkedImage] Create([byte[]]$Bytes,[long[]]$ExportAt,[long[]]$ImportAt){
+        [PscElfLinkedImage]$image=[PscElfLinkedImage]::new();$image.Bytes=$Bytes;$image.ExportAt=$ExportAt;$image.ImportAt=$ImportAt;return $image
+    }
+}
 class PscElfExport {
     [string]$Name
     [byte[]]$Code
@@ -12744,6 +12765,20 @@ class PscElfExport {
     # Places in Code completed after layout; see PscElfFixup.
     [PscElfFixup[]]$Fixups
     [PscElfExport]$PointerTarget
+    # Laid out and reachable by fixups and pointer slots, but given no
+    # dynamic symbol: a private string or table of the library.
+    [bool]$Hidden
+    # Data the library writes at run time, placed after the import slots.
+    # Each slot holds the address of another export, relocated at load.
+    [bool]$Writable
+    [PscElfPointerSlot[]]$Slots
+    static [PscElfExport] CreateWritable([string]$Name,[byte[]]$Data){
+        $export=[PscElfExport]::new()
+        $export.Name=$Name
+        $export.Data=$Data
+        $export.Writable=$true
+        return $export
+    }
     static [PscElfExport] CreatePointer([string]$Name,[PscElfExport]$Target){
         if($null -eq $Target){throw [ArgumentNullException]::new('Target')}
         $pointer=[PscElfExport]::new()
@@ -12770,6 +12805,11 @@ class PscElfCodeLibrary {
     # dynamic symbol and a writable slot relocated with the target's GLOB_DAT
     # type; DT_FLAGS BIND_NOW resolves every slot at load.
     static [byte[]] BuildLinked([int]$Bits,[ushort]$Machine,[uint]$Flags,[string]$Soname,[string[]]$Needed,[PscElfExport[]]$Exports,[PscElfImport[]]$Imports,[int]$PageSize){
+        return [PscElfCodeLibrary]::Link($Bits,$Machine,$Flags,$Soname,$Needed,$Exports,$Imports,0,$PageSize).Bytes
+    }
+    # BuildLinked, also telling where each export and import slot landed.
+    # Flags1, when not zero, becomes DT_FLAGS_1 (8 is NODELETE).
+    static [PscElfLinkedImage] Link([int]$Bits,[ushort]$Machine,[uint]$Flags,[string]$Soname,[string[]]$Needed,[PscElfExport[]]$Exports,[PscElfImport[]]$Imports,[ulong]$Flags1,[int]$PageSize){
         if($null -eq $Needed){$Needed=[string[]]::new(0)}
         if($null -eq $Imports){$Imports=[PscElfImport[]]::new(0)}
         if(($Bits -eq 64 -and $Machine -ne 62 -and $Machine -ne 183) -or ($Bits -eq 32 -and $Machine -ne 40) -or ($Bits -ne 32 -and $Bits -ne 64)){throw [NotSupportedException]::new('Only x64/A64/A32 admitted')}
@@ -12782,6 +12822,7 @@ class PscElfCodeLibrary {
         $contents=[byte[][]]::new($Exports.Length)
         [int[]]$targetSlots=[int[]]::new($Exports.Length)
         [int]$pointerCount=0
+        [int]$visibleCount=0;[int]$writableCount=0;[int]$slotCount=0
         [PscElfLayout]$l=[PscElfLayout]::Create($Bits);[int]$w=$l.Word;[int]$phcount=6
         [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new();$names.Add($Soname)
         [Collections.Generic.Dictionary[string,int]]$neededNames=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
@@ -12801,13 +12842,21 @@ class PscElfCodeLibrary {
                 $pointerCount++
             }else{
                 if(($null -eq $e.Code) -eq ($null -eq $e.Data)){throw [ArgumentException]::new('An export must carry exactly one payload kind.')}
-                if($null -ne $e.Data){$hasData=$true;$contents[$i]=$e.Data}
+                if($null -ne $e.Data){
+                    $contents[$i]=$e.Data
+                    if($e.Writable){$writableCount++}else{$hasData=$true}
+                }
                 else{$hasCode=$true;$contents[$i]=$e.Code}
+            }
+            if($e.Writable -and ($null -eq $e.Data -or $null -ne $e.PointerTarget)){throw [ArgumentException]::new('Only data can be writable.')}
+            if($null -ne $e.Slots -and $e.Slots.Length -gt 0){
+                if(!$e.Writable){throw [ArgumentException]::new('Only writable data carries pointer slots.')}
+                $slotCount+=$e.Slots.Length
             }
             if($contents[$i].Length -eq 0){throw [ArgumentException]::new('Empty export')}
             if(!$symbols.TryAdd($e.Name,$i)){throw [ArgumentException]::new('Duplicate export')}
             if($null -ne $e.Code -and $Machine -ne 62 -and ($e.Code.Length%4) -ne 0){throw [ArgumentException]::new('Unaligned ARM code')}
-            $names.Add($e.Name)
+            if(!$e.Hidden){$names.Add($e.Name);$visibleCount++}
         }
         if($pointerCount -gt 0){
             for([int]$i=0;$i -lt $Exports.Length;$i++){
@@ -12824,6 +12873,18 @@ class PscElfCodeLibrary {
             }
         }
         if(!$hasCode -and !$hasData){throw [ArgumentException]::new('Code or data export required')}
+        for([int]$q=0;$q -lt $Exports.Length;$q++){
+            [PscElfExport]$carrier=$Exports[$q]
+            if($null -eq $carrier.Slots){continue}
+            for([int]$s=0;$s -lt $carrier.Slots.Length;$s++){
+                [PscElfPointerSlot]$ptr=$carrier.Slots[$s]
+                [int]$ptrOrdinal=0
+                if($null -eq $ptr -or $ptr.At -lt 0 -or $ptr.At+$w -gt $carrier.Data.Length){throw [ArgumentException]::new('A pointer slot lies outside its data.')}
+                if($null -eq $ptr.Target -or !$symbols.TryGetValue($ptr.Target.Name,[ref]$ptrOrdinal) -or ![object]::ReferenceEquals($Exports[$ptrOrdinal],$ptr.Target)){
+                    throw [ArgumentException]::new('A pointer slot must name an export of this image.')
+                }
+            }
+        }
         for([int]$i=0;$i -lt $Imports.Length;$i++){
             [PscElfImport]$import=$Imports[$i]
             if($null -eq $import -or [string]::IsNullOrEmpty($import.Name)){throw [ArgumentException]::new('Invalid import')}
@@ -12832,8 +12893,8 @@ class PscElfCodeLibrary {
             $names.Add($import.Name)
         }
         if($Exports.Length+$Imports.Length -gt 65535){throw [ArgumentException]::new('Too many dynamic symbols')}
-        [int]$relCount=$pointerCount+$Imports.Length
-        [PscElfStringTable]$strings=[PscElfStringTable]::Create($names.ToArray());[byte[]]$hash=[PscElfCodeLibrary]::HashTable($Exports.Length+$Imports.Length)
+        [int]$relCount=$pointerCount+$Imports.Length+$slotCount
+        [PscElfStringTable]$strings=[PscElfStringTable]::Create($names.ToArray());[byte[]]$hash=[PscElfCodeLibrary]::HashTable($visibleCount+$Imports.Length)
         [bool]$mixed=$hasCode -and $hasData
         [string]$sectionName='.text';[uint]$sectionFlags=6;[uint]$segmentFlags=5;[ulong]$alignment=4
         if(!$hasCode){$sectionName='.rodata';$sectionFlags=2;$segmentFlags=4;$alignment=[ulong]$w}
@@ -12855,7 +12916,7 @@ class PscElfCodeLibrary {
         [int]$shcount=7
         if($mixed){$shcount++}
         [int]$writableSection=$shcount
-        if($relCount -gt 0){
+        if($relCount -gt 0 -or $writableCount -gt 0){
             $allNames=[Collections.Generic.List[string]]::new()
             $allNames.AddRange($sectionNames)
             $allNames.Add('.data');$allNames.Add($relName)
@@ -12863,17 +12924,18 @@ class PscElfCodeLibrary {
         }
         [PscElfStringTable]$shnames=[PscElfStringTable]::Create($sectionNames)
         [long]$dynstr=$l.Header+$l.ProgramHeader*$phcount;[long]$dynsym=[PscElfEncoding]::AlignedOffset($dynstr+$strings.Bytes.Length,$w)
-        [long]$symsize=[long]$l.Symbol*($Exports.Length+$Imports.Length+1);[long]$hashAt=[PscElfEncoding]::AlignedOffset($dynsym+$symsize,$w)
+        [long]$symsize=[long]$l.Symbol*($visibleCount+$Imports.Length+1);[long]$hashAt=[PscElfEncoding]::AlignedOffset($dynsym+$symsize,$w)
         [long]$dynamicAt=[PscElfEncoding]::AlignedOffset($hashAt+$hash.Length,$w);[long]$dynsize=8*$l.Dynamic
         $dynsize+=$Needed.Length*$l.Dynamic
         if($relCount -gt 0){$dynsize+=3*$l.Dynamic}
+        if($Flags1 -ne 0UL){$dynsize+=$l.Dynamic}
         [long]$relAt=$dynamicAt+$dynsize
         [long]$relSize=$relCount*$relStride
         [long]$metaEnd=$relAt+$relSize
         [long]$text=[PscElfEncoding]::AlignedOffset($metaEnd,$PageSize);[long]$cursor=$text
         [long[]]$addresses=[long[]]::new($Exports.Length)
         for([int]$i=0;$i -lt $Exports.Length;$i++){
-            if($targetSlots[$i] -ge 0 -or ($mixed -and $null -ne $Exports[$i].Data)){continue}
+            if($targetSlots[$i] -ge 0 -or $Exports[$i].Writable -or ($mixed -and $null -ne $Exports[$i].Data)){continue}
             if(!$hasCode){$cursor=[PscElfEncoding]::AlignedOffset($cursor,$w)}
             $addresses[$i]=$cursor;$cursor+=$contents[$i].Length
         }
@@ -12881,15 +12943,14 @@ class PscElfCodeLibrary {
         if($mixed){
             $dataStart=[PscElfEncoding]::AlignedOffset($cursor,$PageSize);$cursor=$dataStart
             for([int]$i=0;$i -lt $Exports.Length;$i++){
-                if($null -eq $Exports[$i].Data){continue}
+                if($null -eq $Exports[$i].Data -or $Exports[$i].Writable){continue}
                 $cursor=[PscElfEncoding]::AlignedOffset($cursor,$w)
                 $addresses[$i]=$cursor;$cursor+=$contents[$i].Length
             }
             $dataSize=$cursor-$dataStart
         }
         [long]$rw=[PscElfEncoding]::AlignedOffset($cursor,$PageSize);[long]$rwSize=$w
-        if($relCount -gt 0){$rwSize=[long]$relCount*$w}
-        [long]$rwEnd=$rw+$rwSize
+        if($pointerCount+$Imports.Length -gt 0){$rwSize=[long]($pointerCount+$Imports.Length)*$w}
         [long]$slot=$rw
         for([int]$i=0;$i -lt $Exports.Length;$i++){
             if($targetSlots[$i] -lt 0){continue}
@@ -12897,6 +12958,14 @@ class PscElfCodeLibrary {
         }
         [long[]]$importAddresses=[long[]]::new($Imports.Length)
         for([int]$i=0;$i -lt $Imports.Length;$i++){$importAddresses[$i]=$slot;$slot+=$w}
+        [long]$wcursor=$rw+$rwSize
+        for([int]$i=0;$i -lt $Exports.Length;$i++){
+            if(!$Exports[$i].Writable){continue}
+            $wcursor=[PscElfEncoding]::AlignedOffset($wcursor,16)
+            $addresses[$i]=$wcursor;$wcursor+=$contents[$i].Length
+        }
+        $rwSize=$wcursor-$rw
+        [long]$rwEnd=$rw+$rwSize
         [long]$shstr=[PscElfEncoding]::AlignedOffset($rwEnd,$w);[long]$sh=[PscElfEncoding]::AlignedOffset($shstr+$shnames.Bytes.Length,$w)
         [long]$length=$sh+$shcount*$l.SectionHeader
         if($length -gt 67108864L){throw [ArgumentOutOfRangeException]::new('Image size exceeds bounded writer')}
@@ -12918,16 +12987,19 @@ class PscElfCodeLibrary {
         [PscElfEncoding]::ProgramHeader($b,$l,$ph,2,4,[ulong]$dynamicAt,[ulong]$dynsize,[ulong]$dynsize,[ulong]$w);$ph+=$l.ProgramHeader
         [PscElfEncoding]::ProgramHeader($b,$l,$ph,0x6474E551u,6,0,0,0,16)
         [Array]::Copy($strings.Bytes,0,$b,[int]$dynstr,$strings.Bytes.Length);[Array]::Copy($hash,0,$b,[int]$hashAt,$hash.Length);[Array]::Copy($shnames.Bytes,0,$b,[int]$shstr,$shnames.Bytes.Length)
+        [int]$symbolAt=1
         for([int]$i=0;$i -lt $Exports.Length;$i++){
             [PscElfExport]$e=$Exports[$i]
+            [Array]::Copy($contents[$i],0,$b,[int]$addresses[$i],$contents[$i].Length)
+            if($e.Hidden){continue}
             [byte]$symbolInfo=0x12;[ushort]$section=1
             if($null -ne $e.Data){$symbolInfo=0x11;if($mixed){$section=7}}
-            if($targetSlots[$i] -ge 0){$symbolInfo=0x11;$section=[ushort]$writableSection}
-            [PscElfEncoding]::Symbol($b,$l,$dynsym+($i+1)*$l.Symbol,$strings.Offset[$e.Name],[ulong]$addresses[$i],[ulong]$contents[$i].Length,$symbolInfo,$section)
-            [Array]::Copy($contents[$i],0,$b,[int]$addresses[$i],$contents[$i].Length)
+            if($targetSlots[$i] -ge 0 -or $e.Writable){$symbolInfo=0x11;$section=[ushort]$writableSection}
+            [PscElfEncoding]::Symbol($b,$l,$dynsym+$symbolAt*$l.Symbol,$strings.Offset[$e.Name],[ulong]$addresses[$i],[ulong]$contents[$i].Length,$symbolInfo,$section)
+            $symbolAt++
         }
         for([int]$i=0;$i -lt $Imports.Length;$i++){
-            [PscElfEncoding]::Symbol($b,$l,$dynsym+($Exports.Length+$i+1)*$l.Symbol,$strings.Offset[$Imports[$i].Name],0,0,0x12,0)
+            [PscElfEncoding]::Symbol($b,$l,$dynsym+($visibleCount+$i+1)*$l.Symbol,$strings.Offset[$Imports[$i].Name],0,0,0x12,0)
         }
         for([int]$i=0;$i -lt $Exports.Length;$i++){
             [PscElfExport]$e=$Exports[$i]
@@ -12960,6 +13032,7 @@ class PscElfCodeLibrary {
         [PscElfEncoding]::DynamicEntry($b,$l,$at,11,[ulong]$l.Symbol);$at+=$l.Dynamic
         [PscElfEncoding]::DynamicEntry($b,$l,$at,30,8);$at+=$l.Dynamic
         for([int]$n=0;$n -lt $Needed.Length;$n++){[PscElfEncoding]::DynamicEntry($b,$l,$at,1,[ulong]$strings.Offset[$Needed[$n]]);$at+=$l.Dynamic}
+        if($Flags1 -ne 0UL){[PscElfEncoding]::DynamicEntry($b,$l,$at,0x6FFFFFFBUL,$Flags1);$at+=$l.Dynamic}
         if($relCount -gt 0){
             [PscElfEncoding]::DynamicEntry($b,$l,$at,$relTag,[ulong]$relAt);$at+=$l.Dynamic
             [PscElfEncoding]::DynamicEntry($b,$l,$at,$sizeTag,[ulong]$relSize);$at+=$l.Dynamic
@@ -12972,9 +13045,22 @@ class PscElfCodeLibrary {
                 $next+=$relStride
             }
             for([int]$i=0;$i -lt $Imports.Length;$i++){
-                [PscElfEncoding]::Relocation($b,$l,$next,$rela,[ulong]$importAddresses[$i],[ulong]($Exports.Length+$i+1),$globalData,0)
+                [PscElfEncoding]::Relocation($b,$l,$next,$rela,[ulong]$importAddresses[$i],[ulong]($visibleCount+$i+1),$globalData,0)
                 $next+=$relStride
             }
+            for([int]$q=0;$q -lt $Exports.Length;$q++){
+                [PscElfExport]$carrier=$Exports[$q]
+                if($null -eq $carrier.Slots){continue}
+                for([int]$s=0;$s -lt $carrier.Slots.Length;$s++){
+                    [PscElfPointerSlot]$ptr=$carrier.Slots[$s]
+                    [int]$ptrOrdinal=0
+                    $null=$symbols.TryGetValue($ptr.Target.Name,[ref]$ptrOrdinal)
+                    [PscElfEncoding]::Relocation($b,$l,$next,$rela,[ulong]($addresses[$q]+$ptr.At),0,$relative,$addresses[$ptrOrdinal])
+                    $next+=$relStride
+                }
+            }
+        }
+        if($relCount -gt 0 -or $writableCount -gt 0){
             [PscElfEncoding]::SectionHeader($b,$l,$sh+$writableSection*$l.SectionHeader,$shnames.Offset['.data'],1,3,[ulong]$rw,[ulong]$rw,[ulong]$rwSize,0,0,[ulong]$w,0)
             [PscElfEncoding]::SectionHeader($b,$l,$sh+($writableSection+1)*$l.SectionHeader,$shnames.Offset[$relName],$relSectionType,2,[ulong]$relAt,[ulong]$relAt,[ulong]$relSize,3,0,[ulong]$w,[ulong]$relStride)
         }
@@ -12988,7 +13074,7 @@ class PscElfCodeLibrary {
         if($mixed){
             [PscElfEncoding]::SectionHeader($b,$l,$sh+7*$l.SectionHeader,$shnames.Offset['.rodata'],1,2,[ulong]$dataStart,[ulong]$dataStart,[ulong]$dataSize,0,0,[ulong]$w,0)
         }
-        return $b
+        return [PscElfLinkedImage]::Create($b,$addresses,$importAddresses)
     }
     # Completes one fixup in place. Site and target are image addresses
     # (identity mapped); Length bounds the code export that holds the site.
@@ -13004,6 +13090,17 @@ class PscElfCodeLibrary {
             return
         }
         if($Machine -ne 183){throw [NotSupportedException]::new('A64 fixups need an A64 image.')}
+        if($Fixup.Kind -eq [PscElfFixupKind]::A64Adr){
+            if(($Fixup.Offset%4) -ne 0 -or $Fixup.Offset+4 -gt $Length){throw [ArgumentOutOfRangeException]::new('Offset')}
+            [uint]$adr=[uint][PscElfImageReader]::U($Image,[int]$at,4)
+            if(($adr -band 0x9F000000u) -ne 0x10000000u){throw [ArgumentException]::new('A64Adr needs ADR.')}
+            [long]$reach=$Target-$at
+            if($reach -lt -1048576 -or $reach -gt 1048575){throw [ArgumentOutOfRangeException]::new('Target')}
+            [uint]$field=[uint]($reach -band 0x1FFFFF)
+            $adr=($adr -band 0x9F00001Fu) -bor (($field -band 3u) -shl 29) -bor ((($field -shr 2) -band 0x7FFFFu) -shl 5)
+            [PscElfEncoding]::Field($Image,[int]$at,4,[ulong]$adr)
+            return
+        }
         if(($Fixup.Offset%4) -ne 0 -or $Fixup.Offset+8 -gt $Length){throw [ArgumentOutOfRangeException]::new('Offset')}
         [uint]$adrp=[uint][PscElfImageReader]::U($Image,[int]$at,4)
         [uint]$second=[uint][PscElfImageReader]::U($Image,[int]$at+4,4)
@@ -13017,6 +13114,10 @@ class PscElfCodeLibrary {
             if(($second -band 0xFFC00000u) -ne 0xF9400000u){throw [ArgumentException]::new('A64PageLoad needs LDR Xt,[Xn,#imm] after ADRP.')}
             if(($low%8) -ne 0){throw [ArgumentException]::new('A64PageLoad target is not 8-byte aligned.')}
             $second=($second -band 0xFFC003FFu) -bor ([uint]($low -shr 3) -shl 10)
+        }elseif($Fixup.Kind -eq [PscElfFixupKind]::A64PageLoad32){
+            if(($second -band 0xFFC00000u) -ne 0xB9400000u){throw [ArgumentException]::new('A64PageLoad32 needs LDR Wt,[Xn,#imm] after ADRP.')}
+            if(($low%4) -ne 0){throw [ArgumentException]::new('A64PageLoad32 target is not 4-byte aligned.')}
+            $second=($second -band 0xFFC003FFu) -bor ([uint]($low -shr 2) -shl 10)
         }else{
             if(($second -band 0xFFC00000u) -ne 0x91000000u){throw [ArgumentException]::new('A64PageAdd needs ADD Xd,Xn,#imm after ADRP.')}
             $second=($second -band 0xFFC003FFu) -bor ([uint]$low -shl 10)
@@ -15306,7 +15407,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('PrimitiveConversion','ScriptTypePrimitiveConversion',@('ScriptTypePrimitiveConversion'),@('HandleTable','ScriptType'))
     [PscFacultyUnit]::new('ObjectDispatch','ScriptTypeObjectDispatch',@('ScriptTypeObjectDispatch'),@('HandleTable','DiscoveryMechanisms','ScriptType'))
     [PscFacultyUnit]::new('NativeEncoding','PscNativeEncoding',@('PscNativeInstruction','PscNativeEncoding','HexagonForm','HexagonFields','HexagonDecoded','HexagonPatternEncoder'),@())
-    [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfImport','PscElfFixupKind','PscElfFixup','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
+    [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfImport','PscElfFixupKind','PscElfFixup','PscElfPointerSlot','PscElfLinkedImage','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
     [PscFacultyUnit]::new('PacketIssue','PacketIssue',@('IssueForm','IssueOperation','IssueSchedule','IssueMember','IssueProgram','PacketIssue','IssueReplay'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
