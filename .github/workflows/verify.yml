@@ -3151,6 +3151,155 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/refs.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 58
 
+          # Values of several members: every variable, member and element holds one for itself, at the prompt too. In C#: fields
+          # inside fields, statics, arrays, values given back and handed on, made from other types, and as an object.
+          cat > self/net/structs.cs <<'CS'
+          namespace Structs {
+              public struct Point { public int X, Y; public Point(int x, int y) { X = x; Y = y; } public int Sum() { return X + Y; } public void Move(int by) { X += by; Y += by; } public Point Plus(Point o) { return new Point(X + o.X, Y + o.Y); } public static readonly Point Zero = new Point(0, 0); public static Point One = new Point(1, 1); public override string ToString() { return "(" + X + "," + Y + ")"; } public static Point operator +(Point a, Point b) { return a.Plus(b); } public static int Made; }
+              public struct Named { public string Name; public int Age; public Named(string n, int a) { Name = n; Age = a; } }
+              public struct Line { public Point From, To; public string Label; public double Weight; public int Length() { return To.X - From.X; } }
+              public struct Bare { public long A; }
+              public struct Pair<A, B> { public A First; public B Second; public Pair(A a, B b) { First = a; Second = b; } public Pair<B, A> Turn() { return new Pair<B, A>(Second, First); } }
+              public struct Maybe<T> { T value; bool has; public Maybe(T v) { value = v; has = true; } public bool Has { get { return has; } } public T Value { get { return value; } } public T Or(T other) { return has ? value : other; } }
+              public struct Flags { public bool On; public char C; public byte B; public bool Off; public ushort U; public uint W; }
+              public class Holder { public Point At; public Named Who; public Point[] All = new Point[3]; public object Any; public static Line Last; public Line Track; public Maybe<int> Some; public Holder() { At = new Point(3, 4); Who = new Named("h", 1); } public Point Get() { return At; } public void Set(Point p) { At = p; } public Holder Copy() { Holder h = new Holder(); h.At = At; h.Who = Who; return h; } }
+              public class Node<T> { public T Item; public Node<T> Next; } public class Boxes<T> { T[] all = new T[2]; int n; public void Add(T t) { if (n == all.Length) { T[] more = new T[n * 2]; for (int i = 0; i < n; i++) more[i] = all[i]; all = more; } all[n++] = t; } public T this[int i] { get { return all[i]; } set { all[i] = value; } } public int Count { get { return n; } } }
+              public class Of {
+                  public static int Local() { Point p = new Point(1, 2); Point q = p; q.X = 10; p.Y += q.X; return p.X * 1000 + p.Y * 10 + q.X; }
+                  public static int Blank() { Point p = default(Point); Point q = new Point(); return p.X + q.Y; } public static int Pass(Point p) { p.X = 99; return p.X + p.Y; }
+                  public static int Passes() { Point p = new Point(5, 6); int a = Pass(p); return a * 100 + p.X; } static void Ref(ref Point p) { p.X *= 2; p = new Point(p.X, 7); } public static int Refs() { Point p = new Point(5, 6); Ref(ref p); return p.X * 10 + p.Y; }
+                  static void Out(out Point p, int n) { p = new Point(n, n); } public static int Outs() { Point p; Out(out p, 8); return p.Sum(); } public static Point Made(int x) { return new Point(x, x + 1); } public static string Adds() { Point p = Made(1) + Made(2) + Point.One; return p.ToString(); }
+                  public static string Array() { Point[] a = new Point[3]; for (int i = 0; i < 3; i++) { a[i] = new Point(i, i * i); a[i].Move(1); } Point c = a[1]; c.X = 50; a[2] = c; a[0].Y = 9; string s = ""; for (int i = 0; i < a.Length; i++) s += a[i].ToString(); return s + a.Length; }
+                  public static string Nested() { Line l = new Line(); l.From = new Point(1, 2); l.To.X = 9; l.Label = "l"; l.Weight = 2.5; Line m = l; m.From.Y = 77; m.Label = "m"; l.To = m.From; return l.From.ToString() + l.To + l.Label + l.Weight + m.From + m.To + m.Label + m.Length(); }
+                  public static string Boxed() { Point p = new Point(1, 2); object o = p; p.X = 5; Point q = (Point)o; q.X++; return o.ToString() + p + q + (o is Point) + (o is Line) + (o is int); } public static object Any() { return new Named("any", 3); } public static string Names(object o) { return o is Named ? ((Named)o).Name : "other"; }
+                  public static string Fields(Holder h) { h.At.X = 30; h.Who.Name = "new"; h.All[1].Y = 5; h.All[2] = h.At; Point p = h.At; p.X = 1; h.Any = h.At; h.At.Y = 8; Holder c = h.Copy(); c.At.X = -1; return h.At.ToString() + h.Who.Name + h.All[1] + h.All[2] + h.Any + c.At + c.Who.Name + h.Get().Sum(); }
+                  public static string Statics() { Holder.Last.Label = "s"; Holder.Last.To.X = 4; Line l = Holder.Last; l.Label = "t"; Holder.Last.From = Point.One; Point.One.X = 6; string s = Holder.Last.Label + Holder.Last.To + Holder.Last.From + Point.One + Point.Zero; Point.One = new Point(1, 1); return s; }
+                  public static string Pairs() { Pair<int, string> p = new Pair<int, string>(1, "one"); Pair<string, int> t = p.Turn(); Pair<Point, Pair<int, string>> d = new Pair<Point, Pair<int, string>>(new Point(2, 3), p); d.Second.First = 4; return t.First + t.Second + d.First + d.Second.First + d.Second.Second + p.First; }
+                  public static string Maybes() { Maybe<int> a = new Maybe<int>(4), b = new Maybe<int>(); Maybe<string> c = new Maybe<string>("c"); Maybe<Point> d = new Maybe<Point>(new Point(1, 1)); return a.Or(1) + "" + b.Or(2) + c.Value + b.Has + d.Value + d.Or(new Point(9, 9)); }
+                  public static string Rows() { Boxes<Named> r = new Boxes<Named>(); for (int i = 0; i < 9; i++) { Named n = new Named("n" + i, i); r.Add(n); } Named m = r[3]; m.Name = "changed"; r[4] = m; string s = ""; for (int i = 0; i < r.Count; i++) s += r[i].Name + r[i].Age; return s; }
+                  public static long Loop(int n) { Point p = new Point(0, 1); long s = 0; for (int i = 0; i < n; i++) { p = p.Plus(new Point(1, 2)); s += p.Sum(); } return s; } public static double Weights(int n) { Line l = new Line(); for (int i = 0; i < n; i++) { Line m = l; m.Weight += 0.5; l = m; } return l.Weight; }
+                  public static string Small() { Flags f = new Flags(); f.On = true; f.C = 'z'; f.B = 255; f.B++; f.U = 65535; f.W = 4000000000; Flags g = f; g.Off = true; return "" + f.On + f.C + f.B + f.U + f.W + f.Off + g.Off; } public static bool Pick(bool b) { Point p = new Point(1, 1), q = new Point(2, 2); Point r = b ? p : q; return r.X == 1; }
+                  public static Point Deep(int n) { if (n == 0) return new Point(0, 0); Point p = Deep(n - 1); p.Move(n); return p; } public static string Say<T>(T t) { return t.ToString(); } public static string Says() { return Say(new Point(4, 5)) + Say(new Named("q", 1)); }
+                  public static long One(Bare b) { b.A++; return b.A; } public static string Hold() { Node<Point> n = new Node<Point>(); n.Item = new Point(1, 2); n.Next = new Node<Point>(); n.Next.Item = n.Item; n.Item.X = 7; return n.Item.ToString() + n.Next.Item; }
+                  static Named Fresh(int i) { return new Named("fresh" + i, i); } static void Keep(Holder h, int i) { h.Who = Fresh(i); } public static string Keeps(Holder h) { for (int i = 0; i < 50; i++) Keep(h, i); int[] over = new int[2000]; for (int i = 0; i < 2000; i++) over[i] = -1; return h.Who.Name + h.Who.Age; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/structs.cs) -OutputAssembly self/net/Structs.dll -OutputType Library"
+          cat > self/net/structs.ps1 <<'PS'
+          Add-Type -Path 'net/Structs.dll'
+          [Structs.Of]::Local()
+          [Structs.Of]::Blank()
+          [Structs.Of]::Passes()
+          [Structs.Of]::Refs()
+          [Structs.Of]::Outs()
+          [Structs.Of]::Adds()
+          [Structs.Of]::Array()
+          [Structs.Of]::Nested()
+          [Structs.Of]::Boxed()
+          [Structs.Of]::Names([Structs.Of]::Any())
+          [Structs.Of]::Names(5)
+          $h=[Structs.Holder]::new()
+          [Structs.Of]::Fields($h)
+          [Structs.Of]::Statics()
+          [Structs.Of]::Statics()
+          [Structs.Of]::Pairs()
+          [Structs.Of]::Maybes()
+          [Structs.Of]::Rows()
+          [Structs.Of]::Loop(1000)
+          [Structs.Of]::Weights(9)
+          [Structs.Of]::Small()
+          [Structs.Of]::Pick($true)
+          [Structs.Of]::Pick($false)
+          "$([Structs.Of]::Deep(10))"
+          [Structs.Of]::Says()
+          [Structs.Of]::Hold()
+          [Structs.Of]::Keeps($h)
+          $h.Who.Name
+          $p=[Structs.Point]::new(3,4)
+          $p.X
+          $p.Sum()
+          "$p"
+          $p.Move(2)
+          $p.X
+          $q=$p
+          $q.X=100
+          $p.X
+          $q.X
+          $q.Sum()
+          "$($p.Plus($q))"
+          $h.At=$p
+          $p.X=0
+          $h.At.X
+          $h.At.X=55
+          $h.At.X
+          "$($h.Get())"
+          $h.Set($q)
+          "$($h.At)"
+          [Structs.Point]::Zero.X
+          "$([Structs.Point]::One)"
+          [Structs.Point]::One=$q
+          "$([Structs.Point]::One)"
+          [Structs.Of]::Pass($q)
+          $q.X
+          [Structs.Of]::Refs()
+          $k=[Structs.Line]::new()
+          $k.From=$q
+          $k.From.X
+          $k.Label
+          $k.Weight=1.5
+          $k.Weight
+          $a=$h.All
+          $a[1].Y
+          $a.Length
+          $a[2]=$q
+          "$($h.All[2])"
+          foreach($x in $a){$x.X}
+          $w=[Structs.Pair[int,string]]::new(1,'a')
+          $w.Turn().First
+          $w.First=3
+          $w.First
+          $m=[Structs.Maybe[Structs.Point]]::new($q)
+          $m.Has
+          $m.Value.X
+          function Shift($s){$s.Move(1);$s.X}
+          Shift $p
+          $p.X
+          function Far([Structs.Point]$s){$s.X=1000;$s.X}
+          Far $p
+          $p.X
+          $o=[Structs.Of]::Any()
+          $o.Name
+          $o.Age
+          $b=[Structs.Bare]::new()
+          $b.A=5
+          [Structs.Of]::One($b)
+          $b.A
+          $list=@($p,$q)
+          $list[1].X
+          $list.Count
+          $r=[Structs.Bare]::new()
+          $r.A=4
+          $t=@($r)
+          $t[0].A=9
+          $r.A
+          [Structs.Point]$fix=$p
+          $fix.X=-5
+          $p.X
+          $any=[object]$p
+          $any.X=77
+          $p.X
+          $both=$any
+          $both.X=78
+          $any.X
+          $h.Any=$p
+          $p.X=500
+          $h.Any.X
+          PS
+          said="$(cd self; ./runspace < net/structs.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/structs.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 72
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
