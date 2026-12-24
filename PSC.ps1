@@ -48446,7 +48446,7 @@ function Add-Widest{
     [OutputType([ScriptReach])]
     param([ScriptDraft]$draft,[ScriptDefinition]$definition,[string]$kind,[string]$name,[ScriptNode]$values,[ScriptNode]$method)
     if($null -ne $method){if(-not (Test-Rival $method)){return $null}}
-    if($null -eq (Find-Method $definition $kind $name (-1))){return $null}
+    if($kind -ceq 'Maker' -and $null -eq (Find-Method $definition $kind $name (-1))){return $null}
     [int]$count=Get-Count $values
     [ScriptNode]$at=$values
     while($null -ne $at){if($at.First.Form -ceq 'Place'){return $null};$at=$at.Next}
@@ -57846,6 +57846,91 @@ function Get-ReachFit{
     if((Test-List $to) -and -not (Test-Struct $to.Element) -and -not (Test-Definition $from)){if((Get-ReachFit $from $to.Element) -ne 9){return 8}}
     return 9
 }
+function Get-Openness{
+    # How little a method with parameters of its own says about its values: T alone says less than an array of T.
+    [OutputType([int])]
+    param([PscCliMethodDeclaration]$method,[int]$count)
+    [int]$open=1
+    for([int]$i=0;$i -lt $count -and $i -lt $method.Parameters.Length;$i++){if([int]$method.Parameters[$i].Kind -eq 30){$open=$open+2}}
+    return $open
+}
+function Get-Inferred{
+    # What the parameters of a method stand for when it takes values of these types, or nothing when they don't say.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptTaken]$taken,[PscCliMethodDeclaration]$method,[ScriptTypeReference[]]$given)
+    [ScriptTypeReference[]]$means=[ScriptTypeReference[]]::new($method.GenericArity)
+    [int]$last=$method.Parameters.Length-1
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        if($i -gt $last){
+            if([int]$method.Parameters[$last].Kind -ne 29){return $null}
+            if(-not (Test-Inferred $taken $method.Parameters[$last].Parts[0] $given[$i] $means)){return $null}
+            continue
+        }
+        if(Test-Inferred $taken $method.Parameters[$i] $given[$i] $means){continue}
+        # The last one may be an array of what is left.
+        if($i -ne $last -or [int]$method.Parameters[$i].Kind -ne 29){return $null}
+        if(-not (Test-Inferred $taken $method.Parameters[$i].Parts[0] $given[$i] $means)){return $null}
+    }
+    for([int]$i=0;$i -lt $means.Length;$i++){if($null -eq $means[$i]){return $null}}
+    return $means
+}
+function Test-Inferred{
+    # Hold the type of a value against a type of a signature, and note what each parameter stands for. False when they can't be the
+    # same shape, or when one parameter would stand for two types.
+    [OutputType([bool])]
+    param([ScriptTaken]$taken,[PscCliTypeSignature]$wants,[ScriptTypeReference]$given,[ScriptTypeReference[]]$means)
+    [int]$kind=[int]$wants.Kind
+    if($kind -eq 30){
+        if(Test-Type $given ([ScriptTypeReferenceKind]::NoReferent)){return $true}
+        if(Test-Place $given){return $false}
+        [int]$at=$wants.ParameterIndex
+        if($null -eq $means[$at]){$means[$at]=$given;return $true}
+        return Test-SameType $means[$at] $given
+    }
+    if($kind -eq 29){
+        if(Test-Type $given ([ScriptTypeReferenceKind]::NoReferent)){return $true}
+        if(-not (Test-List $given)){return $false}
+        return Test-Inferred $taken $wants.Parts[0] $given.Element $means
+    }
+    if($kind -eq 16){
+        if(-not (Test-Place $given)){return $false}
+        return Test-Inferred $taken $wants.Parts[0] $given.Element $means
+    }
+    if($kind -ne 21){return $true}
+    if(Test-Type $given ([ScriptTypeReferenceKind]::NoReferent)){return $true}
+    [ScriptOutside]$open=Find-Outside $taken.From $wants.Parts[0].Referent
+    if($null -eq $open.From){return $false}
+    if(Test-List $given){
+        # An array fulfils the interfaces of lists.
+        if($wants.Parts.Length -ne 2){return $false}
+        [string]$name=Get-NetReference $taken.From $wants.Parts[0].Referent
+        if($name -cnotin 'System.Collections.Generic.IList`1','System.Collections.Generic.ICollection`1','System.Collections.Generic.IEnumerable`1','System.Collections.Generic.IReadOnlyList`1','System.Collections.Generic.IReadOnlyCollection`1'){return $false}
+        return Test-Inferred $taken $wants.Parts[1] $given.Element $means
+    }
+    [ScriptTaken]$has=Get-ItsTaken $taken.From.Shell $given
+    while($null -ne $has){
+        $null=Open-Taken $has
+        if([object]::ReferenceEquals($has.From,$open.From) -and $has.Row -eq $open.Row){return Test-InferredParts $taken $wants $has $means}
+        if($null -ne $has.Faces){
+            for([int]$i=0;$i -lt $has.Faces.Length;$i++){
+                [ScriptTaken]$face=$has.Faces[$i]
+                if($null -eq $face){continue}
+                if([object]::ReferenceEquals($face.From,$open.From) -and $face.Row -eq $open.Row){return Test-InferredParts $taken $wants $face $means}
+            }
+        }
+        $has=$has.Above
+    }
+    # Something else that turns into it, or nothing that does. The values themselves decide that afterwards.
+    return $true
+}
+function Test-InferredParts{
+    # The same for each of the types that two made types are made from.
+    [OutputType([bool])]
+    param([ScriptTaken]$taken,[PscCliTypeSignature]$wants,[ScriptTaken]$has,[ScriptTypeReference[]]$means)
+    if($null -eq $has.Given){return $false}
+    for([int]$i=0;$i -lt $has.Given.Length;$i++){if(-not (Test-Inferred $taken $wants.Parts[$i+1] $has.Given[$i] $means)){return $false}}
+    return $true
+}
 function Find-Reach{
     # The method that these values fit best, with its last parameter as an array of the values that are left, and what the others say
     # themselves when nobody gives them.
@@ -57858,19 +57943,35 @@ function Find-Reach{
         for([int]$row=0;$row -lt $taken.Methods.Length;$row++){
             [int]$place=$taken.Places[$row]
             if($reach.Kind -ceq 'Maker'){$place=$taken.Makers[$row]}
-            if($place -lt 0){continue}
             [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$taken.Methods[$row]
+            if($place -lt 0){
+                if($reach.Kind -ceq 'Maker' -or $null -eq $method){continue}
+                # As in PowerShell, somebody has to give each of its values.
+                if($method.GenericArity -eq 0 -or $method.Parameters.Length -eq 0 -or $count -lt $method.Parameters.Length-1){continue}
+                if($count -lt $method.Parameters.Length -and [int]$method.Parameters[$count].Kind -ne 29){continue}
+            }
             [bool]$shared=($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0
             if($reach.Kind -ceq 'Maker'){if($method.Name -cne '.ctor'){continue}}
             elseif(($method.Name -ne $reach.Name -and ([int]$reach.Name[0] -ne 46 -or $method.Name -cne (Get-Part $reach.Name 1 ($reach.Name.Length-1)))) -or $shared -ne ($reach.Kind -ceq 'Shared')){continue}
             if([int]$reach.Name[0] -ne 46 -and ($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -ne [Reflection.MethodAttributes]::Public){continue}
-            [ScriptNode]$node=Find-NodeAt $taken.Definition ([long]$place)
+            [ScriptNode]$node=$null
+            [int]$open=0
+            if($place -ge 0){$node=Find-NodeAt $taken.Definition ([long]$place)}
+            else{
+                # It has parameters of its own. What the values are says what those stand for.
+                [ScriptTypeReference[]]$means=Get-Inferred $taken $method $reach.Given
+                if($null -eq $means){continue}
+                $place=Find-MadeMethod $taken $row $means
+                if($place -lt 0){continue}
+                $node=$shell.Functions[$place].Method
+                $open=Get-Openness $method $count
+            }
             if($null -eq $node){continue}
             [ScriptNode[]]$wants=Get-Nodes $node.First
             for([int]$way=0;$way -lt 2;$way++){
                 [ScriptReach]$one=[ScriptReach]::new()
                 $one.Fixed=$count
-                [int]$score=0
+                [int]$score=$open
                 [ScriptTypeReference]$each=$null
                 if($way -eq 1){
                     if($wants.Length -eq 0 -or $count -lt $wants.Length-1){continue}
