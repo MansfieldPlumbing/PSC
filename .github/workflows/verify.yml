@@ -158,6 +158,32 @@ jobs:
           if (!$expected) { throw "Verify stopped somewhere unexpected: $stop" }
           if (!$ran) { throw 'The native program check did not run.' }
 
+  # The Protobuf and Onnx faculties: every byte of a model kept, on models that the test writes itself.
+  onnx:
+    name: ONNX models
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.HEAD }}
+          persist-credentials: false
+
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $archive = Join-Path $env:RUNNER_TEMP 'pwsh.tar.gz'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/powershell-$env:POWERSHELL-linux-x64.tar.gz" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine 'a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb') { throw 'The PowerShell download has the wrong hash.' }
+          $null = New-Item -ItemType Directory $folder; tar -xzf $archive -C $folder; chmod +x "$folder/pwsh"
+          $folder | Out-File $env:GITHUB_PATH -Append
+
+      - name: Build the faculties and read models
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($faculty in 'HandleTable', 'ScriptType', 'Sha256', 'Protobuf', 'Onnx') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory "$env:RUNNER_TEMP/onnx" }
+          ./.github/onnx/Test-Onnx.ps1 -Directory "$env:RUNNER_TEMP/onnx"
+
   guard:
     name: Guard against main
     runs-on: ubuntu-24.04
@@ -5508,6 +5534,251 @@ jobs:
           said="$(cd self; ./runspace < net/mirror.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/mirror.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 112
+
+          # Objects in order of several properties, each with a direction of its own, and what a value is of. PowerShell runs the
+          # same lines.
+          cat > self/net/sorts.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          class Row{[int]$Id;[string]$Name;Row([int]$i){$this.Id=$i;$this.Name="n$($i % 3)"}}
+          $a=1..7 | ForEach-Object { [Row]::new($_) }
+          function Say($x){($x | ForEach-Object { "$($_.Name)$($_.Id)" }) -join ','}
+          Say ($a | Sort-Object Name)
+          Say ($a | Sort-Object Name,Id)
+          Say ($a | Sort-Object Name,Id -Descending)
+          Say ($a | Sort-Object Name -Descending)
+          Say ($a | Sort-Object Id -Descending)
+          Say ($a | Sort-Object {$_.Name},{-$_.Id})
+          Say ($a | Sort-Object {$_.Id % 2},Name,Id)
+          Say ($a | Sort-Object -Property Name -Unique)
+          Say ($a | Sort-Object -Property Name -Unique -Descending)
+          Say ($a | Sort-Object @{Expression='Name';Descending=$true},Id)
+          Say ($a | Sort-Object @{Expression={$_.Name};Descending=$true},@{Expression='Id'})
+          Say ($a | Sort-Object @{e='Name'},@{e='Id';Descending=$true})
+          Say ($a | Sort-Object Name,@{e='Id';Ascending=$true} -Descending)
+          ('b1','a2','c0' | Sort-Object Length,{$_}) -join ','
+          ('b1','a2','c0' | Sort-Object -Property Length -Descending) -join ','
+          (3,1,2,3,1 | Sort-Object -Unique) -join ','
+          ('b','A','a','B','c' | Sort-Object -Unique) -join ','
+          ('b','A','a','B','c' | Sort-Object -Unique -Descending) -join ','
+          (3,1.5,'2',2L | Sort-Object) -join ','
+          (1..20 | Sort-Object {$_ % 3},{$_ % 2},{-$_}) -join ','
+          class Base{[int]$A=1}
+          class Lone{[int]$C=3}
+          $many=1,2L,'t',2.5,$true,$null,[char]'c',[byte]3,[Base]::new(),[Lone]::new(),[DayOfWeek]::Monday,(1,2),[decimal]2,@{a=1}
+          function Is-All($x){"$($x -is [int]) $($x -is [long]) $($x -is [string]) $($x -is [double]) $($x -is [bool]) $($x -is [char]) $($x -is [byte]) $($x -is [Base]) $($x -is [Lone]) $($x -is [DayOfWeek]) $($x -is [object]) $($x -is [array]) $($x -is [ValueType]) $($x -is [Enum]) $($x -is [hashtable]) $($x -is [decimal]) $($x -is [int[]])"}
+          function Isnt-All($x){"$($x -isnot [int]) $($x -isnot [string]) $($x -isnot [Base]) $($x -isnot [array]) $($x -isnot [DayOfWeek])"}
+          $many | ForEach-Object { Is-All $_ }
+          $many | ForEach-Object { Isnt-All $_ }
+          1 -is [int]
+          'a' -is [int]
+          $null -is [string]
+          $null -isnot [string]
+          if($many[3] -is [double] -and $many[2] -isnot [double]){'yes'}else{'no'}
+          PS
+          said="$(cd self; ./runspace < net/sorts.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/sorts.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 53
+
+          # TypeScript: functions read from a text, and compiled for any class that has the members which they ask for. What is expected
+          # here is what Node 22.24 says to the same calls, and what PSC says about functions and values that do not fit.
+          cat > self/net/shapes.ts <<'TS'
+          // What the reader has to know beside the two functions: shapes said in three ways, and what JavaScript does with numbers.
+          export interface Point { x: number; y: number; label?: string }
+          type Box = { left: number, top: number, wide: number, high: number, open: boolean };
+          export class Item { public rank: number = 0; name: string = ''; private done: boolean = false; weight: number = 1; next(): number { return this.rank + 1; } }
+          /* a block { that } "never" ends' well */
+          export function Distance(a: Point, b: Point): number { const dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy; }
+          export function Larger(a: number, b: number): number { return Math.max(a, b); }
+          export function Smaller(a: number, b: number, c: number): number { return Math.min(a, b, c); }
+          export function Grade(n: number): number { return n >= 90 ? 5 : n >= 80 ? 4 : n > 0.5e2 && !(n < 60) || n === 1 ? 3 : -n; }
+          export function Heavy(items: Item[], least: number): number {
+            let sum = 0
+            for (const one of items.filter(e => e.weight >= least && !e.done)) { if (one.rank === 13) continue; sum += one.weight * 2; sum -= .5e1 }
+            return sum
+          }
+          export function Ordered(items: Item[]) { items.sort((p: Item, q: Item) => p.name === 'last' ? 1 : p.rank - q.rank); }
+          export function Count(items: Item[], stop: Item | null): number { let n: number = 0; for (let i of items) { if (i === stop) break; if (stop !== null && i.rank < 0) { continue; } n++; } while (n > items.length - 1) { n--; if (n % 3 === 1) break; } return n; }
+          export function Move(b: Box, by: number = 10, close: boolean = false): void { b.left += by; b.top = b.top * -1 / 2; { let by = 3; b.wide %= by } if (close) b.open = false; else { b.high++; } return; }
+          export function Inside(b: Box, p: Point): boolean { if (!b.open) return false; return p.x >= b.left && p.x < b.left + b.wide && p.y >= b.top && p.y < b.top + b.high; }
+          export function Bad(a: number) { const k = 1; k = 2; return a + k; }
+          export function Loose(a: any) { return a; }
+          export function Twice(p: Point): string { return p.label; }
+          interface Booking { from: number; to: number; room: number; lane: number; kept: boolean }
+          function Clash(a: Booking, b: Booking, gap: number = 0): boolean { return Math.max(a.from, b.from) < Math.min(a.to, b.to) + gap; }
+          // The lowest lane where nothing that began earlier is in the way. A room that is not kept is left alone.
+          export function Lanes(all: Booking[], first: Booking | null, room: number) {
+            const mine = all.filter(b => b.kept && (b.room === room || b === first));
+            mine.sort((a, b) => a === first ? -1 : b === first ? 1 : a.from - b.from);
+            for (const one of mine) {
+              let lane = 0, taken = true;
+              while (taken && lane < 50) {
+                taken = false;
+                for (const other of mine) { if (other === one) break; if (other.lane === lane && Clash(one, other, one === first ? 1.5 : .25)) { taken = true; break; } }
+                if (taken) lane++;
+              }
+              one.lane = lane;
+            }
+          }
+          TS
+          cat > self/net/shapes.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Add-Type -Path 'net/shapes.ts'
+          class Spot{[int]$X;[single]$Y;Spot([int]$a,[single]$b){$this.X=$a;$this.Y=$b}}
+          class Far{[double]$x;[double]$y;[string]$Other;Far([double]$a,[double]$b){$this.x=$a;$this.y=$b}}
+          class Thing{[int]$rank;[string]$name;[double]$weight;[bool]$done;Thing([int]$r,[string]$n,[double]$w){$this.rank=$r;$this.name=$n;$this.weight=$w}}
+          class Pane{[double]$left;[single]$top;[double]$wide;[double]$high;[bool]$open}
+          function Say([double]$v){if($v -eq 0 -and 1/$v -lt 0){'-0'}else{"$v"}}
+          Distance ([Far]::new(1,2)) ([Far]::new(4.5,-2))
+          $nan=[double]::NaN;$minus=-0.0;$inf=1/0.0
+          function Try-Two([double]$a,[double]$b){[double]$v=Larger $a $b;[double]$w=Smaller $a $b 7;Say $v;Say (1/$v);Say $w;Say (1/$w)}
+          Try-Two 1 2
+          Try-Two $nan 1
+          Try-Two 1 $nan
+          Try-Two 0 $minus
+          Try-Two $minus 0
+          Try-Two $minus $minus
+          Try-Two $inf 5
+          95,90,85,61,55,1,0,-3.5 | ForEach-Object { Say (Grade $_) }
+          $all=[Thing[]]@([Thing]::new(3,'a',2),[Thing]::new(1,'b',7.5),[Thing]::new(13,'c',9),[Thing]::new(3,'d',1),[Thing]::new(-2,'e',8),[Thing]::new(0,'f',3))
+          Heavy $all 2
+          Heavy $all 7.6
+          Ordered $all
+          ($all | ForEach-Object { $_.name }) -join ''
+          Count $all $all[3]
+          Count $all $null
+          $b=[Pane]::new();$b.left=1;$b.top=-4;$b.wide=11;$b.high=2;$b.open=$true
+          Move $b
+          "$($b.left) $($b.top) $($b.wide) $($b.high) $($b.open)"
+          Inside $b ([Spot]::new(11,2.5))
+          Inside $b ([Far]::new(13,2.5))
+          Move $b -1.5 $true
+          "$($b.left) $($b.top) $($b.wide) $($b.high) $($b.open)"
+          Inside $b ([Spot]::new(11,2.5))
+          function Any-Distance($p,$q){Distance $p $q}
+          $p=[Far]::new(0,0);$q=[Spot]::new(3,4)
+          Any-Distance $p ([Far]::new(3,4))
+          Any-Distance $q $q
+          Any-Distance $p $q
+          Any-Distance $p $null
+          Any-Distance $p 5
+          class Lone{[double]$x;[string]$y}
+          Any-Distance ([Lone]::new()) ([Lone]::new())
+          Distance ([Lone]::new()) ([Lone]::new())
+          Ordered (@($all[0],$all[5]))
+          Ordered (@($all[0],$p))
+          Heavy
+          Bad 1
+          class Booking{[double]$From;[double]$To;[int]$Room;[single]$Lane;[bool]$Kept}
+          class Rand{[long]$S=77;[long] Next(){$this.S=($this.S*1103515+12345) % 2147483;return $this.S}}
+          function Test-Lanes([int]$cases){[Rand]$r=[Rand]::new();[long]$sum=0;for([int]$c=0;$c -lt $cases;$c++){[int]$n=$r.Next()%30;[Booking[]]$all=[Booking[]]::new($n);for([int]$i=0;$i -lt $n;$i++){$b=[Booking]::new();$b.From=($r.Next()%200)/4.0;$b.To=$b.From+($r.Next()%90)/8.0;$b.Room=$r.Next()%2;$b.Lane=$r.Next()%3;$b.Kept=$r.Next()%9 -ne 0;$all[$i]=$b};[Booking]$first=$null;if($n -gt 0){if($r.Next()%2 -eq 0){$first=$all[[int]($r.Next()%$n)]}};Lanes $all $first 1;for([int]$i=0;$i -lt $n;$i++){$sum=($sum*31+[long]$all[$i].Lane)%1000003};if($c%50 -eq 0){"$c $(($all | ForEach-Object { $_.Lane }) -join '')"}};$sum}
+          Test-Lanes 400
+          PS
+          cat > self/net/shapes.txt <<'TXT'
+          Distance(a: Point, b: Point): number
+            Point { x: number; y: number }
+          Larger(a: number, b: number): number
+          Smaller(a: number, b: number, c: number): number
+          Grade(n: number): number
+          Heavy(items: Item[], least: number): number
+            Item { weight: number; done: boolean; rank: number }
+          Ordered(items: Item[]): void
+            Item { name: string; rank: number }
+          Count(items: Item[], stop: Item | null): number
+            Item { rank: number }
+          Move(b: Box, by: number = 10, close: boolean = false): void
+            Box { writes left: number; writes top: number; writes wide: number; writes open: boolean; writes high: number }
+          Inside(b: Box, p: Point): boolean
+            Point { x: number; y: number }
+            Box { open: boolean; left: number; wide: number; top: number; high: number }
+          Bad stays out: This variable never changes. (line 19)
+          Loose stays out: The type any is not known here.
+          Twice stays out: A member of this type is not ready yet. (line 21)
+          Clash(a: Booking, b: Booking, gap: number = 0): boolean
+            Booking { from: number; to: number }
+          Lanes(all: Booking[], first: Booking | null, room: number): void
+            Booking { kept: boolean; room: number; from: number; writes lane: number; to: number }
+          28.25
+          2
+          0.5
+          1
+          1
+          NaN
+          NaN
+          NaN
+          NaN
+          NaN
+          NaN
+          NaN
+          NaN
+          0
+          Infinity
+          -0
+          -Infinity
+          0
+          Infinity
+          -0
+          -Infinity
+          -0
+          -Infinity
+          -0
+          -Infinity
+          Infinity
+          0
+          5
+          0.2
+          5
+          5
+          4
+          3
+          -55
+          3
+          -0
+          3.5
+          21
+          11
+          efbadc
+          2
+          5
+          11 2 2 3 True
+          True
+          False
+          9.5 -1 2 3 False
+          False
+          25
+          0
+          25
+          b is never null.
+            function Any-Distance($p,$q){Distance $p $q}
+                                         ^^^^^^^^^^^^^^
+          b is Point and not [int].
+            function Any-Distance($p,$q){Distance $p $q}
+                                         ^^^^^^^^^^^^^^
+          Distance asks Point for y: number and not [string]. Lone does not have that.
+            function Any-Distance($p,$q){Distance $p $q}
+                                         ^^^^^^^^^^^^^^
+          Distance asks Point for y: number and not [string]. Lone does not have that.
+            Distance ([Lone]::new()) ([Lone]::new())
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          items holds objects of more than one class.
+            Ordered (@($all[0],$p))
+            ^^^^^^^^^^^^^^^^^^^^^^^
+          Heavy needs a value for items.
+            Heavy
+            ^^^^^
+          Bad stays out: This variable never changes. (line 19)
+            Bad 1
+            ^^^^^
+          0 00110000211101020022200
+          50 011001
+          100 2100001
+          150 10120
+          200 20000102120010120
+          250 1002012022222010212003111
+          300 12
+          350 200
+          129060
+          TXT
+          (cd self; ./runspace < net/shapes.ps1) | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; /^Cor[. ]/d; s/ *$//; /^$/d' | diff - self/net/shapes.txt
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'

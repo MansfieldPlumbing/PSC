@@ -8601,6 +8601,20 @@ Assert-Hexagon ($joined -gt 300) "sixty random programs do the same in packets (
 $named=$packets::Group($catalog,(ConvertTo-Step @(@{Op='vmpy-h-rnd-sat';d=10;s=6;t=7},@{Op='vmpyie-w-uh';d=0;s=1;t=6},@{Op='phase-pack';d=6;s=4;t=8},@{Op='add';d=7;s=1;t=3})),$option::Create(3,7,$true))
 $place=-1;$phase=-1;$adds=-1;$packet=0;foreach($x in $named){$text=$catalog.All[$x.Op].Name;if($text -ceq 'phase-pack'){$phase=$packet}elseif($text -ceq 'add'){$adds=$packet};if($x.Pack -eq 0){$packet++}}
 Assert-Hexagon ($adds -ge $phase) 'a register that only the text of an instruction names is read there'
+# Six operations of 16-bit sums stand alone unless group 2 is asked for, and then share a packet with two others that they do not touch.
+function Get-PacketCount([object[]]$Steps){[int]$count=0;foreach($one in $Steps){if($one.Pack -eq 0){$count++}};$count}
+$six=@(@{Op='vsub-w';d=8;s=1;t=2},@{Op='vmin-h';d=8;s=1;t=2},@{Op='vmax-h';d=8;s=1;t=2},@{Op='vasr-hv';d=8;s=1;t=2},@{Op='vmpy-acc-ww-h-h';d=8;s=1;t=2},@{Op='vmpy-acc-ww-h-r';d=8;s=1;t=2})
+foreach($one in $six){
+    $steps=ConvertTo-Step @(@{Op='vand';d=20;s=3;t=4},$one,@{Op='vxor';d=21;s=3;t=4})
+    $alone=Get-PacketCount ($packets::Group($catalog,$steps,$option::Create(4,1,$false)));$shared=Get-PacketCount ($packets::Group($catalog,$steps,$option::Create(4,3,$false)))
+    if($alone -ne 3 -or $shared -ne 1){throw "FAIL $($one.Op) makes $alone packets without group 2 and $shared with it"}
+}
+'PASS six more vector operations share packets, and only where group 2 is asked for'
+# A butterfly and a sum of products. An accumulator is read as well as written. LLVM's V73 assembler gives these words for these packets.
+$sums=ConvertTo-Step @(@{Op='vadd-w';d=4;s=1;t=2},@{Op='vsub-w';d=5;s=1;t=2},@{Op='vmpy-ww-h-h';d=6;s=1;t=2},@{Op='vmpy-acc-ww-h-h';d=6;s=3;t=4},@{Op='vmpy-acc-ww-h-r';d=6;s=5;t=1},@{Op='vasr-hv';d=9;s=6;t=0},@{Op='vmin-h';d=9;s=9;t=1},@{Op='vmax-h';d=9;s=9;t=2},@{Op='return'})
+$code=$output::Create($catalog,$target::V73(),'sums.so','sums',$packets::Group($catalog,$sums,$option::Create(4,3,$false)))
+$words=for($at=0;$at -lt $code.CodeBytes;$at+=4){[BitConverter]::ToUInt32($code.Bytes,[int]$code.Entry+$at).ToString('X8')}
+Assert-Hexagon (($words -join ' ') -ceq '1C0241E6 1C424104 1C42C1E5 1C04E3E6 19A1E5C6 1FA0C669 1F01C969 1F02C9E9 529FC000') 'a butterfly and a sum of products have the packets and words that LLVM accepts'
 # Three programs that differ by a count become one: it must do for any count what a program made for that count does.
 function Get-Counted([int]$Count,[int]$First){
     ConvertTo-Step @(@{Op='label';Name='from'},@{Op='lo';x=1;i=(300*$Count) -band 65535},@{Op='hi';x=1;i=(300*$Count) -shr 16},@{Op='lo';x=2;i=(4096+256*($Count%4)) -band 65535;Ring=@{Base=4096;Slots=4;SlotBytes=256}},@{Op='hi';x=2;i=0},@{Op='add';d=3;s=1;t=2},@{Op='label';Name='to'})
@@ -12787,6 +12801,88 @@ class ScriptTree{
     # Something in it is not known here.
     [bool]$Strange
 }
+class TypeScriptType{
+    # What a text of TypeScript says that a value is: number, boolean, string, null, void, array or shape. Nothing says whether null
+    # may stand there too.
+    [string]$Form
+    [int]$Shape
+    [TypeScriptType]$Element
+    [bool]$Nothing
+    # The class that has the shape, for a value that is compiled. Two values of one shape may be of two classes.
+    [ScriptTypeReference]$Class
+}
+
+class TypeScriptShape{
+    # A class, an interface or an object type of TypeScript: names, and what stands under each. It is no class of .NET and becomes
+    # none. Any class with these members has the shape.
+    [string]$Name
+    [string[]]$Members
+    [TypeScriptType[]]$Types
+    [int]$Count
+}
+
+class TypeScriptFunction{
+    [string]$Name
+    # Where its parameters begin and where its body does, as tokens.
+    [int]$At
+    [int]$Body
+    [string[]]$Parameters
+    [TypeScriptType[]]$Types
+    # The token where the value begins that a parameter has when it is left out, or -1.
+    [int[]]$Defaults
+    [TypeScriptType]$Result
+    # What it asks of the shapes that it is given: four numbers each, the shape, the member, whether it reads it and whether it writes it.
+    [Collections.Generic.List[int]]$Needs
+    [string]$Fault
+    # Its code for each class that had the shape so far: the numbers of the classes, and the function.
+    [Collections.Generic.List[string]]$Keys
+    [Collections.Generic.List[int]]$Places
+    # And what each gives, with its class.
+    [Collections.Generic.List[TypeScriptType]]$Gives
+    # Whether it is being read, for one that calls itself.
+    [bool]$Open
+}
+
+class TypeScriptText{
+    # A file of TypeScript that came in. Form of a token: 0 the end, 1 a word, 2 a number, 3 a text, 4 a mark.
+    [string]$Path
+    [string]$Text
+    [string[]]$Words
+    [int[]]$Form
+    [int[]]$From
+    [int[]]$Size
+    [int]$Count
+    [int]$At
+    [string]$Fault
+    [int]$FaultAt
+    [int]$FaultSize
+    [Collections.Generic.List[TypeScriptShape]]$Shapes
+    [Collections.Generic.List[TypeScriptFunction]]$Functions
+}
+
+class TypeScriptPass{
+    # One reading of a body. Without classes it only finds out what the function asks for. With them it makes constructs of a script,
+    # which are compiled like any other.
+    [TypeScriptText]$Text
+    [ScriptShell]$Shell
+    [TypeScriptFunction]$Function
+    # For each parameter the class of its value, or of the elements of an array. Nothing at all when this only finds out what is asked.
+    [ScriptTypeReference[]]$Classes
+    # What it returned first, with its class.
+    [TypeScriptType]$Gives
+    # The variables: a name of TypeScript, the name here, which no other has, the type, and whether it may change.
+    [Collections.Generic.List[string]]$Names
+    [Collections.Generic.List[string]]$Own
+    [Collections.Generic.List[TypeScriptType]]$Types
+    [Collections.Generic.List[bool]]$Changes
+    [int]$Made
+    # What the last value was.
+    [TypeScriptType]$Type
+    # Inside of a function in an argument: where its own variables begin, and which of the others it uses.
+    [int]$Floor
+    [Collections.Generic.List[int]]$Taken
+    [int]$Loops
+}
 class ScriptLoose{
     # What stands behind [object] while an operator looks at it: a number with its bits, a text, or neither.
     static [ScriptShell]$Shell
@@ -12839,6 +12935,8 @@ class ScriptLoose{
     static [Collections.Generic.Dictionary[string,long]]$Copies
     # Where a method that asks the runtime puts what it is given, and finds the answer.
     static [long]$Asks
+    # The texts of TypeScript that came in.
+    static [Collections.Generic.List[TypeScriptText]]$Scripts
     # The kind of number, the kind of a text, NoReferent for nothing, or Source for whatever else.
     [ScriptTypeReferenceKind]$Kind
     [long]$Bits
@@ -13188,6 +13286,13 @@ class ScriptShell{
     [int]$FullEntry
     # What the last method that was compiled stopped at.
     [string]$Refused
+    # How many functions of TypeScript were compiled, which gives each a name of its own.
+    [int]$Scripts
+    # Whether there are any, and the call of one that Invoke-Opener is asked to compile, with the type of its answer.
+    [bool]$HasScripts
+    [ScriptDraft]$AskDraft
+    [ScriptNode]$AskNode
+    [ScriptTypeReference]$AskType
     # How deep the stack goes below the front of a library or a program.
     [int]$Room
     [int]$Used
@@ -14187,17 +14292,32 @@ class PscDexImage {
         for([int]$i=$At;$i -lt $At+$Count;$i++){$a=($a+$Bytes[$i])%65521u;$s=($s+$a)%65521u}
         return ($s -shl 16) -bor $a
     }
-    # One class: Self extends Super and implements Interfaces. Methods are the
-    # class's own; code items are written in their order, class data sorts
-    # them by method index, direct methods first.
+    # One class: Self extends Super and implements Interfaces.
     static [byte[]] Write([PscDexPool]$Pool,[string]$Self,[uint]$ClassFlags,[string]$Super,[string[]]$Interfaces,[PscDexClassMethod[]]$Methods){
+        return [PscDexImage]::Write($Pool,[PscDexClass[]]@([PscDexClass]::Create($Self,$ClassFlags,$Super,$Interfaces,$Methods)))
+    }
+    # Every class with its own methods. A class that extends or implements
+    # another of them comes after it. Code items are written in the order of
+    # the methods; class data sorts them by method index, direct methods first.
+    static [byte[]] Write([PscDexPool]$Pool,[PscDexClass[]]$Classes){
         if($null -eq $Pool.SortedStrings){throw [InvalidOperationException]::new('Seal the pool before writing.')}
-        if($null -eq $Interfaces){$Interfaces=[string[]]::new(0)}
+        if($null -eq $Classes -or $Classes.Length -eq 0){throw [ArgumentException]::new('A DEX image needs a class.')}
+        [Collections.Generic.Dictionary[string,int]]$defined=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            if(!$defined.TryAdd($Classes[$n].Self,$n)){throw [ArgumentException]::new('A class can be defined once.')}
+        }
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [int]$other=0
+            if($defined.TryGetValue($Classes[$n].Super,[ref]$other) -and $other -ge $n){throw [ArgumentException]::new('A class must follow the one it extends.')}
+            for([int]$k=0;$k -lt $Classes[$n].Interfaces.Length;$k++){
+                if($defined.TryGetValue($Classes[$n].Interfaces[$k],[ref]$other) -and $other -ge $n){throw [ArgumentException]::new('A class must follow the interfaces it implements.')}
+            }
+        }
         [int]$stringCount=$Pool.SortedStrings.Length;[int]$typeCount=$Pool.SortedTypes.Length
         [int]$protoCount=$Pool.SortedProtos.Length;[int]$methodCount=$Pool.SortedMethods.Length
         [int]$headerSize=112;[int]$stringIds=$headerSize;[int]$typeIds=$stringIds+4*$stringCount
         [int]$protoIds=$typeIds+4*$typeCount;[int]$methodIds=$protoIds+12*$protoCount
-        [int]$classDefs=$methodIds+8*$methodCount;[int]$dataAt=$classDefs+32
+        [int]$classDefs=$methodIds+8*$methodCount;[int]$dataAt=$classDefs+32*$Classes.Length
         [Collections.Generic.List[byte]]$d=[Collections.Generic.List[byte]]::new()
         [Collections.Generic.Dictionary[string,int]]$lists=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
         [int]$listCount=0;[int]$firstList=0
@@ -14212,12 +14332,14 @@ class PscDexImage {
             for([int]$k=0;$k -lt $p.Parameters.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($p.Parameters[$k]))}
             $lists.Add($key,$at);$listCount++
         }
-        [int]$interfacesAt=0
-        if($Interfaces.Length -gt 0){
-            $interfacesAt=[PscDexImage]::Align($d,$dataAt,4)
-            if($listCount -eq 0){$firstList=$interfacesAt}
-            [PscDexImage]::U32($d,$Interfaces.Length)
-            for([int]$k=0;$k -lt $Interfaces.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($Interfaces[$k]))}
+        [int[]]$interfacesAt=[int[]]::new($Classes.Length)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [string[]]$interfaces=$Classes[$n].Interfaces
+            if($interfaces.Length -eq 0){continue}
+            $interfacesAt[$n]=[PscDexImage]::Align($d,$dataAt,4)
+            if($listCount -eq 0){$firstList=$interfacesAt[$n]}
+            [PscDexImage]::U32($d,$interfaces.Length)
+            for([int]$k=0;$k -lt $interfaces.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($interfaces[$k]))}
             $listCount++
         }
         [int[]]$stringData=[int[]]::new($stringCount)
@@ -14227,52 +14349,61 @@ class PscDexImage {
             [PscDexImage]::Uleb($d,$value.Length)
             $d.AddRange([Text.Encoding]::UTF8.GetBytes($value));$d.Add(0)
         }
-        [int[]]$codeAt=[int[]]::new($Methods.Length);[int]$codeCount=0;[int]$firstCode=0
-        for([int]$i=0;$i -lt $Methods.Length;$i++){
-            [PscDexCode]$c=$Methods[$i].Code
-            if($null -eq $c){continue}
-            [int]$at=[PscDexImage]::Align($d,$dataAt,4)
-            if($codeCount -eq 0){$firstCode=$at}
-            [PscDexImage]::U16($d,$c.Registers);[PscDexImage]::U16($d,$c.Ins);[PscDexImage]::U16($d,$c.Outs)
-            [PscDexImage]::U16($d,0);[PscDexImage]::U32($d,0);[PscDexImage]::U32($d,$c.Insns.Length -shr 1)
-            $d.AddRange($c.Insns)
-            $codeAt[$i]=$at;$codeCount++
-        }
-        [int]$classData=$dataAt+$d.Count
-        [Collections.Generic.List[int]]$direct=[Collections.Generic.List[int]]::new()
-        [Collections.Generic.List[int]]$virtual=[Collections.Generic.List[int]]::new()
-        for([int]$i=0;$i -lt $Methods.Length;$i++){
-            if($Methods[$i].Method.Class -cne $Self){throw [ArgumentException]::new('A class method must belong to the class.')}
-            if($Methods[$i].Direct){$direct.Add($i)}else{$virtual.Add($i)}
-        }
-        [PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,$direct.Count);[PscDexImage]::Uleb($d,$virtual.Count)
-        for([int]$g=0;$g -lt 2;$g++){
-            [Collections.Generic.List[int]]$group=$direct
-            if($g -eq 1){$group=$virtual}
-            [int[]]$order=$group.ToArray()
-            for([int]$i=1;$i -lt $order.Length;$i++){
-                [int]$v=$order[$i];[int]$j=$i-1
-                while($j -ge 0 -and $Pool.MethodIndex($Methods[$order[$j]].Method) -gt $Pool.MethodIndex($Methods[$v].Method)){$order[$j+1]=$order[$j];$j--}
-                $order[$j+1]=$v
+        [int[][]]$codeAt=[int[][]]::new($Classes.Length);[int]$codeCount=0;[int]$firstCode=0
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [PscDexClassMethod[]]$methods=$Classes[$n].Methods
+            [int[]]$places=[int[]]::new($methods.Length);$codeAt[$n]=$places
+            for([int]$i=0;$i -lt $methods.Length;$i++){
+                [PscDexCode]$c=$methods[$i].Code
+                if($null -eq $c){continue}
+                [int]$at=[PscDexImage]::Align($d,$dataAt,4)
+                if($codeCount -eq 0){$firstCode=$at}
+                [PscDexImage]::U16($d,$c.Registers);[PscDexImage]::U16($d,$c.Ins);[PscDexImage]::U16($d,$c.Outs)
+                [PscDexImage]::U16($d,0);[PscDexImage]::U32($d,0);[PscDexImage]::U32($d,$c.Insns.Length -shr 1)
+                $d.AddRange($c.Insns)
+                $places[$i]=$at;$codeCount++
             }
-            [int]$previous=0
-            for([int]$i=0;$i -lt $order.Length;$i++){
-                [PscDexClassMethod]$m=$Methods[$order[$i]]
-                [int]$index=$Pool.MethodIndex($m.Method)
-                [PscDexImage]::Uleb($d,$index-$previous);$previous=$index
-                [PscDexImage]::Uleb($d,$m.AccessFlags)
-                [int]$code=0
-                if($null -ne $m.Code){$code=$codeAt[$order[$i]]}
-                [PscDexImage]::Uleb($d,$code)
+        }
+        [int[]]$classData=[int[]]::new($Classes.Length)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [PscDexClassMethod[]]$methods=$Classes[$n].Methods
+            [int[]]$places=$codeAt[$n]
+            $classData[$n]=$dataAt+$d.Count
+            [Collections.Generic.List[int]]$direct=[Collections.Generic.List[int]]::new()
+            [Collections.Generic.List[int]]$virtual=[Collections.Generic.List[int]]::new()
+            for([int]$i=0;$i -lt $methods.Length;$i++){
+                if($methods[$i].Method.Class -cne $Classes[$n].Self){throw [ArgumentException]::new('A class method must belong to the class.')}
+                if($methods[$i].Direct){$direct.Add($i)}else{$virtual.Add($i)}
+            }
+            [PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,$direct.Count);[PscDexImage]::Uleb($d,$virtual.Count)
+            for([int]$g=0;$g -lt 2;$g++){
+                [Collections.Generic.List[int]]$group=$direct
+                if($g -eq 1){$group=$virtual}
+                [int[]]$order=$group.ToArray()
+                for([int]$i=1;$i -lt $order.Length;$i++){
+                    [int]$v=$order[$i];[int]$j=$i-1
+                    while($j -ge 0 -and $Pool.MethodIndex($methods[$order[$j]].Method) -gt $Pool.MethodIndex($methods[$v].Method)){$order[$j+1]=$order[$j];$j--}
+                    $order[$j+1]=$v
+                }
+                [int]$previous=0
+                for([int]$i=0;$i -lt $order.Length;$i++){
+                    [PscDexClassMethod]$m=$methods[$order[$i]]
+                    [int]$index=$Pool.MethodIndex($m.Method)
+                    [PscDexImage]::Uleb($d,$index-$previous);$previous=$index
+                    [PscDexImage]::Uleb($d,$m.AccessFlags)
+                    [int]$code=0
+                    if($null -ne $m.Code){$code=$places[$order[$i]]}
+                    [PscDexImage]::Uleb($d,$code)
+                }
             }
         }
         [int]$mapAt=[PscDexImage]::Align($d,$dataAt,4)
         [Collections.Generic.List[long[]]]$map=[Collections.Generic.List[long[]]]::new()
         $map.Add([long[]]@(0x0000,1,0));$map.Add([long[]]@(0x0001,$stringCount,$stringIds));$map.Add([long[]]@(0x0002,$typeCount,$typeIds))
-        $map.Add([long[]]@(0x0003,$protoCount,$protoIds));$map.Add([long[]]@(0x0005,$methodCount,$methodIds));$map.Add([long[]]@(0x0006,1,$classDefs))
+        $map.Add([long[]]@(0x0003,$protoCount,$protoIds));$map.Add([long[]]@(0x0005,$methodCount,$methodIds));$map.Add([long[]]@(0x0006,$Classes.Length,$classDefs))
         $map.Add([long[]]@(0x2002,$stringCount,$stringData[0]))
         if($codeCount -gt 0){$map.Add([long[]]@(0x2001,$codeCount,$firstCode))}
-        $map.Add([long[]]@(0x2000,1,$classData));$map.Add([long[]]@(0x1000,1,$mapAt))
+        $map.Add([long[]]@(0x2000,$Classes.Length,$classData[0]));$map.Add([long[]]@(0x1000,1,$mapAt))
         if($listCount -gt 0){$map.Add([long[]]@(0x1001,$listCount,$firstList))}
         [long[][]]$entries=$map.ToArray()
         for([int]$i=1;$i -lt $entries.Length;$i++){
@@ -14291,7 +14422,7 @@ class PscDexImage {
         [PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,$mapAt)
         [PscDexImage]::U32($h,$stringCount);[PscDexImage]::U32($h,$stringIds);[PscDexImage]::U32($h,$typeCount);[PscDexImage]::U32($h,$typeIds)
         [PscDexImage]::U32($h,$protoCount);[PscDexImage]::U32($h,$protoIds);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0)
-        [PscDexImage]::U32($h,$methodCount);[PscDexImage]::U32($h,$methodIds);[PscDexImage]::U32($h,1);[PscDexImage]::U32($h,$classDefs)
+        [PscDexImage]::U32($h,$methodCount);[PscDexImage]::U32($h,$methodIds);[PscDexImage]::U32($h,$Classes.Length);[PscDexImage]::U32($h,$classDefs)
         [PscDexImage]::U32($h,$d.Count);[PscDexImage]::U32($h,$dataAt)
         for([int]$i=0;$i -lt $stringCount;$i++){[PscDexImage]::U32($h,$stringData[$i])}
         for([int]$i=0;$i -lt $typeCount;$i++){[PscDexImage]::U32($h,$Pool.StringIndex($Pool.SortedTypes[$i]))}
@@ -14306,9 +14437,11 @@ class PscDexImage {
             [PscDexMethodRef]$ref=$Pool.SortedMethods[$i]
             [PscDexImage]::U16($h,$Pool.TypeIndex($ref.Class));[PscDexImage]::U16($h,$Pool.ProtoAt[$ref.Proto.Key()]);[PscDexImage]::U32($h,$Pool.StringIndex($ref.Name))
         }
-        [PscDexImage]::U32($h,$Pool.TypeIndex($Self));[PscDexImage]::U32($h,$ClassFlags);[PscDexImage]::U32($h,$Pool.TypeIndex($Super))
-        [PscDexImage]::U32($h,$interfacesAt);[PscDexImage]::U32($h,0xFFFFFFFFL);[PscDexImage]::U32($h,0)
-        [PscDexImage]::U32($h,$classData);[PscDexImage]::U32($h,0)
+        for([int]$n=0;$n -lt $Classes.Length;$n++){
+            [PscDexImage]::U32($h,$Pool.TypeIndex($Classes[$n].Self));[PscDexImage]::U32($h,$Classes[$n].AccessFlags);[PscDexImage]::U32($h,$Pool.TypeIndex($Classes[$n].Super))
+            [PscDexImage]::U32($h,$interfacesAt[$n]);[PscDexImage]::U32($h,0xFFFFFFFFL);[PscDexImage]::U32($h,0)
+            [PscDexImage]::U32($h,$classData[$n]);[PscDexImage]::U32($h,0)
+        }
         if($h.Count -ne $dataAt){throw [InvalidOperationException]::new('The DEX header and id tables do not end where the data begins.')}
         $h.AddRange($d)
         [byte[]]$image=$h.ToArray()
@@ -14318,62 +14451,236 @@ class PscDexImage {
         return $image
     }
 }
+# One class of an image: Self extends Super and implements Interfaces.
+class PscDexClass {
+    [string]$Self
+    [uint]$AccessFlags
+    [string]$Super
+    [string[]]$Interfaces
+    [PscDexClassMethod[]]$Methods
+    static [PscDexClass] Create([string]$Self,[uint]$AccessFlags,[string]$Super,[string[]]$Interfaces,[PscDexClassMethod[]]$Methods){
+        [PscDexClass]$c=[PscDexClass]::new();$c.Self=$Self;$c.AccessFlags=$AccessFlags;$c.Super=$Super;$c.Interfaces=$Interfaces;$c.Methods=$Methods
+        if($null -eq $c.Interfaces){$c.Interfaces=[string[]]::new(0)}
+        return $c
+    }
+}
+# Dalvik code over a sealed pool: the instructions a forwarding method needs.
+# Strings, types and methods are named by what the pool holds, and a name it
+# does not hold is refused.
+class PscDexInstructions {
+    [PscDexPool]$Pool
+    [Collections.Generic.List[byte]]$Code=[Collections.Generic.List[byte]]::new()
+    static [PscDexInstructions] Over([PscDexPool]$Pool){
+        if($null -eq $Pool.SortedStrings){throw [InvalidOperationException]::new('Seal the pool before writing code.')}
+        [PscDexInstructions]$i=[PscDexInstructions]::new();$i.Pool=$Pool;return $i
+    }
+    hidden [void] Unit([int]$Opcode,[int]$High){
+        if($High -lt 0 -or $High -gt 255){throw [ArgumentOutOfRangeException]::new('High')}
+        $this.Code.Add([byte]$Opcode);$this.Code.Add([byte]$High)
+    }
+    hidden [void] Index([int]$Value){
+        if($Value -gt 65535){throw [InvalidOperationException]::new('A 16-bit pool index is needed.')}
+        [PscDexImage]::U16($this.Code,$Value)
+    }
+    [void] ConstString([int]$Register,[string]$Value){$this.Unit(0x1A,$Register);$this.Index($this.Pool.StringIndex($Value))}
+    [void] NewInstance([int]$Register,[string]$Type){$this.Unit(0x22,$Register);$this.Index($this.Pool.TypeIndex($Type))}
+    [void] Const4([int]$Register,[int]$Value){
+        if($Register -lt 0 -or $Register -gt 15 -or $Value -lt -8 -or $Value -gt 7){throw [ArgumentOutOfRangeException]::new('Value')}
+        $this.Unit(0x12,(($Value -band 15) -shl 4) -bor $Register)
+    }
+    [void] MoveResultObject([int]$Register){$this.Unit(0x0C,$Register)}
+    [void] ReturnVoid(){$this.Unit(0x0E,0)}
+    [void] InvokeVirtual([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x6E,$Method,$Registers)}
+    [void] InvokeSuper([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x6F,$Method,$Registers)}
+    [void] InvokeDirect([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x70,$Method,$Registers)}
+    [void] InvokeStatic([PscDexMethodRef]$Method,[int[]]$Registers){$this.Invoke(0x71,$Method,$Registers)}
+    # Format 35c: up to five registers of four bits each.
+    hidden [void] Invoke([int]$Opcode,[PscDexMethodRef]$Method,[int[]]$Registers){
+        if($Registers.Length -gt 5){throw [ArgumentException]::new('Format 35c holds five registers.')}
+        [int]$packed=0;[int]$fifth=0
+        for([int]$i=0;$i -lt $Registers.Length;$i++){
+            if($Registers[$i] -lt 0 -or $Registers[$i] -gt 15){throw [ArgumentOutOfRangeException]::new('Registers')}
+            if($i -eq 4){$fifth=$Registers[$i]}else{$packed=$packed -bor ($Registers[$i] -shl (4*$i))}
+        }
+        $this.Unit($Opcode,($Registers.Length -shl 4) -bor $fifth)
+        $this.Index($this.Pool.MethodIndex($Method))
+        [PscDexImage]::U16($this.Code,$packed)
+    }
+    [PscDexCode] Finish([int]$Registers,[int]$Ins,[int]$Outs){return [PscDexCode]::Create([ushort]$Registers,[ushort]$Ins,[ushort]$Outs,$this.Code.ToArray())}
+}
+
+# The Java half of an Android text to speech engine, in one DEX: a subclass of
+# TextToSpeechService whose contract methods are native, and the two activities
+# Android asks for the installed languages and a sample sentence. The service
+# loads its libraries and calls start before Android asks it anything, so the
+# native side can register the rest with the prototypes Natives gives.
+class AndroidSpeechPeer {
+    static [string] Descriptor([string]$Package,[string]$Class){return [string]::Concat('L',$Package.Replace('.','/'),'/',[string]::Concat($Class,';'))}
+    static [PscDexMethodRef] Start([string]$Self){return [PscDexMethodRef]::Create($Self,'start',[PscDexProto]::Create('VLL','V',[string[]]@('Ljava/lang/String;','Landroid/content/res/AssetManager;')))}
+    # What the service declares native and the host registers, in this order.
+    static [PscDexMethodRef[]] Natives([string]$Self){
+        [string]$s='Ljava/lang/String;'
+        [PscDexProto]$ask=[PscDexProto]::Create('ILLL','I',[string[]]@($s,$s,$s))
+        [PscDexProto]$name=[PscDexProto]::Create('IL','I',[string[]]@($s))
+        return [PscDexMethodRef[]]@(
+            [PscDexMethodRef]::Create($Self,'onIsLanguageAvailable',$ask),
+            [PscDexMethodRef]::Create($Self,'onLoadLanguage',$ask),
+            [PscDexMethodRef]::Create($Self,'onGetLanguage',[PscDexProto]::Create('L','[Ljava/lang/String;',[string[]]@())),
+            [PscDexMethodRef]::Create($Self,'onGetVoices',[PscDexProto]::Create('L','Ljava/util/List;',[string[]]@())),
+            [PscDexMethodRef]::Create($Self,'onIsValidVoiceName',$name),
+            [PscDexMethodRef]::Create($Self,'onLoadVoice',$name),
+            [PscDexMethodRef]::Create($Self,'onGetDefaultVoiceNameFor',[PscDexProto]::Create('LLLL',$s,[string[]]@($s,$s,$s))),
+            [PscDexMethodRef]::Create($Self,'onSynthesizeText',[PscDexProto]::Create('VLL','V',[string[]]@('Landroid/speech/tts/SynthesisRequest;','Landroid/speech/tts/SynthesisCallback;'))),
+            [PscDexMethodRef]::Create($Self,'onStop',[PscDexProto]::Create('V','V',[string[]]@())),
+            [PscDexMethodRef]::Create($Self,'end',[PscDexProto]::Create('V','V',[string[]]@())))
+    }
+    # Languages are ISO 639-2 with an optional ISO 3166 country, such as eng-USA.
+    static [byte[]] Write([string]$Package,[string]$Service,[string]$Check,[string]$Sample,[string[]]$Libraries,[string[]]$Languages,[string]$Sentence){
+        [string]$self=[AndroidSpeechPeer]::Descriptor($Package,$Service)
+        [string]$checks=[AndroidSpeechPeer]::Descriptor($Package,$Check);[string]$samples=[AndroidSpeechPeer]::Descriptor($Package,$Sample)
+        [string]$tts='Landroid/speech/tts/TextToSpeechService;';[string]$activity='Landroid/app/Activity;';[string]$context='Landroid/content/Context;'
+        [string]$intent='Landroid/content/Intent;';[string]$list='Ljava/util/ArrayList;';[string]$text='Ljava/lang/String;'
+        [PscDexProto]$none=[PscDexProto]::Create('V','V',[string[]]@());[PscDexProto]$bundle=[PscDexProto]::Create('VL','V',[string[]]@('Landroid/os/Bundle;'))
+        [PscDexMethodRef]$load=[PscDexMethodRef]::Create('Ljava/lang/System;','loadLibrary',[PscDexProto]::Create('VL','V',[string[]]@($text)))
+        [PscDexMethodRef]$files=[PscDexMethodRef]::Create($context,'getFilesDir',[PscDexProto]::Create('L','Ljava/io/File;',[string[]]@()))
+        [PscDexMethodRef]$path=[PscDexMethodRef]::Create('Ljava/io/File;','getPath',[PscDexProto]::Create('L',$text,[string[]]@()))
+        [PscDexMethodRef]$assets=[PscDexMethodRef]::Create($context,'getAssets',[PscDexProto]::Create('L','Landroid/content/res/AssetManager;',[string[]]@()))
+        [PscDexMethodRef]$start=[AndroidSpeechPeer]::Start($self);[PscDexMethodRef[]]$natives=[AndroidSpeechPeer]::Natives($self);[PscDexMethodRef]$end=$natives[$natives.Length-1]
+        [PscDexMethodRef]$newIntent=[PscDexMethodRef]::Create($intent,'<init>',$none);[PscDexMethodRef]$newList=[PscDexMethodRef]::Create($list,'<init>',$none)
+        [PscDexMethodRef]$add=[PscDexMethodRef]::Create($list,'add',[PscDexProto]::Create('ZL','Z',[string[]]@('Ljava/lang/Object;')))
+        [PscDexMethodRef]$putList=[PscDexMethodRef]::Create($intent,'putStringArrayListExtra',[PscDexProto]::Create('LLL',$intent,[string[]]@($text,$list)))
+        [PscDexMethodRef]$putText=[PscDexMethodRef]::Create($intent,'putExtra',[PscDexProto]::Create('LLL',$intent,[string[]]@($text,$text)))
+        [PscDexMethodRef]$result=[PscDexMethodRef]::Create($activity,'setResult',[PscDexProto]::Create('VIL','V',[string[]]@('I',$intent)))
+        [PscDexMethodRef]$finish=[PscDexMethodRef]::Create($activity,'finish',$none);[PscDexMethodRef]$opened=[PscDexMethodRef]::Create($activity,'onCreate',$bundle)
+        [PscDexMethodRef]$ttsNew=[PscDexMethodRef]::Create($tts,'<init>',$none);[PscDexMethodRef]$ttsOpen=[PscDexMethodRef]::Create($tts,'onCreate',$none);[PscDexMethodRef]$ttsClose=[PscDexMethodRef]::Create($tts,'onDestroy',$none)
+        [PscDexMethodRef]$activityNew=[PscDexMethodRef]::Create($activity,'<init>',$none)
+        [PscDexMethodRef]$selfLoad=[PscDexMethodRef]::Create($self,'<clinit>',$none);[PscDexMethodRef]$selfNew=[PscDexMethodRef]::Create($self,'<init>',$none)
+        [PscDexMethodRef]$selfOpen=[PscDexMethodRef]::Create($self,'onCreate',$none);[PscDexMethodRef]$selfClose=[PscDexMethodRef]::Create($self,'onDestroy',$none)
+        [PscDexMethodRef]$checkNew=[PscDexMethodRef]::Create($checks,'<init>',$none);[PscDexMethodRef]$checkOpen=[PscDexMethodRef]::Create($checks,'onCreate',$bundle)
+        [PscDexMethodRef]$sampleNew=[PscDexMethodRef]::Create($samples,'<init>',$none);[PscDexMethodRef]$sampleOpen=[PscDexMethodRef]::Create($samples,'onCreate',$bundle)
+        [PscDexPool]$pool=[PscDexPool]::new()
+        [PscDexMethodRef[]]$used=[PscDexMethodRef[]]@($load,$files,$path,$assets,$start,$newIntent,$newList,$add,$putList,$putText,$result,$finish,$opened,$ttsNew,$ttsOpen,$ttsClose,$activityNew,$selfLoad,$selfNew,$selfOpen,$selfClose,$checkNew,$checkOpen,$sampleNew,$sampleOpen)
+        for([int]$i=0;$i -lt $used.Length;$i++){$pool.AddMethod($used[$i])}
+        for([int]$i=0;$i -lt $natives.Length;$i++){$pool.AddMethod($natives[$i])}
+        for([int]$i=0;$i -lt $Libraries.Length;$i++){$pool.AddString($Libraries[$i])}
+        for([int]$i=0;$i -lt $Languages.Length;$i++){$pool.AddString($Languages[$i])}
+        $pool.AddString('availableVoices');$pool.AddString('unavailableVoices');$pool.AddString('sampleText');$pool.AddString($Sentence)
+        $pool.Seal()
+
+        [Collections.Generic.List[PscDexClassMethod]]$serving=[Collections.Generic.List[PscDexClassMethod]]::new()
+        [PscDexInstructions]$c=[PscDexInstructions]::Over($pool)
+        for([int]$i=0;$i -lt $Libraries.Length;$i++){$c.ConstString(0,$Libraries[$i]);$c.InvokeStatic($load,[int[]]@(0))}
+        $c.ReturnVoid();$serving.Add([PscDexClassMethod]::Create($selfLoad,0x10008,$true,$c.Finish(1,0,1)))
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeDirect($ttsNew,[int[]]@(0));$c.ReturnVoid()
+        $serving.Add([PscDexClassMethod]::Create($selfNew,0x10001,$true,$c.Finish(1,1,1)))
+        # The superclass asks for the default language in its onCreate, so start comes first.
+        $c=[PscDexInstructions]::Over($pool)
+        $c.InvokeVirtual($files,[int[]]@(2));$c.MoveResultObject(0);$c.InvokeVirtual($path,[int[]]@(0));$c.MoveResultObject(0)
+        $c.InvokeVirtual($assets,[int[]]@(2));$c.MoveResultObject(1);$c.InvokeDirect($start,[int[]]@(2,0,1))
+        $c.InvokeSuper($ttsOpen,[int[]]@(2));$c.ReturnVoid()
+        $serving.Add([PscDexClassMethod]::Create($selfOpen,1,$false,$c.Finish(3,1,3)))
+        # The superclass stops its synthesis thread first; nothing calls in after that.
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeSuper($ttsClose,[int[]]@(0));$c.InvokeVirtual($end,[int[]]@(0));$c.ReturnVoid()
+        $serving.Add([PscDexClassMethod]::Create($selfClose,1,$false,$c.Finish(1,1,1)))
+        $serving.Add([PscDexClassMethod]::Create($start,0x102,$true,$null))
+        for([int]$i=0;$i -lt $natives.Length;$i++){$serving.Add([PscDexClassMethod]::Create($natives[$i],0x101,$false,$null))}
+
+        # CHECK_VOICE_DATA_PASS with the languages that are there and none missing.
+        [Collections.Generic.List[PscDexClassMethod]]$checking=[Collections.Generic.List[PscDexClassMethod]]::new()
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeDirect($activityNew,[int[]]@(0));$c.ReturnVoid()
+        $checking.Add([PscDexClassMethod]::Create($checkNew,0x10001,$true,$c.Finish(1,1,1)))
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeSuper($opened,[int[]]@(4,5))
+        $c.NewInstance(0,$intent);$c.InvokeDirect($newIntent,[int[]]@(0));$c.NewInstance(1,$list);$c.InvokeDirect($newList,[int[]]@(1))
+        for([int]$i=0;$i -lt $Languages.Length;$i++){$c.ConstString(2,$Languages[$i]);$c.InvokeVirtual($add,[int[]]@(1,2))}
+        $c.ConstString(2,'availableVoices');$c.InvokeVirtual($putList,[int[]]@(0,2,1))
+        $c.NewInstance(1,$list);$c.InvokeDirect($newList,[int[]]@(1));$c.ConstString(2,'unavailableVoices');$c.InvokeVirtual($putList,[int[]]@(0,2,1))
+        $c.Const4(3,1);$c.InvokeVirtual($result,[int[]]@(4,3,0));$c.InvokeVirtual($finish,[int[]]@(4));$c.ReturnVoid()
+        $checking.Add([PscDexClassMethod]::Create($checkOpen,1,$false,$c.Finish(6,2,3)))
+
+        # LANG_AVAILABLE, which is 0, with a sentence.
+        [Collections.Generic.List[PscDexClassMethod]]$sampling=[Collections.Generic.List[PscDexClassMethod]]::new()
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeDirect($activityNew,[int[]]@(0));$c.ReturnVoid()
+        $sampling.Add([PscDexClassMethod]::Create($sampleNew,0x10001,$true,$c.Finish(1,1,1)))
+        $c=[PscDexInstructions]::Over($pool);$c.InvokeSuper($opened,[int[]]@(3,4))
+        $c.NewInstance(0,$intent);$c.InvokeDirect($newIntent,[int[]]@(0));$c.ConstString(1,'sampleText');$c.ConstString(2,$Sentence)
+        $c.InvokeVirtual($putText,[int[]]@(0,1,2));$c.Const4(1,0);$c.InvokeVirtual($result,[int[]]@(3,1,0));$c.InvokeVirtual($finish,[int[]]@(3));$c.ReturnVoid()
+        $sampling.Add([PscDexClassMethod]::Create($sampleOpen,1,$false,$c.Finish(5,2,3)))
+
+        return [PscDexImage]::Write($pool,[PscDexClass[]]@(
+            [PscDexClass]::Create($self,1,$tts,$null,$serving.ToArray()),
+            [PscDexClass]::Create($checks,1,$activity,$null,$checking.ToArray()),
+            [PscDexClass]::Create($samples,1,$activity,$null,$sampling.ToArray())))
+    }
+}
 
 # Sha256: SHA-256 (FIPS 180-4) in the language itself, so a build with no .NET cryptography can still digest and sign.
 # Words are held in ulong and masked to 32 bits, so no sum ever overflows.
 class PscSha256 {
     static [ulong[]] $Rounds = [ulong[]]@(1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298)
-    static [ulong] Rotate([ulong]$Word,[int]$Count){
-        return (($Word -shr $Count) -bor ($Word -shl (32-$Count))) -band [ulong]4294967295
-    }
     static [byte[]] Hash([byte[]]$Data){
         if($null -eq $Data){throw [ArgumentNullException]::new('Data')}
+        [ulong[]]$state=[PscSha256]::Begin()
+        [int]$whole=$Data.Length-($Data.Length%64)
+        [PscSha256]::Add($state,$Data,$whole)
+        [byte[]]$rest=[byte[]]::new($Data.Length-$whole)
+        [Array]::Copy($Data,$whole,$rest,0,$rest.Length)
+        return [PscSha256]::End($state,$rest,[long]$Data.Length)
+    }
+    # The same for bytes that come in pieces: Begin, Add for every piece of whole 64s, and End with the rest and the length of all.
+    static [ulong[]] Begin(){
+        return [ulong[]]@(1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225)
+    }
+    static [void] Add([ulong[]]$State,[byte[]]$Data,[int]$Count){
         [ulong]$mask=4294967295
-        [ulong[]]$state=[ulong[]]@(1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225)
-        [long]$bits=[long]$Data.Length*8
-        [int]$padded=(($Data.Length+72) -shr 6) -shl 6
-        [byte[]]$message=[byte[]]::new($padded)
-        [Array]::Copy($Data,$message,$Data.Length)
-        $message[$Data.Length]=128
-        for([int]$i=0;$i -lt 8;$i++){$message[$padded-1-$i]=[byte](($bits -shr ($i*8)) -band 255)}
+        [ulong[]]$k=[PscSha256]::Rounds
         [ulong[]]$w=[ulong[]]::new(64)
-        for([int]$at=0;$at -lt $padded;$at+=64){
+        for([int]$at=0;$at -lt $Count;$at+=64){
             for([int]$t=0;$t -lt 16;$t++){
                 [int]$o=$at+$t*4
-                $w[$t]=([ulong]$message[$o] -shl 24) -bor ([ulong]$message[$o+1] -shl 16) -bor ([ulong]$message[$o+2] -shl 8) -bor [ulong]$message[$o+3]
+                $w[$t]=([ulong]$Data[$o] -shl 24) -bor ([ulong]$Data[$o+1] -shl 16) -bor ([ulong]$Data[$o+2] -shl 8) -bor [ulong]$Data[$o+3]
             }
+            # A word that stands twice in a ulong turns with a shift alone. What is left above 32 bits goes with the mask.
             for([int]$t=16;$t -lt 64;$t++){
-                [ulong]$early=$w[$t-15]
-                [ulong]$late=$w[$t-2]
-                [ulong]$s0=[PscSha256]::Rotate($early,7) -bxor [PscSha256]::Rotate($early,18) -bxor ($early -shr 3)
-                [ulong]$s1=[PscSha256]::Rotate($late,17) -bxor [PscSha256]::Rotate($late,19) -bxor ($late -shr 10)
+                [ulong]$early=$w[$t-15];[ulong]$late=$w[$t-2]
+                [ulong]$early2=$early -bor ($early -shl 32);[ulong]$late2=$late -bor ($late -shl 32)
+                [ulong]$s0=(($early2 -shr 7) -bxor ($early2 -shr 18) -bxor ($early -shr 3)) -band $mask
+                [ulong]$s1=(($late2 -shr 17) -bxor ($late2 -shr 19) -bxor ($late -shr 10)) -band $mask
                 $w[$t]=($w[$t-16]+$s0+$w[$t-7]+$s1) -band $mask
             }
-            [ulong]$a=$state[0];[ulong]$b=$state[1];[ulong]$c=$state[2];[ulong]$d=$state[3]
-            [ulong]$e=$state[4];[ulong]$f=$state[5];[ulong]$g=$state[6];[ulong]$h=$state[7]
+            [ulong]$a=$State[0];[ulong]$b=$State[1];[ulong]$c=$State[2];[ulong]$d=$State[3]
+            [ulong]$e=$State[4];[ulong]$f=$State[5];[ulong]$g=$State[6];[ulong]$h=$State[7]
             for([int]$t=0;$t -lt 64;$t++){
-                [ulong]$sum1=[PscSha256]::Rotate($e,6) -bxor [PscSha256]::Rotate($e,11) -bxor [PscSha256]::Rotate($e,25)
-                [ulong]$choose=($e -band $f) -bxor ((-bnot $e) -band $g)
-                [ulong]$first=($h+$sum1+$choose+[PscSha256]::Rounds[$t]+$w[$t]) -band $mask
-                [ulong]$sum0=[PscSha256]::Rotate($a,2) -bxor [PscSha256]::Rotate($a,13) -bxor [PscSha256]::Rotate($a,22)
+                [ulong]$e2=$e -bor ($e -shl 32);[ulong]$a2=$a -bor ($a -shl 32)
+                [ulong]$sum1=(($e2 -shr 6) -bxor ($e2 -shr 11) -bxor ($e2 -shr 25)) -band $mask
+                [ulong]$choose=$g -bxor ($e -band ($f -bxor $g))
+                [ulong]$first=($h+$sum1+$choose+$k[$t]+$w[$t]) -band $mask
+                [ulong]$sum0=(($a2 -shr 2) -bxor ($a2 -shr 13) -bxor ($a2 -shr 22)) -band $mask
                 [ulong]$major=($a -band $b) -bxor ($a -band $c) -bxor ($b -band $c)
-                [ulong]$second=($sum0+$major) -band $mask
                 $h=$g;$g=$f;$f=$e
                 $e=($d+$first) -band $mask
                 $d=$c;$c=$b;$b=$a
-                $a=($first+$second) -band $mask
+                $a=($first+$sum0+$major) -band $mask
             }
-            $state[0]=($state[0]+$a) -band $mask;$state[1]=($state[1]+$b) -band $mask
-            $state[2]=($state[2]+$c) -band $mask;$state[3]=($state[3]+$d) -band $mask
-            $state[4]=($state[4]+$e) -band $mask;$state[5]=($state[5]+$f) -band $mask
-            $state[6]=($state[6]+$g) -band $mask;$state[7]=($state[7]+$h) -band $mask
+            $State[0]=($State[0]+$a) -band $mask;$State[1]=($State[1]+$b) -band $mask
+            $State[2]=($State[2]+$c) -band $mask;$State[3]=($State[3]+$d) -band $mask
+            $State[4]=($State[4]+$e) -band $mask;$State[5]=($State[5]+$f) -band $mask
+            $State[6]=($State[6]+$g) -band $mask;$State[7]=($State[7]+$h) -band $mask
         }
+    }
+    static [byte[]] End([ulong[]]$State,[byte[]]$Rest,[long]$Length){
+        [long]$bits=$Length*8
+        [int]$padded=(($Rest.Length+72) -shr 6) -shl 6
+        [byte[]]$message=[byte[]]::new($padded)
+        [Array]::Copy($Rest,$message,$Rest.Length)
+        $message[$Rest.Length]=128
+        for([int]$i=0;$i -lt 8;$i++){$message[$padded-1-$i]=[byte](($bits -shr ($i*8)) -band 255)}
+        [PscSha256]::Add($State,$message,$padded)
         [byte[]]$digest=[byte[]]::new(32)
         for([int]$i=0;$i -lt 8;$i++){
-            $digest[$i*4]=[byte](($state[$i] -shr 24) -band 255)
-            $digest[$i*4+1]=[byte](($state[$i] -shr 16) -band 255)
-            $digest[$i*4+2]=[byte](($state[$i] -shr 8) -band 255)
-            $digest[$i*4+3]=[byte]($state[$i] -band 255)
+            $digest[$i*4]=[byte](($State[$i] -shr 24) -band 255)
+            $digest[$i*4+1]=[byte](($State[$i] -shr 16) -band 255)
+            $digest[$i*4+2]=[byte](($State[$i] -shr 8) -band 255)
+            $digest[$i*4+3]=[byte]($State[$i] -band 255)
         }
         return $digest
     }
@@ -14568,6 +14875,1246 @@ class PscRsa {
         $info.AddRange([PscRsa]::Element(3,$bits))
         return [PscRsa]::Element(0x30,$info.ToArray())
     }
+}
+
+# Protobuf is an outside wire form, and ScriptType says what stands in it. A message is a contract. Its fields are
+# storage members, and the type of a member says how the field is written: I32, I64, U32, U64, Bool and enums as
+# varints, F32 and F64 as four and eight bytes, and text, bytes and messages behind their length.
+class ProtobufField {
+    [int] $Number
+    [ScriptTypeMember] $Member
+    # The type of one occurrence. The member of a field that repeats has an array of it.
+    [ScriptTypeReference] $Each
+    [bool] $Repeated
+    # For a field that holds a message, what that message is.
+    [ProtobufContract] $Message
+    # How one occurrence is written: 0 a varint, 1 eight bytes, 2 behind a length, 5 four bytes.
+    [int] $Form
+    static [int] FormOf([ScriptTypeReference]$Type){
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::F32){return 5}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::F64){return 1}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::Text -or $Type.Kind -eq [ScriptTypeReferenceKind]::Array){return 2}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::I32 -or $Type.Kind -eq [ScriptTypeReferenceKind]::I64 -or $Type.Kind -eq [ScriptTypeReferenceKind]::U32 -or $Type.Kind -eq [ScriptTypeReferenceKind]::U64 -or $Type.Kind -eq [ScriptTypeReferenceKind]::Bool){return 0}
+        if($Type.Kind -eq [ScriptTypeReferenceKind]::Source){
+            if($Type.Definition.IsEnum){return 0}
+            return 2
+        }
+        throw [NotSupportedException]::new('Protobuf has no form for '+$Type.Spelling)
+    }
+    # A field that repeats may also stand packed, all its numbers behind one length.
+    static [bool] Takes([ProtobufField]$Field,[int]$Form){
+        return $Field.Form -eq $Form -or ($Field.Repeated -and $Form -eq 2)
+    }
+}
+class ProtobufContract {
+    [ScriptTypeReference] $Type
+    hidden [Collections.Generic.List[ProtobufField]] $Fields=[Collections.Generic.List[ProtobufField]]::new()
+    static [ScriptTypeReference] Scalar([ScriptTypeReferenceKind]$Kind){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=$Kind;$made.Spelling=$Kind.ToString();$made.Arguments=[ScriptTypeReference[]]::new(0)
+        return $made
+    }
+    static [ScriptTypeReference] ArrayOf([ScriptTypeReference]$Element,[int]$Rank){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=[ScriptTypeReferenceKind]::Array;$made.Element=$Element;$made.Rank=$Rank
+        $made.Spelling=$Element.Spelling+'[]';$made.Arguments=[ScriptTypeReference[]]::new(0)
+        return $made
+    }
+    static [ScriptTypeReference] Own([string]$Name){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=[ScriptTypeReferenceKind]::Source;$made.Spelling=$Name;$made.Arguments=[ScriptTypeReference[]]::new(0)
+        $made.Definition=[ScriptTypeContract]::new();$made.Definition.Name=$Name
+        $made.Definition.Members=[ScriptTypeMember[]]::new(0)
+        return $made
+    }
+    static [ProtobufContract] Create([string]$Name){
+        [ProtobufContract]$contract=[ProtobufContract]::new()
+        $contract.Type=[ProtobufContract]::Own($Name)
+        return $contract
+    }
+    [ProtobufField] Add([int]$Number,[string]$Name,[ScriptTypeReference]$Each,[bool]$Repeated){
+        if($Number -lt 1 -or $Number -gt 536870911 -or $null -ne $this.At($Number) -or $null -ne $this.Find($Name)){
+            throw [ArgumentException]::new('A field needs a number and a name of its own: '+$Name)
+        }
+        [ProtobufField]$field=[ProtobufField]::new()
+        $field.Number=$Number;$field.Each=$Each;$field.Repeated=$Repeated;$field.Form=[ProtobufField]::FormOf($Each)
+        [ScriptTypeMember]$member=[ScriptTypeMember]::new()
+        $member.Name=$Name;$member.ResultReference=$Each
+        if($Repeated){$member.ResultReference=[ProtobufContract]::ArrayOf($Each,1)}
+        $member.ResultType=$member.ResultReference.Spelling
+        $field.Member=$member
+        $this.Fields.Add($field)
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($this.Fields.Count)
+        for([int]$i=0;$i -lt $members.Length;$i++){$members[$i]=$this.Fields[$i].Member}
+        $this.Type.Definition.Members=$members
+        return $field
+    }
+    [ProtobufField] Add([int]$Number,[string]$Name,[ProtobufContract]$Message,[bool]$Repeated){
+        [ProtobufField]$field=$this.Add($Number,$Name,$Message.Type,$Repeated)
+        $field.Message=$Message
+        return $field
+    }
+    # The field of a number, or null.
+    [ProtobufField] At([int]$Number){
+        for([int]$i=0;$i -lt $this.Fields.Count;$i++){if($this.Fields[$i].Number -eq $Number){return $this.Fields[$i]}}
+        return $null
+    }
+    # The field of a name, or null.
+    [ProtobufField] Find([string]$Name){
+        for([int]$i=0;$i -lt $this.Fields.Count;$i++){if([string]::Equals($this.Fields[$i].Member.Name,$Name,[StringComparison]::Ordinal)){return $this.Fields[$i]}}
+        return $null
+    }
+}
+# The bytes that were acquired. A file stays where it is and is read a window at a time, so a tensor of many megabytes
+# is a place in it until someone asks for its bytes.
+class ProtobufSource {
+    [string] $Path
+    [int] $Length
+    hidden [IO.FileStream] $File
+    hidden [byte[]] $Window
+    hidden [int] $From
+    hidden [int] $Filled
+    hidden [byte[]] $Digest
+    static [ProtobufSource] Open([string]$Path){
+        [ProtobufSource]$source=[ProtobufSource]::new()
+        $source.Path=[IO.Path]::GetFullPath($Path)
+        $source.File=[IO.File]::OpenRead($source.Path)
+        [long]$size=$source.File.Length
+        # Protobuf itself ends at two gigabytes. Larger models keep their tensors in files beside it.
+        if($size -gt [int]::MaxValue){$source.File.Dispose();throw [IO.InvalidDataException]::new('A protobuf file has at most 2147483647 bytes: '+$source.Path)}
+        $source.Length=[int]$size
+        $source.Window=[byte[]]::new(65536)
+        return $source
+    }
+    static [ProtobufSource] Over([byte[]]$Bytes){
+        [ProtobufSource]$source=[ProtobufSource]::new()
+        $source.Path='';$source.Length=$Bytes.Length;$source.Window=$Bytes;$source.Filled=$Bytes.Length
+        return $source
+    }
+    # A number in words, the same in every country.
+    static [string] Figure([long]$Number){return [Convert]::ToString($Number,[Globalization.CultureInfo]::InvariantCulture)}
+    static [IO.InvalidDataException] Fault([string]$What,[int]$At){return [IO.InvalidDataException]::new($What+' at byte '+[ProtobufSource]::Figure($At))}
+    static [void] Close([ProtobufSource]$Source){
+        if($null -ne $Source.File){$Source.File.Dispose()}
+    }
+    hidden static [void] Fill([ProtobufSource]$Source,[byte[]]$Into,[int]$Offset,[int]$Count){
+        $Source.File.Position=$Offset
+        [int]$done=0
+        while($done -lt $Count){
+            [int]$more=$Source.File.Read($Into,$done,$Count-$done)
+            if($more -le 0){throw [IO.EndOfStreamException]::new('The file became shorter while it was read: '+$Source.Path)}
+            $done+=$more
+        }
+    }
+    static [byte] At([ProtobufSource]$Source,[int]$Offset){
+        [int]$place=$Offset-$Source.From
+        if($place -lt 0 -or $place -ge $Source.Filled){
+            if($Offset -lt 0 -or $Offset -ge $Source.Length){throw [ProtobufSource]::Fault('The data ends too early',$Source.Length)}
+            $Source.Filled=0
+            [int]$count=[Math]::Min($Source.Window.Length,$Source.Length-$Offset)
+            [ProtobufSource]::Fill($Source,$Source.Window,$Offset,$count)
+            $Source.From=$Offset;$Source.Filled=$count;$place=0
+        }
+        return $Source.Window[$place]
+    }
+    static [byte[]] Read([ProtobufSource]$Source,[int]$Offset,[int]$Count){
+        if($Offset -lt 0 -or $Count -lt 0 -or $Offset -gt $Source.Length-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
+        [byte[]]$bytes=[byte[]]::new($Count)
+        [int]$place=$Offset-$Source.From
+        if($place -ge 0 -and $place -le $Source.Filled-$Count){[Array]::Copy($Source.Window,$place,$bytes,0,$Count)}
+        else{[ProtobufSource]::Fill($Source,$bytes,$Offset,$Count)}
+        return $bytes
+    }
+    # What the bytes are called: SHA-256 over all of them, worked out when it is first asked for.
+    static [byte[]] Sha256([ProtobufSource]$Source){
+        if($null -eq $Source.Digest){
+            [ulong[]]$state=[PscSha256]::Begin()
+            [int]$at=0;[int]$whole=$Source.Length-($Source.Length%64)
+            while($at -lt $whole){
+                [byte[]]$part=[ProtobufSource]::Read($Source,$at,[Math]::Min(1048576,$whole-$at))
+                [PscSha256]::Add($state,$part,$part.Length);$at+=$part.Length
+            }
+            $Source.Digest=[PscSha256]::End($state,[ProtobufSource]::Read($Source,$whole,$Source.Length-$whole),[long]$Source.Length)
+        }
+        return $Source.Digest
+    }
+}
+# One field as it stands in the bytes, also when no contract knows it.
+class ProtobufPart {
+    [int] $Number
+    # 0 a varint, 1 eight bytes, 2 behind a length, 3 a group, 5 four bytes.
+    [int] $Form
+    # Null when the contract has no field of this number, or has one that is written in another form.
+    [ProtobufField] $Field
+    # Where the field begins, where its content begins and where it ends.
+    [int] $Start
+    [int] $Content
+    [int] $End
+    # The bits of a varint or of a number of four or eight bytes.
+    [long] $Bits
+    [ProtobufObject] $Object
+    # False when a number in front is spelled longer than it has to be.
+    [bool] $Shortest
+}
+class ProtobufCursor {
+    [ProtobufSource] $Source
+    [int] $At
+    [int] $End
+    # False when a varint since then took more bytes than its value needs, or holds more than 64 bits.
+    [bool] $Shortest
+    static [int] Width([long]$Bits){
+        if($Bits -lt 0){return 10}
+        [int]$width=1
+        while($Bits -ge 128){$Bits=$Bits -shr 7;$width++}
+        return $width
+    }
+    static [long] Varint([ProtobufCursor]$Cursor){
+        [long]$bits=0;[int]$begin=$Cursor.At
+        for([int]$shift=0;$shift -lt 70;$shift+=7){
+            if($Cursor.At -ge $Cursor.End){throw [ProtobufSource]::Fault('A number runs past its message',$begin)}
+            [int]$next=[int][ProtobufSource]::At($Cursor.Source,$Cursor.At);$Cursor.At++
+            if($shift -lt 64){$bits=$bits -bor ([long]($next -band 127) -shl $shift)}
+            if($next -lt 128){
+                if($Cursor.At-$begin -ne [ProtobufCursor]::Width($bits) -or ($shift -eq 63 -and $next -gt 1)){$Cursor.Shortest=$false}
+                return $bits
+            }
+        }
+        throw [ProtobufSource]::Fault('A number has more than ten bytes',$begin)
+    }
+    static [long] Fixed([ProtobufCursor]$Cursor,[int]$Count){
+        if($Cursor.End-$Cursor.At -lt $Count){throw [ProtobufSource]::Fault('A number runs past its message',$Cursor.At)}
+        [long]$bits=0
+        for([int]$i=0;$i -lt $Count;$i++){$bits=$bits -bor ([long][ProtobufSource]::At($Cursor.Source,$Cursor.At) -shl (8*$i));$Cursor.At++}
+        return $bits
+    }
+    # Reads what stands in front of a field and says where the field ends. A group ends with the mark of its own number.
+    static [ProtobufPart] Next([ProtobufCursor]$Cursor,[int]$Depth){
+        [ProtobufPart]$part=[ProtobufPart]::new()
+        $part.Start=$Cursor.At;$Cursor.Shortest=$true
+        [long]$mark=[ProtobufCursor]::Varint($Cursor)
+        if($mark -lt 8 -or $mark -gt 4294967295){throw [ProtobufSource]::Fault('There is no field',$part.Start)}
+        $part.Number=[int]($mark -shr 3);$part.Form=[int]($mark -band 7)
+        if($part.Form -eq 0){$part.Bits=[ProtobufCursor]::Varint($Cursor);$part.Content=$Cursor.At}
+        elseif($part.Form -eq 1){$part.Content=$Cursor.At;$part.Bits=[ProtobufCursor]::Fixed($Cursor,8)}
+        elseif($part.Form -eq 5){$part.Content=$Cursor.At;$part.Bits=[ProtobufCursor]::Fixed($Cursor,4)}
+        elseif($part.Form -eq 2){
+            [long]$length=[ProtobufCursor]::Varint($Cursor);$part.Content=$Cursor.At
+            if($length -lt 0 -or $length -gt $Cursor.End-$Cursor.At){throw [ProtobufSource]::Fault('A field runs past its message',$part.Start)}
+            $Cursor.At+=[int]$length
+        }
+        elseif($part.Form -eq 3){
+            $part.Content=$Cursor.At;[bool]$whole=$Cursor.Shortest
+            if($Depth -ge 100){throw [ProtobufSource]::Fault('Messages stand in each other more than 100 deep',$part.Start)}
+            [bool]$open=$true
+            while($open){
+                [ProtobufPart]$inner=[ProtobufCursor]::Next($Cursor,$Depth+1)
+                if($inner.Form -eq 4){
+                    if($inner.Number -ne $part.Number){throw [ProtobufSource]::Fault('A group has the end of another',$part.Start)}
+                    $open=$false
+                }
+            }
+            $Cursor.Shortest=$whole
+        }
+        elseif($part.Form -eq 4){$part.Content=$Cursor.At}
+        else{throw [ProtobufSource]::Fault('A field has an unknown form',$part.Start)}
+        $part.End=$Cursor.At;$part.Shortest=$Cursor.Shortest
+        return $part
+    }
+}
+# A message as it stands: every field in the order of the bytes, repeated ones and unknown ones included. What a file
+# leaves out is absent here and never a zero or an empty text.
+class ProtobufObject {
+    [ProtobufContract] $Contract
+    [ProtobufSource] $Source
+    [ProtobufObject] $Owner
+    [int] $Start
+    [int] $End
+    [Collections.Generic.List[ProtobufPart]] $Parts=[Collections.Generic.List[ProtobufPart]]::new()
+    static [ProtobufObject] Read([ProtobufContract]$Contract,[ProtobufSource]$Source){
+        return [ProtobufObject]::ReadAt($Contract,$Source,$null,0,$Source.Length,0)
+    }
+    hidden static [ProtobufObject] ReadAt([ProtobufContract]$Contract,[ProtobufSource]$Source,[ProtobufObject]$Owner,[int]$Start,[int]$End,[int]$Depth){
+        if($Depth -gt 100){throw [ProtobufSource]::Fault('Messages stand in each other more than 100 deep',$Start)}
+        [ProtobufObject]$message=[ProtobufObject]::new()
+        $message.Contract=$Contract;$message.Source=$Source;$message.Owner=$Owner;$message.Start=$Start;$message.End=$End
+        [ProtobufCursor]$cursor=[ProtobufCursor]::new()
+        $cursor.Source=$Source;$cursor.At=$Start;$cursor.End=$End
+        while($cursor.At -lt $End){
+            [ProtobufPart]$part=[ProtobufCursor]::Next($cursor,$Depth)
+            if($part.Form -eq 4){throw [ProtobufSource]::Fault('A group ends and none began',$part.Start)}
+            [ProtobufField]$field=$Contract.At($part.Number)
+            if($null -ne $field -and [ProtobufField]::Takes($field,$part.Form)){
+                $part.Field=$field
+                if($null -ne $field.Message){$part.Object=[ProtobufObject]::ReadAt($field.Message,$Source,$message,$part.Content,$part.End,$Depth+1)}
+            }
+            $message.Parts.Add($part)
+        }
+        return $message
+    }
+    # The field that a name stands for in this message. What reads many keeps the field, not the name.
+    [ProtobufField] Field([string]$Name){
+        [ProtobufField]$field=$this.Contract.Find($Name)
+        if($null -eq $field){throw [ArgumentException]::new($this.Contract.Type.Spelling+' has no field '+$Name)}
+        return $field
+    }
+    [ProtobufPart[]] All([ProtobufField]$Field){
+        [Collections.Generic.List[ProtobufPart]]$found=[Collections.Generic.List[ProtobufPart]]::new()
+        for([int]$i=0;$i -lt $this.Parts.Count;$i++){if([object]::ReferenceEquals($this.Parts[$i].Field,$Field)){$found.Add($this.Parts[$i])}}
+        return $found.ToArray()
+    }
+    # The last occurrence, which is the one that counts for a number or a text, or null.
+    [ProtobufPart] Last([ProtobufField]$Field){
+        for([int]$i=$this.Parts.Count-1;$i -ge 0;$i--){if([object]::ReferenceEquals($this.Parts[$i].Field,$Field)){return $this.Parts[$i]}}
+        return $null
+    }
+    [bool] Has([ProtobufField]$Field){return $null -ne $this.Last($Field)}
+    [byte[]] Bytes([ProtobufPart]$Part){return [ProtobufSource]::Read($this.Source,$Part.Content,$Part.End-$Part.Content)}
+    # A text, or null when the file has none. Bytes that are no UTF-8 are refused here and stay readable as bytes.
+    [string] Text([ProtobufField]$Field){
+        [ProtobufPart]$part=$this.Last($Field)
+        if($null -eq $part){return $null}
+        return $this.TextOf($part)
+    }
+    [string] TextOf([ProtobufPart]$Part){
+        [Text.UTF8Encoding]$encoding=[Text.UTF8Encoding]::new($false,$true)
+        try{return $encoding.GetString($this.Bytes($Part))}
+        catch{throw [ProtobufSource]::Fault('A text is no UTF-8',$Part.Content)}
+    }
+    [string[]] Texts([ProtobufField]$Field){
+        [ProtobufPart[]]$found=$this.All($Field)
+        [string[]]$texts=[string[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$texts[$i]=$this.TextOf($found[$i])}
+        return $texts
+    }
+    # The bits of each number: a whole number itself, and those of F32 and F64. Packed or not makes no difference.
+    [long[]] Numbers([ProtobufField]$Field){
+        if($null -ne $Field.Message -or $Field.Form -eq 2){throw [ArgumentException]::new($Field.Member.Name+' holds no numbers')}
+        [Collections.Generic.List[long]]$numbers=[Collections.Generic.List[long]]::new()
+        [ProtobufPart[]]$found=$this.All($Field)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            [ProtobufPart]$part=$found[$i]
+            if($part.Form -ne 2){$numbers.Add($part.Bits);continue}
+            [ProtobufCursor]$cursor=[ProtobufCursor]::new()
+            $cursor.Source=$this.Source;$cursor.At=$part.Content;$cursor.End=$part.End
+            while($cursor.At -lt $cursor.End){
+                if($Field.Form -eq 0){$numbers.Add([ProtobufCursor]::Varint($cursor))}
+                elseif($Field.Form -eq 1){$numbers.Add([ProtobufCursor]::Fixed($cursor,8))}
+                else{$numbers.Add([ProtobufCursor]::Fixed($cursor,4))}
+            }
+        }
+        return $numbers.ToArray()
+    }
+    # A whole number, or what to take when the file has none.
+    [long] Number([ProtobufField]$Field,[long]$Absent){
+        [long[]]$numbers=$this.Numbers($Field)
+        if($numbers.Length -eq 0){return $Absent}
+        return $numbers[$numbers.Length-1]
+    }
+    # The one message of a field, or null. Protobuf would run two together, which no longer says what either was.
+    [ProtobufObject] Object([ProtobufField]$Field){
+        [ProtobufPart[]]$found=$this.All($Field)
+        if($found.Length -eq 0){return $null}
+        if($found.Length -gt 1){throw [ProtobufSource]::Fault($this.Contract.Type.Spelling+' has more than one '+$Field.Member.Name,$this.Start)}
+        return $found[0].Object
+    }
+    [ProtobufObject[]] Objects([ProtobufField]$Field){
+        [ProtobufPart[]]$found=$this.All($Field)
+        [ProtobufObject[]]$objects=[ProtobufObject[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$objects[$i]=$found[$i].Object}
+        return $objects
+    }
+    # Every field below here that the contracts don't know. They are kept, and written back, like the others.
+    [ProtobufPart[]] Unknown(){
+        [Collections.Generic.List[ProtobufPart]]$found=[Collections.Generic.List[ProtobufPart]]::new()
+        [ProtobufObject]::AddUnknown($this,$found)
+        return $found.ToArray()
+    }
+    hidden static [void] AddUnknown([ProtobufObject]$Message,[Collections.Generic.List[ProtobufPart]]$Found){
+        for([int]$i=0;$i -lt $Message.Parts.Count;$i++){
+            [ProtobufPart]$part=$Message.Parts[$i]
+            if($null -eq $part.Field){$Found.Add($part)}
+            elseif($null -ne $part.Object){[ProtobufObject]::AddUnknown($part.Object,$Found)}
+        }
+    }
+    # Writes the message from what was read: marks, lengths and numbers are made anew, and only text, bytes and packed
+    # numbers are copied. A number that was spelled longer than it has to be keeps its own spelling.
+    [void] Write([IO.Stream]$Into){
+        for([int]$i=0;$i -lt $this.Parts.Count;$i++){
+            [ProtobufPart]$part=$this.Parts[$i]
+            if($part.Shortest){
+                [ProtobufObject]::WriteVarint($Into,([long]$part.Number -shl 3) -bor [long]$part.Form)
+                if($part.Form -eq 0){[ProtobufObject]::WriteVarint($Into,$part.Bits)}
+                elseif($part.Form -eq 1){[ProtobufObject]::WriteFixed($Into,$part.Bits,8)}
+                elseif($part.Form -eq 5){[ProtobufObject]::WriteFixed($Into,$part.Bits,4)}
+                elseif($part.Form -eq 2){
+                    [int]$length=$part.End-$part.Content
+                    if($null -ne $part.Object){$length=[ProtobufObject]::Size($part.Object)}
+                    [ProtobufObject]::WriteVarint($Into,[long]$length)
+                }
+            }
+            else{
+                [int]$front=$part.Content
+                if($part.Form -eq 1 -or $part.Form -eq 5){$front=$part.End}
+                [ProtobufObject]::Copy($this.Source,$part.Start,$front,$Into)
+            }
+            if($null -ne $part.Object){$part.Object.Write($Into)}
+            elseif($part.Form -eq 2 -or $part.Form -eq 3){[ProtobufObject]::Copy($this.Source,$part.Content,$part.End,$Into)}
+        }
+    }
+    hidden static [int] Size([ProtobufObject]$Message){
+        [int]$size=0
+        for([int]$i=0;$i -lt $Message.Parts.Count;$i++){
+            [ProtobufPart]$part=$Message.Parts[$i]
+            [int]$body=$part.End-$part.Content
+            if($null -ne $part.Object){$body=[ProtobufObject]::Size($part.Object)}
+            if($part.Shortest){
+                $size+=[ProtobufCursor]::Width(([long]$part.Number -shl 3) -bor [long]$part.Form)
+                if($part.Form -eq 0){$size+=[ProtobufCursor]::Width($part.Bits)}
+                elseif($part.Form -eq 2){$size+=[ProtobufCursor]::Width([long]$body)}
+            }
+            else{$size+=$part.Content-$part.Start}
+            $size+=$body
+        }
+        return $size
+    }
+    hidden static [void] WriteVarint([IO.Stream]$Into,[long]$Bits){
+        [int]$width=[ProtobufCursor]::Width($Bits)
+        for([int]$i=0;$i -lt $width;$i++){
+            [int]$next=[int](($Bits -shr (7*$i)) -band 127)
+            # The tenth byte of a number below zero has its one last bit.
+            if($i -eq 9){$next=1}
+            if($i -lt $width-1){$next=$next -bor 128}
+            $Into.WriteByte([byte]$next)
+        }
+    }
+    hidden static [void] WriteFixed([IO.Stream]$Into,[long]$Bits,[int]$Count){
+        for([int]$i=0;$i -lt $Count;$i++){$Into.WriteByte([byte](($Bits -shr (8*$i)) -band 255))}
+    }
+    hidden static [void] Copy([ProtobufSource]$Source,[int]$From,[int]$To,[IO.Stream]$Into){
+        while($From -lt $To){
+            [int]$count=[Math]::Min(1048576,$To-$From)
+            $Into.Write([ProtobufSource]::Read($Source,$From,$count),0,$count)
+            $From+=$count
+        }
+    }
+}
+
+# What ONNX calls the elements of a tensor. Those that ScriptType has are its own scalars. The others are definitions
+# of ONNX and stay themselves: a FLOAT16 is no F32, and nothing here turns one into the other.
+class OnnxElement {
+    [int] $Code
+    [string] $Name
+    # How much room one takes in raw bytes. Small ones share a byte. 0 for text.
+    [int] $Bits
+    [ScriptTypeReference] $Type
+}
+# Every message and field of onnx.proto, as contracts. The numbers are the format, the names are what onnx.proto calls them.
+class OnnxSchema {
+    static [OnnxSchema] $Known=[OnnxSchema]::new()
+    [OnnxElement[]] $Elements
+    [ProtobufContract] $Model=[ProtobufContract]::Create('Model')
+    [ProtobufContract] $Graph=[ProtobufContract]::Create('Graph')
+    [ProtobufContract] $Function=[ProtobufContract]::Create('Function')
+    [ProtobufContract] $Node=[ProtobufContract]::Create('Node')
+    [ProtobufContract] $Attribute=[ProtobufContract]::Create('Attribute')
+    [ProtobufContract] $Tensor=[ProtobufContract]::Create('Tensor')
+    [ProtobufContract] $SparseTensor=[ProtobufContract]::Create('SparseTensor')
+    [ProtobufContract] $ValueInfo=[ProtobufContract]::Create('ValueInfo')
+    [ProtobufContract] $Type=[ProtobufContract]::Create('Type')
+    [ProtobufContract] $TensorType=[ProtobufContract]::Create('TensorType')
+    [ProtobufContract] $SparseType=[ProtobufContract]::Create('SparseTensorType')
+    [ProtobufContract] $SequenceType=[ProtobufContract]::Create('SequenceType')
+    [ProtobufContract] $OptionalType=[ProtobufContract]::Create('OptionalType')
+    [ProtobufContract] $MapType=[ProtobufContract]::Create('MapType')
+    [ProtobufContract] $OpaqueType=[ProtobufContract]::Create('OpaqueType')
+    [ProtobufContract] $Shape=[ProtobufContract]::Create('Shape')
+    [ProtobufContract] $Dimension=[ProtobufContract]::Create('Dimension')
+    [ProtobufContract] $OperatorSet=[ProtobufContract]::Create('OperatorSet')
+    [ProtobufContract] $Entry=[ProtobufContract]::Create('Entry')
+    [ScriptTypeReference] $AttributeKind
+    # What holds values of other types, as definitions of ONNX.
+    [ScriptTypeReference] $Sequence=[ProtobufContract]::Own('Sequence')
+    [ScriptTypeReference] $Optional=[ProtobufContract]::Own('Optional')
+    [ScriptTypeReference] $Map=[ProtobufContract]::Own('Map')
+    [ScriptTypeReference] $Sparse=[ProtobufContract]::Own('SparseTensor')
+    [ScriptTypeReference] $Results=[ProtobufContract]::Own('Results')
+    # The fields that the reader below asks for, held once.
+    [ProtobufField] $ModelGraph
+    [ProtobufField] $ModelFunctions
+    [ProtobufField] $ModelSets
+    [ProtobufField] $GraphNodes
+    [ProtobufField] $GraphName
+    [ProtobufField] $GraphTensors
+    [ProtobufField] $GraphSparse
+    [ProtobufField] $GraphInputs
+    [ProtobufField] $GraphOutputs
+    [ProtobufField] $GraphValues
+    [ProtobufField] $FunctionName
+    [ProtobufField] $FunctionDomain
+    [ProtobufField] $FunctionOverload
+    [ProtobufField] $FunctionInputs
+    [ProtobufField] $FunctionOutputs
+    [ProtobufField] $FunctionNodes
+    [ProtobufField] $FunctionValues
+    [ProtobufField] $FunctionSets
+    [ProtobufField] $NodeInputs
+    [ProtobufField] $NodeOutputs
+    [ProtobufField] $NodeName
+    [ProtobufField] $NodeOperator
+    [ProtobufField] $NodeDomain
+    [ProtobufField] $NodeOverload
+    [ProtobufField] $NodeAttributes
+    [ProtobufField] $AttributeName
+    [ProtobufField] $AttributeRefers
+    [ProtobufField] $AttributeType
+    [ProtobufField] $AttributeGraph
+    [ProtobufField] $AttributeGraphs
+    [ProtobufField] $TensorName
+    [ProtobufField] $TensorDimensions
+    [ProtobufField] $TensorElement
+    [ProtobufField] $TensorRaw
+    [ProtobufField] $TensorSegment
+    [ProtobufField] $TensorFloats
+    [ProtobufField] $TensorWholes
+    [ProtobufField] $TensorTexts
+    [ProtobufField] $TensorLongs
+    [ProtobufField] $TensorDoubles
+    [ProtobufField] $TensorUnsigned
+    [ProtobufField] $TensorOutside
+    [ProtobufField] $TensorPlace
+    [ProtobufField] $SparseValues
+    [ProtobufField] $SparseDimensions
+    [ProtobufField] $ValueName
+    [ProtobufField] $ValueType
+    [ProtobufField] $TypeTensor
+    [ProtobufField] $TypeSequence
+    [ProtobufField] $TypeMap
+    [ProtobufField] $TypeOpaque
+    [ProtobufField] $TypeSparse
+    [ProtobufField] $TypeOptional
+    [ProtobufField] $TensorTypeElement
+    [ProtobufField] $TensorTypeShape
+    [ProtobufField] $SparseTypeElement
+    [ProtobufField] $SparseTypeShape
+    [ProtobufField] $SequenceElement
+    [ProtobufField] $OptionalElement
+    [ProtobufField] $MapKey
+    [ProtobufField] $MapValue
+    [ProtobufField] $OpaqueDomain
+    [ProtobufField] $OpaqueName
+    [ProtobufField] $ShapeDimensions
+    [ProtobufField] $DimensionValue
+    [ProtobufField] $DimensionName
+    [ProtobufField] $SetDomain
+    [ProtobufField] $SetVersion
+    [ProtobufField] $EntryKey
+    [ProtobufField] $EntryValue
+    hidden static [ScriptTypeReference] Enumeration([string]$Name,[string]$Row){
+        [string[]]$names=$Row.Split(' ')
+        [ScriptTypeReference]$made=[ProtobufContract]::Own($Name)
+        $made.Definition.IsEnum=$true;$made.Definition.EnumUnderlying=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I32)
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($names.Length)
+        [decimal[]]$values=[decimal[]]::new($names.Length)
+        for([int]$i=0;$i -lt $names.Length;$i++){
+            $members[$i]=[ScriptTypeMember]::new();$members[$i].Name=$names[$i];$members[$i].Static=$true;$members[$i].ResultReference=$made
+            $values[$i]=[decimal]::new($i)
+        }
+        $made.Definition.Members=$members;$made.Definition.EnumValues=$values
+        return $made
+    }
+    # A row is the format's own name for an element and its width in bits. Its place is its number.
+    hidden [void] Element([Collections.Generic.List[OnnxElement]]$Into,[string]$Row,[ScriptTypeReferenceKind]$Kind){
+        [string[]]$parts=$Row.Split(' ')
+        [string]$name=$parts[0]
+        [int]$bits=[int]::Parse($parts[1])
+        [OnnxElement]$element=[OnnxElement]::new()
+        $element.Code=$Into.Count;$element.Name=$name;$element.Bits=$bits
+        if($Kind -eq [ScriptTypeReferenceKind]::Source){
+            $element.Type=[ProtobufContract]::Own($name);$element.Type.Definition.IsValue=$true
+            if($bits -ge 8){$element.Type.Definition.OddBytes=[int]($bits/8)}
+        }
+        else{$element.Type=[ProtobufContract]::Scalar($Kind)}
+        $Into.Add($element)
+    }
+    hidden [OnnxElement[]] MakeElements(){
+        [Collections.Generic.List[OnnxElement]]$all=[Collections.Generic.List[OnnxElement]]::new()
+        [ScriptTypeReferenceKind]$own=[ScriptTypeReferenceKind]::Source
+        $this.Element($all,'UNDEFINED 0',[ScriptTypeReferenceKind]::Unresolved)
+        $this.Element($all,'FLOAT 32',[ScriptTypeReferenceKind]::F32)
+        $this.Element($all,'UINT8 8',[ScriptTypeReferenceKind]::U8)
+        $this.Element($all,'INT8 8',[ScriptTypeReferenceKind]::I8)
+        $this.Element($all,'UINT16 16',[ScriptTypeReferenceKind]::U16)
+        $this.Element($all,'INT16 16',[ScriptTypeReferenceKind]::I16)
+        $this.Element($all,'INT32 32',[ScriptTypeReferenceKind]::I32)
+        $this.Element($all,'INT64 64',[ScriptTypeReferenceKind]::I64)
+        $this.Element($all,'STRING 0',[ScriptTypeReferenceKind]::Text)
+        $this.Element($all,'BOOL 8',[ScriptTypeReferenceKind]::Bool)
+        $this.Element($all,'FLOAT16 16',$own)
+        $this.Element($all,'DOUBLE 64',[ScriptTypeReferenceKind]::F64)
+        $this.Element($all,'UINT32 32',[ScriptTypeReferenceKind]::U32)
+        $this.Element($all,'UINT64 64',[ScriptTypeReferenceKind]::U64)
+        $this.Element($all,'COMPLEX64 64',$own)
+        $this.Element($all,'COMPLEX128 128',$own)
+        $this.Element($all,'BFLOAT16 16',$own)
+        $this.Element($all,'FLOAT8E4M3FN 8',$own)
+        $this.Element($all,'FLOAT8E4M3FNUZ 8',$own)
+        $this.Element($all,'FLOAT8E5M2 8',$own)
+        $this.Element($all,'FLOAT8E5M2FNUZ 8',$own)
+        $this.Element($all,'UINT4 4',$own)
+        $this.Element($all,'INT4 4',$own)
+        $this.Element($all,'FLOAT4E2M1 4',$own)
+        $this.Element($all,'FLOAT8E8M0 8',$own)
+        $this.Element($all,'UINT2 2',$own)
+        $this.Element($all,'INT2 2',$own)
+        $this.Element($all,'FLOAT6E2M3 6',$own)
+        $this.Element($all,'FLOAT6E3M2 6',$own)
+        return $all.ToArray()
+    }
+    OnnxSchema(){
+        [ScriptTypeReference]$text=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Text)
+        [ScriptTypeReference]$bytes=[ProtobufContract]::ArrayOf([ProtobufContract]::Scalar([ScriptTypeReferenceKind]::U8),1)
+        [ScriptTypeReference]$i32=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I32)
+        [ScriptTypeReference]$i64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I64)
+        [ScriptTypeReference]$u64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::U64)
+        [ScriptTypeReference]$f32=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F32)
+        [ScriptTypeReference]$f64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F64)
+        $this.Elements=$this.MakeElements()
+        $this.AttributeKind=[OnnxSchema]::Enumeration('AttributeType','UNDEFINED FLOAT INT STRING TENSOR GRAPH FLOATS INTS STRINGS TENSORS GRAPHS SPARSE_TENSOR SPARSE_TENSORS TYPE_PROTO TYPE_PROTOS')
+        [ScriptTypeReference]$location=[OnnxSchema]::Enumeration('DataLocation','DEFAULT EXTERNAL')
+
+        $this.EntryKey=$this.Entry.Add(1,'key',$text,$false)
+        $this.EntryValue=$this.Entry.Add(2,'value',$text,$false)
+        $this.SetDomain=$this.OperatorSet.Add(1,'domain',$text,$false)
+        $this.SetVersion=$this.OperatorSet.Add(2,'version',$i64,$false)
+
+        $this.DimensionValue=$this.Dimension.Add(1,'dim_value',$i64,$false)
+        $this.DimensionName=$this.Dimension.Add(2,'dim_param',$text,$false)
+        $null=$this.Dimension.Add(3,'denotation',$text,$false)
+        $this.ShapeDimensions=$this.Shape.Add(1,'dim',$this.Dimension,$true)
+        $this.TensorTypeElement=$this.TensorType.Add(1,'elem_type',$i32,$false)
+        $this.TensorTypeShape=$this.TensorType.Add(2,'shape',$this.Shape,$false)
+        $this.SparseTypeElement=$this.SparseType.Add(1,'elem_type',$i32,$false)
+        $this.SparseTypeShape=$this.SparseType.Add(2,'shape',$this.Shape,$false)
+        $this.SequenceElement=$this.SequenceType.Add(1,'elem_type',$this.Type,$false)
+        $this.OptionalElement=$this.OptionalType.Add(1,'elem_type',$this.Type,$false)
+        $this.MapKey=$this.MapType.Add(1,'key_type',$i32,$false)
+        $this.MapValue=$this.MapType.Add(2,'value_type',$this.Type,$false)
+        $this.OpaqueDomain=$this.OpaqueType.Add(1,'domain',$text,$false)
+        $this.OpaqueName=$this.OpaqueType.Add(2,'name',$text,$false)
+        $this.TypeTensor=$this.Type.Add(1,'tensor_type',$this.TensorType,$false)
+        $this.TypeSequence=$this.Type.Add(4,'sequence_type',$this.SequenceType,$false)
+        $this.TypeMap=$this.Type.Add(5,'map_type',$this.MapType,$false)
+        $null=$this.Type.Add(6,'denotation',$text,$false)
+        $this.TypeOpaque=$this.Type.Add(7,'opaque_type',$this.OpaqueType,$false)
+        $this.TypeSparse=$this.Type.Add(8,'sparse_tensor_type',$this.SparseType,$false)
+        $this.TypeOptional=$this.Type.Add(9,'optional_type',$this.OptionalType,$false)
+
+        [ProtobufContract]$segment=[ProtobufContract]::Create('Segment')
+        $null=$segment.Add(1,'begin',$i64,$false)
+        $null=$segment.Add(2,'end',$i64,$false)
+        $this.TensorDimensions=$this.Tensor.Add(1,'dims',$i64,$true)
+        $this.TensorElement=$this.Tensor.Add(2,'data_type',$i32,$false)
+        $this.TensorSegment=$this.Tensor.Add(3,'segment',$segment,$false)
+        $this.TensorFloats=$this.Tensor.Add(4,'float_data',$f32,$true)
+        $this.TensorWholes=$this.Tensor.Add(5,'int32_data',$i32,$true)
+        $this.TensorTexts=$this.Tensor.Add(6,'string_data',$bytes,$true)
+        $this.TensorLongs=$this.Tensor.Add(7,'int64_data',$i64,$true)
+        $this.TensorName=$this.Tensor.Add(8,'name',$text,$false)
+        $this.TensorRaw=$this.Tensor.Add(9,'raw_data',$bytes,$false)
+        $this.TensorDoubles=$this.Tensor.Add(10,'double_data',$f64,$true)
+        $this.TensorUnsigned=$this.Tensor.Add(11,'uint64_data',$u64,$true)
+        $null=$this.Tensor.Add(12,'doc_string',$text,$false)
+        $this.TensorOutside=$this.Tensor.Add(13,'external_data',$this.Entry,$true)
+        $this.TensorPlace=$this.Tensor.Add(14,'data_location',$location,$false)
+        $null=$this.Tensor.Add(16,'metadata_props',$this.Entry,$true)
+        $this.SparseValues=$this.SparseTensor.Add(1,'values',$this.Tensor,$false)
+        $null=$this.SparseTensor.Add(2,'indices',$this.Tensor,$false)
+        $this.SparseDimensions=$this.SparseTensor.Add(3,'dims',$i64,$true)
+
+        $this.ValueName=$this.ValueInfo.Add(1,'name',$text,$false)
+        $this.ValueType=$this.ValueInfo.Add(2,'type',$this.Type,$false)
+        $null=$this.ValueInfo.Add(3,'doc_string',$text,$false)
+        $null=$this.ValueInfo.Add(4,'metadata_props',$this.Entry,$true)
+
+        $this.AttributeName=$this.Attribute.Add(1,'name',$text,$false)
+        $null=$this.Attribute.Add(2,'f',$f32,$false)
+        $null=$this.Attribute.Add(3,'i',$i64,$false)
+        $null=$this.Attribute.Add(4,'s',$bytes,$false)
+        $null=$this.Attribute.Add(5,'t',$this.Tensor,$false)
+        $this.AttributeGraph=$this.Attribute.Add(6,'g',$this.Graph,$false)
+        $null=$this.Attribute.Add(7,'floats',$f32,$true)
+        $null=$this.Attribute.Add(8,'ints',$i64,$true)
+        $null=$this.Attribute.Add(9,'strings',$bytes,$true)
+        $null=$this.Attribute.Add(10,'tensors',$this.Tensor,$true)
+        $this.AttributeGraphs=$this.Attribute.Add(11,'graphs',$this.Graph,$true)
+        $null=$this.Attribute.Add(13,'doc_string',$text,$false)
+        $null=$this.Attribute.Add(14,'tp',$this.Type,$false)
+        $null=$this.Attribute.Add(15,'type_protos',$this.Type,$true)
+        $this.AttributeType=$this.Attribute.Add(20,'type',$this.AttributeKind,$false)
+        $this.AttributeRefers=$this.Attribute.Add(21,'ref_attr_name',$text,$false)
+        $null=$this.Attribute.Add(22,'sparse_tensor',$this.SparseTensor,$false)
+        $null=$this.Attribute.Add(23,'sparse_tensors',$this.SparseTensor,$true)
+
+        [ProtobufContract]$group=[ProtobufContract]::Create('DeviceGroup')
+        $null=$group.Add(1,'key',$i64,$false)
+        $null=$group.Add(2,'value',$i64,$true)
+        [ProtobufContract]$simple=[ProtobufContract]::Create('SimpleShardedDimension')
+        $null=$simple.Add(1,'dim_value',$i64,$false)
+        $null=$simple.Add(2,'dim_param',$text,$false)
+        $null=$simple.Add(3,'num_shards',$i64,$false)
+        [ProtobufContract]$sharded=[ProtobufContract]::Create('ShardedDimension')
+        $null=$sharded.Add(1,'axis',$i64,$false)
+        $null=$sharded.Add(2,'simple_sharding',$simple,$true)
+        [ProtobufContract]$sharding=[ProtobufContract]::Create('Sharding')
+        $null=$sharding.Add(1,'tensor_name',$text,$false)
+        $null=$sharding.Add(2,'device',$i64,$true)
+        $null=$sharding.Add(3,'index_to_device_group_map',$group,$true)
+        $null=$sharding.Add(4,'sharded_dim',$sharded,$true)
+        [ProtobufContract]$placement=[ProtobufContract]::Create('NodeDevices')
+        $null=$placement.Add(1,'configuration_id',$text,$false)
+        $null=$placement.Add(2,'sharding_spec',$sharding,$true)
+        $null=$placement.Add(3,'pipeline_stage',$i32,$false)
+
+        $this.NodeInputs=$this.Node.Add(1,'input',$text,$true)
+        $this.NodeOutputs=$this.Node.Add(2,'output',$text,$true)
+        $this.NodeName=$this.Node.Add(3,'name',$text,$false)
+        $this.NodeOperator=$this.Node.Add(4,'op_type',$text,$false)
+        $this.NodeAttributes=$this.Node.Add(5,'attribute',$this.Attribute,$true)
+        $null=$this.Node.Add(6,'doc_string',$text,$false)
+        $this.NodeDomain=$this.Node.Add(7,'domain',$text,$false)
+        $this.NodeOverload=$this.Node.Add(8,'overload',$text,$false)
+        $null=$this.Node.Add(9,'metadata_props',$this.Entry,$true)
+        $null=$this.Node.Add(10,'device_configurations',$placement,$true)
+
+        [ProtobufContract]$annotation=[ProtobufContract]::Create('TensorAnnotation')
+        $null=$annotation.Add(1,'tensor_name',$text,$false)
+        $null=$annotation.Add(2,'quant_parameter_tensor_names',$this.Entry,$true)
+        $this.GraphNodes=$this.Graph.Add(1,'node',$this.Node,$true)
+        $this.GraphName=$this.Graph.Add(2,'name',$text,$false)
+        $this.GraphTensors=$this.Graph.Add(5,'initializer',$this.Tensor,$true)
+        $null=$this.Graph.Add(10,'doc_string',$text,$false)
+        $this.GraphInputs=$this.Graph.Add(11,'input',$this.ValueInfo,$true)
+        $this.GraphOutputs=$this.Graph.Add(12,'output',$this.ValueInfo,$true)
+        $this.GraphValues=$this.Graph.Add(13,'value_info',$this.ValueInfo,$true)
+        $null=$this.Graph.Add(14,'quantization_annotation',$annotation,$true)
+        $this.GraphSparse=$this.Graph.Add(15,'sparse_initializer',$this.SparseTensor,$true)
+        $null=$this.Graph.Add(16,'metadata_props',$this.Entry,$true)
+
+        $this.FunctionName=$this.Function.Add(1,'name',$text,$false)
+        $this.FunctionInputs=$this.Function.Add(4,'input',$text,$true)
+        $this.FunctionOutputs=$this.Function.Add(5,'output',$text,$true)
+        $null=$this.Function.Add(6,'attribute',$text,$true)
+        $this.FunctionNodes=$this.Function.Add(7,'node',$this.Node,$true)
+        $null=$this.Function.Add(8,'doc_string',$text,$false)
+        $this.FunctionSets=$this.Function.Add(9,'opset_import',$this.OperatorSet,$true)
+        $this.FunctionDomain=$this.Function.Add(10,'domain',$text,$false)
+        $null=$this.Function.Add(11,'attribute_proto',$this.Attribute,$true)
+        $this.FunctionValues=$this.Function.Add(12,'value_info',$this.ValueInfo,$true)
+        $this.FunctionOverload=$this.Function.Add(13,'overload',$text,$false)
+        $null=$this.Function.Add(14,'metadata_props',$this.Entry,$true)
+
+        [ProtobufContract]$training=[ProtobufContract]::Create('Training')
+        $null=$training.Add(1,'initialization',$this.Graph,$false)
+        $null=$training.Add(2,'algorithm',$this.Graph,$false)
+        $null=$training.Add(3,'initialization_binding',$this.Entry,$true)
+        $null=$training.Add(4,'update_binding',$this.Entry,$true)
+        [ProtobufContract]$devices=[ProtobufContract]::Create('Devices')
+        $null=$devices.Add(1,'name',$text,$false)
+        $null=$devices.Add(2,'num_devices',$i32,$false)
+        $null=$devices.Add(3,'device',$text,$true)
+        $null=$this.Model.Add(1,'ir_version',$i64,$false)
+        $null=$this.Model.Add(2,'producer_name',$text,$false)
+        $null=$this.Model.Add(3,'producer_version',$text,$false)
+        $null=$this.Model.Add(4,'domain',$text,$false)
+        $null=$this.Model.Add(5,'model_version',$i64,$false)
+        $null=$this.Model.Add(6,'doc_string',$text,$false)
+        $this.ModelGraph=$this.Model.Add(7,'graph',$this.Graph,$false)
+        $this.ModelSets=$this.Model.Add(8,'opset_import',$this.OperatorSet,$true)
+        $null=$this.Model.Add(14,'metadata_props',$this.Entry,$true)
+        $null=$this.Model.Add(20,'training_info',$training,$true)
+        $this.ModelFunctions=$this.Model.Add(25,'functions',$this.Function,$true)
+        $null=$this.Model.Add(26,'configuration',$devices,$true)
+    }
+    # The element of a code. A code that came after this list is kept as what it is, unresolved, with its number.
+    static [OnnxElement] ElementOf([long]$Code){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        if($Code -ge 0 -and $Code -lt $schema.Elements.Length){return $schema.Elements[[int]$Code]}
+        [OnnxElement]$element=[OnnxElement]::new()
+        $element.Code=[int]$Code;$element.Name='element '+[ProtobufSource]::Figure($Code)
+        $element.Type=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Unresolved);$element.Type.Spelling=$element.Name
+        return $element
+    }
+}
+# The type of a value: what it holds, and how far it goes in each direction. A direction has a number, a name that the
+# exporter gave it, or '?'. Null directions mean that the file doesn't even say how many there are.
+class OnnxType {
+    [ScriptTypeReference] $Reference
+    [string[]] $Dimensions
+    hidden static [OnnxType] Tensor([OnnxElement]$Element,[string[]]$Dimensions){
+        [OnnxType]$type=[OnnxType]::new()
+        $type.Dimensions=$Dimensions
+        [int]$rank=-1
+        if($null -ne $Dimensions){$rank=$Dimensions.Length}
+        $type.Reference=[ProtobufContract]::ArrayOf($Element.Type,$rank)
+        if($rank -lt 0){$type.Reference.Spelling=$Element.Type.Spelling+'[...]'}
+        elseif($rank -eq 0){$type.Reference.Spelling=$Element.Type.Spelling}
+        else{$type.Reference.Spelling=$Element.Type.Spelling+'['+[string]::Join(',',$Dimensions)+']'}
+        return $type
+    }
+    hidden static [string[]] Directions([ProtobufObject]$Shape){
+        if($null -eq $Shape){return $null}
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [ProtobufObject[]]$found=$Shape.Objects($schema.ShapeDimensions)
+        [string[]]$names=[string[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            # One of the two counts, and where a file has both it is the later one.
+            [ProtobufPart]$number=$found[$i].Last($schema.DimensionValue);[ProtobufPart]$name=$found[$i].Last($schema.DimensionName)
+            if($null -ne $number -and ($null -eq $name -or $number.Start -gt $name.Start)){$names[$i]=[ProtobufSource]::Figure($number.Bits)}
+            elseif($null -ne $name){$names[$i]=$found[$i].TextOf($name);if($names[$i].Length -eq 0){$names[$i]='?'}}
+            else{$names[$i]='?'}
+        }
+        return $names
+    }
+    hidden static [OnnxType] Holding([ScriptTypeReference]$Holder,[OnnxType[]]$Inner){
+        [OnnxType]$type=[OnnxType]::new()
+        $type.Reference=[ScriptTypeReference]::new();$type.Reference.Kind=[ScriptTypeReferenceKind]::Generic
+        $type.Reference.Element=$Holder
+        [ScriptTypeReference[]]$arguments=[ScriptTypeReference[]]::new($Inner.Length)
+        [string[]]$names=[string[]]::new($Inner.Length)
+        for([int]$i=0;$i -lt $Inner.Length;$i++){$arguments[$i]=$Inner[$i].Reference;$names[$i]=$Inner[$i].Reference.Spelling}
+        $type.Reference.Arguments=$arguments;$type.Reference.Spelling=$Holder.Spelling+'['+[string]::Join(',',$names)+']'
+        return $type
+    }
+    static [OnnxType] Unknown(){
+        [OnnxType]$type=[OnnxType]::new()
+        $type.Reference=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Unresolved);$type.Reference.Spelling='?'
+        return $type
+    }
+    static [OnnxType] Of([ProtobufObject]$Type){
+        if($null -eq $Type){return [OnnxType]::Unknown()}
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [ProtobufObject]$inner=$Type.Object($schema.TypeTensor)
+        if($null -ne $inner){return [OnnxType]::Tensor([OnnxSchema]::ElementOf($inner.Number($schema.TensorTypeElement,0)),[OnnxType]::Directions($inner.Object($schema.TensorTypeShape)))}
+        $inner=$Type.Object($schema.TypeSequence)
+        if($null -ne $inner){return [OnnxType]::Holding($schema.Sequence,[OnnxType[]]@([OnnxType]::Of($inner.Object($schema.SequenceElement))))}
+        $inner=$Type.Object($schema.TypeOptional)
+        if($null -ne $inner){return [OnnxType]::Holding($schema.Optional,[OnnxType[]]@([OnnxType]::Of($inner.Object($schema.OptionalElement))))}
+        $inner=$Type.Object($schema.TypeMap)
+        if($null -ne $inner){
+            [OnnxType]$key=[OnnxType]::new();$key.Reference=[OnnxSchema]::ElementOf($inner.Number($schema.MapKey,0)).Type
+            return [OnnxType]::Holding($schema.Map,[OnnxType[]]@($key,[OnnxType]::Of($inner.Object($schema.MapValue))))
+        }
+        $inner=$Type.Object($schema.TypeSparse)
+        if($null -ne $inner){return [OnnxType]::Holding($schema.Sparse,[OnnxType[]]@([OnnxType]::Tensor([OnnxSchema]::ElementOf($inner.Number($schema.SparseTypeElement,0)),[OnnxType]::Directions($inner.Object($schema.SparseTypeShape)))))}
+        [OnnxType]$other=[OnnxType]::Unknown()
+        $inner=$Type.Object($schema.TypeOpaque)
+        if($null -ne $inner){$other.Reference.Spelling='Opaque '+$inner.Text($schema.OpaqueDomain)+'.'+$inner.Text($schema.OpaqueName)}
+        return $other
+    }
+}
+# A tensor that stands in the file, or beside it. Its numbers stay where they are until someone asks for them.
+class OnnxTensor {
+    [ProtobufObject] $Object
+    [string] $Name
+    [OnnxElement] $Element
+    [long[]] $Dimensions
+    [OnnxType] $Type
+    # The numbers are in a file of their own. The entries say which file, from where and how much, in the model's words.
+    [bool] $Outside
+    static [OnnxTensor] Of([ProtobufObject]$Tensor){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxTensor]$made=[OnnxTensor]::new()
+        $made.Object=$Tensor;$made.Name=$Tensor.Text($schema.TensorName)
+        $made.Element=[OnnxSchema]::ElementOf($Tensor.Number($schema.TensorElement,0))
+        $made.Dimensions=$Tensor.Numbers($schema.TensorDimensions)
+        $made.Outside=$Tensor.Number($schema.TensorPlace,0) -eq 1
+        $made.Type=[OnnxType]::Tensor($made.Element,[OnnxTensor]::Words($made.Dimensions))
+        return $made
+    }
+    hidden static [string[]] Words([long[]]$Numbers){
+        [string[]]$words=[string[]]::new($Numbers.Length)
+        for([int]$i=0;$i -lt $words.Length;$i++){$words[$i]=[ProtobufSource]::Figure($Numbers[$i])}
+        return $words
+    }
+    # How many elements the dimensions make.
+    [long] Count(){
+        [long]$count=1
+        for([int]$i=0;$i -lt $this.Dimensions.Length;$i++){
+            if($this.Dimensions[$i] -lt 0){throw [IO.InvalidDataException]::new('A tensor with a direction below zero: '+$this.Name)}
+            $count=$count*$this.Dimensions[$i]
+        }
+        return $count
+    }
+    # An entry about the file beside the model: location, offset, length or checksum. Null when there is none.
+    [string] Entry([string]$Key){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [ProtobufObject[]]$entries=$this.Object.Objects($schema.TensorOutside)
+        for([int]$i=0;$i -lt $entries.Length;$i++){
+            if([string]::Equals($entries[$i].Text($schema.EntryKey),$Key,[StringComparison]::Ordinal)){return $entries[$i].Text($schema.EntryValue)}
+        }
+        return $null
+    }
+    hidden [long] EntryNumber([string]$Key,[long]$Absent){
+        [string]$text=$this.Entry($Key)
+        if([string]::IsNullOrEmpty($text)){return $Absent}
+        [long]$number=0
+        if(![long]::TryParse($text,[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$number)){throw [IO.InvalidDataException]::new("The $Key of tensor $($this.Name) is no number: $text")}
+        return $number
+    }
+    # The file beside the model that has the numbers. A model may only name files in or below its own directory.
+    [string] File(){
+        if(!$this.Outside){return $null}
+        [string]$location=$this.Entry('location')
+        if([string]::IsNullOrEmpty($location) -or $this.Object.Source.Path.Length -eq 0){throw [IO.InvalidDataException]::new('No file is named for tensor '+$this.Name)}
+        [string]$beside=[IO.Path]::GetDirectoryName($this.Object.Source.Path)
+        [string]$path=[IO.Path]::GetFullPath([IO.Path]::Combine($beside,$location))
+        [string]$below=[IO.Path]::GetRelativePath($beside,$path)
+        if([IO.Path]::IsPathRooted($location) -or [IO.Path]::IsPathRooted($below) -or $below -ceq '..' -or $below.StartsWith('../',[StringComparison]::Ordinal) -or $below.StartsWith('..\',[StringComparison]::Ordinal)){
+            throw [IO.InvalidDataException]::new("Tensor $($this.Name) names a file outside the model's directory: $location")
+        }
+        return $path
+    }
+    # Whether the numbers stand as raw bytes, in the model or beside it, and not in a field of numbers.
+    [bool] Raw(){return $this.Outside -or $this.Object.Has([OnnxSchema]::Known.TensorRaw)}
+    # How many raw bytes there are.
+    [long] Size(){
+        if($this.Outside){
+            [long]$from=$this.EntryNumber('offset',0)
+            [long]$length=$this.EntryNumber('length',-1)
+            [long]$there=[IO.FileInfo]::new($this.File()).Length
+            if($length -lt 0){$length=$there-$from}
+            if($from -gt $there -or $length -lt 0 -or $length -gt $there-$from){throw [IO.InvalidDataException]::new("The file of tensor $($this.Name) is shorter than the model says")}
+            return $length
+        }
+        [ProtobufPart]$part=$this.Object.Last([OnnxSchema]::Known.TensorRaw)
+        if($null -eq $part){return -1}
+        return [long]($part.End-$part.Content)
+    }
+    # Raw bytes as they are kept, lowest byte first, from a place in the tensor on. Nothing else of it is read.
+    [byte[]] Bytes([long]$From,[int]$Count){
+        if(!$this.Raw()){throw [InvalidOperationException]::new("Tensor $($this.Name) has its numbers in a field and not as bytes")}
+        if($From -lt 0 -or $Count -lt 0 -or $From -gt $this.Size()-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
+        if(!$this.Outside){return [ProtobufSource]::Read($this.Object.Source,$this.Object.Last([OnnxSchema]::Known.TensorRaw).Content+[int]$From,$Count)}
+        [byte[]]$bytes=[byte[]]::new($Count)
+        [IO.FileStream]$file=[IO.File]::OpenRead($this.File())
+        try{
+            $file.Position=$this.EntryNumber('offset',0)+$From
+            [int]$done=0
+            while($done -lt $Count){
+                [int]$more=$file.Read($bytes,$done,$Count-$done)
+                if($more -le 0){throw [IO.EndOfStreamException]::new("The file of tensor $($this.Name) became shorter while it was read")}
+                $done+=$more
+            }
+        }finally{$file.Dispose()}
+        return $bytes
+    }
+}
+# A value of a graph: what one node makes, or what the graph is given, and all nodes that use it.
+class OnnxValue {
+    [string] $Name
+    [OnnxGraph] $Graph
+    [OnnxType] $Type
+    # What the graph says of the value itself, or null.
+    [ProtobufObject] $Object
+    # What makes it: a node, or null for what the graph is given or has.
+    [OnnxNode] $Maker
+    [OnnxTensor] $Tensor
+    [Collections.Generic.List[OnnxNode]] $Users=[Collections.Generic.List[OnnxNode]]::new()
+    [string] ToString(){return $this.Name+' '+$this.Type.Reference.Spelling}
+}
+# A call of an operator.
+class OnnxNode {
+    [ProtobufObject] $Object
+    [OnnxGraph] $Graph
+    [int] $Index
+    [string] $Name
+    [string] $Operator
+    # The domain in its usual words: the operators of ONNX itself have an empty one in the file.
+    [string] $Domain
+    # The version of the operator set that this graph imports for the domain, or -1 when it imports none.
+    [long] $Version
+    # Null stands for an input or output that the node leaves out.
+    [OnnxValue[]] $Inputs
+    [OnnxValue[]] $Outputs
+    # The graphs that it runs, such as the two of an If.
+    [Collections.Generic.List[OnnxGraph]] $Bodies=[Collections.Generic.List[OnnxGraph]]::new()
+    # The function of the model that it calls, or null.
+    [OnnxGraph] $Function
+    [ProtobufObject[]] Attributes(){return $this.Object.Objects([OnnxSchema]::Known.NodeAttributes)}
+    [ProtobufObject] Attribute([string]$Name){
+        [ProtobufObject[]]$all=$this.Attributes()
+        for([int]$i=0;$i -lt $all.Length;$i++){if([string]::Equals($all[$i].Text([OnnxSchema]::Known.AttributeName),$Name,[StringComparison]::Ordinal)){return $all[$i]}}
+        return $null
+    }
+    hidden static [ScriptTypeReference[]] TypesOf([OnnxValue[]]$Values){
+        [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new($Values.Length)
+        for([int]$i=0;$i -lt $types.Length;$i++){
+            if($null -eq $Values[$i]){$types[$i]=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::NoValue);$types[$i].Spelling='none'}
+            else{$types[$i]=$Values[$i].Type.Reference}
+        }
+        return $types
+    }
+    # The call as ScriptType has an operation: its values are the parameters, with their types, and where the node stands
+    # in which bytes is its source, as for any other member.
+    [ScriptTypeMember] Member(){
+        [ScriptTypeMember]$member=[ScriptTypeMember]::new()
+        $member.Operation=$true;$member.Name=$this.Operator
+        $member.Declaration=$this.Domain+'.'+$this.Operator+' '+[ProtobufSource]::Figure($this.Version)
+        $member.ParameterReferences=[OnnxNode]::TypesOf($this.Inputs)
+        $member.ParameterNames=[string[]]::new($this.Inputs.Length);$member.ParameterTypes=[string[]]::new($this.Inputs.Length)
+        for([int]$i=0;$i -lt $this.Inputs.Length;$i++){
+            $member.ParameterNames[$i]='';$member.ParameterTypes[$i]=$member.ParameterReferences[$i].Spelling
+            if($null -ne $this.Inputs[$i]){$member.ParameterNames[$i]=$this.Inputs[$i].Name}
+        }
+        [ScriptTypeReference[]]$results=[OnnxNode]::TypesOf($this.Outputs)
+        if($results.Length -eq 0){$member.ResultReference=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::NoValue)}
+        elseif($results.Length -eq 1){$member.ResultReference=$results[0]}
+        else{
+            $member.ResultReference=[ScriptTypeReference]::new();$member.ResultReference.Kind=[ScriptTypeReferenceKind]::Generic
+            $member.ResultReference.Element=[OnnxSchema]::Known.Results;$member.ResultReference.Arguments=$results
+            [string[]]$names=[string[]]::new($results.Length)
+            for([int]$i=0;$i -lt $names.Length;$i++){$names[$i]=$results[$i].Spelling}
+            $member.ResultReference.Spelling=[string]::Join(' and ',$names)
+        }
+        $member.ResultType=$member.ResultReference.Spelling
+        $member.SourceFile=$this.Object.Source.Path;$member.SourceSha256=[ProtobufSource]::Sha256($this.Object.Source);$member.SourceOffset=$this.Object.Start
+        return $member
+    }
+    [string] ToString(){return $this.Operator+' '+$this.Name}
+}
+# A graph with its values bound: the main one, the body of a node, or a function of the model.
+class OnnxGraph {
+    [ProtobufObject] $Object
+    [OnnxModel] $Model
+    # The graph that this one stands in. A name that is not found here is looked for there.
+    [OnnxGraph] $Outer
+    [string] $Name
+    # For a function, the domain that it extends and which of several of its name it is. Null for a graph.
+    [string] $Domain
+    [string] $Overload
+    [ProtobufObject[]] $Sets
+    [OnnxNode[]] $Nodes
+    [OnnxValue[]] $Inputs
+    [OnnxValue[]] $Outputs
+    [Collections.Generic.List[OnnxTensor]] $Tensors=[Collections.Generic.List[OnnxTensor]]::new()
+    [Collections.Generic.List[OnnxValue]] $Values=[Collections.Generic.List[OnnxValue]]::new()
+    hidden [Collections.Generic.Dictionary[string,OnnxValue]] $Names=[Collections.Generic.Dictionary[string,OnnxValue]]::new([StringComparer]::Ordinal)
+    # What does not fit together, in words, with the byte where it stands. The graph is kept all the same.
+    [Collections.Generic.List[string]] $Faults=[Collections.Generic.List[string]]::new()
+    hidden [void] Fault([string]$What,[ProtobufObject]$Where){$this.Faults.Add($What+' at byte '+[ProtobufSource]::Figure($Where.Start))}
+    # The value of a name here, or in the graphs around, or null.
+    [OnnxValue] Find([string]$Name){
+        [OnnxGraph]$graph=$this;[OnnxValue]$value=$null
+        while($null -ne $graph){
+            if($graph.Names.TryGetValue($Name,[ref]$value)){return $value}
+            $graph=$graph.Outer
+        }
+        return $null
+    }
+    hidden [OnnxValue] Own([string]$Name){
+        [OnnxValue]$value=$null
+        if($this.Names.TryGetValue($Name,[ref]$value)){return $value}
+        $value=[OnnxValue]::new();$value.Name=$Name;$value.Graph=$this;$value.Type=[OnnxType]::Unknown()
+        $this.Names.Add($Name,$value);$this.Values.Add($value)
+        return $value
+    }
+    hidden [OnnxValue] Declare([ProtobufObject]$Info){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxValue]$value=$this.Own([OnnxGraph]::Word($Info.Text($schema.ValueName)))
+        if($null -eq $value.Object){$value.Object=$Info;$value.Type=[OnnxType]::Of($Info.Object($schema.ValueType))}
+        return $value
+    }
+    hidden static [string] Word([string]$Text){
+        if($null -eq $Text){return ''}
+        return $Text
+    }
+    static [string] DomainOf([string]$Domain){
+        if([string]::IsNullOrEmpty($Domain)){return 'ai.onnx'}
+        return $Domain
+    }
+    # The version of the operator set of a domain that counts here, or -1.
+    [long] VersionOf([string]$Domain){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        for([int]$i=0;$i -lt $this.Sets.Length;$i++){
+            if([string]::Equals([OnnxGraph]::DomainOf($this.Sets[$i].Text($schema.SetDomain)),$Domain,[StringComparison]::Ordinal)){return $this.Sets[$i].Number($schema.SetVersion,0)}
+        }
+        return -1
+    }
+    hidden static [OnnxGraph] Read([OnnxModel]$Model,[OnnxGraph]$Outer,[ProtobufObject]$Object,[ProtobufObject[]]$Sets){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxGraph]$graph=[OnnxGraph]::new()
+        $graph.Object=$Object;$graph.Model=$Model;$graph.Outer=$Outer;$graph.Sets=$Sets;$graph.Name=$Object.Text($schema.GraphName)
+        [ProtobufObject[]]$found=$Object.Objects($schema.GraphInputs)
+        $graph.Inputs=[OnnxValue[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$graph.Inputs[$i]=$graph.Declare($found[$i])}
+        $found=$Object.Objects($schema.GraphValues)
+        for([int]$i=0;$i -lt $found.Length;$i++){$null=$graph.Declare($found[$i])}
+        # An output may be a value from around, so its name is bound after the nodes.
+        $found=$Object.Objects($schema.GraphTensors)
+        for([int]$i=0;$i -lt $found.Length;$i++){$graph.Hold([OnnxTensor]::Of($found[$i]))}
+        $found=$Object.Objects($schema.GraphSparse)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            [ProtobufObject]$numbers=$found[$i].Object($schema.SparseValues)
+            if($null -eq $numbers){$graph.Fault('A sparse tensor has no values',$found[$i]);continue}
+            [OnnxTensor]$tensor=[OnnxTensor]::Of($numbers)
+            [OnnxValue]$value=$graph.Own([OnnxGraph]::Word($tensor.Name))
+            $value.Tensor=$tensor;$graph.Tensors.Add($tensor)
+            $value.Type=[OnnxType]::Holding($schema.Sparse,[OnnxType[]]@([OnnxType]::Tensor($tensor.Element,[OnnxTensor]::Words($found[$i].Numbers($schema.SparseDimensions)))))
+        }
+        $graph.Bind($Object.Objects($schema.GraphNodes))
+        $found=$Object.Objects($schema.GraphOutputs)
+        $graph.Outputs=[OnnxValue[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){
+            [string]$word=[OnnxGraph]::Word($found[$i].Text($schema.ValueName))
+            [OnnxValue]$value=$graph.Find($word)
+            if($null -eq $value){$graph.Fault('Nothing makes the output '+$word,$found[$i])}
+            if($null -eq $value -or [object]::ReferenceEquals($value.Graph,$graph)){$value=$graph.Declare($found[$i])}
+            $graph.Outputs[$i]=$value
+        }
+        return $graph
+    }
+    hidden static [OnnxGraph] ReadFunction([OnnxModel]$Model,[ProtobufObject]$Object){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxGraph]$graph=[OnnxGraph]::new()
+        $graph.Object=$Object;$graph.Model=$Model;$graph.Sets=$Object.Objects($schema.FunctionSets)
+        $graph.Name=$Object.Text($schema.FunctionName);$graph.Domain=[OnnxGraph]::DomainOf($Object.Text($schema.FunctionDomain));$graph.Overload=[OnnxGraph]::Word($Object.Text($schema.FunctionOverload))
+        [string[]]$words=$Object.Texts($schema.FunctionInputs)
+        $graph.Inputs=[OnnxValue[]]::new($words.Length)
+        for([int]$i=0;$i -lt $words.Length;$i++){$graph.Inputs[$i]=$graph.Own($words[$i])}
+        [ProtobufObject[]]$found=$Object.Objects($schema.FunctionValues)
+        for([int]$i=0;$i -lt $found.Length;$i++){$null=$graph.Declare($found[$i])}
+        $graph.Bind($Object.Objects($schema.FunctionNodes))
+        $words=$Object.Texts($schema.FunctionOutputs)
+        $graph.Outputs=[OnnxValue[]]::new($words.Length)
+        for([int]$i=0;$i -lt $words.Length;$i++){
+            if($null -eq $graph.Find($words[$i])){$graph.Fault('Nothing makes the output '+$words[$i]+' of the function',$Object)}
+            $graph.Outputs[$i]=$graph.Own($words[$i])
+        }
+        return $graph
+    }
+    hidden [void] Hold([OnnxTensor]$Tensor){
+        [OnnxValue]$value=$this.Own([OnnxGraph]::Word($Tensor.Name))
+        if($null -ne $value.Tensor){$this.Fault('A second tensor has the name '+$value.Name,$Tensor.Object)}
+        $value.Tensor=$Tensor;$this.Tensors.Add($Tensor)
+        if($value.Type.Reference.Kind -eq [ScriptTypeReferenceKind]::Unresolved){$value.Type=$Tensor.Type}
+    }
+    # Nodes stand in the order in which they may run, so what a node uses was made before it.
+    hidden [void] Bind([ProtobufObject[]]$Found){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        $this.Nodes=[OnnxNode[]]::new($Found.Length)
+        for([int]$i=0;$i -lt $Found.Length;$i++){
+            [ProtobufObject]$message=$Found[$i];[OnnxNode]$node=[OnnxNode]::new()
+            $node.Object=$message;$node.Graph=$this;$node.Index=$i;$node.Name=[OnnxGraph]::Word($message.Text($schema.NodeName))
+            $node.Operator=[OnnxGraph]::Word($message.Text($schema.NodeOperator));$node.Domain=[OnnxGraph]::DomainOf($message.Text($schema.NodeDomain))
+            $node.Version=$this.VersionOf($node.Domain)
+            [string[]]$words=$message.Texts($schema.NodeInputs)
+            $node.Inputs=[OnnxValue[]]::new($words.Length)
+            for([int]$k=0;$k -lt $words.Length;$k++){
+                if($words[$k].Length -eq 0){continue}
+                [OnnxValue]$value=$this.Find($words[$k])
+                if($null -eq $value -or ($null -eq $value.Maker -and $null -eq $value.Tensor -and [object]::ReferenceEquals($value.Graph,$this) -and ![OnnxGraph]::Among($this.Inputs,$value))){
+                    $this.Fault('Nothing makes the input '+$words[$k]+' before the node',$message)
+                    $value=$this.Own($words[$k])
+                }
+                $node.Inputs[$k]=$value;$value.Users.Add($node)
+            }
+            [ProtobufObject[]]$attributes=$node.Attributes()
+            for([int]$k=0;$k -lt $attributes.Length;$k++){
+                [ProtobufObject]$body=$attributes[$k].Object($schema.AttributeGraph)
+                if($null -ne $body){$node.Bodies.Add([OnnxGraph]::Read($this.Model,$this,$body,$this.Sets))}
+                [ProtobufObject[]]$bodies=$attributes[$k].Objects($schema.AttributeGraphs)
+                for([int]$b=0;$b -lt $bodies.Length;$b++){$node.Bodies.Add([OnnxGraph]::Read($this.Model,$this,$bodies[$b],$this.Sets))}
+            }
+            $words=$message.Texts($schema.NodeOutputs)
+            $node.Outputs=[OnnxValue[]]::new($words.Length)
+            for([int]$k=0;$k -lt $words.Length;$k++){
+                if($words[$k].Length -eq 0){continue}
+                [OnnxValue]$value=$this.Own($words[$k])
+                if($null -ne $value.Maker -or $null -ne $value.Tensor -or [OnnxGraph]::Among($this.Inputs,$value)){$this.Fault($words[$k]+' is made a second time by the node',$message)}
+                $value.Maker=$node;$node.Outputs[$k]=$value
+            }
+            $this.Nodes[$i]=$node
+        }
+    }
+    hidden static [bool] Among([OnnxValue[]]$Values,[OnnxValue]$Value){
+        for([int]$i=0;$i -lt $Values.Length;$i++){if([object]::ReferenceEquals($Values[$i],$Value)){return $true}}
+        return $false
+    }
+    # The graph as a contract: what it is given, has and returns are its storage, and its calls are its operations.
+    [ScriptTypeContract] Contract(){
+        [ScriptTypeContract]$contract=[ScriptTypeContract]::new()
+        $contract.Name=[OnnxGraph]::Word($this.Name);$contract.Source=$this.Object.Source.Path
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($this.Values.Count+$this.Nodes.Length)
+        [byte[]]$digest=[ProtobufSource]::Sha256($this.Object.Source)
+        for([int]$i=0;$i -lt $this.Values.Count;$i++){
+            [OnnxValue]$value=$this.Values[$i];[ScriptTypeMember]$member=[ScriptTypeMember]::new()
+            $member.Name=$value.Name;$member.ResultReference=$value.Type.Reference;$member.ResultType=$value.Type.Reference.Spelling
+            [ProtobufObject]$from=$value.Object
+            if($null -eq $from -and $null -ne $value.Tensor){$from=$value.Tensor.Object}
+            if($null -eq $from -and $null -ne $value.Maker){$from=$value.Maker.Object}
+            if($null -ne $from){$member.SourceFile=$from.Source.Path;$member.SourceSha256=$digest;$member.SourceOffset=$from.Start}
+            $members[$i]=$member
+        }
+        for([int]$i=0;$i -lt $this.Nodes.Length;$i++){$members[$this.Values.Count+$i]=$this.Nodes[$i].Member()}
+        $contract.Members=$members
+        return $contract
+    }
+}
+# A model file: its message as it stands, and its graphs with their values bound.
+class OnnxModel {
+    [ProtobufSource] $Source
+    [ProtobufObject] $Object
+    [OnnxGraph] $Graph
+    [OnnxGraph[]] $Functions
+    static [OnnxModel] Open([string]$Path){
+        [ProtobufSource]$file=[ProtobufSource]::Open($Path)
+        try{return [OnnxModel]::Read($file)}catch{[ProtobufSource]::Close($file);throw}
+    }
+    static [OnnxModel] Read([ProtobufSource]$Source){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [OnnxModel]$model=[OnnxModel]::new()
+        $model.Source=$Source;$model.Object=[ProtobufObject]::Read($schema.Model,$Source)
+        [ProtobufObject]$main=$model.Object.Object($schema.ModelGraph)
+        if($null -eq $main){throw [IO.InvalidDataException]::new('There is no graph in '+$Source.Path)}
+        [ProtobufObject[]]$found=$model.Object.Objects($schema.ModelFunctions)
+        $model.Functions=[OnnxGraph[]]::new($found.Length)
+        for([int]$i=0;$i -lt $found.Length;$i++){$model.Functions[$i]=[OnnxGraph]::ReadFunction($model,$found[$i])}
+        $model.Graph=[OnnxGraph]::Read($model,$null,$main,$model.Object.Objects($schema.ModelSets))
+        if($found.Length -gt 0){
+            for([int]$i=0;$i -lt $found.Length;$i++){$model.Link($model.Functions[$i])}
+            $model.Link($model.Graph)
+        }
+        return $model
+    }
+    hidden [void] Link([OnnxGraph]$Graph){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        for([int]$i=0;$i -lt $Graph.Nodes.Length;$i++){
+            [OnnxNode]$node=$Graph.Nodes[$i];[string]$overload=[OnnxGraph]::Word($node.Object.Text($schema.NodeOverload))
+            for([int]$k=0;$k -lt $this.Functions.Length;$k++){
+                [OnnxGraph]$function=$this.Functions[$k]
+                if([string]::Equals($function.Name,$node.Operator,[StringComparison]::Ordinal) -and [string]::Equals($function.Domain,$node.Domain,[StringComparison]::Ordinal) -and [string]::Equals($function.Overload,$overload,[StringComparison]::Ordinal)){$node.Function=$function;break}
+            }
+            for([int]$k=0;$k -lt $node.Bodies.Count;$k++){$this.Link($node.Bodies[$k])}
+        }
+    }
+    # Every graph of the model with those inside it, and the functions.
+    [OnnxGraph[]] Graphs(){
+        [Collections.Generic.List[OnnxGraph]]$all=[Collections.Generic.List[OnnxGraph]]::new()
+        [OnnxModel]::AddGraphs($this.Graph,$all)
+        for([int]$i=0;$i -lt $this.Functions.Length;$i++){[OnnxModel]::AddGraphs($this.Functions[$i],$all)}
+        return $all.ToArray()
+    }
+    hidden static [void] AddGraphs([OnnxGraph]$Graph,[Collections.Generic.List[OnnxGraph]]$All){
+        $All.Add($Graph)
+        for([int]$i=0;$i -lt $Graph.Nodes.Length;$i++){for([int]$k=0;$k -lt $Graph.Nodes[$i].Bodies.Count;$k++){[OnnxModel]::AddGraphs($Graph.Nodes[$i].Bodies[$k],$All)}}
+    }
+    [void] Save([string]$Path){
+        # The model reads its bytes from its own file, so that file can't be written at the same time.
+        if([string]::Equals([IO.Path]::GetFullPath($Path),$this.Source.Path,[StringComparison]::Ordinal)){throw [IO.IOException]::new('A model is saved under another name than its own.')}
+        [IO.FileStream]$file=[IO.File]::Create($Path)
+        try{$this.Object.Write($file)}finally{$file.Dispose()}
+    }
+    [void] Close(){[ProtobufSource]::Close($this.Source)}
 }
 
 # Settings: the settings contract of an app, declared once in the app's own script as a function named Settings whose
@@ -16341,13 +17888,13 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vmax-w 00011111001tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmax(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vasr-wv 00011111101tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasr(v{s}.w,v{t}.w)','SDK 6.4.0.2; HVX PRM: amount > 0 shifts right')
         $i=[HexagonCatalog]::Add($c,'vlsr-wv 00011111101tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.w = vlsr(v{s}.w,v{t}.w)','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'vasr-hv 00011111101tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,v{t}.h)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vasr-hv 00011111101tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
         $i=[HexagonCatalog]::Add($c,'vasl-wv 00011111101tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,v{t}.w)','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vmin-w 00011111000tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmin(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vor 00011100001tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d} = vor(v{s},v{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
-        $i=[HexagonCatalog]::Add($c,'vsub-w 00011100010tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vsub(v{s}.w,v{t}.w)','HVX PRM pp.227-230')
+        $i=[HexagonCatalog]::Add($c,'vsub-w 00011100010tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vsub(v{s}.w,v{t}.w)','HVX PRM pp.227-230');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vmpy-h-rnd-sat 00011100001tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmpy(v{s}.h,v{t}.h):<<1:rnd:sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vadd-h 00011111101tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h)','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vadd-h-sat 00011100010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
@@ -16358,8 +17905,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vsplat-h 00011001110sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsplat(r{s})','SDK 6.4.0.2 +hvxv73 128B')
         $i=[HexagonCatalog]::Add($c,'vmpye-w-uh 00011111111tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpye(v{s}.w,v{t}.uh)','SDK 6.4.0.2; Q31 multiply pair, first half');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vmpyo-acc-w-h-rnd-sat-shift 00011100001tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w += vmpyo(v{s}.w,v{t}.h):<<1:rnd:sat:shift','SDK 6.4.0.2; Q31 multiply pair, accumulating half (d read and written)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
-        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-h 00011100000tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,v{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');$i.EvenDestination=$true
-        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-r 00011001101tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,r{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');$i.EvenDestination=$true
+        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-h 00011100000tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,v{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,2);$i.EvenDestination=$true
+        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-r 00011001101tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,r{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,2);$i.EvenDestination=$true
         $i=[HexagonCatalog]::Add($c,'vlut16 00011011vvvvvxxxPP1sssss110ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h = vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
         $i=[HexagonCatalog]::Add($c,'vlut16-or 00011011vvvvvxxxPP1sssss111ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h |= vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
         $i=[HexagonCatalog]::Add($c,'valign 00011011tttttxxxPP0sssss000ddddd',[HexagonRule]::AlignRegister,4,'v{d} = valign(v{s},v{t},r{AlignRegister})','HVX PRM')
@@ -19258,6 +20805,294 @@ class AndroidCanvasBridge {
     }
 }
 
+# What a text to speech engine exchanges with Android, as plain values. The
+# host supplies the JNI entry points. Method identities and class references
+# are acquired once, in Open, and last until Close. Every call takes the JNIEnv
+# of the thread it runs on, because Android asks from several at once.
+class AndroidSpeechBridge {
+    [Func[IntPtr,IntPtr,IntPtr]] $FindClass
+    [Func[IntPtr,IntPtr,IntPtr]] $NewGlobalRef
+    [Action[IntPtr,IntPtr]] $DeleteGlobalRef
+    [Action[IntPtr,IntPtr]] $DeleteLocalRef
+    [Func[IntPtr,byte]] $ExceptionCheck
+    [Action[IntPtr]] $ExceptionDescribe
+    [Action[IntPtr]] $ExceptionClear
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,IntPtr]] $GetMethodID
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,IntPtr]] $NewObjectA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,IntPtr]] $CallObjectMethodA
+    [Action[IntPtr,IntPtr,IntPtr,IntPtr]] $CallVoidMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,int]] $CallIntMethodA
+    [Func[IntPtr,IntPtr,IntPtr,IntPtr,byte]] $CallBooleanMethodA
+    [Func[IntPtr,IntPtr,int,IntPtr]] $NewString
+    [Func[IntPtr,IntPtr,int]] $GetStringLength
+    [Action[IntPtr,IntPtr,int,int,IntPtr]] $GetStringRegion
+    [Func[IntPtr,int,IntPtr]] $NewByteArray
+    [Action[IntPtr,IntPtr,int,int,IntPtr]] $SetByteArrayRegion
+    [Func[IntPtr,int,IntPtr,IntPtr,IntPtr]] $NewObjectArray
+    [Action[IntPtr,IntPtr,int,IntPtr]] $SetObjectArrayElement
+    [IntPtr] $StringClass
+    [IntPtr] $VoiceClass
+    [IntPtr] $LocaleClass
+    [IntPtr] $ListClass
+    [IntPtr] $SetClass
+    [IntPtr] $TextId
+    [IntPtr] $CharsId
+    [IntPtr] $VoiceNameId
+    [IntPtr] $RateId
+    [IntPtr] $PitchId
+    [IntPtr] $BufferId
+    [IntPtr] $StartId
+    [IntPtr] $AudioId
+    [IntPtr] $DoneId
+    [IntPtr] $ErrorId
+    [IntPtr] $NewVoiceId
+    [IntPtr] $NewLocaleId
+    [IntPtr] $NewListId
+    [IntPtr] $NewSetId
+    [IntPtr] $AddId
+
+    hidden [void] Check([IntPtr] $Env,[string] $Step) {
+        if ($this.ExceptionCheck.Invoke($Env) -eq 0) { return }
+        $this.ExceptionDescribe.Invoke($Env)
+        $this.ExceptionClear.Invoke($Env)
+        throw [InvalidOperationException]::new($Step)
+    }
+
+    hidden [IntPtr] Class([IntPtr] $Env,[string] $Name) {
+        $p = [Runtime.InteropServices.Marshal]::StringToCoTaskMemUTF8($Name)
+        try {
+            $local = $this.FindClass.Invoke($Env,$p)
+            $this.Check($Env,$Name)
+            $kept = $this.NewGlobalRef.Invoke($Env,$local)
+            $this.DeleteLocalRef.Invoke($Env,$local)
+            if ($kept -eq [IntPtr]::Zero) { throw [InvalidOperationException]::new($Name) }
+            return $kept
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeCoTaskMem($p) }
+    }
+
+    hidden [IntPtr] Method([IntPtr] $Env,[IntPtr] $Class,[string] $Name,[string] $Descriptor) {
+        $n = [Runtime.InteropServices.Marshal]::StringToCoTaskMemUTF8($Name)
+        $d = [Runtime.InteropServices.Marshal]::StringToCoTaskMemUTF8($Descriptor)
+        try {
+            $id = $this.GetMethodID.Invoke($Env,$Class,$n,$d)
+            $this.Check($Env,$Name)
+            return $id
+        }
+        finally {
+            [Runtime.InteropServices.Marshal]::FreeCoTaskMem($n)
+            [Runtime.InteropServices.Marshal]::FreeCoTaskMem($d)
+        }
+    }
+
+    [void] Open([IntPtr] $Env) {
+        if ($this.SetClass -ne [IntPtr]::Zero) { return }
+        $request = $this.Class($Env,'android/speech/tts/SynthesisRequest')
+        $callback = $this.Class($Env,'android/speech/tts/SynthesisCallback')
+        $chars = $this.Class($Env,'java/lang/CharSequence')
+        try {
+            $this.TextId = $this.Method($Env,$request,'getCharSequenceText','()Ljava/lang/CharSequence;')
+            $this.VoiceNameId = $this.Method($Env,$request,'getVoiceName','()Ljava/lang/String;')
+            $this.RateId = $this.Method($Env,$request,'getSpeechRate','()I')
+            $this.PitchId = $this.Method($Env,$request,'getPitch','()I')
+            $this.CharsId = $this.Method($Env,$chars,'toString','()Ljava/lang/String;')
+            $this.BufferId = $this.Method($Env,$callback,'getMaxBufferSize','()I')
+            $this.StartId = $this.Method($Env,$callback,'start','(III)I')
+            $this.AudioId = $this.Method($Env,$callback,'audioAvailable','([BII)I')
+            $this.DoneId = $this.Method($Env,$callback,'done','()I')
+            $this.ErrorId = $this.Method($Env,$callback,'error','(I)V')
+        }
+        finally {
+            $this.DeleteGlobalRef.Invoke($Env,$request)
+            $this.DeleteGlobalRef.Invoke($Env,$callback)
+            $this.DeleteGlobalRef.Invoke($Env,$chars)
+        }
+        $this.StringClass = $this.Class($Env,'java/lang/String')
+        $this.VoiceClass = $this.Class($Env,'android/speech/tts/Voice')
+        $this.LocaleClass = $this.Class($Env,'java/util/Locale')
+        $this.ListClass = $this.Class($Env,'java/util/ArrayList')
+        $kept = $this.Class($Env,'java/util/HashSet')
+        $this.NewVoiceId = $this.Method($Env,$this.VoiceClass,'<init>','(Ljava/lang/String;Ljava/util/Locale;IIZLjava/util/Set;)V')
+        $this.NewLocaleId = $this.Method($Env,$this.LocaleClass,'<init>','(Ljava/lang/String;Ljava/lang/String;)V')
+        $this.NewListId = $this.Method($Env,$this.ListClass,'<init>','()V')
+        $this.NewSetId = $this.Method($Env,$kept,'<init>','()V')
+        $this.AddId = $this.Method($Env,$this.ListClass,'add','(Ljava/lang/Object;)Z')
+        # Last, because it says that all of the above is there.
+        $this.SetClass = $kept
+    }
+
+    [void] Close([IntPtr] $Env) {
+        foreach ($kept in [IntPtr[]]@($this.StringClass,$this.VoiceClass,$this.LocaleClass,$this.ListClass,$this.SetClass)) {
+            if ($kept -ne [IntPtr]::Zero) { $this.DeleteGlobalRef.Invoke($Env,$kept) }
+        }
+        $this.StringClass = $this.VoiceClass = $this.LocaleClass = $this.ListClass = $this.SetClass = [IntPtr]::Zero
+    }
+
+    # A Java string's text, or an empty one for null. The reference stays the caller's.
+    [string] ReadText([IntPtr] $Env,[IntPtr] $Value) {
+        if ($Value -eq [IntPtr]::Zero) { return '' }
+        $count = $this.GetStringLength.Invoke($Env,$Value)
+        if ($count -eq 0) { return '' }
+        $letters = [char[]]::new($count)
+        $pin = [Runtime.InteropServices.GCHandle]::Alloc($letters,[Runtime.InteropServices.GCHandleType]::Pinned)
+        try { $this.GetStringRegion.Invoke($Env,$Value,0,$count,$pin.AddrOfPinnedObject()) }
+        finally { $pin.Free() }
+        $this.Check($Env,'GetStringRegion')
+        return [string]::new($letters)
+    }
+
+    # A new local reference.
+    [IntPtr] WriteText([IntPtr] $Env,[string] $Value) {
+        $pin = [Runtime.InteropServices.GCHandle]::Alloc($Value,[Runtime.InteropServices.GCHandleType]::Pinned)
+        try {
+            $made = $this.NewString.Invoke($Env,$pin.AddrOfPinnedObject(),$Value.Length)
+            $this.Check($Env,'NewString')
+            return $made
+        }
+        finally { $pin.Free() }
+    }
+
+    # ---- SynthesisRequest
+
+    [string] RequestText([IntPtr] $Env,[IntPtr] $Request) {
+        $chars = $this.CallObjectMethodA.Invoke($Env,$Request,$this.TextId,[IntPtr]::Zero)
+        $this.Check($Env,'getCharSequenceText')
+        if ($chars -eq [IntPtr]::Zero) { return '' }
+        try {
+            $value = $this.CallObjectMethodA.Invoke($Env,$chars,$this.CharsId,[IntPtr]::Zero)
+            $this.Check($Env,'toString')
+            try { return $this.ReadText($Env,$value) }
+            finally { $this.DeleteLocalRef.Invoke($Env,$value) }
+        }
+        finally { $this.DeleteLocalRef.Invoke($Env,$chars) }
+    }
+
+    [string] RequestVoice([IntPtr] $Env,[IntPtr] $Request) {
+        $value = $this.CallObjectMethodA.Invoke($Env,$Request,$this.VoiceNameId,[IntPtr]::Zero)
+        $this.Check($Env,'getVoiceName')
+        try { return $this.ReadText($Env,$value) }
+        finally { if ($value -ne [IntPtr]::Zero) { $this.DeleteLocalRef.Invoke($Env,$value) } }
+    }
+
+    # Both are percentages of normal.
+    [int] RequestRate([IntPtr] $Env,[IntPtr] $Request) { return $this.Number($Env,$Request,$this.RateId,'getSpeechRate') }
+    [int] RequestPitch([IntPtr] $Env,[IntPtr] $Request) { return $this.Number($Env,$Request,$this.PitchId,'getPitch') }
+
+    hidden [int] Number([IntPtr] $Env,[IntPtr] $Target,[IntPtr] $Id,[string] $Name) {
+        $value = $this.CallIntMethodA.Invoke($Env,$Target,$Id,[IntPtr]::Zero)
+        $this.Check($Env,$Name)
+        return $value
+    }
+
+    # ---- SynthesisCallback. TextToSpeech.SUCCESS is 0; anything else ends the
+    # request, and is also how a stopped one is told.
+
+    [int] BufferSize([IntPtr] $Env,[IntPtr] $Callback) { return $this.Number($Env,$Callback,$this.BufferId,'getMaxBufferSize') }
+
+    # 16-bit PCM, which is AudioFormat.ENCODING_PCM_16BIT, 2.
+    [int] StartPcm16([IntPtr] $Env,[IntPtr] $Callback,[int] $Rate,[int] $Channels) {
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(24)
+        try {
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,0,[long]$Rate)
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,8,2L)
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,16,[long]$Channels)
+            $answer = $this.CallIntMethodA.Invoke($Env,$Callback,$this.StartId,$p)
+            $this.Check($Env,'start')
+            return $answer
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($p) }
+    }
+
+    # At most BufferSize bytes at a time. Blocks while Android has enough to play.
+    [int] Audio([IntPtr] $Env,[IntPtr] $Callback,[byte[]] $Bytes,[int] $Count) {
+        if ($Count -lt 0 -or $Count -gt $Bytes.Length) { throw [ArgumentOutOfRangeException]::new('Count') }
+        $array = $this.NewByteArray.Invoke($Env,$Count)
+        $this.Check($Env,'NewByteArray')
+        $pin = [Runtime.InteropServices.GCHandle]::Alloc($Bytes,[Runtime.InteropServices.GCHandleType]::Pinned)
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(24)
+        try {
+            $this.SetByteArrayRegion.Invoke($Env,$array,0,$Count,$pin.AddrOfPinnedObject())
+            $this.Check($Env,'SetByteArrayRegion')
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$array.ToInt64())
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,8,0L)
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,16,[long]$Count)
+            $answer = $this.CallIntMethodA.Invoke($Env,$Callback,$this.AudioId,$p)
+            $this.Check($Env,'audioAvailable')
+            return $answer
+        }
+        finally {
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($p)
+            $pin.Free()
+            $this.DeleteLocalRef.Invoke($Env,$array)
+        }
+    }
+
+    [int] Done([IntPtr] $Env,[IntPtr] $Callback) { return $this.Number($Env,$Callback,$this.DoneId,'done') }
+
+    # A TextToSpeech error code: -3 synthesis, -4 service, -5 output, -8 invalid request, -9 not installed yet.
+    [void] Fail([IntPtr] $Env,[IntPtr] $Callback,[int] $Code) {
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(8)
+        try {
+            [Runtime.InteropServices.Marshal]::WriteInt64($p,0,0L)
+            [Runtime.InteropServices.Marshal]::WriteInt32($p,0,$Code)
+            $this.CallVoidMethodA.Invoke($Env,$Callback,$this.ErrorId,$p)
+            $this.Check($Env,'error')
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($p) }
+    }
+
+    # ---- Answers about languages and voices, each a new local reference.
+
+    [IntPtr] TextArray([IntPtr] $Env,[string[]] $Values) {
+        $array = $this.NewObjectArray.Invoke($Env,$Values.Length,$this.StringClass,[IntPtr]::Zero)
+        $this.Check($Env,'NewObjectArray')
+        for ($i=0; $i -lt $Values.Length; $i++) {
+            $one = $this.WriteText($Env,$Values[$i])
+            $this.SetObjectArrayElement.Invoke($Env,$array,$i,$one)
+            $this.DeleteLocalRef.Invoke($Env,$one)
+            $this.Check($Env,'SetObjectArrayElement')
+        }
+        return $array
+    }
+
+    # An ArrayList of Voice, one for each name, none of which needs a network.
+    # Languages and Countries are two-letter codes. Quality and Latency are
+    # Voice's own scale, 100 to 500; a low latency is quick.
+    [IntPtr] VoiceList([IntPtr] $Env,[string[]] $Names,[string[]] $Languages,[string[]] $Countries,[int] $Quality,[int] $Latency) {
+        if ($Names.Length -ne $Languages.Length -or $Names.Length -ne $Countries.Length) { throw [ArgumentException]::new('Every voice needs a language and a country.') }
+        $list = $this.NewObjectA.Invoke($Env,$this.ListClass,$this.NewListId,[IntPtr]::Zero)
+        $this.Check($Env,'ArrayList')
+        $p = [Runtime.InteropServices.Marshal]::AllocHGlobal(48)
+        try {
+            for ($i=0; $i -lt $Names.Length; $i++) {
+                $name = $this.WriteText($Env,$Names[$i])
+                $language = $this.WriteText($Env,$Languages[$i])
+                $country = $this.WriteText($Env,$Countries[$i])
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$language.ToInt64())
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,8,$country.ToInt64())
+                $locale = $this.NewObjectA.Invoke($Env,$this.LocaleClass,$this.NewLocaleId,$p)
+                $this.Check($Env,'Locale')
+                $features = $this.NewObjectA.Invoke($Env,$this.SetClass,$this.NewSetId,[IntPtr]::Zero)
+                $this.Check($Env,'HashSet')
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$name.ToInt64())
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,8,$locale.ToInt64())
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,16,[long]$Quality)
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,24,[long]$Latency)
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,32,0L)
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,40,$features.ToInt64())
+                $voice = $this.NewObjectA.Invoke($Env,$this.VoiceClass,$this.NewVoiceId,$p)
+                $this.Check($Env,'Voice')
+                [Runtime.InteropServices.Marshal]::WriteInt64($p,0,$voice.ToInt64())
+                [void]$this.CallBooleanMethodA.Invoke($Env,$list,$this.AddId,$p)
+                $this.Check($Env,'add')
+                foreach ($used in [IntPtr[]]@($name,$language,$country,$locale,$features,$voice)) { $this.DeleteLocalRef.Invoke($Env,$used) }
+            }
+        }
+        finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($p) }
+        return $list
+    }
+}
+
 # Terminal: the cell grid, display widths, the DEC ANSI escape parser and SGR. Subsystem's console and the
 # PowerPad terminal pane share these; the transcript, editor and frame ring stay with their hosts.
 class ConsoleStyle {
@@ -19677,9 +21512,13 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ZipArchive','PscZipArchive',@('PscZipEntry','PscZipRecord','PscZipArchive'),@())
     [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@('Sha256','Rsa'))
     [PscFacultyUnit]::new('BinaryXml','PscAxmlDocument',@('PscAxmlAttribute','PscAxmlNodeKind','PscAxmlNode','PscAxmlDocument'),@())
-    [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexPool','PscDexImage'),@())
+    [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexClass','PscDexPool','PscDexInstructions','PscDexImage'),@())
+    [PscFacultyUnit]::new('AndroidSpeech','AndroidSpeechBridge',@('AndroidSpeechBridge'),@())
+    [PscFacultyUnit]::new('AndroidSpeechPeer','AndroidSpeechPeer',@('AndroidSpeechPeer'),@('Dex'))
     [PscFacultyUnit]::new('Sha256','PscSha256',@('PscSha256'),@())
     [PscFacultyUnit]::new('Rsa','PscRsa',@('PscRsa'),@('Sha256'))
+    [PscFacultyUnit]::new('Protobuf','ProtobufObject',@('ProtobufField','ProtobufContract','ProtobufSource','ProtobufPart','ProtobufCursor','ProtobufObject'),@('HandleTable','ScriptType','Sha256'))
+    [PscFacultyUnit]::new('Onnx','OnnxModel',@('OnnxElement','OnnxSchema','OnnxType','OnnxTensor','OnnxValue','OnnxNode','OnnxGraph','OnnxModel'),@('HandleTable','ScriptType','Sha256','Protobuf'))
     [PscFacultyUnit]::new('Settings','PscSettingsContract',@('PscSettingKind','PscSetting','PscSettingsContract'),@())
     [PscFacultyUnit]::new('SettingsReader','PscSettingsReader',@('PscSettingsReader'),@('Settings'))
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
@@ -33123,6 +34962,8 @@ Conform streams child stdout and stderr to the invoking host as they become avai
 - **Native:** pinned Windows NativeAOT compiler plus PSC COFF linker; direct CIL-to-IR-to-x64 ELF leaf emission and decoded-byte ABI checks. The direct backend does not yet replace ILC for general programs.
 AndroidInterop supplies typed JNI 1.6 function slots and checks slot address acquisition from a borrowed JNIEnv. Build it with `-Mode BuildFaculty -Faculty AndroidInterop -RuntimeDirectory <directory>`. The caller owns thread affinity and the environment lifetime.
 
+AndroidSpeech gives a text to speech engine what Android asks of it as plain values: the request's text, voice, rate and pitch, and the callback that takes 16-bit sound. AndroidSpeechPeer writes the Java half into one DEX: a `TextToSpeechService` whose contract methods are native, and the two activities Android asks for languages and a sample. `Natives` gives the prototypes the DEX declares and the host registers.
+
 - **Public faculties:** @@FACULTIES@@. The live `PublicFaculties` property lists the same names. `FacultyUnits` exposes the typed inventory with faculty kinds, declarations and dependencies. Build with `-Mode BuildRuntime`. Faculties lower selected original declarations from the retained module inventory, including nested declaration scopes. Explicit dependency realizations map to their source definitions for signature binding. For admitted exact and closed numeric bindings, persisted dependency methods and explicit constructors select their original STS member first, then match the exact CLR realization by parameter and result references. Ambiguity and realization mismatch are refused; unsupported binding profiles still use the existing CLR compatibility path. BuildRuntime resolves the declared dependency order and builds all faculties in one isolated coordinator with one retained source acquisition, keeping faculty assembly identities out of the caller. Within that coordinator, dependency signature binding consumes the original contracts retained from preceding faculty builds; independent BuildFaculty calls acquire contracts for their own source scope. `BuildRuntime -CompilerRuntimeDirectory <bootstrap> -RuntimeDirectory <empty-output>` admits the existing no-contract compiler realization, composes the original resident dependency scopes without merging their descriptors, and rebuilds the runtime in a separate directory. It refuses missing or incompatible admission receipts, nonempty output directories and external contract inputs. The coordinator acquires its declaration inventory once, uses retained persisted dependency witnesses, retires completed graph scopes outside the remaining transitive dependency closure in reverse order, and closes the admitted session. Selected lowering scopes do not replace the complete source scope. The lowerer returns its exact completed selection to the coordinator, and dependent function scopes are retained by their resolving source context. CLR compatibility projections have their own namespace; emitted types keep their original names and the compiler retains source names in its declaration scope. BuildRuntime without contract inputs also builds the compiler-private `compiler/CompilerDeclarations.dll` and writes a version 2 local selection receipt for it and HandleTable, ScriptType and PrimitiveConversion. The compiler-private selection receipt is separate from the public faculty files. The compiled selection path verifies source, CoreLib, SMA, the existing TypeConverter framework dependency and all four admitted assembly digests once, loads the exact bytes in a private collectible context, and invokes typed delegates. Version 1 receipts require rebuilding. Missing or incompatible receipts refuse that path; no implicit interpreted fallback is permitted after selection is requested. Without an explicit directory the authoring selector is unchanged. The receipt identifies a trusted local build; it is not a signature or independent admission proof. This is explicit compiler self-consumption, not full startup activation. `PscApi.AcquireSelection(api,directory)` acquires an explicit resident selection session from the API source revision. `PscRuntimeSelection.Select(session,signatures,sources)` reuses the admitted selector without reading artifacts again; `Close(session)` withdraws it and requests context unloading. Resident structural specialization accepts the same session as `-RuntimeSelection`, and does not close a caller-owned session. CLI Compile with an explicit `-RuntimeDirectory` uses `Invoke-PscCompile` to acquire one session before lowering, supply it to both structural specialization and ordinary managed lowering (including the managed precursor of Native), and close it in a finally boundary before returning the managed result. The session remains inside the authoring operation, not the process dispatcher. Even an exact-only compilation refuses a missing or incompatible receipt when explicitly requested. Without an explicit directory CLI Compile retains interpreted selection. The retained session may also be supplied to `Export-LoweredAssembly -RuntimeSelection`: ordinary source static/instance calls and explicit constructors use session-owned compiled STS exact and numeric binding and retain the original CLR projection witnesses. Method closure, initializer lowering and recursive function-output inference use the same session; by default a selected compilation owns fresh declaration scopes, including their existing inference caches. `Export-LoweredAssembly -SourceAst <original-root> -RuntimeSelection <session> -RetainedScope <scope>` instead borrows a live resident source graph with a temporary CLR compatibility projection. The original AST, ordered class and enum selection, session and dependency scope must match exactly; acquire any rewritten record source before borrowing. The graph remains caller-owned on success or failure; `RealizedScope` ownership transfer is not admitted with `RetainedScope`. Synthetic function scopes acquire temporary graphs by default. For repeated program compilation, acquire the existing program function class with `Get-ScriptFunctionClass -Root <original-root> -Program`, then `Get-DeclarationScope -Root <function-class-parent-root> -Resolving <source-scope> -RuntimeSelection <session>`. Supply that dependent scope as `-RetainedFunctionScope` together with `-RetainedScope` and `-Program`. Both graphs remain caller-owned and acquire no replacement graphs; the dependent CLR projection resolves against the fresh source CLR projection. Explicit reprojection may substitute only a live projection of the identical direct dependency graph. Function provenance is retained with the scope, independent of active synthetic class caches. Ordinary lowering resolves function source, class and program entry from its selected declarations; borrowed compilation uses the retained referents without reading or displacing the acquisition dictionaries. External acquisition and inference retain identity-keyed conditional weak indexes. Live source or synthetic AST referents preserve their relationships, including null cache entries and parameterless program entries, but the indexes do not own abandoned source or synthetic ASTs. Retained scopes continue to own their declaration evidence and graph withdrawal remains explicit. The resolving source may be any live projection of the identical source graph. Function inference remains projection-local; withdraw the dependent graph before its source graph. Ordinary resident lowering tracks every graph it acquires, including incomplete projections; it withdraws temporary scopes in reverse acquisition order and removes their cache entries on success or failure. An explicit successful RealizedScope handoff retains only the selected graph; caller-owned dependency and declaration scopes are not withdrawn. CLR compatibility projections are collectible. `Get-DeclarationScope -Root <original-root> -RuntimeSelection <session> -RealizationOf <scope>` creates a separate compatibility projection from a live retained graph, including the original enum selection and dependencies; it neither replaces the root cache nor acquires another STS graph. Existing callers may retain prior CLR witnesses, which become eligible for reclamation when no longer referenced. Graph withdrawal remains independent of these witnesses. `PscScriptTypeAcquisition` constructs descriptors directly from the original SMA AST declarations in the selected execution domain. A resident scope stores only its owning session, scope and source coordinates, and CLR projection witnesses; it does not construct an interpreted descriptor graph. The compiled graph retains original imported semantic referents, not their AST ownership. CLR signature projection realizes retained source referents and recursive CTS references without AST evidence; unresolved names retain the compatibility name resolution path. Resident acquisition appends selected source enums after class coordinates, retaining enum identity, underlying integral CTS reference and ordered exact constant values. Enum references use the same source owner map, including imported and reprojected enums; CLR compatibility projection and persisted emission consume the same typed enum shape from the acquired definitions, including exact full-width constants. Resident shape retrieval uses graph coordinates without reacquiring AST initializers; the authoring adapter uses the same enum acquisition operation. Source enum literal expressions bind through the acquired enum member names and exact values in the visible declaration scope; the CLR enum value is a typed expression witness, not the source of the constant. Resident literal binding uses the compiled STS member selector and transports only the selected coordinate, integral CTS type and exact constant; full enum shapes are used for construction, not resident expression binding. Source storage expressions select declared members through STS, validate the exact CLR field against the selected result reference, and follow the semantic base on inherited static or instance lookup. Resident storage binding realizes only the selected result or base, independent of transported signature and base projections; authoring retains compatibility name resolution where the class-only inventory requires it. Resident operation binding also realizes the selected name, parameters and result from the retained graph instead of transported signatures, while retaining coordinate-only inspection and the existing script-function switch compatibility path. Authoring operation binding independently validates the selected result projection against its retained semantic reference; unresolved forms use the existing authoring realization adapter. On a static or instance operation binding miss, distinguish a local operation outside the admitted conversion profile from absence, and select inherited source operations through the retained semantic base reference after checking its CLR realization. Constructors remain local; unsupported profiles retain existing compatibility behavior. Mixed fixed-arity CTS method and constructor overloads whose arguments and reachable parameter signatures are all admitted integral or floating types use one shared adapter to the existing ScriptType primitive selector, including its resident compiled realization when requested. Exact constructor acquisition uses ExactBinding, not CLR default-binder widening. The selected CTS operation is lowered with the existing argument conversions. CLR method groups containing ParamArrayAttribute vector parameters acquire ordinary and expanded forms from the declared metadata. The same ScriptType selector ranks effective parameter types, normal-versus-expanded forms and generic declaration specificity in authoring and resident execution. Existing structural generic inference closes eligible forms. The selected call retains its actual CTS member and an expansion coordinate; ordinary argument lowering converts each operand once and constructs the declared trailing vector only when required. Explicit compatible vectors retain identity. The supported conversion profile remains bounded; ref-like parameter collections, constructor parameter arrays and fully dynamic CTS binding are not covered by this increment. The supplementary projected `Tests/Test-ParamArrayBinding.ps1` compares SMA, authoring, resident and borrowed execution, plus ambiguity and conversion refusals. Exact CTS method signatures exposed on both a derived class and its base are selected only when a unique declaring class strictly descends from every competing owner; same-owner or unrelated ties remain refused. Other compatibility profiles are unchanged. An inherited static operation outside the admitted conversion profile uses its traversed semantic owner as the CTS compatibility receiver. A terminal source method miss permits CTS lookup on the verified System.Object base only, not on the source projection. Explicitly imported CTS enums without a source enum definition retain CLR binding. Binding, imports and graph withdrawal remain available without AST evidence. Caller-held declaration scopes retain their original ASTs. The compiled graph supplies typed acquisition, projection and binding results across the delegate boundary, with refusal status and diagnostic text instead of collectible exceptions. The authoring caller checks the selected member against its CLR realization. Graph scopes may be withdrawn individually through `PscRuntimeSelection.ReleaseGraph`; live importing scopes prevent withdrawal, and retired coordinates are never reused. Previously cached scope witnesses refuse subsequent operations rather than silently reacquiring a different semantic graph. A resident scope cannot import an authoring descriptor graph. ScriptType.dll remains independent of SMA; only the compiler-side adapter consumes AST evidence. Structural contracts can be erased at build time or retained as typed descriptors with revocable role bindings.
 - **Evidence:** differential tests, structural lint, Guard, non-loading binary queries and coverage. An observed call is not a universal binding proof; an ABI check is not a proof of arithmetic equivalence.
 
@@ -44149,7 +45990,7 @@ function Read-Piece{
         return $word
     }
     if($kind -eq 123){return Read-Script $reader}
-    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064 -and $kind -ne 1036){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or parentheses.'}
+    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064 -and $kind -ne 1036 -and $kind -ne 1065){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or parentheses.'}
     return Read-Primary $reader
 }
 function Get-StageName{
@@ -45840,8 +47681,11 @@ function Add-Of{
     }
     if(Test-Object $type){return 0}
     if(Test-AnyArray $type){
-        # Arrays have the kinds from 5 to 12.
+        # Arrays have the kinds from 5 to 12, and say behind that of what. A text has such a kind too and nothing behind it.
         $null=Add-Kind $draft
+        $null=Add-Constant $draft 1 256L
+        $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+        $null=Add-Step $draft 'jb' 0 0 0L 5 $other
         $null=Add-Constant $draft 1 255L
         $null=Add-Step $draft 'and64' 2 1 0L 0 0
         $null=Add-Step $draft 'add64-imm8' 2 0 (-5L) 0 0
@@ -49096,7 +50940,7 @@ function Add-StageStart{
         return 1
     }
     if($stage.Name -eq 'Sort-Object'){
-        if(-not (Test-Options $draft $stage ([string[]]@('Property','Descending')))){return 0}
+        if(-not (Test-Options $draft $stage ([string[]]@('Property','Descending','Unique')))){return 0}
         $flow.List=Add-Rack $draft $stage
         if($null -ne (Find-Option $stage 'Property' 0)){$flow.Keys=Add-Rack $draft $stage}
         return 1
@@ -49116,6 +50960,62 @@ function New-Asked{
     [ScriptNode]$member=New-Node 'Member' $given.From $given.Size
     $member.Name=$given.Name;$member.First=New-Item $given
     return $member
+}
+function Get-SortKey{
+    # What Sort-Object goes by in this place, as it is written, or nothing.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$stage,[int]$place)
+    [ScriptNode]$by=Find-Option $stage 'Property' 0
+    if($null -eq $by){return $null}
+    if(-not ($by.Form -ceq 'List')){if($place -eq 0){return $by};return $null}
+    [ScriptNode]$at=$by.First
+    for([int]$i=0;$i -lt $place -and $null -ne $at;$i++){$at=$at.Next}
+    if($null -eq $at){return $null}
+    return $at.First
+}
+
+function Get-SortPart{
+    # What a key that is a table has under this name.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$table,[string]$name)
+    [ScriptNode]$pair=$table.First
+    while($null -ne $pair){
+        if($pair.First.Name.Length -ne 0 -and $pair.First.Name.Length -le $name.Length){if($pair.First.Name -eq (Get-Part $name 0 $pair.First.Name.Length)){return $pair.Second}}
+        $pair=$pair.Next
+    }
+    return $null
+}
+
+function Get-SortWays{
+    # 1 when alike values stay once, and from 256 on a bit for each key that goes from the last to the first.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$stage)
+    [int]$ways=0
+    if($null -ne (Find-Option $stage 'Unique' 9)){$ways=1}
+    [bool]$all=$null -ne (Find-Option $stage 'Descending' 9)
+    if($all){$ways=$ways+256}
+    for([int]$i=0;$i -lt 17;$i++){
+        [ScriptNode]$key=Get-SortKey $stage $i
+        if($null -eq $key){break}
+        if($i -eq 16){$null=Set-DraftFault $draft $stage 'Sort-Object takes up to 16 properties here.';return 0}
+        [bool]$down=$all
+        if($key.Form -ceq 'Table'){
+            for([int]$turn=0;$turn -lt 2;$turn++){
+                [string]$word='Descending'
+                if($turn -eq 1){$word='Ascending'}
+                [ScriptNode]$says=Get-SortPart $key $word
+                if($null -eq $says){continue}
+                [bool]$yes=$says.Form -ceq 'Number' -and $says.Value -ne 0L
+                if(-not ($says.Form -ceq 'Number')){$null=Set-DraftFault $draft $says 'Sort-Object takes $true or $false for the direction of a property here.';return 0}
+                $down=$yes
+                if($word -ceq 'Ascending'){$down=-not $yes}
+            }
+        }
+        [int]$bit=256 -shl $i
+        $ways=$ways -band (-1-$bit)
+        if($down){$ways=$ways -bor $bit}
+    }
+    return $ways
 }
 function Add-Stage{
     # What a command does with a value, which $_ is now.
@@ -49154,8 +51054,14 @@ function Add-Stage{
     }
     elseif($stage.Name -eq 'Select-Object'){$null=Add-Selected $draft $stage $flow}
     elseif($stage.Name -eq 'Sort-Object'){
-        [ScriptNode]$by=Find-Option $stage 'Property' 0
-        if($null -ne $by){
+        for([int]$n=0;$n -lt 16 -and $draft.Fault.Length -eq 0;$n++){
+            [ScriptNode]$by=Get-SortKey $stage $n
+            if($null -eq $by){break}
+            if($by.Form -ceq 'Table'){
+                [ScriptNode]$asks=Get-SortPart $by 'Expression'
+                if($null -eq $asks){$null=Set-DraftFault $draft $by 'The table of a property needs an Expression.';break}
+                $by=$asks
+            }
             [ScriptTypeReference]$kind=$null
             if($by.Form -ceq 'Variable'){
                 [ScriptNode]$run=New-Node 'Run' $by.From $by.Size
@@ -49329,9 +51235,7 @@ function Add-StageEnd{
         }
         $null=Add-Gotten $draft $stage $flow.List 'cut'
         [int]$all=Keep-Value $draft
-        [int]$turned=-1
-        if($null -ne (Find-Option $stage 'Descending' 9)){$turned=-2}
-        $null=Add-ObjectWork $draft $stage 'sorted' $all $keys $turned
+        $null=Add-ObjectWork $draft $stage 'sorted' $all $keys (-1-(Get-SortWays $draft $stage))
         $null=Add-Values $draft $stage
     }
     $draft.Flow=$before
@@ -50667,6 +52571,28 @@ function Add-Isa{
     $null=Convert-Kind $draft $node.First (Add-Expression $draft $node.First) $object ''
     if($draft.Fault.Length -ne 0){return $null}
     $null=Add-Settle $draft
+    [ScriptTypeReference]$type=$node.Second.Type
+    if((Get-ClrTitle $draft.Shell $type) -ceq 'System.Array'){$type=New-ClrType 'array'}
+    [bool]$plain=(Test-Type $type ([ScriptTypeReferenceKind]::Text)) -or (Test-AnyArray $type)
+    if(-not $plain -and -not (Test-Reference $type) -and -not (Test-Struct $type)){$plain=$null -ne (Get-Box $draft.Shell $type)}
+    if(-not $plain -and (Test-Definition $type) -and -not (Test-Interface $type) -and (Test-Reference $type)){$plain=-not (Get-ClrTitle $draft.Shell $type).StartsWith('System.',[StringComparison]::Ordinal)}
+    if($plain){
+        # What stands in the object says it.
+        [int]$other=New-Label $draft
+        [int]$done=New-Label $draft
+        [long]$is=1L
+        if($node.Name -ceq 'isnot'){$is=0L}
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+        $null=Add-Of $draft $node $type $other
+        $null=Add-Constant $draft 0 $is
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $other
+        $null=Add-Constant $draft 0 (1L-$is)
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $draft.Depth=$base
+        return $truth
+    }
     [int]$kept=Keep-Value $draft
     $null=Add-ObjectWork $draft $node 'isa' $kept (-1) (-1-(Get-TypeCode $draft.Shell $node.Second.Type))
     $null=Convert-Kind $draft $node $object $truth ''
@@ -52167,6 +54093,1662 @@ function Set-Flags{
     }
     return 1
 }
+function New-TypeScriptType{
+    [OutputType([TypeScriptType])]
+    param([string]$form)
+    [TypeScriptType]$type=[TypeScriptType]::new()
+    $type.Form=$form;$type.Shape=-1
+    return $type
+}
+
+function Set-TypeScriptFault{
+    # Reading stops here. The answer is nothing.
+    [OutputType([ScriptNode])]
+    param([TypeScriptText]$from,[string]$message)
+    if($from.Fault.Length -eq 0){$from.Fault=$message;$from.FaultAt=$from.From[$from.At];$from.FaultSize=$from.Size[$from.At]}
+    return $null
+}
+
+function Get-MarkSize{
+    # How many letters the mark takes that begins here: the longest one that TypeScript has.
+    [OutputType([int])]
+    param([string]$text,[int]$at)
+    if($at+3 -le $text.Length){[string]$three=Get-Part $text $at 3;foreach($mark in '===','!==','...','**=','<<=','>>=','&&=','||=','??='){if($three -ceq $mark){return 3}}}
+    if($at+2 -gt $text.Length){return 1}
+    [string]$two=Get-Part $text $at 2
+    foreach($mark in '=>','==','!=','<=','>=','&&','||','??','?.','++','--','+=','-=','*=','/=','%=','**'){if($two -ceq $mark){return 2}}
+    return 1
+}
+
+function Test-WordUnit{
+    # Whether a letter belongs to a word: a to z, a digit, _, $ and everything beyond ASCII.
+    [OutputType([bool])]
+    param([int]$unit)
+    if($unit -ge 128){return $true}
+    [int]$small=$unit -bor 32
+    return ($small -ge 97 -and $small -le 122) -or ($unit -ge 48 -and $unit -le 57) -or $unit -eq 95 -or $unit -eq 36
+}
+
+function Open-TypeScript{
+    # The words and marks of a text. What stands between tags of TSX is read the same way and only matters where something names it.
+    [OutputType([TypeScriptText])]
+    param([string]$path,[string]$text)
+    [TypeScriptText]$from=[TypeScriptText]::new()
+    $from.Path=$path;$from.Text=$text;$from.Fault=''
+    $from.Words=[string[]]::new(256);$from.Form=[int[]]::new(256);$from.From=[int[]]::new(256);$from.Size=[int[]]::new(256)
+    $from.Shapes=[Collections.Generic.List[TypeScriptShape]]::new();$from.Functions=[Collections.Generic.List[TypeScriptFunction]]::new()
+    [int]$at=0
+    [int]$count=0
+    while($true){
+        while($at -lt $text.Length){if([int]$text[$at] -gt 32 -and [int]$text[$at] -ne 65279){break};$at++}
+        [int]$unit=Get-Unit $text $at
+        [int]$after=Get-Unit $text ($at+1)
+        if($unit -eq 47 -and $after -eq 47){while($at -lt $text.Length -and (Get-Unit $text $at) -ne 10){$at++};continue}
+        if($unit -eq 47 -and $after -eq 42){
+            $at=$at+2
+            while($at -lt $text.Length -and -not ((Get-Unit $text $at) -eq 42 -and (Get-Unit $text ($at+1)) -eq 47)){$at++}
+            $at=$at+2
+            continue
+        }
+        if($count -eq $from.Form.Length){
+            [string[]]$words=[string[]]::new(2*$count)
+            for([int]$i=0;$i -lt $count;$i++){$words[$i]=$from.Words[$i]}
+            $from.Words=$words;$from.Form=Get-Longer $from.Form;$from.From=Get-Longer $from.From;$from.Size=Get-Longer $from.Size
+        }
+        [int]$form=0
+        [int]$end=$at
+        if($at -ge $text.Length){$at=$text.Length;$end=$at}
+        elseif(($unit -ge 48 -and $unit -le 57) -or ($unit -eq 46 -and $after -ge 48 -and $after -le 57)){
+            # 1, 0.5, .5, 1e3 and 1e-3.
+            $form=2
+            while((Test-WordUnit (Get-Unit $text $end)) -or (Get-Unit $text $end) -eq 46 -or ((Get-Unit $text $end) -in 43,45 -and ((Get-Unit $text ($end-1)) -bor 32) -eq 101)){$end++}
+        }
+        elseif(Test-WordUnit $unit){$form=1;while(Test-WordUnit (Get-Unit $text $end)){$end++}}
+        elseif($unit -eq 39 -or $unit -eq 34 -or $unit -eq 96){
+            $end=$at+1
+            while($end -lt $text.Length -and (Get-Unit $text $end) -ne $unit -and ($unit -eq 96 -or (Get-Unit $text $end) -ne 10)){if((Get-Unit $text $end) -eq 92){$end++};$end++}
+            # One that never ends is a letter in the text of a page.
+            if((Get-Unit $text $end) -eq $unit){$form=3;$end++}else{$form=4;$end=$at+1}
+        }
+        else{$form=4;$end=$at+(Get-MarkSize $text $at)}
+        $from.Form[$count]=$form;$from.From[$count]=$at;$from.Size[$count]=$end-$at;$from.Words[$count]=Get-Part $text $at ($end-$at)
+        $count++
+        if($form -eq 0){break}
+        $at=$end
+    }
+    $from.Count=$count
+    return $from
+}
+
+function Test-Here{
+    # Whether this word or mark stands here.
+    [OutputType([bool])]
+    param([TypeScriptText]$from,[string]$word)
+    return $from.Form[$from.At] -ne 3 -and $from.Words[$from.At] -ceq $word
+}
+
+function Read-Here{
+    # Go on behind this word or mark, or say that it belongs here.
+    [OutputType([bool])]
+    param([TypeScriptText]$from,[string]$word)
+    if($from.Fault.Length -ne 0){return $false}
+    if(-not (Test-Here $from $word)){$null=Set-TypeScriptFault $from ('Here belongs '+$word);return $false}
+    $from.At=$from.At+1
+    return $true
+}
+
+function Find-Behind{
+    # The token behind the bracket that closes the one here.
+    [OutputType([int])]
+    param([TypeScriptText]$from,[int]$at)
+    [int]$depth=0
+    for([int]$i=$at;$i -lt $from.Count;$i++){
+        if($from.Form[$i] -ne 4){continue}
+        [int]$unit=[int]$from.Words[$i][0]
+        if($unit -eq 40 -or $unit -eq 91 -or $unit -eq 123){$depth++}
+        if($unit -eq 41 -or $unit -eq 93 -or $unit -eq 125){$depth--;if($depth -eq 0){return $i+1}}
+    }
+    return $from.Count-1
+}
+
+function Find-TypeScriptShape{
+    # The place of the shape of this name. It is read when something names it first.
+    [OutputType([int])]
+    param([TypeScriptText]$from,[string]$name)
+    for([int]$i=0;$i -lt $from.Shapes.Count;$i++){if($from.Shapes[$i].Name -ceq $name){return $i}}
+    for([int]$i=0;$i -lt $from.Count-2;$i++){
+        if($from.Form[$i] -ne 1 -or $from.Form[$i+1] -ne 1 -or -not ($from.Words[$i+1] -ceq $name)){continue}
+        [string]$word=$from.Words[$i]
+        if(-not ($word -ceq 'class' -or $word -ceq 'interface' -or $word -ceq 'type')){continue}
+        [int]$open=$i+2
+        if($word -ceq 'type' -and $from.Words[$open] -ceq '='){$open++}
+        if(-not ($from.Words[$open] -ceq '{')){continue}
+        return Read-TypeScriptShape $from $name $open
+    }
+    return -1
+}
+
+function Read-TypeScriptShape{
+    # { x: number; id?: string; method(): void } from its bracket on. Methods are passed over: only members with a type are asked for.
+    [OutputType([int])]
+    param([TypeScriptText]$from,[string]$name,[int]$open)
+    [int]$back=$from.At
+    [int]$end=(Find-Behind $from $open)-1
+    [TypeScriptShape]$shape=[TypeScriptShape]::new()
+    $shape.Name=$name;$shape.Members=[string[]]::new(256);$shape.Types=[TypeScriptType[]]::new(256)
+    [int]$place=$from.Shapes.Count
+    $from.Shapes.Add($shape)
+    $from.At=$open+1
+    while($from.At -lt $end -and $from.Fault.Length -eq 0){
+        while($from.Words[$from.At] -cin 'public','private','protected','readonly','declare',';',','){$from.At=$from.At+1}
+        if($from.At -ge $end){break}
+        [string]$word=$from.Words[$from.At]
+        [bool]$plain=$from.Form[$from.At] -eq 1 -and $shape.Count -lt 256
+        $from.At=$from.At+1
+        [bool]$may=Test-Here $from '?'
+        if($may -or (Test-Here $from '!')){$from.At=$from.At+1}
+        if($plain -and (Test-Here $from ':')){
+            $from.At=$from.At+1
+            $shape.Members[$shape.Count]=$word
+            [TypeScriptType]$type=Read-TypeScriptType $from
+            if($from.Fault.Length -ne 0){
+                # A member of a type that is not known here only matters when something asks for it.
+                $from.Fault='';$type=New-TypeScriptType 'unknown'
+            }
+            if($may){$type.Nothing=$true}
+            $shape.Types[$shape.Count]=$type
+            $shape.Count=$shape.Count+1
+        }
+        # On to the next member: the value that this one begins with, or the body of a method.
+        while($from.At -lt $end){
+            [string]$mark=$from.Words[$from.At]
+            if($from.Form[$from.At] -eq 4 -and ($mark -ceq '{' -or $mark -ceq '(' -or $mark -ceq '[')){
+                $from.At=Find-Behind $from $from.At
+                if($mark -ceq '{'){break}
+                continue
+            }
+            if($from.Form[$from.At] -eq 4 -and ($mark -ceq ';' -or $mark -ceq ',')){break}
+            $from.At=$from.At+1
+        }
+    }
+    $from.At=$back
+    return $place
+}
+
+function Read-TypeScriptType{
+    # number, boolean, string, a shape, any of them with [] behind it, and | null.
+    [OutputType([TypeScriptType])]
+    param([TypeScriptText]$from)
+    [TypeScriptType]$type=$null
+    [bool]$nothing=$false
+    while($from.Fault.Length -eq 0){
+        [TypeScriptType]$one=$null
+        [string]$word=$from.Words[$from.At]
+        if($from.Form[$from.At] -eq 1){
+            if($word -cin 'boolean','string','void'){$one=New-TypeScriptType $word;$from.At=$from.At+1}
+            elseif((':'+$word) -ceq ':number'){$one=New-TypeScriptType 'Number';$from.At=$from.At+1}
+            elseif($word -ceq 'null' -or $word -ceq 'undefined'){$nothing=$true;$from.At=$from.At+1}
+            elseif($word -ceq 'Array' -and $from.Words[$from.At+1] -ceq '<'){
+                $from.At=$from.At+2
+                $one=New-TypeScriptType 'array'
+                $one.Element=Read-TypeScriptType $from
+                $null=Read-Here $from '>'
+            }
+            else{
+                [int]$shape=Find-TypeScriptShape $from $word
+                if($shape -lt 0){$null=Set-TypeScriptFault $from ('The type '+$word+' is not known here.');return $null}
+                $one=New-TypeScriptType 'shape';$one.Shape=$shape
+                $from.At=$from.At+1
+                if(Test-Here $from '<'){$null=Set-TypeScriptFault $from 'A type with types of its own is not ready yet.';return $null}
+            }
+        }
+        elseif($word -ceq '('){$from.At=$from.At+1;$one=Read-TypeScriptType $from;$null=Read-Here $from ')'}
+        elseif($word -ceq '{'){
+            $one=New-TypeScriptType 'shape'
+            [int]$open=$from.At
+            $one.Shape=Read-TypeScriptShape $from ('{'+(Get-NumberText ([long]$open))+'}') $open
+            $from.At=Find-Behind $from $open
+        }
+        else{$null=Set-TypeScriptFault $from 'This type is not ready yet.';return $null}
+        while($from.Fault.Length -eq 0 -and $null -ne $one -and (Test-Here $from '[') -and $from.Words[$from.At+1] -ceq ']'){
+            [TypeScriptType]$many=New-TypeScriptType 'array'
+            $many.Element=$one;$one=$many
+            $from.At=$from.At+2
+        }
+        if($null -ne $one){
+            if($null -ne $type){$null=Set-TypeScriptFault $from 'One of several types is not ready yet, but for one and null.';return $null}
+            $type=$one
+        }
+        if(-not (Test-Here $from '|')){break}
+        $from.At=$from.At+1
+    }
+    if($from.Fault.Length -ne 0){return $null}
+    if($null -eq $type){$type=New-TypeScriptType 'null'}
+    if($nothing){
+        # The same type may stand elsewhere without null.
+        [TypeScriptType]$own=New-TypeScriptType $type.Form
+        $own.Shape=$type.Shape;$own.Element=$type.Element;$own.Nothing=$true
+        return $own
+    }
+    return $type
+}
+
+function Get-TypeScriptWord{
+    # A type as TypeScript writes it.
+    [OutputType([string])]
+    param([TypeScriptText]$from,[TypeScriptType]$type)
+    [string]$word=$type.Form
+    if($type.Form -ceq 'Number'){$word=Get-Part ':number' 1 6}
+    if($type.Form -ceq 'array'){$word=(Get-TypeScriptWord $from $type.Element)+'[]'}
+    if($type.Form -ceq 'shape'){$word=$from.Shapes[$type.Shape].Name;if([int]$word[0] -eq 123){$word='{ }'}}
+    if($type.Nothing -and -not ($type.Form -ceq 'null')){$word=$word+' | null'}
+    return $word
+}
+
+function Test-SameTypeScript{
+    # Whether a value of the second type may stand where the first one is asked for.
+    [OutputType([bool])]
+    param([TypeScriptType]$to,[TypeScriptType]$value)
+    if($value.Form -ceq 'null'){return $to.Nothing -or $to.Form -ceq 'null'}
+    if($value.Nothing -and -not $to.Nothing){return $false}
+    if(-not ($to.Form -ceq $value.Form)){return $false}
+    if($to.Form -ceq 'shape'){return $to.Shape -eq $value.Shape -and ($null -eq $to.Class -or $null -eq $value.Class -or (Test-SameType $to.Class $value.Class))}
+    if($to.Form -ceq 'array'){return (Test-SameTypeScript $to.Element $value.Element) -and (Test-SameTypeScript $value.Element $to.Element)}
+    return $true
+}
+
+function Get-TypeScriptReference{
+    # The type that a value has here. A shape is the class that has it.
+    [OutputType([ScriptTypeReference])]
+    param([TypeScriptType]$type)
+    if($type.Form -ceq 'Number'){return New-Type ([ScriptTypeReferenceKind]::F64)}
+    if($type.Form -ceq 'boolean'){return New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($type.Form -ceq 'string'){return New-Type ([ScriptTypeReferenceKind]::Text)}
+    if($type.Form -ceq 'void'){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
+    if($type.Form -ceq 'array'){[ScriptTypeReference]$element=Get-TypeScriptReference $type.Element;if($null -eq $element){return $null};return New-ListType $element}
+    return $type.Class
+}
+
+function Join-TypeScriptClass{
+    # The same type, for a value of this class.
+    [OutputType([TypeScriptType])]
+    param([TypeScriptType]$type,[ScriptTypeReference]$class)
+    if(-not ($type.Form -cin 'shape','array') -or $null -eq $class){return $type}
+    [TypeScriptType]$own=New-TypeScriptType $type.Form
+    $own.Shape=$type.Shape;$own.Nothing=$type.Nothing
+    if($type.Form -ceq 'shape'){$own.Class=$class}else{$own.Element=Join-TypeScriptClass $type.Element $class}
+    return $own
+}
+
+function Get-TypeScriptInner{
+    # The shape in an array, or in an array of them, or the type itself.
+    [OutputType([TypeScriptType])]
+    param([TypeScriptType]$type)
+    while($type.Form -ceq 'array'){$type=$type.Element}
+    return $type
+}
+
+function New-Piece{
+    # A construct for the place that is being read.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[string]$form,[int]$token)
+    [TypeScriptText]$from=$pass.Text
+    [int]$last=$from.At-1
+    if($last -lt $token){$last=$token}
+    return New-Node $form $from.From[$token] ($from.From[$last]+$from.Size[$last]-$from.From[$token])
+}
+
+function New-Whole{
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[int]$value)
+    [ScriptNode]$node=New-Node 'Number' $near.From $near.Size
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::I32);$node.Value=[long]$value
+    return $node
+}
+
+function New-Real{
+    # A number of TypeScript, by its bits.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[long]$bits)
+    [ScriptNode]$node=New-Node 'Number' $near.From $near.Size
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::F64);$node.Value=$bits
+    return $node
+}
+
+function New-Truth{
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[bool]$value)
+    [ScriptNode]$node=New-Node 'Number' $near.From $near.Size
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::Bool)
+    if($value){$node.Value=1L}
+    return $node
+}
+
+function New-Use{
+    # The value of a variable.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name)
+    [ScriptNode]$node=New-Node 'Variable' $near.From $near.Size
+    $node.Name=$name
+    return $node
+}
+
+function New-Both{
+    # An operator between two values.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[ScriptNode]$left,[ScriptNode]$right)
+    [ScriptNode]$node=New-Node 'Binary' $near.From $near.Size
+    $node.Name=$name;$node.First=$left;$node.Second=$right
+    return $node
+}
+
+function New-Store{
+    # Give a variable a value.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[ScriptNode]$value,[ScriptTypeReference]$type)
+    [ScriptNode]$node=New-Node 'Assign' $near.From $near.Size
+    $node.Name=$name;$node.First=$value;$node.Type=$type
+    return $node
+}
+
+function New-Step{
+    # Add one to a whole number.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name)
+    return New-Store $near $name (New-Both $near 'add' (New-Use $near $name) (New-Whole $near 1)) $null
+}
+
+function New-Part{
+    # An element of an array that a variable holds, at the whole number that another one holds.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[string]$at)
+    [ScriptNode]$node=New-Node 'Index' $near.From $near.Size
+    $node.First=New-Use $near $name;$node.Second=New-Use $near $at
+    return $node
+}
+
+function New-Size{
+    # How many elements the array has that a variable holds.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name)
+    [ScriptNode]$node=New-Node 'Member' $near.From $near.Size
+    $node.Name='Length';$node.First=New-Use $near $name
+    return $node
+}
+
+function New-Loop{
+    # Repeat while this holds. The step comes after each round, also after a continue.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptNode]$holds,[ScriptNode]$step,[ScriptNode]$body)
+    [ScriptNode]$node=New-Node 'For' $near.From $near.Size
+    $node.Second=$holds;$node.Third=$step;$node.Fourth=$body
+    return $node
+}
+
+function New-When{
+    # One block or the other.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptNode]$holds,[ScriptNode]$yes,[ScriptNode]$no)
+    [ScriptNode]$node=New-Node 'If' $near.From $near.Size
+    $node.First=$holds;$node.Second=$yes;$node.Third=$no
+    if($null -eq $yes){$node.Second=New-Node 'Nothing' $near.From 0}
+    return $node
+}
+
+function New-Answer{
+    # Return this. An array goes as a whole.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptNode]$value,[bool]$whole)
+    [ScriptNode]$node=New-Node 'GiveBack' $near.From $near.Size
+    $node.First=$value
+    if($whole){$node.Name=','}
+    return $node
+}
+
+function Join-Pieces{
+    # One statement behind another. The answer is the first of all.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$first,[ScriptNode]$next)
+    if($null -eq $first){return $next}
+    [ScriptNode]$last=$first
+    while($null -ne $last.Next){$last=$last.Next}
+    $last.Next=$next
+    return $first
+}
+
+function Add-TypeScriptName{
+    # A new variable. The answer is its name here.
+    [OutputType([string])]
+    param([TypeScriptPass]$pass,[string]$name,[TypeScriptType]$type,[bool]$changes)
+    $pass.Made=$pass.Made+1
+    [string]$own=$name+'#'+(Get-NumberText ([long]$pass.Made))
+    $pass.Names.Add($name);$pass.Own.Add($own);$pass.Types.Add($type);$pass.Changes.Add($changes)
+    return $own
+}
+
+function Find-TypeScriptName{
+    # The place of the variable of this name, the innermost one, or -1.
+    [OutputType([int])]
+    param([TypeScriptPass]$pass,[string]$name)
+    for([int]$i=$pass.Names.Count-1;$i -ge 0;$i--){
+        if(-not ($pass.Names[$i] -ceq $name)){continue}
+        if($i -lt $pass.Floor -and -not $pass.Taken.Contains($i)){$pass.Taken.Add($i)}
+        return $i
+    }
+    return -1
+}
+
+function Close-TypeScriptNames{
+    # The variables of a block end with it.
+    [OutputType([int])]
+    param([TypeScriptPass]$pass,[int]$count)
+    while($pass.Names.Count -gt $count){
+        [int]$last=$pass.Names.Count-1
+        $pass.Names.RemoveAt($last);$pass.Own.RemoveAt($last);$pass.Types.RemoveAt($last);$pass.Changes.RemoveAt($last)
+    }
+    return 0
+}
+
+function Add-TypeScriptNeed{
+    # The function asks for a member of a shape.
+    [OutputType([int])]
+    param([TypeScriptFunction]$function,[int]$shape,[int]$member,[int]$reads,[int]$writes)
+    [Collections.Generic.List[int]]$needs=$function.Needs
+    for([int]$i=0;$i -lt $needs.Count;$i=$i+4){
+        if($needs[$i] -eq $shape -and $needs[$i+1] -eq $member){
+            if($reads -ne 0){$needs[$i+2]=1}
+            if($writes -ne 0){$needs[$i+3]=1}
+            return 0
+        }
+    }
+    $needs.Add($shape);$needs.Add($member);$needs.Add($reads);$needs.Add($writes)
+    return 0
+}
+
+function Join-TypeScriptNeeds{
+    # The function asks for all of these too.
+    [OutputType([int])]
+    param([TypeScriptFunction]$function,[Collections.Generic.List[int]]$more)
+    for([int]$i=0;$i -lt $more.Count;$i=$i+4){$null=Add-TypeScriptNeed $function $more[$i] $more[$i+1] $more[$i+2] $more[$i+3]}
+    return 0
+}
+
+function Read-TypeScriptMember{
+    # What stands behind a point. The class may hold a number in fewer bits than TypeScript has, and it is one of TypeScript from here on.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[ScriptNode]$of,[int]$start,[bool]$writes)
+    [TypeScriptText]$from=$pass.Text
+    [TypeScriptType]$holder=$pass.Type
+    [string]$name=$from.Words[$from.At]
+    if($from.Form[$from.At] -ne 1){return Set-TypeScriptFault $from 'The name of a member belongs here.'}
+    if($holder.Nothing){return Set-TypeScriptFault $from 'This may be null.'}
+    if($holder.Form -ceq 'array' -and ('.'+$name) -ceq '.length'){
+        $from.At=$from.At+1
+        [ScriptNode]$size=New-Piece $pass 'Member' $start
+        $size.Name='Length';$size.First=$of
+        [ScriptNode]$number=New-Piece $pass 'Cast' $start
+        $number.Type=New-Type ([ScriptTypeReferenceKind]::F64);$number.First=$size
+        $pass.Type=New-TypeScriptType 'Number'
+        return $number
+    }
+    if(-not ($holder.Form -ceq 'shape')){return Set-TypeScriptFault $from ('A '+(Get-TypeScriptWord $from $holder)+' has no '+$name+' that is ready here.')}
+    [TypeScriptShape]$shape=$from.Shapes[$holder.Shape]
+    [int]$place=-1
+    for([int]$i=0;$i -lt $shape.Count;$i++){if($shape.Members[$i] -ceq $name){$place=$i}}
+    if($place -lt 0){return Set-TypeScriptFault $from ($shape.Name+' has no member '+$name+'.')}
+    [TypeScriptType]$type=$shape.Types[$place]
+    if(-not ($type.Form -cin 'Number','boolean','string') -or $type.Nothing){return Set-TypeScriptFault $from ('A member of this type is not ready yet.')}
+    $from.At=$from.At+1
+    [int]$reads=1
+    [int]$gives=0
+    if($writes){$reads=0;$gives=1}
+    $null=Add-TypeScriptNeed $pass.Function $holder.Shape $place $reads $gives
+    [ScriptNode]$node=New-Piece $pass 'Member' $start
+    $node.First=$of;$node.Name=$name
+    $pass.Type=$type
+    if($null -eq $pass.Classes){return $node}
+    [ScriptTypeMember]$own=Find-ShapeMember $pass.Shell $holder.Class $name
+    if($null -eq $own){return Set-TypeScriptFault $from ('The class has no '+$name+'.')}
+    $node.Name=$own.Name
+    if($writes -or -not ($type.Form -ceq 'Number') -or (Test-Type $own.ResultReference ([ScriptTypeReferenceKind]::F64))){return $node}
+    [ScriptNode]$wide=New-Piece $pass 'Cast' $start
+    $wide.Type=New-Type ([ScriptTypeReferenceKind]::F64);$wide.First=$node
+    return $wide
+}
+
+function Find-ShapeMember{
+    # The member of a class that a shape asks for: the one that is written the same, or the only one but for large and small letters.
+    [OutputType([ScriptTypeMember])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$class,[string]$name)
+    [ScriptDefinition]$definition=Get-Definition $shell $class
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($definition.Members[$i].Name -ceq $name){return $definition.Members[$i]}}
+    [int]$at=Find-Field $definition.Members $definition.Members.Length $name
+    if($at -lt 0){return $null}
+    return $definition.Members[$at]
+}
+
+function Read-TypeScriptGiven{
+    # The values in the parentheses of a call. Each is a construct, and its type stands at the same place in $types.
+    [OutputType([Collections.Generic.List[ScriptNode]])]
+    param([TypeScriptPass]$pass,[Collections.Generic.List[TypeScriptType]]$types)
+    [TypeScriptText]$from=$pass.Text
+    [Collections.Generic.List[ScriptNode]]$values=[Collections.Generic.List[ScriptNode]]::new()
+    $null=Read-Here $from '('
+    while($from.Fault.Length -eq 0 -and -not (Test-Here $from ')')){
+        $values.Add((Read-TypeScriptValue $pass 0))
+        $types.Add($pass.Type)
+        if(-not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    $null=Read-Here $from ')'
+    return $values
+}
+
+function New-Asking{
+    # A call of a function by its name here, with these values.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[Collections.Generic.List[ScriptNode]]$values)
+    [ScriptNode]$node=New-Node 'Call' $near.From $near.Size
+    $node.Name=$name
+    [ScriptNode]$last=$null
+    for([int]$i=0;$i -lt $values.Count;$i++){
+        [ScriptNode]$argument=New-Argument $last $values[$i]
+        if($null -eq $last){$node.First=$argument}
+        $last=$argument
+    }
+    return $node
+}
+
+function Read-TypeScriptCall{
+    # A function of the same text, for the classes that are known here.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[int]$start)
+    [TypeScriptText]$from=$pass.Text
+    [string]$name=$from.Words[$start]
+    [TypeScriptFunction]$called=$null
+    for([int]$i=0;$i -lt $from.Functions.Count;$i++){if($from.Functions[$i].Name -ceq $name){$called=$from.Functions[$i]}}
+    if($null -eq $called){return Set-TypeScriptFault $from ('There is no function '+$name+' in this text.')}
+    if($called.Open){return Set-TypeScriptFault $from 'A function that calls itself is not ready yet.'}
+    [int]$back=$from.At
+    if($null -eq $called.Needs){$null=Find-TypeScriptNeeds $pass.Shell $from $called;$from.At=$back}
+    if($called.Fault.Length -ne 0){$from.Fault='';return Set-TypeScriptFault $from ($name+' stays out: '+$called.Fault)}
+    [Collections.Generic.List[TypeScriptType]]$types=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[ScriptNode]]$values=Read-TypeScriptGiven $pass $types
+    if($from.Fault.Length -ne 0){return $null}
+    if($values.Count -gt $called.Parameters.Length){return Set-TypeScriptFault $from ($name+' takes fewer values.')}
+    for([int]$i=0;$i -lt $called.Parameters.Length;$i++){
+        if($i -lt $values.Count){if(-not (Test-SameTypeScript $called.Types[$i] $types[$i])){return Set-TypeScriptFault $from ($name+' takes '+(Get-TypeScriptWord $from $called.Types[$i])+' as '+$called.Parameters[$i]+', and this is '+(Get-TypeScriptWord $from $types[$i])+'.')};continue}
+        if($called.Defaults[$i] -lt 0){return Set-TypeScriptFault $from ($name+' needs a value for '+$called.Parameters[$i]+'.')}
+        $values.Add((Read-TypeScriptDefault $pass $called $i))
+    }
+    # What it asks for, this one asks for too.
+    $null=Join-TypeScriptNeeds $pass.Function $called.Needs
+    [ScriptNode]$near=New-Piece $pass 'Call' $start
+    [string]$own=$name
+    $pass.Type=$called.Result
+    if($null -ne $pass.Classes){
+        [ScriptTypeReference[]]$classes=[ScriptTypeReference[]]::new($called.Types.Length)
+        for([int]$i=0;$i -lt $types.Count;$i++){$classes[$i]=(Get-TypeScriptInner $types[$i]).Class}
+        $back=$from.At
+        [int]$which=Get-TypeScriptPlace $pass.Shell $from $called $classes
+        $from.At=$back
+        if($which -lt 0){return $null}
+        $own=$pass.Shell.Functions[$called.Places[$which]].Name
+        $pass.Type=$called.Gives[$which]
+    }
+    return New-Asking $near $own $values
+}
+
+function Read-TypeScriptDefault{
+    # The value that a parameter has when nobody gives it one.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[TypeScriptFunction]$function,[int]$parameter)
+    [TypeScriptText]$from=$pass.Text
+    [int]$back=$from.At
+    $from.At=$function.Defaults[$parameter]
+    [int]$floor=$pass.Floor
+    # It sees no variable of whoever calls.
+    $pass.Floor=$pass.Names.Count
+    [ScriptNode]$value=Read-TypeScriptValue $pass 0
+    $pass.Floor=$floor
+    $from.At=$back
+    if($from.Fault.Length -ne 0){return $null}
+    if(-not ($value.Form -ceq 'Number')){return Set-TypeScriptFault $from 'Only a number, true or false may stand for a value that is left out.'}
+    return $value
+}
+
+function Read-TypeScriptMath{
+    # Math.max(a, b) and Math.min(a, b), as JavaScript has them: not a number wins, and 0 is more than -0.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[int]$start)
+    [TypeScriptText]$from=$pass.Text
+    [string]$name='.'+$from.Words[$from.At+1]
+    if(-not ($name -cin '.max','.min')){return Set-TypeScriptFault $from ('Math'+$name+' is not ready yet.')}
+    $from.At=$from.At+2
+    [Collections.Generic.List[TypeScriptType]]$types=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[ScriptNode]]$values=Read-TypeScriptGiven $pass $types
+    if($from.Fault.Length -ne 0){return $null}
+    for([int]$i=0;$i -lt $types.Count;$i++){if(-not ($types[$i].Form -ceq 'Number') -or $types[$i].Nothing){return Set-TypeScriptFault $from ('Math'+$name+' takes numbers.')}}
+    if($values.Count -lt 2){return Set-TypeScriptFault $from ('Math'+$name+' takes two numbers or more here.')}
+    [ScriptNode]$near=New-Piece $pass 'Call' $start
+    if($null -ne $pass.Classes){$null=Add-TypeScriptMath $pass.Shell $name}
+    [ScriptNode]$sum=$values[0]
+    for([int]$i=1;$i -lt $values.Count;$i++){
+        [Collections.Generic.List[ScriptNode]]$two=[Collections.Generic.List[ScriptNode]]::new()
+        $two.Add($sum);$two.Add($values[$i])
+        $sum=New-Asking $near ('#Math'+$name) $two
+    }
+    $pass.Type=New-TypeScriptType 'Number'
+    return $sum
+}
+
+function New-Taking{
+    # A parameter of a function that is made here, behind another one.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$before,[string]$name,[ScriptTypeReference]$type)
+    [ScriptNode]$parameter=New-Node 'Parameter' 0 0
+    $parameter.Name=$name;$parameter.Type=$type
+    if($null -ne $before){$before.Next=$parameter}
+    return $parameter
+}
+
+function Add-TypeScriptMath{
+    # The function behind Math.max or Math.min, once for the prompt.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$name)
+    if((Find-Function $shell ('#Math'+$name)) -ge 0){return 1}
+    [ScriptNode]$node=New-Node 'Function' 0 0
+    $node.Name='#Math'+$name
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::F64)
+    $node.First=New-Taking $null 'a' $node.Type
+    $null=New-Taking $node.First 'b' $node.Type
+    [string]$one='a'
+    [string]$two='b'
+    # Of two that are alike only 0 and -0 differ: 1 divided by the one below is below.
+    if($name -ceq '.min'){$one='b';$two='a'}
+    [ScriptNode]$all=New-When $node (New-Both $node 'ne' (New-Use $node 'a') (New-Use $node 'a')) (New-Answer $node (New-Use $node 'a') $false) $null
+    $null=Join-Pieces $all (New-When $node (New-Both $node 'ne' (New-Use $node 'b') (New-Use $node 'b')) (New-Answer $node (New-Use $node 'b') $false) $null)
+    $null=Join-Pieces $all (New-When $node (New-Both $node 'gt' (New-Use $node 'a') (New-Use $node 'b')) (New-Answer $node (New-Use $node $one) $false) $null)
+    $null=Join-Pieces $all (New-When $node (New-Both $node 'gt' (New-Use $node 'b') (New-Use $node 'a')) (New-Answer $node (New-Use $node $two) $false) $null)
+    [ScriptNode]$below=New-Both $node 'lt' (New-Both $node 'div' (New-Real $node 4607182418800017408L) (New-Use $node 'a')) (New-Real $node 0L)
+    $null=Join-Pieces $all (New-When $node $below (New-Answer $node (New-Use $node $two) $false) $null)
+    $null=Join-Pieces $all (New-Answer $node (New-Use $node $one) $false)
+    $node.Second=$all
+    $shell.Stay=1
+    return Add-Function $shell '' $node
+}
+
+function Read-TypeScriptMethod{
+    # items.filter(e => …) and items.sort((a, b) => …). The function in the parentheses becomes part of a loop.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[ScriptNode]$items,[int]$start)
+    [TypeScriptText]$from=$pass.Text
+    [TypeScriptType]$many=$pass.Type
+    [string]$name=$from.Words[$from.At]
+    if(-not ($name -cin 'filter','sort')){return Set-TypeScriptFault $from ('The method '+$name+' of an array is not ready yet.')}
+    if($many.Nothing){return Set-TypeScriptFault $from 'This may be null.'}
+    $from.At=$from.At+1
+    if(-not (Read-Here $from '(')){return $null}
+    [int]$arrow=$from.At
+    [int]$wants=1
+    if($name -ceq 'sort'){$wants=2}
+    [int]$floor=$pass.Floor
+    [Collections.Generic.List[int]]$taken=$pass.Taken
+    [int]$count=$pass.Names.Count
+    $pass.Floor=$count;$pass.Taken=[Collections.Generic.List[int]]::new()
+    # Its parameters: one name, or names in parentheses, each perhaps with a type.
+    [bool]$round=Test-Here $from '('
+    if($round){$from.At=$from.At+1}
+    [Collections.Generic.List[string]]$own=[Collections.Generic.List[string]]::new()
+    while($from.Fault.Length -eq 0){
+        if($from.Form[$from.At] -ne 1){$null=Set-TypeScriptFault $from 'The name of a parameter belongs here.';break}
+        [string]$word=$from.Words[$from.At]
+        $from.At=$from.At+1
+        if($round -and (Test-Here $from ':')){
+            $from.At=$from.At+1
+            [TypeScriptType]$said=Read-TypeScriptType $from
+            if($null -ne $said){if(-not (Test-SameTypeScript $said $many.Element)){$null=Set-TypeScriptFault $from 'The array holds something else.'}}
+        }
+        $own.Add((Add-TypeScriptName $pass $word $many.Element $true))
+        if(-not $round -or -not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    if($round){$null=Read-Here $from ')'}
+    if($from.Fault.Length -eq 0 -and $own.Count -ne $wants){$null=Set-TypeScriptFault $from ('A function with '+(Get-NumberText ([long]$wants))+' parameters belongs here.')}
+    $null=Read-Here $from '=>'
+    if($from.Fault.Length -eq 0 -and (Test-Here $from '{')){$null=Set-TypeScriptFault $from 'A function with statements is not ready yet as a value.'}
+    [ScriptNode]$value=$null
+    if($from.Fault.Length -eq 0){$value=Read-TypeScriptValue $pass 0}
+    if($from.Fault.Length -eq 0){
+        [string]$gives='boolean'
+        if($wants -eq 2){$gives='Number'}
+        if(-not ($pass.Type.Form -ceq $gives) -or $pass.Type.Nothing){$null=Set-TypeScriptFault $from ('This function has to give a '+(Get-TypeScriptWord $from (New-TypeScriptType $gives))+'.')}
+    }
+    $null=Read-Here $from ')'
+    [Collections.Generic.List[int]]$used=$pass.Taken
+    $pass.Floor=$floor;$pass.Taken=$taken
+    $null=Close-TypeScriptNames $pass $count
+    $pass.Type=$many
+    if($from.Fault.Length -ne 0){return $null}
+    [ScriptNode]$near=New-Piece $pass 'Call' $start
+    [Collections.Generic.List[ScriptNode]]$values=[Collections.Generic.List[ScriptNode]]::new()
+    $values.Add($items)
+    if($null -eq $pass.Classes){return New-Asking $near $name $values}
+    [ScriptNode]$node=New-Node 'Function' $near.From $near.Size
+    [ScriptTypeReference]$list=Get-TypeScriptReference $many
+    $pass.Shell.Scripts=$pass.Shell.Scripts+1
+    $node.Name='#'+$name+'.'+(Get-NumberText ([long]$pass.Shell.Scripts));$node.Type=$list
+    $node.First=New-Taking $null 'items' $list
+    [ScriptNode]$last=$node.First
+    # A variable from around it is one more value that it is given.
+    for([int]$i=0;$i -lt $used.Count;$i++){
+        [int]$at=$used[$i]
+        if($at -lt $pass.Floor -and -not $pass.Taken.Contains($at)){$pass.Taken.Add($at)}
+        $last=New-Taking $last $pass.Own[$at] (Get-TypeScriptReference $pass.Types[$at])
+        $values.Add((New-Use $near $pass.Own[$at]))
+    }
+    if($wants -eq 1){$node.Second=New-FilterBody $near $list $own[0] $value}else{$node.Second=New-SortBody $near $list $own[0] $own[1] $value}
+    if((Add-Function $pass.Shell $from.Text $node) -eq 0){return Set-TypeScriptFault $from 'This function does not compile.'}
+    return New-Asking $near $node.Name $values
+}
+
+function New-Room{
+    # An array for as many as a variable says.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptTypeReference]$list,[string]$count)
+    [ScriptNode]$node=New-Node 'NewObject' $near.From $near.Size
+    $node.Type=$list;$node.First=New-Use $near $count
+    return $node
+}
+
+function New-Move{
+    # to[toAt] = from[fromAt]
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$to,[string]$toAt,[string]$from,[string]$fromAt)
+    [ScriptNode]$node=New-Node 'Put' $near.From $near.Size
+    $node.First=New-Part $near $to $toAt;$node.Second=New-Part $near $from $fromAt
+    return $node
+}
+
+function New-FilterBody{
+    # The elements for which it holds, in a new array.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptTypeReference]$list,[string]$one,[ScriptNode]$holds)
+    [ScriptNode]$all=New-Store $near 'size' (New-Size $near 'items') $null
+    $null=Join-Pieces $all (New-Store $near 'kept' (New-Room $near $list 'size') $null)
+    $null=Join-Pieces $all (New-Store $near 'count' (New-Whole $near 0) $null)
+    $null=Join-Pieces $all (New-Store $near 'i' (New-Whole $near 0) $null)
+    [ScriptNode]$body=New-Store $near $one (New-Part $near 'items' 'i') $null
+    [ScriptNode]$keep=New-Node 'Put' $near.From $near.Size
+    $keep.First=New-Part $near 'kept' 'count';$keep.Second=New-Use $near $one
+    $null=Join-Pieces $keep (New-Step $near 'count')
+    $null=Join-Pieces $body (New-When $near $holds $keep $null)
+    $null=Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near 'i') (New-Use $near 'size')) (New-Step $near 'i') $body)
+    $null=Join-Pieces $all (New-Store $near 'last' (New-Room $near $list 'count') $null)
+    $null=Join-Pieces $all (New-Store $near 'i' (New-Whole $near 0) $null)
+    $null=Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near 'i') (New-Use $near 'count')) (New-Step $near 'i') (New-Move $near 'last' 'i' 'kept' 'i'))
+    return Join-Pieces $all (New-Answer $near (New-Use $near 'last') $true)
+}
+
+function New-SortBody{
+    # The same array in order, those that are alike as they came: runs of growing length are joined, the right front only when it is lower.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptTypeReference]$list,[string]$one,[string]$two,[ScriptNode]$order)
+    [ScriptNode]$all=New-Store $near 'size' (New-Size $near 'items') $null
+    $null=Join-Pieces $all (New-Store $near 'other' (New-Room $near $list 'size') $null)
+    $null=Join-Pieces $all (New-Store $near 'run' (New-Whole $near 1) $null)
+    # Which front is next.
+    [ScriptNode]$ask=New-Store $near $one (New-Part $near 'items' 'left') $null
+    $null=Join-Pieces $ask (New-Store $near $two (New-Part $near 'items' 'right') $null)
+    $null=Join-Pieces $ask (New-Store $near 'take' (New-Both $near 'gt' $order (New-Real $near 0L)) $null)
+    [ScriptNode]$pick=New-Store $near 'take' (New-Both $near 'ge' (New-Use $near 'left') (New-Use $near 'middle')) $null
+    [ScriptNode]$fronts=New-Both $near 'and' (New-Both $near 'lt' (New-Use $near 'left') (New-Use $near 'middle')) (New-Both $near 'lt' (New-Use $near 'right') (New-Use $near 'end'))
+    $null=Join-Pieces $pick (New-When $near $fronts $ask $null)
+    [ScriptNode]$fromRight=New-Move $near 'other' 'at' 'items' 'right'
+    $null=Join-Pieces $fromRight (New-Step $near 'right')
+    [ScriptNode]$fromLeft=New-Move $near 'other' 'at' 'items' 'left'
+    $null=Join-Pieces $fromLeft (New-Step $near 'left')
+    $null=Join-Pieces $pick (New-When $near (New-Use $near 'take') $fromRight $fromLeft)
+    # One pair of runs.
+    [ScriptNode]$pair=New-Store $near 'middle' (New-Both $near 'add' (New-Use $near 'start') (New-Use $near 'run')) $null
+    $null=Join-Pieces $pair (New-When $near (New-Both $near 'gt' (New-Use $near 'middle') (New-Use $near 'size')) (New-Store $near 'middle' (New-Use $near 'size') $null) $null)
+    $null=Join-Pieces $pair (New-Store $near 'end' (New-Both $near 'add' (New-Use $near 'middle') (New-Use $near 'run')) $null)
+    $null=Join-Pieces $pair (New-When $near (New-Both $near 'gt' (New-Use $near 'end') (New-Use $near 'size')) (New-Store $near 'end' (New-Use $near 'size') $null) $null)
+    $null=Join-Pieces $pair (New-Store $near 'left' (New-Use $near 'start') $null)
+    $null=Join-Pieces $pair (New-Store $near 'right' (New-Use $near 'middle') $null)
+    $null=Join-Pieces $pair (New-Store $near 'at' (New-Use $near 'start') $null)
+    $null=Join-Pieces $pair (New-Loop $near (New-Both $near 'lt' (New-Use $near 'at') (New-Use $near 'end')) (New-Step $near 'at') $pick)
+    [ScriptNode]$round=New-Store $near 'start' (New-Whole $near 0) $null
+    $null=Join-Pieces $round (New-Loop $near (New-Both $near 'lt' (New-Use $near 'start') (New-Use $near 'size')) (New-Store $near 'start' (New-Use $near 'end') $null) $pair)
+    $null=Join-Pieces $round (New-Store $near 'at' (New-Whole $near 0) $null)
+    $null=Join-Pieces $round (New-Loop $near (New-Both $near 'lt' (New-Use $near 'at') (New-Use $near 'size')) (New-Step $near 'at') (New-Move $near 'items' 'at' 'other' 'at'))
+    [ScriptNode]$double=New-Store $near 'run' (New-Both $near 'mul' (New-Use $near 'run') (New-Whole $near 2)) $null
+    $null=Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near 'run') (New-Use $near 'size')) $double $round)
+    return Join-Pieces $all (New-Answer $near (New-Use $near 'items') $true)
+}
+
+function Read-TypeScriptPrimary{
+    # A number, a word, a call, something in parentheses, and what stands behind a point.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    if($from.Fault.Length -ne 0){return $null}
+    [int]$start=$from.At
+    [string]$word=$from.Words[$start]
+    [int]$form=$from.Form[$start]
+    [ScriptNode]$node=$null
+    if($form -eq 2){
+        [int]$end=$from.From[$start]+$from.Size[$start]
+        if([int]$word[0] -eq 48 -and $word.Length -gt 1){if(Test-WordUnit ([int]$word[1])){return Set-TypeScriptFault $from 'A number like this is not ready yet.'}}
+        for([int]$i=0;$i -lt $word.Length;$i++){
+            [int]$unit=[int]$word[$i]
+            if(-not (($unit -ge 48 -and $unit -le 57) -or $unit -in 46,43,45 -or ($unit -bor 32) -eq 101)){return Set-TypeScriptFault $from 'This is not a number.'}
+        }
+        $node=New-Piece $pass 'Number' $start
+        $node.Type=New-Type ([ScriptTypeReferenceKind]::F64);$node.Value=Read-Decimal $from.Text $from.From[$start] $end
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'Number'
+        return $node
+    }
+    if($form -eq 3){
+        [int]$unit=[int]$word[0]
+        for([int]$i=0;$i -lt $word.Length;$i++){if([int]$word[$i] -eq 92 -or ($unit -eq 96 -and [int]$word[$i] -eq 36)){return Set-TypeScriptFault $from 'A text with \ or ${ is not ready yet.'}}
+        $node=New-Piece $pass 'Text' $start
+        $node.Name=Get-Part $word 1 ($word.Length-2)
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'string'
+        return $node
+    }
+    if($form -eq 4){
+        if(-not ($word -ceq '(')){return Set-TypeScriptFault $from 'A value belongs here.'}
+        $from.At=$start+1
+        $node=Read-TypeScriptValue $pass 0
+        $null=Read-Here $from ')'
+    }
+    elseif($form -eq 0){return Set-TypeScriptFault $from 'A value belongs here, and the text ends.'}
+    elseif($word -ceq 'true' -or $word -ceq 'false'){
+        $node=New-Truth (New-Piece $pass 'Number' $start) ($word -ceq 'true')
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'boolean'
+        return $node
+    }
+    elseif($word -ceq 'null'){
+        $node=New-Piece $pass 'None' $start
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'null'
+        return $node
+    }
+    else{
+        $from.At=$start+1
+        if((Test-Here $from '(')){$node=Read-TypeScriptCall $pass $start}
+        elseif($word -ceq 'Math' -and (Test-Here $from '.')){$node=Read-TypeScriptMath $pass $start}
+        else{
+            [int]$at=Find-TypeScriptName $pass $word
+            if($at -lt 0){$from.At=$start;return Set-TypeScriptFault $from ('There is no variable '+$word+' here.')}
+            $node=New-Use (New-Piece $pass 'Variable' $start) $pass.Own[$at]
+            $pass.Type=$pass.Types[$at]
+        }
+    }
+    while($from.Fault.Length -eq 0 -and (Test-Here $from '.')){
+        $from.At=$from.At+1
+        if($pass.Type.Form -ceq 'array' -and $from.Words[$from.At+1] -ceq '('){$node=Read-TypeScriptMethod $pass $node $start}
+        else{$node=Read-TypeScriptMember $pass $node $start $false}
+    }
+    if($from.Fault.Length -eq 0){
+        if((Test-Here $from '[') -or (Test-Here $from '?.') -or (Test-Here $from '(')){return Set-TypeScriptFault $from 'This is not ready yet behind a value.'}
+    }
+    return $node
+}
+
+function Test-TypeScriptForm{
+    # Whether the last value is one of this form and never null.
+    [OutputType([bool])]
+    param([TypeScriptPass]$pass,[string]$form)
+    if($pass.Text.Fault.Length -ne 0){return $false}
+    if($pass.Type.Form -ceq $form -and -not $pass.Type.Nothing){return $true}
+    $null=Set-TypeScriptFault $pass.Text ('A '+(Get-TypeScriptWord $pass.Text (New-TypeScriptType $form))+' belongs here, and this is '+(Get-TypeScriptWord $pass.Text $pass.Type)+'.')
+    return $false
+}
+
+function Read-TypeScriptUnary{
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    if(Test-Here $from '!'){
+        $from.At=$start+1
+        [ScriptNode]$value=Read-TypeScriptUnary $pass
+        if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+        [ScriptNode]$node=New-Piece $pass 'Unary' $start
+        $node.Name='not';$node.First=$value
+        return $node
+    }
+    if(Test-Here $from '-'){
+        $from.At=$start+1
+        [ScriptNode]$value=Read-TypeScriptUnary $pass
+        if(-not (Test-TypeScriptForm $pass 'Number')){return $null}
+        # In JavaScript 0 becomes -0, which 0 less this would not give.
+        [ScriptNode]$near=New-Piece $pass 'Binary' $start
+        return New-Both $near 'mul' (New-Real $near -4616189618054758400L) $value
+    }
+    return Read-TypeScriptPrimary $pass
+}
+
+function Get-TypeScriptOperator{
+    # How close the operator here binds: 1 ||, 2 &&, 3 the ones that ask whether two are the same, 4 the ones that ask for the order,
+    # 5 + and -, 6 the rest, and 0 for none.
+    [OutputType([int])]
+    param([TypeScriptText]$from)
+    if($from.Form[$from.At] -ne 4){return 0}
+    [string]$word=$from.Words[$from.At]
+    if($word -ceq '||'){return 1}
+    if($word -ceq '&&'){return 2}
+    if($word -cin '===','!=='){return 3}
+    if($word -cin '<','>','<=','>='){return 4}
+    if($word -cin '+','-'){return 5}
+    if($word -cin '*','/','%'){return 6}
+    return 0
+}
+
+function Get-TypeScriptWork{
+    # What an operator is called here.
+    [OutputType([string])]
+    param([string]$mark)
+    if($mark -ceq '||'){return 'or'}
+    if($mark -ceq '&&'){return 'and'}
+    if($mark -ceq '<'){return 'lt'}
+    if($mark -ceq '>'){return 'gt'}
+    if($mark -ceq '<='){return 'le'}
+    if($mark -ceq '>='){return 'ge'}
+    if($mark -ceq '+'){return 'add'}
+    if($mark -ceq '-'){return 'sub'}
+    if($mark -ceq '*'){return 'mul'}
+    if($mark -ceq '/'){return 'div'}
+    if($mark -ceq '%'){return 'rem'}
+    return ''
+}
+function Read-TypeScriptValue{
+    # Operators that bind closer than this, and at the outside a ? b : c.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[int]$level)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    [ScriptNode]$left=Read-TypeScriptUnary $pass
+    while($from.Fault.Length -eq 0){
+        [int]$binds=Get-TypeScriptOperator $from
+        if($binds -eq 0 -or $binds -le $level){break}
+        [string]$mark=$from.Words[$from.At]
+        [TypeScriptType]$type=$pass.Type
+        $from.At=$from.At+1
+        [ScriptNode]$right=Read-TypeScriptValue $pass $binds
+        if($from.Fault.Length -ne 0){return $null}
+        [TypeScriptType]$other=$pass.Type
+        [ScriptNode]$near=New-Piece $pass 'Binary' $start
+        if($binds -eq 3){
+            # The same object, or the same number, text or answer.
+            [bool]$objects=($type.Form -cin 'shape','array','null') -and ($other.Form -cin 'shape','array','null')
+            if($objects){$left=New-Both $near '' $left $right;$left.Form='Same'}
+            elseif($type.Form -ceq $other.Form -and -not $type.Nothing -and -not $other.Nothing){
+                [string]$asks='eq'
+                if($type.Form -ceq 'string'){$asks='ceq'}
+                $left=New-Both $near $asks $left $right
+            }
+            else{return Set-TypeScriptFault $from ('These two cannot be the same here: '+(Get-TypeScriptWord $from $type)+' and '+(Get-TypeScriptWord $from $other)+'.')}
+            if($mark -ceq '!=='){[ScriptNode]$turned=New-Piece $pass 'Unary' $start;$turned.Name='not';$turned.First=$left;$left=$turned}
+            $pass.Type=New-TypeScriptType 'boolean'
+            continue
+        }
+        [string]$wants='Number'
+        if($binds -lt 3){$wants='boolean'}
+        if(-not (Test-TypeScriptForm $pass $wants)){return $null}
+        $pass.Type=$type
+        if(-not (Test-TypeScriptForm $pass $wants)){return $null}
+        [string]$name=Get-TypeScriptWork $mark
+        $left=New-Both $near $name $left $right
+        $pass.Type=New-TypeScriptType $wants
+        if($binds -eq 4){$pass.Type=New-TypeScriptType 'boolean'}
+    }
+    if($level -ne 0 -or $from.Fault.Length -ne 0 -or -not (Test-Here $from '?')){return $left}
+    if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+    $from.At=$from.At+1
+    [ScriptNode]$yes=Read-TypeScriptValue $pass 0
+    [TypeScriptType]$one=$pass.Type
+    $null=Read-Here $from ':'
+    [ScriptNode]$no=Read-TypeScriptValue $pass 0
+    if($from.Fault.Length -ne 0){return $null}
+    if(-not (Test-SameTypeScript $one $pass.Type) -or -not (Test-SameTypeScript $pass.Type $one)){return Set-TypeScriptFault $from 'Both values have to be of one type.'}
+    [ScriptNode]$node=New-Piece $pass 'Choose' $start
+    $node.First=$left;$node.Second=$yes;$node.Third=$no
+    return $node
+}
+
+function Read-Ending{
+    # A ; or a new line or the end of the block.
+    [OutputType([int])]
+    param([TypeScriptText]$from)
+    if($from.Fault.Length -ne 0){return 0}
+    if(Test-Here $from ';'){$from.At=$from.At+1;return 1}
+    if((Test-Here $from '}') -or $from.Form[$from.At] -eq 0){return 1}
+    for([int]$i=$from.From[$from.At-1]+$from.Size[$from.At-1];$i -lt $from.From[$from.At];$i++){if([int]$from.Text[$i] -eq 10){return 1}}
+    $null=Set-TypeScriptFault $from 'This is not ready yet here.'
+    return 0
+}
+
+function Read-TypeScriptBlock{
+    # { statements }, or one statement.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$count=$pass.Names.Count
+    [ScriptNode]$all=New-Piece $pass 'Nothing' $from.At
+    if(Test-Here $from '{'){
+        $from.At=$from.At+1
+        while($from.Fault.Length -eq 0 -and -not (Test-Here $from '}')){
+            if($from.Form[$from.At] -eq 0){$null=Set-TypeScriptFault $from 'Here belongs }';break}
+            $null=Join-Pieces $all (Read-TypeScriptStatement $pass)
+        }
+        $null=Read-Here $from '}'
+    }
+    else{$null=Join-Pieces $all (Read-TypeScriptStatement $pass)}
+    $null=Close-TypeScriptNames $pass $count
+    return $all
+}
+
+function Read-TypeScriptLet{
+    # let x = 1, y: number = 2;
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [bool]$changes=-not (Test-Here $from 'const')
+    $from.At=$from.At+1
+    [ScriptNode]$all=$null
+    while($from.Fault.Length -eq 0){
+        [int]$start=$from.At
+        [string]$name=$from.Words[$start]
+        if($from.Form[$start] -ne 1){return Set-TypeScriptFault $from 'The name of a variable belongs here.'}
+        $from.At=$start+1
+        [TypeScriptType]$said=$null
+        if(Test-Here $from ':'){$from.At=$from.At+1;$said=Read-TypeScriptType $from}
+        if(-not (Read-Here $from '=')){return $null}
+        [ScriptNode]$value=Read-TypeScriptValue $pass 0
+        if($from.Fault.Length -ne 0){return $null}
+        [TypeScriptType]$type=$pass.Type
+        if($null -ne $said){if(-not (Test-SameTypeScript $said $type)){return Set-TypeScriptFault $from ('This is '+(Get-TypeScriptWord $from $type)+' and not '+(Get-TypeScriptWord $from $said)+'.')};$type=Join-TypeScriptClass $said (Get-TypeScriptInner $type).Class}
+        if($type.Form -ceq 'null' -or $type.Form -ceq 'void'){return Set-TypeScriptFault $from 'This variable needs a type.'}
+        [ScriptNode]$near=New-Piece $pass 'Assign' $start
+        $all=Join-Pieces $all (New-Store $near (Add-TypeScriptName $pass $name $type $changes) $value (Get-TypeScriptReference $type))
+        if(-not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    $null=Read-Ending $from
+    return $all
+}
+
+function Read-TypeScriptFor{
+    # for (const x of items) …
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    $from.At=$start+1
+    if(-not (Read-Here $from '(')){return $null}
+    if(-not ((Test-Here $from 'let') -or (Test-Here $from 'const')) -or -not ($from.Words[$from.At+2] -ceq 'of')){return Set-TypeScriptFault $from 'Only for ( const x of items ) is ready yet.'}
+    [bool]$changes=Test-Here $from 'let'
+    [string]$name=$from.Words[$from.At+1]
+    $from.At=$from.At+3
+    [ScriptNode]$items=Read-TypeScriptValue $pass 0
+    $null=Read-Here $from ')'
+    if($from.Fault.Length -ne 0){return $null}
+    if(-not ($pass.Type.Form -ceq 'array') -or $pass.Type.Nothing){return Set-TypeScriptFault $from 'An array belongs behind of.'}
+    [TypeScriptType]$many=$pass.Type
+    [ScriptNode]$near=New-Piece $pass 'For' $start
+    [int]$count=$pass.Names.Count
+    [string]$list=Add-TypeScriptName $pass '' $many $false
+    [string]$at=Add-TypeScriptName $pass '' $many $false
+    [string]$own=Add-TypeScriptName $pass $name $many.Element $changes
+    [ScriptNode]$all=New-Store $near $list $items $null
+    $null=Join-Pieces $all (New-Store $near $at (New-Whole $near 0) $null)
+    [ScriptNode]$body=New-Store $near $own (New-Part $near $list $at) $null
+    $pass.Loops=$pass.Loops+1
+    $null=Join-Pieces $body (Read-TypeScriptBlock $pass)
+    $pass.Loops=$pass.Loops-1
+    $null=Close-TypeScriptNames $pass $count
+    return Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near $at) (New-Size $near $list)) (New-Step $near $at) $body)
+}
+
+function Read-TypeScriptStatement{
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    [string]$word=$from.Words[$start]
+    if($from.Form[$start] -eq 4 -and $word -ceq ';'){$from.At=$start+1;return New-Piece $pass 'Nothing' $start}
+    if($from.Form[$start] -eq 4 -and $word -ceq '{'){return Read-TypeScriptBlock $pass}
+    if($from.Form[$start] -eq 1){
+        if($word -ceq 'let' -or $word -ceq 'const'){return Read-TypeScriptLet $pass}
+        if($word -ceq 'if'){
+            $from.At=$start+1
+            $null=Read-Here $from '('
+            [ScriptNode]$holds=Read-TypeScriptValue $pass 0
+            if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+            $null=Read-Here $from ')'
+            [ScriptNode]$near=New-Piece $pass 'If' $start
+            [ScriptNode]$yes=Read-TypeScriptBlock $pass
+            [ScriptNode]$no=$null
+            if($from.Fault.Length -eq 0 -and (Test-Here $from 'else')){$from.At=$from.At+1;$no=Read-TypeScriptBlock $pass}
+            return New-When $near $holds $yes $no
+        }
+        if($word -ceq 'while'){
+            $from.At=$start+1
+            $null=Read-Here $from '('
+            [ScriptNode]$holds=Read-TypeScriptValue $pass 0
+            if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+            $null=Read-Here $from ')'
+            [ScriptNode]$near=New-Piece $pass 'While' $start
+            $pass.Loops=$pass.Loops+1
+            [ScriptNode]$body=Read-TypeScriptBlock $pass
+            $pass.Loops=$pass.Loops-1
+            return New-Loop $near $holds $null $body
+        }
+        if($word -ceq 'for'){return Read-TypeScriptFor $pass}
+        if($word -ceq 'break' -or $word -ceq 'continue'){
+            if($pass.Loops -eq 0){return Set-TypeScriptFault $from 'This belongs in a loop.'}
+            $from.At=$start+1
+            [ScriptNode]$leave=New-Piece $pass 'Break' $start
+            if($word -ceq 'continue'){$leave.Form='Continue'}
+            $null=Read-Ending $from
+            return $leave
+        }
+        if($word -ceq 'return'){
+            $from.At=$start+1
+            [ScriptNode]$value=$null
+            [TypeScriptType]$type=New-TypeScriptType 'void'
+            if(-not (Test-Here $from ';') -and -not (Test-Here $from '}')){$value=Read-TypeScriptValue $pass 0;$type=$pass.Type}
+            if($from.Fault.Length -ne 0){return $null}
+            if($null -eq $pass.Function.Result){$pass.Function.Result=$type}
+            if(-not ($type.Form -ceq 'void' -and $pass.Function.Result.Form -ceq 'void') -and -not (Test-SameTypeScript $pass.Function.Result $type)){return Set-TypeScriptFault $from ('This gives '+(Get-TypeScriptWord $from $type)+' and not '+(Get-TypeScriptWord $from $pass.Function.Result)+'.')}
+            if($null -eq $pass.Gives){$pass.Gives=$type}
+            elseif($pass.Gives.Form -ceq 'null'){$pass.Gives=$type}
+            elseif(-not (Test-SameTypeScript (Join-TypeScriptClass $pass.Function.Result (Get-TypeScriptInner $pass.Gives).Class) $type)){return Set-TypeScriptFault $from 'This is an object of another class than what is returned before.'}
+            [ScriptNode]$near=New-Piece $pass 'GiveBack' $start
+            $null=Read-Ending $from
+            return New-Answer $near $value ($type.Form -ceq 'array')
+        }
+        if($word -cin 'function','class','switch','do','try','throw','var','async','await','import','export'){return Set-TypeScriptFault $from ('The word '+$word+' is not ready yet here.')}
+    }
+    return Read-TypeScriptChange $pass
+}
+
+function Read-TypeScriptChange{
+    # x = 1, x += 1, x++, a.b = 1 and the like, or a call.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    # Names with points between them, and then a mark that gives something a value.
+    [int]$mark=$start
+    if($from.Form[$mark] -eq 1){$mark++;while($from.Words[$mark] -ceq '.' -and $from.Form[$mark+1] -eq 1){$mark=$mark+2}}
+    [string]$word=$from.Words[$mark]
+    if($from.Form[$mark] -ne 4 -or -not ($word -cin '=','+=','-=','*=','/=','%=','++','--')){
+        [ScriptNode]$value=Read-TypeScriptValue $pass 0
+        if($from.Fault.Length -ne 0){return $null}
+        if(-not ($value.Form -ceq 'Call')){return Set-TypeScriptFault $from 'This value goes nowhere.'}
+        [ScriptNode]$drop=New-Store (New-Piece $pass 'Assign' $start) 'null' $value $null
+        $null=Read-Ending $from
+        return $drop
+    }
+    [int]$at=Find-TypeScriptName $pass $from.Words[$start]
+    if($at -lt 0){return Set-TypeScriptFault $from ('There is no variable '+$from.Words[$start]+' here.')}
+    [bool]$member=$mark -gt $start+1
+    if(-not $member){
+        if(-not $pass.Changes[$at]){return Set-TypeScriptFault $from 'This variable never changes.'}
+        if($at -lt $pass.Floor){return Set-TypeScriptFault $from 'A variable from around a function in an argument does not change there yet.'}
+    }
+    if($mark -gt $start+3){return Set-TypeScriptFault $from 'One member of a member is not ready yet.'}
+    [TypeScriptType]$type=$pass.Types[$at]
+    [ScriptNode]$near=New-Piece $pass 'Assign' $start
+    [ScriptNode]$target=$null
+    if($member){
+        $from.At=$start+2;$pass.Type=$type
+        $target=Read-TypeScriptMember $pass (New-Use $near $pass.Own[$at]) $start $true
+        if($from.Fault.Length -ne 0){return $null}
+        $type=$pass.Type
+    }
+    [ScriptNode]$value=$null
+    if($word -ceq '='){$from.At=$mark+1;$value=Read-TypeScriptValue $pass 0}
+    else{
+        # The longer way to say it: what it is now, the operator and the other value.
+        $from.At=$start
+        [ScriptNode]$now=Read-TypeScriptPrimary $pass
+        if(-not (Test-TypeScriptForm $pass 'Number')){return $null}
+        $from.At=$mark+1
+        [ScriptNode]$by=$null
+        if($word -ceq '++' -or $word -ceq '--'){$by=New-Real $near 4607182418800017408L}
+        else{$by=Read-TypeScriptValue $pass 0;if(-not (Test-TypeScriptForm $pass 'Number')){return $null}}
+        [string]$name=Get-TypeScriptWork (Get-Part $word 0 1)
+        $value=New-Both $near $name $now $by
+    }
+    if($from.Fault.Length -ne 0){return $null}
+    if($type.Form -ceq 'shape' -and $pass.Type.Form -ceq 'shape' -and $type.Shape -eq $pass.Type.Shape -and $null -ne $type.Class -and $null -ne $pass.Type.Class){if(-not (Test-SameType $type.Class $pass.Type.Class)){return Set-TypeScriptFault $from 'This variable holds an object of another class, and one variable is for one class.'}}
+    if(-not (Test-SameTypeScript $type $pass.Type)){return Set-TypeScriptFault $from ('This is '+(Get-TypeScriptWord $from $pass.Type)+' and not '+(Get-TypeScriptWord $from $type)+'.')}
+    $null=Read-Ending $from
+    if(-not $member){return New-Store $near $pass.Own[$at] $value $null}
+    [ScriptNode]$put=New-Node 'Put' $near.From $near.Size
+    $put.First=$target;$put.Second=$value
+    if($null -ne $pass.Classes -and $type.Form -ceq 'Number'){
+        # A class with [single] keeps what fits there.
+        [ScriptTypeMember]$own=Find-ShapeMember $pass.Shell $pass.Types[$at].Class $target.Name
+        if(-not (Test-Type $own.ResultReference ([ScriptTypeReferenceKind]::F64))){[ScriptNode]$narrow=New-Node 'Cast' $near.From $near.Size;$narrow.Type=$own.ResultReference;$narrow.First=$value;$put.Second=$narrow}
+    }
+    return $put
+}
+
+function Open-TypeScriptPass{
+    # Begin with the body of a function: its parameters are its first variables, under the names that they have here.
+    [OutputType([TypeScriptPass])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function,[ScriptTypeReference[]]$classes)
+    [TypeScriptPass]$pass=[TypeScriptPass]::new()
+    $pass.Text=$from;$pass.Shell=$shell;$pass.Function=$function;$pass.Classes=$classes
+    $pass.Names=[Collections.Generic.List[string]]::new();$pass.Own=[Collections.Generic.List[string]]::new()
+    $pass.Types=[Collections.Generic.List[TypeScriptType]]::new();$pass.Changes=[Collections.Generic.List[bool]]::new()
+    $pass.Taken=[Collections.Generic.List[int]]::new()
+    for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
+        [TypeScriptType]$type=$function.Types[$i]
+        if($null -ne $classes){$type=Join-TypeScriptClass $type $classes[$i]}
+        $null=Add-TypeScriptName $pass $function.Parameters[$i] $type $true
+    }
+    $from.At=$function.Body
+    return $pass
+}
+
+function Read-TypeScriptHead{
+    # name(a: number, b: Shape = …): boolean, from its first parenthesis on. The body is not read yet.
+    [OutputType([TypeScriptFunction])]
+    param([TypeScriptText]$from,[int]$at)
+    [TypeScriptFunction]$function=[TypeScriptFunction]::new()
+    $function.Name=$from.Words[$at-1];$function.At=$at;$function.Fault=''
+    $function.Keys=[Collections.Generic.List[string]]::new();$function.Places=[Collections.Generic.List[int]]::new()
+    $function.Gives=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new()
+    [Collections.Generic.List[TypeScriptType]]$types=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[int]]$defaults=[Collections.Generic.List[int]]::new()
+    $from.At=$at+1
+    while($from.Fault.Length -eq 0 -and -not (Test-Here $from ')')){
+        if($from.Form[$from.At] -ne 1){$null=Set-TypeScriptFault $from 'The name of a parameter belongs here.';break}
+        $names.Add($from.Words[$from.At])
+        $from.At=$from.At+1
+        if(Test-Here $from '?'){$null=Set-TypeScriptFault $from 'A parameter that may be missing is not ready yet.';break}
+        if(-not (Read-Here $from ':')){break}
+        $types.Add((Read-TypeScriptType $from))
+        [int]$default=-1
+        if($from.Fault.Length -eq 0 -and (Test-Here $from '=')){
+            $default=$from.At+1
+            while($from.Form[$from.At] -ne 0 -and -not (Test-Here $from ',') -and -not (Test-Here $from ')')){$from.At=$from.At+1}
+        }
+        $defaults.Add($default)
+        if(-not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    $null=Read-Here $from ')'
+    if($from.Fault.Length -eq 0 -and (Test-Here $from ':')){$from.At=$from.At+1;$function.Result=Read-TypeScriptType $from}
+    if($from.Fault.Length -eq 0 -and -not (Test-Here $from '{')){$null=Set-TypeScriptFault $from 'Here belongs {'}
+    $function.Body=$from.At
+    if($from.Fault.Length -ne 0){$function.Fault=$from.Fault;$from.Fault=''}
+    $function.Parameters=$names.ToArray();$function.Types=$types.ToArray();$function.Defaults=$defaults.ToArray()
+    return $function
+}
+
+function Find-TypeScriptNeeds{
+    # Read the body once to find out what it asks for, and whether all of it is ready here.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function)
+    $function.Needs=[Collections.Generic.List[int]]::new()
+    if($function.Fault.Length -ne 0){return 0}
+    [string]$before=$from.Fault
+    [int]$beforeAt=$from.FaultAt
+    $from.Fault='';$function.Open=$true
+    [TypeScriptPass]$pass=Open-TypeScriptPass $shell $from $function $null
+    $null=Read-TypeScriptBlock $pass
+    if($null -eq $function.Result){$function.Result=New-TypeScriptType 'void'}
+    $function.Open=$false
+    if($from.Fault.Length -ne 0){$function.Fault=$from.Fault+' (line '+(Get-NumberText ([long](Get-LineNumber $from.Text $from.FaultAt)))+')'}
+    $from.Fault=$before;$from.FaultAt=$beforeAt
+    return 1
+}
+
+function Get-LineNumber{
+    # Which line of a text this place is in, from 1 on.
+    [OutputType([int])]
+    param([string]$text,[int]$place)
+    [int]$line=1
+    for([int]$i=0;$i -lt $place -and $i -lt $text.Length;$i++){if([int]$text[$i] -eq 10){$line++}}
+    return $line
+}
+
+function Get-TypeScriptOutline{
+    # The contract of a function as TypeScript writes it, and below it what it asks of each shape. It says nothing of the rest of a shape.
+    [OutputType([string])]
+    param([TypeScriptText]$from,[TypeScriptFunction]$function)
+    [string]$text=$function.Name+'('
+    for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
+        if($i -ne 0){$text=$text+', '}
+        $text=$text+$function.Parameters[$i]+': '+(Get-TypeScriptWord $from $function.Types[$i])
+        if($function.Defaults[$i] -ge 0){$text=$text+' = '+$from.Words[$function.Defaults[$i]]}
+    }
+    $text=$text+'): '+(Get-TypeScriptWord $from $function.Result)
+    for([int]$shape=0;$shape -lt $from.Shapes.Count;$shape++){
+        [string]$asks=''
+        [Collections.Generic.List[int]]$needs=$function.Needs
+        for([int]$i=0;$i -lt $needs.Count;$i=$i+4){
+            if($needs[$i] -ne $shape){continue}
+            if($asks.Length -ne 0){$asks=$asks+'; '}
+            if($needs[$i+3] -ne 0){$asks=$asks+'writes '}
+            $asks=$asks+$from.Shapes[$shape].Members[$needs[$i+1]]+': '+(Get-TypeScriptWord $from $from.Shapes[$shape].Types[$needs[$i+1]])
+        }
+        if($asks.Length -ne 0){$text=$text+"`n  "+$from.Shapes[$shape].Name+' { '+$asks+' }'}
+    }
+    return $text
+}
+
+function Import-TypeScript{
+    # Take a text of TypeScript in. Its functions are found by name from now on, and say what they ask for. None of them is compiled
+    # before somebody calls it with a class that has the shape.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$named)
+    # The line that names the file goes, and its text stays.
+    [string]$path=Get-Part $named 0 $named.Length
+    [string]$text=Read-File $path
+    if($null -eq $text){[Console]::WriteLine('This file cannot be read: '+$path);return 0}
+    [TypeScriptText]$from=Open-TypeScript $path $text
+    [int]$depth=0
+    for([int]$i=0;$i -lt $from.Count-2;$i++){
+        if($from.Form[$i] -eq 4){
+            if($from.Words[$i] -ceq '{'){$depth++}
+            if($from.Words[$i] -ceq '}'){$depth--}
+        }
+        if($depth -eq 0 -and $from.Form[$i] -eq 1 -and $from.Words[$i] -ceq 'function' -and $from.Form[$i+1] -eq 1 -and $from.Words[$i+2] -ceq '('){$from.Functions.Add((Read-TypeScriptHead $from ($i+2)))}
+    }
+    if($null -eq [ScriptLoose]::Scripts){[ScriptLoose]::Scripts=[Collections.Generic.List[TypeScriptText]]::new()}
+    # A file that comes in again is found first. Whoever was compiled before keeps what it had.
+    [ScriptLoose]::Scripts.Add($from)
+    $shell.HasScripts=$true
+    for([int]$i=0;$i -lt $from.Functions.Count;$i++){
+        [TypeScriptFunction]$function=$from.Functions[$i]
+        if($null -eq $function.Needs){$null=Find-TypeScriptNeeds $shell $from $function}
+        if($function.Fault.Length -ne 0){[Console]::WriteLine($function.Name+' stays out: '+$function.Fault)}
+        else{[Console]::WriteLine((Get-TypeScriptOutline $from $function))}
+    }
+    return 1
+}
+
+function Test-ShapeKept{
+    # Whether a class has what a function asks of a shape. Otherwise the draft says what is missing.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function,[int]$shape,[ScriptTypeReference]$class)
+    [string]$missing=''
+    [Collections.Generic.List[int]]$needs=$function.Needs
+    for([int]$i=0;$i -lt $needs.Count;$i=$i+4){
+        if($needs[$i] -ne $shape){continue}
+        [string]$name=$from.Shapes[$shape].Members[$needs[$i+1]]
+        [string]$form=Get-TypeScriptWord $from $from.Shapes[$shape].Types[$needs[$i+1]]
+        [ScriptTypeMember]$own=Find-ShapeMember $shell $class $name
+        [bool]$fits=$null -ne $own
+        if($fits){
+            [ScriptTypeReference]$type=$own.ResultReference
+            if($form -ceq 'boolean'){$fits=Test-Type $type ([ScriptTypeReferenceKind]::Bool)}
+            elseif($form -ceq 'string'){$fits=Test-Type $type ([ScriptTypeReferenceKind]::Text)}
+            else{
+                # Every number that fits these stands in a number of TypeScript as it is. One that is written has to take fractions.
+                $fits=(Test-Type $type ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F32))
+                if(-not $fits -and $needs[$i+3] -eq 0){$fits=(Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))}
+            }
+        }
+        if($fits){continue}
+        if($missing.Length -ne 0){$missing=$missing+', '}
+        $missing=$missing+$name+': '+$form
+        if($null -ne $own){$missing=$missing+' and not ['+(Get-TypeWord $own.ResultReference)+']'}
+    }
+    if($missing.Length -eq 0){return $true}
+    $from.Fault=$function.Name+' asks '+$from.Shapes[$shape].Name+' for '+$missing+'. '+(Get-TypeWord $class)+' does not have that.'
+    return $false
+}
+
+function Get-TypeScriptPlace{
+    # Which of the compiled ones of this function is for values of these classes. It is compiled for them once.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function,[ScriptTypeReference[]]$classes)
+    [string]$key=''
+    for([int]$i=0;$i -lt $function.Types.Length;$i++){
+        [TypeScriptType]$type=Get-TypeScriptInner $function.Types[$i]
+        if(-not ($type.Form -ceq 'shape')){continue}
+        if($null -eq $classes[$i]){
+            # Nothing stands there: it is taken for one of the class that the shape has beside it.
+            for([int]$k=0;$k -lt $function.Types.Length;$k++){
+                [TypeScriptType]$other=Get-TypeScriptInner $function.Types[$k]
+                if($other.Form -ceq 'shape' -and $other.Shape -eq $type.Shape -and $null -eq $classes[$i]){$classes[$i]=$classes[$k]}
+            }
+        }
+        if($null -eq $classes[$i]){$from.Fault='Nothing here says which class '+$from.Shapes[$type.Shape].Name+' is.';return -1}
+        if(-not (Test-ShapeKept $shell $from $function $type.Shape $classes[$i])){return -1}
+        $key=$key+(Get-NumberText ([long](Get-TypeCode $shell $classes[$i])))+' '
+    }
+    for([int]$i=0;$i -lt $function.Keys.Count;$i++){if($function.Keys[$i] -ceq $key){return $i}}
+    [TypeScriptPass]$pass=Open-TypeScriptPass $shell $from $function $classes
+    [ScriptNode]$node=New-Node 'Function' $from.From[$function.At-2] 0
+    $function.Open=$true
+    $node.Second=Read-TypeScriptBlock $pass
+    $function.Open=$false
+    if($from.Fault.Length -ne 0){return -1}
+    $node.Size=$from.From[$from.At-1]+1-$node.From
+    $shell.Scripts=$shell.Scripts+1
+    $node.Name='#'+$function.Name+'.'+(Get-NumberText ([long]$shell.Scripts))
+    [TypeScriptType]$gives=$function.Result
+    if($null -ne $pass.Gives){$gives=Join-TypeScriptClass $gives (Get-TypeScriptInner $pass.Gives).Class}
+    $node.Type=Get-TypeScriptReference $gives
+    if($null -eq $node.Type){$from.Fault=$function.Name+' only gives null.';return -1}
+    [ScriptNode]$last=$null
+    for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
+        $last=New-Taking $last ($function.Parameters[$i]+'#'+(Get-NumberText ([long]($i+1)))) (Get-TypeScriptReference (Join-TypeScriptClass $function.Types[$i] $classes[$i]))
+        if($i -eq 0){$node.First=$last}
+    }
+    $shell.Stay=1
+    if((Add-Function $shell $from.Text $node) -eq 0){$from.Fault=$function.Name+' does not compile.';return -1}
+    $function.Keys.Add($key);$function.Places.Add((Find-Function $shell $node.Name));$function.Gives.Add($gives)
+    return $function.Places.Count-1
+}
+
+function Find-TypeScript{
+    # The place in the list of texts of the newest one that has a function of this name, or -1.
+    [OutputType([int])]
+    param([string]$name)
+    if($null -eq [ScriptLoose]::Scripts){return -1}
+    for([int]$i=[ScriptLoose]::Scripts.Count-1;$i -ge 0;$i--){
+        [TypeScriptText]$from=[ScriptLoose]::Scripts[$i]
+        for([int]$k=0;$k -lt $from.Functions.Count;$k++){if($from.Functions[$k].Name -eq $name){return $i}}
+    }
+    return -1
+}
+
+function Add-TypeScriptCall{
+    # A call of a function of TypeScript. The classes of what it is given are what has its shapes.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$text)
+    [ScriptShell]$shell=$draft.Shell
+    [TypeScriptText]$from=[ScriptLoose]::Scripts[$text]
+    [int]$at=0
+    while(-not ($from.Functions[$at].Name -eq $node.Name)){$at++}
+    [TypeScriptFunction]$function=$from.Functions[$at]
+    if($function.Fault.Length -ne 0){return Set-DraftFault $draft $node ($function.Name+' stays out: '+$function.Fault)}
+    [int]$count=$function.Parameters.Length
+    [ScriptNode[]]$given=[ScriptNode[]]::new($count)
+    [int]$free=0
+    [ScriptNode]$argument=$node.First
+    while($null -ne $argument){
+        [int]$goes=-1
+        if($argument.Name.Length -ne 0){for([int]$i=0;$i -lt $count;$i++){if($function.Parameters[$i] -eq $argument.Name){$goes=$i}}}
+        else{while($free -lt $count){if($null -eq $given[$free]){$goes=$free;break};$free++}}
+        if($goes -lt 0){return Set-DraftFault $draft $argument ($function.Name+' has no place for this.')}
+        $given[$goes]=$argument.First
+        $argument=$argument.Next
+    }
+    [int]$base=$draft.Depth
+    $draft.Depth=$base+$count
+    if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
+    [ScriptTypeReference[]]$classes=[ScriptTypeReference[]]::new($function.Types.Length+1)
+    # Whether only the values themselves can say of which class they are.
+    [bool]$loose=$false
+    for([int]$i=0;$i -lt $count;$i++){
+        [TypeScriptType]$wants=$function.Types[$i]
+        [ScriptNode]$value=$given[$i]
+        if($null -eq $value){
+            if($function.Defaults[$i] -lt 0){return Set-DraftFault $draft $node ($function.Name+' needs a value for '+$function.Parameters[$i]+'.')}
+            $value=Read-TypeScriptDefault (Open-TypeScriptPass $shell $from $function $null) $function $i
+            if($from.Fault.Length -ne 0){[string]$said=$from.Fault;$from.Fault='';return Set-DraftFault $draft $node $said}
+        }
+        [ScriptTypeReference]$type=Add-Expression $draft $value
+        if($draft.Fault.Length -ne 0){return $null}
+        if($wants.Form -ceq 'shape' -or $wants.Form -ceq 'array'){
+            [ScriptTypeReference]$class=$type
+            [TypeScriptType]$inner=$wants
+            while($inner.Form -ceq 'array' -and (Test-List $class)){$inner=$inner.Element;$class=$class.Element}
+            if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){if(-not $wants.Nothing){return Set-DraftFault $draft $value ($function.Parameters[$i]+' is never null.')}}
+            elseif($null -ne $shell.Boxes -and $wants.Form -cin 'shape','array' -and (Test-Object $class)){$loose=$true;$null=Add-Settle $draft}
+            else{
+                if(-not ($inner.Form -ceq 'shape') -or -not (Test-Definition $class) -or -not (Test-Reference $class)){return Set-DraftFault $draft $value ($function.Parameters[$i]+' is '+(Get-TypeScriptWord $from $wants)+' and not ['+(Get-TypeWord $type)+'].')}
+                $classes[$i]=$class
+            }
+        }
+        elseif($wants.Form -ceq 'Number'){$null=Convert-Given $draft $value $type (New-Type ([ScriptTypeReferenceKind]::F64))}
+        elseif($wants.Form -ceq 'boolean'){$null=Convert-Given $draft $value $type (New-Type ([ScriptTypeReferenceKind]::Bool))}
+        else{$null=Convert-Given $draft $value $type (New-Type ([ScriptTypeReferenceKind]::Text))}
+        if($draft.Fault.Length -ne 0){return $null}
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)
+    }
+    if($loose){return Add-TypeScriptSite $draft $node $function (65536*$text+$at) $base}
+    [int]$which=Get-TypeScriptPlace $shell $from $function $classes
+    if($which -lt 0){[string]$why=$from.Fault;$from.Fault='';return Set-DraftFault $draft $node $why}
+    [int]$place=$function.Places[$which]
+    [ScriptFunction]$callee=$shell.Functions[$place]
+    if($null -ne $shell.Boxes){$null=Add-Asks $draft $node $callee.Free $callee.Runs}
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Enter $draft $node $place $base $count
+    $draft.Depth=$base
+    if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    return $callee.Return
+}
+
+function Add-TypeScriptSite{
+    # The same call where the classes are only known when it runs. The type system is asked which code is for these values. They
+    # stand kept in order already.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[TypeScriptFunction]$function,[int]$which,[int]$base)
+    [ScriptShell]$shell=$draft.Shell
+    [int]$count=$function.Parameters.Length
+    if($count -gt 14){return Set-DraftFault $draft $node 'Say which classes these are: there are more than 14 values.'}
+    if([ScriptLoose]::Asks -eq 0L){[ScriptLoose]::Asks=(Get-Place $shell ([long[]]::new(24)))+16L;$shell.Stay=1}
+    [string[]]$names=Get-RuntimeAsks
+    [int]$ask=0
+    while($names[$ask] -cne 'script'){$ask++}
+    for([int]$i=-2;$i -lt $count;$i++){
+        if($i -eq -2){$null=Add-Constant $draft 0 ([long]$ask)}
+        elseif($i -eq -1){$null=Add-Constant $draft 0 ([long]$which)}
+        else{$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)}
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'store64-base' 0 11 (16+8*$i)
+    }
+    $null=Add-ObjectWork $draft $node 'inquire' (-1) (-1) (-1)
+    for([int]$i=0;$i -lt $count;$i++){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0
+    }
+    if($count -gt $draft.Out){$draft.Out=$count}
+    $draft.Depth=$base
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'load64-base' 0 11 0
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    [string]$form=$function.Result.Form
+    if($form -ceq 'void'){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($form -ceq 'Number'){return New-Type ([ScriptTypeReferenceKind]::F64)}
+    if($form -ceq 'boolean'){return New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($form -ceq 'string'){return New-Type ([ScriptTypeReferenceKind]::Text)}
+    return New-ClrType 'object'
+}
+
+function Get-TypeScriptAnswer{
+    # Where the code starts for the values of this call: $a has the text and the function in one number, and then the values.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long[]]$a)
+    [TypeScriptText]$from=[ScriptLoose]::Scripts[[int]($a[0] -shr 16)]
+    [TypeScriptFunction]$function=$from.Functions[[int]($a[0] -band 65535L)]
+    [ScriptTypeReference[]]$classes=[ScriptTypeReference[]]::new($function.Types.Length+1)
+    for([int]$i=0;$i -lt $function.Types.Length;$i++){
+        [TypeScriptType]$wants=$function.Types[$i]
+        if(-not ($wants.Form -cin 'shape','array')){continue}
+        if($a[$i+1] -eq 0L){
+            if(-not $wants.Nothing){throw [ArgumentException]::new($function.Parameters[$i]+' is never null.')}
+            continue
+        }
+        [ScriptTypeReference]$class=Get-ThingType $shell $a[$i+1]
+        if($wants.Form -ceq 'array'){
+            if(-not ($wants.Element.Form -ceq 'shape') -or -not (Test-List $class)){throw [ArgumentException]::new($function.Parameters[$i]+' is '+(Get-TypeScriptWord $from $wants)+' and not ['+(Get-TypeWord $class)+'].')}
+            $class=$class.Element
+            if(Test-Object $class){
+                # An array of anything will do when everything in it is of one class.
+                [ScriptLoose[]]$items=Get-LooseItems $shell (Read-Loose $shell $a[$i+1])
+                [ScriptTypeReference]$all=$null
+                for([int]$k=0;$k -lt $items.Length;$k++){
+                    if($items[$k].Kind -eq [ScriptTypeReferenceKind]::NoReferent){throw [ArgumentException]::new('An element of '+$function.Parameters[$i]+' is null.')}
+                    if($items[$k].Place -eq 0L){throw [ArgumentException]::new('An element of '+$function.Parameters[$i]+' is no object of a class.')}
+                    [ScriptTypeReference]$one=Get-ThingType $shell $items[$k].Place
+                    if($null -eq $all){$all=$one}
+                    if(-not (Test-SameType $all $one)){throw [ArgumentException]::new($function.Parameters[$i]+' holds objects of more than one class.')}
+                }
+                if($null -eq $all){continue}
+                $class=$all
+            }
+            $wants=$wants.Element
+        }
+        if(-not (Test-Definition $class) -or -not (Test-Reference $class)){throw [ArgumentException]::new($function.Parameters[$i]+' is '+(Get-TypeScriptWord $from $wants)+' and not ['+(Get-TypeWord $class)+'].')}
+        $classes[$i]=$class
+    }
+    [int]$which=Get-TypeScriptPlace $shell $from $function $classes
+    if($which -lt 0){[string]$why=$from.Fault;$from.Fault='';throw [ArgumentException]::new($why)}
+    return $shell.Space+[long]$shell.Functions[$function.Places[$which]].At
+}
+
+function Add-Choice{
+    # One value or the other, both of one type. Only the one that is chosen is worked out.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$other=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Condition $draft $node.First $other
+    [ScriptTypeReference]$type=Add-Expression $draft $node.Second
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    [ScriptTypeReference]$second=Add-Expression $draft $node.Third
+    if($draft.Fault.Length -ne 0){return $null}
+    if(-not (Test-SameType $type $second)){return Set-DraftFault $draft $node 'Both values are of one type here.'}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    return $type
+}
+
+function Add-SameObject{
+    # Whether two names refer to one object.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$base=$draft.Depth
+    $null=Add-Expression $draft $node.First
+    [int]$kept=Keep-Value $draft
+    $null=Add-Expression $draft $node.Second
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $kept
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+    $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+    $draft.Depth=$base
+    return New-Type ([ScriptTypeReferenceKind]::Bool)
+}
 function Add-Call{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -52198,7 +55780,14 @@ function Add-Call{
     if($null -ne $draft.Own){if($draft.Own.Name -eq $node.Name){$callee=$draft.Own;$place=$draft.OwnPlace}}
     if($null -eq $callee){
         $place=Find-Function $shell $node.Name
-        if($place -lt 0){return Set-DraftFault $draft $node ('There is no function '+$node.Name+'.')}
+        if($place -lt 0){
+            if($shell.HasScripts){
+                # A function of TypeScript may have it. The runspace alone knows those.
+                $shell.AskDraft=$draft;$shell.AskNode=$node
+                if((Invoke-Opener $shell (-4)) -ne 0){return $shell.AskType}
+            }
+            return Set-DraftFault $draft $node ('There is no function '+$node.Name+'.')
+        }
         $callee=$shell.Functions[$place]
     }
     if($null -eq $callee.Return -and $draft.Open){return Set-Looser $draft $node ':' 'A function that calls itself declares its result.'}
@@ -52687,6 +56276,8 @@ function Add-Expression{
         return $draft.Types[$at]
     }
     if($kind -ceq 'Binary'){return Add-Binary $draft $node}
+    if($kind -ceq 'Choose'){return Add-Choice $draft $node}
+    if($kind -ceq 'Same'){return Add-SameObject $draft $node}
     if($kind -ceq 'Call'){return Add-Call $draft $node}
     if($kind -ceq 'Table'){return Add-Keyed $draft $node}
     if($kind -ceq 'Unary' -and $node.Name -ceq 'join'){return Add-Joined $draft $node $node.First $null}
@@ -59130,16 +62721,50 @@ function New-Cut{
     $null=Write-PscNativeLong $place ([long]$room -bor ([long](Get-ListKind $shell (New-ListType (New-ClrType 'object'))) -shl 32))
     return New-Loose ([ScriptTypeReferenceKind]::Source) $place
 }
+function Compare-Sorted{
+    # Which of two values comes first when they are sorted: -1 the left one, 1 the right one, 0 neither.
+    [OutputType([int])]
+    param([ScriptLoose]$left,[ScriptLoose]$right)
+    if($left.Kind -eq [ScriptTypeReferenceKind]::Text -and $right.Kind -eq [ScriptTypeReferenceKind]::Text){
+        [int]$which=Compare-Words $left.Text $right.Text $false
+        if($which -ne 2){return $which}
+    }
+    if($left.Kind -eq [ScriptTypeReferenceKind]::I32 -and $right.Kind -eq [ScriptTypeReferenceKind]::I32){
+        if($left.Bits -lt $right.Bits){return -1}
+        if($left.Bits -gt $right.Bits){return 1}
+        return 0
+    }
+    if(Test-Lower $left $right){return -1}
+    if(Test-Lower $right $left){return 1}
+    return 0
+}
+
+function Compare-Keys{
+    # The same for two rows of keys: the first ones that are not alike decide, each in its own direction. See Get-SortWays.
+    [OutputType([int])]
+    param([ScriptLoose[]]$by,[int]$width,[int]$left,[int]$right,[int]$ways)
+    for([int]$i=0;$i -lt $width;$i++){
+        [int]$which=Compare-Sorted $by[$left*$width+$i] $by[$right*$width+$i]
+        if($which -eq 0){continue}
+        if(($ways -band (256 -shl $i)) -ne 0){return -$which}
+        return $which
+    }
+    return 0
+}
 function Get-Sorted{
     # The values in order, those that are alike as they came: runs of growing length are joined, each time taking the lower front.
     [OutputType([ScriptLoose])]
-    param([ScriptShell]$shell,[ScriptLoose]$list,[ScriptLoose]$keys,[bool]$down)
+    param([ScriptShell]$shell,[ScriptLoose]$list,[ScriptLoose]$keys,[int]$ways)
     [ScriptLoose[]]$values=Get-LooseItems $shell $list
     [ScriptLoose[]]$by=$values
     if($keys.Kind -ne [ScriptTypeReferenceKind]::NoReferent){$by=Get-LooseItems $shell $keys}
     [int]$count=$values.Length
+    [int]$width=1
+    if($count -ne 0){[int]$rows=$by.Length;while($rows -ge ($width+1)*$count){$width++}}
+    [bool]$down=($ways -band 256) -ne 0
+    [bool]$single=($ways -band 1) -ne 0
     # Whole numbers are compared as they stand.
-    [bool]$whole=$true
+    [bool]$whole=$width -eq 1
     [long[]]$numbers=[long[]]::new($count)
     for([int]$i=0;$i -lt $count -and $whole;$i++){
         [ScriptTypeReferenceKind]$form=$by[$i].Kind
@@ -59162,8 +62787,7 @@ function Get-Sorted{
                 [bool]$first=$right -ge $end
                 if(-not $first -and $left -lt $middle){
                     if($whole){$first=$numbers[$order[$left]] -le $numbers[$order[$right]]}
-                    elseif($down){$first=-not (Test-Lower $by[$order[$left]] $by[$order[$right]])}
-                    else{$first=-not (Test-Lower $by[$order[$right]] $by[$order[$left]])}
+                    else{$first=(Compare-Keys $by $width $order[$left] $order[$right] $ways) -le 0}
                 }
                 if($first){$other[$k]=$order[$left];$left++}else{$other[$k]=$order[$right];$right++}
             }
@@ -59172,8 +62796,15 @@ function Get-Sorted{
     }
     [ScriptLoose[]]$sorted=[ScriptLoose[]]::new($count)
     [int]$kept=0
-    # Nothing is left out.
-    for([int]$i=0;$i -lt $count;$i++){if($values[$order[$i]].Kind -ne [ScriptTypeReferenceKind]::NoReferent){$sorted[$kept]=$values[$order[$i]];$kept++}}
+    [int]$before=-1
+    # Nothing is left out, and with -Unique what is like the one before it.
+    for([int]$i=0;$i -lt $count;$i++){
+        if($values[$order[$i]].Kind -eq [ScriptTypeReferenceKind]::NoReferent){continue}
+        if($single -and $before -ge 0){if((Compare-Keys $by $width $before $order[$i] $ways) -eq 0){continue}}
+        $before=$order[$i]
+        $sorted[$kept]=$values[$order[$i]]
+        $kept++
+    }
     return New-LooseList $shell $sorted $kept
 }
 function Test-Lower{
@@ -59360,7 +62991,7 @@ function Get-RuntimeAsks{
         'Q:RuntimeMethodHandle_ConstructInstantiation','Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType','Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'tree','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -60889,6 +64520,12 @@ function Invoke-RuntimeAsk{
         elseif($sort -eq 65 -or (Test-Front $name 'Q:Assembly') -or (Test-Front $name 'Q:RuntimeModule') -or $name -ceq 'Q:ModuleHandle_GetModuleType' -or $name -ceq 'Q:ModuleHandle_GetToken'){$answer=Get-AssemblyAnswer $shell $name $a}
         elseif((Test-Front $name 'Q:CustomAttribute') -or $name -ceq 'Q:RuntimeMethodHandle_InvokeMethod'){$answer=Get-CallAnswer $shell $name $a}
         elseif($name -ceq 'tree'){$answer=Get-TreeAnswer $shell $a[0]}
+        elseif($name -ceq 'script'){
+            [int]$made=$shell.Scripts
+            $answer=Get-TypeScriptAnswer $shell $a
+            # Nothing new has to stay.
+            if($shell.Scripts -eq $made){$null=Write-PscNativeLong $at $answer;return New-LooseTruth $true}
+        }
         elseif($name -ceq 'starts'){$answer=Get-Beginning $shell $a[0]}
         elseif($sort -eq 77 -or (Test-Front $name 'Q:RuntimeMethodHandle')){$answer=Get-MethodAnswer $shell $name $a}
         elseif($sort -eq 70 -or (Test-Front $name 'Q:RuntimeFieldHandle')){$answer=Get-FieldAnswer $shell $name $a}
@@ -62983,7 +66620,7 @@ function Invoke-ObjectWork{
         if($asks -gt $there){$asks=$there}
         return New-Cut $shell $left ($there-$asks) $asks $asks
     }
-    if($name -ceq 'sorted'){return Get-Sorted $shell $left $right ($third -ne 0L)}
+    if($name -ceq 'sorted'){return Get-Sorted $shell $left $right ([int]$third)}
     if($name -ceq 'ofelement'){
         [bool]$suits=Test-SameType (Get-ThingType $shell $right.Place) (Get-TrueType $shell (New-ClrType 'object') $left.Bits).Element
         if($suits){return New-Loose ([ScriptTypeReferenceKind]::Bool) 1L}
@@ -63709,7 +67346,7 @@ function Start-Runspace{
     [ScriptShell]$shell=New-Shell
     $null=Add-Boxes $shell
     while((Invoke-Prompt $shell) -ne 0){
-        if($shell.Asks -eq 'Show-Missing'){$null=Show-Missing $shell.Asked}elseif($shell.Asks -eq 'Test-Missing'){$null=Test-Missing $shell $shell.Asked}else{$null=Import-Assembly $shell $shell.Asked}
+        if($shell.Asks -eq 'Show-Missing'){$null=Show-Missing $shell.Asked}elseif($shell.Asks -eq 'Test-Missing'){$null=Test-Missing $shell $shell.Asked}elseif($shell.Asked.EndsWith('.ts',[StringComparison]::Ordinal) -or $shell.Asked.EndsWith('.tsx',[StringComparison]::Ordinal)){$null=Import-TypeScript $shell $shell.Asked}else{$null=Import-Assembly $shell $shell.Asked}
         # What an assembly brings stays.
         $shell.Stay=0
     }
@@ -65260,6 +68897,14 @@ function Invoke-FarService{
     if($ask[0] -eq -3L){
         $shell.Listing=Get-Listing $shell $shell.Reach.Definition
         $shell.Stay=1
+        $answer[0]=1L
+        return 1
+    }
+    if($ask[0] -eq -4L){
+        $shell.Stay=1
+        [int]$script=Find-TypeScript $shell.AskNode.Name
+        if($script -lt 0){return 0}
+        $shell.AskType=Add-TypeScriptCall $shell.AskDraft $shell.AskNode $script
         $answer[0]=1L
         return 1
     }
