@@ -517,6 +517,62 @@ jobs:
           echo "Save-Program 'Start-Kept' 'self/kept.ps1' 'self/kept'" | self/fourth/psc
           code=0; said="$(self/kept)" || code=$?
           test "$said" = $'5 6'; test "$code" = 77
+          # Static members with values to start with: given once, when the first of a class is used, and kept for good.
+          cat > self/statics.ps1 <<'PS'
+          class Names{
+              static [Collections.Generic.List[string]] $All=[Collections.Generic.List[string]]::new()
+              static [int] $Next=[Names]::First()
+              static [int] First(){[Console]::WriteLine('first use');return 40}
+              static [int] Take([string]$name){[Names]::All.Add($name);[Names]::Next=[Names]::Next+1;return [Names]::Next}
+          }
+          class Chain{
+              static [int] $One=1
+              static [int] $Two=[Chain]::One+1
+              static [string] $Said="$([Chain]::Two) and more"
+              static [Chain] $Only=[Chain]::new()
+              static [double] $Half=0.5
+              static [bool] $Plain
+              static [string] $Nothing
+              [int]$V=9
+          }
+          class Fence{
+              hidden static [object] $Gate=[object]::new()
+              hidden [uint64] $Phase
+              static [void] Signal([Fence]$fence,[uint64]$phase){
+                  [Threading.Monitor]::Enter([Fence]::Gate)
+                  try{if($phase -gt $fence.Phase){$fence.Phase=$phase}}finally{[Threading.Monitor]::Exit([Fence]::Gate)}
+              }
+          }
+          function Add-Many{
+              # What a static member holds outlives the function that made it.
+              [OutputType([int])]
+              param([int]$count)
+              [int]$last=0
+              for([int]$i=0;$i -lt $count;$i++){$last=[Names]::Take("name $i")}
+              return $last
+          }
+          function Start-Statics{
+              [OutputType([int])]
+              param()
+              [Console]::WriteLine('start')
+              [int]$last=Add-Many 3
+              [string[]]$junk=[string[]]::new(20)
+              for([int]$i=0;$i -lt 20;$i++){$junk[$i]="junk $i"}
+              [Console]::WriteLine([Names]::All[0]+', '+[Names]::All[2]+", $([Names]::All.Count), $last")
+              [Chain]::One=7
+              [Chain]::Only.V+=1
+              [Console]::WriteLine("$([Chain]::Said) $([Chain]::One) $([Chain]::Only.V) $([Chain]::Half) $([Chain]::Plain)")
+              if($null -eq [Chain]::Nothing){[Console]::WriteLine('nothing')}
+              [Chain]::Said='new';[Chain]::Said+='er'
+              [Console]::WriteLine([Chain]::Said)
+              [Fence]$fence=[Fence]::new()
+              [Fence]::Signal($fence,[uint64]5);[Fence]::Signal($fence,[uint64]3)
+              return [int]$fence.Phase
+          }
+          PS
+          echo "Save-Program 'Start-Statics' 'self/statics.ps1' 'self/statics'" | self/fourth/psc
+          code=0; said="$(self/statics)" || code=$?
+          test "$said" = $'start\nfirst use\nname 0, name 2, 3, 43\n2 and more 7 10 0.5 False\nnothing\nnewer'; test "$code" = 5
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
