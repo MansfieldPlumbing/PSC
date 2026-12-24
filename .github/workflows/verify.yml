@@ -1222,6 +1222,59 @@ jobs:
           echo "Save-Program 'Start-Assemblies' 'self/assemblies.ps1' 'self/assemblies' 'PSC.ps1'" | self/fourth/psc
           code=0; said="$(self/assemblies)" || code=$?
           test "$said" = $'types 501 fields 2214 methods 4228 instructions 100104 refused 0 sum 14121483\ntypes 3334 fields 15176 methods 30435 instructions 730335 refused 38 sum 208872581'; test "$code" = 0
+          # A .NET assembly at a native prompt: no PowerShell and no CoreCLR run it. Microsoft's own compiler makes it here, so that it
+          # is none of PSC's work. C# stands only in this test.
+          mkdir -p self/net; cat > self/net/acme.cs <<'CS'
+          namespace Acme {
+              public class Counter {
+                  public int Count;
+                  public long Total;
+                  static int made;
+                  public Counter(int start) { Count = start; made = made + 1; }
+                  public static int Made() { return made; }
+                  public int Add(int amount) {
+                      for (int i = 0; i < amount; i++) { if ((i & 1) == 0) Total += i; else Total -= 1; }
+                      Count = checked(Count + amount);
+                      return Count;
+                  }
+                  public long Add(long amount) { Total = Total + amount; return Total; }
+                  public static int Largest(int[] values) {
+                      int best = values[0];
+                      foreach (int v in values) if (v > best) best = v;
+                      return best;
+                  }
+                  public string Name { get; set; }
+                  public string Greet(string who) { return "Hello " + who + " from " + Name; }
+                  public Counter Twin() { return new Counter(Count) { Name = Name, Total = Total }; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/acme.cs) -OutputAssembly self/net/Acme.dll -OutputType Library"
+          echo "Save-Program 'Start-Runspace' 'PSC.ps1' 'self/runspace'" | self/fourth/psc
+          cat > self/net/session.ps1 <<'PS'
+          Add-Type -Path 'net/Acme.dll'
+          $c=[Acme.Counter]::new(5)
+          $c.Add(10)
+          $c.Total
+          $c.Add([long]5000000000)
+          $c.Count
+          [Acme.Counter]::Made()
+          [Acme.Counter]::Largest([int[]]@(3,9,-2,7))
+          $c.Name='Scott'
+          $c.Greet('psc')
+          $d=$c.Twin()
+          $d.Name
+          [Acme.Counter]::Made()
+          $d.Total+1
+          $c.Count
+          PS
+          # The same lines in PowerShell are what is right. The prompt's marks and its line on what the assembly holds are left out.
+          said="$(cd self; ./runspace < net/session.ps1 | sed 's/^\(PSC> \)*//; /^Acme.Counter {/d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/session.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 11
+          # What does not fit an int stops, and the object is as it was.
+          said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Acme.dll'" '$c=[Acme.Counter]::new(2147483647)' '$c.Add(1)' '$c.Count' | ./runspace)" || true
+          [[ "$said" == *'The result does not fit an int.'* && "$said" == *'PSC> 2147483647'* ]]
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{

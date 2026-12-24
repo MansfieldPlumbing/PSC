@@ -29825,6 +29825,22 @@ function ConvertTo-Readme {
 
 Open a PowerShell file, follow calls between declarations and inspect the selected operations. PSC can compile supported source into managed assemblies and has separate native compilation paths.
 
+## Run a .NET assembly without .NET
+
+This is a native program on Linux x64. Neither PowerShell nor CoreCLR runs in it. Microsoft's C# compiler made the assembly, PSC's own reader reads it, STS holds its types and PSC compiles its methods.
+
+~~~text
+PSC> Add-Type -Path 'net/Acme.dll'
+PSC> $c=[Acme.Counter]::new(5)
+PSC> $c.Add(10)
+15
+PSC> $c.Name='Scott'
+PSC> $c.Greet('psc')
+Hello psc from Scott
+~~~
+
+Native `psc` builds it with `Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'`. It takes in classes with members, properties, constructors, static members and several methods of one name. Base classes, interfaces, generics, enums and `try` are not ready. Whatever stays out is named with its reason, and a method that is not ready says so when it is called.
+
 ## Start in PowerShell
 
 Use PowerShell 7.7 on .NET 11 and Git. From the repository root, keep one API object in your runspace.
@@ -46979,11 +46995,6 @@ function Get-ClassFault{
     if($base -ceq 'System.ValueType'){return 'values made of several members are not ready yet'}
     if($base -ceq 'System.Enum'){return 'enums are not ready yet'}
     if($base -cne 'System.Object'){return 'its base class is '+$base+', and base classes are not ready yet'}
-    foreach($field in $type.Fields){
-        if(($field.Attributes -band [Reflection.FieldAttributes]::Literal) -ne 0){continue}
-        [string]$reason=Get-TypeFault $from $field.Type
-        if($reason.Length -ne 0){return 'its member '+$field.Name+' is '+$reason}
-    }
     foreach($one in $type.Methods){
         if((Get-Metadata $from).GetString((Get-Metadata $from).GetMethodDefinition($one).Name) -ceq '.cctor'){return 'static constructors are not ready yet'}
     }
@@ -47059,11 +47070,11 @@ function Get-AcquiredType{
 }
 function Add-Fields{
     # The members that an object holds, and a variable of the shell for each static one. What is not public gets a name that
-    # nobody can write.
+    # nobody can write. A member whose type has no meaning here has no place and no type, and whatever uses it is not ready.
     [OutputType([int])]
     param([ScriptShell]$shell,[ScriptAssembly]$from,[ScriptDefinition]$definition,[PscCliTypeDeclaration]$type)
     [int]$count=0
-    foreach($field in $type.Fields){if(($field.Attributes -band [Reflection.FieldAttributes]::Static) -eq 0){$count++}}
+    foreach($field in $type.Fields){if(($field.Attributes -band [Reflection.FieldAttributes]::Static) -eq 0 -and (Get-TypeFault $from $field.Type).Length -eq 0){$count++}}
     $definition.Members=[ScriptTypeMember[]]::new($count);$definition.Places=[int[]]::new($count)
     $count=0
     foreach($field in $type.Fields){
@@ -47071,6 +47082,8 @@ function Add-Fields{
         [string]$name=$field.Name
         if(($field.Attributes -band [Reflection.FieldAttributes]::FieldAccessMask) -ne [Reflection.FieldAttributes]::Public){$name='.'+$name}
         if(($field.Attributes -band [Reflection.FieldAttributes]::Literal) -ne 0){continue}
+        [string]$reason=Get-TypeFault $from $field.Type
+        if($reason.Length -ne 0){[Console]::WriteLine($definition.Name+'.'+$field.Name+' stays out: it is '+$reason+'.');continue}
         $from.FieldTypes[$row]=Get-AcquiredType $from $field.Type
         if(($field.Attributes -band [Reflection.FieldAttributes]::Static) -ne 0){
             if($shell.NameCount -eq 256){[Console]::WriteLine('The prompt holds 256 variables for now.');return 0}
@@ -47522,7 +47535,7 @@ function Add-CilField{
     if(($token -shr 24) -ne 4){$null=Set-DraftFault $draft $node 'it uses a member of another assembly';return 0}
     [int]$row=$token -band 0xffffff
     [ScriptTypeReference]$type=$from.FieldTypes[$row]
-    if($null -eq $type){$null=Set-DraftFault $draft $node 'it uses a member of a class that stayed out';return 0}
+    if($null -eq $type){$null=Set-DraftFault $draft $node 'it uses a member that stayed out';return 0}
     if($name -ceq 'ldsfld'){
         $null=Add-Step $draft 'movimm64s' 11 0 ([long](16+8*$from.Cells[$row])) 0 0
         $null=Add-Memory $draft 'add64-base' 11 15 8
