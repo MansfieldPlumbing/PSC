@@ -202,7 +202,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | Expression | MethodAst | ConvertTo-TypedExpression |
 | AnalyzeCilIr | AssemblyPath, ClassName, MetadataOnly, MethodNames | Import-PscCilAssembly |
 | VerifyNativeLeaf | AssemblyPath, NativeBorrowedCell, NativeFloatArguments, NativeFrameBytes, NativeIntegerArguments, NativeReturnKind, RuntimeDirectory | Test-PscX64LeafAbi |
-| NativeCil | AssemblyPath, ClassName, Deterministic, EntryPoint, MetadataOnly, MethodNames, NativeBorrowedCell, OutputPath | Import-PscCilAssembly |
+| NativeCil | AssemblyPath, ClassName, Deterministic, EntryPoint, MetadataOnly, MethodNames, NativeBorrowedCell, NativeTarget, OutputPath | Import-PscCilAssembly |
 | ImportCilIr | AssemblyPath, ClassName, Deterministic, MethodNames, OutputPath | Import-PscCilAssembly |
 | ImportCil | AssemblyPath, ClassName, Deterministic, MethodNames, OutputPath | Import-PscCilAssembly |
 | Inspect | AssemblyPath, ClassName, MethodNames | Test-LoweredAssembly |
