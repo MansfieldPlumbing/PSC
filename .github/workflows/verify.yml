@@ -3384,7 +3384,13 @@ jobs:
           $all=[Collections.Generic.List[Microsoft.CodeAnalysis.MetadataReference]]::new()
           foreach($file in Get-ChildItem "$PSHOME/ref/*.dll"){$all.Add([Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile($file.FullName))}
           foreach($one in $others){$all.Add([Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile("$PWD/self/net/$one.dll"))}
-          $tree=[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$PWD/self/net/$($name.ToLower()).cs"))
+          $text=[IO.File]::ReadAllText("$PWD/self/net/$($name.ToLower()).cs")
+          $how=[Microsoft.CodeAnalysis.CSharp.CSharpParseOptions]::new([Microsoft.CodeAnalysis.CSharp.LanguageVersion]::Preview)
+          if($text.StartsWith('// Here the runtime does the waiting.')){
+              $features=[Collections.Generic.Dictionary[string,string]]::new();$features['runtime-async']='on'
+              $how=$how.WithFeatures($features)
+          }
+          $tree=[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($text,$how)
           $kind=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary).WithOptimizationLevel('Release')
           $made=[Microsoft.CodeAnalysis.FileSystemExtensions]::Emit([Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create($name,[Microsoft.CodeAnalysis.SyntaxTree[]]@($tree),$all,$kind),"$PWD/self/net/$name.dll")
           if(-not $made.Success){throw "$($made.Diagnostics)"}
@@ -5076,6 +5082,94 @@ jobs:
           said="$(cd self; ./runspace < net/threads.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/threads.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 49
+
+          # Methods that wait, where the C# compiler leaves the waiting to the runtime, as in .NET 11's own libraries; and what
+          # stands on those: sockets, pipelines, zip files and HttpClient against a server in the same process.
+          cat > self/net/waits.cs <<'CS'
+          // Here the runtime does the waiting.
+          using System; using System.IO; using System.Net; using System.Text; using System.Linq; using System.Net.Http; using System.Threading; using System.Net.Sockets; using System.IO.Pipelines; using System.IO.Compression; using System.Threading.Tasks; using System.Collections.Generic;
+          public struct Big{public int A;public string B;public double C;}
+          public static class Waits{
+            static async Task<int> Now(int x){ return x+1; }
+            public static int Plain(){ return Now(4).Result; }
+            static async Task<int> Later(int x){ await Task.Delay(20); return x*2; }
+            public static int Delayed(){ return Later(21).Result; }
+            static async Task<string> Chain(int n){ if(n==0){await Task.Delay(5);return "end";} string s=await Chain(n-1); return n+","+s; }
+            public static string Deep(){ return Chain(6).Result; }
+            static async Task<Big> MakeBig(int a){ await Task.Yield(); return new Big{A=a,B="b"+a,C=a/2.0}; }
+            static async ValueTask<Big> Add(Big x,Big y){ var z=await MakeBig(x.A+y.A); return new Big{A=z.A,B=x.B+y.B+z.B,C=z.C}; }
+            public static string Structs(){ var r=Add(new Big{A=1,B="p"},new Big{A=2,B="q"}).AsTask().Result; return r.A+" "+r.B+" "+r.C.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+            static async Task Fail(bool wait){ if(wait) await Task.Delay(5); throw new InvalidOperationException("no "+wait); }
+            static async Task<string> Catch(bool w){ try{ await Fail(w); return "?"; }catch(InvalidOperationException e){ return e.Message; }finally{ await Task.Yield(); } }
+            public static string Errors(){ return Catch(false).Result+"|"+Catch(true).Result; }
+            public static string Faulted(){ var t=Fail(true); try{ t.Wait(); }catch(AggregateException e){ return t.Status+" "+e.InnerException.Message; } return "?"; }
+            static async Task<int> Cancel(CancellationToken c){ await Task.Delay(10000,c); return 1; }
+            public static string Cancelled(){ var s=new CancellationTokenSource(); var t=Cancel(s.Token); s.CancelAfter(10); try{ t.Wait(); }catch(AggregateException e){ return t.Status+" "+e.InnerException.GetType().Name; } return "?"; }
+            static AsyncLocal<string> L=new AsyncLocal<string>();
+            static async Task<string> Inner(){ L.Value="in"; await Task.Delay(5); return L.Value; }
+            static async Task<string> Outer(){ L.Value="out"; string a=await Inner(); return a+L.Value; }
+            public static string Locals(){ L.Value="top"; string s=Outer().Result; return s+L.Value; }
+            static async Task<long> Sum(int from,int n){ long s=0; for(int i=0;i<n;i++){ s+=from+i; if(i%10==0) await Task.Yield(); } return s; }
+            static async Task<long> All(){ var t=new List<Task<long>>(); for(int i=0;i<50;i++) t.Add(Sum(i,100)); long[] r=await Task.WhenAll(t); return r.Sum(); }
+            public static long Many(){ return All().Result; }
+            static async ValueTask<int> V(int x){ if(x>5) await Task.Delay(1).ConfigureAwait(false); return x; }
+            static async Task<int> Vs(){ int s=0; for(int i=0;i<10;i++) s+=await V(i).ConfigureAwait(false); return s; }
+            public static int ValueTasks(){ return Vs().Result; }
+            static async Task Nothing(int[] a){ a[0]++; await Task.Yield(); a[0]++; }
+            public static int Bare(){ var a=new int[1]; Nothing(a).Wait(); Nothing(a).GetAwaiter().GetResult(); return a[0]; }
+            class Thing{ int n; public async Task<int> Up(int by){ n+=by; await Task.Delay(1); n+=by; return n; } }
+            public static int Member(){ var t=new Thing(); return t.Up(3).Result+t.Up(4).Result; }
+            static async Task<T> Id<T>(T x){ await Task.Yield(); return x; }
+            public static string Generic(){ return Id("s").Result+Id(4).Result+Id<object>(null).Result+Id(2.5).Result.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+            static async Task<int> Loop(int n){ int s=0; for(int i=0;i<n;i++) s+=await Now(i); return s; }
+            public static int Fast(){ return Loop(100000).Result; }
+          }
+          public static class Nets {
+            public static string Bind(){ using var s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp); s.Bind(new IPEndPoint(IPAddress.Loopback,0)); return ((IPEndPoint)s.LocalEndPoint).Port>0?"bound":"no"; }
+            public static string Sync(){ var l=new TcpListener(IPAddress.Loopback,0); l.Start(); int port=((IPEndPoint)l.LocalEndpoint).Port; string got=null; var t=new Thread(()=>{ using var c=l.AcceptTcpClient(); var b=new byte[64]; int n=c.GetStream().Read(b,0,64); got=Encoding.UTF8.GetString(b,0,n); c.GetStream().Write(Encoding.UTF8.GetBytes("back "+got)); }); t.Start(); using var k=new TcpClient(); k.Connect(IPAddress.Loopback,port); k.GetStream().Write(Encoding.UTF8.GetBytes("hello")); var r=new StreamReader(k.GetStream()).ReadToEnd(); t.Join(); l.Stop(); return got+"|"+r; }
+            public static string Async(){ async Task<string> Go(){ var l=new TcpListener(IPAddress.Loopback,0); l.Start(); int port=((IPEndPoint)l.LocalEndpoint).Port; var srv=Task.Run(async()=>{ using var c=await l.AcceptTcpClientAsync(); using var s=c.GetStream(); var b=new byte[64]; int n=await s.ReadAsync(b); await s.WriteAsync(b.AsMemory(0,n)); }); using var k=new TcpClient(); await k.ConnectAsync(IPAddress.Loopback,port); await k.GetStream().WriteAsync(Encoding.ASCII.GetBytes("echo me")); var o=new MemoryStream(); await k.GetStream().CopyToAsync(o); await srv; l.Stop(); return Encoding.ASCII.GetString(o.ToArray()); } return Go().Result; }
+            public static string Many(){ async Task<string> Go(){ var l=new TcpListener(IPAddress.Loopback,0); l.Start(); int port=((IPEndPoint)l.LocalEndpoint).Port; var srv=Task.Run(async()=>{ for(int i=0;i<10;i++){ var c=await l.AcceptTcpClientAsync(); _=Task.Run(async()=>{ using(c){ var b=new byte[8]; int n=await c.GetStream().ReadAsync(b); await c.GetStream().WriteAsync(b.AsMemory(0,n)); } }); } }); var ks=Enumerable.Range(0,10).Select(async i=>{ using var k=new TcpClient(); await k.ConnectAsync(IPAddress.Loopback,port); await k.GetStream().WriteAsync(new byte[]{(byte)i}); var b=new byte[8]; int n=await k.GetStream().ReadAsync(b); return (int)b[0]*n; }).ToArray(); var all=await Task.WhenAll(ks); await srv; l.Stop(); return string.Join(",",all); } return Go().Result; }
+            public static string Udp(){ using var a=new UdpClient(new IPEndPoint(IPAddress.Loopback,0)); using var b=new UdpClient(); b.Send(new byte[]{1,2,3},3,(IPEndPoint)a.Client.LocalEndPoint); IPEndPoint from=null; var r=a.Receive(ref from); return string.Join(",",r)+" "+from.Address; }
+            public static string Refused(){ try{ using var k=new TcpClient(); k.Connect(IPAddress.Loopback,1); return "connected"; }catch(SocketException e){ return e.SocketErrorCode+" "+e.Message; } }
+            public static string Pipes(){ async Task<string> Go(){ var p=new Pipe(); var w=Task.Run(async()=>{ for(int i=0;i<3;i++){ await p.Writer.WriteAsync(new byte[]{(byte)(65+i)}); } p.Writer.Complete(); }); var sb=new StringBuilder(); while(true){ var r=await p.Reader.ReadAsync(); foreach(var m in r.Buffer) foreach(var b in m.ToArray()) sb.Append((char)b); p.Reader.AdvanceTo(r.Buffer.End); if(r.IsCompleted)break; } return sb.ToString(); } return Go().Result; }
+            public static string Zip(){ var m=new MemoryStream(); using(var z=new ZipArchive(m,ZipArchiveMode.Create,true)){ var e=z.CreateEntry("a/b.txt",CompressionLevel.Optimal); using(var w=new StreamWriter(e.Open())) for(int i=0;i<50;i++) w.Write("hello zip "); z.CreateEntry("c.bin",CompressionLevel.NoCompression).Open().Dispose(); } m.Position=0; using var r=new ZipArchive(m,ZipArchiveMode.Read); var f=r.GetEntry("a/b.txt"); string t; using(var q=new StreamReader(f.Open())) t=q.ReadToEnd(); return r.Entries.Count+" "+f.FullName+" "+f.Length+" "+t.Length+" "+t.Substring(0,9); }
+            public static string ZipDisk(){ var d=Path.Combine(Path.GetTempPath(),"psczip"+Environment.ProcessId); Directory.CreateDirectory(d+"/in/s"); File.WriteAllText(d+"/in/x.txt","one"); File.WriteAllText(d+"/in/s/y.txt","two"); ZipFile.CreateFromDirectory(d+"/in",d+"/o.zip"); ZipFile.ExtractToDirectory(d+"/o.zip",d+"/out"); var s=File.ReadAllText(d+"/out/x.txt")+File.ReadAllText(d+"/out/s/y.txt"); Directory.Delete(d,true); return s+Directory.Exists(d); }
+            public static string Http(){ async Task<string> Go(){ var l=new TcpListener(IPAddress.Loopback,0); l.Start(); int port=((IPEndPoint)l.LocalEndpoint).Port; var srv=Task.Run(async()=>{ using var c=await l.AcceptTcpClientAsync(); using var s=c.GetStream(); var b=new byte[4096]; int n=await s.ReadAsync(b); var first=Encoding.ASCII.GetString(b,0,n).Split("\r\n")[0]; await s.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Q: "+first+"\r\nConnection: close\r\n\r\nhello")); }); using var h=new HttpClient(new SocketsHttpHandler{UseProxy=false}); var r=await h.GetAsync("http://127.0.0.1:"+port+"/some/path"); var t=await r.Content.ReadAsStringAsync(); await srv; l.Stop(); return (int)r.StatusCode+" "+t+" "+r.Headers.GetValues("X-Q").First(); } return Go().Result; }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Waits
+          cp self/net/Waits.dll self/net/sys/
+          cat > self/net/waits.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Add-Type -Path 'net/sys/Waits.dll'
+          [Waits]::Plain()
+          [Waits]::Delayed()
+          [Waits]::Deep()
+          [Waits]::Structs()
+          [Waits]::Errors()
+          [Waits]::Faulted()
+          [Waits]::Cancelled()
+          [Waits]::Locals()
+          [Waits]::Many()
+          [Waits]::ValueTasks()
+          [Waits]::Bare()
+          [Waits]::Member()
+          [Waits]::Generic()
+          [Waits]::Fast()
+          [Nets]::Bind()
+          [Nets]::Sync()
+          [Nets]::Async()
+          [Nets]::Many()
+          [Nets]::Udp()
+          [Nets]::Refused()
+          [Nets]::Pipes()
+          [Nets]::Zip()
+          [Nets]::ZipDisk()
+          [Nets]::Http()
+          PS
+          said="$(cd self; ./runspace < net/waits.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/waits.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 24
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
