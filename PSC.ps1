@@ -50805,7 +50805,7 @@ function Add-MemberNeed{
     if($method){
         [string]$known=Get-KnownToken $needs.From $token
         # Those that work with types as values need the assembly that has System.Type.
-        if($known.Length -ne 0 -and $known -cne '!gettype' -and $known -cne '!span' -and -not (Test-Front $known '!type.')){return 0}
+        if($known.Length -ne 0 -and $known -cne '!whosetype' -and $known -cne '!span' -and -not (Test-Front $known '!type.')){return 0}
     }
     elseif($whole -ceq 'System.String::Empty'){return 0}
     return Add-Missing $needs $own $whole
@@ -53124,7 +53124,7 @@ function Add-Cil{
     if($from.Core){
         # A method that is a few instructions where it is called is the same ones where a table leads to it.
         [string]$known=Get-KnownToken $from $method.MetadataToken
-        if($known.Length -ne 0){if([int]$known[0] -eq 33 -and $known -cne '!equals' -and $known -cne '!hash'){return Add-OwnBody $draft $scope $method $node $known}}
+        if($known.Length -ne 0){if([int]$known[0] -eq 33 -and $known -cne '!likeness' -and $known -cne '!hash'){return Add-OwnBody $draft $scope $method $node $known}}
     }
     if($null -eq $method.Cil){
         [string]$bare='it has no CIL'
@@ -53838,8 +53838,8 @@ function Get-CoreName{
     if((Test-List $type) -or (Test-AnyArray $type)){return 'System.Array'}
     if(Test-Object $type){return 'System.Object'}
     [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::Text,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I8,[ScriptTypeReferenceKind]::I16)
-    [string[]]$names=[string[]]@('Int32','String','Char','Boolean','Int64','Byte','Double','UInt16','UInt32','UInt64','SByte','Int16')
-    for([int]$i=0;$i -lt $kinds.Length;$i++){if(Test-Type $type $kinds[$i]){return 'System.'+$names[$i]}}
+    [string[]]$names=[string[]]@('System.Int32','System.String','System.Char','System.Boolean','System.Int64','System.Byte','System.Double','System.UInt16','System.UInt32','System.UInt64','System.SByte','System.Int16')
+    for([int]$i=0;$i -lt $kinds.Length;$i++){if(Test-Type $type $kinds[$i]){return $names[$i]}}
     return ''
 }
 function Get-ItsTaken{
@@ -54306,8 +54306,8 @@ function Get-TypeSays{
         'GetTypeCode' {
             [string]$plain=''
             if(-not $list){$plain=Get-CoreName (Get-Under $type)}
-            [string[]]$names=[string[]]@('Boolean','Char','SByte','Byte','Int16','UInt16','Int32','UInt32','Int64','UInt64','Single','Double','Decimal','DateTime')
-            for([int]$i=0;$i -lt $names.Length;$i++){if($plain -ceq 'System.'+$names[$i]){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]($i+3))}}
+            [string[]]$names=[string[]]@('System.Boolean','System.Char','System.SByte','System.Byte','System.Int16','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.Single','System.Double','System.Decimal','System.DateTime')
+            for([int]$i=0;$i -lt $names.Length;$i++){if($plain -ceq $names[$i]){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]($i+3))}}
             if($plain -ceq 'System.String'){return New-Loose ([ScriptTypeReferenceKind]::I32) 18L}
             [string]$own=Get-ClrTitle $shell $type
             if($own -ceq 'System.Decimal'){return New-Loose ([ScriptTypeReferenceKind]::I32) 15L}
@@ -54391,8 +54391,8 @@ function Add-CilType{
     [ScriptTypeReference]$answer=New-Type ([ScriptTypeReferenceKind]::Bool)
     [ScriptTypeReference]$first=$stack.Types[$rest]
     if((Test-Place $first) -or (Test-Struct $first) -or -not (Test-Reference $first)){$null=Set-DraftFault $draft $node ('it asks '+(Get-TypeWord $first)+' for its type');return 0}
-    [bool]$types=$word -ceq 'gettype' -or $word -ceq 'type.BaseType' -or $word -ceq 'type.GetElementType'
-    if($word -ceq 'gettype'){$null=Add-ObjectWork $draft $node 'whose' $base (-1) (-1)}
+    [bool]$types=$word -ceq 'whosetype' -or $word -ceq 'type.BaseType' -or $word -ceq 'type.GetElementType'
+    if($word -ceq 'whosetype'){$null=Add-ObjectWork $draft $node 'whose' $base (-1) (-1)}
     else{
         [string]$name=Get-Part $word 5 ($word.Length-5)
         [string[]]$names=Get-TypeQuestions
@@ -55056,7 +55056,7 @@ function Add-CilUsual{
     [int]$count=1
     [string]$name='GetHashCode'
     [ScriptTypeReference]$answer=New-Type ([ScriptTypeReferenceKind]::I32)
-    if($word -ceq 'equals'){$count=2;$name='Equals';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($word -ceq 'likeness'){$count=2;$name='Equals';$answer=New-Type ([ScriptTypeReferenceKind]::Bool)}
     for([int]$i=1;$i -le $count;$i++){$null=Use-Value $draft $node $stack 0 $i (New-ClrType 'object')}
     if($draft.Fault.Length -ne 0){return 0}
     [int]$base=$stack.Base+$stack.Count-$count
@@ -55116,7 +55116,7 @@ function Add-CilCall{
     if($stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($scope.Class.From.Core -and ($token -shr 24) -eq 6))){
         [string]$known=Get-KnownToken $scope.Class.From $token
         if($known.Length -ne 0){if([int]$known[0] -eq 33){
-            if($known -ceq '!equals' -or $known -ceq '!hash'){return Add-CilUsual $draft $node $stack (Get-Part $known 1 ($known.Length-1)) ($name -ceq 'callvirt')}
+            if($known -ceq '!likeness' -or $known -ceq '!hash'){return Add-CilUsual $draft $node $stack (Get-Part $known 1 ($known.Length-1)) ($name -ceq 'callvirt')}
             return Add-CilOwn $draft $scope $node $stack (Get-Part $known 1 ($known.Length-1)) ([PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))) $given}
         }
     }
@@ -55238,7 +55238,7 @@ function Get-OwnWord{
     [OutputType([string])]
     param([string]$whole,[PscCliMemberOperand]$member)
     if($member.Name -ceq 'get_IsSupported' -or $member.Name -ceq 'get_IsHardwareAccelerated'){if((Test-Front $whole 'System.Runtime.Intrinsics.') -or (Test-Front $whole 'System.Numerics.')){return 'false'}}
-    if(Test-Front $whole 'System.Runtime.CompilerServices.Unsafe::'){return Get-Part $whole 40 ($whole.Length-40)}
+    if(Test-Front $whole 'System.Runtime.CompilerServices.Unsafe::'){return Get-Part $whole 32 ($whole.Length-32)}
     [int]$count=$member.Parameters.Length
     if((Test-Front $whole 'System.Type::') -or (Test-Front $whole 'System.RuntimeType::')){
         [string]$asks=$member.Name
@@ -55249,7 +55249,7 @@ function Get-OwnWord{
         }
     }
     switch($whole){
-        'System.Object::GetType' {return 'gettype'}
+        'System.Object::GetType' {return 'whosetype'}
         'System.Runtime.CompilerServices.RuntimeHelpers::CreateSpan' {return 'span'}
         'System.Collections.Generic.ComparerHelpers::CreateDefaultEqualityComparer' {return 'comparer'}
         'System.Collections.Generic.ComparerHelpers::CreateDefaultComparer' {return 'orderer'}
@@ -55265,8 +55265,8 @@ function Get-OwnWord{
         'System.Runtime.CompilerServices.RuntimeHelpers::IsReferenceOrContainsReferences' {return 'refers'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsBitwiseEquatable' {return 'plainbits'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsKnownConstant' {return 'popfalse'}
-        'System.Runtime.CompilerServices.RuntimeHelpers::GetHashCode' {return 'number'}
-        'System.Runtime.CompilerServices.RuntimeHelpers::TryGetHashCode' {return 'number'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::GetHashCode' {return 'standing'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::TryGetHashCode' {return 'standing'}
         'System.Runtime.CompilerServices.RuntimeHelpers::EnsureSufficientExecutionStack' {return 'nothing'}
         'System.Runtime.CompilerServices.RuntimeHelpers::TryEnsureSufficientExecutionStack' {return 'true'}
         'System.Runtime.CompilerServices.RuntimeHelpers::GetRawData' {return 'bytes'}
@@ -55274,8 +55274,8 @@ function Get-OwnWord{
         'System.String::FastAllocateString' {return 'letters'}
         'System.Threading.Interlocked::CompareExchange' {return 'trade'}
         'System.Threading.Interlocked::Exchange' {return 'change'}
-        'System.Threading.Interlocked::ExchangeAdd' {return 'addold'}
-        'System.Threading.Interlocked::Add' {return 'addnew'}
+        'System.Threading.Interlocked::ExchangeAdd' {return 'sumold'}
+        'System.Threading.Interlocked::Add' {return 'sumnew'}
         'System.Threading.Interlocked::Increment' {return 'up'}
         'System.Threading.Interlocked::Decrement' {return 'down'}
         'System.Threading.Interlocked::MemoryBarrier' {return 'nothing'}
@@ -55298,23 +55298,23 @@ function Get-OwnWord{
         'System.GC::ReRegisterForFinalize' {return 'nothing'}
         'System.GC::AllocateUninitializedArray' {return 'row'}
         'System.GC::AllocateArray' {return 'row'}
-        'System.Array::get_Length' {return 'count'}
-        'System.Array::get_LongLength' {return 'count'}
-        'System.Array::get_NativeLength' {return 'count'}
+        'System.Array::get_Length' {return 'howmany'}
+        'System.Array::get_LongLength' {return 'howmany'}
+        'System.Array::get_NativeLength' {return 'howmany'}
         'System.Array::get_Rank' {return 'poptrue'}
         'System.Array::GetLength' {return 'countat'}
         'System.Array::GetLowerBound' {return 'popfalse2'}
         'System.Array::GetUpperBound' {return 'last'}
-        'System.Array::Copy' {if([int]$member.Parameters[1].Kind -eq 10 -or [int]$member.Parameters[$count-1].Kind -ne 8){return ''};return 'copy'}
+        'System.Array::Copy' {if([int]$member.Parameters[1].Kind -eq 10 -or [int]$member.Parameters[$count-1].Kind -ne 8){return ''};return 'copyrow'}
         'System.Array::Clear' {return 'wipe'}
         'System.Array::Clone' {return 'clone'}
         'System.Buffer::BlockCopy' {return 'copybytes'}
-        'System.Buffer::Memmove' {return 'move'}
-        'System.Buffer::BulkMoveWithWriteBarrier' {return 'moverefs'}
-        'System.SpanHelpers::Memmove' {return 'move'}
+        'System.Buffer::Memmove' {return 'carry'}
+        'System.Buffer::BulkMoveWithWriteBarrier' {return 'carryrefs'}
+        'System.SpanHelpers::Memmove' {return 'carry'}
         'System.SpanHelpers::ClearWithoutReferences' {return 'zero'}
         'System.SpanHelpers::ClearWithReferences' {return 'zerorefs'}
-        'System.Object::Equals' {if($count -eq 1){return 'equals'};return ''}
+        'System.Object::Equals' {if($count -eq 1){return 'likeness'};return ''}
         'System.Object::GetHashCode' {return 'hash'}
         'System.Object::MemberwiseClone' {return 'clone'}
     }
@@ -55449,7 +55449,7 @@ function Add-CilOwn{
             $null=Add-Constant $draft 0 $bits
             return Add-Value $draft $node $stack $truth
         }
-        'number' {
+        'standing' {
             # Where an object stands does not change while it is there.
             $null=Get-Value $draft $node $stack 0 1
             $stack.Count=$rest
@@ -55485,7 +55485,7 @@ function Add-CilOwn{
             $null=Add-New $draft $node $made
             return Add-Value $draft $node $stack $made
         }
-        'count' {
+        'howmany' {
             $null=Get-Value $draft $node $stack 0 1
             $null=Add-Step $draft 'test64' 0 0 0L 0 0
             $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
@@ -55512,14 +55512,14 @@ function Add-CilOwn{
             return Add-Value $draft $node $stack $whole
         }
     }
-    if($word -ceq 'gettype' -or (Test-Front $word 'type.')){return Add-CilType $draft $node $stack $word $rest $count}
+    if($word -ceq 'whosetype' -or (Test-Front $word 'type.')){return Add-CilType $draft $node $stack $word $rest $count}
     if($word -ceq 'comparer' -or $word -ceq 'orderer' -or $word -ceq 'sorter'){return Add-CilDefault $draft $scope $node $stack $word $rest}
     if($word -ceq 'span'){return Add-CilSpan $draft $scope $node $stack $item $rest}
     if($word -ceq 'seed'){$null=Add-Constant $draft 0 8317987319222330741L;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::U64))}
-    if($word -ceq 'trade' -or $word -ceq 'change' -or (Test-Front $word 'add') -or $word -ceq 'up' -or $word -ceq 'down'){return Add-CilTrade $draft $node $stack $word $item $rest $count}
-    if((Test-Front $word 'move') -or (Test-Front $word 'zero')){
+    if($word -ceq 'trade' -or $word -ceq 'change' -or (Test-Front $word 'sum') -or $word -ceq 'up' -or $word -ceq 'down'){return Add-CilTrade $draft $node $stack $word $item $rest $count}
+    if((Test-Front $word 'carry') -or (Test-Front $word 'zero')){
         # Two places and how much, in bytes or in elements.
-        [bool]$refers=$word -ceq 'moverefs' -or $word -ceq 'zerorefs'
+        [bool]$refers=$word -ceq 'carryrefs' -or $word -ceq 'zerorefs'
         [long]$each=1L
         if($word -ceq 'zerorefs'){$each=8L}
         if($null -ne $item){$each=[long](Get-Bytes $draft $item);$refers=Test-Refers $draft $item}
@@ -55535,7 +55535,7 @@ function Add-CilOwn{
         $null=Add-Step $draft 'xor32' 0 0 0L 0 0
         return Add-Step $draft 'rep-stosb' 0 0 0L 0 0
     }
-    if($word -ceq 'copy' -or $word -ceq 'copybytes' -or $word -ceq 'wipe' -or $word -ceq 'clone'){return Add-CilArray $draft $node $stack $word $rest $count}
+    if($word -ceq 'copyrow' -or $word -ceq 'copybytes' -or $word -ceq 'wipe' -or $word -ceq 'clone'){return Add-CilArray $draft $node $stack $word $rest $count}
     return Add-CilUnsafe $draft $scope $node $stack $word $member $given $rest $count
 }
 function Add-CilTrade{
@@ -55567,7 +55567,7 @@ function Add-CilTrade{
         else{$null=Get-Value $draft $node $stack 2 1}
         $null=Add-Step $draft 'add64' 2 8 0L 0 0
         if((Get-ItemWidth $item) -eq 4){$null=Add-Step $draft 'movsxd' 2 2 0L 0 0}
-        if($word -cne 'addold'){$null=Add-Step $draft 'mov64' 8 2 0L 0 0}
+        if($word -cne 'sumold'){$null=Add-Step $draft 'mov64' 8 2 0L 0 0}
     }
     if($draft.Fault.Length -ne 0){return 0}
     $null=Get-Value $draft $node $stack 0 $count
@@ -55595,7 +55595,7 @@ function Add-CilArray{
     [int]$from=1
     [int]$to=3
     [int]$many=4
-    if($word -ceq 'copy' -and $count -eq 3){$second=1;$from=-1;$to=-1;$many=2}
+    if($word -ceq 'copyrow' -and $count -eq 3){$second=1;$from=-1;$to=-1;$many=2}
     if($word -ceq 'wipe'){$second=-1;$to=-1;$many=2;if($count -eq 1){$from=-1;$many=-1}}
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
@@ -55741,37 +55741,37 @@ function Add-CilUnsafe{
     [ScriptTypeReference]$item=$null
     if($null -ne $given){$item=$given[$given.Length-1]}
     if($null -ne $item){if(Test-Struct $item){$null=Get-Definition $draft.Shell $item}}
-    if($word -ceq 'Add' -or $word -ceq 'Subtract' -or $word -ceq 'AddByteOffset' -or $word -ceq 'SubtractByteOffset'){
+    if($word -ceq 'Unsafe::Add' -or $word -ceq 'Unsafe::Subtract' -or $word -ceq 'Unsafe::AddByteOffset' -or $word -ceq 'Unsafe::SubtractByteOffset'){
         [ScriptTypeReference]$from=Get-Value $draft $node $stack 0 2
         $null=Get-Value $draft $node $stack 1 1
-        if($word -ceq 'Add' -or $word -ceq 'Subtract'){
+        if($word -ceq 'Unsafe::Add' -or $word -ceq 'Unsafe::Subtract'){
             [int]$each=Get-Bytes $draft $item
             if($each -ne 1){$null=Add-Constant $draft 11 ([long]$each);$null=Add-Step $draft 'imul64' 1 11 0L 0 0}
         }
-        if(Test-Front $word 'Add'){$null=Add-Step $draft 'add64' 0 1 0L 0 0}else{$null=Add-Step $draft 'sub64' 0 1 0L 0 0}
+        if(Test-Front $word 'Unsafe::Add'){$null=Add-Step $draft 'add64' 0 1 0L 0 0}else{$null=Add-Step $draft 'sub64' 0 1 0L 0 0}
         $stack.Count=$rest
         if((Test-Place $from) -and $null -ne $item){$from=New-PlaceType $item}
         return Add-Value $draft $node $stack $from
     }
     switch($word){
-        'As' {
+        'Unsafe::As' {
             if($given.Length -eq 1){$stack.Types[$rest]=$item;return 1}
             $null=Set-Site $draft $stack 1 $item
             $stack.Types[$rest]=New-PlaceType $item
             return 1
         }
-        'AsRef' {
+        'Unsafe::AsRef' {
             $null=Set-Site $draft $stack 1 $item
             $stack.Types[$rest]=New-PlaceType $item
             return 1
         }
-        'AsPointer' {
+        'Unsafe::AsPointer' {
             $null=Use-Value $draft $node $stack 0 1 $address
             $stack.Count=$rest
             return Add-Value $draft $node $stack $address
         }
-        'NullRef' {$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack (New-PlaceType $item)}
-        'IsNullRef' {
+        'Unsafe::NullRef' {$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack (New-PlaceType $item)}
+        'Unsafe::IsNullRef' {
             $null=Get-Value $draft $node $stack 0 1
             $null=Add-Step $draft 'test64' 0 0 0L 0 0
             $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
@@ -55779,16 +55779,16 @@ function Add-CilUnsafe{
             $stack.Count=$rest
             return Add-Value $draft $node $stack $truth
         }
-        'SizeOf' {$null=Add-Constant $draft 0 ([long](Get-Bytes $draft $item));return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I32))}
-        'SkipInit' {$stack.Count=$rest;return 1}
-        'ByteOffset' {
+        'Unsafe::SizeOf' {$null=Add-Constant $draft 0 ([long](Get-Bytes $draft $item));return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I32))}
+        'Unsafe::SkipInit' {$stack.Count=$rest;return 1}
+        'Unsafe::ByteOffset' {
             $null=Get-Value $draft $node $stack 0 1
             $null=Get-Value $draft $node $stack 1 2
             $null=Add-Step $draft 'sub64' 0 1 0L 0 0
             $stack.Count=$rest
             return Add-Value $draft $node $stack $address
         }
-        'Unbox' {
+        'Unsafe::Unbox' {
             $null=Get-Value $draft $node $stack 0 1
             $null=Add-Step $draft 'test64' 0 0 0L 0 0
             $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
@@ -55798,9 +55798,9 @@ function Add-CilUnsafe{
             return Add-Value $draft $node $stack (New-PlaceType $item)
         }
     }
-    if($word -ceq 'AreSame' -or (Test-Front $word 'IsAddress')){
-        [bool]$less=(Test-Front $word 'IsAddressLess')
-        [bool]$turn=$word.Length -gt 20 -and (Test-Front $word 'IsAddress') -and $word.EndsWith('EqualTo',[StringComparison]::Ordinal)
+    if($word -ceq 'Unsafe::AreSame' -or (Test-Front $word 'Unsafe::IsAddress')){
+        [bool]$less=(Test-Front $word 'Unsafe::IsAddressLess')
+        [bool]$turn=$word.Length -gt 28 -and (Test-Front $word 'Unsafe::IsAddress') -and $word.EndsWith('EqualTo',[StringComparison]::Ordinal)
         # A is less than B is asked as it stands. The others are that one with its sides or its answer turned.
         [int]$first=2
         [int]$second=1
@@ -55808,13 +55808,13 @@ function Add-CilUnsafe{
         $null=Get-Value $draft $node $stack 0 $first
         $null=Get-Value $draft $node $stack 1 $second
         $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
-        if($word -ceq 'AreSame'){$null=Add-Step $draft 'sete-al' 0 0 0L 0 0}else{$null=Add-Step $draft 'setb-al' 0 0 0L 0 0}
+        if($word -ceq 'Unsafe::AreSame'){$null=Add-Step $draft 'sete-al' 0 0 0L 0 0}else{$null=Add-Step $draft 'setb-al' 0 0 0L 0 0}
         $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
         if($turn){$null=Add-Step $draft 'movimm32' 1 0 1L 0 0;$null=Add-Step $draft 'eor32' 0 1 0L 0 0}
         $stack.Count=$rest
         return Add-Value $draft $node $stack $truth
     }
-    if($word -ceq 'Read' -or $word -ceq 'ReadUnaligned'){
+    if($word -ceq 'Unsafe::Read' -or $word -ceq 'Unsafe::ReadUnaligned'){
         $null=Use-Value $draft $node $stack 0 1 (New-PlaceType $item)
         if($draft.Fault.Length -ne 0){return 0}
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
@@ -55825,7 +55825,7 @@ function Add-CilUnsafe{
         $null=Add-Load $draft $item
         return Add-Value $draft $node $stack $item
     }
-    if($word -ceq 'Write' -or $word -ceq 'WriteUnaligned'){
+    if($word -ceq 'Unsafe::Write' -or $word -ceq 'Unsafe::WriteUnaligned'){
         $null=Use-Value $draft $node $stack 2 1 $item
         $null=Use-Value $draft $node $stack 0 2 (New-PlaceType $item)
         if($draft.Fault.Length -ne 0){return 0}
@@ -55836,9 +55836,9 @@ function Add-CilUnsafe{
         $null=Add-Step $draft 'xor32' 1 1 0L 0 0
         return Add-Store $draft $item
     }
-    if(Test-Front $word 'CopyBlock'){return Add-CilRaw $draft $scope $node $stack 'cpblk' 0}
-    if(Test-Front $word 'InitBlock'){return Add-CilRaw $draft $scope $node $stack 'initblk' 0}
-    if($word -ceq 'BitCast'){
+    if(Test-Front $word 'Unsafe::CopyBlock'){return Add-CilRaw $draft $scope $node $stack 'cpblk' 0}
+    if(Test-Front $word 'Unsafe::InitBlock'){return Add-CilRaw $draft $scope $node $stack 'initblk' 0}
+    if($word -ceq 'Unsafe::BitCast'){
         [ScriptTypeReference]$old=$given[0]
         if((Test-Struct $old) -and (Test-Struct $item)){
             # The same longs, seen as another structure.
@@ -55852,7 +55852,7 @@ function Add-CilUnsafe{
         $stack.Count=$rest
         return Add-Value $draft $node $stack $item
     }
-    $null=Set-DraftFault $draft $node ('it calls System.Runtime.CompilerServices.Unsafe::'+$word)
+    $null=Set-DraftFault $draft $node ('it calls System.Runtime.CompilerServices.'+$word)
     return 0
 }
 function Get-KnownToken{
