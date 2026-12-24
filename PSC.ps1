@@ -39924,6 +39924,8 @@ class PscNativeMetadataReader{
     hidden [int[]]$Rows=[int[]]::new(64)
     hidden [int[]]$Starts=[int[]]::new(64)
     hidden [int[]]$Sizes=[int[]]::new(64)
+    # The column by which the rows of a table are in order, and 1 more, when the metadata says that they are.
+    hidden [int[]]$Orders=[int[]]::new(64)
     hidden [int[]]$Letters=[int[]]::new(640)
     hidden [int[]]$Places=[int[]]::new(640)
     hidden [int[]]$Widths=[int[]]::new(640)
@@ -39961,6 +39963,12 @@ class PscNativeMetadataReader{
             $this.Rows[$table]=[BitConverter]::ToInt32($data,$at)
             if($this.Rows[$table] -lt 0 -or $this.Rows[$table] -gt 0xffffff){throw [BadImageFormatException]::new('Too many metadata rows.')}
             $at=$at+4
+        }
+        [string]$ordered='0901 0B02 0C01 0D01 0E02 0F03 1002 1803 1901 1C02 1D02 2901 2A03 2C01'
+        for([int]$i=0;$i -lt $ordered.Length;$i=$i+5){
+            [int]$table=[PscNativeMetadataReader]::Pair($ordered,$i)
+            [int]$held=[int]$data[$tables+16+($table -shr 3)]
+            if((($held -shr ($table -band 7)) -band 1) -ne 0){$this.Orders[$table]=[int]$ordered[$i+3]-48}
         }
         [string]$text=[PscNativeMetadataReader]::Columns
         [int]$read=0
@@ -40043,15 +40051,32 @@ class PscNativeMetadataReader{
     }
     hidden [int] Find([int]$table,[int]$column,[int]$value){
         # The row that says this in its column, or 0.
-        for([int]$i=1;$i -le $this.Rows[$table];$i++){if($this.Cell($table,$i,$column) -eq $value){return $i}}
+        [int]$from=$this.Near($table,$column,$value)
+        for([int]$i=$from;$i -le $this.Rows[$table];$i++){
+            if($this.Cell($table,$i,$column) -eq $value){return $i}
+            if($this.Orders[$table] -eq $column+1){break}
+        }
         return 0
     }
+    hidden [int] Near([int]$table,[int]$column,[int]$value){
+        # The first row that says this or more, where the rows are in order, and the first of all where they are not.
+        if($this.Orders[$table] -ne $column+1){return 1}
+        [int]$low=1
+        [int]$high=$this.Rows[$table]+1
+        while($low -lt $high){
+            [int]$half=($low+$high) -shr 1
+            if($this.Cell($table,$half,$column) -lt $value){$low=$half+1}else{$high=$half}
+        }
+        return $low
+    }
     hidden [PscNativeHandle[]] Those([int]$table,[int]$column,[int]$value){
+        [int]$from=$this.Near($table,$column,$value)
+        [int]$to=$this.Rows[$table]
         [int]$count=0
-        for([int]$i=1;$i -le $this.Rows[$table];$i++){if($this.Cell($table,$i,$column) -eq $value){$count++}}
+        for([int]$i=$from;$i -le $to;$i++){if($this.Cell($table,$i,$column) -eq $value){$count++}elseif($this.Orders[$table] -eq $column+1){$to=$i-1}}
         [PscNativeHandle[]]$all=[PscNativeHandle[]]::new($count)
         $count=0
-        for([int]$i=1;$i -le $this.Rows[$table];$i++){if($this.Cell($table,$i,$column) -eq $value){$all[$count]=[PscNativeHandle]::new($table,$i);$count++}}
+        for([int]$i=$from;$i -le $to;$i++){if($this.Cell($table,$i,$column) -eq $value){$all[$count]=[PscNativeHandle]::new($table,$i);$count++}}
         return $all
     }
     hidden [int] First([int]$table,[int]$type){
@@ -51698,6 +51723,21 @@ function Get-MemoryEdge{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Add-Pages{
+    # The pages that hold the code, for a question to Linux: rdi where they start, rsi how much of them. The rest of the range stays.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    $null=Add-Taken $draft 6 3
+    $null=Add-Memory $draft 'load64-base' 1 6 0
+    $null=Add-Step $draft 'mov32' 1 1 0L 0 0
+    $null=Add-Taken $draft 0 2
+    $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+    $null=Add-Step $draft 'and64-imm' 6 0 4095L 0 0
+    $null=Add-Step $draft 'add64' 6 1 0L 0 0
+    $null=Add-Step $draft 'and64-imm' 0 0 (-4096L) 0 0
+    $null=Add-Taken $draft 7 0
+    return Add-Step $draft 'add64' 7 0 0L 0 0
+}
 function Get-Edge{
     # The functions of a program that the system or the processor realizes. Their text only says what they promise. All
     # others are nothing here, and compile from their text.
@@ -51914,7 +51954,8 @@ function Get-Edge{
         $null=Add-Step $draft 'store64-stack' 0 0 8L 0 0
         $null=Add-Step $draft 'jmp' 0 0 0L 5 $copy
         $null=Add-Step $draft 'label' 0 0 0L 4 $there
-        # mprotect(space, room, read and write)
+        # mprotect(pages, size, read and write)
+        $null=Add-Pages $draft
         $null=Add-Step $draft 'movimm32' 2 0 3L 0 0
         $null=Add-System $draft 10
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
@@ -51936,9 +51977,8 @@ function Get-Edge{
         $null=Add-Step $draft 'ud2' 0 0 0L 0 0
         $null=Add-Step $draft 'label' 0 0 0L 4 $fits
         $null=Add-Step $draft 'rep-movsb' 0 0 0L 0 0
-        # mprotect(space, room, read and execute)
-        $null=Add-Taken $draft 7 0
-        $null=Add-Taken $draft 6 1
+        # mprotect(pages, size, read and execute)
+        $null=Add-Pages $draft
         $null=Add-Step $draft 'movimm32' 2 0 5L 0 0
         $null=Add-System $draft 10
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
@@ -62519,32 +62559,33 @@ function Get-DecimalText{
 }
 function Test-Plain{
  [OutputType([bool])]
- param([string]$text)
- [int]$end=$text.Length
- for([int]$i=0;$i -lt $end;$i++){
-  [int]$unit=Read-Unit $text $i
-  if(-not (($unit -ge 32 -and $unit -le 126) -or $unit -eq 9 -or $unit -eq 10 -or $unit -eq 13)){return $false}
- }
- return $true
+ param([int]$unit)
+ return ($unit -ge 32 -and $unit -le 126) -or $unit -eq 9 -or $unit -eq 10 -or $unit -eq 13
 }
 function Test-Same{
  [OutputType([int])]
  param([string]$left,[string]$right,[bool]$case)
  if($null -eq $left -or $null -eq $right){if($null -eq $left -and $null -eq $right){return 1};return 0}
  [int]$end=$left.Length
- [bool]$same=$end -eq $right.Length
- for([int]$i=0;$i -lt $end -and $same;$i++){if((Read-Unit $left $i) -ne (Read-Unit $right $i)){$same=$false}}
- if($same){return 1}
- if(-not (Test-Plain $left) -or -not (Test-Plain $right)){return 2}
- if($end -ne $right.Length){return 0}
- for([int]$i=0;$i -lt $end;$i++){
-  [int]$a=Read-Unit $left $i
-  [int]$b=Read-Unit $right $i
-  if(-not $case){
-   if($a -ge 97 -and $a -le 122){$a=$a-32}
-   if($b -ge 97 -and $b -le 122){$b=$b-32}
+ [int]$last=$right.Length
+ # The first unit that differs decides, when it is plain on both sides. Anything else may be nothing to a culture.
+ for([int]$i=0;$i -lt $end -or $i -lt $last;$i++){
+  [int]$a=32
+  [int]$b=32
+  if($i -lt $end){$a=Read-Unit $left $i}
+  if($i -lt $last){$b=Read-Unit $right $i}
+  if($i -lt $end -and $i -lt $last){
+   if($a -eq $b){continue}
+   if(-not $case){
+    [int]$c=$a
+    [int]$d=$b
+    if($c -ge 97 -and $c -le 122){$c=$c-32}
+    if($d -ge 97 -and $d -le 122){$d=$d-32}
+    if($c -eq $d){continue}
+   }
   }
-  if($a -ne $b){return 0}
+  if((Test-Plain $a) -and (Test-Plain $b)){return 0}
+  return 2
  }
  return 1
 }
