@@ -47862,7 +47862,8 @@ function Add-ObjectText{
         [ScriptNode]$held=New-Node 'Held' $node.From $node.Size
         $held.Type=New-ClrType 'object';$held.Value=[long]$kept
         $call.Name='#text';$call.First=New-Argument $null $held
-        $null=Set-Hidden $draft.Shell 'function Text([object]$x){ [string]$t=""; [object[]]$all=@($x); for([int]$i=0;$i -lt $all.Length;$i++){ if($i -ne 0){$t=$t+" "}; $one=$all[$i]; if($one -is [array]){$t=$t+$one.GetType().ToString()}elseif($null -ne $one){$t=$t+$one.ToString()} }; return $t }' '#text' $null
+        [bool]$there=(Find-Function $draft.Shell '#text') -ge 0
+        if(-not $there){$null=Set-Hidden $draft.Shell 'function Text([object]$x){ [string]$t=""; [object[]]$all=@($x); for([int]$i=0;$i -lt $all.Length;$i++){ if($i -ne 0){$t=$t+" "}; $one=$all[$i]; if($one -is [array]){$t=$t+$one.GetType().ToString()}elseif($null -ne $one){$t=$t+$one.ToString()} }; return $t }' '#text' $null}
         $null=Convert-Kind $draft $node (Add-Expression $draft $call) (New-Type ([ScriptTypeReferenceKind]::Text)) ''
         if($draft.Fault.Length -ne 0){return 0}
     }
@@ -53379,17 +53380,79 @@ function Get-CommandText{
     # What stands in front of the function belongs to it. The answer is an empty text for any other name.
     [OutputType([string])]
     param([string]$name)
+    if($name -eq 'Add-Content'){return 'function Add-Content{param([string]$Path,[Parameter(ValueFromPipeline)]$Value,[object]$Encoding,[switch]$NoNewline,[switch]$Force)
+begin{$t=[System.Text.StringBuilder]::new()}
+process{foreach($one in $Value){$null=$t.Append("$one");if(-not $NoNewline){$null=$t.Append([Environment]::NewLine)}}}
+end{[System.IO.File]::AppendAllText((Get-PscPath $Path),$t.ToString())}}'}
     if($name -eq 'Add-Member'){return 'function Add-Member{param([object]$MemberType,[object]$Name,[object]$Value,[string]$NotePropertyName='''',[object]$NotePropertyValue,[object]$InputObject,[switch]$PassThru,[switch]$Force)
 begin{$n="$Name";$v=$Value;if($NotePropertyName -ne ''''){$n=$NotePropertyName;$v=$NotePropertyValue};if($null -ne $InputObject){$InputObject.PscSet($n,$v);if($PassThru){$InputObject}}}
 process{if($null -ne $_){$_.PscSet($n,$v);if($PassThru){$_}}}}'}
+    if($name -eq 'Clear-Content'){return 'function Clear-Content{param([string]$Path)[System.IO.File]::WriteAllText((Get-PscPath $Path),'''')}'}
     if($name -eq 'Close-PscScreen'){return 'function Close-PscScreen{
 Step-PscScreen
 if([PscScreen]::Open){[PscScreen]::Line('''');[PscScreen]::Open=$false}
 [PscScreen]::Kind=''''}'}
+    if($name -eq 'Compare-Object'){return 'class PscCompared{[object]$InputObject;[string]$SideIndicator}
+function Compare-Object{param([object[]]$ReferenceObject,[object[]]$DifferenceObject,[object[]]$Property,[switch]$IncludeEqual,[switch]$ExcludeDifferent,[switch]$CaseSensitive,[switch]$PassThru)
+$left=[System.Collections.Generic.List[object]]::new();foreach($x in $ReferenceObject){$left.Add($x)}
+$more=[System.Collections.Generic.List[object]]::new()
+foreach($y in $DifferenceObject){
+ [int]$hit=-1
+ for([int]$i=0;$i -lt $left.Count;$i++){
+  $x=$left[$i];$same=$true
+  if($null -eq $Property){if($CaseSensitive){$same="$x" -ceq "$y"}else{$same="$x" -eq "$y"}}
+  else{foreach($p in $Property){$a=Get-PscMember $x $p;$b=Get-PscMember $y $p;if("$a" -ne "$b"){$same=$false}}}
+  if($same){$hit=$i;break}
+ }
+ if($hit -ge 0){if($IncludeEqual){if($PassThru){$y}else{$c=[PscCompared]::new();$c.InputObject=$y;$c.SideIndicator=''=='';$c}};$left.RemoveAt($hit)}else{$more.Add($y)}
+}
+if(-not $ExcludeDifferent){
+ foreach($y in $more){if($PassThru){$y}else{$c=[PscCompared]::new();$c.InputObject=$y;$c.SideIndicator=''=>'';$c}}
+ foreach($x in $left){if($PassThru){$x}else{$c=[PscCompared]::new();$c.InputObject=$x;$c.SideIndicator=''<='';$c}}
+}}'}
+    if($name -eq 'ConvertFrom-Csv'){return 'function ConvertFrom-Csv{param([string]$InputObject='''',[string]$Delimiter='','',[string[]]$Header)
+begin{$t=[System.Text.StringBuilder]::new();if($InputObject -ne ''''){$null=$t.Append($InputObject)}}
+process{if($null -ne $_){$null=$t.Append("$_").Append([char]10)}}
+end{
+ $names=$Header;[string]$all=$t.ToString();[int]$mark=[int]$Delimiter[0]
+ $row=[System.Collections.Generic.List[string]]::new();$cell=[System.Text.StringBuilder]::new()
+ [bool]$in=$false;[bool]$quoted=$false;[int]$n=$all.Length
+ for([int]$i=0;$i -le $n;$i++){
+  [int]$u=10;if($i -lt $n){$u=[int]$all[$i]}
+  if($in -and $i -lt $n){
+   if($u -eq 34){if($i+1 -lt $n -and [int]$all[$i+1] -eq 34){$null=$cell.Append([char]34);$i++}else{$in=$false}}else{$null=$cell.Append([char]$u)}
+   continue
+  }
+  if($u -eq 34 -and $cell.Length -eq 0){$in=$true;$quoted=$true;continue}
+  if($u -eq $mark){$row.Add($cell.ToString());$null=$cell.Clear();$quoted=$false;continue}
+  if($u -eq 13){continue}
+  if($u -ne 10){$null=$cell.Append([char]$u);continue}
+  if($row.Count -eq 0 -and $cell.Length -eq 0 -and -not $quoted){continue}
+  $row.Add($cell.ToString());$null=$cell.Clear();$quoted=$false
+  if($null -eq $names){if($row[0].StartsWith(''#TYPE'')){$row.Clear();continue};$names=$row.ToArray()}
+  else{
+   $o=[PSCustomObject]::new()
+   for([int]$k=0;$k -lt $names.Length;$k++){$v=$null;if($k -lt $row.Count){$v=$row[$k]};$o.PscSet([string]$names[$k],$v)}
+   $o
+  }
+  $row.Clear()
+ }
+}}'}
     if($name -eq 'ConvertFrom-Json'){return 'function ConvertFrom-Json{param([string]$InputObject='''',[switch]$AsHashtable,[switch]$NoEnumerate,[int]$Depth=1024)
 begin{$t=[System.Text.StringBuilder]::new();$null=$t.Append($InputObject)}
 process{if($null -ne $_){$null=$t.Append("$_").Append([char]10)}}
 end{$r=[PscJsonReader]::new();$r.Text=$t.ToString();$r.Hash=$AsHashtable;$x=$r.Read();$r.Skip();if($r.At -lt $r.Text.Length){$r.Fail()};if($NoEnumerate){,$x}else{$x}}}'}
+    if($name -eq 'ConvertTo-Csv'){return 'function ConvertTo-Csv{param([object]$InputObject,[string]$Delimiter='','',[switch]$NoTypeInformation,[switch]$IncludeTypeInformation,[switch]$NoHeader,[string]$UseQuotes=''Always'')
+begin{$names=$null}
+process{
+ $x=$_;if($null -eq $x){$x=$InputObject}
+ if($null -ne $x){
+  if($null -eq $names){$names=Get-PscMemberNames $x;if(-not $NoHeader){Join-PscCsv $names $Delimiter $UseQuotes}}
+  $values=[object[]]::new($names.Length)
+  for([int]$i=0;$i -lt $names.Length;$i++){$n=$names[$i];try{$values[$i]=$x.$n}catch{}}
+  Join-PscCsv $values $Delimiter $UseQuotes
+ }
+}}'}
     if($name -eq 'ConvertTo-Json'){return 'function ConvertTo-Json{param([object]$InputObject,[int]$Depth=2,[switch]$Compress,[switch]$EnumsAsStrings,[switch]$AsArray)
 begin{$all=[System.Collections.Generic.List[object]]::new();$piped=$false}
 process{$piped=$true;$all.Add($_)}
@@ -53406,6 +53469,23 @@ if($null -eq $from -or $from -isnot [System.Collections.IDictionary]){return $fr
 $o=[PSCustomObject]::new()
 foreach($k in $from.Keys){$o.PscSet([string]$k,$from[$k])}
 return $o}'}
+    if($name -eq 'Copy-Item'){return 'function Copy-Item{param([Parameter(ValueFromPipeline)]$Path,[string]$Destination=''.'',[switch]$Recurse,[switch]$Force)
+process{
+ foreach($one in $Path){
+  [string]$p="$one";if($one -is [System.IO.FileSystemInfo]){$p=$one.FullName}
+  $p=[System.IO.Path]::GetFullPath((Get-PscPath $p));$to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
+  if([System.IO.Directory]::Exists($to)){$to=Join-Path $to ([System.IO.Path]::GetFileName($p))}
+  if([System.IO.File]::Exists($p)){[System.IO.File]::Copy($p,$to,$true)}
+  elseif([System.IO.Directory]::Exists($p)){
+   $null=[System.IO.Directory]::CreateDirectory($to)
+   if($Recurse){
+    foreach($d in [System.IO.Directory]::GetDirectories($p,''*'',[System.IO.SearchOption]::AllDirectories)){$null=[System.IO.Directory]::CreateDirectory($to+$d.Substring($p.Length))}
+    foreach($f in [System.IO.Directory]::GetFiles($p,''*'',[System.IO.SearchOption]::AllDirectories)){[System.IO.File]::Copy($f,$to+$f.Substring($p.Length),$true)}
+   }
+  }
+  else{throw "Cannot find path ''$p'' because it does not exist."}
+ }
+}}'}
     if($name -eq 'Edit-PscMatch'){return 'function Edit-PscMatch{param([object]$left,[object]$pattern,[bool]$case)
 $with='''';$what=$pattern
 if($pattern -is [array]){$what=$pattern[0];if($pattern.Length -gt 1){$with=$pattern[1]}}
@@ -53424,6 +53504,13 @@ foreach($one in @($left)){
 }
 if($many){return ,$all.ToArray()}
 return $all[0]}'}
+    if($name -eq 'Export-Csv'){return 'function Export-Csv{param([string]$Path,[string]$Delimiter='','',[switch]$NoTypeInformation,[switch]$Append,[switch]$Force,[object]$Encoding,[string]$UseQuotes=''Always'')
+begin{$rows=[System.Collections.Generic.List[object]]::new()}
+process{$rows.Add($_)}
+end{
+ $lines=@($rows | ConvertTo-Csv -Delimiter $Delimiter -UseQuotes $UseQuotes)
+ if($Append -and [System.IO.File]::Exists((Get-PscPath $Path))){Add-Content $Path ($lines | Select-Object -Skip 1)}else{Set-Content $Path $lines}
+}}'}
     if($name -eq 'Format-List'){return 'function Format-List{param([object[]]$Property,[switch]$AutoSize,[switch]$HideTableHeaders,[switch]$Wrap,[object]$GroupBy)
 begin{$rows=[System.Collections.Generic.List[object]]::new()}
 process{if($null -ne $_){$rows.Add($_)}}
@@ -53446,9 +53533,38 @@ end{
   $f
  }
 }}'}
+    if($name -eq 'Get-ChildItem'){return 'function Get-ChildItem{param([string]$Path=''.'',[string]$Filter=''*'',[string[]]$Include,[string[]]$Exclude,[switch]$Recurse,[switch]$File,[switch]$Directory,[switch]$Force,[switch]$Hidden,[switch]$Name,[int]$Depth=-1)
+$full=[System.IO.Path]::GetFullPath((Get-PscPath $Path));$mask=$Filter
+if($full.Contains(''*'') -or $full.Contains(''?'')){$mask=[System.IO.Path]::GetFileName($full);$full=[System.IO.Path]::GetDirectoryName($full)}
+if([System.IO.File]::Exists($full)){return [System.IO.FileInfo]::new($full)}
+if(-not [System.IO.Directory]::Exists($full)){throw "Cannot find path ''$full'' because it does not exist."}
+$open=[System.Collections.Generic.List[object]]::new();$open.Add($full)
+$levels=[System.Collections.Generic.List[object]]::new();$levels.Add(0)
+[int]$at=0
+while($at -lt $open.Count){
+ [string]$here=$open[$at];[int]$level=$levels[$at];$at++
+ $folder=[System.IO.DirectoryInfo]::new($here)
+ $folders=@($folder.GetDirectories() | Sort-Object Name);$files=@($folder.GetFiles() | Sort-Object Name)
+ $all=@($folders | ForEach-Object{$_}) + @($files | ForEach-Object{$_})
+ [int]$put=$at
+ foreach($one in $all){
+  $folderly=$one -is [System.IO.DirectoryInfo]
+  $veiled=$one.Name.StartsWith(''.'')
+  if($veiled -and -not $Force -and -not $Hidden){continue}
+  if($folderly -and $Recurse -and ($Depth -lt 0 -or $level -lt $Depth)){$open.Insert($put,$one.FullName);$levels.Insert($put,$level+1);$put++}
+  if($Hidden -and -not $veiled){continue}
+  if(($File -and $folderly) -or ($Directory -and -not $folderly)){continue}
+  if(-not ($one.Name -like $mask)){continue}
+  $ok=$true
+  if($null -ne $Include){$ok=$false;foreach($i in $Include){if($one.Name -like $i){$ok=$true}}}
+  if($null -ne $Exclude){foreach($i in $Exclude){if($one.Name -like $i){$ok=$false}}}
+  if($ok){if($Name){$one.Name}else{$one}}
+ }
+}
+}'}
     if($name -eq 'Get-Content'){return 'function Get-Content{param([string]$Path,[int]$TotalCount=-1,[int]$Tail=-1,[switch]$Raw)
-if($Raw){return [System.IO.File]::ReadAllText($Path)}
-$all=[System.IO.File]::ReadAllLines($Path)
+if($Raw){return [System.IO.File]::ReadAllText((Get-PscPath $Path))}
+$all=[System.IO.File]::ReadAllLines((Get-PscPath $Path))
 if($TotalCount -ge 0){return $all | Select-Object -First $TotalCount}
 if($Tail -ge 0){return $all | Select-Object -Last $Tail}
 return $all}'}
@@ -53465,6 +53581,19 @@ if($Second -ge 0){$d=$d.AddSeconds($Second-$d.Second)}
 if($AsUTC){$d=$d.ToUniversalTime()}
 if($Format -ne ''''){return $d.ToString($Format,[System.Globalization.CultureInfo]::CurrentCulture)}
 return $d}'}
+    if($name -eq 'Get-Item'){return 'function Get-Item{param([string]$Path,[switch]$Force)
+$full=[System.IO.Path]::GetFullPath((Get-PscPath $Path))
+if([System.IO.Directory]::Exists($full)){return [System.IO.DirectoryInfo]::new($full)}
+if([System.IO.File]::Exists($full)){return [System.IO.FileInfo]::new($full)}
+throw "Cannot find path ''$full'' because it does not exist."}'}
+    if($name -eq 'Get-Location'){return 'function Get-Location{$p=[PathInfo]::new();$p.Path=[System.IO.Directory]::GetCurrentDirectory();return $p}'}
+    if($name -eq 'Get-Process'){return 'function Get-Process{param([string[]]$Name,[int]$Id=-1)
+if($Id -ge 0){return [System.Diagnostics.Process]::GetProcessById($Id)}
+foreach($p in ([System.Diagnostics.Process]::GetProcesses() | Sort-Object ProcessName,Id)){
+ $ok=$null -eq $Name
+ if(-not $ok){foreach($n in $Name){if($p.ProcessName -like $n){$ok=$true}}}
+ if($ok){$p}
+}}'}
     if($name -eq 'Get-PscCell'){return 'function Get-PscCell{param([object]$v,[bool]$table)
 if($null -eq $v){return ''''}
 if($v -is [string]){return $v}
@@ -53486,6 +53615,10 @@ return "$v"}'}
 if($null -eq $x){return ,[object[]]@()}
 if($x -is [PSCustomObject]){return ,$x.PscNames.ToArray()}
 return ,(Get-PscNames $x)}'}
+    if($name -eq 'Get-PscPath'){return 'function Get-PscPath{param([string]$Path)
+if($Path -eq ''~''){return [Environment]::GetEnvironmentVariable(''HOME'')}
+if($Path.StartsWith(''~/'')){return [Environment]::GetEnvironmentVariable(''HOME'')+$Path.Substring(1)}
+return $Path}'}
     if($name -eq 'Get-PscSelf'){return 'class PscProperty{[string]$MemberType=''NoteProperty'';[bool]$IsSettable=$true;[bool]$IsGettable=$true;[object]$Value;[string]$TypeNameOfValue;[string]$Name;[bool]$IsInstance=$true}
 class PscSelf{[object]$BaseObject;[object[]]$Properties;[string[]]$TypeNames}
 function Get-PscSelf{param([object]$x)
@@ -53549,6 +53682,9 @@ end{
  if($AsHashTable){$all=@{};foreach($g in $order){if($AsString){$all[$g.Name]=$g.Group}else{$all[$g.Values[0]]=$g.Group}};$all}
  else{$order | Sort-Object {$_.Values[0]}}
 }}'}
+    if($name -eq 'Import-Csv'){return 'function Import-Csv{param([string]$Path,[string]$Delimiter='','',[string[]]$Header,[object]$Encoding)
+[System.IO.File]::ReadAllText((Get-PscPath $Path)) | ConvertFrom-Csv -Delimiter $Delimiter -Header $Header}'}
+    if($name -eq 'Invoke-Expression'){return 'function Invoke-Expression{param([string]$Command). ([scriptblock]::Create($Command))}'}
     if($name -eq 'Join-Path'){return 'function Join-Path{param([string]$Path,[string]$ChildPath,[string[]]$AdditionalChildPath)
 $all=$Path;$mark=[string][System.IO.Path]::DirectorySeparatorChar
 $rest=@($ChildPath)
@@ -53558,6 +53694,16 @@ foreach($one in $rest){
  if($end -and $start){$all=$all+$one.Substring(1)}elseif($end -or $start){$all=$all+$one}else{$all=$all+$mark+$one}
 }
 return $all.Replace(''\'',$mark).Replace(''/'',$mark)}'}
+    if($name -eq 'Join-PscCsv'){return 'function Join-PscCsv{param([object[]]$values,[string]$mark,[string]$quotes)
+$t=[System.Text.StringBuilder]::new()
+for([int]$i=0;$i -lt $values.Length;$i++){
+ if($i -ne 0){$null=$t.Append($mark)}
+ $v=$values[$i]
+ if($null -eq $v){continue}
+ [string]$s='''';if($v -is [array]){$s=$v.GetType().ToString()}else{$s=$v.ToString()}
+ if($quotes -eq ''Always'' -or ($quotes -eq ''AsNeeded'' -and ($s.Contains($mark) -or $s.Contains(''"'') -or $s.Contains([string][char]10)))){$null=$t.Append(''"'').Append($s.Replace(''"'',''""'')).Append(''"'')}else{$null=$t.Append($s)}
+}
+return $t.ToString()}'}
     if($name -eq 'Join-String'){return 'function Join-String{param([object]$Property,[string]$Separator='''',[string]$OutputPrefix='''',[string]$OutputSuffix='''',[switch]$SingleQuote,[switch]$DoubleQuote,[string]$FormatString='''')
 begin{$t=[System.Text.StringBuilder]::new();$n=0}
 process{
@@ -53613,7 +53759,29 @@ end{
   $all
  }
 }}'}
+    if($name -eq 'Move-Item'){return 'function Move-Item{param([Parameter(ValueFromPipeline)]$Path,[string]$Destination,[switch]$Force)
+process{
+ foreach($one in $Path){
+  [string]$p="$one";if($one -is [System.IO.FileSystemInfo]){$p=$one.FullName}
+  $p=[System.IO.Path]::GetFullPath((Get-PscPath $p));$to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
+  if([System.IO.Directory]::Exists($to)){$to=Join-Path $to ([System.IO.Path]::GetFileName($p))}
+  if([System.IO.File]::Exists($p)){[System.IO.File]::Move($p,$to,[bool]$Force)}
+  elseif([System.IO.Directory]::Exists($p)){[System.IO.Directory]::Move($p,$to)}
+  else{throw "Cannot find path ''$p'' because it does not exist."}
+ }
+}}'}
     if($name -eq 'New-Guid'){return 'function New-Guid{return [Guid]::NewGuid()}'}
+    if($name -eq 'New-Item'){return 'function New-Item{param([string]$Path=''.'',[string]$Name='''',[string]$ItemType=''File'',[object]$Value,[switch]$Force)
+$p=Get-PscPath $Path;if($Name -ne ''''){$p=Join-Path $p $Name}
+$p=[System.IO.Path]::GetFullPath($p)
+if($ItemType -eq ''Directory''){
+ if([System.IO.Directory]::Exists($p) -and -not $Force){throw "An item with the specified name $p already exists."}
+ return [System.IO.Directory]::CreateDirectory($p)
+}
+if([System.IO.File]::Exists($p) -and -not $Force){throw "The file ''$p'' already exists."}
+if($Force){$null=[System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($p))}
+[System.IO.File]::WriteAllText($p,"$Value")
+return [System.IO.FileInfo]::new($p)}'}
     if($name -eq 'New-PscObject'){return 'function New-PscObject{param([object[]]$names,[object[]]$values)
 $o=[PSCustomObject]::new()
 for([int]$i=0;$i -lt $names.Length;$i++){$o.PscSet([string]$names[$i],$values[$i])}
@@ -53652,6 +53820,18 @@ else{
 }
 [PscScreen]::Asks=$asks;[PscScreen]::Heads=$heads;[PscScreen]::Widths=$widths;[PscScreen]::Right=$right
 }'}
+    if($name -eq 'Out-File'){return 'function Out-File{param([string]$FilePath,[object]$Encoding,[switch]$Append,[switch]$NoNewline,[switch]$Force,[int]$Width=120)
+begin{$all=[System.Collections.Generic.List[object]]::new()}
+process{$all.Add($_)}
+end{
+ Close-PscScreen
+ [PscScreen]::Wide=$Width;[PscScreen]::Text=[System.Text.StringBuilder]::new()
+ foreach($x in $all){Show-PscValue $x}
+ Close-PscScreen
+ $t=[PscScreen]::Text.ToString();[PscScreen]::Text=$null;[PscScreen]::Wide=120
+ if($NoNewline){$t=$t.TrimEnd()}
+ if($Append){[System.IO.File]::AppendAllText((Get-PscPath $FilePath),$t)}else{[System.IO.File]::WriteAllText((Get-PscPath $FilePath),$t)}
+}}'}
     if($name -eq 'Out-String'){return 'function Out-String{param([switch]$Stream,[int]$Width=120,[switch]$NoNewline)
 begin{$all=[System.Collections.Generic.List[object]]::new()}
 process{$all.Add($_)}
@@ -53673,6 +53853,7 @@ end{
  [void]PscSet([string]$name,[object]$value){[int]$at=$this.PscFind($name);if($at -lt 0){$this.PscNames.Add($name);$this.PscValues.Add($value)}else{$this.PscValues[$at]=$value}}
  [string]ToString(){[string]$t=''@{'';for([int]$i=0;$i -lt $this.PscNames.Count;$i++){if($i -ne 0){$t=$t+''; ''};$v=$this.PscValues[$i];$t=$t+$this.PscNames[$i]+''='';if($null -ne $v){if($v -is [array]){$t=$t+$v.GetType().ToString()}else{$t=$t+$v.ToString()}}};return $t+''}''}
 }'}
+    if($name -eq 'PathInfo'){return 'class PathInfo{[string]$Path;[string]ToString(){return $this.Path}}'}
     if($name -eq 'PscFormat'){return 'class PscFormat{[object[]]$Rows;[object[]]$Asks;[object[]]$Heads;[bool]$Table;[bool]$Bare}'}
     if($name -eq 'PscJson'){return 'class PscJson{
  static [System.Text.StringBuilder]$Text
@@ -53824,8 +54005,24 @@ end{
  static [System.Text.StringBuilder]$Text
  static [void]Line([string]$line){if($null -ne [PscScreen]::Text){$null=[PscScreen]::Text.Append($line).Append([Environment]::NewLine)}else{Write-Host $line}}
 }'}
-    if($name -eq 'Resolve-Path'){return 'class PathInfo{[string]$Path;[string]ToString(){return $this.Path}}
-function Resolve-Path{param([string]$Path)$p=[PathInfo]::new();$p.Path=[System.IO.Path]::GetFullPath($Path);return $p}'}
+    if($name -eq 'Remove-Item'){return 'function Remove-Item{param([Parameter(ValueFromPipeline)]$Path,[switch]$Recurse,[switch]$Force)
+process{
+ foreach($one in $Path){
+  [string]$p="$one";if($one -is [System.IO.FileSystemInfo]){$p=$one.FullName}
+  $p=[System.IO.Path]::GetFullPath((Get-PscPath $p))
+  if([System.IO.File]::Exists($p)){[System.IO.File]::Delete($p)}
+  elseif([System.IO.Directory]::Exists($p)){[System.IO.Directory]::Delete($p,[bool]$Recurse)}
+  elseif($p.Contains(''*'')){foreach($f in (Get-ChildItem $p -Force)){Remove-Item $f.FullName -Recurse:$Recurse}}
+  else{throw "Cannot find path ''$p'' because it does not exist."}
+ }
+}}'}
+    if($name -eq 'Rename-Item'){return 'function Rename-Item{param([string]$Path,[string]$NewName,[switch]$Force)
+$p=[System.IO.Path]::GetFullPath((Get-PscPath $Path))
+Move-Item $p (Join-Path ([System.IO.Path]::GetDirectoryName($p)) $NewName) -Force:$Force}'}
+    if($name -eq 'Resolve-Path'){return 'function Resolve-Path{param([string]$Path)
+$p=[PathInfo]::new();$p.Path=[System.IO.Path]::GetFullPath((Get-PscPath $Path))
+if(-not [System.IO.File]::Exists($p.Path) -and -not [System.IO.Directory]::Exists($p.Path)){throw "Cannot find path ''$($p.Path)'' because it does not exist."}
+return $p}'}
     if($name -eq 'Select-PscAsks'){return 'function Select-PscAsks{param([object]$first,[object[]]$given)
 $heads=[System.Collections.Generic.List[object]]::new();$asks=[System.Collections.Generic.List[object]]::new()
 foreach($p in $given){
@@ -53870,6 +54067,11 @@ process{
  }
 }
 end{if($Last -ge 0){for([int]$i=[Math]::Max(0,$rows.Count-$Last);$i -lt $rows.Count;$i++){$rows[$i]}}}}'}
+    if($name -eq 'Set-Content'){return 'function Set-Content{param([string]$Path,[Parameter(ValueFromPipeline)]$Value,[object]$Encoding,[switch]$NoNewline,[switch]$Force,[switch]$PassThru)
+begin{$t=[System.Text.StringBuilder]::new()}
+process{foreach($one in $Value){$null=$t.Append("$one");if(-not $NoNewline){$null=$t.Append([Environment]::NewLine)}}}
+end{[System.IO.File]::WriteAllText((Get-PscPath $Path),$t.ToString())}}'}
+    if($name -eq 'Set-Location'){return 'function Set-Location{param([string]$Path=''~'',[switch]$PassThru)[System.IO.Directory]::SetCurrentDirectory((Get-PscPath $Path));if($PassThru){Get-Location}}'}
     if($name -eq 'Show-PscFormat'){return 'function Show-PscFormat{param([object]$f)
 Close-PscScreen
 if($f.Rows.Length -eq 0){return}
@@ -53971,8 +54173,8 @@ foreach($row in [PscScreen]::Rows){Write-PscRow $row}
 [PscScreen]::Rows.Clear()
 }'}
     if($name -eq 'Test-Path'){return 'function Test-Path{param([string]$Path,[string]$PathType=''Any'')
-if($PathType -ne ''Container'' -and [System.IO.File]::Exists($Path)){return $true}
-return $PathType -ne ''Leaf'' -and [System.IO.Directory]::Exists($Path)}'}
+if($PathType -ne ''Container'' -and [System.IO.File]::Exists((Get-PscPath $Path))){return $true}
+return $PathType -ne ''Leaf'' -and [System.IO.Directory]::Exists((Get-PscPath $Path))}'}
     if($name -eq 'Test-PscMatch'){return 'function Test-PscMatch{param([object]$left,[object]$pattern,[bool]$case,[bool]$not)
 $regex=[PscMatch]::Get($pattern,$case)
 if($left -isnot [string] -and $left -is [System.Collections.IEnumerable] -and $left -isnot [System.Collections.IDictionary]){
@@ -53992,6 +54194,8 @@ if($found.Success){
 return $found.Success -ne $not}'}
     if($name -eq 'Test-PscPlain'){return 'function Test-PscPlain{param([object]$x)
 return $x -isnot [DateTime] -and $x -isnot [TimeSpan] -and $x -isnot [Guid] -and $x -isnot [System.Collections.DictionaryEntry] -and ($x -is [System.IConvertible] -or $x.GetType().Name -in ''BigInteger'',''IntPtr'',''UIntPtr'',''Half'',''Int128'',''UInt128'')}'}
+    if($name -eq 'Write-Debug'){return 'function Write-Debug{param([string]$Message)if($DebugPreference -eq ''Continue''){Write-Host "DEBUG: $Message"}}'}
+    if($name -eq 'Write-Information'){return 'function Write-Information{param([object]$MessageData,[object]$Tags)if($InformationPreference -eq ''Continue''){Write-Host "$MessageData"}}'}
     if($name -eq 'Write-Output'){return 'function Write-Output{param([Parameter(ValueFromPipeline,ValueFromRemainingArguments)]$InputObject,[switch]$NoEnumerate)process{if($NoEnumerate){,$InputObject}else{$InputObject}}}'}
     if($name -eq 'Write-PscRow'){return 'function Write-PscRow{param([string[]]$row)
 $t=[System.Text.StringBuilder]::new()
@@ -54005,6 +54209,8 @@ for([int]$i=0;$i -lt [PscScreen]::Widths.Length;$i++){
 }
 [PscScreen]::Line($t.ToString())
 }'}
+    if($name -eq 'Write-Verbose'){return 'function Write-Verbose{param([string]$Message)if($VerbosePreference -eq ''Continue''){Write-Host "VERBOSE: $Message"}}'}
+    if($name -eq 'Write-Warning'){return 'function Write-Warning{param([string]$Message)Write-Host "WARNING: $Message"}'}
     return ''
 }
 function Find-Function{
