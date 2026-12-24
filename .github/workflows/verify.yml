@@ -4450,8 +4450,9 @@ jobs:
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 126
 
           # Libraries of .NET that need more than its core: cryptography with OpenSSL behind it, ASN.1, JSON, XML, regular
-          # expressions, compression, big numbers, tasks, immutable collections and LINQ, and what collections leave at the prompt.
-          # All that PowerShell ships stands beside the assembly named here, and what a line needs is found there.
+          # expressions, compression, big numbers, tasks, immutable collections and LINQ, the functions of Math, and what
+          # collections leave at the prompt. All that PowerShell ships stands beside the assembly named here, and what a line needs
+          # is found there.
           mkdir -p self/net/sys; ln -sf "$home"/*.dll "$home"/*.so self/net/sys/; cp self/net/Core1.dll self/net/sys/
           cat > self/net/libraries.ps1 <<'PS'
           Add-Type -Path 'net/sys/Core1.dll'
@@ -4591,10 +4592,51 @@ jobs:
           [System.Linq.Enumerable]::Min([string[]]('b','a'))
           [string]::Concat([string[]]('b','a'))
           [string]::Join('-',[System.Collections.Generic.List[string]]::new([string[]]('b','a')))
+          [Math]::Atan2(1,2)
+          [Math]::Sin(1.5); [Math]::Cos(1.5); [Math]::Tan(1.5)
+          [Math]::Pow(2.5,3.5); [Math]::Log(10); [Math]::Log10(5); [Math]::Log2(5); [Math]::Exp(1.5); [Math]::Cbrt(5)
+          [Math]::Log(8,2)
+          [MathF]::Sin(1.5)
+          [MathF]::Pow(2.5,0.5)
+          [Numerics.Complex]::new(1,2).Phase
+          [Numerics.Complex]::Exp([Numerics.Complex]::new(1,2)).Real
+          [Math]::SinCos(1.5).Item1
+          [Math]::Sinh(0.5); [Math]::Acosh(2); [Math]::Atanh(0.5)
+          [Threading.Thread]::Sleep(1); 1
+          [Diagnostics.Debugger]::IsAttached
+          [Array]::IndexOf([char[]]'abc',[char]'b')
+          [Array]::IndexOf([double[]](1.5,2.5),2.5)
+          5 -is [Collections.IEnumerable]
+          $v=5; $v -is [Collections.IEnumerable]
+          $v='a'; $v -is [Collections.IEnumerable]
+          $v=1,2; $v -is [Collections.IEnumerable]
+          $v=[TimeSpan]::Zero; $v -is [Collections.IEnumerable]
+          ([char]'x').ToString()
+          [char]::ToString([char]'y')
+          [System.Text.StringBuilder]::new().Append([char]'z').ToString()
+          'abc'.Split('b')
+          [string]::Join([char]',',[string[]]('a','b'))
+          'a-b'.Replace([char]'-',[char]'+')
           PS
           said="$(cd self; ./runspace < net/libraries.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/libraries.ps1' | sed '/^$/d')"
-          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 179
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 214
+
+          # What objects of .NET show at the prompt. PowerShell chooses a table or a list by the first object of a text, so each line is one of its own.
+          while read -r line; do
+            said="$(printf "Add-Type -Path 'net/sys/Core1.dll'\n%s\n" "$line" | (cd self; ./runspace) | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; /^ *$/d; s/ *$//')"
+            wants="$(pwsh -NoProfile -Command "\$PSStyle.OutputRendering='PlainText'; $line" | sed '/^ *$/d; s/ *$//')"
+            test "$said" = "$wants"; test -n "$said"
+          done <<'PS'
+          [DateTime]::new(2020,1,2)
+          [Guid]::Empty
+          [TimeSpan]::FromSeconds(5)
+          [Version]::new(1,2)
+          [System.Collections.Generic.KeyValuePair[string,int]]::new('a',5)
+          [System.Text.StringBuilder]::new('ab')
+          [DateTimeOffset]::new(2020,1,2,3,4,5,[TimeSpan]::Zero)
+          [Numerics.BigInteger]::Parse('123456789012345678901234567890')*2
+          PS
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
