@@ -4950,6 +4950,133 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/statements.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 160
 
+          # Threads of .NET as threads of the system: tasks, async, locks, timers, channels, and a loop that waits for another
+          # thread. Each gives the same in PowerShell.
+          cat > self/net/threads.cs <<'CS'
+          using System.Collections.Concurrent; using System.Collections.Generic; using System.Linq; using System.Threading.Channels; using System.Threading.Tasks; using System.Threading; using System;
+          public static class Threaded {
+            [ThreadStatic] static int own; [ThreadStatic] static List<int> ownList;
+            static int shared; static readonly object gate=new object();
+            public static int One(){ int r=0; var t=new Thread(()=>{r=41;}); t.Start(); t.Join(); return r+1; }
+            public static string Name(){ string n=null; var t=new Thread(()=>{n=Thread.CurrentThread.Name+" "+Thread.CurrentThread.IsBackground+" "+Thread.CurrentThread.IsThreadPoolThread;}); t.Name="worker"; t.IsBackground=true; t.Start(); t.Join(); return n; }
+            public static string Own(){ own=1; var ts=new Thread[3]; var got=new int[3]; for(int i=0;i<3;i++){int k=i; ts[i]=new Thread(()=>{ for(int j=0;j<=k;j++){own+=10; Thread.Yield();} got[k]=own; ownList=new List<int>{k}; Thread.Sleep(1); got[k]+=ownList[0]; }); ts[i].Start();} foreach(var t in ts)t.Join(); return own+":"+string.Join(",",got)+":"+(ownList==null); }
+            public static int Lock(){ shared=0; var ts=new Thread[4]; for(int i=0;i<4;i++){ts[i]=new Thread(()=>{for(int j=0;j<500;j++){lock(gate){int v=shared; if(j%50==0)Thread.Yield(); shared=v+1;}}}); ts[i].Start();} foreach(var t in ts)t.Join(); return shared; }
+            public static string PingPong(){ var o=new object(); int turn=0; var log=new List<string>(); void Go(int me){ for(int i=0;i<3;i++) lock(o){ while(turn!=me) Monitor.Wait(o); log.Add(me+"."+i); turn=1-me; Monitor.PulseAll(o);} } var a=new Thread(()=>Go(0)); var b=new Thread(()=>Go(1)); b.Start(); a.Start(); a.Join(); b.Join(); return string.Join(" ",log); }
+            public static bool WaitTimes(){ var o=new object(); lock(o){ return Monitor.Wait(o,30); } }
+            public static string TryLock(){ var o=new object(); bool got=true; Monitor.Enter(o); Monitor.Enter(o); var t=new Thread(()=>{got=Monitor.TryEnter(o,20);}); t.Start(); t.Join(); bool held=Monitor.IsEntered(o); Monitor.Exit(o); Monitor.Exit(o); bool after=false; t=new Thread(()=>{after=Monitor.TryEnter(o);}); t.Start(); t.Join(); return got+" "+held+" "+Monitor.IsEntered(o)+" "+after; }
+            public static string ExitWithout(){ try{ Monitor.Exit(new object()); return "none"; }catch(SynchronizationLockException e){ return e.GetType().Name; } }
+            public static int Run(){ return Task.Run(()=>42).Result; }
+            public static int Sum(){ var ts=Enumerable.Range(1,20).Select(i=>Task.Run(()=>i*i)).ToArray(); Task.WaitAll(ts); return ts.Sum(t=>t.Result); }
+            public static long For(){ long s=0; Parallel.For(0,1000,i=>Interlocked.Add(ref s,i)); return s; }
+            public static int Plinq(){ return Enumerable.Range(1,1000).AsParallel().Where(x=>x%3==0).Select(x=>x*2).Sum(); }
+            static async Task<int> Slow(int v){ await Task.Delay(10); return v*2; }
+            public static int Async(){ async Task<int> All(){ var a=Slow(1); var b=Slow(2); int s=await a+await b; await Task.Yield(); return s+await Slow(3);} return All().Result; }
+            public static string Fails(){ try{ Task.Run(()=>{ throw new InvalidOperationException("inside"); }).Wait(); return "none"; }catch(AggregateException e){ return e.InnerException.GetType().Name+": "+e.InnerException.Message; } }
+            public static string Cancel(){ using var c=new CancellationTokenSource(20); try{ Task.Delay(5000,c.Token).Wait(); return "none"; }catch(AggregateException e){ return e.InnerException.GetType().Name; } }
+            public static int Semaphore(){ var s=new SemaphoreSlim(2); int most=0,now=0; var ts=Enumerable.Range(0,8).Select(_=>Task.Run(async()=>{ await s.WaitAsync(); int n=Interlocked.Increment(ref now); lock(gate){ if(n>most)most=n; } await Task.Delay(3); Interlocked.Decrement(ref now); s.Release(); })).ToArray(); Task.WaitAll(ts); return most; }
+            public static int Timers(){ int n=0; using var done=new ManualResetEvent(false); using var t=new Timer(_=>{ if(Interlocked.Increment(ref n)==3)done.Set(); },null,5,5); done.WaitOne(); return n>=3?3:n; }
+            public static string Queue(){ var q=new BlockingCollection<int>(2); var got=new List<int>(); var t=Task.Run(()=>{ foreach(var i in q.GetConsumingEnumerable()) got.Add(i); }); for(int i=0;i<6;i++) q.Add(i); q.CompleteAdding(); t.Wait(); return string.Join(",",got); }
+            public static int Channels(){ var c=Channel.CreateBounded<int>(3); async Task Put(){ for(int i=1;i<=10;i++) await c.Writer.WriteAsync(i); c.Writer.Complete(); } async Task<int> Take(){ int s=0; await foreach(var i in c.Reader.ReadAllAsync()) s+=i; return s; } var p=Task.Run(Put); return Task.Run(Take).Result; }
+            class Late { public static readonly int V=Make(); static int Make(){ Thread.Sleep(20); return 9; } }
+            public static string Statics(){ var got=new int[3]; var ts=new Thread[3]; for(int i=0;i<3;i++){int k=i; ts[i]=new Thread(()=>{got[k]=Late.V;}); ts[i].Start();} foreach(var t in ts)t.Join(); return string.Join(",",got); }
+            static volatile bool flag;
+            public static string Spin(){ flag=false; var t=new Thread(()=>{Thread.Sleep(5); flag=true;}); t.Start(); long n=0; while(!flag){n++;} t.Join(); return n>0?"seen":"at once"; }
+            public static string Local(){ using var l=new ThreadLocal<int>(()=>7,true); l.Value=1; int o=0; var t=new Thread(()=>{o=l.Value;}); t.Start(); t.Join(); return l.Value+" "+o+" "+string.Join(",",l.Values.OrderBy(x=>x)); }
+            public static string Flow(){ var a=new AsyncLocal<string>(); a.Value="up"; string r=Task.Run(()=>{ var s=a.Value; a.Value="down"; return s; }).Result; return r+" "+a.Value; }
+            public static string Rw(){ var l=new ReaderWriterLockSlim(); int v=0; var ts=Enumerable.Range(0,6).Select(i=>Task.Run(()=>{ if(i%2==0){l.EnterWriteLock(); try{v+=i;}finally{l.ExitWriteLock();}} else {l.EnterReadLock(); try{ if(v<0)v=-100; }finally{l.ExitReadLock();}} })).ToArray(); Task.WaitAll(ts); return v.ToString(); }
+            public static string Barriers(){ int phase=0; using var b=new Barrier(3,_=>phase++); var ts=Enumerable.Range(0,3).Select(_=>new Thread(()=>{ b.SignalAndWait(); b.SignalAndWait(); })).ToArray(); foreach(var t in ts)t.Start(); foreach(var t in ts)t.Join(); return phase.ToString(); }
+            public static int Dict(){ var d=new ConcurrentDictionary<int,int>(); Parallel.For(0,200,i=>d.AddOrUpdate(i%10,1,(k,v)=>v+1)); return d.Values.Sum()*100+d.Count; }
+            public static string Any(){ var a=Task.Delay(2000); var b=Task.Delay(5); return Task.WaitAny(a,b).ToString(); }
+            public static int Pool(){ int n=0; using var c=new CountdownEvent(5); for(int i=0;i<5;i++) ThreadPool.QueueUserWorkItem(_=>{Interlocked.Increment(ref n); c.Signal();}); c.Wait(); return n; }
+            public static int Lazies(){ int made=0; var l=new Lazy<int>(()=>{Interlocked.Increment(ref made); Thread.Sleep(5); return 3;}); var ts=Enumerable.Range(0,4).Select(_=>Task.Run(()=>l.Value)).ToArray(); Task.WaitAll(ts); return ts.Sum(t=>t.Result)*10+made; }
+          }
+          public abstract class Aw<S,R> where S : Aw<S,R> { public S Next; public R V; public int Tag; protected Aw(int t){Tag=t;} public S Self(){ return (S)this; } public virtual string Say(){ return "a"+V; } }
+          public class Bw<R> : Aw<Bw<R>,R> { public Bw(int t):base(t){} public override string Say(){ return "b"+V+base.Say(); } }
+          public sealed class Cw<R> : Aw<Cw<R>,bool> { public Cw(int t):base(t){} }
+          public class Dw : Aw<Dw,int> { public Dw():base(3){} }
+          public static class Selves {
+            public static string A(){ var b=new Bw<int>(5){V=7}; b.Next=new Bw<int>(6); return b.Self().Say()+b.Next.Tag+(b.Next.Next==null); }
+            public static string B(){ return new Dw(){V=4}.Self().Say(); }
+            public static string C(){ return new Cw<string>(2){V=true}.Self().Say(); }
+          }
+          public static class Streams {
+            static async Task Put(ChannelWriter<int> w,int n){ for(int i=1;i<=n;i++) await w.WriteAsync(i); w.Complete(); }
+            static async Task<int> Take(ChannelReader<int> r){ int s=0; await foreach(var i in r.ReadAllAsync()) s+=i; return s; }
+            static async Task<int> Take2(ChannelReader<int> r){ int s=0; while(await r.WaitToReadAsync()) while(r.TryRead(out var i)) s+=i; return s; }
+            static async IAsyncEnumerable<int> Gen(){ for(int i=0;i<3;i++){ await Task.Yield(); yield return i; } }
+            static async Task<int> Eat(){ int s=0; await foreach(var i in Gen()) s+=i; return s; }
+            public static int A(){ var c=Channel.CreateUnbounded<int>(); Put(c.Writer,3).Wait(); return Take2(c.Reader).Result; }
+            public static int B(){ var c=Channel.CreateUnbounded<int>(); Put(c.Writer,3).Wait(); return Take(c.Reader).Result; }
+            public static int C(){ return Eat().Result; }
+            public static int D(){ var c=Channel.CreateBounded<int>(3); var p=Put(c.Writer,10); return Take2(c.Reader).Result; }
+            public static int E(){ var c=Channel.CreateBounded<int>(3); var p=Task.Run(()=>Put(c.Writer,10)); return Take2(c.Reader).Result; }
+          }
+          public static class Fails {
+            public static string A(){ var t=new Task(()=>{ throw new InvalidOperationException("inside"); }); t.RunSynchronously(); return t.Exception.InnerException.GetType().Name; }
+            public static string B(){ var t=Task.Run(()=>{ throw new InvalidOperationException("inside"); }); while(!t.IsCompleted) Thread.Sleep(1); return t.Exception.InnerException.GetType().Name; }
+            public static string C(){ string r=null; var h=new Thread(()=>{ var t=new Task(()=>{ throw new InvalidOperationException("inside"); }); t.RunSynchronously(); r=t.Exception.InnerException.GetType().Name; }); h.Start(); h.Join(); return r; }
+            public static string D(){ var t=new Task(()=>{ throw new InvalidOperationException("inside"); }); var h=new Thread(()=>{ t.RunSynchronously(); }); h.Start(); h.Join(); return t.Exception.InnerException.GetType().Name; }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Threads
+          cp self/net/Threads.dll self/net/sys/
+          cat > self/net/threads.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Add-Type -Path 'net/sys/Threads.dll'
+          [Threaded]::One()
+          [Threaded]::Name()
+          [Threaded]::Own()
+          [Threaded]::Lock()
+          [Threaded]::PingPong()
+          [Threaded]::WaitTimes()
+          [Threaded]::TryLock()
+          [Threaded]::ExitWithout()
+          [Threaded]::Run()
+          [Threaded]::Sum()
+          [Threaded]::For()
+          [Threaded]::Plinq()
+          [Threaded]::Async()
+          [Threaded]::Fails()
+          [Threaded]::Cancel()
+          [Threaded]::Semaphore()
+          [Threaded]::Timers()
+          [Threaded]::Queue()
+          [Threaded]::Channels()
+          [Threaded]::Statics()
+          [Threaded]::Spin()
+          [Threaded]::Local()
+          [Threaded]::Flow()
+          [Threaded]::Rw()
+          [Threaded]::Barriers()
+          [Threaded]::Dict()
+          [Threaded]::Any()
+          [Threaded]::Pool()
+          [Threaded]::Lazies()
+          [Selves]::A()
+          [Selves]::B()
+          [Selves]::C()
+          [Streams]::A()
+          [Streams]::B()
+          [Streams]::C()
+          [Streams]::D()
+          [Streams]::E()
+          [Fails]::A()
+          [Fails]::B()
+          [Fails]::C()
+          [Fails]::D()
+          $l=[Collections.Generic.List[version]]::new(); $l -is [Collections.Generic.IEnumerable[exception]]
+          $l=[Collections.Generic.List[version]]::new(); $l -is [Collections.Generic.IEnumerable[version]]
+          $l=[Collections.Generic.List[ArgumentException]]::new(); $l -is [Collections.Generic.IEnumerable[exception]]
+          $l=[Collections.Generic.List[exception]]::new(); $l -is [Collections.Generic.IEnumerable[ArgumentException]]
+          $l=[Collections.Generic.List[string]]::new(); $l -is [Collections.Generic.IEnumerable[object]]
+          $l=[Collections.Generic.List[int]]::new(); $l -is [Collections.Generic.IEnumerable[object]]
+          $l=[version[]]::new(1); $l -is [Collections.Generic.IEnumerable[exception]]
+          $l=[Collections.Generic.List[exception]]::new(); $l -is [Collections.Generic.IList[object]]
+          PS
+          said="$(cd self; ./runspace < net/threads.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/threads.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 49
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
