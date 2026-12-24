@@ -57233,7 +57233,7 @@ function Import-Quiet{
     [int]$types=(Get-Metadata $from).TypeDefinitions.Count
     $from.Classes=[ScriptTaken[]]::new($types+1);$from.Reasons=[string[]]::new($types+1)
     $null=Add-Tables $from
-    if($shell.AssemblyCount -eq [ScriptLoose]::Assemblies.Length){[Console]::WriteLine('The prompt holds 64 assemblies for now.');return 0}
+    if($shell.AssemblyCount -eq [ScriptLoose]::Assemblies.Length){[Console]::WriteLine('The prompt holds 256 assemblies for now.');return 0}
     [ScriptLoose]::Assemblies[$shell.AssemblyCount]=$from
     $shell.AssemblyCount=$shell.AssemblyCount+1
     if($from.Core){$shell.Core=$true}
@@ -58498,7 +58498,7 @@ function Add-Opener{
     $shell.Functions=$functions;$shell.Definitions=$definitions
     [ScriptLoose]::LastError=(Get-PscNativeMark)+16L
     [ScriptLoose]::LastErrors=[long[]]::new(1)
-    [ScriptLoose]::Assemblies=[ScriptAssembly[]]::new(64)
+    [ScriptLoose]::Assemblies=[ScriptAssembly[]]::new(256)
     [ScriptLoose]::Taken=[Collections.Generic.List[ScriptTaken]]::new();[ScriptLoose]::Scopes=[Collections.Generic.List[ScriptScope]]::new()
     [ScriptLoose]::Meetings=[Collections.Generic.List[ScriptMeeting]]::new()
     [ScriptLoose]::MeetingEntry=Add-Entry $shell (Get-PscNativeEntry 'Invoke-MeetingService')
@@ -58568,11 +58568,13 @@ function Test-Missing{
     param([ScriptShell]$shell,[string]$path)
     [ScriptNeeds]$needs=Read-Needs $path
     if($null -eq $needs){return 0}
-    [ScriptAssembly]$from=$needs.From
-    [int]$types=(Get-Metadata $from).TypeDefinitions.Count
-    $from.Shell=$shell
-    $from.Classes=[ScriptTaken[]]::new($types+1);$from.Reasons=[string[]]::new($types+1)
-    $null=Add-Tables $from
+    # The assembly itself is one of those here, or another one that refers to it would bring it in a second time.
+    $shell.Stay=1
+    [ScriptAssembly]$from=Find-Beside $shell $needs.From.Path
+    if($null -eq $from){
+        if((Import-Quiet $shell $needs.From.Path) -eq 0){return 0}
+        $from=[ScriptLoose]::Assemblies[$shell.AssemblyCount-1]
+    }
     [int]$ready=0
     [int]$total=0
     [int]$wrong=0
