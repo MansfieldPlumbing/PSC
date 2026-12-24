@@ -4617,10 +4617,30 @@ jobs:
           'abc'.Split('b')
           [string]::Join([char]',',[string[]]('a','b'))
           'a-b'.Replace([char]'-',[char]'+')
+          $g=[guid]::Empty; $h=[guid]::new('00000000-0000-0000-0000-000000000001'); $g.Equals($g)
+          $g -eq $g
+          $a=[guid[]]($g,$h); $a.Length
+          [Array]::IndexOf($a,$h)
+          [Array]::IndexOf([guid[]]($g,$h),$h)
+          [System.Collections.Generic.EqualityComparer[guid]]::Default.Equals($g,$g)
+          $l=[System.Collections.Generic.List[guid]]::new(); $l.Add($g); $l.Add($h); $l.IndexOf($h)
+          $k=[System.Collections.Generic.List[timespan]]::new(); $k.Add([timespan]::Zero); $k.IndexOf([timespan]::Zero)
+          [Array]::IndexOf([guid[]]([guid]::Empty,[guid]::Empty,[guid]::Empty),[guid]::Empty,1)
+          [Array]::LastIndexOf([guid[]]([guid]::Empty,[guid]::Empty,[guid]::Empty),[guid]::Empty)
+          [Array]::IndexOf([guid[]]([guid]::Empty,[guid]::Empty,[guid]::Empty),[guid]::Empty,2)
+          [Array]::IndexOf([timespan[]]([timespan]::Zero,[timespan]::Zero),[timespan]::Zero,1)
+          [Array]::IndexOf([decimal[]](1,2),[decimal]2)
+          [Array]::IndexOf([datetime[]]([datetime]::MinValue,[datetime]::MaxValue),[datetime]::MaxValue)
+          [Array]::IndexOf([Type[]]([int],[string]),[string])
+          [Array]::IndexOf([string[]]('x','y'),'y')
+          [Array]::IndexOf([guid[]]([guid]::Empty,[guid]::Empty),[guid]::Empty)
+          $m=[Threading.SemaphoreSlim]::new(1); $m.Wait(); $m.CurrentCount; $m.Release()
+          [Threading.Monitor]::Enter($m); [Threading.Monitor]::IsEntered($m); [Threading.Monitor]::Exit($m)
+          $c=[Threading.CancellationTokenSource]::new(); $c.Cancel(); $c.IsCancellationRequested
           PS
           said="$(cd self; ./runspace < net/libraries.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/libraries.ps1' | sed '/^$/d')"
-          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 214
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 235
 
           # What objects of .NET show at the prompt. PowerShell chooses a table or a list by the first object of a text, so each line is one of its own.
           while read -r line; do
