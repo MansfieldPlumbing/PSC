@@ -12701,6 +12701,24 @@ class ScriptMirror{
     [int]$Index
     [ScriptTypeReference[]]$Given
 }
+class ScriptTreeGoal{
+    # Where a jump in a tree goes: the label, and the variable that has the value it brings, or -1.
+    [int]$Label
+    [int]$Holds
+}
+class ScriptTree{
+    # An expression tree of .NET while its code is made: what the code goes to, the variables by the objects that name them, and the goals
+    # of its jumps.
+    [ScriptShell]$Shell
+    [ScriptDraft]$Draft
+    [ScriptScope]$Scope
+    [ScriptNode]$Node
+    [ScriptStack]$Stack
+    [Collections.Generic.Dictionary[long,int]]$Names
+    [Collections.Generic.Dictionary[long,ScriptTreeGoal]]$Goals
+    # Something in it is not known here.
+    [bool]$Strange
+}
 class ScriptLoose{
     # What stands behind [object] while an operator looks at it: a number with its bits, a text, or neither.
     static [ScriptShell]$Shell
@@ -12739,6 +12757,9 @@ class ScriptLoose{
     # What was asked about a type or a member before, with its answer. See Add-Remembered.
     static [long]$Remembered
     static [string[]]$AskNames
+    # Which class of the library for trees each definition is, and where its members stand. See Get-TreeForm.
+    static [Collections.Generic.Dictionary[int,int]]$TreeForms
+    static [Collections.Generic.Dictionary[int,int]]$TreePlaces
     # What reflection shows of object.
     static [ScriptTaken]$Root
     static [Collections.Generic.Dictionary[string,int]]$MemberKeys
@@ -53300,7 +53321,7 @@ function Set-Later{
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
     [int]$count=$draft.Count
-    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count);$webs.Wants=[int[]]::new($draft.LabelCount+1)
+    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count)
     [int]$set=0
     [int]$before=0
     for([int]$k=0;$k -lt $count;$k++){
@@ -53319,6 +53340,17 @@ function Set-Later{
         $webs.Touched[$k]=$mask
         $before=$place
     }
+    return Set-After $draft $first $webs
+}
+
+function Set-After{
+    # What a later step still needs, from the last step to the first. Only a jump back asks a label that has not been seen
+    # yet, so only a loop takes another turn.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    $webs.Wants=[int[]]::new($draft.LabelCount+1)
+    [int[]]$asked=[int[]]::new($draft.LabelCount+1)
     [bool]$changed=$true
     while($changed){
         $changed=$false
@@ -53328,8 +53360,8 @@ function Set-Later{
             if($i -ge $count){$i=$i-$count}
             [int]$place=$draft.Place[$i]
             [int]$label=$draft.Target[$i]
-            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;$changed=$true}
-            if($place -eq 5){if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
+            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;if($asked[$label] -ne 0){$changed=$true}}
+            if($place -eq 5){$asked[$label]=1;if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
             $webs.After[$k]=$held
             [int]$touched=$webs.Touched[$k]
             $held=$held -band (-1-($touched -shr 16)) -bor ($touched -band 65535)
@@ -53347,32 +53379,67 @@ function Skip-Step{
     return 0
 }
 
+function Find-Flip{
+    # Whether 1 becomes 0 and 0 becomes 1 from this step on: the last of its two steps, or -1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$at,[int]$end)
+    [PscNativeInstruction]$one=$draft.Steps[$at]
+    if($draft.Place[$at] -ne 0 -or $one.Imm -ne 1L -or $one.Dst -ne 1 -or -not ($one.Op -ceq 'movimm32')){return -1}
+    [int]$flip=Find-Live $draft ($at+1) $end
+    if($flip -lt 0){return -1}
+    if($draft.Place[$flip] -ne 0 -or -not ($draft.Steps[$flip].Op -ceq 'eor32')){return -1}
+    return $flip
+}
 function Join-Tests{
-    # A comparison that only decides a jump decides it without a value in between.
+    # A comparison that only decides a jump decides it without a value in between, and an answer that is turned round for a
+    # jump turns the jump.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
     [int]$count=$draft.Count
-    for([int]$k=0;$k+3 -lt $count;$k++){
+    for([int]$k=0;$k+2 -lt $count;$k++){
         [int]$i=$k+$first
         if($i -ge $count){$i=$i-$count}
-        if($i+3 -ge $count){continue}
-        if(-not ($draft.Steps[$i+1].Op -ceq 'movzx-eax-al')){continue}
+        if($draft.Place[$i] -ne 0){continue}
         [string]$set=$draft.Steps[$i].Op
-        [PscNativeInstruction]$test=$draft.Steps[$i+2]
-        if(-not ($test.Op -ceq 'test64') -or $test.Reg -ne 0 -or $draft.Place[$i+3] -ne 5){continue}
-        [PscNativeInstruction]$jump=$draft.Steps[$i+3]
+        [int]$end=$count
+        if($i -lt $first){$end=$first}
+        [int]$turn=Find-Flip $draft $i $end
+        [bool]$bare=$turn -ge 0
+        [int]$at=$turn
+        if(-not $bare){
+            if(-not $set.EndsWith('-al',[StringComparison]::Ordinal)){continue}
+            $at=Find-Live $draft ($i+1) $end
+            if($at -lt 0){continue}
+            if(-not ($draft.Steps[$at].Op -ceq 'movzx-eax-al')){continue}
+            [int]$after=Find-Live $draft ($at+1) $end
+            if($after -lt 0){continue}
+            $turn=Find-Flip $draft $after $end
+            if($turn -ge 0){$at=$turn}
+        }
+        [int]$test=Find-Live $draft ($at+1) $end
+        if($test -lt 0){continue}
+        if(-not (Test-Asked $draft $test)){continue}
+        [int]$last=Find-Live $draft ($test+1) $end
+        if($last -lt 0){continue}
+        [PscNativeInstruction]$jump=$draft.Steps[$last]
         [bool]$zero=$jump.Op -ceq 'jz'
-        if(-not $zero -and -not ($jump.Op -ceq 'jnz')){continue}
+        if($draft.Place[$last] -ne 5 -or (-not $zero -and -not ($jump.Op -ceq 'jnz'))){continue}
+        # Whoever arrives there could still use the answer, or the number that turned it.
+        [int]$where=$last-$first
+        if($where -lt 0){$where=$where+$count}
+        [int]$used=1
+        if($turn -ge 0){$zero=-not $zero;$used=3}
+        if(($webs.After[$where] -band $used) -ne 0){continue}
         [string]$op=''
         if($set -ceq 'setl-al'){$op='jl';if($zero){$op='jge'}}
         if($set -ceq 'setg-al'){$op='jg';if($zero){$op='jle'}}
-        if($set -ceq 'sete-al'){$op='jz';if($zero){$op='jnz'}}
+        if($set -ceq 'sete-al' -or $bare){$op='jz';if($zero){$op='jnz'}}
         if($set -ceq 'setb-al'){$op='jb';if($zero){$op='jae'}}
         if($op.Length -eq 0){continue}
-        # Whoever arrives there could still use the answer.
-        if(($webs.After[$k+3] -band 1) -ne 0){continue}
+        # After a bare turn: jumping on nothing is jumping on not 1.
+        if($bare){$op='jnz';if($zero){$op='jz'}}
         $jump.Op=$op
-        for([int]$n=0;$n -lt 3;$n++){$null=Skip-Step $draft ($i+$n)}
+        for([int]$n=$i;$n -lt $last;$n++){if($n -ne $test -or -not $bare){$null=Skip-Step $draft $n;$webs.Touched[$k+$n-$i]=0}}
     }
     return 0
 }
@@ -53562,6 +53629,8 @@ function Get-Webs{
     [int[]]$from=[int[]]::new(256)
     [int[]]$to=[int[]]::new(256)
     [int[]]$joins=[int[]]::new(256)
+    # Only a jump back asks a label that has not been seen yet, so only a loop takes another turn.
+    [int[]]$asked=[int[]]::new($draft.LabelCount+1)
     [bool]$changed=$true
     while($changed){
         $changed=$false
@@ -53590,7 +53659,7 @@ function Get-Webs{
                     [int]$is=0
                     if($open[$n] -ge 0){$is=1}
                     $pieces[$row+$n]=$open[$n]
-                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;$changed=$true}
+                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;if($asked[$label] -ne 0){$changed=$true}}
                 }
                 continue
             }
@@ -53601,6 +53670,7 @@ function Get-Webs{
             if($place -eq 5){
                 [int]$goal=$draft.Target[$i]
                 [int]$line=$goal*$slots
+                $asked[$goal]=1
                 for([int]$n=0;$n -lt $slots;$n++){
                     if($webs.Needs[$line+$n] -ne 0){
                         if($open[$n] -lt 0){$open[$n]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
@@ -53663,6 +53733,82 @@ function Set-Order{
     return 0
 }
 
+function Test-Asked{
+    # Does this step only ask whether the first register holds nothing.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[int]$at)
+    if($draft.Place[$at] -ne 0){return $false}
+    [PscNativeInstruction]$step=$draft.Steps[$at]
+    return ($step.Op -ceq 'test64' -or $step.Op -ceq 'test32') -and $step.Reg -eq 0 -and $step.Src -eq 0
+}
+
+function Find-Live{
+    # The next step from this one on that is still there, or -1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$from,[int]$end)
+    for([int]$i=$from;$i -lt $end;$i++){if($draft.Place[$i] -ne 0){return $i};if(-not ($draft.Steps[$i].Op -ceq 'label')){return $i}}
+    return -1
+}
+
+function Join-Jumps{
+    # What -and and -or leave behind: a jump to where the same answer is asked again goes on to where that one leads.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first)
+    [int]$count=$draft.Count
+    # The jumps to each label, as a chain, and one that comes from elsewhere than such a question.
+    [int[]]$head=[int[]]::new($draft.LabelCount+1)
+    [int[]]$other=[int[]]::new($draft.LabelCount+1)
+    [int[]]$next=[int[]]::new($count+1)
+    [int]$before=-1
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$place=$draft.Place[$i]
+        if($place -eq 5){
+            [int]$label=$draft.Target[$i]
+            [bool]$asks=$false
+            if($before -ge 0){$asks=($draft.Steps[$i].Op -ceq 'jz' -or $draft.Steps[$i].Op -ceq 'jnz') -and (Test-Asked $draft $before)}
+            if($asks){$next[$i]=$head[$label];$head[$label]=$i+1}else{$other[$label]=1}
+        }
+        $before=$i
+    }
+    for([int]$i=0;$i -lt $count;$i++){
+        if($draft.Place[$i] -ne 4){continue}
+        [int]$label=$draft.Target[$i]
+        if($head[$label] -eq 0 -or $other[$label] -ne 0){continue}
+        [int]$end=$count
+        if($i -lt $first){$end=$first}
+        [int]$test=Find-Live $draft ($i+1) $end
+        if($test -lt 0){continue}
+        if(-not (Test-Asked $draft $test)){continue}
+        [int]$jump=Find-Live $draft ($test+1) $end
+        if($jump -lt 0){continue}
+        if($draft.Place[$jump] -ne 5){continue}
+        [string]$way=$draft.Steps[$jump].Op
+        if(-not ($way -ceq 'jz' -or $way -ceq 'jnz')){continue}
+        [int]$goal=$draft.Target[$jump]
+        if($goal -eq $label){continue}
+        # The one with the same question leaves at once, the one with the opposite answer goes past both.
+        [int]$past=0
+        [int]$at=$head[$label]
+        while($at -ne 0){
+            [int]$from=$at-1
+            $at=$next[$from]
+            if($draft.Steps[$from].Op -ceq $way){$draft.Target[$from]=$goal;$next[$from]=$head[$goal];$head[$goal]=$from+1}
+            else{$next[$from]=$past;$past=$from+1}
+        }
+        $head[$label]=$past
+        [PscNativeInstruction]$mark=$draft.Steps[$i]
+        if($past -eq 0){$null=Skip-Step $draft $i;continue}
+        $draft.Steps[$i]=$draft.Steps[$test];$draft.Place[$i]=0;$draft.Target[$i]=0
+        $draft.Steps[$test]=$draft.Steps[$jump];$draft.Place[$test]=5;$draft.Target[$test]=$goal
+        $draft.Steps[$jump]=$mark;$draft.Place[$jump]=4;$draft.Target[$jump]=$label
+        # The jump stands elsewhere now, and was in the chain of its goal.
+        [int]$seen=$head[$goal]
+        [int]$last=-1
+        while($seen -ne 0 -and $seen -ne $jump+1){$last=$seen-1;$seen=$next[$last]}
+        if($seen -ne 0){$next[$test]=$next[$jump];if($last -lt 0){$head[$goal]=$test+1}else{$next[$last]=$test+1}}
+    }
+    return 0
+}
 function Set-Registers{
     # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
     # else needs it from its first step to its last.
@@ -53677,6 +53823,7 @@ function Set-Registers{
         if($draft.Place[$i] -eq 10 -or $draft.Place[$i] -eq 12){$tries=$true}
     }
     if($tries){return Add-Holds $draft $holds $leaves 7}
+    $null=Join-Jumps $draft $first
     [ScriptWebs]$webs=Get-Webs $draft $first
     [int]$pieces=$webs.Parent.Length
     if($pieces -eq 0){return 0}
@@ -53757,7 +53904,7 @@ function Set-Registers{
     }
     $null=Set-Later $draft $first $webs
     $null=Join-Tests $draft $first $webs
-    $null=Set-Later $draft $first $webs
+    $null=Set-After $draft $first $webs
     $null=Join-Moves $draft $first $webs
     for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){
         if($webs.Given[$n] -lt 0){continue}
@@ -59081,7 +59228,7 @@ function Get-RuntimeAsks{
         'Q:RuntimeMethodHandle_ConstructInstantiation','Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType','Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+        'tree','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -59169,6 +59316,995 @@ function Test-Lasting{
     param([string]$name)
     if(Test-Front $name 'T:'){return $true}
     return $name -cin 'H:get_IsTypeDesc','Q:TypeHandle_GetCorElementType','Y:GetParentType','Y:IsDelegate','R:GetAttributes','R:GetToken','R:GetArrayRank','R:IsGenericVariable','R:GetGenericVariableIndex','R:ContainsGenericVariables','R:GetElementTypeHandle','R:GetNumVirtuals','R:GetUtf8NameInternal','R:GetAssemblyIfExists','M:GetAttributes','M:GetMethodTable','M:GetSlot','M:GetMethodDef','M:GetUtf8NameInternal','M:HasMethodInstantiation','M:IsGenericMethodDefinition','M:GetGenericParameterCount','M:IsDynamicMethod','M:IsConstructor','M:IsAsyncMethod','F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:GetToken'
+}
+function Add-TreeFront{
+    # The method that compiles a tree asks for the code first.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptShell]$shell=$draft.Shell
+    if([ScriptLoose]::Asks -eq 0L){[ScriptLoose]::Asks=(Get-Place $shell ([long[]]::new(24)))+16L;$shell.Stay=1}
+    [string[]]$names=Get-RuntimeAsks
+    [int]$ask=0
+    while($names[$ask] -cne 'tree'){$ask++}
+    [int]$go=New-Label $draft
+    $null=Add-Variable $draft 'load64-stack' 0 0
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'store64-base' 0 11 8
+    $null=Add-Constant $draft 0 ([long]$ask)
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'store64-base' 0 11 0
+    $null=Add-ObjectWork $draft $node 'inquire' (-1) (-1) (-1)
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'load64-base' 0 11 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $go
+    $null=Add-Leaving $draft
+    return Add-Step $draft 'label' 0 0 0L 4 $go
+}
+function Get-TreeForm{
+    # Which kind of expression an object is, by a number, or 0.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[long]$thing)
+    if($thing -eq 0L){return 0}
+    [int]$kind=[int]((Read-PscNativeLong $thing) -shr 40)
+    if($null -eq [ScriptLoose]::TreeForms){
+        [ScriptLoose]::TreeForms=[Collections.Generic.Dictionary[int,int]]::new()
+        [ScriptLoose]::TreePlaces=[Collections.Generic.Dictionary[int,int]]::new()
+    }
+    if([ScriptLoose]::TreeForms.ContainsKey($kind)){return [ScriptLoose]::TreeForms[$kind]}
+    [string]$name=$shell.Definitions[$kind].Name
+    [int]$form=0
+    if(Test-Front $name 'System.Linq.Expressions.'){
+        [string]$short=Get-Before (Get-Part $name 24 ($name.Length-24)) '`'
+        $short=Get-Before $short '['
+        [string[]]$forms=[string[]]@('SimpleBinaryExpression','LogicalBinaryExpression','MethodBinaryExpression','ConstantExpression','TypedConstantExpression','ParameterExpression','TypedParameterExpression','PrimitiveParameterExpression','UnaryExpression','ConditionalExpression','FullConditionalExpression','FullConditionalExpressionWithType','FieldExpression','PropertyExpression','NewExpression','AssignBinaryExpression','TypeBinaryExpression','DefaultExpression','LoopExpression','GotoExpression','LabelExpression','Scope1','ScopeN','ScopeWithType','BlockN','NewArrayInitExpression','NewArrayBoundsExpression','MemberInitExpression','ListInitExpression','SwitchExpression')
+        for([int]$i=0;$i -lt $forms.Length;$i++){if($short -ceq $forms[$i]){$form=$i+1}}
+        # Those that differ in how many parts they have follow.
+        if(Test-Front $short 'MethodCallExpression'){$form=40}
+        if(Test-Front $short 'InstanceMethodCallExpression'){$form=41}
+        if($short -cin 'Block2','Block3','Block4','Block5'){$form=42}
+        if($short -ceq 'ListArgumentProvider'){$form=50}
+    }
+    [ScriptLoose]::TreeForms.Add($kind,$form)
+    return $form
+}
+function Read-TreePart{
+    # A member of such an object: an address, or a number of four bytes in the lower half. The numbers of the names are those of a list here.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$thing,[int]$part)
+    [int]$kind=[int]((Read-PscNativeLong $thing) -shr 40)
+    [int]$key=64*$kind+$part
+    [int]$at=0
+    if([ScriptLoose]::TreePlaces.ContainsKey($key)){$at=[ScriptLoose]::TreePlaces[$key]}
+    else{
+        [string[]]$names=[string[]]@('Left','Right','NodeType','Type','Value','Operand','Method','Test','IfTrue','_false','_field','Expression','_property','_instance','_arg0','_arg1','_arg2','_arg3','_arg4','_arguments','Constructor','_body','_par0','_par1','_par2','_parameters','_variables','_expressions','Body','BreakLabel','ContinueLabel','Target','DefaultValue','TypeOperand','_method','m_getterMethod','list','_items','Expressions','_provider','_conversion','NewExpression','Bindings','Initializers','Member','_expression','AddMethod','Arguments','SwitchValue','Cases','DefaultBody','Comparison','TestValues','m_setterMethod')
+        [string]$name=$names[$part]
+        $at=Find-Offset $shell $shell.Definitions[$kind].Type $name
+        if($at -eq 0){$at=Find-Offset $shell $shell.Definitions[$kind].Type ('<'+$name+'>k__BackingField')}
+        [ScriptLoose]::TreePlaces.Add($key,$at)
+    }
+    if($at -eq 0){return 0L}
+    return Read-PscNativeLong ($thing+[long]$at)
+}
+function Get-TreeItems{
+    # The expressions of a list. Some objects keep the first one in a place of its own, and once somebody asked for all of them, the list
+    # stands in that place instead.
+    [OutputType([long[]])]
+    param([ScriptShell]$shell,[long]$thing,[int]$first,[int]$list)
+    [Collections.Generic.List[long]]$items=[Collections.Generic.List[long]]::new()
+    [long]$all=0L
+    if($list -ge 0){$all=Read-TreePart $shell $thing $list}
+    if($all -eq 0L -and $first -ge 0){
+        for([int]$i=0;$i -lt 5;$i++){
+            if($first -eq 22 -and $i -gt 2){break}
+            [long]$one=Read-TreePart $shell $thing ($first+$i)
+            if($one -eq 0L){break}
+            if($i -eq 0 -and (Get-TreeForm $shell $one) -eq 0){
+                # A collection around an object that has the first one still.
+                [long]$inside=Read-TreePart $shell $one 36
+                if($inside -ne 0L){$one=$inside}
+                if((Get-TreeForm $shell $one) -eq 50){$one=Read-TreePart $shell $one 14}
+                elseif($inside -ne 0L -and (Test-List (Get-ThingType $shell $inside))){$all=$inside;break}
+            }
+            $items.Add($one)
+        }
+    }
+    if($all -ne 0L){
+        [ScriptTypeReference]$type=Get-ThingType $shell $all
+        while(-not (Test-List $type)){
+            $all=Read-TreePart $shell $all 36
+            if($all -eq 0L){return $null}
+            $type=Get-ThingType $shell $all
+        }
+        [int]$many=[int]((Read-PscNativeLong $all) -band 2147483647L)
+        for([int]$i=0;$i -lt $many;$i++){$items.Add((Read-PscNativeLong ($all+16L+8L*$i)))}
+    }
+    return ,$items.ToArray()
+}
+function Get-TreeType{
+    # The type that an expression has, or nothing where that is not known here.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptShell]$shell=$tree.Shell
+    [int]$form=Get-TreeForm $shell $thing
+    [long]$type=0L
+    switch($form){
+        1 {$type=Read-TreePart $shell $thing 3}
+        2 {return New-Type ([ScriptTypeReferenceKind]::Bool)}
+        3 {$type=Read-TreePart $shell $thing 3}
+        4 {
+            [long]$value=Read-TreePart $shell $thing 4
+            if($value -eq 0L){return New-ClrType 'object'}
+            return Get-ThingType $shell $value
+        }
+        5 {$type=Read-TreePart $shell $thing 3}
+        6 {return New-ClrType 'object'}
+        7 {$type=Read-TreePart $shell $thing 3}
+        8 {[ScriptTypeReference[]]$given=Get-ItsGiven $shell (Get-ThingType $shell $thing);return $given[0]}
+        9 {$type=Read-TreePart $shell $thing 3}
+        10 {return Get-TreeType $tree (Read-TreePart $shell $thing 8)}
+        11 {return Get-TreeType $tree (Read-TreePart $shell $thing 8)}
+        12 {$type=Read-TreePart $shell $thing 3}
+        13 {return Get-HandledResult $shell (Get-StubHandle $shell (Read-TreePart $shell $thing 10))}
+        14 {
+            [long]$getter=Read-TreePart $shell (Read-TreePart $shell $thing 12) 35
+            if($getter -eq 0L){return $null}
+            return Get-HandledResult $shell (Get-StubHandle $shell $getter)
+        }
+        15 {return Get-OwnersType (Get-HandledMember (Get-StubHandle $shell (Read-TreePart $shell $thing 20))).Class}
+        16 {return Get-TreeType $tree (Read-TreePart $shell $thing 0)}
+        17 {return New-Type ([ScriptTypeReferenceKind]::Bool)}
+        18 {$type=Read-TreePart $shell $thing 3}
+        19 {
+            [long]$leaves=Read-TreePart $shell $thing 29
+            if($leaves -eq 0L){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
+            $type=Read-TreePart $shell $leaves 3
+        }
+        20 {$type=Read-TreePart $shell $thing 3}
+        21 {$type=Read-TreePart $shell (Read-TreePart $shell $thing 31) 3}
+        24 {$type=Read-TreePart $shell $thing 3}
+        26 {$type=Read-TreePart $shell $thing 3}
+        27 {$type=Read-TreePart $shell $thing 3}
+        28 {return Get-TreeType $tree (Read-TreePart $shell $thing 41)}
+        29 {return Get-TreeType $tree (Read-TreePart $shell $thing 41)}
+        30 {$type=Read-TreePart $shell $thing 3}
+        40 {return Get-HandledResult $shell (Get-StubHandle $shell (Read-TreePart $shell $thing 6))}
+        41 {return Get-HandledResult $shell (Get-StubHandle $shell (Read-TreePart $shell $thing 6))}
+    }
+    if($type -ne 0L){return ConvertFrom-Mirror $shell (Get-HandledType $shell $type)}
+    if($form -eq 22 -or $form -eq 23 -or $form -eq 25 -or $form -eq 42){
+        [long[]]$parts=Get-TreeSteps $shell $thing $form
+        if($null -eq $parts){return $null}
+        return Get-TreeType $tree $parts[$parts.Length-1]
+    }
+    return $null
+}
+function Get-TreeSteps{
+    # What a block does, in order.
+    [OutputType([long[]])]
+    param([ScriptShell]$shell,[long]$thing,[int]$form)
+    if($form -eq 22){[long[]]$only=[long[]]::new(1);$only[0]=Read-TreePart $shell $thing 21;if((Get-TreeForm $shell $only[0]) -ne 0){return ,$only}}
+    if($form -eq 42){return ,(Get-TreeItems $shell $thing 14 -1)}
+    if($form -eq 25){return ,(Get-TreeItems $shell $thing -1 27)}
+    return ,(Get-TreeItems $shell $thing -1 21)
+}
+function Get-HandledResult{
+    # The type of a field, or of what a method gives back.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[long]$handle)
+    if($handle -eq 0L){return $null}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    if($member.Resolver -ne 0L){return $shell.Functions[$member.Function-1].Return}
+    if($member.Field){return Get-MirrorType $member.Class.Scope ([PscCliAcquisition]::Field((Get-Metadata $member.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle((Get-FieldToken $member) -band 16777215))).Type}
+    [PscCliMethodDeclaration]$method=Get-MirrorMethod $member.Class $member.At
+    [ScriptScope]$scope=New-Scope $member.Class $method
+    $scope.Given=$member.Given
+    return Get-MirrorType $scope $method.Return
+}
+function Test-TreePlain{
+    # Whether a type is a number, a truth, a letter or an enum, which code has in a register as it is.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    if($null -eq $type){return $false}
+    if(Test-Struct $type){return $false}
+    return -not (Test-Reference $type)
+}
+function Get-TreeAnswer{
+    # A delegate for the code of a tree, or 0 when .NET's own compiler has to make it.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$lambda)
+    $null=Get-TreeForm $shell $lambda
+    [ScriptTypeReference[]]$given=Get-ItsGiven $shell (Get-ThingType $shell $lambda)
+    if($given.Length -ne 1){return 0L}
+    [ScriptTypeReference]$kind=$given[0]
+    [ScriptTaken]$class=Get-ItsTaken $shell $kind
+    if($null -eq $class){return 0L}
+    [ScriptMemberHandle]$called=[ScriptMemberHandle]::new()
+    $called.At=-1
+    for([int]$i=0;$i -lt $class.Type.Methods.Length;$i++){if((Get-Metadata $class.From).GetString((Get-Metadata $class.From).GetMethodDefinition($class.Type.Methods[$i]).Name) -ceq 'Invoke'){$called.At=$i}}
+    if($called.At -lt 0){return 0L}
+    [PscCliMethodDeclaration]$shape=Get-MirrorMethod $class $called.At
+    [ScriptScope]$around=New-Scope $class $shape
+    [long[]]$takes=Get-TreeItems $shell $lambda 22 25
+    if($null -eq $takes -or $takes.Length -ne $shape.Parameters.Length -or $takes.Length -gt 14){return 0L}
+    [ScriptMemberHandle]$host=[ScriptMemberHandle]::new()
+    $host.Class=Find-Taken (Find-Core $shell) (Find-NamedRow (Find-Core $shell) 'System.Reflection.Emit.DynamicMethod')
+    $null=Open-Taken $host.Class
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]::new()
+    $method.Name='lambda'
+    $method.Attributes=[Reflection.MethodAttributes]([int][Reflection.MethodAttributes]::Static -bor [int][Reflection.MethodAttributes]::Public)
+    $method.Return=New-CodedSign $shell (Get-MirrorType $around $shape.Return)
+    $method.Parameters=[PscCliTypeSignature[]]::new($takes.Length)
+    [ScriptTree]$tree=[ScriptTree]::new()
+    $tree.Names=[Collections.Generic.Dictionary[long,int]]::new()
+    $tree.Goals=[Collections.Generic.Dictionary[long,ScriptTreeGoal]]::new()
+    for([int]$i=0;$i -lt $takes.Length;$i++){
+        [ScriptTypeReference]$type=Get-MirrorType $around $shape.Parameters[$i]
+        [ScriptMirror]$mirror=Get-Mirror $shell $type
+        if($null -ne $mirror){return 0L}
+        $method.Parameters[$i]=New-CodedSign $shell $type
+        $tree.Names.Add($takes[$i],$i)
+    }
+    [ScriptScope]$scope=New-Scope $host.Class $method
+    $scope.Resolver=-1L
+    [int]$place=Add-WrittenFunction $shell $host $scope 'lambda'
+    [ScriptFunction]$function=$shell.Functions[$place]
+    $function.Scope=0
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $draft.OwnPlace=$place;$draft.Exact=$true
+    $null=Open-Method $draft $host.Class.Definition $function
+    $tree.Shell=$shell;$tree.Draft=$draft;$tree.Scope=$scope;$tree.Node=$function.Method
+    $tree.Stack=[ScriptStack]::new()
+    $tree.Stack.Trusted=$true;$tree.Stack.Unready=[string[]]::new(0);$tree.Stack.Regions=[ScriptRegion[]]::new(0)
+    $null=Add-Shelf $draft $tree.Node $tree.Stack ([Collections.Generic.List[PscCilInstruction]]::new()) $draft.NameCount
+    $tree.Stack.Base=$draft.Depth;$tree.Stack.Types=[ScriptTypeReference[]]::new(32)
+    [bool]$gives=-not (Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue))
+    try{
+        $null=Add-Tree $tree (Read-TreePart $shell $lambda 21) $gives
+        if(-not $tree.Strange -and $draft.Fault.Length -eq 0){
+            if($gives){
+                $null=Use-Value $draft $tree.Node $tree.Stack 0 1 $draft.Return
+                if($draft.Own.Fills){
+                    $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+                    $null=Add-Variable $draft 'load64-stack' 0 ($draft.ParameterCount-1)
+                    $null=Add-Move $draft $draft.Return
+                }
+            }
+            else{$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
+            $null=Add-Leaving $draft
+            $null=Close-Shelf $draft
+            $null=Close-Method $draft $function 1
+        }
+    }catch{$tree.Strange=$true;$draft.Fault=$_.Exception.Message}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){
+        # Nothing refers to its place yet.
+        if($place -eq $shell.FunctionCount-1){$shell.FunctionCount=$place}
+        return 0L
+    }
+    if((Add-Body $shell $draft $function) -eq 0){return 0L}
+    [long]$made=(New-LooseObject $shell $kind).Place
+    $null=Set-Standing $shell $kind $made '_methodPtrAux' ($shell.Space+[long]$function.At)
+    $null=Set-Standing $shell $kind $made '_target' $made
+    return $made
+}
+function Set-Strange{
+    [OutputType([int])]
+    param([ScriptTree]$tree)
+    $tree.Strange=$true
+    return 0
+}
+function Add-Tree{
+    # The code of an expression. What it gives is the last value that is kept, when somebody wants it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    if($tree.Strange -or $tree.Draft.Fault.Length -ne 0){return 0}
+    [ScriptShell]$shell=$tree.Shell
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [int]$form=Get-TreeForm $shell $thing
+    if($stack.Count+4 -gt $stack.Types.Length){
+        [ScriptTypeReference[]]$more=[ScriptTypeReference[]]::new(2*$stack.Types.Length)
+        for([int]$i=0;$i -lt $stack.Count;$i++){$more[$i]=$stack.Types[$i]}
+        $stack.Types=$more
+    }
+    [int]$level=$stack.Count
+    switch($form){
+        1 {$null=Add-TreeBinary $tree $thing}
+        2 {$null=Add-TreeBinary $tree $thing}
+        3 {$null=Add-TreeMethodBinary $tree $thing}
+        4 {$null=Add-TreeConstant $tree $thing}
+        5 {$null=Add-TreeConstant $tree $thing}
+        6 {$null=Add-TreeName $tree $thing}
+        7 {$null=Add-TreeName $tree $thing}
+        8 {$null=Add-TreeName $tree $thing}
+        9 {$null=Add-TreeUnary $tree $thing}
+        10 {$null=Add-TreeChoice $tree $thing $wants}
+        11 {$null=Add-TreeChoice $tree $thing $wants}
+        12 {$null=Add-TreeChoice $tree $thing $wants}
+        13 {$null=Add-TreeMember $tree (Read-TreePart $shell $thing 11) (Get-StubHandle $shell (Read-TreePart $shell $thing 10)) $null}
+        14 {
+            [long]$getter=Read-TreePart $shell (Read-TreePart $shell $thing 12) 35
+            if($getter -eq 0L){return Set-Strange $tree}
+            $null=Add-TreeMember $tree (Read-TreePart $shell $thing 11) (Get-StubHandle $shell $getter) ([long[]]::new(0))
+        }
+        15 {
+            [long[]]$parts=Get-TreeItems $shell $thing -1 19
+            if($null -eq $parts){return Set-Strange $tree}
+            $null=Add-TreeMember $tree -1L (Get-StubHandle $shell (Read-TreePart $shell $thing 20)) $parts
+        }
+        16 {return Add-TreeAssign $tree $thing $wants}
+        17 {
+            [long]$asked=Read-TreePart $shell $thing 11
+            [ScriptTypeReference]$from=Get-TreeType $tree $asked
+            if($null -eq $from -or ([int](Read-TreePart $shell $thing 2) -band 255) -ne 45){return Set-Strange $tree}
+            if(-not (Test-Reference $from) -or (Test-Struct $from)){return Set-Strange $tree}
+            $null=Add-Tree $tree $asked $true
+            if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+            [ScriptScope]$is=New-Scope $tree.Scope.Class $tree.Scope.Method
+            $is.MeantType=ConvertFrom-Mirror $shell (Get-HandledType $shell (Read-TreePart $shell $thing 33))
+            if(Test-Struct $is.MeantType){return Set-Strange $tree}
+            $null=Add-CilCast $draft $is $tree.Node $stack 'isinst' 0
+            $null=Get-Value $draft $tree.Node $stack 0 1
+            $stack.Count--
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Constant $draft 1 0L
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+            $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+            $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+            $null=Add-Step $draft 'eor32' 0 1 0L 0 0
+            $null=Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::Bool))
+        }
+        18 {
+            [ScriptTypeReference]$empty=Get-TreeType $tree $thing
+            if(Test-Struct $empty){return Set-Strange $tree}
+            if(-not (Test-Type $empty ([ScriptTypeReferenceKind]::NoValue))){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;$null=Add-Value $draft $tree.Node $stack $empty}
+        }
+        19 {$null=Add-TreeLoop $tree $thing}
+        20 {$null=Add-TreeJump $tree $thing}
+        21 {
+            [ScriptTreeGoal]$goal=Get-TreeGoal $tree (Read-TreePart $shell $thing 31)
+            [long]$usual=Read-TreePart $shell $thing 32
+            if($usual -ne 0L){$null=Add-TreeKept $tree $usual $goal}
+            if($tree.Strange){return 0}
+            $null=Add-Step $draft 'label' 0 0 0L 4 $goal.Label
+            $null=Add-TreeHeld $tree $goal
+        }
+        26 {$null=Add-TreeRow $tree $thing}
+        28 {$null=Add-TreeFilled $tree $thing}
+        29 {$null=Add-TreeListed $tree $thing}
+        30 {$null=Add-TreeSwitch $tree $thing $wants}
+        40 {$null=Add-TreeMember $tree 0L (Get-StubHandle $shell (Read-TreePart $shell $thing 6)) (Get-TreeItems $shell $thing 14 19)}
+        41 {$null=Add-TreeMember $tree (Read-TreePart $shell $thing 13) (Get-StubHandle $shell (Read-TreePart $shell $thing 6)) (Get-TreeItems $shell $thing 14 19)}
+        22 {return Add-TreeBlock $tree $thing $form $wants}
+        23 {return Add-TreeBlock $tree $thing $form $wants}
+        24 {return Add-TreeBlock $tree $thing $form $wants}
+        25 {return Add-TreeBlock $tree $thing $form $wants}
+        42 {return Add-TreeBlock $tree $thing $form $wants}
+        default {return Set-Strange $tree}
+    }
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    if(-not $wants){$stack.Count=$level}
+    elseif($stack.Count -ne $level+1){return Set-Strange $tree}
+    return 1
+}
+function Add-TreeName{
+    # A parameter or a variable.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    # One from outside of this lambda.
+    if(-not $tree.Names.ContainsKey($thing)){return Set-Strange $tree}
+    [int]$at=$tree.Names[$thing]
+    $null=Add-Variable $tree.Draft 'load64-stack' 0 $at
+    return Add-Value $tree.Draft $tree.Node $tree.Stack $tree.Draft.Types[$at]
+}
+function Add-TreeConstant{
+    # A value that stands in the tree. What a tree refers to stays for as long as the runspace, so its address can stand in the code.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [long]$value=Read-TreePart $tree.Shell $thing 4
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($value -eq 0L){
+        if(-not (Test-Reference $type) -or (Test-Struct $type)){return Set-Strange $tree}
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        return Add-Value $draft $tree.Node $tree.Stack $type
+    }
+    if(Test-TreePlain $type){$value=Limit-Bits (Get-Under $type) (Read-PscNativeLong ($value+16L))}
+    elseif((Test-Struct $type) -and -not (Test-SameType $type (Get-ThingType $tree.Shell $value))){return Set-Strange $tree}
+    $null=Add-Constant $draft 0 $value
+    return Add-Value $draft $tree.Node $tree.Stack $type
+}
+function Add-TreeBinary{
+    # An operator with two sides that has no method.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [int]$kind=[int]((Read-TreePart $tree.Shell $thing 2) -band 255L)
+    [long]$first=Read-TreePart $tree.Shell $thing 0
+    [long]$second=Read-TreePart $tree.Shell $thing 1
+    [ScriptTypeReference]$left=Get-TreeType $tree $first
+    if($null -eq $left -or (Test-Struct $left)){return Set-Strange $tree}
+    if($kind -eq 7){
+        # The second side stands for a first one that is nothing.
+        if(-not (Test-Reference $left)){return Set-Strange $tree}
+        [int]$there=New-Label $draft
+        $null=Add-Tree $tree $first $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Get-Value $draft $tree.Node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $there
+        $stack.Count--
+        $null=Add-Tree $tree $second $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $stack.Types[$stack.Count-1]=Get-StackType (Get-TreeType $tree $thing)
+        return Add-Step $draft 'label' 0 0 0L 4 $there
+    }
+    if($kind -eq 3 -or $kind -eq 37){
+        # The second side is only asked when the first one leaves it open.
+        if(-not (Test-Type $left ([ScriptTypeReferenceKind]::Bool))){return Set-Strange $tree}
+        [int]$end=New-Label $draft
+        $null=Add-Tree $tree $first $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Get-Value $draft $tree.Node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        if($kind -eq 3){$null=Add-Step $draft 'jz' 0 0 0L 5 $end}else{$null=Add-Step $draft 'jnz' 0 0 0L 5 $end}
+        $stack.Count--
+        $null=Add-Tree $tree $second $true
+        return Add-Step $draft 'label' 0 0 0L 4 $end
+    }
+    [int]$back=-1
+    if($kind -ge 63 -and $kind -le 76){
+        # The result goes back to the first side, which is a variable here.
+        if(-not $tree.Names.ContainsKey($first)){return Set-Strange $tree}
+        $back=$tree.Names[$first]
+        [int[]]$plain=[int[]]@(0,2,12,14,19,25,26,36,39,41,42,1,27,43)
+        $kind=$plain[$kind-63]
+    }
+    [ScriptTypeReference]$right=Get-TreeType $tree $second
+    if($null -eq $right -or (Test-Struct $right)){return Set-Strange $tree}
+    $null=Add-Tree $tree $first $true
+    $null=Add-Tree $tree $second $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [ScriptTypeReference]$under=Get-Under $left
+    [bool]$bare=(Test-Type $under ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $under ([ScriptTypeReferenceKind]::U64))
+    [bool]$real=(Test-Type $under ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $under ([ScriptTypeReferenceKind]::F32))
+    [string]$test=''
+    switch($kind){
+        13 {$test='eq'}
+        35 {$test='ne'}
+        15 {$test='gt'}
+        16 {$test='ge'}
+        20 {$test='lt'}
+        21 {$test='le'}
+    }
+    if($test.Length -ne 0){
+        if($kind -eq 13 -or $kind -eq 35){$bare=$false}
+        $null=Add-CilTest $draft $tree.Node $stack $test $bare
+        return Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::Bool))
+    }
+    if($kind -eq 7){return Set-Strange $tree}
+    if($kind -eq 5){
+        [string]$item=Get-ItemWord $left.Element
+        if($item.Length -eq 0){return Set-Strange $tree}
+        return Add-CilItem $draft $tree.Node $stack ('ldelem.'+$item)
+    }
+    if(-not (Test-TreePlain $left)){return Set-Strange $tree}
+    [string]$name=''
+    switch($kind){
+        0 {$name='add'}
+        1 {$name='add.ovf'}
+        42 {$name='sub'}
+        43 {$name='sub.ovf'}
+        26 {$name='mul'}
+        27 {$name='mul.ovf'}
+        12 {$name='div'}
+        25 {$name='rem'}
+        2 {$name='and'}
+        36 {$name='or'}
+        14 {$name='xor'}
+        19 {$name='shl'}
+        41 {$name='shr'}
+    }
+    if($name.Length -eq 0){return Set-Strange $tree}
+    if($name.Length -gt 3){
+        # A result that is too large for a short number shows where it is cut.
+        if($real){$name=Get-Part $name 0 3}
+        elseif(Test-Small $under){return Set-Strange $tree}
+        elseif($bare){$name=$name+'.un'}
+    }
+    elseif($bare -and $name -cin 'div','rem','shr'){$name=$name+'.un'}
+    if($kind -eq 19 -or $kind -eq 41){
+        [long]$mask=31L
+        if((Test-Type $under ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $under ([ScriptTypeReferenceKind]::U64))){$mask=63L}
+        $null=Add-Constant $draft 0 $mask
+        $null=Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
+        $null=Add-CilBinary $draft $tree.Node $stack 'and'
+    }
+    $null=Add-CilBinary $draft $tree.Node $stack $name
+    if($draft.Fault.Length -ne 0){return 0}
+    if($back -lt 0){return Add-TreeCut $tree $under}
+    $null=Add-TreeCut $tree $under
+    $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+    return Add-CilKept $draft $tree.Node $stack $back
+}
+function Add-TreeCut{
+    # A short number loses what its operator put in front of it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTypeReference]$type)
+    if(-not (Test-Small $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::Char))){return 1}
+    return Add-CilTurn $tree.Draft $tree.Node $tree.Stack ('conv.'+(Get-ItemWord $type))
+}
+function Get-ItemWord{
+    # How CIL calls what an array holds, or nothing.
+    [OutputType([string])]
+    param([ScriptTypeReference]$type)
+    if(Test-Struct $type){return ''}
+    [ScriptTypeReference]$under=Get-Under $type
+    if(Test-Type $under ([ScriptTypeReferenceKind]::I32)){return 'i4'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::U32)){return 'u4'}
+    if((Test-Type $under ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $under ([ScriptTypeReferenceKind]::U64))){return 'i8'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::F64)){return 'r8'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::F32)){return 'r4'}
+    if((Test-Type $under ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $under ([ScriptTypeReferenceKind]::Bool))){return 'u1'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::I8)){return 'i1'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::I16)){return 'i2'}
+    if((Test-Type $under ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $under ([ScriptTypeReferenceKind]::Char))){return 'u2'}
+    return 'ref'
+}
+function Add-TreeMethodBinary{
+    # An operator that a class has a method for.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [int]$kind=[int]((Read-TreePart $tree.Shell $thing 2) -band 255L)
+    [long]$handle=Get-StubHandle $tree.Shell (Read-TreePart $tree.Shell $thing 34)
+    if($handle -eq 0L -or $kind -eq 3 -or $kind -eq 37 -or $kind -ge 63){return Set-Strange $tree}
+    [long[]]$sides=[long[]]::new(2)
+    $sides[0]=Read-TreePart $tree.Shell $thing 0
+    $sides[1]=Read-TreePart $tree.Shell $thing 1
+    # Between values that may be missing the method is only asked when both are there.
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    [PscCliMethodDeclaration]$method=Get-MirrorMethod $member.Class $member.At
+    [ScriptScope]$scope=New-Scope $member.Class $method
+    $scope.Given=$member.Given
+    for([int]$i=0;$i -lt 2;$i++){
+        [ScriptTypeReference]$has=Get-TreeType $tree $sides[$i]
+        if($null -eq $has){return Set-Strange $tree}
+        if((Test-Struct $has) -and -not (Test-SameType $has (Get-MirrorType $scope $method.Parameters[$i]))){return Set-Strange $tree}
+    }
+    return Add-TreeMember $tree 0L $handle $sides
+}
+function Add-TreeMember{
+    # A field, or a call with these values: of a static method when there is no object, and with -1 for one the maker of a new object.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$object,[long]$handle,[long[]]$values)
+    [ScriptDraft]$draft=$tree.Draft
+    if($handle -eq 0L){return Set-Strange $tree}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    if($null -eq $member.Class.Definition -and $member.Resolver -eq 0L){return Set-Strange $tree}
+    [bool]$makes=$object -eq -1L
+    if($object -ne 0L -or $makes){
+        [ScriptTypeReference]$owner=Get-OwnersType $member.Class
+        if($makes -and (-not (Test-Reference $owner) -or (Test-Struct $owner))){return Set-Strange $tree}
+        if(-not $makes){
+            [ScriptTypeReference]$has=Get-TreeType $tree $object
+            if($null -eq $has){return Set-Strange $tree}
+            if(Test-TreePlain $has){return Set-Strange $tree}
+            if((Test-Struct $has) -and -not (Test-SameType $has $owner)){return Set-Strange $tree}
+            $null=Add-Tree $tree $object $true
+            if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+            # What is kept of a value of several members is where it stands, and its methods want no more.
+            if((Test-Struct $has) -and -not $member.Field){$tree.Stack.Types[$tree.Stack.Count-1]=New-PlaceType $has}
+        }
+    }
+    [ScriptScope]$meant=New-Scope $tree.Scope.Class $tree.Scope.Method
+    $meant.Resolver=-1L;$meant.Meant=$member
+    if($null -ne $member.Class.Definition){$meant.Class=$member.Class}
+    if($member.Field){
+        [string]$loads='ldfld'
+        if($object -eq 0L){$loads='ldsfld'}
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        return Add-CilField $draft $meant $tree.Node $tree.Stack $loads (Get-FieldToken $member)
+    }
+    if($null -eq $values){return Set-Strange $tree}
+    [PscCliMethodDeclaration]$method=$null
+    if($member.Resolver -eq 0L){
+        $method=Get-MirrorMethod $member.Class $member.At
+        foreach($taken in $method.Parameters){if([int]$taken.Kind -eq 16){return Set-Strange $tree}}
+        if([int]$method.Return.Kind -eq 16){return Set-Strange $tree}
+    }
+    foreach($value in $values){$null=Add-Tree $tree $value $true}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [string]$name='call'
+    if($makes){$name='newobj'}
+    elseif($object -ne 0L){$name='callvirt';if(Test-Struct (Get-OwnersType $member.Class)){$name='call'}}
+    if($member.Function -ne 0){$tree.Stack.Means=$member.Function}
+    return Add-CilCall $draft $meant $tree.Node $tree.Stack $name (Get-MeantToken $meant 0)
+}
+function Add-TreeUnary{
+    # An operator with one side, and the conversions.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [int]$kind=[int]((Read-TreePart $tree.Shell $thing 2) -band 255L)
+    [long]$one=Read-TreePart $tree.Shell $thing 5
+    [ScriptTypeReference]$from=Get-TreeType $tree $one
+    [ScriptTypeReference]$to=Get-TreeType $tree $thing
+    if($null -eq $from -or $null -eq $to){return Set-Strange $tree}
+    [long]$method=Read-TreePart $tree.Shell $thing 6
+    if($method -ne 0L){
+        [ScriptMemberHandle]$member=Get-HandledMember (Get-StubHandle $tree.Shell $method)
+        [PscCliMethodDeclaration]$shape=Get-MirrorMethod $member.Class $member.At
+        [ScriptScope]$scope=New-Scope $member.Class $shape
+        if($shape.Parameters.Length -ne 1 -or $null -ne $member.Given){return Set-Strange $tree}
+        if(-not (Test-SameType $from (Get-MirrorType $scope $shape.Parameters[0])) -or -not (Test-SameType $to (Get-MirrorType $scope $shape.Return))){return Set-Strange $tree}
+        [long[]]$only=[long[]]::new(1)
+        $only[0]=$one
+        return Add-TreeMember $tree 0L (Get-StubHandle $tree.Shell $method) $only
+    }
+    if((Test-Struct $from) -or (Test-Struct $to)){
+        # A value goes into a box as it is. One that may be missing does not.
+        if($kind -ne 10 -or -not (Test-Object $to) -or (Test-Front (Get-ClrTitle $tree.Shell $from) 'System.Nullable')){return Set-Strange $tree}
+    }
+    if($kind -ge 77 -and $kind -le 80){
+        # One more or one less for a variable. The last two give what was there before.
+        if(-not $tree.Names.ContainsKey($one) -or -not (Test-TreePlain $from)){return Set-Strange $tree}
+        if(-not (Test-Type $from ([ScriptTypeReferenceKind]::I32)) -and -not (Test-Type $from ([ScriptTypeReferenceKind]::I64))){return Set-Strange $tree}
+        $null=Add-Tree $tree $one $true
+        $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+        $null=Add-Constant $draft 0 1L
+        $null=Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
+        if($kind -eq 77 -or $kind -eq 79){$null=Add-CilBinary $draft $tree.Node $stack 'add'}else{$null=Add-CilBinary $draft $tree.Node $stack 'sub'}
+        if($kind -ge 79){return Add-CilKept $draft $tree.Node $stack $tree.Names[$one]}
+        $null=Add-CilKept $draft $tree.Node $stack $tree.Names[$one]
+        $stack.Count--
+        return Add-TreeName $tree $one
+    }
+    $null=Add-Tree $tree $one $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [ScriptScope]$meant=New-Scope $tree.Scope.Class $tree.Scope.Method
+    $meant.MeantType=$to
+    [bool]$plain=Test-TreePlain $from
+    switch($kind){
+        10 {
+            if(Test-SameType $from $to){return 1}
+            if($plain -and (Test-TreePlain $to)){return Add-TreeTurn $tree (Get-Under $from) (Get-Under $to)}
+            if($plain -or (Test-Struct $from)){
+                $meant.MeantType=$from
+                return Add-CilCast $draft $meant $tree.Node $stack 'box' 0
+            }
+            if(Test-TreePlain $to){return Add-CilCast $draft $meant $tree.Node $stack 'unbox.any' 0}
+            if(Test-Object $to){if(-not (Test-Interface $to)){return 1}}
+            return Add-CilCast $draft $meant $tree.Node $stack 'castclass' 0
+        }
+        44 {
+            if($plain){return Set-Strange $tree}
+            return Add-CilCast $draft $meant $tree.Node $stack 'isinst' 0
+        }
+        28 {if(-not $plain){return Set-Strange $tree};$null=Add-CilTurn $draft $tree.Node $stack 'neg';return Add-TreeCut $tree $from}
+        29 {return 1}
+        34 {
+            if(Test-Type $from ([ScriptTypeReferenceKind]::Bool)){
+                $null=Get-Value $draft $tree.Node $stack 0 1
+                $stack.Count--
+                $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+                $null=Add-Step $draft 'eor32' 0 1 0L 0 0
+                return Add-Value $draft $tree.Node $stack $from
+            }
+            if(-not $plain){return Set-Strange $tree}
+            $null=Add-CilTurn $draft $tree.Node $stack 'not'
+            return Add-TreeCut $tree (Get-Under $from)
+        }
+        4 {
+            if(-not (Test-List $from)){return Set-Strange $tree}
+            $null=Get-Value $draft $tree.Node $stack 0 1
+            $stack.Count--
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 9 $tree.Node)
+            $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+            return Add-Value $draft $tree.Node $stack $to
+        }
+    }
+    return Set-Strange $tree
+}
+function Add-TreeTurn{
+    # From one kind of number to another, without a check.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    [ScriptDraft]$draft=$tree.Draft
+    if((Test-Type $from ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){return Set-Strange $tree}
+    if(Test-SameType $from $to){return 1}
+    [bool]$bare=(Test-Type $from ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $from ([ScriptTypeReferenceKind]::U64))
+    [string]$name=''
+    if(Test-Type $to ([ScriptTypeReferenceKind]::I64)){$name='conv.i8';if($bare){$name='conv.u8'}}
+    elseif(Test-Type $to ([ScriptTypeReferenceKind]::U64)){
+        $name='conv.i8'
+        if($bare -or (Test-Type $from ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $from ([ScriptTypeReferenceKind]::F32))){$name='conv.u8'}
+    }
+    else{$name='conv.'+(Get-ItemWord $to)}
+    if($bare -and ((Test-Type $to ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $to ([ScriptTypeReferenceKind]::F32)))){$null=Add-CilTurn $draft $tree.Node $tree.Stack 'conv.r.un'}
+    return Add-CilTurn $draft $tree.Node $tree.Stack $name
+}
+function Add-TreeChoice{
+    # One of two, by a test.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($null -eq $type){return Set-Strange $tree}
+    [bool]$gives=$wants -and -not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 7) $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [int]$other=New-Label $draft
+    [int]$end=New-Label $draft
+    $null=Get-Value $draft $tree.Node $stack 0 1
+    $stack.Count--
+    [int]$level=$stack.Count
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 8) $gives
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $end
+    $stack.Count=$level
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    [long]$else=Read-TreePart $tree.Shell $thing 9
+    if($else -ne 0L){$null=Add-Tree $tree $else $gives}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $end
+    if($gives){$stack.Types[$level]=Get-StackType $type}
+    return 1
+}
+function Add-TreeVariable{
+    # A variable of its own for the code, with nothing in it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTypeReference]$type)
+    if(Test-Struct $type){$null=Set-Strange $tree;return 0}
+    [ScriptNode]$hidden=New-Node 'Variable' 0 $tree.Node.Size
+    $hidden.Name='#'
+    return Add-Name $tree.Draft $hidden $type 0
+}
+function Add-TreeAssign{
+    # A value for a variable, or for a field when nobody wants the value as well.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    [long]$to=Read-TreePart $tree.Shell $thing 0
+    if(-not $tree.Names.ContainsKey($to)){return Set-Strange $tree}
+    [int]$at=$tree.Names[$to]
+    if(Test-Struct $draft.Types[$at]){return Set-Strange $tree}
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 1) $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    if($wants){$null=Add-Value $draft $tree.Node $tree.Stack (Get-Value $draft $tree.Node $tree.Stack 0 1)}
+    return Add-CilKept $draft $tree.Node $tree.Stack $at
+}
+function Add-TreeBlock{
+    # Several things in order. The last one says what the block gives.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[int]$form,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    if($form -ge 22 -and $form -le 24){
+        [long[]]$own=Get-TreeItems $tree.Shell $thing -1 26
+        if($null -eq $own){return Set-Strange $tree}
+        foreach($name in $own){
+            [int]$at=Add-TreeVariable $tree (Get-TreeType $tree $name)
+            if($tree.Strange -or $tree.Names.ContainsKey($name)){return Set-Strange $tree}
+            $tree.Names.Add($name,$at)
+        }
+    }
+    [long[]]$steps=Get-TreeSteps $tree.Shell $thing $form
+    if($null -eq $steps){return Set-Strange $tree}
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($null -eq $type){return Set-Strange $tree}
+    [bool]$gives=$wants -and -not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))
+    for([int]$i=0;$i -lt $steps.Length;$i++){$null=Add-Tree $tree $steps[$i] ($gives -and $i -eq $steps.Length-1)}
+    return 1
+}
+function Get-TreeGoal{
+    # Where a jump to this target goes.
+    [OutputType([ScriptTreeGoal])]
+    param([ScriptTree]$tree,[long]$target)
+    if($tree.Goals.ContainsKey($target)){return $tree.Goals[$target]}
+    [ScriptTreeGoal]$goal=[ScriptTreeGoal]::new()
+    $goal.Label=New-Label $tree.Draft;$goal.Holds=-1
+    [ScriptTypeReference]$type=ConvertFrom-Mirror $tree.Shell (Get-HandledType $tree.Shell (Read-TreePart $tree.Shell $target 3))
+    if(-not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))){$goal.Holds=Add-TreeVariable $tree $type}
+    $tree.Goals.Add($target,$goal)
+    return $goal
+}
+function Add-TreeKept{
+    # What a jump brings along.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$value,[ScriptTreeGoal]$goal)
+    $null=Add-Tree $tree $value ($goal.Holds -ge 0)
+    if($goal.Holds -lt 0 -or $tree.Strange -or $tree.Draft.Fault.Length -ne 0){return 0}
+    return Add-CilKept $tree.Draft $tree.Node $tree.Stack $goal.Holds
+}
+function Add-TreeHeld{
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTreeGoal]$goal)
+    if($goal.Holds -lt 0){return 0}
+    $null=Add-Variable $tree.Draft 'load64-stack' 0 $goal.Holds
+    return Add-Value $tree.Draft $tree.Node $tree.Stack $tree.Draft.Types[$goal.Holds]
+}
+function Add-TreeLoop{
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [int]$again=New-Label $draft
+    [long]$goes=Read-TreePart $tree.Shell $thing 30
+    $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Round $draft
+    if($goes -ne 0L){$null=Add-Step $draft 'label' 0 0 0L 4 (Get-TreeGoal $tree $goes).Label}
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 28) $false
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
+    [long]$leaves=Read-TreePart $tree.Shell $thing 29
+    if($leaves -eq 0L){return 0}
+    [ScriptTreeGoal]$goal=Get-TreeGoal $tree $leaves
+    $null=Add-Step $draft 'label' 0 0 0L 4 $goal.Label
+    return Add-TreeHeld $tree $goal
+}
+function Add-TreeJump{
+    # goto, break, continue and return. Nothing comes back from one, but whoever wants a value finds its place.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptTreeGoal]$goal=Get-TreeGoal $tree (Read-TreePart $tree.Shell $thing 31)
+    [long]$value=Read-TreePart $tree.Shell $thing 4
+    if($value -ne 0L){$null=Add-TreeKept $tree $value $goal}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $goal.Label
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if(Test-Type $type ([ScriptTypeReferenceKind]::NoValue)){return 0}
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    return Add-Value $draft $tree.Node $tree.Stack $type
+}
+function Add-TreeFilled{
+    # A new object, and values for some of its fields and properties.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 41) $true
+    [long[]]$parts=Get-TreeItems $tree.Shell $thing -1 42
+    if($null -eq $parts){return Set-Strange $tree}
+    foreach($part in $parts){
+        [long]$value=Read-TreePart $tree.Shell $part 45
+        [long]$member=Read-TreePart $tree.Shell $part 44
+        if($value -eq 0L -or $member -eq 0L -or $tree.Strange -or $draft.Fault.Length -ne 0){return Set-Strange $tree}
+        [int]$level=$stack.Count
+        $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+        $null=Add-Tree $tree $value $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        [long]$sets=Read-TreePart $tree.Shell $member 53
+        if($sets -ne 0L){$null=Add-TreeCall $tree (Get-StubHandle $tree.Shell $sets)}
+        else{
+            [long]$handle=Get-StubHandle $tree.Shell $member
+            if($handle -eq 0L){return Set-Strange $tree}
+            [ScriptMemberHandle]$field=Get-HandledMember $handle
+            if(-not $field.Field){return Set-Strange $tree}
+            [ScriptScope]$meant=New-Scope $field.Class $tree.Scope.Method
+            $meant.Resolver=-1L;$meant.Meant=$field
+            $null=Add-CilField $draft $meant $tree.Node $stack 'stfld' (Get-FieldToken $field)
+        }
+        $stack.Count=$level
+    }
+    return 1
+}
+function Add-TreeCall{
+    # Call a method of an object. That and the values are kept already.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$handle)
+    if($handle -eq 0L){return Set-Strange $tree}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    if($null -eq $member.Class.Definition){return Set-Strange $tree}
+    [ScriptScope]$meant=New-Scope $member.Class $tree.Scope.Method
+    $meant.Resolver=-1L;$meant.Meant=$member
+    return Add-CilCall $tree.Draft $meant $tree.Node $tree.Stack 'callvirt' (Get-MeantToken $meant 0)
+}
+function Add-TreeListed{
+    # A new collection, and what it starts with.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 41) $true
+    [long[]]$parts=Get-TreeItems $tree.Shell $thing -1 43
+    if($null -eq $parts){return Set-Strange $tree}
+    foreach($part in $parts){
+        [long[]]$values=Get-TreeItems $tree.Shell $part -1 47
+        if($null -eq $values -or $tree.Strange -or $draft.Fault.Length -ne 0){return Set-Strange $tree}
+        [int]$level=$stack.Count
+        $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+        foreach($value in $values){$null=Add-Tree $tree $value $true}
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Add-TreeCall $tree (Get-StubHandle $tree.Shell (Read-TreePart $tree.Shell $part 46))
+        $stack.Count=$level
+    }
+    return 1
+}
+function Add-TreeSwitch{
+    # The first case with a value that is the same.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [long]$asked=Read-TreePart $tree.Shell $thing 48
+    [long]$method=Read-TreePart $tree.Shell $thing 51
+    [ScriptTypeReference]$from=Get-TreeType $tree $asked
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    [long[]]$cases=Get-TreeItems $tree.Shell $thing -1 49
+    if($null -eq $from -or $null -eq $type -or $null -eq $cases){return Set-Strange $tree}
+    if($method -eq 0L -and -not (Test-TreePlain $from)){return Set-Strange $tree}
+    [bool]$gives=$wants -and -not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))
+    [int]$kept=Add-TreeVariable $tree $from
+    $null=Add-Tree $tree $asked $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-CilKept $draft $tree.Node $stack $kept
+    [int]$level=$stack.Count
+    [int]$end=New-Label $draft
+    foreach($case in $cases){
+        [int]$here=New-Label $draft
+        [int]$next=New-Label $draft
+        [long[]]$tests=Get-TreeItems $tree.Shell $case -1 52
+        if($null -eq $tests){return Set-Strange $tree}
+        foreach($test in $tests){
+            $null=Add-Variable $draft 'load64-stack' 0 $kept
+            $null=Add-Value $draft $tree.Node $stack $from
+            $null=Add-Tree $tree $test $true
+            if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+            if($method -eq 0L){$null=Add-CilTest $draft $tree.Node $stack 'eq' $false}
+            else{
+                [ScriptMemberHandle]$member=Get-HandledMember (Get-StubHandle $tree.Shell $method)
+                [ScriptScope]$meant=New-Scope $member.Class $tree.Scope.Method
+                $meant.Resolver=-1L;$meant.Meant=$member
+                $null=Add-CilCall $draft $meant $tree.Node $stack 'call' (Get-MeantToken $meant 0)
+                $null=Get-Value $draft $tree.Node $stack 0 1
+            }
+            $stack.Count=$level
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $here
+        }
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $next
+        $null=Add-Step $draft 'label' 0 0 0L 4 $here
+        $null=Add-Tree $tree (Read-TreePart $tree.Shell $case 28) $gives
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $end
+        $stack.Count=$level
+        $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    }
+    [long]$usual=Read-TreePart $tree.Shell $thing 50
+    if($usual -ne 0L){$null=Add-Tree $tree $usual $gives}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $end
+    if($gives){$stack.Types[$level]=Get-StackType $type}
+    return 1
+}
+function Add-TreeRow{
+    # A new array with these in it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($null -eq $type){return Set-Strange $tree}
+    if(-not (Test-List $type)){return Set-Strange $tree}
+    [string]$word=Get-ItemWord $type.Element
+    [long[]]$items=Get-TreeItems $tree.Shell $thing -1 38
+    if($null -eq $items -or $word.Length -eq 0){return Set-Strange $tree}
+    if($word -ceq 'u1' -or $word -ceq 'u2' -or $word -ceq 'u4'){$word='i'+(Get-Part $word 1 1)}
+    $null=Add-Constant $draft 0 ([long]$items.Length)
+    $null=Add-New $draft $tree.Node $type
+    $null=Add-Value $draft $tree.Node $tree.Stack $type
+    for([int]$i=0;$i -lt $items.Length;$i++){
+        $null=Add-Value $draft $tree.Node $tree.Stack (Get-Value $draft $tree.Node $tree.Stack 0 1)
+        $null=Add-Constant $draft 0 ([long]$i)
+        $null=Add-Value $draft $tree.Node $tree.Stack (New-Type ([ScriptTypeReferenceKind]::I32))
+        $null=Add-Tree $tree $items[$i] $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Add-CilItem $draft $tree.Node $tree.Stack ('stelem.'+$word)
+    }
+    return 1
 }
 function Add-RuntimeBody{
     # A method whose code .NET keeps in its runtime. What it is given goes to a place that stays, each value as C has it: an address, a
@@ -59620,6 +60756,7 @@ function Invoke-RuntimeAsk{
         elseif($sort -eq 84 -or $sort -eq 89 -or (Test-Front $name 'Q:TypeHandle') -or $sort -eq 72 -or $sort -eq 82 -or (Test-Front $name 'Q:RuntimeTypeHandle')){$answer=Get-TypeAnswer $shell $name $a}
         elseif($sort -eq 65 -or (Test-Front $name 'Q:Assembly') -or (Test-Front $name 'Q:RuntimeModule') -or $name -ceq 'Q:ModuleHandle_GetModuleType' -or $name -ceq 'Q:ModuleHandle_GetToken'){$answer=Get-AssemblyAnswer $shell $name $a}
         elseif((Test-Front $name 'Q:CustomAttribute') -or $name -ceq 'Q:RuntimeMethodHandle_InvokeMethod'){$answer=Get-CallAnswer $shell $name $a}
+        elseif($name -ceq 'tree'){$answer=Get-TreeAnswer $shell $a[0]}
         elseif($name -ceq 'starts'){$answer=Get-Beginning $shell $a[0]}
         elseif($sort -eq 77 -or (Test-Front $name 'Q:RuntimeMethodHandle')){$answer=Get-MethodAnswer $shell $name $a}
         elseif($sort -eq 70 -or (Test-Front $name 'Q:RuntimeFieldHandle')){$answer=Get-FieldAnswer $shell $name $a}
@@ -60917,6 +62054,13 @@ function Get-SignatureAnswer{
     }
     if($name -ceq 'E:get_MethodDesc'){return Get-DelegateCode $shell $a[0]}
     if($name -ceq 'Q:Delegate_CreateMethodInfo'){$null=Write-PscNativeLong $a[1] (New-MethodStub $shell (Get-DelegateMember $shell $a[0]));return 0L}
+    if($name -ceq 'E:GetInvokeMethod'){
+        # What an object is stands in it as a number. See the word kind in Add-CilOwn.
+        [ScriptTypeReference]$called=Get-KindType $shell $a[0]
+        [ScriptTaken]$holder=Get-MirrorClass $shell $called
+        for([int]$i=0;$i -lt $holder.Type.Methods.Length;$i++){if((Get-Metadata $holder.From).GetString((Get-Metadata $holder.From).GetMethodDefinition($holder.Type.Methods[$i]).Name) -ceq 'Invoke'){return Get-MemberHandle $shell $called $holder $false $i $null}}
+        return 0L
+    }
     if($name -ceq 'E:BindToMethodInfo'){return Set-DelegateMethod $shell $a[0] $a[1] (Get-HandledMember (Get-StubHandle $shell $a[2]))}
     if($name -ceq 'Q:Signature_AreEqual'){
         [ScriptTypeReference[]]$one=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[2])) $a[0] ([int]$a[1])
@@ -67305,6 +68449,10 @@ function Add-Cil{
         [int]$ask=Find-RuntimeAsk $scope $method
         if($ask -ge 0){return Add-RuntimeBody $draft $node $ask}
     }
+    elseif($method.Name -ceq 'Compile' -and $scope.Class.Definition.Name -ceq 'System.Linq.Expressions.Compiler.LambdaCompiler'){
+        # A tree becomes machine code without CIL. Where it has something that is not known here, .NET's own compiler goes on.
+        if($method.Parameters.Length -eq 1){$null=Add-TreeFront $draft $node}
+    }
     if($null -eq $method.Cil){
         if(Test-DelegateClass $scope.Class){return Add-DelegateBody $draft $scope $method $node}
         if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -ne 0){return Add-ForeignBody $draft $scope $method $node}
@@ -70498,7 +71646,7 @@ function Get-OwnWord{
         'System.Delegate::InternalAllocLike' {return 'clone'}
         'System.MulticastDelegate::GetMulticastInvoke' {return 'popzero'}
         'System.Delegate::GetMulticastInvoke' {return 'popzero'}
-        'System.Delegate::GetInvokeMethod' {return 'popzero'}
+
         'System.Delegate::InternalEqualTypes' {return 'sametype'}
         'System.Runtime.CompilerServices.RuntimeHelpers::GetMethodTable' {return 'kind'}
         'System.RuntimeTypeHandle::InternalAllocNoChecks' {return 'blank'}
@@ -71985,8 +73133,13 @@ function Add-CilForeign{
         }
     }
     if($known -ceq 'charcount' -and $texts){
-        $same=New-Node 'Member' 0 $node.Size
-        $same.Name='Length';$same.First=$held[0]
+        # A text that is nothing has no length in .NET. At the prompt it is 0.
+        $null=Get-Value $draft $node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+        $stack.Count=$stack.Count-1
+        return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
     }
     if($known -ceq 'write' -and $texts){
         $same=New-Node 'Call' 0 $node.Size

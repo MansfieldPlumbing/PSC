@@ -5354,9 +5354,44 @@ jobs:
           }
           CS
           pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/mirror.cs) -OutputAssembly self/net/sys/Mirror.dll -OutputType Library"
+          # Trees that become machine code with no CIL in between: every operator with every kind of number, and what else a tree holds.
+          cat > self/net/trees.cs <<'CS'
+          using System;using System.Linq;using System.Reflection;using System.Linq.Expressions;using System.Collections.Generic;using System.Globalization;
+          public enum Hue:byte{Red=1,Blue=200}
+          public static class Rv{
+           static string S(object o)=>o is double d?d.ToString("R",CultureInfo.InvariantCulture):o is float f?f.ToString("R",CultureInfo.InvariantCulture):Convert.ToString(o,CultureInfo.InvariantCulture);
+           static object[] Vals(Type t){ object[] r=new object[4]; long[] v={7,3,-100,1L<<40}; ulong[] u={7,3,250,1UL<<63}; for(int i=0;i<4;i++){ unchecked{ r[i]= t==typeof(byte)?(object)(byte)u[i]:t==typeof(sbyte)?(sbyte)v[i]:t==typeof(short)?(short)v[i]:t==typeof(ushort)?(ushort)u[i]:t==typeof(int)?(int)v[i]:t==typeof(uint)?(uint)(u[i]>uint.MaxValue?uint.MaxValue:u[i]):t==typeof(long)?v[i]:t==typeof(ulong)?u[i]:t==typeof(float)?(object)(float)(v[i]/4f):t==typeof(double)?(object)(v[i]/8.0):(object)(char)(u[i]&0xff); } } return r; }
+           static readonly Type[] All={typeof(byte),typeof(sbyte),typeof(short),typeof(ushort),typeof(int),typeof(uint),typeof(long),typeof(ulong),typeof(float),typeof(double),typeof(char)};
+           static object Call<T>(Expression e,ParameterExpression a,ParameterExpression b,object x,object y)=>null;
+           static string Two(ExpressionType op,Type t){ var a=Expression.Parameter(t,"a"); var b=Expression.Parameter(t,"b"); Expression e; try{ e=Expression.MakeBinary(op,a,b); }catch(InvalidOperationException){ return "-"; } catch(ArgumentException){ return "-"; } var oa=Expression.Parameter(typeof(object)); var ob=Expression.Parameter(typeof(object)); var f=Expression.Lambda<Func<object,object,object>>(Expression.Block(new[]{a,b},Expression.Assign(a,Expression.Convert(oa,t)),Expression.Assign(b,Expression.Convert(ob,t)),Expression.Convert(e,typeof(object))),oa,ob).Compile(); var v=Vals(t); var s=new List<string>(); foreach(var x in v) foreach(var y in v){ string r; try{ r=S(f(x,y)); }catch(Exception z){ r=z.GetType().Name.Substring(0,4); } s.Add(r); } return string.Join(",",s); }
+           public static string Bin(string op){ var o=(ExpressionType)Enum.Parse(typeof(ExpressionType),op); return string.Join("; ",All.Select(t=>t.Name+" "+Two(o,t))); }
+           public static string Shift(string op){ var o=(ExpressionType)Enum.Parse(typeof(ExpressionType),op); var s=new List<string>(); foreach(var t in new[]{typeof(int),typeof(uint),typeof(long),typeof(ulong)}){ var a=Expression.Parameter(typeof(object)); var b=Expression.Parameter(typeof(int)); var f=Expression.Lambda<Func<object,int,object>>(Expression.Convert(Expression.MakeBinary(o,Expression.Convert(a,t),b),typeof(object)),a,b).Compile(); foreach(var x in Vals(t)) foreach(var y in new[]{0,1,31,33,64}) s.Add(S(f(x,y))); } return string.Join(",",s); }
+           public static string Turn(string to){ var t=All.First(x=>x.Name==to); var s=new List<string>(); foreach(var from in All){ var a=Expression.Parameter(typeof(object)); var f=Expression.Lambda<Func<object,object>>(Expression.Convert(Expression.Convert(Expression.Convert(a,from),t),typeof(object)),a).Compile(); foreach(var x in Vals(from)) { if((from==typeof(double)||from==typeof(float))&&Math.Abs(Convert.ToDouble(x))>100) continue; if((from==typeof(double)||from==typeof(float))&&Convert.ToDouble(x)<0&&t!=typeof(int)&&t!=typeof(long)&&t!=typeof(double)&&t!=typeof(float)&&t!=typeof(short)&&t!=typeof(sbyte)) continue; s.Add(S(f(x))); } } return string.Join(",",s); }
+           public static string One(string op){ var o=(ExpressionType)Enum.Parse(typeof(ExpressionType),op); var s=new List<string>(); foreach(var t in All){ var a=Expression.Parameter(typeof(object)); Expression e; try{ e=Expression.MakeUnary(o,Expression.Convert(a,t),null); }catch(InvalidOperationException){ s.Add(t.Name+"-"); continue; } var f=Expression.Lambda<Func<object,object>>(Expression.Convert(e,typeof(object)),a).Compile(); foreach(var x in Vals(t)) s.Add(S(f(x))); } return string.Join(",",s); }
+           public static string Nan(){ var a=Expression.Parameter(typeof(double)); var b=Expression.Parameter(typeof(double)); var s=new List<string>(); foreach(var o in new[]{ExpressionType.Equal,ExpressionType.NotEqual,ExpressionType.LessThan,ExpressionType.LessThanOrEqual,ExpressionType.GreaterThan,ExpressionType.GreaterThanOrEqual}){ var f=Expression.Lambda<Func<double,double,bool>>(Expression.MakeBinary(o,a,b),a,b).Compile(); s.Add(f(double.NaN,1)+""+f(1,double.NaN)+f(double.NaN,double.NaN)+f(-0.0,0.0)); } return string.Join(",",s); }
+           public static string En(){ Expression<Func<Hue,bool>> e=h=>h==Hue.Blue||(int)h<2; var f=e.Compile(); Expression<Func<int,Hue>> g=i=>(Hue)i; Expression<Func<Hue,object>> k=h=>h; return f(Hue.Red)+""+f(Hue.Blue)+f((Hue)5)+g.Compile()(200)+k.Compile()(Hue.Red)+k.Compile()(Hue.Red).GetType(); }
+           public static string Str(){ Expression<Func<string,int,string>> e=(s,n)=>s+n+s.Substring(1).ToUpper()+(s==null?"":s.Trim()); return e.Compile()("ab ",5); }
+           public static string Dec(){ Expression<Func<decimal,decimal,bool>> e=(a,b)=>a*b-1.5m>a/b; var f=e.Compile(); return f(3,4)+""+f(0.1m,2); }
+           public static string Date(){ var d=new DateTime(2020,2,29); Expression<Func<int,DateTime>> e=n=>d.AddDays(n); Expression<Func<DateTime,DateTime,bool>> g=(a,b)=>a<b&&a.Year==2020; return e.Compile()(1).ToString("yyyy-MM-dd")+g.Compile()(d,d.AddDays(1))+g.Compile()(d,d); }
+           public static string Many(){ Expression<Func<int,int,int,int,int,int,long>> e=(a,b,c,d,f,g)=>a+2*b+3*c+4*d+5*f+6*g; return e.Compile()(1,2,3,4,5,6).ToString(); }
+           public static string Null(){ Expression<Func<string,int>> e=s=>s.Length; var f=e.Compile(); try{ return ""+f("abc")+f(null); }catch(NullReferenceException){ return "null"; } }
+           public static string Idx(){ Expression<Func<int[],int,int>> e=(a,i)=>a[i]; var f=e.Compile(); try{ return ""+f(new[]{5},0)+f(new[]{5},3); }catch(IndexOutOfRangeException){ return "out"; } }
+           public static string Rows(){ Expression<Func<string[],long[],bool[],byte[],double[],string>> e=(s,l,b,y,d)=>s[0]+l[1]+b[0]+y[2]+d[0]; return e.Compile()(new[]{"q"},new long[]{1,1L<<40},new[]{true},new byte[]{1,2,255},new[]{0.5}); }
+           public static string NewRow(){ Expression<Func<int,long[]>> e=n=>new long[]{n,n*2L,7}; Expression<Func<int,string[]>> g=n=>new[]{"a",n.ToString()}; Expression<Func<byte,byte[]>> k=n=>new byte[]{n,9}; return string.Join(",",e.Compile()(4))+string.Join(",",g.Compile()(4))+string.Join(",",k.Compile()(255)); }
+           public static string Same(){ var o=new object(); Expression<Func<object>> e=()=>o; var c=Expression.Constant(o); var f=Expression.Lambda<Func<object>>(c).Compile(); return ReferenceEquals(f(),o)+""+ReferenceEquals(e.Compile()(),o); }
+           public static string Void(){ var l=new List<int>(); Expression<Action<int>> e=n=>l.Add(n); var f=e.Compile(); f(3);f(4); return l.Count+""+l[1]; }
+           public static string Deep(){ Expression e=Expression.Constant(1); for(int i=0;i<300;i++) e=Expression.Add(Expression.Constant(i),e); return Expression.Lambda<Func<int>>(e).Compile()().ToString(); }
+           public static string Again(){ int s=0; for(int k=0;k<300;k++){ int j=k; Expression<Func<int,int>> e=x=>x+j; s+=e.Compile()(1); } GC.Collect(); return s.ToString(); }
+           public static string Dyn(){ Expression<Func<int,int>> e=x=>x+1; Delegate d=e.Compile(); return d.DynamicInvoke(4).ToString(); }
+           public static string Two(){ Expression<Func<int,int>> e=x=>x+1; Func<int,int> d=e.Compile(); d+=e.Compile(); return d(4)+" "+d.GetInvocationList().Length+d.Equals(d); }
+           public static string Far(){ Expression<Func<int,Func<int,int>>> g=x=>(y=>y+x); Delegate d=g.Compile(); return d.Method.Name.Substring(0,13)+d.DynamicInvoke(4).GetType().Name; }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/trees.cs) -OutputAssembly self/net/sys/Trees.dll -OutputType Library"
           cat > self/net/mirror.ps1 <<'PS'
           Add-Type -Path 'net/sys/Core1.dll'
           Add-Type -Path 'net/sys/Mirror.dll'
+          Add-Type -Path 'net/sys/Trees.dll'
           [Rf]::A()
           [Rf]::B()
           [Rf]::C()
@@ -5419,10 +5454,60 @@ jobs:
           [Rw]::Tp()
           [Rw]::Tq()
           [Rw]::Tr()
+          [Rv]::Bin('Add')
+          [Rv]::Bin('AddChecked')
+          [Rv]::Bin('Subtract')
+          [Rv]::Bin('SubtractChecked')
+          [Rv]::Bin('Multiply')
+          [Rv]::Bin('MultiplyChecked')
+          [Rv]::Bin('Divide')
+          [Rv]::Bin('Modulo')
+          [Rv]::Bin('And')
+          [Rv]::Bin('Or')
+          [Rv]::Bin('ExclusiveOr')
+          [Rv]::Bin('Equal')
+          [Rv]::Bin('NotEqual')
+          [Rv]::Bin('LessThan')
+          [Rv]::Bin('LessThanOrEqual')
+          [Rv]::Bin('GreaterThan')
+          [Rv]::Bin('GreaterThanOrEqual')
+          [Rv]::Shift('LeftShift')
+          [Rv]::Shift('RightShift')
+          [Rv]::Turn('Byte')
+          [Rv]::Turn('SByte')
+          [Rv]::Turn('Int16')
+          [Rv]::Turn('UInt16')
+          [Rv]::Turn('Int32')
+          [Rv]::Turn('UInt32')
+          [Rv]::Turn('Int64')
+          [Rv]::Turn('UInt64')
+          [Rv]::Turn('Single')
+          [Rv]::Turn('Double')
+          [Rv]::Turn('Char')
+          [Rv]::One('Negate')
+          [Rv]::One('Not')
+          [Rv]::One('UnaryPlus')
+          [Rv]::Nan()
+          [Rv]::En()
+          [Rv]::Str()
+          [Rv]::Dec()
+          [Rv]::Date()
+          [Rv]::Many()
+          [Rv]::Null()
+          [Rv]::Idx()
+          [Rv]::Rows()
+          [Rv]::NewRow()
+          [Rv]::Same()
+          [Rv]::Void()
+          [Rv]::Deep()
+          [Rv]::Again()
+          [Rv]::Dyn()
+          [Rv]::Two()
+          [Rv]::Far()
           PS
           said="$(cd self; ./runspace < net/mirror.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/mirror.ps1' | sed '/^$/d')"
-          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 62
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 112
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
