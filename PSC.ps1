@@ -13972,9 +13972,10 @@ class PscSettingsReader {
         }
         return $null
     }
-    static [System.Management.Automation.Language.FunctionDefinitionAst] Function([System.Management.Automation.Language.ScriptBlockAst]$Script){
-        if($null -eq $Script -or $null -eq $Script.EndBlock){return $null}
-        foreach($statement in $Script.EndBlock.Statements){
+    # Each method takes the script's end block (ScriptBlockAst.EndBlock), where a script's top-level statements are.
+    static [System.Management.Automation.Language.FunctionDefinitionAst] Function([System.Management.Automation.Language.NamedBlockAst]$Block){
+        if($null -eq $Block){return $null}
+        foreach($statement in $Block.Statements){
             if($statement -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
                [string]::Equals(([System.Management.Automation.Language.FunctionDefinitionAst]$statement).Name,'Settings',[StringComparison]::OrdinalIgnoreCase)){
                 return [System.Management.Automation.Language.FunctionDefinitionAst]$statement
@@ -13983,8 +13984,8 @@ class PscSettingsReader {
         return $null
     }
     # The card a script declares, or null when it declares none. Nothing in the script runs.
-    static [PscSettingsContract] Read([System.Management.Automation.Language.ScriptBlockAst]$Script,[string]$Owner){
-        [System.Management.Automation.Language.FunctionDefinitionAst]$declaration=[PscSettingsReader]::Function($Script)
+    static [PscSettingsContract] Read([System.Management.Automation.Language.NamedBlockAst]$Block,[string]$Owner){
+        [System.Management.Automation.Language.FunctionDefinitionAst]$declaration=[PscSettingsReader]::Function($Block)
         if($null -eq $declaration){return $null}
         [PscSettingsContract]$card=[PscSettingsContract]::new()
         $card.Name=$Owner
@@ -14075,12 +14076,12 @@ class PscSettingsReader {
         return $setting
     }
     # A Settings function for a script that has none, from the script's top-level variables set to literals.
-    static [string] Generate([System.Management.Automation.Language.ScriptBlockAst]$Script,[string]$Owner){
-        if($null -ne [PscSettingsReader]::Function($Script)){throw [InvalidOperationException]::new($Owner+' already declares Settings.')}
+    static [string] Generate([System.Management.Automation.Language.NamedBlockAst]$Block,[string]$Owner){
+        if($null -ne [PscSettingsReader]::Function($Block)){throw [InvalidOperationException]::new($Owner+' already declares Settings.')}
         [Collections.Generic.List[string]]$lines=[Collections.Generic.List[string]]::new()
         [Collections.Generic.List[string]]$keys=[Collections.Generic.List[string]]::new()
-        if($null -ne $Script -and $null -ne $Script.EndBlock){
-            foreach($statement in $Script.EndBlock.Statements){
+        if($null -ne $Block){
+            foreach($statement in $Block.Statements){
                 if($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]){continue}
                 [System.Management.Automation.Language.AssignmentStatementAst]$assignment=[System.Management.Automation.Language.AssignmentStatementAst]$statement
                 if($assignment.Operator -ne [System.Management.Automation.Language.TokenKind]::Equals){continue}
