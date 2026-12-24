@@ -774,6 +774,263 @@ jobs:
           echo "Save-Program 'Start-Ready' 'self/ready.ps1' 'self/ready'" | self/fourth/psc
           code=0; said="$(self/ready)" || code=$?
           test "$said" = $'start\nmethod class is ready\nmethod\nmethod\nmade class is ready\nmade\n7\nplain class is ready\n0'; test "$code" = 6
+          # What HandleTable asks of .NET: a clock, memory outside objects, the one thread, and more of List and Array.
+          cat > self/members.ps1 <<'PS'
+          class Item{[int]$Number}
+          function Start-Members{
+              [OutputType([int])]
+              param()
+              [Diagnostics.Stopwatch]$clock=[System.Diagnostics.Stopwatch]::StartNew()
+              [object]$gate=[object]::new()
+              [Threading.Monitor]::Enter($gate)
+              [bool]$woken=[Threading.Monitor]::Wait($gate,30)
+              [Threading.Monitor]::PulseAll($gate)
+              [Threading.Monitor]::Exit($gate)
+              $clock.Stop()
+              [long]$passed=$clock.ElapsedMilliseconds
+              [Console]::WriteLine("$woken $($passed -ge 29 -and $passed -lt 5000) $($clock.IsRunning) $($clock.ElapsedMilliseconds -eq $passed)")
+              try{[Threading.Monitor]::PulseAll($gate)}catch{[Console]::WriteLine('not held')}
+              [Threading.Thread]$self=[Threading.Thread]::CurrentThread
+              [Console]::WriteLine("$([object]::ReferenceEquals($self,[System.Threading.Thread]::CurrentThread))")
+              [IntPtr]$memory=[Runtime.InteropServices.Marshal]::AllocHGlobal(64)
+              [Runtime.InteropServices.Marshal]::WriteInt64($memory,8,-2L)
+              [Runtime.InteropServices.Marshal]::WriteInt32($memory,1234)
+              [Runtime.InteropServices.Marshal]::WriteInt32($memory,4,-7)
+              [Console]::WriteLine("$([Runtime.InteropServices.Marshal]::ReadInt32($memory)) $([Runtime.InteropServices.Marshal]::ReadInt32($memory,4)) $([Runtime.InteropServices.Marshal]::ReadInt64($memory,8)) $([Runtime.InteropServices.Marshal]::ReadInt32($memory,12))")
+              [Runtime.InteropServices.Marshal]::FreeHGlobal($memory)
+              [Runtime.InteropServices.Marshal]::FreeHGlobal([IntPtr]::Zero)
+              # Blocks of many sizes that stand apart, in turn given back and asked for again.
+              [IntPtr[]]$blocks=[IntPtr[]]::new(300)
+              [int]$wrong=0
+              for([int]$turn=0;$turn -lt 3;$turn++){
+                  for([int]$i=0;$i -lt 300;$i++){
+                      [int]$size=8+$i*97
+                      if($i%100 -eq 99){$size=2000000}
+                      $blocks[$i]=[Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+                      [Runtime.InteropServices.Marshal]::WriteInt32($blocks[$i],$i)
+                      [Runtime.InteropServices.Marshal]::WriteInt32($blocks[$i],$size-4,-$i)
+                  }
+                  for([int]$i=0;$i -lt 300;$i++){
+                      if([Runtime.InteropServices.Marshal]::ReadInt32($blocks[$i]) -ne $i){$wrong++}
+                      [Runtime.InteropServices.Marshal]::FreeHGlobal($blocks[$i])
+                  }
+              }
+              [Console]::WriteLine("$wrong wrong, $([int]::MinValue) $([uint32]::MaxValue) $([IntPtr]::Zero -eq $blocks[0])")
+              [Console]::WriteLine("$([string]::IsNullOrWhiteSpace(" `t")) $([string]::IsNullOrWhiteSpace($null)) $([string]::IsNullOrWhiteSpace(' a '))")
+              [Collections.Generic.List[int]]$list=[Collections.Generic.List[int]]::new()
+              for([int]$i=0;$i -lt 10;$i++){$list.Add($i)}
+              $list.RemoveRange(2,5)
+              $list.RemoveRange(0,0)
+              [Console]::WriteLine("$($list.Count): $($list[0]) $($list[1]) $($list[2]) $($list[4])")
+              try{$list.RemoveRange(3,3)}catch{[Console]::WriteLine('too many')}
+              [Item[]]$items=[Item[]]@([Item]@{Number=1},[Item]@{Number=2},[Item]@{Number=3})
+              [Item[]]$copy=[Item[]]::new(5)
+              [Array]::Copy($items,$copy,3)
+              [Array]::Copy($copy,0,$copy,2,3)
+              [Console]::WriteLine("$($copy[1].Number) $($copy[2].Number) $($copy[4].Number)")
+              try{[Array]::Copy($items,$copy,4)}catch{[Console]::WriteLine('too long')}
+              return 3
+          }
+          PS
+          echo "Save-Program 'Start-Members' 'self/members.ps1' 'self/members'" | self/fourth/psc
+          code=0; said="$(self/members)" || code=$?
+          test "$said" = $'False True False True\nnot held\nTrue\n1234 -7 -2 -1\n0 wrong, -2147483648 4294967295 False\nTrue True False\n5: 0 1 7 9\ntoo many\n2 1 3\ntoo long'; test "$code" = 3
+          # PSC's own HandleTable and HandleCollector, compiled from PSC.ps1 as they stand there.
+          cat > self/table.ps1 <<'PS'
+          class Part{[int]$Number}
+          class Other{[int]$Number}
+          class Seen{
+              static [int]$Checks
+              static [int]$Reclaimed
+              static [string]$Order=''
+              static [void] Count(){[Seen]::Reclaimed=[Seen]::Reclaimed+1}
+              static [void] Note([object]$what){[Part]$part=[Part]$what;[Seen]::Order=[Seen]::Order+"$($part.Number) "}
+              static [void] Fail(){throw [InvalidOperationException]::new('cannot reclaim')}
+              static [void] Is([bool]$right,[string]$what){
+                  if(!$right){throw [InvalidOperationException]::new("FAIL $what")}
+                  [Seen]::Checks=[Seen]::Checks+1
+                  [Console]::WriteLine("PASS $what")
+              }
+          }
+          function New-Part{
+              [OutputType([Part])]
+              param([int]$number)
+              [Part]$part=[Part]::new()
+              $part.Number=$number
+              return $part
+          }
+          function Test-Refused{
+              # Whether opening this handle as this type is refused with these words.
+              [OutputType([bool])]
+              param([HandleTable]$table,[uint64]$handle,[type]$type,[string]$words)
+              try{$null=[HandleTable]::Open($table,$handle,$type)}catch{return $_.Exception.Message -eq $words}
+              return $false
+          }
+          function Test-Identity{
+              [OutputType([void])]
+              param()
+              [HandleTable]$table=[HandleTable]::Create(2)
+              [bool]$refused=$false
+              try{$null=[HandleTable]::Register($table,[uint64]0,$null,[Part],$null)}catch{$refused=$_.Exception.Message -eq 'Invalid typed object'}
+              [Seen]::Is($refused,'nothing is refused')
+              $refused=$false
+              try{$null=[HandleTable]::Register($table,[uint64]0,[Other]::new(),[Part],$null)}catch{$refused=$true}
+              [Seen]::Is($refused,'an object of another type is refused')
+              $refused=$false
+              try{$null=[HandleTable]::RegisterResource($table,[uint64]0,(New-Part 1),[Part],$null)}catch{$refused=$_.Exception.Message -eq 'Resource cleanup required'}
+              [Seen]::Is($refused,'a resource without a cleanup is refused')
+              [Part]$part=New-Part 7
+              [uint64]$handle=[HandleTable]::Register($table,[uint64]0,$part,[Part],[Action][Seen]::Count)
+              [HandleTableLease]$lease=[HandleTable]::Open($table,$handle,[Part])
+              [Seen]::Is([object]::ReferenceEquals($lease.Value,$part),'a typed open gives the same object')
+              [Seen]::Is((Test-Refused $table $handle ([Other]) 'Wrong object type'),'another type is refused')
+              [Seen]::Is([int][HandleTable]::Revoke($table,$handle) -eq [int][HandleTableState]::Revoking -and [Seen]::Reclaimed -eq 0,'a lease keeps a revoked object')
+              [Seen]::Is((Test-Refused $table $handle ([Part]) 'Object revoked or stale'),'a revoked object is not opened again')
+              [HandleTable]::Close($table,$lease)
+              [Seen]::Is([Seen]::Reclaimed -eq 1 -and [int][HandleTable]::State($table,$handle) -eq [int][HandleTableState]::Stale,'the last lease reclaims it once')
+              $null=[HandleTable]::Revoke($table,$handle)
+              [Seen]::Is([Seen]::Reclaimed -eq 1,'a second revoke does nothing')
+              $refused=$false
+              try{[HandleTable]::Close($table,$lease)}catch{$refused=$_.Exception.Message -eq 'Invalid or released lease'}
+              [Seen]::Is($refused,'a lease closes once')
+              [uint64]$next=[HandleTable]::Register($table,[uint64]0,(New-Part 8),[Part],$null)
+              [Seen]::Is([HandleTable]::Slot($next) -eq [HandleTable]::Slot($handle) -and [HandleTable]::Generation($next) -eq [HandleTable]::Generation($handle)+1,'a slot comes back as a new generation')
+              [Seen]::Is((Test-Refused $table $handle ([Part]) 'Object revoked or stale') -and !(Test-Refused $table $next ([Part]) ''),'the old handle stays stale')
+          }
+          function Test-Owners{
+              [OutputType([void])]
+              param()
+              [HandleTable]$table=[HandleTable]::Create(2)
+              [uint64]$root=[HandleTable]::RegisterResource($table,[uint64]0,(New-Part 1),[Part],[Action[object]][Seen]::Note)
+              [uint64]$child=[HandleTable]::RegisterResource($table,$root,(New-Part 2),[Part],[Action[object]][Seen]::Note)
+              $null=[HandleTable]::RegisterResource($table,$child,(New-Part 3),[Part],[Action[object]][Seen]::Note)
+              [uint64]$free=[HandleTable]::RegisterResource($table,[uint64]0,(New-Part 4),[Part],[Action[object]][Seen]::Note)
+              $null=[HandleTable]::Revoke($table,$root)
+              [Seen]::Is([Seen]::Order -eq '3 2 1 ','children go before their owner')
+              [bool]$refused=$false
+              try{$null=[HandleTable]::Register($table,$root,(New-Part 5),[Part],$null)}catch{$refused=$_.Exception.Message -eq 'Owner revoked or stale'}
+              [Seen]::Is($refused,'a revoked owner takes nothing more')
+              [HandleTable]::Rebind($table,[uint64]0,'Current',[uint64]0,$free)
+              [Seen]::Is([HandleTable]::Resolve($table,[uint64]0,'current') -eq $free,'a name finds its handle')
+              [uint64]$new=[HandleTable]::Register($table,[uint64]0,(New-Part 6),[Part],$null)
+              [HandleTable]::Rebind($table,[uint64]0,'Current',$free,$new)
+              [Seen]::Is([HandleTable]::Resolve($table,[uint64]0,'Current') -eq $new,'a name moves on to its successor')
+              [HandleTable]::Shutdown($table)
+              [Seen]::Is([HandleTable]::Snapshot($table).Length -eq 0 -and [Seen]::Order -eq '3 2 1 4 ','a shutdown reclaims the rest once')
+              [HandleTable]$broken=[HandleTable]::Create(2)
+              [uint64]$bad=[HandleTable]::Register($broken,[uint64]0,(New-Part 9),[Part],[Action][Seen]::Fail)
+              $null=[HandleTable]::Revoke($broken,$bad)
+              [HandleTableInfo]$info=[HandleTable]::Snapshot($broken)[0]
+              [Seen]::Is([int]$info.State -eq [int][HandleTableState]::Failed -and $null -ne $info.Failure,'a cleanup that fails is kept and says why')
+              [Seen]::Is($info.Contract -eq [Part] -and $info.ActualType -eq [Part],'a snapshot tells the types')
+          }
+          function Test-Retention{
+              [OutputType([void])]
+              param()
+              [HandleTable]$table=[HandleTable]::Create(2)
+              [Seen]::Reclaimed=0
+              [uint64]$one=[HandleTable]::Register($table,[uint64]0,(New-Part 1),[Part],[Action][Seen]::Count)
+              [uint64]$two=[HandleTable]::Register($table,[uint64]0,(New-Part 2),[Part],[Action][Seen]::Count)
+              $null=[HandleTable]::Retain($table,$one,$two,[Part])
+              $null=[HandleTable]::Revoke($table,$two)
+              [Seen]::Is([Seen]::Reclaimed -eq 0,'what somebody retains stays')
+              $null=[HandleTable]::Revoke($table,$one)
+              [Seen]::Is([Seen]::Reclaimed -eq 2,'it goes after the last one that retains it')
+              $one=[HandleTable]::Register($table,[uint64]0,(New-Part 1),[Part],[Action][Seen]::Count)
+              $two=[HandleTable]::Register($table,[uint64]0,(New-Part 2),[Part],[Action][Seen]::Count)
+              $null=[HandleTable]::Retain($table,$one,$two,[Part])
+              [HandleTableRetention]$back=[HandleTable]::Retain($table,$two,$one,[Part])
+              $null=[HandleTable]::Revoke($table,$one)
+              $null=[HandleTable]::Revoke($table,$two)
+              [Seen]::Is([Seen]::Reclaimed -eq 2 -and [HandleTable]::Snapshot($table).Length -eq 2,'two that retain each other are left')
+              [HandleTable]::ReleaseRetention($table,$back)
+              [Seen]::Is([Seen]::Reclaimed -eq 4 -and [HandleTable]::Snapshot($table).Length -eq 0,'letting go of one edge reclaims both')
+          }
+          function Test-Memory{
+              [OutputType([void])]
+              param()
+              [HandleTable]$table=[HandleTable]::Create(2)
+              [uint64]$type=[HandleTable]::Register($table,[uint64]0,(New-Part 1),[Part],$null)
+              [uint64]$handle=[HandleTable]::AllocateStorage($table,[uint64]0,$type,6)
+              [HandleTableLease]$lease=[HandleTable]::OpenStorage($table,$handle,$type)
+              [HandleTable]::WriteStorageI32($table,$lease,0,-5)
+              [HandleTable]::WriteStorageScalar($table,$lease,2,2,1234567890123L)
+              [Seen]::Is([HandleTable]::ReadStorageI32($table,$lease,0) -eq -5 -and [HandleTable]::ReadStorageScalar($table,$lease,2,2) -eq 1234567890123L -and [HandleTable]::ReadStorageI32($table,$lease,5) -eq 0,'memory keeps what was written')
+              [bool]$refused=$false
+              try{$null=[HandleTable]::ReadStorageI32($table,$lease,6)}catch{$refused=$_.Exception.Message -eq "Specified argument was out of the range of valid values. (Parameter 'slot')"}
+              [Seen]::Is($refused,'a slot outside is refused')
+              $null=[HandleTable]::Revoke($table,$type)
+              [Seen]::Is([int][HandleTable]::State($table,$type) -eq [int][HandleTableState]::Revoking,'memory keeps its type')
+              $null=[HandleTable]::Revoke($table,$handle)
+              [HandleTable]::Close($table,$lease)
+              [Seen]::Is([HandleTable]::Snapshot($table).Length -eq 0,'memory and its type go together')
+          }
+          function Test-Completion{
+              [OutputType([void])]
+              param()
+              [HandleTable]$table=[HandleTable]::Create(2)
+              [Seen]::Order=''
+              [HandleCleanupContext]$context=[HandleCleanupContext]::Create($table)
+              [HandleTableFence]$fence=[HandleTableFence]::new()
+              [uint64]$buffer=[HandleTable]::Register($table,[uint64]0,(New-Part 1),[Part],$null)
+              [HandleOperationAdmission]$work=[HandleTable]::AdmitOperation($table,[uint64]0,(New-Part 2),[Part],[Action[object]][Seen]::Note,$context,[uint64[]]@($buffer),[type[]]@([Part]),$fence,[uint64]1)
+              [HandleTable]::Close($table,$work.Lease)
+              $null=[HandleTable]::Revoke($table,$buffer)
+              $null=[HandleTable]::Revoke($table,$work.Handle)
+              [Seen]::Is(![HandleTable]::ObserveCompletion($table,$work.Handle) -and ![HandleCollector]::WaitReady($context,3) -and [HandleTable]::Snapshot($table).Length -eq 2,'work under way keeps what it uses')
+              [HandleTableFence]::Signal($fence,[uint64]1)
+              [Seen]::Is([HandleTable]::ObserveCompletion($table,$work.Handle) -and ![HandleTable]::ObserveCompletion($table,$work.Handle),'the end of the work is seen once')
+              [HandleCollector]::Collect($table)
+              [Seen]::Is([Seen]::Order -eq '' -and [HandleCollector]::WaitReady($context,0),'its cleanup waits for its own context')
+              [HandleCollector]::CollectContext($context)
+              [HandleCollector]::Collect($table)
+              [Seen]::Is([Seen]::Order -eq '2 ' -and [HandleTable]::Snapshot($table).Length -eq 0 -and [HandleCleanupContext]::Outstanding($context) -eq 0,'then all of it goes')
+              [HandleCleanupContext]::Close($context)
+          }
+          function Test-Many{
+              [OutputType([void])]
+              param()
+              [HandleTable]$table=[HandleTable]::Create(2)
+              [uint64[]]$handles=[uint64[]]::new(5000)
+              for([int]$i=0;$i -lt 5000;$i++){$handles[$i]=[HandleTable]::Register($table,[uint64]0,(New-Part $i),[Part],$null)}
+              [int]$right=0
+              for([int]$i=0;$i -lt 5000;$i++){
+                  [HandleTableLease]$lease=[HandleTable]::Open($table,$handles[$i],[Part])
+                  [Part]$part=[Part]$lease.Value
+                  if($part.Number -eq $i){$right++}
+                  [HandleTable]::Close($table,$lease)
+              }
+              [Seen]::Is($right -eq 5000,'5000 handles keep their objects while the table grows')
+              [uint64]$root=[HandleTable]::Register($table,[uint64]0,(New-Part 0),[Part],$null)
+              [HandleTable]::Rebind($table,[uint64]0,'Current',[uint64]0,$root)
+              [uint64]$stable=[HandleTable]::Register($table,$root,(New-Part 1),[Part],$null)
+              [HandleTable]::Rebind($table,$root,'State',[uint64]0,$stable)
+              for([int]$i=0;$i -lt 1024;$i++){
+                  [uint64]$child=[HandleTable]::Register($table,$root,(New-Part 0),[Part],$null)
+                  $null=[HandleTable]::Succeed($table,$root,$child)
+                  $root=$child
+              }
+              [Seen]::Is([HandleTable]::Resolve($table,[uint64]0,'Current') -eq $root -and [HandleTable]::Resolve($table,$root,'State') -eq $stable -and [HandleTable]::Snapshot($table).Length -eq 5002,'1024 successions keep one name and one child')
+              [HandleTable]::Shutdown($table)
+              [Seen]::Is([HandleTable]::Snapshot($table).Length -eq 0,'the table empties')
+          }
+          function Start-Table{
+              [OutputType([int])]
+              param()
+              Test-Identity
+              Test-Owners
+              Test-Retention
+              Test-Memory
+              Test-Completion
+              Test-Many
+              return [Seen]::Checks
+          }
+          PS
+          echo "Save-Program 'Start-Table' 'self/table.ps1' 'self/table' 'PSC.ps1'" | self/fourth/psc
+          code=0; said="$(self/table)" || code=$?
+          test "$said" = $'PASS nothing is refused\nPASS an object of another type is refused\nPASS a resource without a cleanup is refused\nPASS a typed open gives the same object\nPASS another type is refused\nPASS a lease keeps a revoked object\nPASS a revoked object is not opened again\nPASS the last lease reclaims it once\nPASS a second revoke does nothing\nPASS a lease closes once\nPASS a slot comes back as a new generation\nPASS the old handle stays stale\nPASS children go before their owner\nPASS a revoked owner takes nothing more\nPASS a name finds its handle\nPASS a name moves on to its successor\nPASS a shutdown reclaims the rest once\nPASS a cleanup that fails is kept and says why\nPASS a snapshot tells the types\nPASS what somebody retains stays\nPASS it goes after the last one that retains it\nPASS two that retain each other are left\nPASS letting go of one edge reclaims both\nPASS memory keeps what was written\nPASS a slot outside is refused\nPASS memory keeps its type\nPASS memory and its type go together\nPASS work under way keeps what it uses\nPASS the end of the work is seen once\nPASS its cleanup waits for its own context\nPASS then all of it goes\nPASS 5000 handles keep their objects while the table grows\nPASS 1024 successions keep one name and one child\nPASS the table empties'; test "$code" = 34
+          # These two have a side for each system. The Windows job compiles them again and wants the same words.
+          mkdir -p self/windows; for name in members table; do cp self/$name.ps1 self/windows/; self/$name > self/windows/$name.said || true; done
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
@@ -892,7 +1149,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: psc-self
-          path: self/windows/psc.exe
+          path: self/windows
           if-no-files-found: error
           retention-days: 5
   self-windows:
@@ -930,6 +1187,12 @@ jobs:
           if ($hashes.Count -ne 1) { throw 'The programs that psc.exe wrote are not all the same as the one that psc wrote on Linux.' }
           $answer = ('6*7' | & self/fourth/psc.exe) -join '|'
           if ($answer -cne 'PSC> 42|PSC> ') { throw "The last psc.exe answered: $answer" }
+          foreach ($program in 'Members', 'Table') {
+              "Save-Program 'Start-$program' 'self/linux/$program.ps1' 'self/$program.exe' 'PSC.ps1'" | & self/fourth/psc.exe
+              $said = (& "self/$program.exe") -join '|'
+              if (!$said -or $said -cne ((Get-Content "self/linux/$program.said") -join '|')) { throw "$program says something else on Windows: $said" }
+          }
+          $global:LASTEXITCODE = 0
           "### psc.exe builds itself: $($hashes[0])" | Out-File $env:GITHUB_STEP_SUMMARY -Append
       - name: Let the Windows debugger walk the stack
         run: |
