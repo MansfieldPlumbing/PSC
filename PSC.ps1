@@ -38572,6 +38572,7 @@ function Open-Part{
         }
         if($c -eq 36){
             while((Test-Letter (Get-Unit $text $i)) -or (Test-Digit (Get-Unit $text $i))){$i=$i+1}
+            if($i -eq $start+1 -and $next -eq 40){$i=$i+1;$null=Add-Token $reader 1036 $start 2;continue}
             if($i -eq $start+1){$null=Set-ScanFault $reader 'A variable name belongs after $.' $start 0;break}
             $null=Add-Token $reader 2 $start ($i-$start)
             continue
@@ -41042,9 +41043,12 @@ function Read-Inside{
     if($part.Fault.Length -eq 0){
         $null=Skip-Lines $part
         if((Get-Kind $part) -eq 0){$node.Name='';return $node}
-        $node=Read-Value $part
-        $null=Skip-Lines $part
-        if((Get-Kind $part) -ne 0){$null=Set-Fault $part 'One value is ready inside $( ) for now.'}
+        if($null -eq $part.Program){$node=Read-Rest $part $from}
+        else{
+            $node=Read-Value $part
+            $null=Skip-Lines $part
+            if((Get-Kind $part) -ne 0){$null=Set-Fault $part 'One value is ready inside $( ) for now.'}
+        }
     }
     if($part.Objects){$reader.Objects=$true}
     if($part.Fault.Length -eq 0){return $node}
@@ -41257,6 +41261,7 @@ function Read-Single{
     if($kind -eq 3){return Read-Number $reader $false}
     if($kind -eq 6){return Read-Text $reader}
     if($kind -eq 1064){return Read-Array $reader}
+    if($kind -eq 1036 -and $null -eq $reader.Program){return Read-Group $reader}
     if($kind -eq 123 -and $null -eq $reader.Program){$reader.Own=$true;return Read-Script $reader}
     if($kind -eq 1065 -and $null -eq $reader.Program){return Read-Table $reader}
     if($kind -eq 91){
@@ -41302,6 +41307,7 @@ function Read-Unary{
         [string]$word=Get-Word $reader
         if($word -eq '-not'){$name='not'}
         if($word -eq '-bnot'){$name='bnot'}
+        if($word -eq '-inot'){$name='not'}
         if($word -eq '-join' -and $null -eq $reader.Program){$name='join'}
         if($name.Length -eq 0){return Set-Fault $reader 'This operator needs a value before it.'}
     }
@@ -41464,7 +41470,7 @@ function Read-Table{
         $null=Skip-Lines $reader
         [bool]$apart=$reader.Apart
         $reader.Apart=$false
-        $pair.Second=Read-Value $reader
+        $pair.Second=Read-Right $reader
         $reader.Apart=$apart
         $pair=Complete-Node $reader $pair
         if($null -eq $pair){return $null}
@@ -41487,6 +41493,13 @@ function Read-Array{
     [int]$lists=0
     [int]$count=0
     $null=Skip-Lines $reader
+    if($null -eq $reader.Program -and (Test-Statements $reader)){
+        # Statements, and what they leave is what the array holds.
+        $reader.At=$reader.At-1
+        while($reader.Form[$reader.At] -ne 1064){$reader.At=$reader.At-1}
+        $null=Add-Item $list $null (Read-Group $reader)
+        return Complete-Node $reader $list
+    }
     while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 41){
         [bool]$apart=$reader.Apart
         $reader.Apart=$false
@@ -41558,7 +41571,7 @@ function Read-Piece{
         return $word
     }
     if($kind -eq 123){return Read-Script $reader}
-    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or parentheses.'}
+    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064 -and $kind -ne 1036){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or parentheses.'}
     return Read-Primary $reader
 }
 function Get-StageName{
@@ -41785,7 +41798,7 @@ function Read-Assignment{
     if($mark -eq 61){
         $reader.At=$at+2
         $null=Skip-Lines $reader
-        $node.First=Read-Value $reader
+        $node.First=Read-Right $reader
         return Complete-Node $reader $node
     }
     if(Test-Word $node.Name 'null'){return Set-Fault $reader 'This name is a constant.'}
@@ -41932,6 +41945,133 @@ function Read-Do{
     while($reader.Form[$reader.At-1] -eq 1){$reader.At=$reader.At-1}
     return Complete-Node $reader $node
 }
+function Read-Right{
+    # What stands behind = : a value, or a statement and what it leaves.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    if($null -ne $reader.Program -or -not (Test-Begins $reader)){return Read-Value $reader}
+    [int]$begins=$reader.From[$reader.At]
+    [int]$blocks=$reader.Blocks
+    $reader.Blocks=$blocks+1
+    [ScriptNode]$statement=Read-Statement $reader
+    $reader.Blocks=$blocks
+    if($null -eq $statement){return $null}
+    return New-Here $reader $statement $begins
+}
+function Test-Begins{
+    # Whether a statement that is more than a value begins here.
+    [OutputType([bool])]
+    param([ScriptReader]$reader)
+    if((Get-Kind $reader) -ne 4){return $false}
+    [string]$word=Get-Word $reader
+    return (Test-Word $word 'if') -or (Test-Word $word 'for') -or (Test-Word $word 'foreach') -or (Test-Word $word 'while') -or (Test-Word $word 'do') -or (Test-Word $word 'switch') -or (Test-Word $word 'try')
+}
+function Find-Closing{
+    # The place of the ) that belongs to the opening one at this place.
+    [OutputType([int])]
+    param([ScriptReader]$reader,[int]$open)
+    [int]$deep=0
+    for([int]$i=$open;$i -lt $reader.Count;$i++){
+        [int]$form=$reader.Form[$i]
+        if($form -eq 40 -or $form -eq 1064 -or $form -eq 1036){$deep=$deep+1}
+        if($form -eq 41){$deep=$deep-1;if($deep -eq 0){return $i}}
+    }
+    return -1
+}
+function Test-Statements{
+    # Whether @( ) holds statements rather than values: a word that begins one, or a variable that gets a value.
+    [OutputType([bool])]
+    param([ScriptReader]$reader)
+    if(Test-Begins $reader){return $true}
+    [int]$from=$reader.At
+    while($from -gt 0 -and $reader.Form[$from] -ne 1064){$from=$from-1}
+    [int]$close=Find-Closing $reader $from
+    [int]$deep=0
+    [int]$braces=0
+    [bool]$fresh=$true
+    for([int]$i=$reader.At;$i -lt $close;$i++){
+        [int]$form=$reader.Form[$i]
+        if($deep -eq 0 -and $braces -eq 0){
+            if($fresh -and $form -eq 2 -and ($reader.Form[$i+1] -eq 61 -or $reader.Form[$i+1] -eq 1043 -or $reader.Form[$i+1] -eq 1045 -or $reader.Form[$i+1] -ge 2000)){return $true}
+            if($form -ne 1){$fresh=$false}else{$fresh=$true}
+        }
+        if($form -eq 40 -or $form -eq 1064 -or $form -eq 1036){$deep=$deep+1}
+        if($form -eq 41){$deep=$deep-1}
+        if($form -eq 123 -or $form -eq 1065){$braces=$braces+1}
+        if($form -eq 125){$braces=$braces-1}
+    }
+    return $false
+}
+function New-Here{
+    # Statements as a value: what they leave. They run where they stand, on the variables around them.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$first,[int]$from)
+    [string]$form=$first.Form
+    if($null -eq $first.Next -and -not ($form -ceq 'If' -or $form -ceq 'While' -or $form -ceq 'For' -or $form -ceq 'ForEach' -or $form -ceq 'Do' -or $form -ceq 'Switch' -or $form -ceq 'Try' -or $form -ceq 'Raise' -or $form -ceq 'Assign' -or $form -ceq 'GiveBack' -or $form -ceq 'Break' -or $form -ceq 'Continue' -or $form -ceq 'Nothing' -or $form -ceq 'Pipe' -or $form -ceq 'Call')){return $first}
+    [int]$last=$reader.At-1
+    [ScriptNode]$script=New-Node 'Script' $from 0
+    if($last -ge 0){$script.Size=$reader.From[$last]+$reader.Size[$last]-$from}
+    $script.First=$first
+    $script.Name=Get-Part $reader.Text $from $script.Size
+    [ScriptNode]$run=New-Node 'Run' $from $script.Size
+    $run.Value=2L;$run.Second=$script
+    return $run
+}
+function Read-Group{
+    # $( ) or @( ) with statements in it.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    [int]$open=$reader.At
+    [int]$from=$reader.From[$open]
+    [int]$close=Find-Closing $reader $open
+    if($close -lt 0){return Set-Fault $reader 'A ) belongs here.'}
+    [int]$kind=$reader.Form[$open]
+    $reader.Form[$open]=123;$reader.Form[$close]=125
+    [int]$blocks=$reader.Blocks
+    [bool]$apart=$reader.Apart
+    [bool]$own=$reader.Own
+    $reader.Blocks=$blocks+1;$reader.Apart=$false;$reader.Own=$false
+    [ScriptNode]$first=Read-Block $reader
+    $reader.Blocks=$blocks;$reader.Apart=$apart;$reader.Own=$own
+    $reader.Form[$open]=$kind;$reader.Form[$close]=41
+    if($null -eq $first -or $reader.Fault.Length -ne 0){return $null}
+    return New-Here $reader $first $from
+}
+function Read-Rest{
+    # Statements up to the end of the text.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[int]$from)
+    [ScriptNode]$first=$null
+    [ScriptNode]$last=$null
+    $reader.Blocks=$reader.Blocks+1
+    while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 0){
+        [ScriptNode]$statement=Read-Statement $reader
+        if($reader.Fault.Length -ne 0){return $null}
+        [int]$kind=Get-Kind $reader
+        if($kind -ne 0 -and $kind -ne 1 -and $reader.Form[$reader.At-1] -ne 125){return Set-Fault $reader 'A new line or ; belongs here.'}
+        if($null -eq $last){$first=$statement}else{$last.Next=$statement}
+        $last=$statement
+        $null=Skip-Lines $reader
+    }
+    return New-Here $reader $first $from
+}
+function Rename-Item{
+    # $_ in the cases of a switch is the value that it asks about. A block that runs later has a $_ of its own.
+    [OutputType([int])]
+    param([ScriptNode]$node,[string]$name)
+    while($null -ne $node){
+        if($node.Form -ceq 'Variable' -and ($node.Name -ceq '_' -or (Test-Word $node.Name 'PSItem'))){$node.Name=$name}
+        if($node.Form -ceq 'Run' -and $node.Value -eq 2L){if($node.Second.Form -ceq 'Script'){$null=Rename-Item $node.Second.First $name}}
+        if(-not ($node.Form -ceq 'Script')){
+            $null=Rename-Item $node.First $name
+            $null=Rename-Item $node.Second $name
+            $null=Rename-Item $node.Third $name
+            $null=Rename-Item $node.Fourth $name
+        }
+        $node=$node.Next
+    }
+    return 0
+}
 function Read-Switch{
     # switch(value){ value { } ... default { } }: a Case for each. The one without a value is default.
     [OutputType([ScriptNode])]
@@ -41939,7 +42079,17 @@ function Read-Switch{
     [ScriptNode]$node=New-Node 'Switch' $reader.From[$reader.At] 0
     $reader.At=$reader.At+1
     $null=Skip-Lines $reader
-    $node.First=Read-Condition $reader
+    while($null -eq $reader.Program -and (Get-Kind $reader) -eq 5){
+        [string]$option=Get-Word $reader
+        if($option -eq '-wildcard'){$node.Name='like'}
+        elseif($option -eq '-regex'){$node.Name='match'}
+        elseif($option -eq '-casesensitive'){$node.Value=1L}
+        elseif($option -ne '-exact'){return Set-Fault $reader 'This word is not ready behind switch yet.'}
+        $reader.At=$reader.At+1
+        $null=Skip-Lines $reader
+    }
+    [ScriptNode]$asked=Read-Condition $reader
+    $node.First=$asked
     if(-not (Read-Mark $reader 123 'A { belongs here.')){return $null}
     [ScriptNode]$last=$null
     [bool]$rest=$false
@@ -41959,6 +42109,14 @@ function Read-Switch{
             }
             $reader.At=$reader.At+1
         }
+        elseif($kind -eq 123 -and $null -eq $reader.Program){
+            # A test in braces.
+            [int]$begins=$case.From
+            [ScriptNode]$test=Read-Block $reader
+            if($null -eq $test){return $null}
+            $case.First=New-Here $reader $test $begins
+            $case.Name='test'
+        }
         elseif($kind -eq 123){return Set-Fault $reader 'A value belongs here. A test in braces is not ready yet.'}
         else{$case.First=Read-Unary $reader}
         $null=Skip-Lines $reader
@@ -41971,7 +42129,22 @@ function Read-Switch{
     }
     if((Get-Kind $reader) -ne 125){return Set-Fault $reader 'A } belongs here.'}
     $reader.At=$reader.At+1
-    return Complete-Node $reader $node
+    if($null -ne $reader.Program){return Complete-Node $reader $node}
+    # Each value of an array is asked about in turn. break leaves them all, and continue goes on with the next one.
+    [ScriptNode]$each=New-Node 'ForEach' $node.From 0
+    $each.Name='#s'+(Get-NumberText ([long]$node.From))
+    $null=Rename-Item $node.Second $each.Name
+    $each.First=$asked
+    if(-not ($asked.Form -ceq 'List') -or $asked.Name -ceq 'comma'){
+        $each.First=New-Node 'List' $asked.From $asked.Size
+        $each.First.Name='at'
+        $null=Add-Item $each.First $null $asked
+    }
+    $node.First=New-Node 'Variable' $asked.From $asked.Size
+    $node.First.Name=$each.Name
+    $node.Third=$node.First
+    $each.Second=Complete-Node $reader $node
+    return Complete-Node $reader $each
 }
 function Read-Statement{
     [OutputType([ScriptNode])]
@@ -42188,7 +42361,7 @@ function Read-Line{
     if((Get-Kind $reader) -eq 4){$word=Get-Word $reader}
     if((Test-Word $word 'function') -or (Test-Word $word 'filter')){$node=Read-Function $reader}
     elseif(Test-Word $word 'class'){$node=Read-Class $reader}
-    elseif((Test-Word $word 'if') -or (Test-Word $word 'for') -or (Test-Word $word 'while') -or (Test-Word $word 'foreach') -or (Test-Word $word 'try') -or (Test-Word $word 'throw')){$node=Read-Statement $reader}
+    elseif((Test-Word $word 'if') -or (Test-Word $word 'for') -or (Test-Word $word 'while') -or (Test-Word $word 'foreach') -or (Test-Word $word 'switch') -or (Test-Word $word 'do') -or (Test-Word $word 'try') -or (Test-Word $word 'throw')){$node=Read-Statement $reader}
     else{$node=Read-Assignment $reader}
     if($reader.Fault.Length -ne 0){return $null}
     [int]$kind=Get-Kind $reader
@@ -50049,6 +50222,8 @@ function Add-Switch{
     $null=Add-Step $draft 'xor32' 0 0 0L 0 0
     $null=Add-Variable $draft 'store64-stack' 0 $ran
     [int]$leave=New-Label $draft
+    [int]$all=$leave
+    if($null -ne $node.Third){$all=$draft.Break}
     [ScriptNode]$rest=$null
     [ScriptNode]$case=$node.Second
     while($null -ne $case -and $draft.Fault.Length -eq 0){
@@ -50056,11 +50231,22 @@ function Add-Switch{
         [int]$other=New-Label $draft
         [ScriptNode]$same=New-Node 'Binary' $case.First.From $case.First.Size
         $same.Name='eq';$same.First=$value;$same.Second=$case.First
+        if($node.Value -eq 1L){$same.Name='ceq'}
+        if($case.First.Form -ceq 'Text' -and $null -ne $node.Third){
+            if($node.Name.Length -ne 0){$same.Name=$node.Name;if($node.Value -eq 1L){$same.Name='c'+$node.Name}}
+            if(-not (Test-Type $type ([ScriptTypeReferenceKind]::Text))){
+                # A text is compared with the text of the value.
+                $same.First=New-Node 'Cast' $value.From $value.Size
+                $same.First.Type=New-Type ([ScriptTypeReferenceKind]::Text)
+                $same.First.First=$value
+            }
+        }
+        if($case.Name -ceq 'test'){$same=$case.First}
         $null=Add-Condition $draft $same $other
         $null=Add-Constant $draft 0 1L
         $null=Add-Variable $draft 'store64-stack' 0 $ran
         [int]$around=Open-Branch $draft
-        $null=Add-Within $draft $case.Second $leave $leave
+        $null=Add-Within $draft $case.Second $all $leave
         $draft.Branch=$around
         $null=Add-Step $draft 'label' 0 0 0L 4 $other
         $case=$case.Next
@@ -50070,7 +50256,7 @@ function Add-Switch{
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
         $null=Add-Step $draft 'jnz' 0 0 0L 5 $leave
         [int]$outside=Open-Branch $draft
-        $null=Add-Within $draft $rest.Second $leave $leave
+        $null=Add-Within $draft $rest.Second $all $leave
         $draft.Branch=$outside
     }
     return Add-Step $draft 'label' 0 0 0L 4 $leave
