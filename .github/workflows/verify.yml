@@ -4907,6 +4907,8 @@ jobs:
           $env:QQ='abc'; $env:QQ
           "v $env:QQ $script:x ${x}y"
           $env:QQ+='d'; $env:QQ
+          [Environment]::GetEnvironmentVariable('QQ')
+          $null -eq $env:NOPE
           ${a b}=5; ${a b}+1
           $sum=0; 1..4 | % { $script:sum+=$_ }; $sum
           $script:top=4; $top; $global:top
@@ -4946,7 +4948,7 @@ jobs:
           PS
           said="$(cd self; ./runspace < net/statements.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/statements.ps1' | sed '/^$/d')"
-          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 158
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 160
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
