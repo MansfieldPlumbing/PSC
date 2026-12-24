@@ -1,5 +1,5 @@
 <# PSC | INDEX 37-399 | GLOSSARY 44908-44968 | LICENSES 44970-45288
-PSC | PowerShell Compiler | mansfieldplumbing.dev/psc
+PSC | PowerShell Contracts | mansfieldplumbing.dev/psc
 A multi-platform, single-file compiler, runtime and structural development environment for PowerShell.
 Contact: scott@mansfieldplumbing.dev
 
@@ -29795,7 +29795,9 @@ function ConvertTo-Readme {
     [OutputType([string])]
     param([Parameter(Mandatory)][PscApi] $Api)
     $Api.AssertSurface()
-    '# PSC'
+    '# PSC: PowerShell Contracts'
+    ''
+    'PowerShell is not C. A contract is all you need.'
     ''
     $Api.Synopsis
     @'
