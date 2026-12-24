@@ -37024,7 +37024,8 @@ function Read-TypeName{
     if($null -eq $reader.Program -and $end -gt $start+2){
         # A class that came from an assembly has its namespace in its name.
         [int]$ends=$start
-        while($ends+2 -lt $end -and $reader.Form[$ends+1] -eq 46){$ends=$ends+2}
+        # A class inside another one stands behind a +.
+        while($ends+2 -lt $end -and ($reader.Form[$ends+1] -eq 46 -or $reader.Form[$ends+1] -eq 43)){$ends=$ends+2}
         if($ends -gt $start){
             $type=Find-Definition $reader (Get-Part $reader.Text $reader.From[$start] ($reader.From[$ends]+$reader.Size[$ends]-$reader.From[$start]))
             if($null -ne $type){$reader.Objects=$true;$reader.At=$ends+1;return Read-Ranks $reader $type}
@@ -37095,6 +37096,7 @@ function Find-TypeEnd{
         [int]$kind=$reader.Form[$i]
         if($kind -eq 91){$depth=$depth+1;continue}
         if($kind -eq 93){$depth=$depth-1;if($depth -eq 0){return $i+1};continue}
+        if($kind -eq 43 -and $i -gt $at+1 -and $i+1 -lt $reader.Count){if($reader.Form[$i-1] -eq 4 -and $reader.Form[$i+1] -eq 4){continue}}
         if($kind -ne 4 -and $kind -ne 46 -and $kind -ne 44){return -1}
     }
     return -1
@@ -47229,8 +47231,7 @@ function Import-Assembly{
         [string]$reason=''
         try{
             $declared[$row]=[PscCliAcquisition]::Declaration((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))
-            $name=$declared[$row].Name
-            if($declared[$row].Namespace.Length -ne 0){$name=$declared[$row].Namespace+'.'+$name}
+            $name=Get-NetReference $from ([Reflection.Metadata.EntityHandle]$declared[$row].Handle)
             $reason=Get-ClassFault $from $declared[$row]
             if($reason.Length -eq 0){$above[$row]=Get-AboveRow $declared[$row]}
         }catch{$reason=$_.Exception.Message}
@@ -47430,7 +47431,7 @@ function Get-ClassFault{
     param([ScriptAssembly]$from,[PscCliTypeDeclaration]$type)
     if(($type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){return 'interfaces are not ready yet'}
     if($type.GenericParameters.Length -ne 0){return 'types with parameters are not ready yet'}
-    if(-not $type.EnclosingType.IsNil){return 'types inside types are not ready yet'}
+
     if($type.BaseType.IsNil){return 'it has no base class'}
     if((Get-AboveRow $type) -ne 0){return ''}
     [string]$base=Get-NetReference $from $type.BaseType
@@ -47441,7 +47442,7 @@ function Get-ClassFault{
     return ''
 }
 function Get-NetReference{
-    # The full name of a type that metadata refers to.
+    # The full name of a type that metadata refers to. One inside another begins with the name of that one.
     [OutputType([string])]
     param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$handle)
     [string]$space=''
@@ -47449,10 +47450,13 @@ function Get-NetReference{
     if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){
         $reference=(Get-Metadata $from).GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$handle)
         $space=(Get-Metadata $from).GetString($reference.Namespace);$name=(Get-Metadata $from).GetString($reference.Name)
+        if($reference.ResolutionScope.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){return (Get-NetReference $from $reference.ResolutionScope)+'+'+$name}
     }
     if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
         $definition=(Get-Metadata $from).GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle)
         $space=(Get-Metadata $from).GetString($definition.Namespace);$name=(Get-Metadata $from).GetString($definition.Name)
+        $outer=$definition.GetDeclaringType()
+        if(-not $outer.IsNil){return (Get-NetReference $from ([Reflection.Metadata.EntityHandle]$outer))+'+'+$name}
     }
     if($space.Length -eq 0){return $name}
     return $space+'.'+$name
