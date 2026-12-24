@@ -39175,6 +39175,25 @@ function Show-List{
     return $text+']'
 }
 
+function Get-BareText{
+    # A number without a sign, whose first bit counts like the others: the text of all but its last bit, doubled digit by digit.
+    [OutputType([string])]
+    param([long]$value)
+    if($value -ge 0L){return Get-NumberText $value}
+    [string]$half=Get-NumberText (($value -shr 1) -band 9223372036854775807L)
+    [char[]]$units=[char[]]::new($half.Length+1)
+    [int]$over=[int]($value -band 1L)
+    for([int]$i=$half.Length;$i -gt 0;$i--){
+        [int]$digit=2*([int]$half[$i-1]-48)+$over
+        $over=0
+        if($digit -ge 10){$digit=$digit-10;$over=1}
+        $units[$i]=[char]($digit+48)
+    }
+    $units[0]=[char]($over+48)
+    [string]$text=[string]::new($units)
+    if($over -eq 0){return Get-Part $text 1 $half.Length}
+    return $text
+}
 function Get-NumberText{
     [OutputType([string])]
     param([long]$value)
@@ -39495,7 +39514,13 @@ function Convert-Kind{
         return Add-Items $draft $node $from $form
     }
     if(Test-List $to){$null=Set-DraftFault $draft $node ((Get-TypeWord $from)+' cannot become '+(Get-TypeWord $to)+' here. Write @( ) around it.');return 0}
-    if((Test-Type $from ([ScriptTypeReferenceKind]::U64)) -and ((Test-Type $to ([ScriptTypeReferenceKind]::Text)) -or (Test-Type $to ([ScriptTypeReferenceKind]::F64)))){$null=Add-Fit $draft $node $from (New-Type ([ScriptTypeReferenceKind]::I64))}
+    if((Test-Type $from ([ScriptTypeReferenceKind]::U64)) -and (Test-Type $to ([ScriptTypeReferenceKind]::Text))){
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        $null=Add-Step $draft 'xor32' 6 0 0L 0 0
+        $null=Add-Step $draft 'xor32' 2 0 0L 0 0
+        return Add-TextService $draft $node 10
+    }
+    if((Test-Type $from ([ScriptTypeReferenceKind]::U64)) -and (Test-Type $to ([ScriptTypeReferenceKind]::F64))){$null=Add-Fit $draft $node $from (New-Type ([ScriptTypeReferenceKind]::I64))}
     if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){
         # The number travels in rcx. The service answers with its text.
         $null=Add-Step $draft 'mov64' 1 0 0L 0 0
@@ -46046,7 +46071,8 @@ function Set-Mark{
 
 function Invoke-TextService{
     # What compiled code asks for when the answer is text: 1 joins two, 2 writes a number, 3 writes a bool,
-    # 4 copies the first, 5 writes a double with 15 digits, 6 with the fewest that say which one it is, 9 makes a text of one unit.
+    # 4 copies the first, 5 writes a double with 15 digits, 6 with the fewest that say which one it is, 9 makes a text of one unit,
+    # 10 writes a number that has no sign.
     # No text at all is the answer when there is no more room.
     [OutputType([string])]
     param([int]$work,[string]$left,[string]$right,[long]$number,[long]$from)
@@ -46056,6 +46082,7 @@ function Invoke-TextService{
     if($null -ne $right){$size=$size+[long]$right.Length}
     if($size -gt 268435455L -or -not (Test-Room $from (2L*$size+2048L))){return $null}
     if($work -eq 2){return Get-NumberText $number}
+    if($work -eq 10){return Get-BareText $number}
     if($work -eq 5){return Get-DoubleText $number $false}
     if($work -eq 6){return Get-DoubleText $number $true}
     if($work -eq 3){if($number -eq 0L){return 'False'};return 'True'}
@@ -47474,6 +47501,7 @@ function Get-TypeFault{
         ([Reflection.Metadata.SignatureTypeCode]::Int32) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::UInt32) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Int64) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::UInt64) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Double) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::String) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Object) {return ''}
@@ -47488,9 +47516,9 @@ function Get-TypeFault{
             return Get-NetReference $from $type.Referent
         }
     }
-    [string[]]$names=[string[]]@('sbyte','short','ulong','float')
-    [int[]]$codes=[int[]]@(4,6,11,12)
-    for([int]$i=0;$i -lt 4;$i++){if([int]$type.Kind -eq $codes[$i]){return $names[$i]}}
+    [string[]]$names=[string[]]@('sbyte','short','float')
+    [int[]]$codes=[int[]]@(4,6,12)
+    for([int]$i=0;$i -lt 3;$i++){if([int]$type.Kind -eq $codes[$i]){return $names[$i]}}
     return 'a type that is not ready yet'
 }
 function Get-AcquiredType{
@@ -47506,6 +47534,7 @@ function Get-AcquiredType{
     if($kind -eq 8){return New-Type ([ScriptTypeReferenceKind]::I32)}
     if($kind -eq 9){return New-Type ([ScriptTypeReferenceKind]::U32)}
     if($kind -eq 10){return New-Type ([ScriptTypeReferenceKind]::I64)}
+    if($kind -eq 11){return New-Type ([ScriptTypeReferenceKind]::U64)}
     if($kind -eq 13){return New-Type ([ScriptTypeReferenceKind]::F64)}
     if($kind -eq 14){return New-Type ([ScriptTypeReferenceKind]::Text)}
     if($kind -eq 29){return New-ListType (Get-AcquiredType $from $type.Parts[0])}
@@ -47628,6 +47657,13 @@ function Add-Operations{
         $at=$at.Next
     }
     $null=Add-Slots $shell $from $definition
+    # A name that nobody can write is shown without its dot.
+    $at=$definition.Methods
+    while($null -ne $at){
+        if($at.Name -ceq '..ctor'){$shell.Functions[[int]$at.Value].Name=$definition.Name+'.new'}
+        elseif([int]$at.Name[0] -eq 46){$shell.Functions[[int]$at.Value].Name=$definition.Name+$at.Name}
+        $at=$at.Next
+    }
     return 1
 }
 function Get-MethodFault{
@@ -47782,6 +47818,12 @@ function Add-Bodies{
     if(-not (Test-Hidden $definition.Name)){[Console]::WriteLine((Get-Outline $shell $definition))}
     return 1
 }
+function Get-SwitchWay{
+    # Where a switch goes for this number. Its operand is the count, and then how far each place is from its end.
+    [OutputType([int])]
+    param([PscCilInstruction]$step,[int]$number)
+    return $step.EndOffset+[BitConverter]::ToInt32($step.OperandBytes,4+4*$number)
+}
 function Add-Cil{
     # The instructions of a method, one after the other. What they leave for the next one stands kept, so that two ways that
     # meet find everything in the same places.
@@ -47821,6 +47863,14 @@ function Add-Cil{
     [ScriptStack[]]$there=[ScriptStack[]]::new($method.Cil.Length+1)
     for([int]$i=0;$i -lt $labels.Length;$i++){$labels[$i]=-1}
     for([int]$i=0;$i -lt $steps.Count;$i++){
+        if($steps[$i].Opcode.Name -ceq 'switch'){
+            for([int]$k=0;$k -lt ($steps[$i].OperandBytes.Length -shr 2)-1;$k++){
+                [int]$way=Get-SwitchWay $steps[$i] $k
+                if($way -lt 0 -or $way -ge $method.Cil.Length){$null=Set-DraftFault $draft $node 'it jumps out of itself';return 0}
+                if($labels[$way] -lt 0){$labels[$way]=New-Label $draft}
+            }
+            continue
+        }
         if($steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::InlineBrTarget -and $steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::ShortInlineBrTarget){continue}
         [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
         if($goal -lt 0 -or $goal -ge $method.Cil.Length){$null=Set-DraftFault $draft $node 'it jumps out of itself';return 0}
@@ -47851,6 +47901,19 @@ function Add-Cil{
             if($draft.Fault.Length -ne 0){break}
             $null=Join-Stack $draft $node $stack $there $goal ($goal -gt $one.Offset)
             if($name -ceq 'br' -or $name -ceq 'br.s'){$reached=$false}
+            continue
+        }
+        if($name -ceq 'switch'){
+            $null=Use-Value $draft $node $stack 0 1 (New-Type ([ScriptTypeReferenceKind]::I32))
+            if($draft.Fault.Length -ne 0){break}
+            $stack.Count=$stack.Count-1
+            for([int]$k=0;$k -lt ($one.OperandBytes.Length -shr 2)-1 -and $draft.Fault.Length -eq 0;$k++){
+                [int]$way=Get-SwitchWay $one $k
+                $null=Add-Step $draft 'movimm32' 1 0 ([long]$k) 0 0
+                $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+                $null=Add-Step $draft 'jz' 0 0 0L 5 $labels[$way]
+                $null=Join-Stack $draft $node $stack $there $way ($way -gt $one.Offset)
+            }
             continue
         }
         if($name -ceq 'ret'){
@@ -47964,6 +48027,7 @@ function Get-StackType{
     [OutputType([ScriptTypeReference])]
     param([ScriptTypeReference]$type)
     if((Test-Small $type) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))){return New-Type ([ScriptTypeReferenceKind]::I32)}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U64)){return New-Type ([ScriptTypeReferenceKind]::I64)}
     return $type
 }
 function Limit-Value{
@@ -48151,8 +48215,8 @@ function Get-CilType{
     $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)
     if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){if($null -ne $from.Classes[$token -band 0xffffff]){return $from.Classes[$token -band 0xffffff].Type}}
     [string]$name=Get-NetReference $from $handle
-    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.Double','System.String')
-    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Text)
+    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.IntPtr','System.Double','System.String')
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Text)
     for([int]$i=0;$i -lt $names.Length;$i++){if($name -ceq $names[$i]){return New-Type $kinds[$i]}}
     if($name -ceq 'System.Object'){return New-ClrType 'object'}
     return Set-DraftFault $draft $node ('it uses '+$name)
@@ -48241,6 +48305,81 @@ function Add-CilItem{
     if(Test-Reference $item){$null=Add-Barrier $draft}
     return Add-Store $draft $item
 }
+function Add-Signed{
+    # The lowest bits of rax with their sign. $away is how many bits stand above them.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$away)
+    $null=Add-Step $draft 'movimm32' 1 0 ([long]$away) 0 0
+    $null=Add-Step $draft 'shl64-cl' 0 0 0L 0 0
+    return Add-Step $draft 'sar64-cl' 0 0 0L 0 0
+}
+function Add-CilFit{
+    # conv.ovf: the number in rax as another kind, which has to hold it. With .un at the end the number itself has no sign.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$name,[bool]$wide)
+    [bool]$bare=$name.EndsWith('.un',[StringComparison]::Ordinal)
+    [string]$to=Get-Part $name 9 ($name.Length-9)
+    if($bare){$to=Get-Part $to 0 ($to.Length-3)}
+    # An address has 64 bits here.
+    if($to -ceq 'i'){$to='i8'}
+    if($to -ceq 'u'){$to='u8'}
+    if($bare -and -not $wide){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
+    [ScriptTypeReference]$small=New-Type ([ScriptTypeReferenceKind]::I32)
+    [int]$leave=Add-Exit $draft 15 $node
+    if($to -ceq 'i8' -or $to -ceq 'u8'){
+        # Only a change of sign loses something.
+        if($bare -eq ($to -ceq 'i8') -and ($wide -or -not $bare)){
+            $null=Add-Constant $draft 1 (-9223372036854775807L-1L)
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'jae' 0 0 0L 5 $leave
+        }
+        return New-Type ([ScriptTypeReferenceKind]::I64)
+    }
+    [int]$bits=32
+    if($to -ceq 'i1' -or $to -ceq 'u1'){$bits=8}
+    if($to -ceq 'i2' -or $to -ceq 'u2'){$bits=16}
+    [long]$count=1L -shl $bits
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    if([int]$to[0] -eq 105){
+        # From the lowest one on. A number without a sign is never below zero, so only the upper half is left.
+        if($bare){$count=$count -shr 1}
+        else{
+            $null=Add-Constant $draft 1 ($count -shr 1)
+            $null=Add-Step $draft 'add64' 2 1 0L 0 0
+        }
+    }
+    $null=Add-Constant $draft 1 $count
+    $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+    $null=Add-Step $draft 'jae' 0 0 0L 5 $leave
+    if($bits -eq 32){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+    return $small
+}
+function Add-CilBare{
+    # add, sub and mul of numbers without a sign, whose result has to fit. rax and rcx hold them.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$name,[bool]$wide)
+    [string]$op='add64'
+    if(Test-Front $name 'sub'){$op='sub64'}
+    if(Test-Front $name 'mul'){$op='imul64'}
+    if(-not $wide){
+        $null=Add-Step $draft 'mov32' 0 0 0L 0 0
+        $null=Add-Step $draft 'mov32' 1 1 0L 0 0
+        $null=Add-Step $draft $op 0 1 0L 0 0
+        $null=Add-Constant $draft 1 4294967296L
+        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+        $null=Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 15 $node)
+        return Add-Step $draft 'movsxd' 0 0 0L 0 0
+    }
+    if($op -ceq 'imul64'){$null=Set-DraftFault $draft $node ($name+' of ulong is not ready yet');return 0}
+    # A sum is never smaller than what it began with, and nothing larger can be taken away.
+    [int]$fits=New-Label $draft
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft $op 0 1 0L 0 0
+    if($op -ceq 'add64'){$null=Add-Step $draft 'cmp64' 0 2 0L 0 0}else{$null=Add-Step $draft 'cmp64' 2 1 0L 0 0}
+    $null=Add-Step $draft 'jae' 0 0 0L 5 $fits
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 15 $node)
+    return Add-Step $draft 'label' 0 0 0L 4 $fits
+}
 function Add-CilTurn{
     # An operator with one side, and the conversions.
     [OutputType([int])]
@@ -48262,6 +48401,10 @@ function Add-CilTurn{
             $null=Add-Step $draft 'movimm64s' 1 0 (-1L) 0 0
             $null=Add-Step $draft 'eor64' 0 1 0L 0 0
         }
+        'conv.i' {$to=New-Type ([ScriptTypeReferenceKind]::I64)}
+        'conv.u' {if(-not $wide){$null=Add-Step $draft 'mov32' 0 0 0L 0 0};$to=New-Type ([ScriptTypeReferenceKind]::I64)}
+        'conv.i1' {$null=Add-Signed $draft 56;$to=New-Type ([ScriptTypeReferenceKind]::I32)}
+        'conv.i2' {$null=Add-Signed $draft 48;$to=New-Type ([ScriptTypeReferenceKind]::I32)}
         'conv.i4' {$null=Add-Step $draft 'movsxd' 0 0 0L 0 0;$to=New-Type ([ScriptTypeReferenceKind]::I32)}
         'conv.u4' {$null=Add-Step $draft 'movsxd' 0 0 0L 0 0;$to=New-Type ([ScriptTypeReferenceKind]::I32)}
         'conv.i8' {$to=New-Type ([ScriptTypeReferenceKind]::I64)}
@@ -48275,7 +48418,10 @@ function Add-CilTurn{
                 $to=New-Type ([ScriptTypeReferenceKind]::F64)
             }
         }
-        default {$null=Set-DraftFault $draft $node ($name+' is not ready yet')}
+        default {
+            if(Test-Front $name 'conv.ovf.'){$to=Add-CilFit $draft $node $name $wide}
+            else{$null=Set-DraftFault $draft $node ($name+' is not ready yet')}
+        }
     }
     $stack.Count=$stack.Count-1
     return Add-Value $draft $node $stack $to
@@ -48284,7 +48430,7 @@ function Add-CilBinary{
     # An operator with two sides. A result that is too large loses its front, unless the name says .ovf.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$name)
-    if($name -cnotin 'add','sub','mul','div','rem','and','or','xor','shl','shr','shr.un','add.ovf','sub.ovf','mul.ovf','div.un','rem.un'){$null=Set-DraftFault $draft $node ($name+' is not ready yet');return 0}
+    if($name -cnotin 'add','sub','mul','div','rem','and','or','xor','shl','shr','shr.un','add.ovf','sub.ovf','mul.ovf','div.un','rem.un','add.ovf.un','sub.ovf.un','mul.ovf.un'){$null=Set-DraftFault $draft $node ($name+' is not ready yet');return 0}
     [ScriptTypeReference]$left=Get-Value $draft $node $stack 0 2
     [ScriptTypeReference]$right=Get-Value $draft $node $stack 1 1
     if($draft.Fault.Length -ne 0){return 0}
@@ -48295,6 +48441,10 @@ function Add-CilBinary{
     if(Test-Type $left ([ScriptTypeReferenceKind]::F64)){
         if($name -cnotin 'add','sub','mul','div'){$null=Set-DraftFault $draft $node ($name+' of double is not ready yet');return 0}
         $null=Add-DoubleBinary $draft $node $name $left $right
+        return Add-Value $draft $node $stack $left
+    }
+    if($name.Length -eq 10){
+        $null=Add-CilBare $draft $node $name $wide
         return Add-Value $draft $node $stack $left
     }
     [bool]$divides=(Test-Front $name 'div') -or (Test-Front $name 'rem')
