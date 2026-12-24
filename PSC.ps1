@@ -62937,12 +62937,53 @@ function Get-TypeFlags{
     if($null -eq $class){return 0}
     return [int]$class.Type.Attributes
 }
+function Test-Varies{
+    # Whether what has the first interface has the second as well, as .NET answers: each type that both are made from is the same, or the
+    # interface says that it only gives that one, or only takes it, and a reference to the one is a reference to the other that way.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$one,[ScriptTypeReference]$other)
+    if(Test-SameType $one $other){return $true}
+    if(-not (Test-Alike $one $other)){return $false}
+    [ScriptTaken]$class=Get-ItsTaken $shell $other
+    if($null -eq $class){return $false}
+    $reader=Get-Metadata $class.From
+    $names=$reader.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($class.Row)).GetGenericParameters()
+    [int]$i=0
+    foreach($name in $names){
+        [ScriptTypeReference]$has=$one.Arguments[$i]
+        [ScriptTypeReference]$asks=$other.Arguments[$i]
+        $i++
+        if(Test-SameType $has $asks){continue}
+        [int]$way=[int]$reader.GetGenericParameter($name).Attributes -band 3
+        if($way -eq 0){return $false}
+        if($way -eq 1){if(-not (Test-Is $shell $has $asks)){return $false}}
+        elseif(-not (Test-Is $shell $asks $has)){return $false}
+    }
+    return $true
+}
+function Test-Truly{
+    # Whether a class says, itself or above, that it fulfils an interface. See Test-Meets, which asks less while code is compiled.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    if($null -eq $from){return $false}
+    if($from.Kind -ne [ScriptTypeReferenceKind]::Source){return $false}
+    if(Test-Varies $shell $from $to){return $true}
+    [ScriptTypeContract]$at=$from.Definition
+    while($null -ne $at){
+        [ScriptTypeReference[]]$faces=$at.InterfaceReferences
+        if($null -ne $faces){for([int]$i=0;$i -lt $faces.Length;$i++){if(Test-Varies $shell $faces[$i] $to){return $true}}}
+        if($null -eq $at.BaseContracts){return $false}
+        if($at.BaseContracts.Length -ne 1){return $false}
+        $at=$at.BaseContracts[0]
+    }
+    return $false
+}
 function Test-Fulfils{
     # Whether what has this type fulfils an interface: a class says so itself, and for a number, a text or an array .NET's own class
     # does. An array fulfils the ones for lists of what its elements are.
     [OutputType([bool])]
     param([ScriptShell]$shell,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
-    if(Test-Interface $from){if(Test-Alike $from $to){return $true}}
+    if(Test-Interface $from){if(Test-Varies $shell $from $to){return $true}}
     if(Test-List $from){
         [ScriptAssembly]$core=Find-Core $shell
         if($null -eq $core){return $false}
@@ -62957,7 +62998,7 @@ function Test-Fulfils{
     [ScriptTaken]$class=Get-ItsTaken $shell $from
     if($null -eq $class){return Test-Meets $from $to}
     $null=Open-Taken $class
-    return Test-Meets $class.Definition.Type $to
+    return Test-Truly $shell $class.Definition.Type $to
 }
 function Test-Is{
     # Whether a thing of the first type is one of the second too, as .NET answers for types.
