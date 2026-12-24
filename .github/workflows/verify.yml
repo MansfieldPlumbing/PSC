@@ -2688,8 +2688,8 @@ jobs:
                   public static ulong Mix(int n) { ulong x = 88172645463325252, all = 0; for (int i = 0; i < n; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; ulong a = x >> (i % 7 * 9), b = (x * 6364136223846793005) >> (i % 64) | 1; all = all * 31 + Div(a, b); all = all * 31 + Rem(a, b); } return all; }
               }
               public class Half {
-                  public float Small; public int Fine;
-                  public int Read() { return Fine; } public int Look() { return (int)Small; }
+                  public int[,] Small; public int Fine;
+                  public int Read() { return Fine; } public int Look() { return Small == null ? 1 : 0; }
                   public static int Catch(int n) { try { return 10 / n; } catch { return 0; } }
                   public static int Calls(int n) { return n > 5 ? Catch(n) : Even(n); } public static int Through(int n) { return Calls(n) + 1; }
                   // These two call each other.
@@ -2707,9 +2707,9 @@ jobs:
           14 of those call only such methods, all the way down (transitive coverage)
           14 of those call nothing that a class below could replace
           What most methods hang on: with all that they call, in themselves, and how many it opens alone:
-            1  1  1  float
+            1  1  1  arrays of more than one dimension
           What to do next, each time what opens most: how many methods run then, and how many more that is:
-            15  +1  float
+            15  +1  arrays of more than one dimension
           TXT
           test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
           # What it finds missing is what the compiler refuses.
@@ -3723,6 +3723,343 @@ jobs:
           said="$(cd self; ./runspace < net/core.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/core.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 52
+
+          # Delegates, lambdas, events and LINQ, whole and broken numbers with their texts, dates, enums and arrays whose type is
+          # only known while this runs, with the code of .NET's own core library.
+          cat > self/net/calls.cs <<'CS'
+          using System; using System.Collections.Generic; using System.Linq;
+          namespace Calls {
+            public delegate int Two(int a, int b); public delegate void Say(string s); public struct Big { public long A, B, C; public int D; } public delegate Big Make(int n); public delegate void Up(ref int n);
+            public class Base { public virtual string Who() { return "base"; } public virtual string Of<T>(T v) { return "base " + v; } }
+            public class Low : Base { public override string Who() { return "low"; } public override string Of<T>(T v) { return "low " + v; } public string Old() { Func<string> f = base.Who; return f(); } }
+            public interface ICut { string Cut<T>(T v); } public class Cutter : ICut { public string Cut<T>(T v) { return "cut " + v; } }
+            public class Clock { public event Action<int> Tick; public void Run(int n) { for (int i = 0; i < n; i++) if (Tick != null) Tick(i); } }
+            public static class Ext { public static int Twice(this string s) { return s.Length * 2; } }
+            public class Of {
+              static int Add(int a, int b) { return a + b; } int seed = 3; int More(int a, int b) { return seed * a + b; } static string log = "";
+              public static int Static() { Two t = Add; return t(3, 4); }
+              public static int Object() { var o = new Of(); o.seed = 5; Two t = o.More; return t(3, 4); }
+              public static int Lambda(int n) { Func<int,int> f = x => x * n; return f(6) + f(1); }
+              public static int Curry() { Func<int,Func<int,int>> f = a => b => a * 10 + b; return f(4)(2); }
+              public static string Virtual() { Base b = new Low(); Func<string> f = b.Who; return f() + new Low().Old(); }
+              public static string Generic() { Base b = new Low(); ICut c = new Cutter(); return b.Of(5) + b.Of("x") + c.Cut(7) + c.Cut("y"); }
+              public static string GenericD() { Base b = new Low(); Func<int,string> f = b.Of<int>; ICut c = new Cutter(); Func<string,string> g = c.Cut<string>; return f(5) + g("z"); }
+              public static string Many() { log = ""; Say a = s => log += "a" + s; Say b = s => log += "b" + s; Say c = a + b + a; c("1"); c -= a; c("2"); c -= a; c("3"); return log + (c == b) + (c - b == null); }
+              public static int Last() { Func<int> f = () => 1; f += () => 2; f += () => 3; return f() * 10 + f.GetInvocationList().Length; }
+              public static string Events() { log = ""; var k = new Clock(); Action<int> h = i => log += i; k.Tick += h; k.Tick += i => log += "-"; k.Run(3); k.Tick -= h; k.Run(2); return log; }
+              public static long Struct() { Make m = n => new Big { A = n, B = n * 2, C = n * 3, D = 9 }; Big b = m(5); return b.A * 1000 + b.B * 100 + b.C * 10 + b.D; }
+              public static int ByRef() { Up u = (ref int n) => n *= 3; u += (ref int n) => n += 1; int v = 5; u(ref v); return v; }
+              public static int Closed() { Func<int> f = "abcd".Twice; return f(); }
+              public static bool Equal() { Two a = Add, b = Add; var o = new Of(); Two c = o.More, d = o.More, e = new Of().More; return a == b && c == d && c != e && a.Equals(b) && a.GetHashCode() == b.GetHashCode(); }
+              public static string None() { Action a = null; try { a(); return "ran"; } catch (NullReferenceException) { return "null"; } }
+              public static string Throws() { Func<int,int> f = x => 10 / x; try { return "" + f(0); } catch (DivideByZeroException) { return "zero"; } }
+              public static string Texts() { Func<string,string,bool> f = (a, b) => a.Length > b.Length; return "" + f("abc", "ab") + f("a", "ab"); }
+              public static int SortBy() { var l = new List<int> { 5, 2, 9, 1 }; l.Sort((a, b) => b - a); return l[0] * 1000 + l[1] * 100 + l[2] * 10 + l[3]; }
+              public static string Finds() { var l = new List<string> { "pear", "fig", "apple" }; return l.Find(s => s.StartsWith('a')) + l.FindIndex(s => s == "fig") + l.Exists(s => s.Length > 5) + l.ConvertAll(s => s.Length).Count + l.RemoveAll(s => s.Length == 3) + l.Count; }
+              public static int Where() { return Enumerable.Range(1, 10).Where(x => x % 2 == 0).Select(x => x * x).Sum(); }
+              public static string Order() { return string.Join(",", new[] { "pear", "fig", "apple" }.OrderBy(s => s.Length).ThenBy(s => s, StringComparer.Ordinal).Select(s => s.ToUpperInvariant())); }
+              public static string Groups() { var g = Enumerable.Range(0, 10).GroupBy(x => x % 3); string r = ""; foreach (var k in g) r += k.Key + ":" + string.Join("", k) + " "; return r; }
+              public static string Dict() { var d = new[] { "a", "bb", "ccc" }.ToDictionary(s => s, s => s.Length); return d["bb"] + "" + d.Values.Max() + d.Keys.Any(k => k == "a") + d.Aggregate(0, (n, p) => n + p.Value); }
+              public static string Lists() { var a = Enumerable.Range(0, 5).ToList(); return string.Join("", a.Take(3).Concat(a.Skip(3).Reverse())) + a.First(x => x > 2) + a.Last() + a.Average() + a.Count(x => x > 1) + a.All(x => x < 5) + a.Distinct().Count(); }
+              static IEnumerable<int> Steps(int n) { for (int i = 0; i < n; i++) { if (i == 3) yield break; yield return i * 2; } }
+              public static int Yield() { int s = 0; foreach (int x in Steps(10)) s = s * 10 + x; return s; }
+              public static int Speed(int n) { Func<int,int> f = x => x + 1; int v = 0; for (int i = 0; i < n; i++) v = f(v); return v; }
+              public static string LazyOne() { int made = 0; var l = new Lazy<int>(() => { made++; return 42; }); return l.IsValueCreated + "" + l.Value + l.Value + made; }
+            }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Calls
+          cat > self/net/maths.cs <<'CS'
+          using System; using System.Collections.Generic; using System.Globalization;
+          namespace Maths {
+            public class Of {
+              static double[] all = { 0, -0.0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.5, -2.5, 254.9, 255.5, 300, -129.7, 65536.2, 2147483646.9, 2147483647.5, 2147483648, -2147483648.9, -2147483649, 4294967295.5, 4294967296, 1e10, -1e10, 9.2233720368547748e18, 9.2233720368547758e18, -9.2233720368547758e18, 1.8446744073709550e19, 1.8446744073709552e19, 1e300, -1e300, double.NaN, double.PositiveInfinity, double.NegativeInfinity, 4503599627370497.5, 1e-310, 0.1 };
+              static string S(double d) { return BitConverter.DoubleToInt64Bits(d).ToString(); }
+              public static string Floors() { string r = ""; foreach (double d in all) r += S(Math.Floor(d)) + " "; return r; }
+              public static string Ceils() { string r = ""; foreach (double d in all) r += S(Math.Ceiling(d)) + " "; return r; }
+              public static string Truncs() { string r = ""; foreach (double d in all) r += S(Math.Truncate(d)) + " "; return r; }
+              public static string Rounds() { string r = ""; foreach (double d in all) r += S(Math.Round(d)) + " " + S(Math.Round(d, MidpointRounding.AwayFromZero)) + " "; return r; }
+              public static string Roots() { string r = ""; foreach (double d in all) r += S(Math.Sqrt(d)) + " "; return r; }
+              public static string Ints() { string r = ""; foreach (double d in all) r += unchecked((int)d) + " "; return r; }
+              public static string UInts() { string r = ""; foreach (double d in all) r += unchecked((uint)d) + " "; return r; }
+              public static string Longs() { string r = ""; foreach (double d in all) r += unchecked((long)d) + " "; return r; }
+              public static string ULongs() { string r = ""; foreach (double d in all) r += unchecked((ulong)d) + " "; return r; }
+              public static string Smalls() { string r = ""; foreach (double d in all) r += unchecked((byte)d) + "," + unchecked((sbyte)d) + "," + unchecked((short)d) + "," + unchecked((ushort)d) + " "; return r; }
+              public static string Checks() { string r = ""; foreach (double d in all) { try { r += checked((int)d); } catch (OverflowException) { r += "o"; } try { r += checked((long)d); } catch (OverflowException) { r += "o"; } try { r += checked((byte)d); } catch (OverflowException) { r += "o"; } try { r += checked((uint)d); } catch (OverflowException) { r += "o"; } r += " "; } return r; }
+              public static string Backs() { string r = ""; foreach (ulong u in new ulong[] { 0, 1, 1UL << 63, ulong.MaxValue, ulong.MaxValue - 1023, (1UL << 63) + 1025 }) r += S((double)u) + " "; foreach (uint u in new uint[] { 0, 1u << 31, uint.MaxValue }) r += S((double)u) + " "; return r; }
+              public static string Negs() { double z = 0; return S(-z) + S(-double.NaN) + S(-1.5) + S(Math.Abs(-2.5)) + S(Math.Max(-0.0, 0.0)) + S(Math.Min(1.0, double.NaN)) + Math.Sign(-3.5); }
+              public static string Texts() { string r = ""; foreach (double d in all) r += d.ToString(CultureInfo.InvariantCulture) + " " + d.ToString("F2", CultureInfo.InvariantCulture) + " "; return r; }
+              public static string Parses() { return S(double.Parse("3.14159", CultureInfo.InvariantCulture)) + S(double.Parse("1e-5", CultureInfo.InvariantCulture)) + S(double.Parse("179769313486231570000", CultureInfo.InvariantCulture)); }
+              public static string Decs() { decimal a = 1.10m, b = 3m; return (a + b) + " " + (a * b) + " " + (a / b) + " " + (a - b) + " " + decimal.Round(2.345m, 2) + " " + (int)7.9m + " " + (a < b) + " " + decimal.Parse("12.50") + " " + (double)a + " " + decimal.MaxValue; }
+              public static string Dates() { var d = new DateTime(2026, 12, 24, 13, 5, 9); return d.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + d.AddDays(1.5).ToString("s") + d.AddMonths(2).ToString("o") + (d - new DateTime(2026, 1, 1)).TotalDays + TimeSpan.FromSeconds(90.5) + DateTime.Parse("2026-02-03", CultureInfo.InvariantCulture).Day; }
+              public static string Holds() { var w = new WeakReference<string>("kept"); string s; w.TryGetTarget(out s); var t = new System.Runtime.CompilerServices.ConditionalWeakTable<string,string>(); t.Add("a", "b"); string v; t.TryGetValue("c", out v); return s + v + (System.Threading.Thread.CurrentThread.ManagedThreadId > 0); }
+              public static string Pools() { var p = System.Buffers.ArrayPool<int>.Shared; int[] a = p.Rent(100); int n = a.Length; p.Return(a); int[] b = p.Rent(100); return n + "" + ReferenceEquals(a, b); }
+              public static double Sum(int n) { double s = 0; for (int i = 1; i <= n; i++) s += 1.0 / i; return Math.Floor(s * 1e6); }
+            }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Maths
+          cat > self/net/floats.cs <<'CS'
+          using System; using System.Globalization;
+          namespace Floats {
+            public struct Mix { public byte B; public float F; public short S; public double D; }
+            public class Holder { public float F = 1.25f; public float[] A = { 0.1f, 2.5f, -3f }; public float Half() { return F / 2; } public static float Third(float v) { return v / 3; } public static object Box(float v) { return v; } }
+            public class Of {
+              static float[] all = { 0f, -0f, 0.1f, 1f / 3, 16777216f, 16777217f, 1e-45f, 3.4e38f, float.NaN, float.PositiveInfinity, -2.5f, 123456.789f, 1e10f, 0.0001f, 0.00001f };
+              static string S(float f) { return BitConverter.SingleToInt32Bits(f).ToString(); }
+              public static string Ops() { string r = ""; for (int i = 0; i < all.Length; i++) { float a = all[i], b = all[(i + 3) % all.Length]; r += S(a + b) + S(a - b) + S(a * b) + S(a / b) + S(a % b) + S(-a) + (a < b) + (a >= b) + (a == b) + " "; } return r; }
+              public static string Texts() { string r = ""; foreach (float f in all) r += f.ToString(CultureInfo.InvariantCulture) + " "; return r; }
+              public static string Conv() { string r = ""; foreach (float f in all) r += unchecked((int)f) + "," + BitConverter.DoubleToInt64Bits((double)f) + "," + unchecked((byte)f) + " "; foreach (long l in new long[] { 1, long.MaxValue, 9007199791611905, 16777217, -9007199791611905, 4611686293305294849 }) r += S((float)l) + " "; foreach (double d in new double[] { 0.1, 1e300, 1.00000005960464477539, 1.00000005960464477540, 1e-46 }) r += S((float)d) + " "; return r + S((float)3000000000u) + S((float)ulong.MaxValue); }
+              public static string Maths() { string r = ""; foreach (float f in all) r += S(MathF.Sqrt(f)) + S(MathF.Floor(f)) + S(MathF.Ceiling(f)) + S(MathF.Round(f)) + S(Math.Abs(f)) + S(MathF.Truncate(f)) + " "; return r; }
+              public static string Structs() { Mix m = new Mix { B = 3, F = 1.5f, S = -2, D = 0.25 }; object o = m; Mix k = (Mix)o; k.F *= 2; object f = 2.5f; return m.F + "," + k.F + "," + k.B + "," + k.S + "," + k.D + "," + (float)f + "," + f + "," + f.Equals(2.5f) + f.GetHashCode() + ((IComparable)f).CompareTo(3f); }
+              public static string Mixes() { float f = 0.1f; double d = 0.1; return (f == d) + "," + BitConverter.DoubleToInt64Bits(f + d) + "," + S((float)(f * 3.0)) + "," + (f > 0.05) + "," + S(f + 1) + "," + S(float.Parse("2.71828", CultureInfo.InvariantCulture)); }
+              public static float Sum(int n) { float s = 0; for (int i = 1; i <= n; i++) s += 1f / i; return s; }
+              public static string Decs() { return (decimal)1.1f + "," + (float)2.5m + "," + (double)79228162514264337593543950335m + "," + new decimal(0.1) + "," + decimal.Multiply(1.5m, 2.25m) + "," + decimal.Divide(10m, 3m) + "," + decimal.Remainder(10m, 3m) + "," + decimal.Truncate(-7.9m) + "," + (long)12345678901.5m + "," + decimal.GetBits(1.25m)[3]; }
+              public static string Guids() { var g = new Guid("00112233-4455-6677-8899-aabbccddeeff"); byte[] b = g.ToByteArray(); return b[0] + "," + b[4] + "," + b[15] + "," + g + "," + (g == new Guid(b)) + "," + Guid.Empty; }
+            }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Floats
+          cat > self/net/days.cs <<'CS'
+          using System; using System.Globalization;
+          namespace Days { public class Of { static DateTime d = new DateTime(2026, 12, 24, 13, 5, 9); static CultureInfo I = CultureInfo.InvariantCulture;
+                  public static string A() { return d.ToString("yyyy-MM-dd HH:mm:ss", I); }
+                  public static string B() { return d.AddDays(1.5).ToString("s"); }
+                  public static string C() { return d.AddMonths(2).ToString("o"); }
+                  public static string D() { return "" + (d - new DateTime(2026, 1, 1)).TotalDays; }
+                  public static string E() { return "" + TimeSpan.FromSeconds(90.5); }
+                  public static int F() { return DateTime.Parse("2026-02-03", I).Day; }
+                  public static string G() { return d.ToString(I) + d.ToString("D", I) + d.ToString("ddd, dd MMM yyyy", I); }
+                  public static string H() { return DateTime.ParseExact("24/12/2026 10:11", "dd/MM/yyyy HH:mm", I).ToString("s"); }
+                  public static string J() { return new DateTimeOffset(d, TimeSpan.FromHours(-5)).ToString("o"); }
+                  public static string K() { object x = 0.1 + 0.2; object f = 1f / 3; return x + " " + f + " " + x.ToString() + (0.1 + 0.2); }
+                  public static bool L() { return DateTime.UtcNow.Year > 2000; }
+                  public static string M() { return CultureInfo.CurrentCulture.Name + "|" + I.NumberFormat.CurrencySymbol + I.TextInfo.ToTitleCase("hello world"); }
+          } }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Days
+          cat > self/net/enu.cs <<'CS'
+          using System;
+          namespace Enu { [Flags] public enum Fl : byte { A = 1, B = 2, C = 4 } public enum Lo : long { Low = -5, X = 7, Y = 7, Big = 1L << 40 } public class Of { static string T(Func<object> f) { try { return "" + f(); } catch (Exception e) { return e.GetType().Name + " " + e.Message; } }
+           static T New<T>() where T : new() { return new T(); }
+                  public static string A() { return T(() => Enum.GetName(typeof(DayOfWeek), 2)); }
+                  public static string B() { return T(() => Enum.Parse<DayOfWeek>("friday", true)); }
+                  public static string C() { return T(() => Enum.IsDefined(DayOfWeek.Monday) + " " + Enum.IsDefined((DayOfWeek)9)); }
+                  public static string D() { return T(() => string.Join(",", Enum.GetValues<Lo>())); }
+                  public static string E() { return T(() => string.Join(",", Enum.GetNames(typeof(Lo)))); }
+                  public static string F() { return T(() => Enum.Parse(typeof(Enu.Fl), "A, C")); }
+                  public static string G() { return T(() => (Fl.A | Fl.C).ToString() + (Fl)9 + Fl.B.ToString("D") + Fl.C.ToString("X") + Lo.Low + (Lo)8); }
+                  public static string H() { return T(() => Enum.TryParse<Fl>("Q", out var x)); }
+                  public static string I() { return T(() => Fl.A.HasFlag(Fl.B) + "" + (Fl.A | Fl.B).HasFlag(Fl.B)); }
+                  public static string J() { return T(() => Enum.Parse<Fl>("Nope")); }
+                  public static string K() { return T(() => { var s = 0; foreach (int i in Enum.GetValues(typeof(DayOfWeek))) s += i; return s; }); }
+                  public static string L1() { return T(() => New<System.Text.StringBuilder>().Append("x").Length); }
+                  public static string M() { return T(() => New<int>()); }
+                  public static string N() { return T(() => Activator.CreateInstance(typeof(Version))); }
+                  public static string O() { return T(() => typeof(Lo).GetEnumUnderlyingType().Name + Enum.GetUnderlyingType(typeof(Fl)) + typeof(Fl).IsDefined(typeof(FlagsAttribute), false) + typeof(Lo).IsDefined(typeof(FlagsAttribute), false)); }
+                  public static string P() { return T(() => string.Format("{0} {0:d} {1}", Fl.B, DayOfWeek.Friday) + $"{Fl.A | Fl.B:G}"); }
+                  public static string Q() { return T(() => new DateTime(2026, 1, 2).DayOfWeek); }
+                  public static string R() { return T(() => Enum.ToObject(typeof(Lo), 7L)); }
+                  public static string S() { return T(() => DateTime.UtcNow.Year > 2000 && Environment.TickCount64 > 0 && System.Diagnostics.Stopwatch.GetTimestamp() > 0); }
+          } }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Enu
+          cat > self/net/arr.cs <<'CS'
+          using System; using System.Collections;
+          namespace Arr { public struct P { public int X; public string S; } public class Of { static string T(Func<object> f) { try { return "" + f(); } catch (Exception e) { return e.GetType().Name + " " + e.Message; } }
+                  public static string A() { return T(() => Array.CreateInstance(typeof(DayOfWeek), 3).Length); }
+                  public static string B() { return T(() => Enum.GetValues(typeof(DayOfWeek)).Length); }
+                  public static string C() { return T(() => Enum.GetValues(typeof(DayOfWeek)).GetValue(2)); }
+                  public static string D() { return T(() => { var s = ""; foreach (object o in Enum.GetValues(typeof(DayOfWeek))) s += o; return s; }); }
+                  public static string E() { return T(() => { object o = DayOfWeek.Friday; return (int)o; }); }
+                  public static string F() { return T(() => { Array a = Array.CreateInstance(typeof(P), 2); a.SetValue(new P { X = 4, S = "q" }, 1); return ((P)a.GetValue(1)).S + ((P[])a)[1].X; }); }
+                  public static string G() { return T(() => { Array a = new short[] { -3, 5 }; a.SetValue((short)-9, 1); return a.GetValue(0) + "" + a.GetValue(1); }); }
+                  public static string H() { return T(() => { Array a = new string[2]; a.SetValue("x", 0); a.SetValue(5, 1); return a.Length; }); }
+                  public static string I() { return T(() => { Array a = new DayOfWeek[2]; a.SetValue(DayOfWeek.Friday, 0); return a.GetValue(0); }); }
+                  public static string J() { return T(() => { Array a = new int[2]; return a.GetValue(2); }); }
+                  public static string K() { return T(() => { int s = 0; foreach (int i in (IEnumerable)new[] { 1, 2, 3 }) s += i; return s; }); }
+                  public static string L() { return T(() => { IList l = new int[] { 4, 5 }; l[0] = 7; return l.IndexOf(5) + l.Count + "" + l[0] + l.Contains(9); }); }
+                  public static string M() { return T(() => { var a = new object[] { 1, "b" }; var b = (object[])a.Clone(); Array.Reverse(b); return b[0] + "" + b[1] + Array.IndexOf(a, "b"); }); }
+                  public static string N() { return T(() => { long[] l = new long[2]; Array.Copy(new int[] { 3, -4 }, l, 2); return l[0] + l[1]; }); }
+                  public static string O() { return T(() => { object[] l = new object[2]; Array.Copy(new int[] { 3, 4 }, l, 2); return "" + l[0] + l[1]; }); }
+                  public static string P1() { return T(() => { int[] l = new int[2]; Array.Copy(new object[] { 3, 4 }, l, 2); return "" + l[0] + l[1]; }); } 
+          } }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Arr
+          cat > self/net/low2.cs <<'CS'
+          using System; using System.Collections.Generic;
+          namespace Low2 { public class Of { static string T(Func<object> f) { try { return "" + f(); } catch (Exception e) { return e.GetType().Name + " " + e.Message; } }
+                  public static string A() { return T(() => string.Empty == null); }
+                  public static string B() { return T(() => { var d = new Dictionary<string, string>(); d[""] = "x"; return d[""]; }); }
+                  public static string C() { return T(() => { var d = new Dictionary<string, object>(); lock (d) { if (d.TryGetValue("", out var o)) return o; } return "no"; }); }
+                  public static string D() { return T(() => System.Globalization.CultureInfo.GetCultureInfo("").Name + "."); } 
+          } }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Low2
+          cat > self/net/cult.cs <<'CS'
+          using System; using System.Globalization;
+          namespace Cult { public class Of { static string T(Func<object> f) { try { return "" + f(); } catch (Exception e) { return e.GetType().Name + " " + e.Message + e.StackTrace; } } static TextInfo I = CultureInfo.InvariantCulture.TextInfo;
+                  public static string A() { return T(() => I.CultureName); }
+                  public static string B() { return T(() => I.ToLower("HELLO")); }
+                  public static string C() { return T(() => I.ToLower('A')); }
+                  public static string D() { return T(() => CharUnicodeInfo.GetUnicodeCategory("hello", 1)); }
+                  public static string E() { return T(() => CharUnicodeInfo.GetUnicodeCategory('e')); }
+                  public static string F() { return T(() => I.CultureName.StartsWith("nl-", StringComparison.OrdinalIgnoreCase)); }
+                  public static string G() { return T(() => new System.Text.StringBuilder().Append("abc", 1, 2)); }
+                  public static string H() { return T(() => I.ToTitleCase("a")); }
+                  public static string J() { return T(() => new CultureInfo("en-US").Name); }
+                  public static string K() { return T(() => CultureInfo.GetCultureInfo("de-DE").DateTimeFormat.DateSeparator); }
+                  public static string L() { return T(() => DateTime.TryParse("2026-02-03", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)); }
+                  public static string M() { return T(() => UnicodeCategory.DashPunctuation); }
+                  public static string N() { return T(() => Enum.GetName(typeof(DayOfWeek), 2) + Enum.Parse<DayOfWeek>("Friday") + Enum.IsDefined(DayOfWeek.Monday) + Enum.GetValues<DayOfWeek>().Length); }
+          } }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Cult
+          cp "$home/System.Linq.dll" self/net/{Calls,Maths,Floats,Days,Enu,Arr,Low2,Cult}.dll self/net/cor/
+          cat > self/net/more.ps1 <<'PS'
+          Add-Type -Path 'net/cor/Calls.dll'
+          [Calls.Of]::Static()
+          [Calls.Of]::Object()
+          [Calls.Of]::Lambda(5)
+          [Calls.Of]::Curry()
+          [Calls.Of]::Virtual()
+          [Calls.Of]::Generic()
+          [Calls.Of]::GenericD()
+          [Calls.Of]::Many()
+          [Calls.Of]::Last()
+          [Calls.Of]::Events()
+          [Calls.Of]::Struct()
+          [Calls.Of]::ByRef()
+          [Calls.Of]::Closed()
+          [Calls.Of]::Equal()
+          [Calls.Of]::None()
+          [Calls.Of]::Throws()
+          [Calls.Of]::Texts()
+          [Calls.Of]::SortBy()
+          [Calls.Of]::Finds()
+          [Calls.Of]::Where()
+          [Calls.Of]::Order()
+          [Calls.Of]::Groups()
+          [Calls.Of]::Dict()
+          [Calls.Of]::Lists()
+          [Calls.Of]::Yield()
+          [Calls.Of]::Speed(5)
+          [Calls.Of]::LazyOne()
+          Add-Type -Path 'net/cor/Maths.dll'
+          [Maths.Of]::Floors()
+          [Maths.Of]::Ceils()
+          [Maths.Of]::Truncs()
+          [Maths.Of]::Rounds()
+          [Maths.Of]::Roots()
+          [Maths.Of]::Ints()
+          [Maths.Of]::UInts()
+          [Maths.Of]::Longs()
+          [Maths.Of]::ULongs()
+          [Maths.Of]::Smalls()
+          [Maths.Of]::Checks()
+          [Maths.Of]::Backs()
+          [Maths.Of]::Negs()
+          [Maths.Of]::Texts()
+          [Maths.Of]::Parses()
+          [Maths.Of]::Decs()
+          [Maths.Of]::Dates()
+          [Maths.Of]::Holds()
+          [Maths.Of]::Pools()
+          [Maths.Of]::Sum(1000)
+          Add-Type -Path 'net/cor/Floats.dll'
+          [Floats.Of]::Ops()
+          [Floats.Of]::Texts()
+          [Floats.Of]::Conv()
+          [Floats.Of]::Maths()
+          [Floats.Of]::Structs()
+          [Floats.Of]::Mixes()
+          [Floats.Of]::Sum(1000)
+          [Floats.Of]::Decs()
+          [Floats.Of]::Guids()
+          $h=[Floats.Holder]::new()
+          $h.F
+          $h.Half()
+          $h.F=3.75
+          $h.F
+          $h.A
+          $h.A[0]
+          [Floats.Holder]::Third(1)
+          [Floats.Holder]::Third(2.5)
+          $b=[Floats.Holder]::Box(0.1)
+          $b
+          "$b x"
+          $b+1
+          $h.F*2
+          Add-Type -Path 'net/cor/Days.dll'
+          [Days.Of]::A()
+          [Days.Of]::B()
+          [Days.Of]::C()
+          [Days.Of]::D()
+          [Days.Of]::E()
+          [Days.Of]::F()
+          [Days.Of]::G()
+          [Days.Of]::H()
+          [Days.Of]::J()
+          [Days.Of]::K()
+          [Days.Of]::L()
+          [Days.Of]::M()
+          Add-Type -Path 'net/cor/Enu.dll'
+          [Enu.Of]::A()
+          [Enu.Of]::B()
+          [Enu.Of]::C()
+          [Enu.Of]::D()
+          [Enu.Of]::E()
+          [Enu.Of]::F()
+          [Enu.Of]::G()
+          [Enu.Of]::H()
+          [Enu.Of]::I()
+          [Enu.Of]::J()
+          [Enu.Of]::K()
+          [Enu.Of]::L1()
+          [Enu.Of]::M()
+          [Enu.Of]::N()
+          [Enu.Of]::O()
+          [Enu.Of]::P()
+          [Enu.Of]::Q()
+          [Enu.Of]::R()
+          [Enu.Of]::S()
+          Add-Type -Path 'net/cor/Arr.dll'
+          [Arr.Of]::A()
+          [Arr.Of]::B()
+          [Arr.Of]::C()
+          [Arr.Of]::D()
+          [Arr.Of]::E()
+          [Arr.Of]::F()
+          [Arr.Of]::G()
+          [Arr.Of]::I()
+          [Arr.Of]::J()
+          [Arr.Of]::K()
+          [Arr.Of]::L()
+          [Arr.Of]::M()
+          [Arr.Of]::N()
+          [Arr.Of]::O()
+          [Arr.Of]::P1()
+          Add-Type -Path 'net/cor/Low2.dll'
+          [Low2.Of]::A()
+          [Low2.Of]::B()
+          [Low2.Of]::C()
+          [Low2.Of]::D()
+          Add-Type -Path 'net/cor/Cult.dll'
+          [Cult.Of]::A()
+          [Cult.Of]::B()
+          [Cult.Of]::C()
+          [Cult.Of]::D()
+          [Cult.Of]::E()
+          [Cult.Of]::F()
+          [Cult.Of]::G()
+          [Cult.Of]::H()
+          [Cult.Of]::L()
+          [Cult.Of]::M()
+          [Cult.Of]::N()
+          PS
+          said="$(cd self; ./runspace < net/more.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/more.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 129
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
