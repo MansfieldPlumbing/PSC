@@ -8254,7 +8254,7 @@ function Get-PscFacultyDeclarations {
 # Only descriptor types are realized in the authoring scope. Other faculties must not shadow imported CLR identities.
 # The semantic description and the executable generation are ordinary HandleTable objects.
 # No separate type registry, lookup cache, or invocation interpreter.
-enum ScriptTypeReferenceKind { Unresolved; Source; Clr; Array; Generic; I32; I64; F32; F64; U8; U16; Text; Bool; U32; U64; Char; NoValue; NoReferent; Place }
+enum ScriptTypeReferenceKind { Unresolved; Source; Clr; Array; Generic; I32; I64; F32; F64; U8; U16; Text; Bool; U32; U64; Char; NoValue; NoReferent; Place; I8; I16 }
 # Semantic references retain the original definition, not a materialized CLR type.
 # ClrIdentity is a compatibility mapping; it is absent for source-owned references.
 class ScriptTypeReference {
@@ -40101,7 +40101,7 @@ function Get-BoxKinds{
     # The kinds of number that [object] can hold, in the order in which the parts of a box stand.
     [OutputType([ScriptTypeReferenceKind[]])]
     param()
-    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::U64)
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I8,[ScriptTypeReferenceKind]::I16)
     return ,$kinds
 }
 function New-Box{
@@ -40606,8 +40606,22 @@ function Add-Fit{
     # the register with their sign and the others with zeros, so what fits needs no change.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
-    if((Test-Type $from ([ScriptTypeReferenceKind]::U8)) -or (Test-SameType $from $to)){return 0}
-    if((Test-Small $from) -and -not (Test-Type $to ([ScriptTypeReferenceKind]::U8))){return 0}
+    if(Test-SameType $from $to){return 0}
+    if(Test-Signed $to){
+        # Between its lowest and its highest: moved up by half of all, it is less than all of them without a sign.
+        if((Test-Type $to ([ScriptTypeReferenceKind]::I16)) -and ((Test-Type $from ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $from ([ScriptTypeReferenceKind]::I8)))){return 0}
+        [long]$half=128L
+        if(Test-Type $to ([ScriptTypeReferenceKind]::I16)){$half=32768L}
+        $null=Add-Constant $draft 1 $half
+        $null=Add-Step $draft 'mov64' 11 0 0L 0 0
+        $null=Add-Step $draft 'add64' 11 1 0L 0 0
+        $null=Add-Constant $draft 1 (2L*$half)
+        $null=Add-Step $draft 'cmp64' 11 1 0L 0 0
+        return Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 15 $node)
+    }
+    if((Test-Signed $from) -and ((Test-Type $to ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $to ([ScriptTypeReferenceKind]::I64)))){return 0}
+    if(Test-Type $from ([ScriptTypeReferenceKind]::U8)){return 0}
+    if((Test-Small $from) -and -not (Test-Signed $from) -and -not (Test-Type $to ([ScriptTypeReferenceKind]::U8))){return 0}
     if((Test-Type $from ([ScriptTypeReferenceKind]::I32)) -and (Test-Type $to ([ScriptTypeReferenceKind]::I64))){return 0}
     if((Test-Type $from ([ScriptTypeReferenceKind]::U32)) -and ((Test-Type $to ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $to ([ScriptTypeReferenceKind]::U64)))){return 0}
     [int]$reason=15
@@ -40802,7 +40816,7 @@ function Test-Point{
 function Test-Number{
     [OutputType([bool])]
     param([ScriptTypeReference]$type)
-    return (Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64)) -or (Test-Unsigned $type)
+    return (Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64)) -or (Test-Unsigned $type) -or (Test-Signed $type)
 }
 
 function Add-Maker{
@@ -41085,19 +41099,27 @@ function Get-ScalarType{
     if((Test-Word $name 'char')){return New-Type ([ScriptTypeReferenceKind]::Char)}
     if((Test-Word $name 'ushort') -or (Test-Word $name 'uint16')){return New-Type ([ScriptTypeReferenceKind]::U16)}
     if((Test-Word $name 'uint') -or (Test-Word $name 'uint32')){return New-Type ([ScriptTypeReferenceKind]::U32)}
+    if(Test-Word $name 'sbyte'){return New-Type ([ScriptTypeReferenceKind]::I8)}
+    if((Test-Word $name 'short') -or (Test-Word $name 'int16')){return New-Type ([ScriptTypeReferenceKind]::I16)}
     if((Test-Word $name 'ulong') -or (Test-Word $name 'uint64')){return New-Type ([ScriptTypeReferenceKind]::U64)}
     return $null
+}
+function Test-Signed{
+    # The two small kinds that may be below zero.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    return (Test-Type $type ([ScriptTypeReferenceKind]::I8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I16))
 }
 function Test-Small{
     # Kinds that PowerShell turns into an int before it calculates.
     [OutputType([bool])]
     param([ScriptTypeReference]$type)
-    return (Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char))
+    return (Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char)) -or (Test-Signed $type)
 }
 function Test-Unsigned{
     [OutputType([bool])]
     param([ScriptTypeReference]$type)
-    return (Test-Small $type) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U64))
+    return ((Test-Small $type) -and -not (Test-Signed $type)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U64))
 }
 
 function Get-ItemKind{
@@ -41111,6 +41133,8 @@ function Get-ItemKind{
     if(Test-ListType $type ([ScriptTypeReferenceKind]::F64)){return 2}
     if((Test-ListType $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-ListType $type ([ScriptTypeReferenceKind]::U8))){return 3}
     if(Test-ListType $type ([ScriptTypeReferenceKind]::Text)){return 4}
+    if(Test-ListType $type ([ScriptTypeReferenceKind]::I8)){return 3}
+    if(Test-ListType $type ([ScriptTypeReferenceKind]::I16)){return 6}
     if((Test-ListType $type ([ScriptTypeReferenceKind]::U16)) -or (Test-ListType $type ([ScriptTypeReferenceKind]::Char))){return 6}
     return 5
 }
@@ -41246,6 +41270,8 @@ function Add-Load{
         $null=Add-Step $draft 'load32-element' 0 0 0L 0 0
         return Add-Step $draft 'movsxd' 0 0 0L 0 0
     }
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I8)){$null=Add-Step $draft 'load8-element' 0 0 0L 0 0;return Limit-Value $draft 0 $type}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I16)){$null=Add-Step $draft 'load16-element' 0 0 0L 0 0;return Limit-Value $draft 0 $type}
     # The rest arrives with zeros in front.
     if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){return Add-Step $draft 'load32-element' 0 0 0L 0 0}
     if((Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U8))){return Add-Step $draft 'load8-element' 0 0 0L 0 0}
@@ -41262,6 +41288,8 @@ function Add-Store{
     if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))){return Add-Step $draft 'store32-element' 0 2 0L 0 0}
     if((Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U8))){return Add-Step $draft 'store8-element' 0 2 0L 0 0}
     if((Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char))){return Add-Step $draft 'store16-element' 0 2 0L 0 0}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I8)){return Add-Step $draft 'store8-element' 0 2 0L 0 0}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I16)){return Add-Step $draft 'store16-element' 0 2 0L 0 0}
     return Add-Step $draft 'store64-element' 0 2 0L 0 0
 }
 
@@ -41394,6 +41422,7 @@ function Get-Width{
     param([ScriptNode]$target,[ScriptTypeReference]$type)
     $type=Get-Under $type
     if($target.Form -ceq 'Member' -and (Test-Type $type ([ScriptTypeReferenceKind]::Bool))){return New-Type ([ScriptTypeReferenceKind]::I32)}
+    if($target.Form -ceq 'Member' -and (Test-Signed $type)){return New-Type ([ScriptTypeReferenceKind]::I32)}
     if($target.Form -ceq 'Member' -and (Test-Small $type)){return New-Type ([ScriptTypeReferenceKind]::U32)}
     return $type
 }
@@ -44755,6 +44784,8 @@ function Get-TypeWord{
     if(Test-Type $type ([ScriptTypeReferenceKind]::F64)){return 'double'}
     if(Test-Type $type ([ScriptTypeReferenceKind]::U8)){return 'byte'}
     if(Test-Type $type ([ScriptTypeReferenceKind]::Char)){return 'char'}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I8)){return 'sbyte'}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I16)){return 'short'}
     if(Test-Type $type ([ScriptTypeReferenceKind]::U16)){return 'ushort'}
     if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){return 'uint'}
     if(Test-Type $type ([ScriptTypeReferenceKind]::U64)){return 'ulong'}
@@ -46025,6 +46056,8 @@ function Get-KindWord{
     if($kind -eq [ScriptTypeReferenceKind]::F64){return 'F64'}
     if($kind -eq [ScriptTypeReferenceKind]::U8){return 'U8'}
     if($kind -eq [ScriptTypeReferenceKind]::U16){return 'U16'}
+    if($kind -eq [ScriptTypeReferenceKind]::I8){return 'I8'}
+    if($kind -eq [ScriptTypeReferenceKind]::I16){return 'I16'}
     if($kind -eq [ScriptTypeReferenceKind]::Text){return 'Text'}
     if($kind -eq [ScriptTypeReferenceKind]::Bool){return 'Bool'}
     if($kind -eq [ScriptTypeReferenceKind]::U32){return 'U32'}
@@ -50481,6 +50514,8 @@ function Invoke-LooseShift{
     if($a.Kind -eq [ScriptTypeReferenceKind]::U32){$bits=$bits -band 4294967295L}
     if($a.Kind -eq [ScriptTypeReferenceKind]::U16){$bits=$bits -band 65535L}
     if($a.Kind -eq [ScriptTypeReferenceKind]::U8){$bits=$bits -band 255L}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::I8){$bits=($bits -shl 56) -shr 56}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::I16){$bits=($bits -shl 48) -shr 48}
     return New-Loose $a.Kind $bits
 }
 function ConvertTo-LooseKind{
@@ -50501,6 +50536,8 @@ function ConvertTo-LooseKind{
     if($number.Bits -lt 0L -and ($kind -eq [ScriptTypeReferenceKind]::U64 -or $number.Kind -eq [ScriptTypeReferenceKind]::U64)){$fits=$false}
     if($kind -eq [ScriptTypeReferenceKind]::U8){$fits=$number.Bits -ge 0L -and $number.Bits -le 255L}
     if($kind -eq [ScriptTypeReferenceKind]::U16){$fits=$number.Bits -ge 0L -and $number.Bits -le 65535L}
+    if($kind -eq [ScriptTypeReferenceKind]::I8){$fits=$number.Bits -ge -128L -and $number.Bits -le 127L}
+    if($kind -eq [ScriptTypeReferenceKind]::I16){$fits=$number.Bits -ge -32768L -and $number.Bits -le 32767L}
     if(-not $fits -and $kind -eq [ScriptTypeReferenceKind]::I32){return New-LooseFault 'This value does not fit an int.'}
     if(-not $fits){return New-LooseFault 'This value does not fit its type.'}
     return New-Loose $kind $number.Bits
@@ -51088,8 +51125,8 @@ function Get-PlainType{
     [OutputType([ScriptTypeReference])]
     param([string]$name)
     if($name.Length -gt 14 -or -not (Test-Front $name 'System.')){return $null}
-    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.IntPtr','System.UIntPtr','System.Double','System.String')
-    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Text)
+    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.IntPtr','System.UIntPtr','System.SByte','System.Int16','System.Double','System.String')
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I8,[ScriptTypeReferenceKind]::I16,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Text)
     for([int]$i=0;$i -lt $names.Length;$i++){if($name -ceq $names[$i]){return New-Type $kinds[$i]}}
     if($name -ceq 'System.Object'){return New-ClrType 'object'}
     if($name -ceq 'System.Array'){return New-ClrType 'array'}
@@ -52183,6 +52220,8 @@ function Get-TypeFault{
         ([Reflection.Metadata.SignatureTypeCode]::Object) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::SZArray) {return Get-TypeFault $scope $type.Parts[0]}
         ([Reflection.Metadata.SignatureTypeCode]::ByReference) {return Get-TypeFault $scope $type.Parts[0]}
+        ([Reflection.Metadata.SignatureTypeCode]::SByte) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Int16) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Pointer) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::IntPtr) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::UIntPtr) {return ''}
@@ -52209,9 +52248,7 @@ function Get-TypeFault{
             return Get-NetReference $scope.Class.From $type.Referent
         }
     }
-    [string[]]$names=[string[]]@('sbyte','short','float')
-    [int[]]$codes=[int[]]@(4,6,12)
-    for([int]$i=0;$i -lt 3;$i++){if([int]$type.Kind -eq $codes[$i]){return $names[$i]}}
+    if([int]$type.Kind -eq 12){return 'float'}
     return 'a type that is not ready yet'
 }
 function Get-AcquiredType{
@@ -52222,6 +52259,8 @@ function Get-AcquiredType{
     if($kind -eq 1){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
     if($kind -eq 2){return New-Type ([ScriptTypeReferenceKind]::Bool)}
     if($kind -eq 3){return New-Type ([ScriptTypeReferenceKind]::Char)}
+    if($kind -eq 4){return New-Type ([ScriptTypeReferenceKind]::I8)}
+    if($kind -eq 6){return New-Type ([ScriptTypeReferenceKind]::I16)}
     if($kind -eq 5){return New-Type ([ScriptTypeReferenceKind]::U8)}
     if($kind -eq 7){return New-Type ([ScriptTypeReferenceKind]::U16)}
     if($kind -eq 8){return New-Type ([ScriptTypeReferenceKind]::I32)}
@@ -52544,6 +52583,7 @@ function Add-Filled{
     if((Test-Type $item ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::U32))){$width=4}
     if((Test-Type $item ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $item ([ScriptTypeReferenceKind]::F64))){$width=8}
     if(Test-Type $item ([ScriptTypeReferenceKind]::U64)){$width=8}
+    if(Test-Signed $item){$width=Get-ItemWidth $item}
     # How much stands there: a number, or a type that has a size and nothing else.
     [int]$size=0
     switch([int]$type.Kind){
@@ -53197,11 +53237,13 @@ function Set-Site{
     return 1
 }
 function Get-FormType{
-    # What ldind and stind move, by the last letters of their names. A sign is put back after the load.
+    # What ldind and stind move, by the last letters of their names.
     [OutputType([ScriptTypeReference])]
     param([string]$form)
-    if($form -ceq 'u1' -or $form -ceq 'i1'){return New-Type ([ScriptTypeReferenceKind]::U8)}
-    if($form -ceq 'u2' -or $form -ceq 'i2'){return New-Type ([ScriptTypeReferenceKind]::U16)}
+    if($form -ceq 'i1'){return New-Type ([ScriptTypeReferenceKind]::I8)}
+    if($form -ceq 'i2'){return New-Type ([ScriptTypeReferenceKind]::I16)}
+    if($form -ceq 'u1'){return New-Type ([ScriptTypeReferenceKind]::U8)}
+    if($form -ceq 'u2'){return New-Type ([ScriptTypeReferenceKind]::U16)}
     if($form -ceq 'i4'){return New-Type ([ScriptTypeReferenceKind]::I32)}
     if($form -ceq 'u4'){return New-Type ([ScriptTypeReferenceKind]::U32)}
     if($form -ceq 'r8'){return New-Type ([ScriptTypeReferenceKind]::F64)}
@@ -53256,6 +53298,16 @@ function Limit-Value{
     param([ScriptDraft]$draft,[int]$register,[ScriptTypeReference]$type)
     $type=Get-Under $type
     if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){return Add-Step $draft 'mov32' $register $register 0L 0 0}
+    if(Test-Signed $type){
+        # The sign goes to the front: what is left of it turned, and taken off again.
+        [long]$all=255L
+        if(Test-Type $type ([ScriptTypeReferenceKind]::I16)){$all=65535L}
+        $null=Add-Constant $draft 11 $all
+        $null=Add-Step $draft 'and64' $register 11 0L 0 0
+        $null=Add-Constant $draft 11 (($all+1L) -shr 1)
+        $null=Add-Step $draft 'eor64' $register 11 0L 0 0
+        return Add-Step $draft 'sub64' $register 11 0L 0 0
+    }
     [int]$bits=0
     if((Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool))){$bits=255}
     if((Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char))){$bits=65535}
@@ -53428,6 +53480,8 @@ function Get-ItemWidth{
     if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))){return 4}
     if((Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U8))){return 1}
     if((Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char))){return 2}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I8)){return 1}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I16)){return 2}
     return 8
 }
 function Add-Further{
@@ -53572,6 +53626,8 @@ function Add-CilPlace{
     [ScriptTypeReference]$place=$stack.Types[$stack.Count-$down]
     if(-not (Test-Place $place)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $place)+' as a reference to a place');return 1}
     [ScriptTypeReference]$held=$place.Element
+    # A bool or a small number reads with the sign that the instruction names.
+    if(($form -ceq 'i1' -and -not (Test-Type $held ([ScriptTypeReferenceKind]::I8))) -or ($form -ceq 'i2' -and -not (Test-Type $held ([ScriptTypeReferenceKind]::I16)))){if($reads){$held=Get-FormType $form}}
     if($form.Length -ne 0){
         [int]$wide=8
         if($form -ceq 'i1' -or $form -ceq 'u1'){$wide=1}
@@ -53600,7 +53656,7 @@ function Add-CilPlace{
     $stack.Count=$stack.Count-$down
     if($writes -and (Test-Reference $held) -and -not (Test-Struct $held)){$null=Add-Barrier $draft}
     $null=Add-Step $draft 'xor32' 1 1 0L 0 0
-    if($reads){$null=Add-Load $draft $held;if($form -ceq 'i1'){$null=Add-Signed $draft 56};if($form -ceq 'i2'){$null=Add-Signed $draft 48};$null=Add-Value $draft $node $stack $held}
+    if($reads){$null=Add-Load $draft $held;$null=Add-Value $draft $node $stack $held}
     else{$null=Add-Store $draft $held}
     return 1
 }
