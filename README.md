@@ -160,10 +160,10 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | Faculty | Direct dependencies |
 |---|---|
 | HandleTable | — |
-| DiscoveryMechanisms | — |
+| Discovery | — |
 | ScriptType | HandleTable |
 | PrimitiveConversion | HandleTable, ScriptType |
-| ObjectDispatch | HandleTable, DiscoveryMechanisms, ScriptType |
+| ObjectDispatch | HandleTable, Discovery, ScriptType |
 | NativeEncoding | — |
 | ElfEncoding | — |
 | PacketIssue | — |
