@@ -12828,6 +12828,8 @@ class ScriptLoose{
     static [ScriptShell]$Shell
     # Below this nothing is given back while a line runs. See Set-FloorMark.
     static [long]$Floor
+    # The same number where compiled code finds it, and behind it the place of the one that other threads need, or 0. See Get-GivePiece.
+    static [long[]]$Low
     # What a runspace knows of assemblies. A class and a function keep only a number, which counts from 1, so that a prompt
     # without any needs none of this.
     static [ScriptAssembly[]]$Assemblies
@@ -13228,6 +13230,9 @@ class ScriptShell{
     [string]$Refused
     # The places of what makes an exception of .NET for a check that failed, and of one for a text, both from 1. Invoke-Opener finds them.
     [int]$RaisePlace
+    # Pieces of code that give back what a function made, and that make a shelf, or 0. See Get-GivePiece and Get-ShelfPiece.
+    [int]$GiveEntry
+    [int]$ShelfEntry
     [int]$ErrorPlace
     # How many functions of TypeScript were compiled, which gives each a name of its own.
     [int]$Scripts
@@ -57993,8 +57998,11 @@ function Add-Leave{
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($mark+1)
         $null=Add-Memory $draft 'store64-base' 0 15 16
         $null=Add-Step $draft 'load64-stack' 7 0 0L 2 $mark
-        if($plain){$null=Add-Step $draft 'xor32' 6 0 0L 0 0}else{$null=Add-Step $draft 'load64-stack' 6 0 0L 2 ($mark+2)}
-        $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[14] 0)
+        if($plain -and -not $draft.Library -and $draft.Shell.GiveEntry -ne 0){$null=Add-Step $draft 'call-rel' 0 0 0L 8 $draft.Shell.GiveEntry}
+        else{
+            if($plain){$null=Add-Step $draft 'xor32' 6 0 0L 0 0}else{$null=Add-Step $draft 'load64-stack' 6 0 0L 2 ($mark+2)}
+            $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[14] 0)
+        }
         if($plain){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($mark+2)}
         $null=Add-Step $draft 'label' 0 0 0L 4 $done
     }
@@ -58137,7 +58145,9 @@ function Complete-Draft{
     [int]$holds=$draft.Count
     for([int]$i=0;$i -lt 3;$i++){$null=Add-Step $draft 'label' 0 0 0L 0 0}
     if($mark -ge 0){
-        $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)
+        # What the program has behind r15 stands kept behind ours, and starts with the next free place. See New-Entry.
+        if($draft.Library){$null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)}
+        else{$null=Add-Memory $draft 'load64-base' 0 15 40;$null=Add-Memory $draft 'load64-base' 0 0 0}
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $mark
         $null=Add-Memory $draft 'load64-base' 0 15 16
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($mark+1)
@@ -61173,8 +61183,7 @@ function Move-Bytes{
 function Read-Word{
     [OutputType([long])]
     param([ScriptShell]$shell,[long]$from)
-    $null=Move-Bytes $shell $from ($shell.BoxAt+40L) 8L
-    return $shell.Box[3]
+    return Read-PscNativeLong $from
 }
 
 function Read-Thrown{
@@ -61186,8 +61195,9 @@ function Read-Thrown{
     [char[]]$units=[char[]]::new($count)
     [long]$word=0L
     for([int]$i=0;$i -lt $count;$i++){
-        if(($i -band 3) -eq 0){$word=Read-Word $shell ($from+16L+2L*[long]$i)}
-        $units[$i]=[char][int](($word -shr (16*($i -band 3))) -band 65535L)
+        if(($i -band 3) -eq 0){$word=Read-PscNativeLong ($from+16L+2L*[long]$i)}
+        $units[$i]=[char][int]($word -band 65535L)
+        $word=$word -shr 16
     }
     return [string]::new($units)
 }
@@ -63257,7 +63267,7 @@ function Read-BlockText{
     if($reader.Fault.Length -ne 0){return New-LooseFault $reader.Fault}
     $shell.DefinitionCount=$reader.DefinitionCount
     [int]$number=Set-Block $shell $script $reader.Text
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$number)
 }
 function Get-Environ{
@@ -63280,7 +63290,7 @@ function Get-Environ{
                 $from=$i+1;$equals=-1
             }
         }
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     if([ScriptLoose]::Environ.ContainsKey($name)){return [ScriptLoose]::Environ[$name]}
     return $null
@@ -64833,7 +64843,7 @@ function Invoke-RuntimeAsk{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell)
     [long]$at=[ScriptLoose]::Asks
-    if($null -eq [ScriptLoose]::AskNames){[ScriptLoose]::AskNames=Get-RuntimeAsks;$shell.Stay=1;[ScriptLoose]::Floor=Get-PscNativeMark}
+    if($null -eq [ScriptLoose]::AskNames){[ScriptLoose]::AskNames=Get-RuntimeAsks;$shell.Stay=1;$null=Set-Floor}
     [int]$number=[int](Read-PscNativeLong $at)
     [string]$name=[ScriptLoose]::AskNames[$number]
     [long[]]$a=[long[]]::new(16)
@@ -64860,7 +64870,7 @@ function Invoke-RuntimeAsk{
         else{$answer=Get-SignatureAnswer $shell $name $a}
     }catch{$failed=$_.Exception.Message}
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     if($failed.Length -ne 0){return New-LooseFault $failed}
     if(Test-Lasting $name){
         # That one changed what it was asked about to what stands there.
@@ -66764,7 +66774,7 @@ function Invoke-ObjectWork{
         $null=Set-Standing $shell $kind $left.Place '_DONT_USE_InternalThread' ($kept+32768L)
         $threads.Next=$threads.Next+1
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $left
     }
     if($name -ceq 'lockof'){
@@ -66823,7 +66833,7 @@ function Invoke-ObjectWork{
     if($name -ceq 'enumwords'){
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [ScriptLoose]$lists=Get-EnumLists $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place]))
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $lists
     }
     if($name -ceq 'enumbox'){
@@ -66833,7 +66843,7 @@ function Invoke-ObjectWork{
         $null=Get-Definition $shell $enum
         [ScriptLoose]$boxed=New-Loose (Get-Under $enum).Kind (Limit-Bits (Get-Under $enum) $third)
         $boxed.Box=Get-Number $shell (Get-Box $shell $enum)
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $boxed
     }
     if($name -ceq 'starter'){
@@ -66842,7 +66852,7 @@ function Invoke-ObjectWork{
         [ScriptTypeReference]$begun=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
         [long]$start=Find-Starter $shell $begun
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($start -eq 0L){return New-LooseFault ('Cannot dynamically create an instance of type '''+(Get-ClrTitle $shell $begun)+'''. Reason: No parameterless constructor defined.')}
         return New-Loose ([ScriptTypeReferenceKind]::I64) $start
     }
@@ -66851,7 +66861,7 @@ function Invoke-ObjectWork{
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [ScriptLoose]$row=New-LooseRow $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) ([int]((Read-PscNativeLong $third) -band 2147483647L))
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $row
     }
     if($name -ceq 'rowat'){[ScriptLoose[]]$only=Get-LoosePart $shell $left ([int]$third) 1;return $only[0]}
@@ -66859,7 +66869,7 @@ function Invoke-ObjectWork{
         [ScriptTaken]$class=Get-ItsTaken $shell (Get-ThingType $shell $left.Place)
         if($null -eq $class){return New-LooseTruth $false}
         $null=Open-Taken $class
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         $shell.Stay=1
         return New-LooseTruth (Test-Walked $class.Definition)
     }
@@ -66972,7 +66982,7 @@ function Invoke-ObjectWork{
         }
         [ScriptLoose]$module=New-Loose ([ScriptTypeReferenceKind]::Source) (Get-ModuleObject $source)
         $module.Place=$source.Module
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $module
     }
     if($name -ceq 'inquire'){return Invoke-RuntimeAsk $shell}
@@ -67000,14 +67010,14 @@ function Invoke-ObjectWork{
         $shell.Stay=1
         if([ScriptLoose]::Environ.ContainsKey($left.Text)){$null=[ScriptLoose]::Environ.Remove($left.Text)}
         if($null -ne $right.Text){if($right.Text.Length -ne 0){[ScriptLoose]::Environ.Add((Get-Part $left.Text 0 $left.Text.Length),(Get-Part $right.Text 0 $right.Text.Length))}}
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return New-LooseNone $shell
     }
     if($name -ceq 'words'){
         # The core library calls its file Strings, and the others SR.
         [string]$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'Strings' $left.Text
         if($said -ceq $left.Text){$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'SR' $left.Text}
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return New-LooseText $said
     }
     if($name -ceq 'hold'){
@@ -67016,7 +67026,7 @@ function Invoke-ObjectWork{
         $twin[0]=$left.Place;$twin[1]=$right.Place
         [ScriptLoose]$held=New-Loose ([ScriptTypeReferenceKind]::Source) (Get-Place $shell $twin)
         $held.Place=$held.Bits
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $held
     }
     if($name -ceq 'clone'){return Copy-LooseObject $shell $left.Place}
@@ -67660,7 +67670,7 @@ function Invoke-ObjectService{
         if($number -eq 0L -and $work -gt 5 -and $work -lt 14 -and (Test-LooseList $answer)){return 0L-(Get-TextPlace $shell 'A comparison with an array on its left has to be known as one before it runs here.')}
     }
     # A class that came in here stays.
-    if($shell.DefinitionCount -ne $known){$shell.Stay=1;[ScriptLoose]::Floor=Get-PscNativeMark}
+    if($shell.DefinitionCount -ne $known){$shell.Stay=1;$null=Set-Floor}
     if($null -ne $answer.Fault){return 0L-(Get-TextPlace $shell $answer.Fault)}
     [long]$place=Write-Loose $shell $answer
     if($place -eq 0L){return 1L}
@@ -68739,7 +68749,7 @@ function Invoke-MeetingService{
             $meeting.Known.Add($word,$code)
         }
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($place -lt 0){return 0L-(Get-TextPlace $shell ($name+' has nothing here for this call through an interface.'))}
     }
     $meeting.Last[0]=$word;$meeting.Last[1]=$code
@@ -69114,7 +69124,7 @@ function Import-Near{
     }
     # What was looked for stays known, whoever asked.
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $new
 }
 function Find-Beside{
@@ -69293,7 +69303,7 @@ function Get-MainThread{
         $null=Set-Standing $shell $type ([ScriptLoose]::Thread) '_priority' 2L
         $null=Set-Standing $shell $type ([ScriptLoose]::Thread) '_DONT_USE_InternalThread' ($threads.Own[5]+32768L)
         $threads.Own[3]=[ScriptLoose]::Thread
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     return $type
 }
@@ -69346,7 +69356,7 @@ function Start-Thread{
     }
     # What was made before belongs to all from here on.
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     $threads.Words[2]=1L;$threads.Words[7]=$threads.Words[7]+1L
     [long]$state=(Read-PscNativeLong ($room+32768L)) -band 4L
     $null=Write-PscNativeLong ($room+32768L) $state
@@ -69393,7 +69403,7 @@ function Invoke-BodyService{
     }
     # What this made stays, also where the function that called would give back all that was made meanwhile.
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $shell.Space+[long]$shell.Functions[$place].At
 }
 function Get-RunCode{
@@ -69418,7 +69428,7 @@ function Get-RunCode{
         $shell.Stay=1
         if($place -lt 0){return 0L-(Get-TextPlace $shell 'This block cannot run here yet.')}
         $code=Add-RunCode $shell $site $place
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($code -le 0L){return $code}
         [int]$many=$site.Count
         if($many -eq $site.Known.Length){
@@ -69429,7 +69439,7 @@ function Get-RunCode{
         }
         $site.Known[$many]=$key;$site.Codes[$many]=$code
         $site.Count=$many+1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     $site.Last[0]=$key;$site.Last[1]=$code
     return $code
@@ -69606,7 +69616,7 @@ function Invoke-SiteService{
         }
         else{$code=Add-SiteCode $shell $site $shell.Definitions[[int]($word -shr 8)] $null}
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($code -le 2L){return $code}
         [int]$many=$site.Count
         if($many -eq $site.Known.Length){
@@ -69617,7 +69627,7 @@ function Invoke-SiteService{
         }
         $site.Known[$many]=$word;$site.Codes[$many]=$code
         $site.Count=$many+1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     $site.Last[0]=$word;$site.Last[1]=$code
     return $code
@@ -69702,6 +69712,106 @@ function Add-SiteCode{
         return $shell.Space+[long]$function.At
     }
     return 0L-(Get-TextPlace $shell ($function.Name+': '+$draft.Fault))
+}
+function Set-Floor{
+    # What stands now is not given back while a line runs.
+    [OutputType([long])]
+    param()
+    [ScriptLoose]::Floor=Get-PscNativeMark
+    if($null -ne [ScriptLoose]::Low){[ScriptLoose]::Low[0]=[ScriptLoose]::Floor}
+    return [ScriptLoose]::Floor
+}
+function Add-LabeledPiece{
+    # Steps with jumps among them that stay for as long as the prompt runs.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptDraft]$draft)
+    [int]$place=$shell.Used
+    [byte[]]$code=Get-PieceCode $draft $place
+    [int]$room=64
+    while($room -lt $code.Length){$room=$room+64}
+    [byte[]]$all=[byte[]]::new($room)
+    [Array]::Copy($code,0,$all,0,$code.Length)
+    $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $place $all
+    $shell.Used=$place+$room
+    return $place
+}
+function Get-GivePiece{
+    # What Set-FloorMark does for a function whose result needs nothing of what it made: rdi is the mark. Every call of a method of .NET
+    # with values of several members ends here, so it is a few instructions.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell)
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$go=New-Label $draft
+    [int]$stay=New-Label $draft
+    $null=Add-Constant $draft 9 ((Get-Place $shell ([ScriptLoose]::Low))+16L)
+    $null=Add-Memory $draft 'load64-base' 0 9 0
+    $null=Add-Step $draft 'cmp64' 7 0 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $stay
+    $null=Add-Memory $draft 'load64-base' 0 9 8
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $go
+    $null=Add-Memory $draft 'load64-base' 0 0 0
+    $null=Add-Step $draft 'cmp64' 7 0 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $stay
+    $null=Add-Step $draft 'label' 0 0 0L 4 $go
+    # What the program has behind r15 stands kept behind ours, and starts with the next free place. See New-Entry.
+    $null=Add-Memory $draft 'load64-base' 9 15 40
+    $null=Add-Memory $draft 'store64-base' 7 9 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $stay
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
+}
+function Get-ShelfPiece{
+    # An array with as many longs as rax says, with nothing in them, or 0 when there is no more room. See Add-Shelf.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$full=New-Label $draft
+    [int]$next=New-Label $draft
+    [int]$last=New-Label $draft
+    [int]$done=New-Label $draft
+    [long]$kind=(1L -shl 32)*[long]6
+    if($null -ne $shell.Boxes){$kind=(1L -shl 32)*[long](Get-ListKind $shell $type)}
+    $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+    # What the program has behind r15 stands kept behind ours: the next free place, and the end of all.
+    $null=Add-Memory $draft 'load64-base' 9 15 40
+    $null=Add-Memory $draft 'load64-base' 0 9 0
+    # Its end: two longs say what it is.
+    $null=Add-Step $draft 'mov64' 1 6 0L 0 0
+    $null=Add-Step $draft 'imul64-imm' 1 0 8L 0 0
+    $null=Add-Step $draft 'add64-imm8' 1 0 16L 0 0
+    $null=Add-Step $draft 'mov64' 8 1 0L 0 0
+    $null=Add-Step $draft 'add64' 1 0 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 2 9 8
+    $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $full
+    $null=Add-Memory $draft 'store64-base' 1 9 0
+    $null=Add-Constant $draft 2 $kind
+    $null=Add-Step $draft 'or64' 2 6 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 2 0 0
+    $null=Add-Memory $draft 'store64-base' 8 0 8
+    # Two longs at once, and the last alone.
+    $null=Add-Wide $draft 0x66EFL 0 0
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    $null=Add-Step $draft 'add64-imm8' 2 0 16L 0 0
+    $null=Add-Step $draft 'mov64' 6 2 0L 0 0
+    $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
+    $null=Add-Step $draft 'cmp64' 1 6 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $last
+    $null=Add-Memory $draft 'wide-store' 0 2 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $next
+    $null=Add-Step $draft 'label' 0 0 0L 4 $last
+    $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+    $null=Add-Step $draft 'jae' 0 0 0L 5 $done
+    $null=Add-Step $draft 'xor32' 6 6 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 6 2 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $full
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
 }
 function Set-FloorMark{
     # Give back what a function made, unless something stands there that stays.
@@ -69997,7 +70107,7 @@ function New-Aside{
     $null=Write-PscNativeLong ($place+8L) $threads.Words[8]
     $threads.Words[8]=$place
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return 0L
 }
 function New-OwnFunction{
@@ -70666,7 +70776,7 @@ function Get-Lock{
     }
     $threads.Heads[$at+2]=1L
     $threads.Locks.Add($object,$lock)
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $lock
 }
 function Get-CrossingPiece{
@@ -70854,7 +70964,8 @@ function Open-Threads{
     $shell.Used=$first+12288
     $threads.Ways=$ways
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    if($null -ne [ScriptLoose]::Low){[ScriptLoose]::Low[1]=$threads.WordsAt+40L}
+    $null=Set-Floor
     return $threads
 }
 function Add-Opener{
@@ -70889,6 +71000,9 @@ function Add-Opener{
     $null=Add-Step $door 'ret' 0 0 0L 0 0
     $shell.Opener=Add-Piece $shell $door
     $shell.Entries[14]=Add-Entry $shell (Get-PscNativeEntry 'Set-FloorMark')
+    [ScriptLoose]::Low=[long[]]::new(2)
+    [ScriptLoose]::Low[0]=[ScriptLoose]::Floor
+    $shell.GiveEntry=Add-LabeledPiece $shell (Get-GivePiece $shell)
     # The jump in the place of the method left its number in rax. What was handed over stands on the stack and stays there.
     [ScriptDraft]$way=New-Draft $shell $false
     $null=Add-Step $way 'push' 0 0 0L 0 0
@@ -72423,7 +72537,7 @@ function Open-Foreign{
     $foreign.Open=$image[130];$foreign.Find=$image[131];$foreign.Wrong=$image[132]
     if($foreign.Open -eq 0L -or $foreign.Find -eq 0L){$foreign.Fault='the C library of this system does not open others'}
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $foreign
 }
 function Find-Library{
@@ -73141,7 +73255,14 @@ function Add-Shelf{
     $draft.Shelf.At=Add-Name $draft $hidden $all 0
     $draft.Shelf.Step=$draft.Count
     $null=Add-Constant $draft 0 0L
-    $null=Add-New $draft $node $all
+    if($draft.Library){$null=Add-New $draft $node $all}
+    else{
+        [ScriptShell]$shell=$draft.Shell
+        if($shell.ShelfEntry -eq 0){$shell.ShelfEntry=Add-LabeledPiece $shell (Get-ShelfPiece $shell $all);$shell.Stay=1}
+        $null=Add-Step $draft 'call-rel' 0 0 0L 8 $shell.ShelfEntry
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 13 $node)
+    }
     $null=Add-Variable $draft 'store64-stack' 0 $draft.Shelf.At
     for([int]$i=0;$i -lt $locals;$i++){
         if($stack.Cells[$i] -eq 0){continue}
@@ -74257,7 +74378,7 @@ function New-LooseType{
     [long]$place=Get-TypeObject $shell $type
     [ScriptLoose]$answer=New-Loose ([ScriptTypeReferenceKind]::Source) $place
     $answer.Place=$place
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $answer
 }
 function Get-ThingType{
