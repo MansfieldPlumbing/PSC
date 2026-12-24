@@ -173,7 +173,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | Terminal | — |
 | PieceTable | — |
 | ZipArchive | — |
-| ApkSigning | — |
+| ApkSigning | Sha256, Rsa |
 | BinaryXml | — |
 | Dex | — |
 | Sha256 | — |
