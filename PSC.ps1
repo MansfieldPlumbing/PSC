@@ -31439,23 +31439,23 @@ class PscCilByteCursor {
         if($value -eq 254){if($at -ge $cursor.Bytes.Length){throw [IO.InvalidDataException]::new('Truncated CIL opcode')};$value=0xfe00 -bor $cursor.Bytes[$at];$at++}
         $r.Opcode=[PscCilByteCursor]::Opcode($value);$width=0
         switch($r.Opcode.OperandType){
-            InlineNone {$width=0}
-            ShortInlineVar {$width=1}
-            ShortInlineI {$width=1}
-            ShortInlineBrTarget {$width=1}
-            InlineVar {$width=2}
-            InlineI {$width=4}
-            InlineBrTarget {$width=4}
-            InlineField {$width=4}
-            InlineMethod {$width=4}
-            InlineType {$width=4}
-            InlineTok {$width=4}
-            InlineSig {$width=4}
-            InlineString {$width=4}
-            ShortInlineR {$width=4}
-            InlineI8 {$width=8}
-            InlineR {$width=8}
-            InlineSwitch {
+            ([Reflection.Emit.OperandType]::InlineNone) {$width=0}
+            ([Reflection.Emit.OperandType]::ShortInlineVar) {$width=1}
+            ([Reflection.Emit.OperandType]::ShortInlineI) {$width=1}
+            ([Reflection.Emit.OperandType]::ShortInlineBrTarget) {$width=1}
+            ([Reflection.Emit.OperandType]::InlineVar) {$width=2}
+            ([Reflection.Emit.OperandType]::InlineI) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineBrTarget) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineField) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineMethod) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineType) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineTok) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineSig) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineString) {$width=4}
+            ([Reflection.Emit.OperandType]::ShortInlineR) {$width=4}
+            ([Reflection.Emit.OperandType]::InlineI8) {$width=8}
+            ([Reflection.Emit.OperandType]::InlineR) {$width=8}
+            ([Reflection.Emit.OperandType]::InlineSwitch) {
                 if($cursor.Bytes.Length-$at -lt 4){throw [IO.InvalidDataException]::new('Truncated switch count')}
                 $count=[BitConverter]::ToInt32($cursor.Bytes,$at)
                 if($count -lt 0 -or [long]$count*4+4 -gt $cursor.Bytes.Length-$at){throw [IO.InvalidDataException]::new('Invalid switch extent')}
@@ -36462,14 +36462,21 @@ function Read-File{
         $size=Read-PscNativeFile $name $data
     }
     if($size -lt 0 -or $size -eq $data.Length){return $null}
-    [char[]]$units=[char[]]::new($size)
+    [int]$from=0
+    if($size -gt 2){if([int]$data[0] -eq 239 -and [int]$data[1] -eq 187 -and [int]$data[2] -eq 191){$from=3}}
+    return ConvertFrom-Utf8 $data $from $size $true
+}
+function ConvertFrom-Utf8{
+    # These bytes, up to $size, as text, or nothing when they are not UTF-8. Where asked, every line ends with one unit.
+    [OutputType([string])]
+    param([byte[]]$data,[int]$from,[int]$size,[bool]$lines)
+    [char[]]$units=[char[]]::new($size-$from)
     [int]$count=0
-    [int]$i=0
-    if($size -gt 2){if([int]$data[0] -eq 239 -and [int]$data[1] -eq 187 -and [int]$data[2] -eq 191){$i=3}}
+    [int]$i=$from
     while($i -lt $size){
         [int]$point=[int]$data[$i]
         $i=$i+1
-        if($point -eq 13 -and $i -lt $size){if([int]$data[$i] -eq 10){continue}}
+        if($lines -and $point -eq 13 -and $i -lt $size){if([int]$data[$i] -eq 10){continue}}
         [int]$rest=0
         if($point -ge 194 -and $point -le 223){$point=$point -band 31;$rest=1}
         elseif($point -ge 224 -and $point -le 239){$point=$point -band 15;$rest=2}
@@ -37164,24 +37171,701 @@ function Get-PatternClass{
     return $shell.Definitions[$count].Type
 }
 
+enum PscNativeSignatureTypeCode{Invalid=0;Void=1;Boolean=2;Char=3;SByte=4;Byte=5;Int16=6;UInt16=7;Int32=8;UInt32=9;Int64=10;UInt64=11;Single=12;Double=13;String=14;Pointer=15;ByReference=16;GenericTypeParameter=19;Array=20;GenericTypeInstance=21;TypedReference=22;IntPtr=24;UIntPtr=25;FunctionPointer=27;Object=28;SZArray=29;GenericMethodParameter=30;RequiredModifier=31;OptionalModifier=32;TypeHandle=64;Sentinel=65;Pinned=69}
+enum PscNativeSignatureKind{Method=0;Field=6;LocalVariables=7;Property=8;MethodSpecification=10}
+enum PscNativeHandleKind{ModuleDefinition=0;TypeReference=1;TypeDefinition=2;FieldDefinition=4;MethodDefinition=6;Parameter=8;InterfaceImplementation=9;MemberReference=10;Constant=11;CustomAttribute=12;DeclarativeSecurityAttribute=14;StandaloneSignature=17;EventDefinition=20;PropertyDefinition=23;MethodImplementation=25;ModuleReference=26;TypeSpecification=27;AssemblyDefinition=32;AssemblyReference=35;AssemblyFile=38;ExportedType=39;ManifestResource=40;GenericParameter=42;MethodSpecification=43;GenericParameterConstraint=44;UserString=112;Blob=113;Guid=114;String=120}
+enum PscNativeMemberReferenceKind{Method=0;Field=1}
+enum PscNativeExceptionRegionKind{Catch=0;Filter=1;Finally=2;Fault=4}
+enum PscNativePEStreamOptions{Default=0;LeaveOpen=1;PrefetchMetadata=2;PrefetchEntireImage=4;IsLoadedImage=8}
+enum PscNativeMethodImplAttributes{IL=0;Native=1;OPTIL=2;Runtime=3;CodeTypeMask=3;Managed=0;Unmanaged=4;ManagedMask=4;NoInlining=8;ForwardRef=16;Synchronized=32;NoOptimization=64;PreserveSig=128;AggressiveInlining=256;InternalCall=4096}
+enum PscNativeMethodAttributes{PrivateScope=0;Private=1;FamANDAssem=2;Assembly=3;Family=4;FamORAssem=5;Public=6;MemberAccessMask=7;Static=16;Final=32;Virtual=64;HideBySig=128;NewSlot=256;VtableLayoutMask=256;Abstract=1024;SpecialName=2048;RTSpecialName=4096;PinvokeImpl=8192}
+enum PscNativeTypeAttributes{NotPublic=0;Public=1;NestedPublic=2;NestedPrivate=3;NestedFamily=4;NestedAssembly=5;NestedFamANDAssem=6;NestedFamORAssem=7;VisibilityMask=7;AutoLayout=0;SequentialLayout=8;ExplicitLayout=16;LayoutMask=24;Interface=32;ClassSemanticsMask=32;Abstract=128;Sealed=256;SpecialName=1024;BeforeFieldInit=1048576}
+enum PscNativeFieldAttributes{PrivateScope=0;Private=1;FamANDAssem=2;Assembly=3;Family=4;FamORAssem=5;Public=6;FieldAccessMask=7;Static=16;InitOnly=32;Literal=64;HasFieldRVA=256;SpecialName=512;PinvokeImpl=8192;HasDefault=32768}
+enum PscNativeBindingFlags{Default=0;IgnoreCase=1;DeclaredOnly=2;Instance=4;Static=8;Public=16;NonPublic=32}
+enum PscNativeOperandType{InlineBrTarget=0;InlineField=1;InlineI=2;InlineI8=3;InlineMethod=4;InlineNone=5;InlinePhi=6;InlineR=7;InlineSig=9;InlineString=10;InlineSwitch=11;InlineTok=12;InlineType=13;InlineVar=14;ShortInlineBrTarget=15;ShortInlineI=16;ShortInlineR=17;ShortInlineVar=18}
+enum PscNativeFlowControl{Branch=0;Break=1;Call=2;Cond_Branch=3;Meta=4;Next=5;Phi=6;Return=7;Throw=8}
+class PscNativeOpCode{
+    # An instruction of CIL: its name, its one or two bytes as a number, what follows it and where it leads.
+    [string]$Name
+    [int]$Value
+    [PscNativeOperandType]$OperandType
+    [PscNativeFlowControl]$FlowControl
+    # What the field of [Reflection.Emit.OpCodes] gives that .NET keeps this one in.
+    [PscNativeOpCode] GetValue([object]$from){return $this}
+}
+class PscNativeOpCodes{
+    # What [Reflection.Emit.OpCodes] is in a program of the prompt's compiler: name, number, operand and flow of each
+    # instruction, as .NET lists them.
+    hidden static [string]$Table='nop 0 5 5;break 1 5 1;ldarg.0 2 5 5;ldarg.1 3 5 5;ldarg.2 4 5 5;ldarg.3 5 5 5;ldloc.0 6 5 5;ldloc.1 7 5 5;ldloc.2 8 5 5;ldloc.3 9 5 5;stloc.0 10 5 5;'+
+        'stloc.1 11 5 5;stloc.2 12 5 5;stloc.3 13 5 5;ldarg.s 14 18 5;ldarga.s 15 18 5;starg.s 16 18 5;ldloc.s 17 18 5;ldloca.s 18 18 5;stloc.s 19 18 5;'+
+        'ldnull 20 5 5;ldc.i4.m1 21 5 5;ldc.i4.0 22 5 5;ldc.i4.1 23 5 5;ldc.i4.2 24 5 5;ldc.i4.3 25 5 5;ldc.i4.4 26 5 5;ldc.i4.5 27 5 5;ldc.i4.6 28 5 5;'+
+        'ldc.i4.7 29 5 5;ldc.i4.8 30 5 5;ldc.i4.s 31 16 5;ldc.i4 32 2 5;ldc.i8 33 3 5;ldc.r4 34 17 5;ldc.r8 35 7 5;dup 37 5 5;pop 38 5 5;jmp 39 4 2;call 40 4 2;'+
+        'calli 41 9 2;ret 42 5 7;br.s 43 15 0;brfalse.s 44 15 3;brtrue.s 45 15 3;beq.s 46 15 3;bge.s 47 15 3;bgt.s 48 15 3;ble.s 49 15 3;blt.s 50 15 3;'+
+        'bne.un.s 51 15 3;bge.un.s 52 15 3;bgt.un.s 53 15 3;ble.un.s 54 15 3;blt.un.s 55 15 3;br 56 0 0;brfalse 57 0 3;brtrue 58 0 3;beq 59 0 3;bge 60 0 3;'+
+        'bgt 61 0 3;ble 62 0 3;blt 63 0 3;bne.un 64 0 3;bge.un 65 0 3;bgt.un 66 0 3;ble.un 67 0 3;blt.un 68 0 3;switch 69 11 3;ldind.i1 70 5 5;ldind.u1 71 5 5;'+
+        'ldind.i2 72 5 5;ldind.u2 73 5 5;ldind.i4 74 5 5;ldind.u4 75 5 5;ldind.i8 76 5 5;ldind.i 77 5 5;ldind.r4 78 5 5;ldind.r8 79 5 5;ldind.ref 80 5 5;'+
+        'stind.ref 81 5 5;stind.i1 82 5 5;stind.i2 83 5 5;stind.i4 84 5 5;stind.i8 85 5 5;stind.r4 86 5 5;stind.r8 87 5 5;add 88 5 5;sub 89 5 5;mul 90 5 5;'+
+        'div 91 5 5;div.un 92 5 5;rem 93 5 5;rem.un 94 5 5;and 95 5 5;or 96 5 5;xor 97 5 5;shl 98 5 5;shr 99 5 5;shr.un 100 5 5;neg 101 5 5;not 102 5 5;'+
+        'conv.i1 103 5 5;conv.i2 104 5 5;conv.i4 105 5 5;conv.i8 106 5 5;conv.r4 107 5 5;conv.r8 108 5 5;conv.u4 109 5 5;conv.u8 110 5 5;callvirt 111 4 2;'+
+        'cpobj 112 13 5;ldobj 113 13 5;ldstr 114 10 5;newobj 115 4 2;castclass 116 13 5;isinst 117 13 5;conv.r.un 118 5 5;unbox 121 13 5;throw 122 5 8;'+
+        'ldfld 123 1 5;ldflda 124 1 5;stfld 125 1 5;ldsfld 126 1 5;ldsflda 127 1 5;stsfld 128 1 5;stobj 129 13 5;conv.ovf.i1.un 130 5 5;conv.ovf.i2.un 131 5 5;'+
+        'conv.ovf.i4.un 132 5 5;conv.ovf.i8.un 133 5 5;conv.ovf.u1.un 134 5 5;conv.ovf.u2.un 135 5 5;conv.ovf.u4.un 136 5 5;conv.ovf.u8.un 137 5 5;'+
+        'conv.ovf.i.un 138 5 5;conv.ovf.u.un 139 5 5;box 140 13 5;newarr 141 13 5;ldlen 142 5 5;ldelema 143 13 5;ldelem.i1 144 5 5;ldelem.u1 145 5 5;'+
+        'ldelem.i2 146 5 5;ldelem.u2 147 5 5;ldelem.i4 148 5 5;ldelem.u4 149 5 5;ldelem.i8 150 5 5;ldelem.i 151 5 5;ldelem.r4 152 5 5;ldelem.r8 153 5 5;'+
+        'ldelem.ref 154 5 5;stelem.i 155 5 5;stelem.i1 156 5 5;stelem.i2 157 5 5;stelem.i4 158 5 5;stelem.i8 159 5 5;stelem.r4 160 5 5;stelem.r8 161 5 5;'+
+        'stelem.ref 162 5 5;ldelem 163 13 5;stelem 164 13 5;unbox.any 165 13 5;conv.ovf.i1 179 5 5;conv.ovf.u1 180 5 5;conv.ovf.i2 181 5 5;conv.ovf.u2 182 5 5;'+
+        'conv.ovf.i4 183 5 5;conv.ovf.u4 184 5 5;conv.ovf.i8 185 5 5;conv.ovf.u8 186 5 5;refanyval 194 13 5;ckfinite 195 5 5;mkrefany 198 13 5;ldtoken 208 12 5;'+
+        'conv.u2 209 5 5;conv.u1 210 5 5;conv.i 211 5 5;conv.ovf.i 212 5 5;conv.ovf.u 213 5 5;add.ovf 214 5 5;add.ovf.un 215 5 5;mul.ovf 216 5 5;'+
+        'mul.ovf.un 217 5 5;sub.ovf 218 5 5;sub.ovf.un 219 5 5;endfinally 220 5 7;leave 221 0 0;leave.s 222 15 0;stind.i 223 5 5;conv.u 224 5 5;prefix7 248 5 4;'+
+        'prefix6 249 5 4;prefix5 250 5 4;prefix4 251 5 4;prefix3 252 5 4;prefix2 253 5 4;prefix1 254 5 4;prefixref 255 5 4;arglist 65024 5 5;ceq 65025 5 5;'+
+        'cgt 65026 5 5;cgt.un 65027 5 5;clt 65028 5 5;clt.un 65029 5 5;ldftn 65030 4 5;ldvirtftn 65031 4 5;ldarg 65033 14 5;ldarga 65034 14 5;starg 65035 14 5;'+
+        'ldloc 65036 14 5;ldloca 65037 14 5;stloc 65038 14 5;localloc 65039 5 5;endfilter 65041 5 7;unaligned. 65042 16 4;volatile. 65043 5 4;tail. 65044 5 4;'+
+        'initobj 65045 13 5;constrained. 65046 13 4;cpblk 65047 5 5;initblk 65048 5 5;rethrow 65050 5 8;sizeof 65052 13 5;refanytype 65053 5 5;'+
+        'readonly. 65054 5 4;'
+    static [PscNativeOpCode[]] GetFields([int]$flags){
+        [string]$text=[PscNativeOpCodes]::Table
+        [int]$count=0
+        for([int]$i=0;$i -lt $text.Length;$i++){if([int]$text[$i] -eq 59){$count++}}
+        [PscNativeOpCode[]]$all=[PscNativeOpCode[]]::new($count)
+        [int]$at=0
+        for([int]$i=0;$i -lt $count;$i++){
+            [int]$from=$at
+            while([int]$text[$at] -ne 32){$at++}
+            [PscNativeOpCode]$code=[PscNativeOpCode]::new()
+            $code.Name=Get-Part $text $from ($at-$from)
+            [int[]]$numbers=[int[]]::new(3)
+            for([int]$k=0;$k -lt 3;$k++){
+                $at++
+                while([int]$text[$at] -ge 48 -and [int]$text[$at] -le 57){$numbers[$k]=10*$numbers[$k]+[int]$text[$at]-48;$at++}
+            }
+            $code.Value=$numbers[0];$code.OperandType=$numbers[1];$code.FlowControl=$numbers[2]
+            $all[$i]=$code
+            $at++
+        }
+        return $all
+    }
+}
+class PscNativeHandle{
+    # What every kind of handle of [Reflection.Metadata] is in a program of the prompt's compiler: the table, or the heap, and
+    # the row, or the place. The one that reads it refuses the wrong kind.
+    [PscNativeHandleKind]$Kind
+    [int]$Row
+    PscNativeHandle(){}
+    PscNativeHandle([PscNativeHandleKind]$kind,[int]$row){$this.Kind=$kind;$this.Row=$row}
+    [bool] get_IsNil(){return $this.Row -eq 0}
+    [bool] Equals([object]$other){
+        [PscNativeHandle]$same=$other
+        return $this.Kind -eq $same.Kind -and $this.Row -eq $same.Row
+    }
+}
+class PscNativeMetadataTokens{
+    static [int] GetToken([PscNativeHandle]$handle){return ([int]$handle.Kind -shl 24) -bor $handle.Row}
+    static [PscNativeHandle] Handle([int]$token){return [PscNativeHandle]::new(($token -shr 24) -band 255,$token -band 0xffffff)}
+    static [PscNativeHandle] EntityHandle([int]$token){return [PscNativeMetadataTokens]::Handle($token)}
+    static [PscNativeHandle] TypeDefinitionHandle([int]$row){return [PscNativeHandle]::new([PscNativeHandleKind]::TypeDefinition,$row)}
+    static [PscNativeHandle] MethodDefinitionHandle([int]$row){return [PscNativeHandle]::new([PscNativeHandleKind]::MethodDefinition,$row)}
+    static [PscNativeHandle] FieldDefinitionHandle([int]$row){return [PscNativeHandle]::new([PscNativeHandleKind]::FieldDefinition,$row)}
+    static [PscNativeHandle] UserStringHandle([int]$at){return [PscNativeHandle]::new([PscNativeHandleKind]::UserString,$at)}
+}
+class PscNativeGuid{
+    [long]$First
+    [long]$Second
+    [bool] Equals([object]$other){
+        [PscNativeGuid]$same=$other
+        return $this.First -eq $same.First -and $this.Second -eq $same.Second
+    }
+}
+class PscNativeSignatureHeader{
+    # The first byte of a signature.
+    [int]$RawValue
+    [PscNativeSignatureKind] get_Kind(){
+        [int]$kind=$this.RawValue -band 15
+        if($kind -le 5 -or $kind -eq 9){return [PscNativeSignatureKind]::Method}
+        return $kind
+    }
+    [bool] get_IsGeneric(){return ($this.RawValue -band 16) -ne 0}
+    [bool] get_IsInstance(){return ($this.RawValue -band 32) -ne 0}
+}
+class PscNativeBlobReader{
+    # What [Reflection.Metadata.BlobReader] is in a program of the prompt's compiler. That one is a value, so whoever keeps a
+    # copy of this one sees it move on.
+    hidden [byte[]]$Bytes
+    hidden [int]$At
+    hidden [int]$End
+    PscNativeBlobReader([byte[]]$bytes,[int]$from,[int]$size){
+        if($from -lt 0 -or $size -lt 0 -or $from -gt $bytes.Length-$size){throw [BadImageFormatException]::new('A blob ends outside its heap.')}
+        $this.Bytes=$bytes;$this.At=$from;$this.End=$from+$size
+    }
+    [int] get_RemainingBytes(){return $this.End-$this.At}
+    [byte] ReadByte(){
+        if($this.At -ge $this.End){throw [BadImageFormatException]::new('Read out of bounds.')}
+        [byte]$value=$this.Bytes[$this.At]
+        $this.At++
+        return $value
+    }
+    [int] ReadCompressedInteger(){
+        [int]$first=[int]$this.ReadByte()
+        if(($first -band 128) -eq 0){return $first}
+        if(($first -band 64) -eq 0){return (($first -band 63) -shl 8) -bor [int]$this.ReadByte()}
+        if(($first -band 32) -ne 0){throw [BadImageFormatException]::new('Invalid compressed integer.')}
+        [int]$value=$first -band 31
+        for([int]$i=0;$i -lt 3;$i++){$value=($value -shl 8) -bor [int]$this.ReadByte()}
+        return $value
+    }
+    [PscNativeHandle] ReadTypeHandle(){
+        [int]$value=$this.ReadCompressedInteger()
+        [int[]]$kinds=[int[]]@(2,1,27,0)
+        if(($value -band 3) -eq 3){return [PscNativeHandle]::new()}
+        return [PscNativeHandle]::new($kinds[$value -band 3],$value -shr 2)
+    }
+    [PscNativeSignatureHeader] ReadSignatureHeader(){
+        [PscNativeSignatureHeader]$header=[PscNativeSignatureHeader]::new()
+        $header.RawValue=[int]$this.ReadByte()
+        return $header
+    }
+}
+class PscNativeTypeLayout{
+    [int]$Size
+    [int]$PackingSize
+    [bool] get_IsDefault(){return $this.Size -eq 0 -and $this.PackingSize -eq 0}
+}
+class PscNativeModuleDefinition{
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Mvid
+}
+class PscNativeAssemblyDefinition{
+    [PscNativeHandle]$Name
+}
+class PscNativeStandaloneSignature{
+    [PscNativeHandle]$Signature
+}
+class PscNativeInterfaceImplementation{
+    [PscNativeHandle]$Interface
+}
+class PscNativeTypeReference{
+    [PscNativeHandle]$ResolutionScope
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Namespace
+}
+class PscNativeMemberReference{
+    hidden [PscNativeMetadataReader]$Reader
+    [PscNativeHandle]$Parent
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Signature
+    [PscNativeMemberReferenceKind] GetKind(){
+        if($this.Reader.GetBlobReader($this.Signature).ReadSignatureHeader().get_Kind() -eq [PscNativeSignatureKind]::Field){return [PscNativeMemberReferenceKind]::Field}
+        return [PscNativeMemberReferenceKind]::Method
+    }
+}
+class PscNativeFieldDefinition{
+    hidden [PscNativeMetadataReader]$Reader
+    hidden [int]$Row
+    [PscNativeFieldAttributes]$Attributes
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Signature
+    [PscNativeHandle] GetDeclaringType(){return $this.Reader.Owner(4,$this.Row)}
+    [int] GetOffset(){
+        [int]$at=$this.Reader.Find(16,1,$this.Row)
+        if($at -eq 0){return -1}
+        return $this.Reader.Cell(16,$at,0)
+    }
+    [int] GetRelativeVirtualAddress(){
+        [int]$at=$this.Reader.Find(29,1,$this.Row)
+        if($at -eq 0){return 0}
+        return $this.Reader.Cell(29,$at,0)
+    }
+}
+class PscNativeMethodDefinition{
+    hidden [PscNativeMetadataReader]$Reader
+    hidden [int]$Row
+    [int]$RelativeVirtualAddress
+    [PscNativeMethodImplAttributes]$ImplAttributes
+    [PscNativeMethodAttributes]$Attributes
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Signature
+    [PscNativeHandle] GetDeclaringType(){return $this.Reader.Owner(6,$this.Row)}
+}
+class PscNativeTypeDefinition{
+    hidden [PscNativeMetadataReader]$Reader
+    hidden [int]$Row
+    [PscNativeTypeAttributes]$Attributes
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Namespace
+    [PscNativeHandle]$BaseType
+    [PscNativeHandle] GetDeclaringType(){
+        [int]$at=$this.Reader.Find(41,0,$this.Row)
+        if($at -eq 0){return [PscNativeHandle]::new([PscNativeHandleKind]::TypeDefinition,0)}
+        return [PscNativeHandle]::new([PscNativeHandleKind]::TypeDefinition,$this.Reader.Cell(41,$at,1))
+    }
+    [PscNativeTypeLayout] GetLayout(){
+        [PscNativeTypeLayout]$layout=[PscNativeTypeLayout]::new()
+        [int]$at=$this.Reader.Find(15,2,$this.Row)
+        if($at -ne 0){$layout.PackingSize=$this.Reader.Cell(15,$at,0);$layout.Size=$this.Reader.Cell(15,$at,1)}
+        return $layout
+    }
+    [PscNativeHandle[]] GetFields(){return $this.Reader.Members(4,$this.Row)}
+    [PscNativeHandle[]] GetMethods(){return $this.Reader.Members(6,$this.Row)}
+    [PscNativeHandle[]] GetInterfaceImplementations(){return $this.Reader.Those(9,0,$this.Row)}
+    [PscNativeHandle[]] GetGenericParameters(){return $this.Reader.Those(42,2,$this.Row -shl 1)}
+}
+class PscNativeMetadataReader{
+    # What [Reflection.Metadata.MetadataReader] is in a program of the prompt's compiler: the tables and heaps of ECMA-335.
+    # The columns of each table, in the order of their numbers. 2 and 4 are bytes, S a name, G an identity, B a blob, # and two
+    # digits a row of that table, and a small letter one of the ways to name a row of several tables.
+    hidden static [string]$Columns='2SGGG;lSS;4SSa#04#06;#04;2SB;#06;422SB#08;#08;22S;#02a;fSB;2bB;ckB;dB;2eB;24#02;4#04;B;#02#14;#14;2Sa;'+
+        '#02#17;#17;2SB;2#06g;#02hh;S;B;2iS#1A;4#04;44;4;422224BSS;4;444;22224BSSB;4#23;444#23;4SB;44SSj;44Sj;#02#02;22mS;hB;#2Aa;'
+    # How many bits say which table, and the tables.
+    hidden static [string]$Ways='a202011B;b2040817;c506040102080900000E1714111A1B20232627282A2C2B;d10408;e2020620;f302011A061B;g11417;h1060A;i10406;'+
+        'j2262327;k30000060A;l2001A2301;m10206;'
+    hidden [byte[]]$Bytes
+    hidden [int]$Strings
+    hidden [int]$UserStrings
+    hidden [int]$Guids
+    hidden [int]$Blobs
+    hidden [int]$End
+    # Of each table the rows, where it starts, how long a row is, and of each column its letter, where it stands and how wide it is.
+    hidden [int[]]$Rows=[int[]]::new(64)
+    hidden [int[]]$Starts=[int[]]::new(64)
+    hidden [int[]]$Sizes=[int[]]::new(64)
+    hidden [int[]]$Letters=[int[]]::new(640)
+    hidden [int[]]$Places=[int[]]::new(640)
+    hidden [int[]]$Widths=[int[]]::new(640)
+    PscNativeMetadataReader([byte[]]$bytes,[int]$from,[int]$size){
+        $this.Bytes=$bytes;$this.End=$from+$size
+        if($from -lt 0 -or $size -lt 20 -or $from -gt $bytes.Length-$size){throw [BadImageFormatException]::new('The metadata ends outside the image.')}
+        if([BitConverter]::ToInt32($bytes,$from) -ne 0x424A5342){throw [BadImageFormatException]::new('Missing metadata signature.')}
+        [int]$at=$from+16+[BitConverter]::ToInt32($bytes,$from+12)
+        [int]$count=[BitConverter]::ToUInt16($bytes,$at+2)
+        $at=$at+4
+        [int]$tables=0
+        for([int]$i=0;$i -lt $count;$i++){
+            [int]$start=$from+[BitConverter]::ToInt32($bytes,$at)
+            $at=$at+8
+            [string]$name=''
+            while([int]$bytes[$at] -ne 0){$name=$name+[string][char]$bytes[$at];$at++}
+            $at=$at+4-(($at-$from) -band 3)
+            if($name -ceq '#~' -or $name -ceq '#-'){$tables=$start}
+            if($name -ceq '#Strings'){$this.Strings=$start}
+            if($name -ceq '#US'){$this.UserStrings=$start}
+            if($name -ceq '#GUID'){$this.Guids=$start}
+            if($name -ceq '#Blob'){$this.Blobs=$start}
+        }
+        if($tables -eq 0){throw [BadImageFormatException]::new('Missing metadata tables.')}
+        $this.Measure($tables)
+    }
+    hidden [void] Measure([int]$tables){
+        [byte[]]$data=$this.Bytes
+        [int]$heaps=[int]$data[$tables+6]
+        [int]$at=$tables+24
+        for([int]$table=0;$table -lt 64;$table++){
+            [int]$held=[int]$data[$tables+8+($table -shr 3)]
+            if((($held -shr ($table -band 7)) -band 1) -eq 0){continue}
+            if($table -gt 44){throw [NotSupportedException]::new('Unknown metadata table.')}
+            $this.Rows[$table]=[BitConverter]::ToInt32($data,$at)
+            if($this.Rows[$table] -lt 0 -or $this.Rows[$table] -gt 0xffffff){throw [BadImageFormatException]::new('Too many metadata rows.')}
+            $at=$at+4
+        }
+        [string]$text=[PscNativeMetadataReader]::Columns
+        [int]$read=0
+        for([int]$table=0;$table -le 44;$table++){
+            [int]$column=10*$table
+            [int]$place=0
+            while([int]$text[$read] -ne 59){
+                [int]$letter=[int]$text[$read]
+                [int]$width=2
+                $read++
+                if($letter -eq 52){$width=4}
+                elseif($letter -eq 83){if(($heaps -band 1) -ne 0){$width=4}}
+                elseif($letter -eq 71){if(($heaps -band 2) -ne 0){$width=4}}
+                elseif($letter -eq 66){if(($heaps -band 4) -ne 0){$width=4}}
+                elseif($letter -eq 35){
+                    if($this.Rows[[PscNativeMetadataReader]::Pair($text,$read)] -gt 65535){$width=4}
+                    $read=$read+2
+                }
+                elseif($letter -ge 97){if($this.Most($letter)){$width=4}}
+                $this.Letters[$column]=$letter;$this.Places[$column]=$place;$this.Widths[$column]=$width
+                $place=$place+$width
+                $column++
+            }
+            $read++
+            $this.Starts[$table]=$at;$this.Sizes[$table]=$place
+            if([long]$this.Rows[$table]*[long]$place -gt [long]($this.End-$at)){throw [BadImageFormatException]::new('A metadata table ends outside the metadata.')}
+            $at=$at+$this.Rows[$table]*$place
+        }
+    }
+    hidden static [int] Pair([string]$text,[int]$at){
+        # Two digits of base 16.
+        [int]$value=0
+        for([int]$i=0;$i -lt 2;$i++){
+            [int]$digit=[int]$text[$at+$i]-48
+            if($digit -gt 9){$digit=$digit-7}
+            $value=16*$value+$digit
+        }
+        return $value
+    }
+    hidden static [int] Way([int]$letter){
+        [string]$text=[PscNativeMetadataReader]::Ways
+        [int]$at=0
+        while([int]$text[$at] -ne $letter){while([int]$text[$at] -ne 59){$at++};$at++}
+        return $at+1
+    }
+    hidden [bool] Most([int]$letter){
+        # Whether one of these tables has more rows than two bytes can name beside the bits that say which table.
+        [string]$text=[PscNativeMetadataReader]::Ways
+        [int]$at=[PscNativeMetadataReader]::Way($letter)
+        [int]$room=65536 -shr ([int]$text[$at]-48)
+        $at++
+        while([int]$text[$at] -ne 59){
+            if($this.Rows[[PscNativeMetadataReader]::Pair($text,$at)] -ge $room){return $true}
+            $at=$at+2
+        }
+        return $false
+    }
+    hidden [int] Cell([int]$table,[int]$row,[int]$column){
+        if($row -lt 1 -or $row -gt $this.Rows[$table]){throw [BadImageFormatException]::new('There is no such metadata row.')}
+        [int]$at=$this.Starts[$table]+($row-1)*$this.Sizes[$table]+$this.Places[10*$table+$column]
+        if($this.Widths[10*$table+$column] -eq 2){return [int]$this.Bytes[$at] -bor ([int]$this.Bytes[$at+1] -shl 8)}
+        return [BitConverter]::ToInt32($this.Bytes,$at)
+    }
+    hidden [PscNativeHandle] Refer([int]$table,[int]$row,[int]$column){
+        [int]$value=$this.Cell($table,$row,$column)
+        [int]$letter=$this.Letters[10*$table+$column]
+        if($letter -eq 83){return [PscNativeHandle]::new([PscNativeHandleKind]::String,$value)}
+        if($letter -eq 71){return [PscNativeHandle]::new([PscNativeHandleKind]::Guid,$value)}
+        if($letter -eq 66){return [PscNativeHandle]::new([PscNativeHandleKind]::Blob,$value)}
+        [string]$text=[PscNativeMetadataReader]::Ways
+        [int]$at=[PscNativeMetadataReader]::Way($letter)
+        [int]$bits=[int]$text[$at]-48
+        [int]$which=$value -band ((1 -shl $bits)-1)
+        $at=$at+1+2*$which
+        return [PscNativeHandle]::new([PscNativeMetadataReader]::Pair($text,$at),($value -shr $bits) -band 0xffffff)
+    }
+    hidden [int] Open([PscNativeHandle]$handle,[int]$table){
+        if([int]$handle.Kind -ne $table){throw [InvalidCastException]::new('This handle belongs to another table.')}
+        return $handle.Row
+    }
+    hidden [int] Find([int]$table,[int]$column,[int]$value){
+        # The row that says this in its column, or 0.
+        for([int]$i=1;$i -le $this.Rows[$table];$i++){if($this.Cell($table,$i,$column) -eq $value){return $i}}
+        return 0
+    }
+    hidden [PscNativeHandle[]] Those([int]$table,[int]$column,[int]$value){
+        [int]$count=0
+        for([int]$i=1;$i -le $this.Rows[$table];$i++){if($this.Cell($table,$i,$column) -eq $value){$count++}}
+        [PscNativeHandle[]]$all=[PscNativeHandle[]]::new($count)
+        $count=0
+        for([int]$i=1;$i -le $this.Rows[$table];$i++){if($this.Cell($table,$i,$column) -eq $value){$all[$count]=[PscNativeHandle]::new($table,$i);$count++}}
+        return $all
+    }
+    hidden [int] First([int]$table,[int]$type){
+        # Where the fields or the methods of a type start. Those of the next type end them.
+        if($type -gt $this.Rows[2]){return $this.Rows[$table]+1}
+        [int]$column=4
+        if($table -eq 6){$column=5}
+        return $this.Cell(2,$type,$column)
+    }
+    hidden [PscNativeHandle[]] Members([int]$table,[int]$type){
+        [int]$from=$this.First($table,$type)
+        [int]$count=$this.First($table,$type+1)-$from
+        if($count -lt 0){throw [BadImageFormatException]::new('The members of a type are out of order.')}
+        [PscNativeHandle[]]$all=[PscNativeHandle[]]::new($count)
+        for([int]$i=0;$i -lt $count;$i++){$all[$i]=[PscNativeHandle]::new($table,$from+$i)}
+        return $all
+    }
+    hidden [PscNativeHandle] Owner([int]$table,[int]$row){
+        # The last type whose members start at or before this one.
+        [int]$low=1
+        [int]$high=$this.Rows[2]
+        while($low -lt $high){
+            [int]$half=($low+$high+1) -shr 1
+            if($this.First($table,$half) -le $row){$low=$half}else{$high=$half-1}
+        }
+        return [PscNativeHandle]::new([PscNativeHandleKind]::TypeDefinition,$low)
+    }
+    hidden [PscNativeHandle[]] Every([int]$table){
+        [PscNativeHandle[]]$all=[PscNativeHandle[]]::new($this.Rows[$table])
+        for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=[PscNativeHandle]::new($table,$i+1)}
+        return $all
+    }
+    [bool] get_IsAssembly(){return $this.Rows[32] -eq 1}
+    [PscNativeHandle[]] get_TypeDefinitions(){return $this.Every(2)}
+    [PscNativeHandle[]] get_MethodDefinitions(){return $this.Every(6)}
+    [PscNativeHandle[]] get_FieldDefinitions(){return $this.Every(4)}
+    [PscNativeModuleDefinition] GetModuleDefinition(){
+        [PscNativeModuleDefinition]$made=[PscNativeModuleDefinition]::new()
+        $made.Name=$this.Refer(0,1,1);$made.Mvid=$this.Refer(0,1,2)
+        return $made
+    }
+    [PscNativeAssemblyDefinition] GetAssemblyDefinition(){
+        [PscNativeAssemblyDefinition]$made=[PscNativeAssemblyDefinition]::new()
+        $made.Name=$this.Refer(32,1,7)
+        return $made
+    }
+    [PscNativeTypeReference] GetTypeReference([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,1)
+        [PscNativeTypeReference]$made=[PscNativeTypeReference]::new()
+        $made.ResolutionScope=$this.Refer(1,$row,0);$made.Name=$this.Refer(1,$row,1);$made.Namespace=$this.Refer(1,$row,2)
+        return $made
+    }
+    [PscNativeTypeDefinition] GetTypeDefinition([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,2)
+        [PscNativeTypeDefinition]$made=[PscNativeTypeDefinition]::new()
+        $made.Reader=$this;$made.Row=$row
+        $made.Attributes=$this.Cell(2,$row,0);$made.Name=$this.Refer(2,$row,1);$made.Namespace=$this.Refer(2,$row,2);$made.BaseType=$this.Refer(2,$row,3)
+        return $made
+    }
+    [PscNativeFieldDefinition] GetFieldDefinition([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,4)
+        [PscNativeFieldDefinition]$made=[PscNativeFieldDefinition]::new()
+        $made.Reader=$this;$made.Row=$row
+        $made.Attributes=$this.Cell(4,$row,0);$made.Name=$this.Refer(4,$row,1);$made.Signature=$this.Refer(4,$row,2)
+        return $made
+    }
+    [PscNativeMethodDefinition] GetMethodDefinition([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,6)
+        [PscNativeMethodDefinition]$made=[PscNativeMethodDefinition]::new()
+        $made.Reader=$this;$made.Row=$row
+        $made.RelativeVirtualAddress=$this.Cell(6,$row,0);$made.ImplAttributes=$this.Cell(6,$row,1);$made.Attributes=$this.Cell(6,$row,2)
+        $made.Name=$this.Refer(6,$row,3);$made.Signature=$this.Refer(6,$row,4)
+        return $made
+    }
+    [PscNativeInterfaceImplementation] GetInterfaceImplementation([PscNativeHandle]$handle){
+        [PscNativeInterfaceImplementation]$made=[PscNativeInterfaceImplementation]::new()
+        $made.Interface=$this.Refer(9,$this.Open($handle,9),1)
+        return $made
+    }
+    [PscNativeMemberReference] GetMemberReference([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,10)
+        [PscNativeMemberReference]$made=[PscNativeMemberReference]::new()
+        $made.Reader=$this
+        $made.Parent=$this.Refer(10,$row,0);$made.Name=$this.Refer(10,$row,1);$made.Signature=$this.Refer(10,$row,2)
+        return $made
+    }
+    [PscNativeStandaloneSignature] GetStandaloneSignature([PscNativeHandle]$handle){
+        [PscNativeStandaloneSignature]$made=[PscNativeStandaloneSignature]::new()
+        $made.Signature=$this.Refer(17,$this.Open($handle,17),0)
+        return $made
+    }
+    [string] GetString([PscNativeHandle]$handle){
+        [int]$from=$this.Strings+$this.Open($handle,120)
+        [int]$to=$from
+        while($to -lt $this.End -and [int]$this.Bytes[$to] -ne 0){$to++}
+        [string]$text=ConvertFrom-Utf8 $this.Bytes $from $to $false
+        if($null -eq $text){throw [BadImageFormatException]::new('A name is not UTF-8.')}
+        return $text
+    }
+    [PscNativeBlobReader] GetBlobReader([PscNativeHandle]$handle){return $this.Blob($this.Blobs+$this.Open($handle,113))}
+    hidden [PscNativeBlobReader] Blob([int]$at){
+        # Its length stands in front.
+        [PscNativeBlobReader]$front=[PscNativeBlobReader]::new($this.Bytes,$at,$this.End-$at)
+        [int]$size=$front.ReadCompressedInteger()
+        return [PscNativeBlobReader]::new($this.Bytes,$front.At,$size)
+    }
+    [string] GetUserString([PscNativeHandle]$handle){
+        # Units of two bytes, and one byte more that says whether any needs care.
+        [PscNativeBlobReader]$blob=$this.Blob($this.UserStrings+$this.Open($handle,112))
+        [char[]]$units=[char[]]::new($blob.get_RemainingBytes() -shr 1)
+        for([int]$i=0;$i -lt $units.Length;$i++){
+            [int]$low=[int]$blob.ReadByte()
+            $units[$i]=[char]($low -bor ([int]$blob.ReadByte() -shl 8))
+        }
+        return [string]::new($units)
+    }
+    [PscNativeGuid] GetGuid([PscNativeHandle]$handle){
+        [PscNativeGuid]$made=[PscNativeGuid]::new()
+        [int]$row=$this.Open($handle,114)
+        if($row -eq 0){return $made}
+        [int]$at=$this.Guids+16*($row-1)
+        $made.First=[BitConverter]::ToInt64($this.Bytes,$at);$made.Second=[BitConverter]::ToInt64($this.Bytes,$at+8)
+        return $made
+    }
+}
+class PscNativeExceptionRegion{
+    [PscNativeExceptionRegionKind]$Kind
+    [int]$TryOffset
+    [int]$TryLength
+    [int]$HandlerOffset
+    [int]$HandlerLength
+    [PscNativeHandle]$CatchType
+    [int]$FilterOffset=-1
+}
+class PscNativeMethodBodyBlock{
+    # A method body as ECMA-335 II.25.4 has it: a small or a large header, the instructions and what is guarded.
+    hidden [byte[]]$Code
+    [int]$MaxStack=8
+    [bool]$LocalVariablesInitialized
+    [PscNativeHandle]$LocalSignature=[PscNativeHandle]::new([PscNativeHandleKind]::StandaloneSignature,0)
+    [PscNativeExceptionRegion[]]$ExceptionRegions=[PscNativeExceptionRegion[]]::new(0)
+    [byte[]] GetILBytes(){return $this.Code}
+    PscNativeMethodBodyBlock([byte[]]$bytes,[int]$at){
+        [int]$first=[int]$bytes[$at]
+        [int]$size=$first -shr 2
+        [int]$from=$at+1
+        [bool]$more=$false
+        if(($first -band 3) -eq 3){
+            [int]$flags=[BitConverter]::ToUInt16($bytes,$at)
+            $this.MaxStack=[BitConverter]::ToUInt16($bytes,$at+2)
+            $size=[BitConverter]::ToInt32($bytes,$at+4)
+            [int]$token=[BitConverter]::ToInt32($bytes,$at+8)
+            if($token -ne 0){$this.LocalSignature=[PscNativeMetadataTokens]::Handle($token)}
+            $this.LocalVariablesInitialized=($flags -band 16) -ne 0
+            $more=($flags -band 8) -ne 0
+            $from=$at+4*($flags -shr 12)
+        }
+        elseif(($first -band 3) -ne 2){throw [BadImageFormatException]::new('Unknown method header.')}
+        if($size -lt 0 -or $size -gt $bytes.Length-$from){throw [BadImageFormatException]::new('A method ends outside the image.')}
+        $this.Code=[byte[]]::new($size)
+        [Array]::Copy($bytes,$from,$this.Code,0,$size)
+        if($more){$this.Read($bytes,$from+$size)}
+    }
+    hidden [void] Read([byte[]]$bytes,[int]$at){
+        $at=($at+3) -band (-4)
+        [int]$kind=[int]$bytes[$at]
+        if(($kind -band 63) -ne 1){throw [NotSupportedException]::new('Unknown method data.')}
+        [bool]$wide=($kind -band 64) -ne 0
+        [int]$size=[int]$bytes[$at+1]
+        [int]$one=12
+        if($wide){$size=([BitConverter]::ToInt32($bytes,$at) -shr 8) -band 0xffffff;$one=24}
+        [int]$count=($size-4-($size-4)%$one)/$one
+        $this.ExceptionRegions=[PscNativeExceptionRegion[]]::new($count)
+        for([int]$i=0;$i -lt $count;$i++){
+            [int]$from=$at+4+$one*$i
+            [PscNativeExceptionRegion]$region=[PscNativeExceptionRegion]::new()
+            [int]$last=0
+            if($wide){
+                $region.Kind=[BitConverter]::ToInt32($bytes,$from)
+                $region.TryOffset=[BitConverter]::ToInt32($bytes,$from+4);$region.TryLength=[BitConverter]::ToInt32($bytes,$from+8)
+                $region.HandlerOffset=[BitConverter]::ToInt32($bytes,$from+12);$region.HandlerLength=[BitConverter]::ToInt32($bytes,$from+16)
+                $last=[BitConverter]::ToInt32($bytes,$from+20)
+            }else{
+                $region.Kind=[BitConverter]::ToUInt16($bytes,$from)
+                $region.TryOffset=[BitConverter]::ToUInt16($bytes,$from+2);$region.TryLength=[int]$bytes[$from+4]
+                $region.HandlerOffset=[BitConverter]::ToUInt16($bytes,$from+5);$region.HandlerLength=[int]$bytes[$from+7]
+                $last=[BitConverter]::ToInt32($bytes,$from+8)
+            }
+            $region.CatchType=[PscNativeHandle]::new()
+            if($region.Kind -eq [PscNativeExceptionRegionKind]::Catch){$region.CatchType=[PscNativeMetadataTokens]::Handle($last)}
+            if($region.Kind -eq [PscNativeExceptionRegionKind]::Filter){$region.FilterOffset=$last}
+            $this.ExceptionRegions[$i]=$region
+        }
+    }
+}
+class PscNativeFile{
+    # What [IO.File] is in a program of the prompt's compiler, as far as an image needs it.
+    static [byte[]] ReadAllBytes([string]$path){
+        [byte[]]$name=Get-Utf8 $path
+        [byte[]]$data=[byte[]]::new(1048576)
+        [int]$size=Read-PscNativeFile $name $data
+        while($size -eq $data.Length -and $size -lt 268435456){
+            $data=[byte[]]::new(4*$size)
+            $size=Read-PscNativeFile $name $data
+        }
+        if($size -lt 0){throw [IO.FileNotFoundException]::new("Could not find file '$path'.")}
+        [byte[]]$all=[byte[]]::new($size)
+        [Array]::Copy($data,0,$all,0,$size)
+        return $all
+    }
+    static [PscNativeFileStream] OpenRead([string]$path){return [PscNativeFileStream]::new([PscNativeFile]::ReadAllBytes($path))}
+}
+class PscNativeFileStream{
+    # A file that was read whole.
+    hidden [byte[]]$Bytes
+    PscNativeFileStream([byte[]]$bytes){$this.Bytes=$bytes}
+    [long] get_Length(){return [long]$this.Bytes.Length}
+    [void] Dispose(){$this.Bytes=$null}
+}
+class PscNativePEReader{
+    # What [Reflection.PortableExecutable.PEReader] is in a program of the prompt's compiler.
+    hidden [byte[]]$Bytes
+    hidden [int]$Sections
+    hidden [int]$SectionCount
+    hidden [int]$Metadata
+    hidden [int]$MetadataSize
+    PscNativePEReader([PscNativeFileStream]$stream,[PscNativePEStreamOptions]$options){
+        [byte[]]$data=$stream.Bytes
+        $this.Bytes=$data
+        if($data.Length -lt 256){throw [BadImageFormatException]::new('This is no PE image.')}
+        if([int]$data[0] -ne 77 -or [int]$data[1] -ne 90){throw [BadImageFormatException]::new('This is no PE image.')}
+        [int]$at=[BitConverter]::ToInt32($data,60)
+        if([BitConverter]::ToInt32($data,$at) -ne 0x4550){throw [BadImageFormatException]::new('This is no PE image.')}
+        $this.SectionCount=[BitConverter]::ToUInt16($data,$at+6)
+        [int]$optional=$at+24
+        $this.Sections=$optional+[BitConverter]::ToUInt16($data,$at+20)
+        [int]$directory=$optional+96
+        if([BitConverter]::ToUInt16($data,$optional) -eq 0x20b){$directory=$optional+112}
+        [int]$header=[BitConverter]::ToInt32($data,$directory+112)
+        if($header -eq 0){throw [BadImageFormatException]::new('This image has no metadata.')}
+        $header=$this.Place($header)
+        $this.Metadata=$this.Place([BitConverter]::ToInt32($data,$header+8))
+        $this.MetadataSize=[BitConverter]::ToInt32($data,$header+12)
+    }
+    hidden [int] Place([int]$address){
+        # Where an address of the loaded image stands in the file.
+        for([int]$i=0;$i -lt $this.SectionCount;$i++){
+            [int]$at=$this.Sections+40*$i
+            [int]$from=[BitConverter]::ToInt32($this.Bytes,$at+12)
+            if($address -ge $from -and $address-$from -lt [BitConverter]::ToInt32($this.Bytes,$at+16)){return $address-$from+[BitConverter]::ToInt32($this.Bytes,$at+20)}
+        }
+        throw [BadImageFormatException]::new('An address stands in no section.')
+    }
+    [void] Dispose(){$this.Bytes=$null}
+}
+class PscNativePEReaderExtensions{
+    static [PscNativeMetadataReader] GetMetadataReader([PscNativePEReader]$pe){return [PscNativeMetadataReader]::new($pe.Bytes,$pe.Metadata,$pe.MetadataSize)}
+    static [PscNativeMethodBodyBlock] GetMethodBody([PscNativePEReader]$pe,[int]$address){return [PscNativeMethodBodyBlock]::new($pe.Bytes,$pe.Place($address))}
+}
 function Get-NetName{
     # What a class of this file that stands for one of .NET is called there, or nothing.
     [OutputType([string])]
     param([string]$pattern)
     if($pattern -ceq 'PscNativeException'){return 'Exception'}
-    if($pattern -ceq 'PscNativeThread'){return 'Threading.Thread'}
-    if($pattern -ceq 'PscNativeStopwatch'){return 'Diagnostics.Stopwatch'}
+
     if($pattern -ceq 'PscNativeMemory'){return 'Runtime.InteropServices.Marshal'}
     if($pattern -ceq 'PscNativeReference'){return 'Management.Automation.PSReference'}
+    if($pattern -ceq 'PscNativeHandle'){return 'Reflection.Metadata.Handle'}
+    if($pattern.Length -le 9){return ''}
+    [string[]]$names=Get-NetNames
+    for([int]$i=0;$i -lt $names.Length;$i++){if($pattern -ceq ('PscNative'+(Get-LastPart $names[$i]))){return $names[$i]}}
     return ''
+}
+function Get-LastPart{
+    # What stands behind the last dot.
+    [OutputType([string])]
+    param([string]$name)
+    [int]$from=$name.Length
+    while($from -gt 0){if([int]$name[$from-1] -eq 46){break};$from=$from-1}
+    return Get-Part $name $from ($name.Length-$from)
+}
+function Get-NetNames{
+    # The types of .NET that a class or an enum of this file stands for. It has the same last part, behind PscNative.
+    [OutputType([string[]])]
+    param()
+    [string[]]$names=[string[]]@('Threading.Thread','Diagnostics.Stopwatch','Guid','IO.File','IO.FileStream','Reflection.BindingFlags',
+        'Reflection.TypeAttributes','Reflection.FieldAttributes','Reflection.MethodAttributes','Reflection.MethodImplAttributes',
+        'Reflection.Emit.OpCode','Reflection.Emit.OpCodes','Reflection.Emit.OperandType','Reflection.Emit.FlowControl',
+        'Reflection.PortableExecutable.PEReader','Reflection.PortableExecutable.PEStreamOptions','Reflection.Metadata.PEReaderExtensions',
+        'Reflection.Metadata.Ecma335.MetadataTokens','Reflection.Metadata.MetadataReader','Reflection.Metadata.BlobReader',
+        'Reflection.Metadata.SignatureHeader','Reflection.Metadata.SignatureKind','Reflection.Metadata.SignatureTypeCode',
+        'Reflection.Metadata.HandleKind','Reflection.Metadata.MemberReferenceKind','Reflection.Metadata.ExceptionRegion',
+        'Reflection.Metadata.ExceptionRegionKind','Reflection.Metadata.MethodBodyBlock','Reflection.Metadata.TypeLayout',
+        'Reflection.Metadata.ModuleDefinition','Reflection.Metadata.AssemblyDefinition','Reflection.Metadata.TypeDefinition',
+        'Reflection.Metadata.FieldDefinition','Reflection.Metadata.MethodDefinition','Reflection.Metadata.TypeReference',
+        'Reflection.Metadata.MemberReference','Reflection.Metadata.InterfaceImplementation','Reflection.Metadata.StandaloneSignature')
+    return ,$names
 }
 function Get-NetClass{
     # The class of this file that stands for a class of .NET, or nothing. All kinds of exception have their own way.
     [OutputType([string])]
     param([string]$name)
-    [string[]]$patterns=[string[]]@('PscNativeThread','PscNativeStopwatch','PscNativeMemory')
+    if($name.Length -gt 9){if((Get-Part $name 0 9) -ceq 'PscNative'){if((Get-NetName $name).Length -ne 0 -and -not ($name -ceq 'PscNativeException')){return $name};return ''}}
     if($name.Length -gt 7){if((Get-Part $name 0 7) -eq 'System.'){$name=Get-Part $name 7 ($name.Length-7)}}
-    for([int]$i=0;$i -lt $patterns.Length;$i++){if($name -ceq $patterns[$i] -or $name -eq (Get-NetName $patterns[$i])){return $patterns[$i]}}
+    if($name -eq 'Runtime.InteropServices.Marshal'){return 'PscNativeMemory'}
+    if($name.Length -gt 25){
+        # Which table a handle belongs to is part of its value here, and not of its type.
+        if((Get-Part $name 0 20) -eq 'Reflection.Metadata.' -and (Get-Part $name ($name.Length-6) 6) -eq 'Handle'){return 'PscNativeHandle'}
+    }
+    [string[]]$names=Get-NetNames
+    for([int]$i=0;$i -lt $names.Length;$i++){if($name -eq $names[$i]){return 'PscNative'+(Get-LastPart $names[$i])}}
     return ''
 }
 function Get-PatternWord{
@@ -41050,6 +41734,15 @@ function Add-Invoke{
     [ScriptTypeReference]$holder=$type
     [string]$kind='Shared'
     [string]$name=$call.Name
+    if($call.Form -ceq 'Invoke' -and $null -ne $call.First){if($call.First.Form -ceq 'TypeValue' -and (Test-Definition $call.First.Type)){
+        # What .NET says about one of its types, the class that stands for it says itself.
+        [ScriptDefinition]$told=Get-Definition $shell $call.First.Type
+        if($null -ne $told.Pattern -and $null -ne (Find-Method $told 'Shared' $name (Get-Count $call.Second))){
+            [ScriptNode]$own=New-Node 'Shared' $call.From $call.Size
+            $own.Name=$name;$own.Second=$call.Second
+            return Add-Invoke $draft $node $own $call.First.Type
+        }
+    }}
     if($call.Form -ceq 'NewObject'){$kind='Maker';$name='new'}
     if($call.Form -ceq 'Invoke'){
         $kind='Method'
@@ -47252,22 +47945,22 @@ function Write-PscAcquiredCil([PscCilMethod] $Body,[Reflection.Emit.MethodBuilde
         # Structured emitter supplies the final endfinally and any additional leave.
         if ($null -ne $h -and $r.EndOffset -eq $h.HandlerOffset+$h.HandlerLength -and $op.Name -eq 'endfinally') { continue }
         switch ($op.OperandType) {
-            InlineNone { $il.Emit($op) }
-            ShortInlineVar { $il.Emit($op,[byte]$r.Operand) }
-            InlineVar { $il.Emit($op,[int16]$r.Operand) }
-            ShortInlineI { $il.Emit($op,[sbyte]$r.Operand) }
-            InlineI { $il.Emit($op,[int]$r.Operand) }
-            InlineI8 { $il.Emit($op,[long]$r.Operand) }
-            ShortInlineR { $il.Emit($op,[float]$r.Operand) }
-            InlineR { $il.Emit($op,[double]$r.Operand) }
-            ShortInlineBrTarget {
+            ([Reflection.Emit.OperandType]::InlineNone) { $il.Emit($op) }
+            ([Reflection.Emit.OperandType]::ShortInlineVar) { $il.Emit($op,[byte]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineVar) { $il.Emit($op,[int16]$r.Operand) }
+            ([Reflection.Emit.OperandType]::ShortInlineI) { $il.Emit($op,[sbyte]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineI) { $il.Emit($op,[int]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineI8) { $il.Emit($op,[long]$r.Operand) }
+            ([Reflection.Emit.OperandType]::ShortInlineR) { $il.Emit($op,[float]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineR) { $il.Emit($op,[double]$r.Operand) }
+            ([Reflection.Emit.OperandType]::ShortInlineBrTarget) {
                 $longOp=switch($op.Name){'br.s'{[Reflection.Emit.OpCodes]::Br};'brtrue.s'{[Reflection.Emit.OpCodes]::Brtrue};'brfalse.s'{[Reflection.Emit.OpCodes]::Brfalse};'leave.s'{[Reflection.Emit.OpCodes]::Leave};default{throw "Unsupported short branch $op"}}
                 $il.Emit([Reflection.Emit.OpCode]$longOp,$labels[[int]$r.Operand])
             }
-            InlineBrTarget { $il.Emit($op,$labels[[int]$r.Operand]) }
-            InlineMethod { $il.Emit($op,[Reflection.MethodInfo]$r.Operand) }
-            InlineField { $il.Emit($op,[Reflection.FieldInfo]$r.Operand) }
-            InlineType { $il.Emit($op,[type]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineBrTarget) { $il.Emit($op,$labels[[int]$r.Operand]) }
+            ([Reflection.Emit.OperandType]::InlineMethod) { $il.Emit($op,[Reflection.MethodInfo]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineField) { $il.Emit($op,[Reflection.FieldInfo]$r.Operand) }
+            ([Reflection.Emit.OperandType]::InlineType) { $il.Emit($op,[type]$r.Operand) }
             default { throw "Unsupported CIL emission $($op.OperandType)." }
         }
     }
