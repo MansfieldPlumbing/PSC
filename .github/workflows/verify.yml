@@ -1221,7 +1221,7 @@ jobs:
           home="$(dirname "$(readlink -f "$(command -v pwsh)")")"; cp "$home/Newtonsoft.Json.dll" self/json.dll; cp "$home/System.Management.Automation.dll" self/automation.dll
           echo "Save-Program 'Start-Assemblies' 'self/assemblies.ps1' 'self/assemblies' 'PSC.ps1'" | self/fourth/psc
           code=0; said="$(self/assemblies)" || code=$?
-          test "$said" = $'types 501 fields 2214 methods 4228 instructions 100104 refused 0 sum 14121483\ntypes 3334 fields 15176 methods 30435 instructions 730335 refused 38 sum 208872581'; test "$code" = 0
+          test "$said" = $'types 501 fields 2214 methods 4228 instructions 100104 refused 0 sum 14121483\ntypes 3339 fields 15253 methods 30685 instructions 738903 refused 17 sum 325219695'; test "$code" = 0
           # A .NET assembly at a native prompt: no PowerShell and no CoreCLR run it. Microsoft's own compiler makes it here, so that it
           # is none of PSC's work. C# stands only in this test.
           mkdir -p self/net; cat > self/net/acme.cs <<'CS'
@@ -2703,24 +2703,20 @@ jobs:
           pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/needs.cs) -OutputAssembly self/net/Needs.dll -OutputType Library"
           cat > self/net/needs.txt <<'TXT'
           15 methods with code
-          11 need nothing that is missing (direct coverage)
-          9 of those call only such methods, all the way down (transitive coverage)
-          9 of those call nothing that a class below could replace
+          13 need nothing that is missing (direct coverage)
+          11 of those call only such methods, all the way down (transitive coverage)
+          11 of those call nothing that a class below could replace
           What most methods hang on: with all that they call, in themselves, and how many it opens alone:
             3  1  3  try, catch and finally
-            2  2  1  references to places
             1  1  1  sbyte, short and float
-            1  1  0  System.Int32::ToString
           What to do next, each time what opens most: how many methods run then, and how many more that is:
-            12  +3  try, catch and finally
-            13  +1  references to places
-            14  +1  sbyte, short and float
-            15  +1  System.Int32::ToString
+            14  +3  try, catch and finally
+            15  +1  sbyte, short and float
           TXT
           test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
           # What it finds missing is what the compiler refuses.
           said="$(cd self; echo "Add-Type -Path 'net/Needs.dll'" | ./runspace | sed -n 's/^\(PSC> \)*\(Needs\.Half\.[A-Za-z]*\) \(stays out\|is not ready\): .*/\2/p' | sort | tr '\n' ' ')"
-          test "$said" = 'Needs.Half.Catch Needs.Half.Into Needs.Half.Join Needs.Half.Look Needs.Half.Small '
+          test "$said" = 'Needs.Half.Catch Needs.Half.Look Needs.Half.Small '
           # Division without a sign, 200,000 pairs of every size.
           cat > self/net/needs.ps1 <<'PS'
           Add-Type -Path 'net/Needs.dll'
@@ -2802,7 +2798,7 @@ jobs:
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 33
           # Show-Missing against the compiler, method by method: here, and on two assemblies that come with PowerShell.
           test "$(cd self; echo "Test-Missing -Path 'net/Many.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '550 of 550 methods compile, and Show-Missing is wrong about 0'
-          test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '11 of 15 methods compile, and Show-Missing is wrong about 0'
+          test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '13 of 15 methods compile, and Show-Missing is wrong about 0'
           said="$(cd self; echo "Test-Missing -Path '$home/Newtonsoft.Json.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
           printf '%s\n' "$said"
           case "$said" in *' methods compile, and Show-Missing is wrong about 0') ;; *) exit 1;; esac
@@ -3037,6 +3033,123 @@ jobs:
           said="$(cd self; ./runspace < net/made.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/made.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 90
+
+          # References to places: variables, parameters, members, static members and elements, through several calls, as one name
+          # for two things, with a write of a new object into an older one, and [ref] at the prompt.
+          cat > self/net/refs.cs <<'CS'
+          namespace Refs {
+              public class Cat { public string Name = "tom"; public int Lives = 9; public bool Fed; public char First = 'c'; public byte Small = 7; public long Far = 1L << 40; public double Mass = 1.5; public ushort Tag = 65535; public uint Odd = 4000000000; public ulong Big = ulong.MaxValue; public Cat Friend; public object Any; public int[] All = new int[] { 1, 2, 3 }; public override string ToString() { return "cat " + Name; } }
+              public enum Color { Red, Green, Blue }
+              public class Box<T> { public T Held; public void Into(ref T to) { to = Held; } public void From(ref T from) { Held = from; } public ref T Where() { return ref Held; } public string Text() { return Held.ToString(); } }
+              public class Of {
+                  public static int Count = -5; public static string Word = "w"; static long wide = 5; static bool flag; static uint odd = 3000000000;
+                  static void Up(ref int n) { n++; } static void Down(ref int n) { n = -n; } static void Swap<T>(ref T a, ref T b) { T c = a; a = b; b = c; } static void Set(ref string s, string to) { s = to; } static bool Try(int n, out string s, out long d) { s = null; d = 0; if (n < 0) return false; s = "n" + n.ToString(); d = n * 10000000000L; return true; }
+                  static void Flip(ref bool b) { b = !b; } static void Next(ref char c) { c++; } static void Half(ref double d) { d /= 2; } static void Wrap(ref byte b) { b++; } static void WrapU(ref ushort b) { b++; } static void Twice(ref uint u) { u *= 2; } static void Less(ref ulong u) { u--; } static void Turn(ref Color c) { c = c == Color.Blue ? Color.Red : c + 1; }
+                  public static int Local(int n) { int a = n; Up(ref a); Down(ref a); Up(ref a); return a; }
+                  public static int Param(int n) { Up(ref n); Up(ref n); return n; }
+                  public static int LocalLoop(int n) { int a = 0; for (int i = 0; i < n; i++) { Up(ref a); if ((a & 1) == 0) Down(ref a); } return a; }
+                  public static string Texts() { string a = "a", b = "b"; Swap(ref a, ref b); Set(ref a, a + b + "!"); return a + b; }
+                  public static string Tries(int n) { string s; long d; return Try(n, out s, out d) ? s + ":" + d.ToString() : "no"; }
+                  public static string Names(Cat c, string to) { Set(ref c.Name, to); Up(ref c.Lives); Flip(ref c.Fed); Next(ref c.First); Half(ref c.Mass); Wrap(ref c.Small); WrapU(ref c.Tag); Twice(ref c.Odd); Less(ref c.Big); return c.Name + c.Lives.ToString() + c.Fed.ToString() + c.First.ToString() + c.Mass.ToString() + c.Small.ToString() + c.Tag.ToString() + c.Odd.ToString() + c.Big.ToString(); }
+                  public static int Statics() { Up(ref Count); Down(ref Count); Down(ref Count); Set(ref Word, "new"); wide = Count; Flip(ref flag); Twice(ref odd); return Count + (flag ? 100 : 0) + (int)(odd / 1000); }
+                  public static int Items(int[] a) { Swap(ref a[0], ref a[2]); Up(ref a[1]); Down(ref a[a.Length - 1]); int s = 0; for (int i = 0; i < a.Length; i++) s = s * 10 + a[i]; return s; }
+                  public static string TextItems(string[] a) { Swap(ref a[0], ref a[1]); return a[0] + a[1]; } public static bool Bools() { bool[] b = new bool[3]; Flip(ref b[1]); return b[1] && !b[0] && !b[2]; }
+                  public static string Kinds() { char[] c = new char[] { 'a', 'b' }; Next(ref c[1]); byte[] b = new byte[] { 255, 255, 255 }; Wrap(ref b[1]); long[] l = new long[] { 1, 2 }; Swap(ref l[0], ref l[1]); double[] d = new double[] { 3 }; Half(ref d[0]); return c[1].ToString() + b[0].ToString() + b[1].ToString() + b[2].ToString() + l[0].ToString() + d[0].ToString(); }
+                  public static int Same(int n) { ref int a = ref n; ref int b = ref a; a = 5; b += 2; return n; } public static int Alias(int[] a) { ref int x = ref a[1]; x = 40; a[1] += 2; return x; }
+                  public static int Mixed(ref int a, ref int b) { a = 1; b = 2; return a; } public static int Aliased() { int n = 0; return Mixed(ref n, ref n); }
+                  static ref int Biggest(int[] a) { int at = 0; for (int i = 1; i < a.Length; i++) if (a[i] > a[at]) at = i; return ref a[at]; } public static int Zero(int[] a) { Biggest(a) = 0; return Biggest(a); }
+                  public static string Colors() { Color c = Color.Green; Turn(ref c); Color d = c; Turn(ref c); return ((int)c).ToString() + ((int)d).ToString(); }
+                  static void Fill(ref Cat c, string s) { c = new Cat(); c.Name = s; c.Friend = new Cat(); } public static string Made(int n) { Cat c = null; string all = ""; for (int i = 0; i < n; i++) { Fill(ref c, "k" + i.ToString()); if (i % 10 == 0) all += c.Name + c.Friend.Name; } return all; }
+                  static void Inner(ref Cat c, int n) { if (n == 0) { c = new Cat(); c.Name = "deep"; return; } int[] junk = new int[100]; junk[n] = n; Inner(ref c, n - 1); } public static string Deep(int n) { Cat c = null; Inner(ref c, n); int[] over = new int[1000]; for (int i = 0; i < 1000; i++) over[i] = -1; return c.Name + c.ToString(); }
+                  public static string Friend(Cat c) { Fill(ref c.Friend, "pal"); int[] over = new int[1000]; for (int i = 0; i < 1000; i++) over[i] = -1; return c.Friend.Name; }
+                  public static int Boxes(int n) { Box<int> b = new Box<int>(); b.From(ref n); b.Where() += 5; int m = 0; b.Into(ref m); return m; } public static string BoxText() { Box<string> b = new Box<string>(); b.Held = "t"; string s = null; b.Into(ref s); b.Where() = "u"; return s + b.Held; }
+                  public static string Say<T>(T v) { return v.ToString(); } public static string Says() { return Say(5) + Say("x") + Say(2.5) + Say(true) + Say('c') + Say(new Cat()) + Say(7L); }
+                  public static string BoxSays() { Box<Cat> b = new Box<Cat>(); b.Held = new Cat(); Box<int> i = new Box<int>(); i.Held = -3; return b.Text() + i.Text(); }
+                  public static int Late(ref int n) { n = 7; int z = n - 7; return 5 / z; } public static T Zero<T>() { return default(T); } public static int Zeros() { return Zero<int>() + (Zero<string>() == null ? 10 : 0) + (int)Zero<long>() + (Zero<bool>() ? 1 : 0); } public static T Fresh<T>(out T v) { v = default(T); return v; } public static bool Freshes() { Cat c = new Cat(); int n = 4; return Fresh(out c) == null && c == null && Fresh(out n) == 0 && n == 0; }
+                  public static int Wide(int a, int b, int c, int d, int e, ref int f, ref int g) { f = a + b; g = c + d + e; return f * g; } public static int CallWide() { int x = 0, y = 0; int z = Wide(1, 2, 3, 4, 5, ref x, ref y); return z * 10000 + x * 100 + y; }
+                  public static long Speed(int n) { long s = 0; int a = 0; for (int i = 0; i < n; i++) { Up(ref a); s += a; } return s; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/refs.cs) -OutputAssembly self/net/Refs.dll -OutputType Library"
+          cat > self/net/refs.ps1 <<'PS'
+          Add-Type -Path 'net/Refs.dll'
+          [Refs.Of]::Local(4)
+          [Refs.Of]::Param(4)
+          [Refs.Of]::LocalLoop(9)
+          [Refs.Of]::Texts()
+          [Refs.Of]::Tries(7)
+          [Refs.Of]::Tries(-7)
+          $c=[Refs.Cat]::new()
+          [Refs.Of]::Names($c,'max')
+          $c.Name
+          $c.Lives
+          $c.Fed
+          $c.First
+          $c.Small
+          $c.Tag
+          $c.Odd
+          $c.Big
+          $c.Mass
+          [Refs.Of]::Statics()
+          [Refs.Of]::Statics()
+          [Refs.Of]::Count
+          [Refs.Of]::Word
+          $a=[int[]]@(1,2,3)
+          [Refs.Of]::Items($a)
+          $a
+          [Refs.Of]::TextItems([string[]]@('x','y','z'))
+          [Refs.Of]::Bools()
+          [Refs.Of]::Kinds()
+          [Refs.Of]::Same(1)
+          [Refs.Of]::Alias($a)
+          [Refs.Of]::Aliased()
+          [Refs.Of]::Zero([int[]]@(4,9,6))
+          [Refs.Of]::Colors()
+          [Refs.Of]::Made(100)
+          [Refs.Of]::Deep(20)
+          [Refs.Of]::Friend($c)
+          $c.Friend.Name
+          [Refs.Of]::Boxes(3)
+          [Refs.Of]::BoxText()
+          [Refs.Of]::Says()
+          [Refs.Of]::BoxSays()
+          [Refs.Of]::Zeros()
+          [Refs.Of]::Freshes()
+          [Refs.Of]::CallWide()
+          [Refs.Of]::Speed(100000)
+          $n=5
+          $v=3
+          [Refs.Of]::Mixed([ref]$n,[ref]$v)
+          $n
+          $v
+          $n='12'
+          [Refs.Of]::Mixed([ref]$n,[ref]$v)
+          $n
+          $b=[Refs.Box[string]]::new()
+          $b.Held='in'
+          $s='x'
+          $b.Into([ref]$s)
+          $s
+          $s='longer'
+          $b.From([ref]$s)
+          $b.Held
+          $l=[long]7
+          $x=0
+          $y=0
+          [Refs.Of]::Wide(1,2,3,4,5,[ref]$x,[ref]$y)
+          "$x $y"
+          function Go($n){$p=0;$q=0;$r=[Refs.Of]::Wide($n,2,3,4,5,[ref]$p,[ref]$q);"$r $p $q"}
+          Go 4
+          $x=1.6
+          [Refs.Of]::Mixed([ref]$x,[ref]$y)
+          $x
+          try{[Refs.Of]::Late([ref]$y)}catch{'thrown'}
+          $y
+          PS
+          said="$(cd self; ./runspace < net/refs.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/refs.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 58
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'

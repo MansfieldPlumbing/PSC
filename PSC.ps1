@@ -8254,7 +8254,7 @@ function Get-PscFacultyDeclarations {
 # Only descriptor types are realized in the authoring scope. Other faculties must not shadow imported CLR identities.
 # The semantic description and the executable generation are ordinary HandleTable objects.
 # No separate type registry, lookup cache, or invocation interpreter.
-enum ScriptTypeReferenceKind { Unresolved; Source; Clr; Array; Generic; I32; I64; F32; F64; U8; U16; Text; Bool; U32; U64; Char; NoValue; NoReferent }
+enum ScriptTypeReferenceKind { Unresolved; Source; Clr; Array; Generic; I32; I64; F32; F64; U8; U16; Text; Bool; U32; U64; Char; NoValue; NoReferent; Place }
 # Semantic references retain the original definition, not a materialized CLR type.
 # ClrIdentity is a compatibility mapping; it is absent for source-owned references.
 class ScriptTypeReference {
@@ -8316,6 +8316,8 @@ class ScriptTypeReference {
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::U8 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U16 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Text -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Bool -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U64 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Char -or $Reference.Kind -eq [ScriptTypeReferenceKind]::NoValue -or $Reference.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $true}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Source){return [ScriptTypeContract]::SameRevision($Reference.Definition,$Other.Definition)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Clr){return ![string]::IsNullOrEmpty($Reference.ClrIdentity) -and [string]::Equals($Reference.ClrIdentity,$Other.ClrIdentity,[StringComparison]::Ordinal)}
+        # A place that holds a value of one type is no place for another.
+        if($Reference.Kind -eq [ScriptTypeReferenceKind]::Place){return $null -ne $Reference.Element -and [ScriptTypeReference]::Same($Reference.Element,$Other.Element)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Array){return $Reference.Rank -eq $Other.Rank -and $null -ne $Reference.Element -and [ScriptTypeReference]::Same($Reference.Element,$Other.Element)}
         if($Reference.Kind -ne [ScriptTypeReferenceKind]::Generic -or $null -eq $Reference.Element -or ![ScriptTypeReference]::Same($Reference.Element,$Other.Element) -or $Reference.Arguments.Length -ne $Other.Arguments.Length){return $false}
         for([int]$i=0;$i -lt $Reference.Arguments.Length;$i++){if(![ScriptTypeReference]::Same($Reference.Arguments[$i],$Other.Arguments[$i])){return $false}}
@@ -12261,6 +12263,11 @@ class ScriptStack{
     [int]$Base
     [int]$Count
     [ScriptTypeReference[]]$Types
+    # Variables that something refers to stand in an array: their numbers in it, from 1, by variable, and the variable with the array.
+    [int[]]$Cells
+    [int]$Shelf
+    # The type that constrained. names for the object of the next call.
+    [ScriptTypeReference]$Limit
 }
 class ScriptSite{
     # A place in compiled code that asks an object for a member by its name, where the class of the object is known only when the
@@ -33242,6 +33249,8 @@ class PscCliAcquisition {
         [Reflection.Metadata.BlobReader]$reader=$Cursor.Value
         $type=[PscCliTypeSignature]::new()
         $code=$reader.ReadByte()
+        # What a modifier or pinned adds means nothing for the type itself.
+        while($code -eq 0x1f -or $code -eq 0x20 -or $code -eq 0x45){if($code -ne 0x45){$null=$reader.ReadTypeHandle()};$code=$reader.ReadByte()}
         $type.IsValueType=$code -eq 0x11
         if($code -eq 0x11 -or $code -eq 0x12){$type.Kind=[Reflection.Metadata.SignatureTypeCode]::TypeHandle}
         else{$type.Kind=[Reflection.Metadata.SignatureTypeCode]$code}
@@ -39174,10 +39183,16 @@ class PscNativeFieldDefinition{
         return $this.Reader.Cell(29,$at,0)
     }
 }
+class PscNativeGenericParameterConstraint{
+    [PscNativeHandle]$Type
+}
 class PscNativeGenericParameter{
+    hidden [PscNativeMetadataReader]$Reader
+    hidden [int]$Row
     [int]$Attributes
     [PscNativeHandle]$Name
     [int]$Index
+    [PscNativeHandle[]] GetConstraints(){return $this.Reader.Those(44,0,$this.Row)}
 }
 class PscNativeMethodDefinition{
     hidden [PscNativeMetadataReader]$Reader
@@ -39441,7 +39456,13 @@ class PscNativeMetadataReader{
     [PscNativeGenericParameter] GetGenericParameter([PscNativeHandle]$handle){
         [int]$row=$this.Open($handle,42)
         [PscNativeGenericParameter]$made=[PscNativeGenericParameter]::new()
+        $made.Reader=$this;$made.Row=$row
         $made.Index=$this.Cell(42,$row,0);$made.Attributes=$this.Cell(42,$row,1);$made.Name=$this.Refer(42,$row,3)
+        return $made
+    }
+    [PscNativeGenericParameterConstraint] GetGenericParameterConstraint([PscNativeHandle]$handle){
+        [PscNativeGenericParameterConstraint]$made=[PscNativeGenericParameterConstraint]::new()
+        $made.Type=$this.Refer(44,$this.Open($handle,44),1)
         return $made
     }
     [PscNativeConstant] GetConstant([PscNativeHandle]$handle){
@@ -39696,7 +39717,7 @@ function Get-NetNames{
         'Reflection.Metadata.FieldDefinition','Reflection.Metadata.MethodDefinition','Reflection.Metadata.TypeReference',
         'Reflection.Metadata.MemberReference','Reflection.Metadata.InterfaceImplementation','Reflection.Metadata.StandaloneSignature',
         'Reflection.Metadata.Constant','Reflection.Metadata.CustomAttribute','Reflection.Metadata.TypeSpecification',
-        'Reflection.Metadata.MethodSpecification','Reflection.Metadata.GenericParameter')
+        'Reflection.Metadata.MethodSpecification','Reflection.Metadata.GenericParameter','Reflection.Metadata.GenericParameterConstraint')
     return ,$names
 }
 function Get-NetClass{
@@ -43270,7 +43291,13 @@ function Add-Shared{
     param([ScriptDraft]$draft,[string]$op,[int]$register,[ScriptNode]$cell)
     if($cell.Value -lt 128L){return Add-Memory $draft $op $register 15 ([int]$cell.Value)}
     $null=Add-CellPlace $draft 11 $cell
-    return Add-Memory $draft $op $register 11 0
+    $null=Add-Memory $draft $op $register 11 0
+    if($op -cne 'load64-base'){return 1}
+    # A store through a reference writes no more than the number, and leaves what stood beside it.
+    [ScriptTypeReference]$type=Get-Under $cell.Type
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I32)){return Add-Step $draft 'movsxd' $register $register 0L 0 0}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){return Add-Step $draft 'mov32' $register $register 0L 0 0}
+    return 1
 }
 function Find-Cell{
     # The member of a class that belongs to no object, or nothing with a fault.
@@ -44818,6 +44845,8 @@ function Get-Fit{
     # How well a value of one type fits a place of another: 0 as it is, more with each kind of change, 9 not at all.
     [OutputType([int])]
     param([ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    if((Test-Place $from) -and (Test-Place $to)){return Get-Fit $from.Element $to.Element}
+    if((Test-Place $from) -or (Test-Place $to)){return 9}
     if(Test-SameType $from $to){return 0}
     if(Test-Derived $from $to){return 1}
     if((Test-Object $to) -and -not (Test-Reference $from)){return 5}
@@ -45039,9 +45068,22 @@ class PscNativeReference{
     [object]$Value
 }
 function Add-Reference{
-    # [ref]$x: an object that holds the value of the variable now.
+    # [ref]$x: an object that holds the value of the variable now, or, for a method of an assembly, an array with a copy of it.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -eq $draft.Shell.Sources -and $null -ne $draft.Shell.Boxes -and $node.First.Form -ceq 'Variable'){
+        [int]$level=$draft.Depth
+        [ScriptTypeReference]$holds=Add-Expression $draft $node.First
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$copy=Keep-Value $draft
+        $null=Add-Constant $draft 0 1L
+        $null=Add-New $draft $node (New-ListType (New-Type ([ScriptTypeReferenceKind]::I64)))
+        $null=Add-Step $draft 'load64-stack' 2 0 0L 2 $copy
+        $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+        $null=Add-Step $draft 'store64-element' 0 2 0L 0 0
+        $draft.Depth=$level
+        return New-PlaceType $holds
+    }
     if($null -eq $draft.Shell.Sources){return Set-DraftFault $draft $node 'This belongs in a program that Save-Program compiles.'}
     if(-not ($node.First.Form -ceq 'Variable')){return Set-DraftFault $draft $node '[ref] takes a variable here.'}
     [ScriptTypeReference]$type=Get-PatternClass $draft.Shell 'PscNativeReference' $null $null
@@ -45065,13 +45107,14 @@ function Add-Back{
     # What a method left in its [ref] parameters goes back into the variables. The values still stand kept from $at on, and
     # nothing before $free is written to. The answer of the method waits.
     [OutputType([int])]
-    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$first,[int]$at,[int]$free,[ScriptTypeReference]$answer)
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$first,[int]$at,[int]$free,[ScriptTypeReference]$answer,[ScriptTypeReference[]]$types)
     [ScriptNode]$argument=$first
     [bool]$any=$false
     while($null -ne $argument){if($argument.First.Form -ceq 'Place'){$any=$true};$argument=$argument.Next}
     if(-not $any -or $draft.Fault.Length -ne 0){return 0}
     # A value goes there and back as a copy. Where that could be seen, it is refused.
-    if($null -ne $draft.Guard){$null=Set-DraftFault $draft $node '[ref] inside a try is not ready yet: an error would lose what the method left in it.';return 0}
+    # What .NET wrote there arrives only when the method comes back, in PowerShell too.
+    if($null -ne $draft.Guard -and $null -ne $draft.Shell.Sources){$null=Set-DraftFault $draft $node '[ref] inside a try is not ready yet: an error would lose what the method left in it.';return 0}
     $argument=$first
     while($null -ne $argument){
         [ScriptNode]$other=$argument.Next
@@ -45088,6 +45131,20 @@ function Add-Back{
     while($null -ne $argument){
         if($argument.First.Form -ceq 'Place'){
             [ScriptNode]$variable=$argument.First.First
+            if($null -eq $draft.Shell.Sources){
+                [int]$row=$types.Length-(Get-Count $argument)
+                [int]$below=$draft.Depth
+                $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $at
+                $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+                $null=Add-Load $draft $types[$row].Element
+                [ScriptNode]$goes=New-Node 'Assign' $argument.From $argument.Size
+                $goes.Name=$variable.Name;$goes.First=New-Held $draft $argument $types[$row].Element
+                $null=Add-Assignment $draft $goes
+                $draft.Depth=$below
+                $at=$at+1
+                $argument=$argument.Next
+                continue
+            }
             [ScriptNode]$held=New-Node 'Held' $argument.From $argument.Size
             $held.Type=Get-PatternClass $draft.Shell 'PscNativeReference' $null $null;$held.Value=[long]$at
             [ScriptNode]$value=New-Node 'Member' $argument.From $argument.Size
@@ -45125,6 +45182,28 @@ function Add-EnumCall{
         return New-Type ([ScriptTypeReferenceKind]::Bool)
     }
     return Set-DraftFault $draft $node ((Get-TypeWord $type)+' has no method '+$call.Name+' here yet.')
+}
+function Convert-Place{
+    # The array in rax holds a copy of a variable. The method wants a place of its own type there.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    if($draft.Fault.Length -ne 0){return 0}
+    if(-not (Test-Place $from) -or -not (Test-Place $to)){
+        if(Test-Place $to){$null=Set-DraftFault $draft $node 'This parameter takes a reference: [ref]$name.'}
+        else{$null=Set-DraftFault $draft $node 'This parameter takes a value and no [ref].'}
+        return 0
+    }
+    [int]$kept=Keep-Value $draft
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    $null=Add-Load $draft $from.Element
+    $null=Convert-Given $draft $node $from.Element $to.Element
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    $draft.Depth=$kept
+    # The array is older than what a conversion makes.
+    if(Test-Reference $to.Element){$null=Add-Barrier $draft}
+    return Add-Step $draft 'store64-element' 0 2 0L 0 0
 }
 function Add-Invoke{
     # Call a method, a static method or a constructor. $call holds the values, and the object in front if there is one.
@@ -45215,7 +45294,8 @@ function Add-Invoke{
         if($chosen){$given=$kinds[$i-$from];$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)}
         else{$given=Add-Wanted $draft $argument.First $callee.ParameterTypes[$i]}
         if($draft.Fault.Length -ne 0){return $null}
-        $null=Convert-Given $draft $argument $given $callee.ParameterTypes[$i]
+        if((Test-Place $given) -or (Test-Place $callee.ParameterTypes[$i])){$null=Convert-Place $draft $argument $given $callee.ParameterTypes[$i]}
+        else{$null=Convert-Given $draft $argument $given $callee.ParameterTypes[$i]}
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)
         $argument=$argument.Next
     }
@@ -45227,7 +45307,7 @@ function Add-Invoke{
     }
     if($callee.Slot -ne 0){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
-    $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return
+    $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return $callee.ParameterTypes
     if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     return $callee.Return
 }
@@ -45787,6 +45867,7 @@ function Get-TypeWord{
     param([ScriptTypeReference]$type)
     if($null -eq $type){return 'int'}
     if(Test-List $type){return (Get-TypeWord $type.Element)+'[]'}
+    if(Test-Place $type){return 'ref '+(Get-TypeWord $type.Element)}
     if($null -ne $type.Spelling){return $type.Spelling}
     if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){return '$null'}
     if(Test-Type $type ([ScriptTypeReferenceKind]::NoValue)){return 'void'}
@@ -50966,7 +51047,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -51013,6 +51094,17 @@ function Invoke-ObjectWork{
         # Itself when it is an array of this type, and nothing when not.
         if(Test-ArrayOf (Get-TrueType $shell (New-ClrType 'object') $left.Place) (Get-CodedType $shell ([int]$third))){return $left}
         return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L
+    }
+    if($name -ceq 'join'){
+        # The texts of an array, one behind the other.
+        [ScriptLoose[]]$parts=Get-LooseItems $shell $left
+        [string]$sum=''
+        for([int]$i=0;$i -lt $parts.Length;$i++){
+            [string]$part=ConvertTo-LooseText $parts[$i]
+            if($null -eq $part){return New-LooseFault 'This object has no text of its own here yet.'}
+            $sum=$sum+$part
+        }
+        return New-LooseText $sum
     }
     if($name -ceq 'at'){return Get-LooseAt $shell $left $right}
     if($name -ceq 'put'){return Set-LooseAt $shell $left $right (Read-Loose $shell $third)}
@@ -51687,8 +51779,7 @@ function Add-TypeNeed{
     if($kind -eq 15 -or $kind -eq 27){return Add-Missing $needs $own 'pointers'}
     # A parameter stands for a type, and a made type is as ready as its parts.
     if($kind -eq 19 -or $kind -eq 30){return 0}
-    if($kind -eq 16){$null=Add-Missing $needs $own 'references to places'}
-    elseif($kind -ne 29 -and $kind -ne 21){$null=Add-Missing $needs $own 'other types in signatures'}
+    if($kind -ne 16 -and $kind -ne 29 -and $kind -ne 21){$null=Add-Missing $needs $own 'other types in signatures'}
     if($null -ne $type.Parts){foreach($part in $type.Parts){if($null -ne $part){$null=Add-TypeNeed $needs $own $part}}}
     return 1
 }
@@ -51707,12 +51798,8 @@ function Add-MemberNeed{
     }
     else{$owner=Get-NetReference $needs.From $member.Owner}
     [string]$whole=$owner+'::'+$member.Name
-    if($method -and $whole -cin 'System.Object::.ctor','System.String::Concat','System.String::get_Length','System.Console::WriteLine'){
-        # Only where all that they take is text.
-        [bool]$texts=$true
-        if($null -ne $member.Parameters){foreach($type in $member.Parameters){if([int]$type.Kind -ne 14){$texts=$false}}}
-        if($texts){return 0}
-    }
+    if($method){if((Get-KnownCall $whole $member).Length -ne 0){return 0}}
+    elseif($whole -ceq 'System.String::Empty'){return 0}
     return Add-Missing $needs $own $whole
 }
 function Add-StepNeed{
@@ -51759,7 +51846,7 @@ function Add-StepNeed{
         return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x02000000 -bor $needs.Owners[$at]))
     }
     if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineField){
-        if($name -ceq 'ldflda' -or $name -ceq 'ldsflda'){$null=Add-Missing $needs $own 'references to places'}
+
         if($table -ne 4){return Add-MemberNeed $needs $own $token $false}
         [int]$holder=$needs.FieldOwners[$at]
         if($null -ne $needs.FieldTypes[$at]){$null=Add-TypeNeed $needs $own $needs.FieldTypes[$at]}
@@ -51771,16 +51858,17 @@ function Add-StepNeed{
     if($name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){return Add-Missing $needs $own 'delegates'}
     if($name -ceq 'localloc' -or $name -ceq 'cpblk' -or $name -ceq 'initblk' -or $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return Add-Missing $needs $own 'pointers'}
     if($name -ceq 'throw' -or $name -ceq 'rethrow'){return Add-Missing $needs $own 'throw'}
-    if($name -ceq 'constrained.'){return Add-Missing $needs $own 'calls on a value whose type is a parameter'}
+
     if($name -ceq 'conv.r4' -or $name -ceq 'conv.r.un' -or $name -ceq 'ldc.r4' -or $name -ceq 'ldelem.r4' -or $name -ceq 'stelem.r4'){return Add-Missing $needs $own 'sbyte, short and float'}
     if($name -ceq 'ldelem.i' -or $name -ceq 'stelem.i'){return Add-Missing $needs $own 'numbers as wide as an address'}
     if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineType){
-        if($name -ceq 'ldelema' -or $name -ceq 'initobj' -or $name -ceq 'ldobj' -or $name -ceq 'stobj' -or $name -ceq 'unbox'){$null=Add-Missing $needs $own 'references to places'}
+
         if($name -ceq 'sizeof' -or $name -ceq 'mkrefany' -or $name -ceq 'refanyval' -or $name -ceq 'cpobj'){$null=Add-Missing $needs $own 'pointers'}
         return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
     }
-    if((Test-Front $name 'ldloca') -or (Test-Front $name 'ldarga') -or (Test-Front $name 'ldind') -or (Test-Front $name 'stind')){return Add-Missing $needs $own 'references to places'}
-    if($name -cin 'break','jmp','volatile.','readonly.','tail.','unaligned.','arglist','ckfinite'){return Add-Missing $needs $own ('the instruction '+$name)}
+    # Through an address of its own CIL reaches what has no type here: a small number with a sign, a float, an address.
+    if($name -ceq 'ldind.i1' -or $name -ceq 'ldind.i2' -or $name -ceq 'ldind.r4' -or $name -ceq 'stind.r4'){return Add-Missing $needs $own 'sbyte, short and float'}
+    if($name -cin 'break','jmp','tail.','arglist','ckfinite'){return Add-Missing $needs $own ('the instruction '+$name)}
     return 0
 }
 function Get-NeedText{
@@ -52060,7 +52148,8 @@ function Test-OpenType{
     return (Get-Metadata $from).GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row)).GetGenericParameters().Count -ne 0
 }
 function Get-Trial{
-    # Types that the parameters of a type or a method allow, to see whether its code compiles: object, or int where a value is wanted.
+    # Types that the parameters of a type or a method allow, to see whether its code compiles: the class that one asks for, or object,
+    # or int where a value is wanted.
     [OutputType([ScriptTypeReference[]])]
     param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$owner)
     [int]$count=0
@@ -52070,6 +52159,12 @@ function Get-Trial{
     foreach($handle in $parameters){
         $types[$count]=New-ClrType 'object'
         if(([int](Get-Metadata $from).GetGenericParameter($handle).Attributes -band 8) -ne 0){$types[$count]=New-Type ([ScriptTypeReferenceKind]::I32)}
+        foreach($wish in (Get-Metadata $from).GetGenericParameter($handle).GetConstraints()){
+            [Reflection.Metadata.EntityHandle]$class=(Get-Metadata $from).GetGenericParameterConstraint($wish).Type
+            if($class.Kind -ne [Reflection.Metadata.HandleKind]::TypeDefinition){continue}
+            [ScriptTaken]$taken=Find-Taken $from ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($class) -band 0xffffff)
+            if($null -ne $taken){$types[$count]=$taken.Definition.Type}
+        }
         $count++
     }
     return ,$types
@@ -52847,7 +52942,7 @@ function Get-TypeFault{
         ([Reflection.Metadata.SignatureTypeCode]::String) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Object) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::SZArray) {return Get-TypeFault $scope $type.Parts[0]}
-        ([Reflection.Metadata.SignatureTypeCode]::ByReference) {return 'a reference to a place'}
+        ([Reflection.Metadata.SignatureTypeCode]::ByReference) {return Get-TypeFault $scope $type.Parts[0]}
         ([Reflection.Metadata.SignatureTypeCode]::Pointer) {return 'a pointer'}
         ([Reflection.Metadata.SignatureTypeCode]::GenericTypeInstance) {
             if($type.Parts[0].Referent.Kind -ne [Reflection.Metadata.HandleKind]::TypeDefinition){return (Get-NetReference $scope.Class.From $type.Parts[0].Referent)+' made from other types'}
@@ -52892,6 +52987,7 @@ function Get-AcquiredType{
     if($kind -eq 11){return New-Type ([ScriptTypeReferenceKind]::U64)}
     if($kind -eq 13){return New-Type ([ScriptTypeReferenceKind]::F64)}
     if($kind -eq 14){return New-Type ([ScriptTypeReferenceKind]::Text)}
+    if($kind -eq 16){return New-PlaceType (Get-AcquiredType $scope $type.Parts[0])}
     if($kind -eq 19){return $scope.Class.Given[$type.ParameterIndex]}
     if($kind -eq 30){return $scope.Given[$type.ParameterIndex]}
     if($kind -eq 21){return (Get-MadeTaken $scope $type).Definition.Type}
@@ -53327,6 +53423,8 @@ function Add-Cil{
             $null=Add-Name $draft $hidden (Get-AcquiredType $scope $type) 0
         }
     }
+    [ScriptStack]$stack=[ScriptStack]::new()
+    $null=Add-Shelf $draft $node $stack $steps $locals
     # A label for each place that something jumps to, and what is kept there.
     [int[]]$labels=[int[]]::new($method.Cil.Length+1)
     [ScriptStack[]]$there=[ScriptStack[]]::new($method.Cil.Length+1)
@@ -53345,7 +53443,6 @@ function Add-Cil{
         if($goal -lt 0 -or $goal -ge $method.Cil.Length){$null=Set-DraftFault $draft $node 'it jumps out of itself';return 0}
         if($labels[$goal] -lt 0){$labels[$goal]=New-Label $draft}
     }
-    [ScriptStack]$stack=[ScriptStack]::new()
     $stack.Base=$draft.Depth;$stack.Types=[ScriptTypeReference[]]::new($method.MaxStack+1)
     [bool]$reached=$true
     for([int]$i=0;$i -lt $steps.Count -and $draft.Fault.Length -eq 0;$i++){
@@ -53487,6 +53584,7 @@ function Test-Stands{
     param([ScriptTypeReference]$from,[ScriptTypeReference]$type)
     [ScriptTypeReference]$wide=Get-StackType $type
     if(Test-SameType $from $wide){return $true}
+    if((Test-Place $from) -or (Test-Place $wide)){return $false}
     if(-not (Test-Reference $wide) -or -not (Test-Reference $from)){return $false}
     if(Test-Derived $from $wide){return $true}
     return (Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)) -or (Test-Object $wide)
@@ -53645,6 +53743,219 @@ function Add-CilCast{
     $null=Add-Memory $draft 'load64-base' 0 0 16
     return Add-Value $draft $node $stack $type
 }
+function New-PlaceType{
+    # The type of a reference to a place that holds this. Such a reference is the address of the place, less two longs, so that the
+    # place is the first element of an array there.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptTypeReference]$type)
+    [ScriptTypeReference]$place=New-Type ([ScriptTypeReferenceKind]::Place)
+    $place.Element=$type
+    return $place
+}
+function Test-Place{
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    return Test-Type $type ([ScriptTypeReferenceKind]::Place)
+}
+function Get-ItemWidth{
+    # How many bytes an element of this type takes in an array.
+    [OutputType([int])]
+    param([ScriptTypeReference]$type)
+    $type=Get-Under $type
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))){return 4}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U8))){return 1}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char))){return 2}
+    return 8
+}
+function Add-Further{
+    # rax moves on by this many bytes.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[long]$bytes)
+    if($bytes -eq 0L){return 0}
+    $null=Add-Constant $draft 1 $bytes
+    return Add-Step $draft 'add64' 0 1 0L 0 0
+}
+function Get-CilSlot{
+    # Which variable an instruction refers to.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[PscCilInstruction]$step,[int]$locals)
+    [int]$number=Get-CilNumber $step
+    if($number -lt 0){$number=$number+256}
+    if(Test-Front $step.Opcode.Name 'ldarga'){return Get-CilParameter $draft $node $number}
+    if($locals+$number -ge $draft.NameCount){$null=Set-DraftFault $draft $node 'it names a variable that it does not have'}
+    return $locals+$number
+}
+function Add-Shelf{
+    # Variables that something refers to move into an array, where a reference outlives every move of the stack and a store through
+    # it is seen like one into any object.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[Collections.Generic.List[PscCilInstruction]]$steps,[int]$locals)
+    $stack.Cells=[int[]]::new($draft.NameCount)
+    [int]$many=0
+    for([int]$i=0;$i -lt $steps.Count;$i++){
+        if(-not (Test-Front $steps[$i].Opcode.Name 'ldloca') -and -not (Test-Front $steps[$i].Opcode.Name 'ldarga')){continue}
+        [int]$at=Get-CilSlot $draft $node $steps[$i] $locals
+        if($draft.Fault.Length -ne 0){return 0}
+        if($stack.Cells[$at] -eq 0){$many++;$stack.Cells[$at]=$many}
+    }
+    if($many -eq 0){return 0}
+    [ScriptTypeReference]$all=New-ListType (New-Type ([ScriptTypeReferenceKind]::I64))
+    [ScriptNode]$hidden=New-Node 'Variable' 0 $node.Size
+    $hidden.Name='#'
+    $stack.Shelf=Add-Name $draft $hidden $all 0
+    $null=Add-Constant $draft 0 ([long]$many)
+    $null=Add-New $draft $node $all
+    $null=Add-Variable $draft 'store64-stack' 0 $stack.Shelf
+    for([int]$i=0;$i -lt $locals;$i++){
+        if($stack.Cells[$i] -eq 0){continue}
+        $null=Add-Variable $draft 'load64-stack' 2 $i
+        $null=Add-Variable $draft 'load64-stack' 0 $stack.Shelf
+        $null=Add-Constant $draft 1 ([long]($stack.Cells[$i]-1))
+        $null=Add-Step $draft 'store64-element' 0 2 0L 0 0
+    }
+    return $many
+}
+function Add-Shelved{
+    # Bring the array of such a variable into rax and its place there into rcx, or say that it has none.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[ScriptStack]$stack,[int]$at)
+    if($at -ge $stack.Cells.Length){return $false}
+    if($stack.Cells[$at] -eq 0){return $false}
+    $null=Add-Variable $draft 'load64-stack' 0 $stack.Shelf
+    $null=Add-Constant $draft 1 ([long](($stack.Cells[$at]-1)*(8 -shr (Get-Shift (Get-ItemWidth $draft.Types[$at])))))
+    return $true
+}
+function Get-Shift{
+    # The power of two that a width is.
+    [OutputType([int])]
+    param([int]$width)
+    [int]$shift=0
+    while($width -gt 1){$width=$width -shr 1;$shift=$shift+1}
+    return $shift
+}
+function Add-CilPlace{
+    # What makes a reference to a place, reads through one or writes through one. The answer is 0 for an instruction that does not.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[PscCilInstruction]$step,[int]$number,[int]$locals)
+    [string]$name=$step.Opcode.Name
+    if((Test-Front $name 'ldloca') -or (Test-Front $name 'ldarga')){
+        [int]$at=Get-CilSlot $draft $node $step $locals
+        $null=Add-Variable $draft 'load64-stack' 0 $stack.Shelf
+        $null=Add-Further $draft (8L*($stack.Cells[$at]-1))
+        $null=Add-Value $draft $node $stack (New-PlaceType $draft.Types[$at])
+        return 1
+    }
+    if($name -ceq 'readonly.' -or $name -ceq 'volatile.' -or $name -ceq 'unaligned.'){return 1}
+    if($name -ceq 'constrained.'){$stack.Limit=Get-CilType $draft $scope $node $number;return 1}
+    if($name -ceq 'ldelema'){
+        [ScriptTypeReference]$type=Get-CilType $draft $scope $node $number
+        if($draft.Fault.Length -ne 0){return 1}
+        $null=Add-CilElement $draft $node $stack 2
+        if($draft.Fault.Length -ne 0){return 1}
+        [ScriptTypeReference]$item=Get-ItemType $stack.Types[$stack.Count-2]
+        if(-not (Test-SameType $item $type)){$null=Set-DraftFault $draft $node ('it takes a place of '+(Get-TypeWord $type)+' in '+(Get-TypeWord $stack.Types[$stack.Count-2]));return 1}
+        for([int]$i=Get-Shift (Get-ItemWidth $item);$i -gt 0;$i--){$null=Add-Step $draft 'add64' 1 1 0L 0 0}
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $stack.Count=$stack.Count-2
+        $null=Add-Value $draft $node $stack (New-PlaceType $item)
+        return 1
+    }
+    if($name -ceq 'unbox'){
+        [ScriptTypeReference]$type=Get-CilType $draft $scope $node $number
+        $null=Use-Value $draft $node $stack 0 1 (New-ClrType 'object')
+        if($draft.Fault.Length -ne 0){return 1}
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-Of $draft $node $type (Add-Exit $draft 16 $node)
+        $stack.Count=$stack.Count-1
+        $null=Add-Value $draft $node $stack (New-PlaceType $type)
+        return 1
+    }
+    [bool]$reads=(Test-Front $name 'ldind') -or $name -ceq 'ldobj'
+    [bool]$writes=(Test-Front $name 'stind') -or $name -ceq 'stobj'
+    if(-not $reads -and -not $writes -and $name -cne 'initobj'){return 0}
+    [int]$down=1
+    if($writes){$down=2}
+    if($stack.Count -lt $down){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 1}
+    [ScriptTypeReference]$place=$stack.Types[$stack.Count-$down]
+    if(-not (Test-Place $place)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $place)+' as a reference to a place');return 1}
+    [ScriptTypeReference]$held=$place.Element
+    if(Test-Front (Get-Part $name 2 ($name.Length-2)) 'ind'){
+        [string]$form=Get-Part $name 6 ($name.Length-6)
+        [int]$wide=8
+        if($form -ceq 'i1' -or $form -ceq 'u1'){$wide=1}
+        if($form -ceq 'i2' -or $form -ceq 'u2'){$wide=2}
+        if($form -ceq 'i4' -or $form -ceq 'u4' -or $form -ceq 'r4'){$wide=4}
+        if($wide -ne (Get-ItemWidth $held) -or (Test-Reference $held) -ne ($form -ceq 'ref')){$null=Set-DraftFault $draft $node ($name+' meets a place of '+(Get-TypeWord $held));return 1}
+    }
+    else{
+        [ScriptTypeReference]$type=Get-CilType $draft $scope $node $number
+        if($draft.Fault.Length -ne 0){return 1}
+        if(-not (Test-SameType $held $type)){$null=Set-DraftFault $draft $node ($name+' of '+(Get-TypeWord $type)+' meets a place of '+(Get-TypeWord $held));return 1}
+    }
+    if($writes){$null=Use-Value $draft $node $stack 2 1 $held}
+    elseif(-not $reads){$null=Add-Step $draft 'xor32' 2 2 0L 0 0}
+    $null=Get-Value $draft $node $stack 0 $down
+    if($draft.Fault.Length -ne 0){return 1}
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    $stack.Count=$stack.Count-$down
+    if($writes -and (Test-Reference $held)){$null=Add-Barrier $draft}
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    if($reads){$null=Add-Load $draft $held;$null=Add-Value $draft $node $stack $held}
+    else{$null=Add-Store $draft $held}
+    return 1
+}
+function Add-CilElement{
+    # Bring the array that stands so many from the top into rax and the index above it into rcx, and see that the element exists.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$down)
+    if($stack.Count -lt $down){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    [ScriptTypeReference]$list=$stack.Types[$stack.Count-$down]
+    if(-not (Test-List $list)){$null=Set-DraftFault $draft $node ('it takes an element of '+(Get-TypeWord $list));return 0}
+    $null=Get-Value $draft $node $stack 0 $down
+    $null=Get-Value $draft $node $stack 1 ($down-1)
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 9 $node)
+    $null=Add-Step $draft 'load32-length' 6 0 0L 0 0
+    $null=Add-Step $draft 'cmp64' 1 6 0L 0 0
+    return Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 10 $node)
+}
+function Add-Limited{
+    # The object of the next call stands in a place whose type a parameter names. A reference is taken out of it, a number becomes
+    # an object, since only object has methods for it here.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token)
+    [ScriptTypeReference]$limit=$stack.Limit
+    $stack.Limit=$null
+    [int]$down=1
+    if(($token -shr 24) -eq 43){$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken((Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Method)}
+    try{$down=1+[PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Parameters.Length}catch{$null=Set-DraftFault $draft $node $_.Exception.Message;return 0}
+    [ScriptTypeReference]$place=Get-Value $draft $node $stack 0 $down
+    if($draft.Fault.Length -ne 0){return 0}
+    if(-not (Test-Place $place)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $place)+' as a reference to a place');return 0}
+    if(-not (Test-SameType $place.Element $limit)){$null=Set-DraftFault $draft $node ('it takes a place of '+(Get-TypeWord $place.Element)+' for one of '+(Get-TypeWord $limit));return 0}
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    $null=Add-Load $draft $limit
+    $draft.Depth=$stack.Base+$stack.Count
+    if(-not (Test-Reference $limit)){$null=Add-Box $draft $node $limit;$limit=New-ClrType 'object'}
+    if($draft.Fault.Length -ne 0){return 0}
+    $stack.Types[$stack.Count-$down]=$limit
+    return Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$stack.Count-$down)
+}
+function Add-CilKept{
+    # starg and stloc.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$at)
+    [ScriptTypeReference]$type=$draft.Types[$at]
+    $null=Use-Value $draft $node $stack 2 1 $type
+    if($draft.Fault.Length -ne 0){return 0}
+    $stack.Count=$stack.Count-1
+    if(-not (Add-Shelved $draft $stack $at)){$null=Add-Step $draft 'mov64' 0 2 0L 0 0;return Add-Variable $draft 'store64-stack' 0 $at}
+    if(Test-Reference $type){$null=Add-Barrier $draft}
+    return Add-Store $draft $type
+}
 function Add-CilStep{
     # One instruction that goes on to the next.
     [OutputType([int])]
@@ -53683,26 +53994,24 @@ function Add-CilStep{
         'ldarg' {
             [int]$at=Get-CilParameter $draft $node $number
             if($draft.Fault.Length -ne 0){return 0}
-            $null=Add-Variable $draft 'load64-stack' 0 $at
+            if(Add-Shelved $draft $stack $at){$null=Add-Load $draft $draft.Types[$at]}
+            else{$null=Add-Variable $draft 'load64-stack' 0 $at}
             return Add-Value $draft $node $stack $draft.Types[$at]
         }
         'starg' {
             [int]$at=Get-CilParameter $draft $node $number
             if($draft.Fault.Length -ne 0){return 0}
-            $null=Use-Value $draft $node $stack 0 1 $draft.Types[$at]
-            $stack.Count=$stack.Count-1
-            return Add-Variable $draft 'store64-stack' 0 $at
+            return Add-CilKept $draft $node $stack $at
         }
         'ldloc' {
             if($locals+$number -ge $draft.NameCount){$null=Set-DraftFault $draft $node 'it names a variable that it does not have';return 0}
-            $null=Add-Variable $draft 'load64-stack' 0 ($locals+$number)
+            if(Add-Shelved $draft $stack ($locals+$number)){$null=Add-Load $draft $draft.Types[$locals+$number]}
+            else{$null=Add-Variable $draft 'load64-stack' 0 ($locals+$number)}
             return Add-Value $draft $node $stack $draft.Types[$locals+$number]
         }
         'stloc' {
             if($locals+$number -ge $draft.NameCount){$null=Set-DraftFault $draft $node 'it names a variable that it does not have';return 0}
-            $null=Use-Value $draft $node $stack 0 1 $draft.Types[$locals+$number]
-            $stack.Count=$stack.Count-1
-            return Add-Variable $draft 'store64-stack' 0 ($locals+$number)
+            return Add-CilKept $draft $node $stack ($locals+$number)
         }
         'ldlen' {
             [ScriptTypeReference]$list=Get-Value $draft $node $stack 0 1
@@ -53724,6 +54033,7 @@ function Add-CilStep{
             return Add-Value $draft $node $stack $whole
         }
     }
+    if((Add-CilPlace $draft $scope $node $stack $step $number $locals) -ne 0){return 1}
     if($number -ne 0 -and $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineField){return Add-CilField $draft $scope $node $stack $name $number}
     if($name -ceq 'call' -or $name -ceq 'callvirt' -or $name -ceq 'newobj'){return Add-CilCall $draft $scope $node $stack $name $number}
     if($name -ceq 'box' -or $name -ceq 'unbox.any' -or $name -ceq 'castclass' -or $name -ceq 'isinst'){return Add-CilCast $draft $scope $node $stack $name $number}
@@ -53799,12 +54109,19 @@ function Find-FarMember{
     return $found
 }
 function Add-CilField{
-    # ldfld, stfld, ldsfld and stsfld.
+    # ldfld, stfld, ldflda, and the same for static members.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
 
     [ScriptFound]$found=Find-FarMember $scope $token
     if($null -eq $found){
+        if($name -ceq 'ldsfld' -and ($token -shr 24) -eq 10){
+            [PscCliMemberOperand]$outside=[PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+            if($outside.Name -ceq 'Empty' -and (Get-NetReference $scope.Class.From $outside.Owner) -ceq 'System.String'){
+                $null=Add-Literal $draft $node ''
+                return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))
+            }
+        }
         [string]$reason='it uses a member of a class that stayed out'
         if(($token -shr 24) -ne 4){$reason='it uses a member of another assembly'}
         $null=Set-DraftFault $draft $node $reason
@@ -53814,13 +54131,18 @@ function Add-CilField{
     [int]$row=$found.At
     [ScriptTypeReference]$type=$taken.FieldTypes[$row]
     if($null -eq $type){$null=Set-DraftFault $draft $node 'it uses a member that stayed out';return 0}
-    if($name -ceq 'ldsfld' -or $name -ceq 'stsfld'){
+    if($name -ceq 'ldsfld' -or $name -ceq 'stsfld' -or $name -ceq 'ldsflda'){
         if($null -eq $taken.Cells[$row]){$null=Set-DraftFault $draft $node 'it asks an object for a static member';return 0}
         $null=Add-Reached $draft $taken.Definition.Type
     }
     if($name -ceq 'ldsfld'){
         $null=Add-Shared $draft 'load64-base' 0 $taken.Cells[$row]
         return Add-Value $draft $node $stack $type
+    }
+    if($name -ceq 'ldsflda'){
+        $null=Add-CellPlace $draft 0 $taken.Cells[$row]
+        $null=Add-Further $draft (-16L)
+        return Add-Value $draft $node $stack (New-PlaceType $type)
     }
     if($name -ceq 'stsfld'){
         $null=Use-Value $draft $node $stack 0 1 $type
@@ -53842,7 +54164,7 @@ function Add-CilField{
         if($draft.Fault.Length -ne 0){return 0}
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$stack.Count-1)
     }
-    elseif($name -cne 'ldfld'){$null=Set-DraftFault $draft $node ($name+' is not ready yet');return 0}
+    elseif($name -cne 'ldfld' -and $name -cne 'ldflda'){$null=Set-DraftFault $draft $node ($name+' is not ready yet');return 0}
     if($stack.Count -lt $down){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
     # The class that has this member says where it stands. The object may be of a class below it.
     [ScriptTypeReference]$holder=$taken.Definition.Type
@@ -53851,6 +54173,15 @@ function Add-CilField{
     [ScriptNode]$member=New-Node 'Member' 0 $node.Size
     $member.Name=$taken.Fields[$row];$member.First=New-Node 'Held' 0 $node.Size
     $member.First.Type=$holder;$member.First.Value=[long]($stack.Base+$stack.Count-$down)
+    if($name -ceq 'ldflda'){
+        $member.Type=$holder
+        $null=Add-Reach $draft $member ($stack.Base+$stack.Count-1)
+        if($draft.Fault.Length -ne 0){return 0}
+        for([int]$i=Get-Shift (Get-ItemWidth (Get-Width $member $type));$i -gt 0;$i--){$null=Add-Step $draft 'add64' 1 1 0L 0 0}
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $stack.Count=$stack.Count-1
+        return Add-Value $draft $node $stack (New-PlaceType $type)
+    }
     if($down -eq 1){
         [ScriptTypeReference]$answer=Add-Expression $draft $member
         $stack.Count=$stack.Count-1
@@ -53874,14 +54205,8 @@ function Add-CilItem{
     if(-not (Test-List $list)){$null=Set-DraftFault $draft $node ('it takes an element of '+(Get-TypeWord $list));return 0}
     [ScriptTypeReference]$item=Get-ItemType $list
     if($down -eq 3){$null=Use-Value $draft $node $stack 2 1 $item}
-    $null=Get-Value $draft $node $stack 0 $down
-    $null=Get-Value $draft $node $stack 1 ($down-1)
+    $null=Add-CilElement $draft $node $stack $down
     if($draft.Fault.Length -ne 0){return 0}
-    $null=Add-Step $draft 'test64' 0 0 0L 0 0
-    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 9 $node)
-    $null=Add-Step $draft 'load32-length' 6 0 0L 0 0
-    $null=Add-Step $draft 'cmp64' 1 6 0L 0 0
-    $null=Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 10 $node)
     $stack.Count=$stack.Count-$down
     if($down -eq 2){
         $null=Add-Load $draft $item
@@ -54121,6 +54446,7 @@ function Add-CilCall{
     # call, callvirt and newobj.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
+    if($null -ne $stack.Limit){$null=Add-Limited $draft $scope $node $stack $token;if($draft.Fault.Length -ne 0){return 0}}
     [ScriptTypeReference[]]$given=$null
     if(($token -shr 24) -eq 43){
         # A method with parameters of its own, and the types for them.
@@ -54188,6 +54514,78 @@ function Get-Bare{
     $null=Add-Inherited $shell $bare
     return $bare.Type
 }
+function Get-KnownCall{
+    # What a method of another assembly is here, by its name and the kinds of its parameters: one word, or nothing where it has no
+    # meaning yet. Show-Missing asks the same.
+    [OutputType([string])]
+    param([string]$whole,[PscCliMemberOperand]$member)
+    [int]$count=$member.Parameters.Length
+    if($count -eq 0){
+        if($whole -ceq 'System.Object::.ctor'){return 'bare'}
+        if($whole -cin 'System.Object::ToString','System.String::ToString','System.Boolean::ToString','System.Char::ToString','System.Byte::ToString','System.UInt16::ToString','System.Int32::ToString','System.UInt32::ToString','System.Int64::ToString','System.UInt64::ToString','System.Double::ToString'){return 'text'}
+        if($whole -ceq 'System.String::get_Length'){return 'charcount'}
+        return ''
+    }
+    [bool]$texts=$true
+    [bool]$objects=$true
+    foreach($type in $member.Parameters){
+        if([int]$type.Kind -ne 14){$texts=$false}
+        if([int]$type.Kind -ne 28){$objects=$false}
+    }
+    if($whole -ceq 'System.String::Concat'){
+        if($count -gt 1 -and $texts){return 'join'}
+        if($objects){return 'join'}
+        if($count -eq 1){if([int]$member.Parameters[0].Kind -eq 29){if([int]$member.Parameters[0].Parts[0].Kind -in 14,28){return 'joinall'}}}
+        return ''
+    }
+    if($texts){
+        if($count -eq 1 -and $whole -ceq 'System.Console::WriteLine'){return 'write'}
+        if($count -eq 1 -and $whole -ceq 'System.String::IsNullOrEmpty'){return 'empty'}
+        if($whole -ceq 'System.String::op_Equality' -or $whole -ceq 'System.String::Equals'){return 'same'}
+        if($whole -ceq 'System.String::op_Inequality'){return 'other'}
+    }
+    if($objects -and $count -eq 2 -and $whole -ceq 'System.Object::ReferenceEquals'){return 'itself'}
+    if($count -eq 1 -and $whole -ceq 'System.String::get_Chars'){return 'letter'}
+    return ''
+}
+function Add-CilText{
+    # The text of the value that stands so many from the top, in its place there. Nothing has the text of nothing.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$down)
+    $draft.Depth=$stack.Base+$stack.Count
+    $null=Get-Value $draft $node $stack 0 $down
+    $null=Add-ObjectText $draft $node
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$stack.Count-$down)
+    $stack.Types[$stack.Count-$down]=New-Type ([ScriptTypeReferenceKind]::Text)
+    return 1
+}
+function Add-TextSame{
+    # Whether the texts in rax and rcx are the same. Nothing is only the same as nothing.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$done=New-Label $draft
+    [int]$other=New-Label $draft
+    [int]$same=New-Label $draft
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $same
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'test64' 1 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 2 1 0L 0 0
+    $null=Add-Service $draft 2 $draft.Shell.NumberEntry
+    $null=Add-Step $draft 'cmp32-imm' 0 0 2L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 6 $node)
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $same
+    $null=Add-Step $draft 'movimm32' 0 0 1L 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    return Add-Step $draft 'label' 0 0 0L 4 $done
+}
 function Add-CilForeign{
     # A call into another assembly. The few that have a meaning here become what the prompt has for the same thing.
     [OutputType([int])]
@@ -54205,8 +54603,79 @@ function Add-CilForeign{
     [int]$count=$member.Parameters.Length
     if($member.CallingConvention.IsInstance -and $name -cne 'newobj'){$count++}
     if($stack.Count -lt $count){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
-    if($whole -ceq 'System.Object::.ctor' -and $name -ceq 'call'){$stack.Count=$stack.Count-1;return 1}
-    if($whole -ceq 'System.Object::.ctor'){
+    [string]$known=Get-KnownCall $whole $member
+    if($known.Length -eq 0){$null=Set-DraftFault $draft $node ('it calls '+$whole);return 0}
+    [ScriptTypeReference]$text=New-Type ([ScriptTypeReferenceKind]::Text)
+    if($known -ceq 'bare' -and $name -ceq 'call'){$stack.Count=$stack.Count-1;return 1}
+    if($known -ceq 'text'){
+        [ScriptTypeReference]$place=Get-Value $draft $node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        if(Test-Place $place){
+            # A number says it through a reference to where it stands.
+            $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+            $null=Add-Load $draft $place.Element
+            $draft.Depth=$stack.Base+$stack.Count
+            if(-not (Test-Reference $place.Element)){$null=Add-Box $draft $node $place.Element}
+            if($draft.Fault.Length -ne 0){return 0}
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$stack.Count-1)
+        }
+        return Add-CilText $draft $node $stack 1
+    }
+    if($known -ceq 'joinall'){
+        $null=Get-Value $draft $node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $draft.Depth=$stack.Base+$stack.Count
+        $null=Add-ObjectWork $draft $node 'join' ($stack.Base+$stack.Count-1) (-1) (-1)
+        $stack.Count=$stack.Count-1
+        return Add-Value $draft $node $stack $text
+    }
+    if($known -ceq 'same' -or $known -ceq 'other' -or $known -ceq 'itself'){
+        $null=Get-Value $draft $node $stack 0 2
+        if($name -ceq 'callvirt'){$null=Add-Step $draft 'test64' 0 0 0L 0 0;$null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)}
+        $null=Get-Value $draft $node $stack 1 1
+        if($known -ceq 'itself'){
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+            $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+        }
+        else{$null=Add-TextSame $draft $node}
+        if($known -ceq 'other'){$null=Add-Step $draft 'movimm32' 1 0 1L 0 0;$null=Add-Step $draft 'eor32' 0 1 0L 0 0}
+        $stack.Count=$stack.Count-2
+        return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Bool))
+    }
+    if($known -ceq 'empty'){
+        [int]$none=New-Label $draft
+        $null=Get-Value $draft $node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $none
+        $null=Add-Length $draft
+        $null=Add-Step $draft 'label' 0 0 0L 4 $none
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+        $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+        $stack.Count=$stack.Count-1
+        return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Bool))
+    }
+    if($known -ceq 'letter'){
+        $null=Use-Value $draft $node $stack 1 1 (New-Type ([ScriptTypeReferenceKind]::I32))
+        $null=Use-Value $draft $node $stack 0 2 $text
+        if($draft.Fault.Length -ne 0){return 0}
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+        $null=Add-Length $draft
+        $null=Add-Step $draft 'cmp64' 1 0 0L 0 0
+        $null=Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 10 $node)
+        $null=Add-Step $draft 'mov64' 0 6 0L 0 0
+        [ScriptTypeReference]$letter=New-Type ([ScriptTypeReferenceKind]::Char)
+        $null=Add-Load $draft $letter
+        $stack.Count=$stack.Count-2
+        return Add-Value $draft $node $stack $letter
+    }
+    if($known -ceq 'join'){for([int]$i=1;$i -le $count;$i++){if(-not (Test-Type $stack.Types[$stack.Count-$i] $text.Kind)){$null=Add-CilText $draft $node $stack $i}};if($draft.Fault.Length -ne 0){return 0}}
+    if($known -ceq 'bare'){
         # An object that is nothing but itself.
         $draft.Depth=$stack.Base+$stack.Count
         $null=Add-Object $draft $node (Get-Bare $draft.Shell)
@@ -54222,7 +54691,8 @@ function Add-CilForeign{
         if(-not (Test-Type $held[$i].Type ([ScriptTypeReferenceKind]::Text))){$texts=$false}
     }
     [ScriptNode]$same=$null
-    if($whole -ceq 'System.String::Concat' -and $texts -and $count -gt 1){
+    if($known -ceq 'join' -and $texts){
+        if($count -eq 1){return 1}
         $same=$held[0]
         for([int]$i=1;$i -lt $count;$i++){
             [ScriptNode]$join=New-Node 'Binary' 0 $node.Size
@@ -54230,11 +54700,11 @@ function Add-CilForeign{
             $same=$join
         }
     }
-    if($whole -ceq 'System.String::get_Length' -and $texts){
+    if($known -ceq 'charcount' -and $texts){
         $same=New-Node 'Member' 0 $node.Size
         $same.Name='Length';$same.First=$held[0]
     }
-    if($whole -ceq 'System.Console::WriteLine' -and $count -eq 1 -and $texts){
+    if($known -ceq 'write' -and $texts){
         $same=New-Node 'Call' 0 $node.Size
         $same.Name='Write-Host';$same.First=New-Argument $null $held[0]
         $null=Add-Write $draft $same
