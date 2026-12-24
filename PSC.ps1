@@ -36964,7 +36964,7 @@ function Read-TypeName{
     }
     if($null -eq $type){$type=Find-Definition $reader $name;if($null -ne $type){$reader.Objects=$true}}
     # A name of an enum is its number.
-    if($null -eq $type -and $null -ne $reader.Program){if((Get-EnumText $reader.Program $name).Length -ne 0){$type=New-Type ([ScriptTypeReferenceKind]::I32)}}
+    if($null -eq $type -and $null -ne $reader.Program){if((Get-EnumText $reader.Program $name).Length -ne 0){$type=New-EnumType $name}}
     if($null -eq $type -and $null -ne $reader.Program -and $end -ge 0 -and $reader.Fault.Length -eq 0){
         # A type of .NET that has no meaning here. Only who asks something of it is refused.
         $name=Get-Part $reader.Text $reader.From[$reader.At] ($reader.From[$end-1]-$reader.From[$reader.At])
@@ -37245,6 +37245,14 @@ function Read-Foreign{
     if((Get-Kind $reader) -eq 40 -and $reader.From[$reader.At] -eq $reader.From[$reader.At-1]+$reader.Size[$reader.At-1]){$node.Second=Read-Given $reader}
     return Complete-Node $reader $node
 }
+function New-EnumType{
+    # A number that belongs to an enum of this name.
+    [OutputType([ScriptTypeReference])]
+    param([string]$name)
+    [ScriptTypeReference]$type=New-Type ([ScriptTypeReferenceKind]::I32)
+    $type.ClrIdentity=$name
+    return $type
+}
 function Read-EnumName{
     # [Kind]::Array: the number behind a name of an enum, or nothing when no enum stands here. Each name counts one on from the
     # one before it, unless it says its number.
@@ -37253,9 +37261,19 @@ function Read-EnumName{
     [int]$at=$reader.At
     if($at+4 -ge $reader.Count){return $null}
     if($reader.Form[$at] -ne 91 -or $reader.Form[$at+1] -ne 4 -or $reader.Form[$at+2] -ne 93 -or $reader.Form[$at+3] -ne 1058 -or $reader.Form[$at+4] -ne 4){return $null}
-    [string]$text=Get-EnumText $reader.Program (Get-Part $reader.Text $reader.From[$at+1] $reader.Size[$at+1])
-    if($text.Length -eq 0){return $null}
-    [string]$wanted=Get-Part $reader.Text $reader.From[$at+4] $reader.Size[$at+4]
+    [string]$name=Get-Part $reader.Text $reader.From[$at+1] $reader.Size[$at+1]
+    if((Get-EnumText $reader.Program $name).Length -eq 0){return $null}
+    [ScriptNode]$node=New-Node 'Number' $reader.From[$at] 0
+    if(-not (Set-EnumNumber $reader.Program $name (Get-Part $reader.Text $reader.From[$at+4] $reader.Size[$at+4]) $node)){return Set-Fault $reader 'This enum has no such name.'}
+    $reader.At=$at+5
+    return Complete-Node $reader $node
+}
+function Set-EnumNumber{
+    # The node becomes the number behind a name of an enum. Its type keeps the name of the enum, so that a number of one is
+    # still known for what it is.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[string]$name,[string]$wanted,[ScriptNode]$node)
+    [string]$text=Get-EnumText $shell $name
     [ScriptReader]$part=Open-Part $text 0 $text.Length $true
     while((Get-Kind $part) -ne 123 -and (Get-Kind $part) -ne 0){$part.At=$part.At+1}
     $part.At=$part.At+1
@@ -37276,12 +37294,10 @@ function Read-EnumName{
             $value=$number.Value
         }
         if(-not $here){continue}
-        [ScriptNode]$node=New-Node 'Number' $reader.From[$at] 0
-        $node.Type=New-Type ([ScriptTypeReferenceKind]::I32);$node.Value=$value
-        $reader.At=$at+5
-        return Complete-Node $reader $node
+        $node.Form='Number';$node.Name='';$node.Type=New-EnumType $name;$node.Value=$value
+        return $true
     }
-    return Set-Fault $reader 'This enum has no such name.'
+    return $false
 }
 
 function Skip-Attributes{
@@ -37756,6 +37772,7 @@ function Get-OperatorName{
         if($word -eq '-gt'){return 'gt'}
         if($word -eq '-ge'){return 'ge'}
         if($word -eq '-in'){return 'in'}
+        if($word -eq '-notin'){return 'notin'}
         if($word -eq '-shl'){return 'shl'}
         if($word -eq '-shr'){return 'shr'}
         return ''
@@ -38110,6 +38127,67 @@ function Read-Try{
     return Complete-Node $reader $node
 }
 
+function Read-Do{
+    # do{ } with while or until and a condition behind it.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    [ScriptNode]$node=New-Node 'Do' $reader.From[$reader.At] 0
+    $reader.At=$reader.At+1
+    $null=Skip-Lines $reader
+    $node.Second=Read-Block $reader
+    $null=Skip-Lines $reader
+    if($reader.Fault.Length -ne 0){return $null}
+    [string]$word=''
+    if((Get-Kind $reader) -eq 4){$word=Get-Word $reader}
+    if(Test-Word $word 'until'){$node.Name='until'}
+    elseif(-not (Test-Word $word 'while')){return Set-Fault $reader 'while or until belongs here.'}
+    $reader.At=$reader.At+1
+    $null=Skip-Lines $reader
+    $node.First=Read-Condition $reader
+    # The line ends here, so what a condition takes behind it stays.
+    while($reader.Form[$reader.At-1] -eq 1){$reader.At=$reader.At-1}
+    return Complete-Node $reader $node
+}
+function Read-Switch{
+    # switch(value){ value { } ... default { } }: a Case for each. The one without a value is default.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    [ScriptNode]$node=New-Node 'Switch' $reader.From[$reader.At] 0
+    $reader.At=$reader.At+1
+    $null=Skip-Lines $reader
+    $node.First=Read-Condition $reader
+    if(-not (Read-Mark $reader 123 'A { belongs here.')){return $null}
+    [ScriptNode]$last=$null
+    [bool]$rest=$false
+    $null=Skip-Lines $reader
+    while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 125){
+        [ScriptNode]$case=New-Node 'Case' $reader.From[$reader.At] 0
+        [int]$kind=Get-Kind $reader
+        if($kind -eq 4){
+            # A word without quotes is its own text here.
+            [string]$word=Get-Word $reader
+            if(Test-Word $word 'default'){
+                if($rest){return Set-Fault $reader 'One default is enough.'}
+                $rest=$true
+            }else{
+                $case.First=New-Node 'Text' $reader.From[$reader.At] $reader.Size[$reader.At]
+                $case.First.Name=$word
+            }
+            $reader.At=$reader.At+1
+        }
+        elseif($kind -eq 123){return Set-Fault $reader 'A value belongs here. A test in braces is not ready yet.'}
+        else{$case.First=Read-Unary $reader}
+        $null=Skip-Lines $reader
+        $case.Second=Read-Block $reader
+        $case=Complete-Node $reader $case
+        if($reader.Fault.Length -ne 0){return $null}
+        if($null -eq $last){$node.Second=$case}else{$last.Next=$case}
+        $last=$case
+        $null=Skip-Lines $reader
+    }
+    if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
+    return Complete-Node $reader $node
+}
 function Read-Statement{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
@@ -38126,6 +38204,8 @@ function Read-Statement{
         $loop.Second=Read-Block $reader
         return Complete-Node $reader $loop
     }
+    if(Test-Word $word 'do'){return Read-Do $reader}
+    if(Test-Word $word 'switch'){return Read-Switch $reader}
     if(Test-Word $word 'foreach'){
         [ScriptNode]$each=New-Node 'ForEach' $from 0
         $reader.At=$reader.At+1
@@ -40148,7 +40228,7 @@ function Add-Binary{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [string]$name=$node.Name
-    if($name -ceq 'in'){return Add-In $draft $node}
+    if($name -ceq 'in' -or $name -ceq 'notin'){return Add-In $draft $node}
     if($name -ceq 'and' -or $name -ceq 'or'){
         # The right side runs only when the left one did not decide.
         [int]$done=New-Label $draft
@@ -40163,6 +40243,10 @@ function Add-Binary{
     }
     [ScriptTypeReference]$left=Add-Expression $draft $node.First
     if($draft.Fault.Length -ne 0){return $null}
+    if($node.Second.Form -ceq 'Text' -and (Test-Type $left ([ScriptTypeReferenceKind]::I32))){
+        # A name beside a number of an enum is the number it has there.
+        if($left.ClrIdentity.Length -ne 0){if(-not (Set-EnumNumber $draft.Shell $left.ClrIdentity $node.Second.Name $node.Second)){return Set-DraftFault $draft $node.Second 'This enum has no such name.'}}
+    }
     if((Test-Definition $left) -or (Test-Object $left) -or (Test-Type $left ([ScriptTypeReferenceKind]::NoReferent)) -or ($node.Second.Form -ceq 'None' -and -not ($name -ceq 'add' -and (Test-Type $left ([ScriptTypeReferenceKind]::Text))))){return Add-Same $draft $node $left}
     if(Test-Type $left ([ScriptTypeReferenceKind]::Text)){return Add-TextBinary $draft $node}
     if(Test-List $left){return Set-DraftFault $draft $node 'No operator takes an array for now.'}
@@ -40299,10 +40383,10 @@ function Add-Binary{
     return New-Type ([ScriptTypeReferenceKind]::I32)
 }
 function Add-In{
-    # -in goes through a list and stops at the first value that equals the one on the left.
+    # -in goes through a list and stops at the first value that equals the one on the left. -notin turns the answer round.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
-    if(-not ($node.Second.Form -ceq 'List')){return Set-DraftFault $draft $node.Second 'A list of values belongs behind -in for now.'}
+    if(-not ($node.Second.Form -ceq 'List')){return Set-DraftFault $draft $node.Second 'A list of values belongs behind -in and -notin for now.'}
     [int]$base=$draft.Depth
     [int]$done=New-Label $draft
     [ScriptNode]$one=New-Node 'Held' $node.First.From $node.First.Size
@@ -40319,6 +40403,10 @@ function Add-In{
         $item=$item.Next
     }
     $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    if($node.Name -ceq 'notin'){
+        $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+        $null=Add-Step $draft 'eor32' 0 1 0L 0 0
+    }
     $draft.Depth=$base
     return New-Type ([ScriptTypeReferenceKind]::Bool)
 }
@@ -41338,6 +41426,77 @@ function Add-Statements{
     return 0
 }
 
+function Add-Do{
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$again=New-Label $draft
+    [int]$leave=New-Label $draft
+    [int]$next=New-Label $draft
+    $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Within $draft $node.Second $leave $next
+    $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    if($node.Name -ceq 'until'){$null=Add-Condition $draft $node.First $again}
+    else{
+        $null=Add-Condition $draft $node.First $leave
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
+    }
+    return Add-Step $draft 'label' 0 0 0L 4 $leave
+}
+function Add-Within{
+    # Statements that break and continue leave for these labels.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$first,[int]$leave,[int]$next)
+    [int]$break=$draft.Break
+    [int]$continue=$draft.Continue
+    [ScriptGuard]$loop=$draft.Loop
+    $draft.Loop=$draft.Guard
+    $draft.Break=$leave;$draft.Continue=$next
+    [int]$ended=Add-Statements $draft $first
+    $draft.Break=$break;$draft.Continue=$continue
+    $draft.Loop=$loop
+    return $ended
+}
+function Add-Switch{
+    # Every value that equals the one asked about runs its statements, in their order. default runs when none did. break and
+    # continue both leave, since there is one value to ask about.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptTypeReference]$type=Add-Expression $draft $node.First
+    if($draft.Fault.Length -ne 0){return 0}
+    if(Test-List $type){$null=Set-DraftFault $draft $node.First 'switch asks about one value for now, and this is an array.';return 0}
+    # The value and whether something ran are variables without a name that can be typed.
+    [ScriptNode]$value=New-Node 'Variable' $node.First.From $node.First.Size
+    $value.Name='#'+(Get-NumberText ([long]$draft.NameCount))
+    [int]$asked=Add-Name $draft $value $type 0
+    $null=Add-Variable $draft 'store64-stack' 0 $asked
+    [ScriptNode]$hidden=New-Node 'Variable' $node.From $node.Size
+    $hidden.Name='#'
+    [int]$ran=Add-Name $draft $hidden (New-Type ([ScriptTypeReferenceKind]::I32)) 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Variable $draft 'store64-stack' 0 $ran
+    [int]$leave=New-Label $draft
+    [ScriptNode]$rest=$null
+    [ScriptNode]$case=$node.Second
+    while($null -ne $case -and $draft.Fault.Length -eq 0){
+        if($null -eq $case.First){$rest=$case;$case=$case.Next;continue}
+        [int]$other=New-Label $draft
+        [ScriptNode]$same=New-Node 'Binary' $case.First.From $case.First.Size
+        $same.Name='eq';$same.First=$value;$same.Second=$case.First
+        $null=Add-Condition $draft $same $other
+        $null=Add-Constant $draft 0 1L
+        $null=Add-Variable $draft 'store64-stack' 0 $ran
+        $null=Add-Within $draft $case.Second $leave $leave
+        $null=Add-Step $draft 'label' 0 0 0L 4 $other
+        $case=$case.Next
+    }
+    if($null -ne $rest){
+        $null=Add-Variable $draft 'load64-stack' 0 $ran
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $leave
+        $null=Add-Within $draft $rest.Second $leave $leave
+    }
+    return Add-Step $draft 'label' 0 0 0L 4 $leave
+}
 function Add-Statement{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -41423,6 +41582,8 @@ function Add-Statement{
         $null=Add-Step $draft 'label' 0 0 0L 4 $leave
         return 0
     }
+    if($kind -ceq 'Do'){return Add-Do $draft $node}
+    if($kind -ceq 'Switch'){return Add-Switch $draft $node}
     if($kind -ceq 'Break' -or $kind -ceq 'Continue'){
         [int]$label=$draft.Break
         if($kind -ceq 'Continue'){$label=$draft.Continue}
