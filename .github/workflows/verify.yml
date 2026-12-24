@@ -4450,8 +4450,9 @@ jobs:
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 126
 
           # Libraries of .NET that need more than its core: cryptography with OpenSSL behind it, ASN.1, JSON, XML, regular
-          # expressions, compression, big numbers, tasks, immutable collections and LINQ, and what collections leave at the prompt.
-          # All that PowerShell ships stands beside the assembly named here, and what a line needs is found there.
+          # expressions, compression, big numbers, tasks, immutable collections and LINQ, the functions of Math, and what
+          # collections leave at the prompt. All that PowerShell ships stands beside the assembly named here, and what a line needs
+          # is found there.
           mkdir -p self/net/sys; ln -sf "$home"/*.dll "$home"/*.so self/net/sys/; cp self/net/Core1.dll self/net/sys/
           cat > self/net/libraries.ps1 <<'PS'
           Add-Type -Path 'net/sys/Core1.dll'
@@ -4591,10 +4592,233 @@ jobs:
           [System.Linq.Enumerable]::Min([string[]]('b','a'))
           [string]::Concat([string[]]('b','a'))
           [string]::Join('-',[System.Collections.Generic.List[string]]::new([string[]]('b','a')))
+          [Math]::Atan2(1,2)
+          [Math]::Sin(1.5); [Math]::Cos(1.5); [Math]::Tan(1.5)
+          [Math]::Pow(2.5,3.5); [Math]::Log(10); [Math]::Log10(5); [Math]::Log2(5); [Math]::Exp(1.5); [Math]::Cbrt(5)
+          [Math]::Log(8,2)
+          [MathF]::Sin(1.5)
+          [MathF]::Pow(2.5,0.5)
+          [Numerics.Complex]::new(1,2).Phase
+          [Numerics.Complex]::Exp([Numerics.Complex]::new(1,2)).Real
+          [Math]::SinCos(1.5).Item1
+          [Math]::Sinh(0.5); [Math]::Acosh(2); [Math]::Atanh(0.5)
+          [Threading.Thread]::Sleep(1); 1
+          [Diagnostics.Debugger]::IsAttached
+          [Array]::IndexOf([char[]]'abc',[char]'b')
+          [Array]::IndexOf([double[]](1.5,2.5),2.5)
+          5 -is [Collections.IEnumerable]
+          $v=5; $v -is [Collections.IEnumerable]
+          $v='a'; $v -is [Collections.IEnumerable]
+          $v=1,2; $v -is [Collections.IEnumerable]
+          $v=[TimeSpan]::Zero; $v -is [Collections.IEnumerable]
+          ([char]'x').ToString()
+          [char]::ToString([char]'y')
+          [System.Text.StringBuilder]::new().Append([char]'z').ToString()
+          'abc'.Split('b')
+          [string]::Join([char]',',[string[]]('a','b'))
+          'a-b'.Replace([char]'-',[char]'+')
+          $g=[guid]::Empty; $h=[guid]::new('00000000-0000-0000-0000-000000000001'); $g.Equals($g)
+          $g -eq $g
+          $a=[guid[]]($g,$h); $a.Length
+          [Array]::IndexOf($a,$h)
+          [Array]::IndexOf([guid[]]($g,$h),$h)
+          [System.Collections.Generic.EqualityComparer[guid]]::Default.Equals($g,$g)
+          $l=[System.Collections.Generic.List[guid]]::new(); $l.Add($g); $l.Add($h); $l.IndexOf($h)
+          $k=[System.Collections.Generic.List[timespan]]::new(); $k.Add([timespan]::Zero); $k.IndexOf([timespan]::Zero)
+          [Array]::IndexOf([guid[]]([guid]::Empty,[guid]::Empty,[guid]::Empty),[guid]::Empty,1)
+          [Array]::LastIndexOf([guid[]]([guid]::Empty,[guid]::Empty,[guid]::Empty),[guid]::Empty)
+          [Array]::IndexOf([guid[]]([guid]::Empty,[guid]::Empty,[guid]::Empty),[guid]::Empty,2)
+          [Array]::IndexOf([timespan[]]([timespan]::Zero,[timespan]::Zero),[timespan]::Zero,1)
+          [Array]::IndexOf([decimal[]](1,2),[decimal]2)
+          [Array]::IndexOf([datetime[]]([datetime]::MinValue,[datetime]::MaxValue),[datetime]::MaxValue)
+          [Array]::IndexOf([Type[]]([int],[string]),[string])
+          [Array]::IndexOf([string[]]('x','y'),'y')
+          [Array]::IndexOf([guid[]]([guid]::Empty,[guid]::Empty),[guid]::Empty)
+          $m=[Threading.SemaphoreSlim]::new(1); $m.Wait(); $m.CurrentCount; $m.Release()
+          [Threading.Monitor]::Enter($m); [Threading.Monitor]::IsEntered($m); [Threading.Monitor]::Exit($m)
+          $c=[Threading.CancellationTokenSource]::new(); $c.Cancel(); $c.IsCancellationRequested
           PS
           said="$(cd self; ./runspace < net/libraries.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/libraries.ps1' | sed '/^$/d')"
-          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 179
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 235
+
+          # What objects of .NET show at the prompt. PowerShell chooses a table or a list by the first object of a text, so each line is one of its own.
+          while read -r line; do
+            said="$(printf "Add-Type -Path 'net/sys/Core1.dll'\n%s\n" "$line" | (cd self; ./runspace) | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; /^ *$/d; s/ *$//')"
+            wants="$(pwsh -NoProfile -Command "\$PSStyle.OutputRendering='PlainText'; $line" | sed '/^ *$/d; s/ *$//')"
+            test "$said" = "$wants"; test -n "$said"
+          done <<'PS'
+          [DateTime]::new(2020,1,2)
+          [Guid]::Empty
+          [TimeSpan]::FromSeconds(5)
+          [Version]::new(1,2)
+          [System.Collections.Generic.KeyValuePair[string,int]]::new('a',5)
+          [System.Text.StringBuilder]::new('ab')
+          [DateTimeOffset]::new(2020,1,2,3,4,5,[TimeSpan]::Zero)
+          [Numerics.BigInteger]::Parse('123456789012345678901234567890')*2
+          PS
+
+          # Numbers in every way that PowerShell writes them, and texts that become values of .NET.
+          cat > self/net/numbers.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          5d
+          (5d).GetType().Name
+          5d+1
+          2.5d*2
+          0b11111111
+          (0b11111111).GetType().Name
+          0b11111111y
+          (0b11111111y).GetType().Name
+          0xFFy
+          (0xFFy).GetType().Name
+          0xFFs
+          (0xFFs).GetType().Name
+          0xFFFFs
+          (0xFFFFs).GetType().Name
+          0b1111111111111111
+          (0b1111111111111111).GetType().Name
+          0b1
+          (0b1).GetType().Name
+          0b10kb
+          (0b10kb).GetType().Name
+          0xFFuy
+          (0xFFuy).GetType().Name
+          0xFFFFFFFF
+          (0xFFFFFFFF).GetType().Name
+          0xFFFFFFFFu
+          (0xFFFFFFFFu).GetType().Name
+          0xFFFFFFFFl
+          (0xFFFFFFFFl).GetType().Name
+          0xFFFFFFFFul
+          (0xFFFFFFFFul).GetType().Name
+          0xFFkb
+          (0xFFkb).GetType().Name
+          0x1FFFFFFFF
+          (0x1FFFFFFFF).GetType().Name
+          0xFFFFFFFFFFFFFFFF
+          (0xFFFFFFFFFFFFFFFF).GetType().Name
+          0xFFn
+          (0xFFn).GetType().Name
+          5000000000
+          (5000000000).GetType().Name
+          9223372036854775807
+          (9223372036854775807).GetType().Name
+          9223372036854775808
+          (9223372036854775808).GetType().Name
+          79228162514264337593543950335
+          (79228162514264337593543950335).GetType().Name
+          79228162514264337593543950336
+          (79228162514264337593543950336).GetType().Name
+          1e400
+          (1e400).GetType().Name
+          1.5kb
+          (1.5kb).GetType().Name
+          1.5mb
+          (1.5mb).GetType().Name
+          2147483648
+          (2147483648).GetType().Name
+          1gb
+          (1gb).GetType().Name
+          2gb
+          (2gb).GetType().Name
+          1tb
+          (1tb).GetType().Name
+          1pb
+          (1pb).GetType().Name
+          1.5l
+          (1.5l).GetType().Name
+          1.5s
+          (1.5s).GetType().Name
+          1.6l
+          (1.6l).GetType().Name
+          -1s
+          (-1s).GetType().Name
+          -1kb
+          (-1kb).GetType().Name
+          -0xFF
+          (-0xFF).GetType().Name
+          -0b1
+          (-0b1).GetType().Name
+          1e2l
+          (1e2l).GetType().Name
+          1.5u
+          (1.5u).GetType().Name
+          1ulkb
+          (1ulkb).GetType().Name
+          1lkb
+          (1lkb).GetType().Name
+          1dmb
+          (1dmb).GetType().Name
+          1.0d
+          (1.0d).GetType().Name
+          1.10d
+          (1.10d).GetType().Name
+          .5d
+          (.5d).GetType().Name
+          1ukb
+          (1ukb).GetType().Name
+          1skb
+          (1skb).GetType().Name
+          -2147483648
+          (-2147483648).GetType().Name
+          -9223372036854775808
+          (-9223372036854775808).GetType().Name
+          1e3n
+          (1e3n).GetType().Name
+          -1n
+          (-1n).GetType().Name
+          0b101l
+          (0b101l).GetType().Name
+          0b101u
+          (0b101u).GetType().Name
+          0b101d
+          (0b101d).GetType().Name
+          0x8000000000000000
+          (0x8000000000000000).GetType().Name
+          -0x80000000
+          (-0x80000000).GetType().Name
+          0x080000000
+          (0x080000000).GetType().Name
+          0x00FF
+          (0x00FF).GetType().Name
+          0b011111111
+          (0b011111111).GetType().Name
+          0xFFFFFFFFFFFFFFFFu
+          (0xFFFFFFFFFFFFFFFFu).GetType().Name
+          0x1kb
+          (0x1kb).GetType().Name
+          1e-2d
+          (1e-2d).GetType().Name
+          010
+          (010).GetType().Name
+          1.5e3kb
+          (1.5e3kb).GetType().Name
+          4294967296u
+          (4294967296u).GetType().Name
+          18446744073709551615u
+          (18446744073709551615u).GetType().Name
+          12345678901234567890n
+          (12345678901234567890n).GetType().Name
+          1.5dkb
+          (1.5dkb).GetType().Name
+          [decimal]5
+          ([guid]'00000000-0000-0000-0000-000000000005').ToString()
+          ([timespan]'1:02:03').TotalSeconds
+          ([datetime]'2020-01-02').Year
+          ([version]'1.2.3').Build
+          ([uri]'http://a.b/c').Host
+          ([System.Net.IPAddress]'127.0.0.1').ToString()
+          ([System.Text.StringBuilder]'abc').Append('d').ToString()
+          [decimal]$q='2.5'; $q*2
+          ([version]'1.2') -lt ([version]'1.10')
+          ([regex]'a+').IsMatch('caat')
+          ([DateTimeOffset]'2020-01-02T03:04:05Z').Hour
+          [decimal]1.5e2
+          [bigint]5
+          PS
+          said="$(cd self; ./runspace < net/numbers.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/numbers.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 154
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'

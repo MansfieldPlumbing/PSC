@@ -12548,6 +12548,8 @@ class ScriptShell{
     [int]$Opener
     [ScriptReach]$Reach
     [string]$Sought
+    # The text of a function that shows an object of .NET, while it is asked for. See Get-Listing.
+    [string]$Listing
     [ScriptTypeReference[]]$SoughtGiven
     # The places that ask an object of unknown class for a member, and the service that finds the code for its class.
     [ScriptSite[]]$Sites
@@ -40795,80 +40797,213 @@ function Test-Decimal{
 }
 
 function Read-Number{
-    # A literal gathers below zero, where one more value fits. An int holds it when it can, a long otherwise.
+    # A number as PowerShell writes it: 5, 0x1F, 0b101, 1.5 or 1e3, with a letter for its type behind it and kb to pb behind that.
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[bool]$negative)
     [int]$at=$reader.At
     [int]$from=$reader.From[$at]
     [int]$end=$from+$reader.Size[$at]
     [string]$text=$reader.Text
-    [ScriptNode]$node=New-Node 'Number' $from 0
-    [bool]$wide=$false
-    [int]$tail=Get-Unit $text ($end-1)
+    [int]$first=$from
+    if($negative){$first=$from-1}
     [int]$stop=$end
-    if($tail -eq 76 -or $tail -eq 108){$wide=$true;$stop=$end-1}
-    # 1u and 1ul have no sign.
-    [bool]$bare=$false
-    [int]$second=Get-Unit $text ($stop-1)
-    if(($second -eq 85 -or $second -eq 117) -and $stop-1 -gt $from){
-        $bare=$true;$stop=$stop-1
-        if($negative){return Set-Fault $reader 'A number without a sign is not below zero.'}
+    [int]$shift=0
+    if($end-$from -gt 2 -and ((Get-Unit $text ($end-1)) -bor 32) -eq 98){
+        [int]$many=(Get-Unit $text ($end-2)) -bor 32
+        if($many -eq 107){$shift=10}
+        if($many -eq 109){$shift=20}
+        if($many -eq 103){$shift=30}
+        if($many -eq 116){$shift=40}
+        if($many -eq 112){$shift=50}
+        if($shift -ne 0){$stop=$end-2}
     }
-    if(Test-Decimal $text $from $end){
+    [int]$start=$from
+    [int]$bits=0
+    if((Get-Unit $text $from) -eq 48 -and $stop -gt $from+1){
+        [int]$mark=(Get-Unit $text ($from+1)) -bor 32
+        if($mark -eq 120){$bits=4;$start=$from+2}
+        if($mark -eq 98){$bits=1;$start=$from+2}
+    }
+    # l, s, y, d and n say the type, and u in front of the first three that there is no sign.
+    [int]$letter=0
+    [bool]$bare=$false
+    if($stop -gt $start){
+        [int]$tail=(Get-Unit $text ($stop-1)) -bor 32
+        if($tail -eq 108 -or $tail -eq 115 -or $tail -eq 121 -or $tail -eq 110 -or ($tail -eq 100 -and $bits -ne 4)){$letter=$tail;$stop=$stop-1}
+        if($letter -ne 110 -and $letter -ne 100 -and $stop -gt $start){if(((Get-Unit $text ($stop-1)) -bor 32) -eq 117){$bare=$true;$stop=$stop-1}}
+    }
+    if($bare -and $negative){return Set-Fault $reader 'A number without a sign is not below zero.'}
+    [ScriptNode]$node=New-Node 'Number' $first ($end-$first)
+    [long]$sign=-9223372036854775807L-1L
+    if($bits -eq 0 -and (Test-Decimal $text $start $stop)){
+        if($letter -eq 100){
+            [ScriptNode]$exact=Read-Exact $reader $first $stop $end $negative 'System.Decimal'
+            if($null -eq $exact -or $shift -eq 0){return $exact}
+            [ScriptNode]$product=New-Node 'Binary' $first ($end-$first)
+            $product.Name='mul';$product.First=$exact
+            $node.Type=New-Type ([ScriptTypeReferenceKind]::I64);$node.Value=1L -shl $shift
+            $product.Second=$node
+            return $product
+        }
+        [long]$real=Read-Decimal $text $start $stop
+        if($shift -ne 0 -and $real -ne 0L){
+            [long]$power=($real -shr 52)+[long]$shift
+            if($power -ge 2047L){$real=2047L -shl 52}
+            elseif($power -gt [long]$shift){$real=$real+(([long]$shift) -shl 52)}
+        }
+        if($negative){$real=$real -bor $sign}
         $node.Type=New-Type ([ScriptTypeReferenceKind]::F64)
-        $node.Value=Read-Decimal $text $from $end
-        if($negative){$node.Value=$node.Value -bor (-9223372036854775807L-1L);$node.From=$from-1}
-        $node.Size=$end-$node.From
+        $node.Value=$real
         $reader.At=$at+1
-        return $node
+        return Read-Kind $reader $node $letter $bare
     }
     [long]$value=0L
-    [int]$i=$from
-    [int]$mark=Get-Unit $text ($from+1)
-    if($mark -eq 120 -or $mark -eq 88){
-        $i=$from+2
-        [int]$digits=0
+    [bool]$wide=$false
+    [int]$i=$start
+    if($bits -ne 0){
+        [int]$held=0
         while($i -lt $stop){
             [int]$unit=Get-Unit $text $i
             [int]$digit=$unit-48
             if($unit -ge 65){$digit=($unit -band 223)-55}
-            if($digit -lt 0 -or $digit -gt 15 -or ($unit -gt 57 -and $unit -lt 65)){return Set-Fault $reader 'This is not a number.'}
-            $digits=$digits+1
-            if($digits -gt 16){return Set-Fault $reader 'This number does not fit a long.'}
-            $value=($value -shl 4) -bor ([long]$digit)
+            if($digit -lt 0 -or $digit -ge (1 -shl $bits) -or ($unit -gt 57 -and $unit -lt 65)){return Set-Fault $reader 'This is not a number.'}
+            $held=$held+$bits
+            if($held -gt 64){return Set-Fault $reader 'This number does not fit a long.'}
+            $value=($value -shl $bits) -bor ([long]$digit)
             $i=$i+1
         }
-        if($i -eq $from+2){return Set-Fault $reader 'This is not a number.'}
-        if($digits -le 8 -and $wide -eq $false -and -not $bare){$value=($value -shl 32) -shr 32}
-        # The sign bit of a longer literal belongs to a long.
-        if($digits -gt 8 -and $value -lt 0L){$wide=$true}
-        if($bare){$node.Value=$value;$node.Type=New-Type ([ScriptTypeReferenceKind]::U32);if($wide -or $digits -gt 8){$node.Type=New-Type ([ScriptTypeReferenceKind]::U64)};$reader.At=$at+1;$node.Size=$end-$from;return $node}
+        if($held -eq 0 -and $bits -eq 1){return Set-Fault $reader 'This is not a number.'}
+        # The highest bit of a literal that fills its type is its sign.
+        [int]$full=0
+        if(-not $bare){
+            if($held -eq 32 -and ($bits -eq 1 -or $letter -ne 108)){$full=32}
+            if($held -eq 16 -and ($bits -eq 1 -or $letter -eq 115)){$full=16}
+            if($held -eq 8 -and ($bits -eq 1 -or $letter -eq 121)){$full=8}
+        }
+        if($full -ne 0){$value=($value -shl (64-$full)) -shr (64-$full)}
+        if($held -gt 32 -and $value -lt 0L){$wide=$true}
         if($negative){
-            if($value -eq (-9223372036854775807L-1L)){return Set-Fault $reader 'This number does not fit a long.'}
+            if($value -eq $sign){return Set-Fault $reader 'This number does not fit a long.'}
             $value=0L-$value
         }
     }else{
+        # A literal gathers below zero, where one more value fits.
+        [bool]$over=$false
         while($i -lt $stop){
             [int]$unit=Get-Unit $text $i
             if(-not (Test-Digit $unit)){return Set-Fault $reader 'This is not a number.'}
             [int]$digit=$unit-48
-            if($value -lt -922337203685477580L -or ($value -eq -922337203685477580L -and $digit -gt 8)){return Set-Fault $reader 'This number does not fit a long.'}
-            $value=$value*10L-[long]$digit
+            if($value -lt -922337203685477580L -or ($value -eq -922337203685477580L -and $digit -gt 8)){$over=$true}
+            if(-not $over){$value=$value*10L-[long]$digit}
             $i=$i+1
         }
         if(-not $negative){
-            if($value -eq (-9223372036854775807L-1L)){return Set-Fault $reader 'This number does not fit a long.'}
-            $value=0L-$value
+            if($value -eq $sign){$over=$true}else{$value=0L-$value}
         }
+        if($over){
+            [string]$digits=Get-Part $text $start ($stop-$start)
+            while($digits.Length -gt 1 -and [int]$digits[0] -eq 48){$digits=Get-Part $digits 1 ($digits.Length-1)}
+            if($shift -ne 0){return Set-Fault $reader 'This number does not fit a long.'}
+            if($bare){
+                if($digits.Length -gt 20 -or ($digits.Length -eq 20 -and (Test-Above $digits '18446744073709551615'))){return Set-Fault $reader 'This number does not fit a long.'}
+                # Half of it fits a long, and the last bit comes behind that.
+                [long]$ahead=0L
+                for([int]$k=0;$k -lt $digits.Length-1;$k++){$ahead=$ahead*10L+[long]([int]$digits[$k]-48)}
+                [int]$least=[int]$digits[$digits.Length-1]-48
+                $ahead=$ahead*5L+[long]($least -shr 1)
+                $value=($ahead -shl 1) -bor [long]($least -band 1)
+            }
+            elseif($letter -eq 110){return Read-Exact $reader $first $stop $end $negative 'System.Numerics.BigInteger'}
+            elseif($letter -eq 0 -or $letter -eq 100){
+                if($digits.Length -lt 29 -or ($digits.Length -eq 29 -and -not (Test-Above $digits '79228162514264337593543950335'))){return Read-Exact $reader $first $stop $end $negative 'System.Decimal'}
+                if($letter -ne 0){return Set-Fault $reader 'This number does not fit a decimal.'}
+                $node.Type=New-Type ([ScriptTypeReferenceKind]::F64)
+                $node.Value=Read-Decimal $text $start $stop
+                if($negative){$node.Value=$node.Value -bor $sign}
+                $reader.At=$at+1
+                return $node
+            }
+            else{return Set-Fault $reader 'This number does not fit a long.'}
+        }
+    }
+    if($shift -ne 0){
+        [long]$grown=$value -shl $shift
+        if(($grown -shr $shift) -ne $value){return Set-Fault $reader 'This number does not fit a long.'}
+        $value=$grown
     }
     $node.Value=$value
     $node.Type=New-Type ([ScriptTypeReferenceKind]::I32)
     if($wide -or $value -gt 2147483647L -or $value -lt -2147483648L){$node.Type=New-Type ([ScriptTypeReferenceKind]::I64)}
-    if($bare){$node.Type=New-Type ([ScriptTypeReferenceKind]::U32);if($wide -or $value -gt 4294967295L){$node.Type=New-Type ([ScriptTypeReferenceKind]::U64)}}
+    if($bare){
+        $node.Type=New-Type ([ScriptTypeReferenceKind]::U32)
+        if($value -lt 0L -or $value -gt 4294967295L){$node.Type=New-Type ([ScriptTypeReferenceKind]::U64)}
+    }
     $reader.At=$at+1
-    $node.Size=$end-$from
-    if($negative){$node.From=$from-1;$node.Size=$node.Size+1}
+    return Read-Kind $reader $node $letter $bare
+}
+function Test-Above{
+    # Whether the first of two rows of digits, equally long, is the larger number.
+    [OutputType([bool])]
+    param([string]$digits,[string]$most)
+    for([int]$i=0;$i -lt $most.Length;$i++){if([int]$digits[$i] -ne [int]$most[$i]){return [int]$digits[$i] -gt [int]$most[$i]}}
+    return $false
+}
+function Read-Exact{
+    # A number that only a class of .NET holds exactly, which reads its digits.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[int]$from,[int]$stop,[int]$end,[bool]$negative,[string]$class)
+    [ScriptTypeReference]$type=$null
+    if($null -ne $reader.Prompt){$type=Find-Definition $reader $class}
+    if($null -eq $type){return Set-Fault $reader 'This number needs the core library of .NET.'}
+    [ScriptNode]$digits=New-Node 'Text' $from ($end-$from)
+    $digits.Name=Get-Part $reader.Text $from ($stop-$from)
+    [ScriptNode]$node=New-Node 'Shared' $from ($end-$from)
+    $node.Name='Parse';$node.Type=$type
+    $node.Second=New-Argument $null $digits
+    if($class -ceq 'System.Decimal'){
+        # The style of a number with an exponent.
+        [ScriptNode]$style=New-Node 'Number' $from ($end-$from)
+        $style.Type=New-Type ([ScriptTypeReferenceKind]::I32);$style.Value=167L
+        $null=New-Argument $node.Second $style
+    }
+    $reader.Objects=$true
+    $reader.At=$reader.At+1
     return $node
+}
+function Read-Kind{
+    # The number as the type that the letter behind it names. A range that is too small for it is a fault.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$node,[int]$letter,[bool]$bare)
+    [bool]$real=Test-Type $node.Type ([ScriptTypeReferenceKind]::F64)
+    if($letter -eq 0 -and (-not $bare -or -not $real)){return $node}
+    [ScriptTypeReference]$type=$null
+    if($letter -eq 100 -or $letter -eq 110){
+        [string]$class='System.Decimal'
+        if($letter -eq 110){$class='System.Numerics.BigInteger'}
+        if($null -ne $reader.Prompt){$type=Find-Definition $reader $class}
+        if($null -eq $type){$reader.At=$reader.At-1;return Set-Fault $reader 'This number needs the core library of .NET.'}
+        $reader.Objects=$true
+    }
+    elseif($letter -eq 108 -or $letter -eq 0){
+        $type=New-Type ([ScriptTypeReferenceKind]::I64)
+        if($bare){$type=New-Type ([ScriptTypeReferenceKind]::U64)}
+        if($letter -eq 0){$type=New-Type ([ScriptTypeReferenceKind]::U32)}
+        if(-not $real){$node.Type=$type;return $node}
+    }
+    else{
+        [long]$most=32767L
+        if($letter -eq 121){$most=127L}
+        [long]$least=0L-$most-1L
+        if($bare){$most=$most*2L+1L;$least=0L}
+        if(-not $real -and ($node.Value -gt $most -or $node.Value -lt $least)){$reader.At=$reader.At-1;return Set-Fault $reader 'This number does not fit its type.'}
+        $type=New-Type ([ScriptTypeReferenceKind]::I16)
+        if($bare){$type=New-Type ([ScriptTypeReferenceKind]::U16)}
+        if($letter -eq 121){$type=New-Type ([ScriptTypeReferenceKind]::I8);if($bare){$type=New-Type ([ScriptTypeReferenceKind]::U8)}}
+    }
+    [ScriptNode]$cast=New-Node 'Cast' $node.From $node.Size
+    $cast.Type=$type
+    $cast.First=$node
+    return $cast
 }
 
 function Get-Escape{
@@ -44426,6 +44561,61 @@ function Add-Table{
     return Add-Service $draft $width $draft.Shell.Entries[12]
 }
 
+function Set-Lister{
+    # The name of the function that shows objects of this class, which is made when the first one is shown. Nobody can type it.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptDefinition]$definition=Get-Definition $shell $type
+    [string]$name='#show'+(Get-NumberText ([long]$definition.Taken))
+    if((Find-Function $shell $name) -ge 0){return $name}
+    if((Find-Function $shell '#cell') -lt 0){
+        $null=Set-Hidden $shell 'function Cell($v){ if($null -eq $v){ return "" }; if($v -is [string]){ return $v }; if($v -is [Collections.IDictionary]){ $s="{"; $i=0; foreach($k in $v.Keys){ if($i -ne 0){ $s=$s+", " }; if($i -eq 4){ $s=$s+"…"; break }; $s=$s+"[$k, "+$v[$k]+"]"; $i=$i+1 }; return $s+"}" }; if($v -is [Collections.IEnumerable]){ $s="{"; $i=0; foreach($e in $v){ if($i -ne 0){ $s=$s+", " }; if($i -eq 4){ $s=$s+"…"; break }; $s=$s+"$e"; $i=$i+1 }; return $s+"}" }; "$v" }' '#cell' $null
+        $null=Set-Hidden $shell 'function Before([string]$v,[int]$n){ $v.PadLeft($n) }' '#before' $null
+        $null=Set-Hidden $shell 'function Behind([string]$v,[int]$n){ $v.PadRight($n) }' '#behind' $null
+        $null=Set-Hidden $shell 'function Point([double]$v){ $v.ToString("F2") }' '#point' $null
+        $null=Set-Hidden $shell 'function Alone([string]$v,[int]$n){ $v }' '#alone' $null
+    }
+    [ScriptReach]$which=[ScriptReach]::new()
+    $which.Definition=$definition
+    $shell.Reach=$which
+    $null=Invoke-Opener $shell (-3)
+    $shell.Reach=$null
+    $null=Set-Hidden $shell $shell.Listing $name $type
+    return $name
+}
+function Set-Hidden{
+    # Compile a function under a name that nobody can type, and lead its calls to others like it.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$text,[string]$name,[ScriptTypeReference]$type)
+    [ScriptReader]$reader=Open-Text $text
+    $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount;$reader.Prompt=$shell
+    [ScriptNode]$node=Read-Function $reader
+    $node.Name=$name
+    if($null -ne $type){$node.First.Type=$type}
+    $null=Rename-Calls $node.Second
+    $shell.Stay=1
+    return Add-Function $shell $reader.Text $node
+}
+function Rename-Calls{
+    # The helpers of Set-Lister by the names they have.
+    [OutputType([int])]
+    param([ScriptNode]$node)
+    while($null -ne $node){
+        if($node.Form -ceq 'Call'){
+            if($node.Name -ceq 'Cell'){$node.Name='#cell'}
+            if($node.Name -ceq 'Before'){$node.Name='#before'}
+            if($node.Name -ceq 'Behind'){$node.Name='#behind'}
+            if($node.Name -ceq 'Point'){$node.Name='#point'}
+            if($node.Name -ceq 'Alone'){$node.Name='#alone'}
+        }
+        $null=Rename-Calls $node.First
+        $null=Rename-Calls $node.Second
+        $null=Rename-Calls $node.Third
+        $null=Rename-Calls $node.Fourth
+        $node=$node.Next
+    }
+    return 0
+}
 function Add-Output{
     # A value that a line leaves is written. $null writes nothing.
     [OutputType([int])]
@@ -44486,7 +44676,15 @@ function Add-Output{
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 $none
     }
-    if((Test-Definition $type) -or ((Test-List $type) -and (Get-ItemKind $type) -eq 5)){$null=Add-Table $draft $node $type}
+    if((Test-Definition $type) -and $draft.Shell.Core -and (Get-Definition $draft.Shell $type).Taken -ne 0){
+        [int]$held=Keep-Value $draft
+        [ScriptNode]$show=New-Node 'Call' $node.From $node.Size
+        $show.Name=Set-Lister $draft.Shell $type
+        $show.First=New-Argument $null (New-Held $draft $node $type)
+        $null=Add-Statement $draft $show
+        $draft.Depth=$held
+    }
+    elseif((Test-Definition $type) -or ((Test-List $type) -and (Get-ItemKind $type) -eq 5)){$null=Add-Table $draft $node $type}
     elseif(Test-List $type){$null=Add-Items $draft $node $type 3}
     else{
         $null=Convert-Kind $draft $node $type (New-Type ([ScriptTypeReferenceKind]::Text)) ''
@@ -48098,6 +48296,29 @@ function Find-Turner{
                 }
             }
             $method=$method.Next
+        }
+    }
+    if((Test-Type $from ([ScriptTypeReferenceKind]::Text)) -and (Test-Definition $to)){
+        # A text becomes what the class reads out of it, or what its constructor makes of one.
+        [ScriptNode]$reader=(Get-Definition $shell $to).Methods
+        [ScriptNode]$maker=$null
+        while($null -ne $reader){
+            if($null -ne $reader.First -and (Get-Count $reader.First) -eq 1){
+                if(Test-Type $reader.First.Type ([ScriptTypeReferenceKind]::Text)){
+                    if($reader.Form -ceq 'Shared' -and $reader.Name -ceq 'Parse' -and (Test-SameType $reader.Type $to)){
+                        [ScriptNode]$read=New-Node 'Shared' 0 0
+                        $read.Name='Parse';$read.Type=$to
+                        return $read
+                    }
+                    if($reader.Form -ceq 'Maker'){$maker=$reader}
+                }
+            }
+            $reader=$reader.Next
+        }
+        if($null -ne $maker){
+            [ScriptNode]$fresh=New-Node 'NewObject' 0 0
+            $fresh.Name='new';$fresh.Type=$to
+            return $fresh
         }
     }
     return $null
@@ -55981,7 +56202,7 @@ function Invoke-ObjectWork{
     if($name -ceq 'isa'){
         if($left.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return New-LooseTruth $false}
         [ScriptTypeReference]$sort=Get-CodedType $shell ([int]$third)
-        return New-LooseTruth ((Test-Object $sort) -or (Test-Is $shell (Get-ThingType $shell $left.Place) $sort))
+        return New-LooseTruth (((Test-Object $sort) -and -not (Test-Interface $sort)) -or (Test-Is $shell (Get-ThingType $shell $left.Place) $sort))
     }
     if($name -ceq 'global'){return Get-Global $shell $left.Text}
     if($name -ceq 'among'){
@@ -57843,7 +58064,7 @@ function Get-NetShort{
     [OutputType([string])]
     param([string]$name)
     [string[]]$pairs=[string[]]@('regex','System.Text.RegularExpressions.Regex','hashtable','System.Collections.Hashtable','timespan','System.TimeSpan','bigint','System.Numerics.BigInteger',
-        'ipaddress','System.Net.IPAddress','xml','System.Xml.XmlDocument','cultureinfo','System.Globalization.CultureInfo','mailaddress','System.Net.Mail.MailAddress')
+        'ipaddress','System.Net.IPAddress','xml','System.Xml.XmlDocument','uri','System.Uri','cultureinfo','System.Globalization.CultureInfo','mailaddress','System.Net.Mail.MailAddress')
     for([int]$i=0;$i -lt $pairs.Length;$i+=2){if($name -eq $pairs[$i]){return $pairs[$i+1]}}
     return ''
 }
@@ -58146,6 +58367,81 @@ function Import-Once{
     if(-not [IO.File]::Exists($path)){return $false}
     return (Import-Quiet $shell $path) -ne 0
 }
+function Get-Listing{
+    # The text of a function that shows one object of this class: the members that anybody can read, as a table of one line when they
+    # are four or fewer, and each on a line of its own otherwise. What stands for one value is its text.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    [string]$name=$definition.Name
+    if($name -cin 'System.Decimal','System.Numerics.BigInteger','System.IntPtr','System.UIntPtr','System.Half','System.Int128','System.UInt128'){return 'function Show($x){ $x.ToString() }'}
+    if($name -ceq 'System.DateTime'){return 'function Show($x){ ""; $x.ToLongDateString()+" "+$x.ToLongTimeString(); "" }'}
+    if($name -ceq 'System.Version'){return 'function Show($x){ ""; "Major  Minor  Build  Revision"; "-----  -----  -----  --------"; "{0,-6} {1,-6} {2,-6} {3}" -f $x.Major,$x.Minor,$x.Build,$x.Revision; "" }'}
+    if($name -ceq 'System.Guid'){return 'function Show($x){ ""; "Guid"; "----"; $x.ToString(); "" }'}
+    [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new()
+    [Collections.Generic.List[bool]]$right=[Collections.Generic.List[bool]]::new()
+    # What has a point is shown with two digits behind it in a table.
+    [Collections.Generic.List[bool]]$broken=[Collections.Generic.List[bool]]::new()
+    if($name -ceq 'System.TimeSpan'){
+        foreach($part in [string[]]@('Days','Hours','Minutes','Seconds','Milliseconds','Ticks','TotalDays','TotalHours','TotalMinutes','TotalSeconds','TotalMilliseconds')){$names.Add($part);$right.Add($true);$broken.Add($false)}
+    }
+    [ScriptTaken]$taken=[ScriptLoose]::Taken[$definition.Taken-1]
+    if($names.Count -ne 0){$taken=$null}
+    while($null -ne $taken){
+        for([int]$row=0;$row -lt $taken.Methods.Length;$row++){
+            [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$taken.Methods[$row]
+            if($null -eq $method){continue}
+            if($method.Parameters.Length -ne 0 -or $method.Name.Length -lt 5 -or ($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -ne [Reflection.MethodAttributes]::Public){continue}
+            if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0 -or -not ((Get-Part $method.Name 0 4) -ceq 'get_')){continue}
+            [string]$one=Get-Part $method.Name 4 ($method.Name.Length-4)
+            if($names.Contains($one)){continue}
+            if($taken.Places[$row] -lt 0){continue}
+            [ScriptTypeReference]$gives=$shell.Functions[$taken.Places[$row]].Return
+            $names.Add($one);$right.Add((Test-Number $gives));$broken.Add((Test-Type $gives ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $gives ([ScriptTypeReferenceKind]::F32)))
+            # A span is a view of something, and shows nothing.
+            if((Get-TypeWord $gives).StartsWith('System.ReadOnlySpan[',[StringComparison]::Ordinal)){$names[$names.Count-1]='#'+$one}
+        }
+        $taken=$taken.Above
+    }
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){
+        [string]$field=$definition.Members[$i].Name
+        if([int]$field[0] -eq 46 -or $names.Contains($field)){continue}
+        $names.Add($field);$right.Add((Test-Number $definition.Members[$i].ResultReference));$broken.Add($false)
+    }
+    if($names.Count -eq 0){return 'function Show($x){ $x.ToString() }'}
+    [int]$widest=0
+    for([int]$i=0;$i -lt $names.Count;$i++){[int]$long=$names[$i].Length;if([int]$names[$i][0] -eq 35){$long=$long-1};if($long -gt $widest){$widest=$long}}
+    [string]$text='function Show($x){ "";'
+    if($names.Count -gt 4){
+        for([int]$i=0;$i -lt $names.Count;$i++){
+            [string]$head=$names[$i]
+            [bool]$bare=[int]$head[0] -eq 35
+            if($bare){$head=Get-Part $head 1 ($head.Length-1)}
+            while($head.Length -lt $widest){$head=$head+' '}
+            if($bare){$text=$text+' '''+$head+' : '';';continue}
+            $text=$text+' try{ '''+$head+' : ''+(Cell $x.'+$names[$i]+') }catch{ '''+$head+' : '' };'
+        }
+        return $text+' "" }'
+    }
+    [string]$heads=''
+    [string]$lines=''
+    [string]$cells=''
+    for([int]$i=0;$i -lt $names.Count;$i++){
+        [string]$n=Get-NumberText ([long]$i)
+        [string]$turn='Before'
+        [string]$cell='Cell'
+        if($broken[$i]){$cell='Point'}
+        # The last column needs nothing behind it.
+        if(-not $right[$i]){$turn='Behind';if($i -eq $names.Count-1){$turn='Alone'}}
+        $text=$text+' try{ $c'+$n+'='+$cell+' $x.'+$names[$i]+' }catch{ $c'+$n+'='''' };'
+        [string]$rule=''
+        while($rule.Length -lt $names[$i].Length){$rule=$rule+'-'}
+        if($i -ne 0){$heads=$heads+'+'' ''+';$lines=$lines+'+'' ''+';$cells=$cells+'+'' ''+'}
+        $heads=$heads+'('+$turn+' '''+$names[$i]+''' $c'+$n+'.Length)'
+        $lines=$lines+'('+$turn+' '''+$rule+''' $c'+$n+'.Length)'
+        $cells=$cells+'('+$turn+' $c'+$n+' '+(Get-NumberText ([long]$names[$i].Length))+')'
+    }
+    return $text+' '+$heads+'; '+$lines+'; '+$cells+'; "" }'
+}
 function Invoke-FarService{
     # What Invoke-Opener asks for.
     [OutputType([int])]
@@ -58157,11 +58453,19 @@ function Invoke-FarService{
         $answer[0]=1L
         return 1
     }
+    if($ask[0] -eq -3L){
+        $shell.Listing=Get-Listing $shell $shell.Reach.Definition
+        $shell.Stay=1
+        $answer[0]=1L
+        return 1
+    }
     if($ask[0] -eq -2L){
         if(Find-Reach $shell $shell.Reach){$answer[0]=1L}
         $shell.Stay=1
         return 1
     }
+    # The root of all types is no class of its own here.
+    if($shell.Sought -ceq 'object'){return 0}
     # As it is written, then what PowerShell calls so, then with System in front.
     [string[]]$names=[string[]]::new(3)
     $names[0]=$shell.Sought;$names[1]=Get-NetShort $shell.Sought;$names[2]='System.'+$shell.Sought
@@ -60028,6 +60332,13 @@ function Get-Crossing{
     $ways[$pairs]=Add-Piece $shell $way
     return $ways[$pairs]
 }
+function Test-Curve{
+    # Whether this is one of the functions of Math that .NET itself takes from the library of the system.
+    [OutputType([bool])]
+    param([ScriptScope]$scope,[PscCliMethodDeclaration]$method)
+    if(-not $scope.Class.From.Core -or ($scope.Class.Definition.Name -cne 'System.Math' -and $scope.Class.Definition.Name -cne 'System.MathF')){return $false}
+    return $method.Name -cin 'Sin','Cos','Tan','Asin','Acos','Atan','Atan2','Sinh','Cosh','Tanh','Asinh','Acosh','Atanh','Exp','Log','Log2','Log10','Pow','Cbrt','SinCos','FusedMultiplyAdd'
+}
 function Add-ForeignBody{
     # A method whose code stands in a library of the system. Numbers and addresses go over as they are, six in registers and eight
     # of the ones with a point, and the rest on the stack. Anything else .NET would turn into something first, and is refused here.
@@ -60035,9 +60346,20 @@ function Add-ForeignBody{
     param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
     [ScriptShell]$shell=$draft.Shell
     [Reflection.Metadata.MetadataReader]$metadata=Get-Metadata $scope.Class.From
+    [string]$name=''
+    [string]$library='libm.so.6'
+    if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -eq 0){
+        [char[]]$small=[char[]]::new($method.Name.Length)
+        for([int]$k=0;$k -lt $small.Length;$k++){$small[$k]=[char]([int]$method.Name[$k] -bor 32)}
+        $name=[string]::new($small)
+        if($name -ceq 'fusedmultiplyadd'){$name='fma'}
+        if($scope.Class.Definition.Name -ceq 'System.MathF'){$name=$name+'f'}
+    }
+    else{
     $import=$metadata.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method.MetadataToken)).GetImport()
-    [string]$name=$metadata.GetString($import.Name)
-    [string]$library=$metadata.GetString($metadata.GetModuleReference($import.Module).Name)
+    $name=$metadata.GetString($import.Name)
+    $library=$metadata.GetString($metadata.GetModuleReference($import.Module).Name)
+    }
     if($library -ceq 'QCall'){$null=Set-DraftFault $draft $node ('it asks CoreCLR itself for '+$name);return 0}
     [int]$count=$draft.ParameterCount
     # Which way each one goes: up to 5 in a register, from 16 on in one for numbers with a point, and from 32 on the stack.
@@ -60116,6 +60438,7 @@ function Add-Cil{
     if($null -eq $method.Cil){
         if(Test-DelegateClass $scope.Class){return Add-DelegateBody $draft $scope $method $node}
         if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -ne 0){return Add-ForeignBody $draft $scope $method $node}
+        if(Test-Curve $scope $method){return Add-ForeignBody $draft $scope $method $node}
         [string]$bare='it has no CIL'
         if(($method.Attributes -band [Reflection.MethodAttributes]::Abstract) -ne 0){$bare='it is abstract'}
         $null=Set-DraftFault $draft $node $bare
@@ -61295,6 +61618,8 @@ function Test-Is{
     param([ScriptShell]$shell,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
     if((Test-Interface $to) -and -not (Test-Object $from)){return Test-Fulfils $shell $from $to}
     if((Test-List $from) -and (Test-List $to)){
+        # An array of structs holds those themselves, so it is one of objects to nobody.
+        if((Test-Struct $from.Element) -or (Test-Struct $to.Element)){return Test-SameType $from.Element $to.Element}
         if((Test-Reference $from.Element) -and (Test-Reference $to.Element)){return Test-Is $shell $from.Element $to.Element}
     }
     if(Test-AnyArray $to){return (Test-List $from) -or (Test-AnyArray $from)}
@@ -61802,6 +62127,16 @@ function Add-CilField{
             $stack.Count=$stack.Count-2
             $null=Add-Step $draft 'xor32' 1 1 0L 0 0
             return Add-Store $draft $plain
+        }
+        if($down -eq 2 -and (Test-Type $plain ([ScriptTypeReferenceKind]::Text)) -and (Test-Type $type ([ScriptTypeReferenceKind]::Char)) -and -not (Test-Place $stack.Types[$stack.Count-2])){
+            # The first letter of a text that is being made.
+            $null=Add-Step $draft 'load64-stack' 2 0 0L 2 ($stack.Base+$stack.Count-1)
+            $null=Get-Value $draft $node $stack 0 2
+            $stack.Count=$stack.Count-2
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+            $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+            return Add-Store $draft $type
         }
         if($down -eq 2 -or $plain.Kind -eq [ScriptTypeReferenceKind]::Clr){$null=Set-DraftFault $draft $node ('it writes '+$taken.Fields[$row]);return 0}
         $null=Set-Site $draft $stack 1 $plain
@@ -62836,6 +63171,8 @@ function Get-OwnWord{
             for([int]$i=0;$i -lt $asked.Length;$i++){if($asks -ceq $asked[$i]){return 'type.'+$asks}}
         }
     }
+    # Nobody listens to what .NET tells about itself.
+    if((Test-Front $whole 'System.Diagnostics.Tracing.NativeRuntimeEventSource::Log') -and [int]$member.Type.Kind -eq 1){return 'nothing'}
     switch($whole){
         'System.SR::GetResourceString' {return 'words'}
         'System.Runtime.InteropServices.Marshal::GetLastPInvokeError' {return 'lasterror'}
@@ -62930,6 +63267,21 @@ function Get-OwnWord{
         'System.Environment::GetEnvironmentVariable' {if($count -eq 1){return 'environ'};return ''}
         'System.Environment::GetEnvironmentVariableCore' {return 'environ'}
         'System.Environment::GetEnvironmentVariableCore_NoArrayPool' {return 'environ'}
+        # One thread runs all code here, so waiting is over at once and nobody else is to be told.
+        'System.RuntimeTypeHandle::FreeGCHandle' {return 'popzero'}
+        'System.Diagnostics.Debugger::CustomNotification' {return 'nothing'}
+        'System.Threading.Thread::SetIsBackground' {return 'nothing'}
+        'System.Threading.Thread::InformThreadNameChange' {return 'nothing'}
+        'System.Diagnostics.Tracing.EventPipeInternal::EventActivityIdControl' {return 'popfalse2'}
+        'System.Threading.Thread::SpinWaitInternal' {return 'nothing'}
+        'System.Threading.Thread::LongSpinWaitInternal' {return 'nothing'}
+        'System.Threading.Thread::SetWaitSleepJoinState' {return 'nothing'}
+        'System.Threading.Thread::ClearWaitSleepJoinState' {return 'nothing'}
+        'System.Threading.Thread::YieldInternal' {return 'popfalse2'}
+        'System.Threading.Thread::get_OptimalMaxSpinWaitsPerSpinIteration' {return 'popfalse2'}
+        'System.Diagnostics.Debugger::get_IsAttached' {return 'false'}
+        'System.Diagnostics.Debugger::IsLogging' {return 'false'}
+        'System.Diagnostics.Debugger::Log' {return 'nothing'}
         'System.Runtime.InteropServices.GCHandle::InternalSet' {return 'sethold'}
         'System.Environment::SetEnvironmentVariable' {if($count -eq 2){return 'putenviron'};return ''}
         'System.AppContext::TryGetSwitch' {return 'noswitch'}
@@ -63523,7 +63875,13 @@ function Add-CilOwn{
     if($word -ceq 'comparer' -or $word -ceq 'orderer' -or $word -ceq 'sorter'){return Add-CilDefault $draft $scope $node $stack $word $rest}
     if($word -ceq 'span'){return Add-CilSpan $draft $scope $node $stack $item $rest}
     if($word -ceq 'seed'){$null=Add-Constant $draft 0 8317987319222330741L;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::U64))}
-    if($word -ceq 'trade' -or $word -ceq 'change' -or (Test-Front $word 'sum') -or $word -ceq 'up' -or $word -ceq 'down'){return Add-CilTrade $draft $node $stack $word $item $rest $count}
+    if($word -ceq 'trade' -or $word -ceq 'change' -or (Test-Front $word 'sum') -or $word -ceq 'up' -or $word -ceq 'down'){
+        if($null -eq $item -and -not (Test-Place $stack.Types[$rest]) -and $member.Parameters.Length -ne 0){
+            [PscCliTypeSignature]$holds=$member.Parameters[0]
+            if([int]$holds.Kind -eq 16){if([int]$holds.Parts[0].Kind -le 13 -or [int]$holds.Parts[0].Kind -eq 24 -or [int]$holds.Parts[0].Kind -eq 25){$item=Get-AcquiredType $scope $holds.Parts[0]}}
+        }
+        return Add-CilTrade $draft $node $stack $word $item $rest $count
+    }
     if((Test-Front $word 'carry') -or (Test-Front $word 'zero')){
         # Two places and how much, in bytes or in elements.
         [bool]$refers=$word -ceq 'carryrefs' -or $word -ceq 'zerorefs'
@@ -63550,8 +63908,15 @@ function Add-CilTrade{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$word,[ScriptTypeReference]$item,[int]$rest,[int]$count)
     [ScriptTypeReference]$place=$stack.Types[$rest]
-    if(-not (Test-Place $place)){$null=Set-DraftFault $draft $node 'it trades without a place';return 0}
-    if($null -eq $item){$item=$place.Element}
+    if(Test-Place $place){if($null -eq $item){$item=$place.Element}}
+    else{
+        # The address itself, as code without safety has it. A place counts from 16 before that.
+        if($null -eq $item -or (Get-ItemWidth $place) -ne 8 -or (Test-Reference $place)){$null=Set-DraftFault $draft $node 'it trades without a place';return 0}
+        $null=Get-Value $draft $node $stack 0 $count
+        $null=Add-Step $draft 'add64-imm8' 0 0 (-16L) 0 0
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$rest)
+        $stack.Types[$rest]=New-PlaceType $item
+    }
     $null=Get-Value $draft $node $stack 0 $count
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
@@ -63759,6 +64124,13 @@ function Add-At{
     $null=Add-Step $draft 'imul64' 0 1 0L 0 0
     return Add-Step $draft 'add64' $register 0 0L 0 0
 }
+function Get-RowWidth{
+    # How many bytes a value of any type takes in a row of them.
+    [OutputType([int])]
+    param([ScriptTypeReference]$type)
+    if(Test-Struct $type){return Get-RowBytes $type}
+    return Get-ItemWidth $type
+}
 function Add-CilUnsafe{
     # The class Unsafe: a reference seen as another one, moved on, or taken as an address.
     [OutputType([int])]
@@ -63871,6 +64243,16 @@ function Add-CilUnsafe{
             # The same longs, seen as another structure.
             $null=Get-Definition $draft.Shell $old
             if((Get-Longs $old) -eq (Get-Longs $item)){$stack.Types[$rest]=$item;return 1}
+        }
+        if((Test-Struct $old) -ne (Test-Struct $item) -or (Test-Reference $old) -ne (Test-Struct $old) -or (Test-Reference $item) -ne (Test-Struct $item) -or (Get-RowWidth $old) -ne (Get-RowWidth $item)){
+            # .NET throws here as well. Code for several types often has this behind a question about their size.
+            [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
+            $raise.First=New-Node 'Text' $node.From $node.Size
+            $raise.First.Name='Specified method is not supported.'
+            $null=Add-Throw $draft $raise
+            $stack.Count=$rest
+            if(Test-Struct $item){$null=Add-Object $draft $node $item}else{$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
+            return Add-Value $draft $node $stack $item
         }
         if((Test-Struct $old) -or (Test-Struct $item) -or (Test-Reference $old) -or (Test-Reference $item) -or (Get-ItemWidth $old) -ne (Get-ItemWidth $item)){$null=Set-DraftFault $draft $node ('it sees '+(Get-TypeWord $old)+' as '+(Get-TypeWord $item));return 0}
         $null=Get-Value $draft $node $stack 0 1
