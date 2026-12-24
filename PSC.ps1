@@ -1,4 +1,4 @@
-<# PSC | INDEX 37-399 | GLOSSARY 44908-44968 | LICENSES 44970-45288
+<# PSC | INDEX 37-711 | GLOSSARY 73291-73351 | LICENSES 73353-73671
 PSC | PowerShell Contracts | mansfieldplumbing.dev/psc
 A multi-platform, single-file compiler, runtime and structural development environment for PowerShell.
 Contact: scott@mansfieldplumbing.dev
@@ -36,366 +36,678 @@ QUICK START
 
 <# PSC GENERATED INDEX
 WHAT'S NEW | retained change history (not release qualification)
+  Hexagon: instructions, packets, whole libraries, a check that every changed line is put back, and matrix kernels from parameters.
   Native Windows programs: NativeCil with an output named .exe, linked by PSC. PSC> can be one.
   Native enums, catch by type and inheritance. NativeCil with an output named .dll makes that assembly alone.
-  PSC> as a native program compiled from this file: -Mode NativeCil -MethodNames Start-NativePrompt.
 
 SOURCE INDEX | A-Z | absolute line numbers | full canonical names
 ♠ MODULES (declared faculties; coordinates identify primary types)
-012331 ♠ Adb                                011945 ♠ AndroidInterop                     014663 ♠ AndroidSurface
-009889 ♠ DiscoveryMechanisms                012259 ♠ ElfEncoding                        008730 ♠ HandleTable
-011227 ♠ NativeEncoding                     011075 ♠ ObjectDispatch                     012931 ♠ PacketIssue
-030896 ♠ PieceTable                         010580 ♠ PrimitiveConversion                010267 ♠ ScriptType
-014525 ♠ Surface                            012389 ♠ ZipArchive
+013440 ♠ Adb                                012428 ♠ AndroidInterop                     018812 ♠ AndroidSurface
+013597 ♠ ApkSigning                         013813 ♠ BinaryXml                          014022 ♠ Dex
+010341 ♠ DiscoveryMechanisms                013368 ♠ ElfEncoding                        009149 ♠ HandleTable
+016838 ♠ Hexagon                            011679 ♠ NativeEncoding                     011527 ♠ ObjectDispatch
+015475 ♠ PacketIssue                        035521 ♠ PieceTable                         011032 ♠ PrimitiveConversion
+014233 ♠ Rsa                                010719 ♠ ScriptType                         014477 ♠ Settings
+014599 ♠ SettingsReader                     014172 ♠ Sha256                             018674 ♠ Surface
+019269 ♠ Terminal                           013498 ♠ ZipArchive
 ♣ FUNCTIONS (public compiler modes; dispatcher coordinates)
-044811 ♣ AnalyzeCilIr                       044716 ♣ Api                                044742 ♣ BuildFaculty
-044750 ♣ BuildRuntime                       044817 ♣ Capability                         044726 ♣ Collate
-044753 ♣ Compile                            044866 ♣ Conform                            044876 ♣ Consolidate
-044737 ♣ Diff                               044717 ♣ Edit                               044807 ♣ Expression
-044818 ♣ Graph                              044838 ♣ Guard                              044815 ♣ ImportCil
-044814 ♣ ImportCilIr                        044816 ♣ Inspect                            044880 ♣ Investigate
-044898 ♣ Link                               044829 ♣ Lint                               044813 ♣ NativeCil
-044752 ♣ PowerShell                         044859 ♣ Profile                            044751 ♣ Query
-044893 ♣ Readme                             044884 ♣ Records                            044860 ♣ Report
-044888 ♣ Run                                044730 ♣ Status                             044721 ♣ UnCollate
-044865 ♣ Verify                             044872 ♣ VerifyConformance                  044812 ♣ VerifyNativeLeaf
+073194 ♣ AnalyzeCilIr                       073099 ♣ Api                                073125 ♣ BuildFaculty
+073133 ♣ BuildRuntime                       073200 ♣ Capability                         073109 ♣ Collate
+073136 ♣ Compile                            073249 ♣ Conform                            073259 ♣ Consolidate
+073120 ♣ Diff                               073100 ♣ Edit                               073190 ♣ Expression
+073201 ♣ Graph                              073221 ♣ Guard                              073198 ♣ ImportCil
+073197 ♣ ImportCilIr                        073199 ♣ Inspect                            073263 ♣ Investigate
+073281 ♣ Link                               073212 ♣ Lint                               073196 ♣ NativeCil
+073135 ♣ PowerShell                         073242 ♣ Profile                            073134 ♣ Query
+073276 ♣ Readme                             073267 ♣ Records                            073243 ♣ Report
+073271 ♣ Run                                073113 ♣ Status                             073104 ♣ UnCollate
+073248 ♣ Verify                             073255 ♣ VerifyConformance                  073195 ♣ VerifyNativeLeaf
 DECLARATIONS | A-Z; methods and fields available through Read and ?
-012331 ♦ AdbHeader                          037408 ♣ Add-Again                          039116 ♣ Add-Aligned
-037390 ♣ Add-Arrival                        038347 ♣ Add-Assignment                     037553 ♣ Add-Barrier
-037814 ♣ Add-Binary                         038749 ♣ Add-Bytes                          038097 ♣ Add-Call
-038913 ♣ Add-CatalogKind                    038904 ♣ Add-CatalogText                    037305 ♣ Add-Cell
-040446 ♣ Add-Class                          038316 ♣ Add-Condition                      036537 ♣ Add-Constant
-039231 ♣ Add-Copy                           036800 ♣ Add-Division                       036758 ♣ Add-DoubleBinary
-038505 ♣ Add-Ending                         038036 ♣ Add-Enter                          040108 ♣ Add-Entry
-036525 ♣ Add-Exit                           038204 ♣ Add-Expression                     038581 ♣ Add-Failure
-037421 ♣ Add-Finally                        037702 ♣ Add-ForEach                        040373 ♣ Add-Function
-021677 ♣ Add-GenericInference               037349 ♣ Add-Guard                          037322 ♣ Add-Handler
-037983 ♣ Add-Invoke                         035933 ♣ Add-Item                           038151 ♣ Add-Items
-039155 ♣ Add-Keeping                        038534 ♣ Add-Leave                          037452 ♣ Add-Leaving
-036946 ♣ Add-Length                         037649 ♣ Add-List                           036972 ♣ Add-Literal
-037030 ♣ Add-Load                           037337 ♣ Add-Lower                          037110 ♣ Add-Make
-036872 ♣ Add-Maker                          039078 ♣ Add-Mapping                        036507 ♣ Add-Memory
-037526 ♣ Add-Message                        038054 ♣ Add-Method                         036565 ♣ Add-Name
-019205 ♣ Add-NativeImportMethod             037637 ♣ Add-New                            038763 ♣ Add-Number
-037095 ♣ Add-Object                         037259 ♣ Add-Output                         039647 ♣ Add-Part
-040119 ♣ Add-Piece                          036589 ♣ Add-Place                          038169 ♣ Add-Plain
-036914 ♣ Add-Primitive                      037799 ♣ Add-Print                          032849 ♣ Add-PscCilCatchChoice
-042795 ♣ Add-PscCoffLibrary                 042808 ♣ Add-PscCoffObject                  043000 ♣ Add-PscCoffReachableTarget
-042945 ♣ Add-PscCoffSyntheticContribution   022321 ♣ Add-PscDefaultArguments            044495 ♣ Add-PscFoldedScript
-034208 ♣ Add-PscNativeByte                  034217 ♣ Add-PscNativeBytes                 034330 ♣ Add-PscNativeText
-034428 ♣ Add-PscNativeTextMap               034405 ♣ Add-PscNativeTextMapNew            034343 ♣ Add-PscNativeTexts
-019698 ♣ Add-PscSemanticsToSession          000810 ♣ Add-PscTreeDeclarations            000782 ♣ Add-PscTreeUnit
-041577 ♣ Add-PscWindowsX64Call              041438 ♣ Add-PscX64Arena                    041163 ♣ Add-PscX64IrBase
-033572 ♣ Add-PscX64IrEdge                   033565 ♣ Add-PscX64IrLabel                  033566 ♣ Add-PscX64IrLoad
-033562 ♣ Add-PscX64IrStep                   033569 ♣ Add-PscX64IrStore                  037595 ♣ Add-Put
-037082 ♣ Add-Reach                          038571 ♣ Add-Release                        039099 ♣ Add-Return
-037154 ♣ Add-Same                           038091 ♣ Add-Self                           036893 ♣ Add-Service
-039067 ♣ Add-Shortage                       039146 ♣ Add-Size                           037002 ♣ Add-Slot
-017646 ♣ Add-SmaGraphSource                 016519 ♣ Add-SmaGuardFindings 🔒            038387 ♣ Add-Statement
-038374 ♣ Add-Statements                     036488 ♣ Add-Step                           037042 ♣ Add-Store
-040691 ♣ Add-Survivor                       039059 ♣ Add-System                         037188 ♣ Add-Table
-037278 ♣ Add-Target                         037750 ♣ Add-TextBinary                     039204 ♣ Add-TextCopies
-036885 ♣ Add-TextService                    039176 ♣ Add-TextSizes                      037509 ♣ Add-Throw
-034991 ♣ Add-Token                          036746 ♣ Add-Truth                          037466 ♣ Add-Try
-037379 ♣ Add-Unguard                        037436 ♣ Add-Unwind                         036618 ♣ Add-Variable
-037694 ♣ Add-Wanted                         039656 ♣ Add-Wish                           037778 ♣ Add-Write
-043530 ♦ AddTypeCommands                    043539 ♦ AddTypeSourceText                  014663 ♦ AndroidCanvasBridge
-018177 ♦ ApplicationIcon                    032812 ♣ Assert-PscCilType                  016693 ♣ Assert-PscGitEnvironment
-018726 ♣ Assert-PscInlineOverrides          033115 ♣ Assert-PscIrAssignment             016993 ♣ Assert-PscProcessHostIdentity
-016685 ♣ Assert-PscRunnerIdentity           033278 ♣ Assert-PscScalarIr                 030195 ♣ Assert-PscSelectedTypeReference
-000889 ♣ Assert-PscSourcePlacement          016699 ♣ Assert-PscStandaloneGitContext     015036 ♣ Build-PscFaculty
-015143 ♣ Build-PscRuntime                   034448 ♣ Clear-PscNativeBlock               034580 ♣ Close-PscNativeFile
-043592 ♦ CommandsNamedByOtherExpression     043584 ♦ CommandsNamedByVariable            034763 ♣ Compare-Decimal
-034247 ♣ Compare-PscNativeText              044285 ♣ Compare-PscOperandBinding          000955 ♣ Compare-PscSourceTree
-017909 ♣ Compare-SmaRuntimeGraph            044621 ♦ CompareInstrument                  038619 ♣ Complete-Draft
-035220 ♣ Complete-Node                      019391 ♣ Complete-PscProjectionType         029869 ♣ Complete-PscStaticGraph
-041235 ♣ Compress-PscIrValues               023037 ♣ Convert-AstExpression              021377 ♣ Convert-AstExpressionAs
-024288 ♣ Convert-AstStatement               038194 ♣ Convert-Given                      038180 ♣ Convert-Held
-025146 ♣ Convert-InitializersToLambda       036651 ♣ Convert-Kind                       025057 ♣ Convert-MethodAstToLambda
-019288 ♣ Convert-NativeAddressExpression    023990 ♣ Convert-PredicateSwitch            021346 ♣ Convert-PscStaticDelegate
-034503 ♣ ConvertFrom-PscNativeBytes         034513 ♣ ConvertFrom-PscNativeHalfBytes     034493 ♣ ConvertFrom-PscNativeWideBytes
-020965 ♣ ConvertTo-IntegralQuotient         029645 ♣ ConvertTo-MarkdownCell             029655 ♣ ConvertTo-MarkdownTable
-020708 ♣ ConvertTo-PowerShellType           014026 ♣ ConvertTo-PscBindingReference      033122 ♣ ConvertTo-PscIr
-027762 ♣ ConvertTo-PscLeasedStructuralSource
-022974 ♣ ConvertTo-PscMatchText
-014068 ♣ ConvertTo-PscMaterializedSignatureType
-034458 ♣ ConvertTo-PscNativeAscii           034239 ♣ ConvertTo-PscNativeBytes           041264 ♣ ConvertTo-PscNativeIr
-034130 ♣ ConvertTo-PscNativeText            034485 ♣ ConvertTo-PscNativeWideBytes       020473 ♣ ConvertTo-PscRecordSource
-033347 ♣ ConvertTo-PscScriptTypeReferences  044372 ♣ ConvertTo-PscSingleScript          027567 ♣ ConvertTo-PscStructuralSource
-033985 ♣ ConvertTo-PscX64IrBytes            033591 ♣ ConvertTo-PscX64IrPlan             029668 ♣ ConvertTo-Readme
-029907 ♣ ConvertTo-StaticDataExpression     029808 ♣ ConvertTo-TypedExpression          032819 ♣ Copy-PscCilHandler
-034435 ♣ Copy-PscNativeBlock                034227 ♣ Copy-PscNativeBytes                034076 ♣ Copy-PscNativeText
-034349 ♣ Copy-PscNativeTexts                044104 ♦ DerivedCheckInstrument             016414 ♣ Edit-SmaLintFinding
-018899 ♣ Enter-LoweringKeywords             022901 ♣ Enter-PscRefinedReads              032872 ♣ Expand-PscCilGuards
-043650 ♦ ExpandableTexts                    030084 ♣ Export-LoweredAssembly             030666 ♣ Export-NativeImage
-042708 ♣ Export-PscWin64ImportControl       014412 ♦ FacultyKind                        040351 ♣ Find-Callers
-035027 ♣ Find-Close                         042686 ♣ Find-CoffLibrary                   035230 ♣ Find-Definition
-037956 ♣ Find-Function                      037061 ♣ Find-Member                        037971 ♣ Find-Method
-036558 ♣ Find-Name                          036575 ♣ Find-Place                         043782 ♣ Find-PscAssignment
-044228 ♣ Find-PscEffect                     033409 ♣ Find-PscNativeDefinition           034365 ♣ Find-PscNativeTextMapPlace
-034478 ♣ Find-PscNativeTextUnit             021812 ♣ Find-PscPersistedDeclarationOwner  033376 ♣ Find-PscX64Function
-041390 ♣ Find-PscX64System                  020655 ♣ Find-ScriptFunction                036608 ♣ Find-Variable
-019140 ♣ Format-PscNativeImportDiagnostic   030615 ♣ Get-AssemblyReferenceIdentity      019120 ♣ Get-AttributeArgumentValue
-039703 ♣ Get-BaseName                       034780 ♣ Get-Border                         039525 ♣ Get-Bridge
-038950 ♣ Get-Catalog                        019336 ♣ Get-ClassModel                     019679 ♣ Get-ClrTypeProjection
-042676 ♣ Get-CoffArchiveMember              042919 ♣ Get-CoffSectionDefinitions         039676 ♣ Get-Compiled
-040318 ♣ Get-Contract                       035263 ♣ Get-Count                          034828 ♣ Get-DecimalText
-019626 ♣ Get-DeclarationScope               037051 ♣ Get-Definition                     034790 ♣ Get-DoubleBits
-034889 ♣ Get-DoubleRemainder                034859 ♣ Get-DoubleText                     035606 ♣ Get-Escape
-034720 ♣ Get-Expansion                      039259 ♣ Get-Front                          039403 ♣ Get-Giver
-038740 ♣ Get-Held                           040435 ♣ Get-Holder                         025602 ♣ Get-IlMember
-025583 ♣ Get-IlType                         021328 ♣ Get-IntIndexer                     036991 ♣ Get-ItemKind
-036984 ♣ Get-ItemType                       021315 ♣ Get-KeyIndexer                     035174 ♣ Get-Kind
-040307 ♣ Get-LineStub                       040717 ♣ Get-LinkCount                      036957 ♣ Get-Literal
-029784 ♣ Get-LoweringCapability             018882 ♣ Get-LoweringKeywords               039453 ♣ Get-Maker
-039849 ♣ Get-Mark                           019146 ♣ Get-NativeImport                   019241 ♣ Get-NativeMethodContract
-030630 ♣ Get-NativeReferenceClosure         030556 ♣ Get-NativeToolset                  036433 ♣ Get-NumberText
-035889 ♣ Get-OperatorName                   040604 ♣ Get-Outline                        019375 ♣ Get-ParameterType
-019383 ♣ Get-ParameterTypes                 034975 ♣ Get-Part                           039623 ♣ Get-PartCode
-038816 ♣ Get-Parts                          026678 ♣ Get-PinnedPowerShell               040185 ♣ Get-Place
-021486 ♣ Get-PowerShellNoteProperty         029635 ♣ Get-PresentedProperty              038825 ♣ Get-Product
-018286 ♣ Get-ProgramIcon                    015675 ♣ Get-ProjectRemote                  015685 ♣ Get-Projects
-029539 ♣ Get-PscApi                         029607 ♣ Get-PscApiParameter                008212 ♣ Get-PscCallParameters
-042941 ♣ Get-PscCoffAlignedSize             043028 ♣ Get-PscCoffDirectoryRva            042955 ♣ Get-PscCoffOutputAtRva
-042943 ♣ Get-PscCoffOutputName              043014 ♣ Get-PscCoffTargetRva               017053 ♣ Get-PscConformanceResources
-034606 ♣ Get-PscDeclarationIndex            034684 ♣ Get-PscDeclarationText             043893 ♣ Get-PscDerivedCheck
-022879 ♣ Get-PscDynamicObjectContext        022886 ♣ Get-PscDynamicObjectName           001015 ♣ Get-PscEmbeddedSources
-008251 ♣ Get-PscFacultyDeclarations         014984 ♣ Get-PscFacultyInventory            014957 ♣ Get-PscFacultyUnits
-044414 ♣ Get-PscFixedPath                   044454 ♣ Get-PscFixedVariable               041195 ♣ Get-PscFreshValues
-020627 ♣ Get-PscFunctionDeclaration         020131 ♣ Get-PscFunctionOutputType          020615 ♣ Get-PscFunctionSource
-020325 ♣ Get-PscInferredType                020487 ♣ Get-PscInferredTypeName            043765 ♣ Get-PscInnerExpression
-033103 ♣ Get-PscIrConstant                  033097 ♣ Get-PscIrIndex                     033090 ♣ Get-PscIrStorageType
-015936 ♣ Get-PscLintNumber                  015931 ♣ Get-PscLintNumberType              041491 ♣ Get-PscLinuxX64Edge
-024130 ♣ Get-PscLocalRegions                024083 ♣ Get-PscLocalWriteType              033580 ♣ Get-PscNativeCell
-033388 ♣ Get-PscNativeDefinition            032787 ♣ Get-PscNativeDefinitionFault       034566 ♣ Get-PscNativeEntry
-034143 ♣ Get-PscNativeHelper                034586 ♣ Get-PscNativeMark                  034041 ♣ Get-PscNativeMessage
-041255 ♣ Get-PscNativeOverride              034268 ♣ Get-PscNativePlainLength           032764 ♣ Get-PscNativeRealization
-034599 ♣ Get-PscNativeSource                018158 ♣ Get-PscNonAttributeClasses         043800 ♣ Get-PscOperand
-019577 ♣ Get-PscOperationalScope            008660 ♣ Get-PscOtherFacultyDeclarations    018398 ♣ Get-PscPeResource
-018379 ♣ Get-PscPeResourceBytes             043859 ♣ Get-PscPredicate                   034623 ♣ Get-PscReachableDeclarations
-008205 ♣ Get-PscReceiverParameter           020345 ♣ Get-PscRecord                      021742 ♣ Get-PscResidentOwnerMap
-000787 ♣ Get-PscResourceUnits 🔒            016874 ♣ Get-PscRuntimeInventory            019723 ♣ Get-PscScalarFunctionType
-044484 ♣ Get-PscScriptDifference            020674 ♣ Get-PscSemanticsClass              019689 ♣ Get-PscSemanticsMethod
-029894 ♣ Get-PscStaticGraphPrologue         029852 ♣ Get-PscStaticInstance              027524 ♣ Get-PscStructuralMembers
-000847 ♣ Get-PscTreeProjection              021705 ♣ Get-PscVisibleDeclarationScopes    041630 ♣ Get-PscWindowsX64Edge
-033581 ♣ Get-PscX64KindWord                 033424 ♣ Get-PscX64StackOperation           033398 ♣ Get-PscX64StorageOffset
-033586 ♣ Get-PscX64Trap                     040516 ♣ Get-Reason                         029992 ♣ Get-RequiredClassMethods
-039489 ♣ Get-Returner                       038797 ♣ Get-Root                           020607 ♣ Get-ScriptField
-019745 ♣ Get-ScriptFunctionClass            013989 ♣ Get-ScriptTypeContract             020548 ♣ Get-ScriptVariable
-039543 ♣ Get-Servant                        036901 ♣ Get-Service                        038848 ♣ Get-Sha256
-036456 ♣ Get-Shape                          016512 ♣ Get-SmaChecker 🔒                  015851 ♣ Get-SmaCheckOnly
-017798 ♣ Get-SmaEncodedSourceOrigins        017839 ♣ Get-SmaGraph                       016529 ♣ Get-SmaGuardResources 🔒
-017625 ♣ Get-SmaLexicalScope                015953 ♣ Get-SmaLint 🔒                     017636 ♣ Get-SmaOwner
-015874 ♣ Get-SmaReport                      017792 ♣ Get-SmaSourceFiles                 015833 ♣ Get-SmaUnits
-020310 ♣ Get-SmaVariableName                039515 ♣ Get-Sources                        036075 ♣ Get-StepName
-039025 ♣ Get-Steps                          040945 ♣ Get-SupportText                    038841 ♣ Get-Turn
-038941 ♣ Get-Twelfth                        038329 ♣ Get-TypeWord                       034956 ♣ Get-Unit
-015710 ♣ Get-UnitProfile                    038770 ♣ Get-Utf8                           020302 ♣ Get-VariableName
-037074 ♣ Get-Width                          035195 ♣ Get-Word                           009718 ♦ HandleCleanupContext
-009408 ♦ HandleCollector                    009756 ♦ HandleOperationAdmission           009590 ♦ HandleProcess
-009542 ♦ HandleProcessWindows               008730 ♦ HandleTable                        008673 ♦ HandleTableCell
-009502 ♦ HandleTableFence                   008702 ♦ HandleTableInfo                    008719 ♦ HandleTableLease
-008725 ♦ HandleTablePairLease               008668 ♦ HandleTableRetention               008665 ♦ HandleTableState
-043617 ♦ HashtableLiterals                  043623 ♦ HashtableRecords                   043570 ♦ HereStrings
-011647 ♦ HexagonDecoded                     011633 ♦ HexagonFields                      011613 ♦ HexagonForm
-011652 ♦ HexagonPatternEncoder              041963 ♣ Import-PscCilAssembly              041138 ♣ Import-PscNativeHelpers
-009771 ♦ InquiryAxis                        009876 ♦ InquiryBlock                       009889 ♦ InquiryCase
-009959 ♦ InquiryExecutionTier               009974 ♦ InquiryJudgment                    009783 ♦ InquiryOrigin
-009778 ♦ InquiryPredictiveScalar            009882 ♦ InquiryReading                     009961 ♦ InquiryReliance
-009951 ♦ InquirySemanticAttachment          009762 ♦ InquirySourceCleanReference        009963 ♦ InquiryWhenClause
-044608 ♦ InterpretInstrument                040267 ♣ Invoke-Draft                       040549 ♣ Invoke-Line
-039896 ♣ Invoke-NumberService               030522 ♣ Invoke-PscCompile                  017103 ♣ Invoke-PscConformance
-017002 ♣ Invoke-PscConformanceStage         016741 ♣ Invoke-PscGitRead                  044136 ♣ Invoke-PscInvestigation
-034531 ♣ Invoke-PscNativeCode               020416 ♣ Invoke-PscRun                      017950 ♣ Invoke-SmaObservedOperation
-015776 ♣ Invoke-SmaProfile                  040869 ♣ Invoke-Text                        039861 ♣ Invoke-TextService
-043550 ♦ InvokeExpressionCommands           012873 ♦ IssueForm                          012916 ♦ IssueMember
-012887 ♦ IssueOperation                     012924 ♦ IssueProgram                       013300 ♦ IssueReplay
-012905 ♦ IssueSchedule                      039925 ♣ Join-Items                         035623 ♣ Join-Node
-034052 ♣ Join-PscNativeText                 021719 ♣ Join-PscResidentDeclarationScopes  000971 ♣ Join-PscSourceTree
-040730 ♣ Keep-Line                          036640 ♣ Keep-Value                         034806 ♣ Limit-Decimal
-040534 ♣ Limit-Names                        044575 ♦ LowerInstrument                    034234 ♣ Measure-PscNativeBytes
-020025 ♣ Measure-PscOutputPaths             019856 ♣ Measure-PscOutputStatement         044096 ♦ MeasureInstrument
-043600 ♦ MemberLookupsByText                044550 ♦ MemberLoweringInstrument           040194 ♣ Move-Bytes
-043657 ♦ NamespaceUsings                    040011 ♣ New-BoolArray                      038732 ♣ New-Bytes
-019414 ♣ New-ClrDeclarationProjection       039994 ♣ New-DoubleArray                    036469 ♣ New-Draft
-040237 ♣ New-Entry                          039960 ♣ New-IntArray                       036517 ♣ New-Label
-039977 ♣ New-LongArray                      025173 ♣ New-LoweredBody                    021536 ♣ New-MemberAccess
-034983 ♣ New-Node                           019810 ♣ New-OutputBlock                    019838 ♣ New-OutputWrite
-025448 ♣ New-PersistedAssemblySession       020885 ♣ New-PowerShellArithmetic           021260 ♣ New-PowerShellArrayIndex
-021459 ♣ New-PowerShellCustomObject         021492 ♣ New-PowerShellNotePropertyRead     020851 ♣ New-PowerShellStringComparison
-021417 ♣ New-PowerShellTableObject          023943 ♣ New-PredicateTruth                 032565 ♣ New-PscAstPredicateEdit
-022969 ♣ New-PscCollectedValue              033381 ♣ New-PscDefinition                  033383 ♣ New-PscDefinitionReference
-022894 ♣ New-PscDynamicObjectCall           018347 ♣ New-PscEntryFixtureAst             032612 ♣ New-PscInstanceParticipantEdit
-041251 ♣ New-PscIrNode                      041404 ♣ New-PscLinuxX64Array               041457 ♣ New-PscLinuxX64Guard
-041167 ♣ New-PscLinuxX64Mark                041469 ♣ New-PscLinuxX64Raise               041175 ♣ New-PscLinuxX64Release
-041480 ♣ New-PscLinuxX64Start               041447 ♣ New-PscLinuxX64Static              034188 ♣ New-PscNativeByteList
-034323 ♣ New-PscNativeTextList              034356 ♣ New-PscNativeTextMap               020872 ♣ New-PscOrderingComparison
-021767 ♣ New-PscPersistedDeclarationScope   032701 ♣ New-PscReceiverStorageEdit         033447 ♣ New-PscScalarReference
-000897 ♣ New-PscSourceTree                  022987 ♣ New-PscStepLocation                023018 ♣ New-PscStepResult
-033382 ♣ New-PscStorageMember               027678 ♣ New-PscStructuralThunkSource       042696 ♣ New-PscWin64CodeImport
-041578 ♣ New-PscWindowsX64Array             041726 ♣ New-PscWindowsX64Object            041617 ♣ New-PscWindowsX64Start
-041157 ♣ New-PscX64SystemEdge               020249 ♣ New-ScriptFunctionCall             040136 ♣ New-Shell
-039589 ♣ New-Support                        040029 ♣ New-TextArray                      021236 ♣ New-TypedArrayLiteral
-035068 ♣ Open-Part                          021575 ♣ Open-PscApplicationReferences      034573 ♣ Open-PscNativeFile
-015640 ♣ Open-PscRuntimeSelection           035061 ♣ Open-Text                          012931 ♦ PacketIssue
-044092 ♦ ParseErrorInstrument               044082 ♦ ParseInstrument                    033109 ♣ Pop-PscIrValues
-022802 ♦ PowerShellNumericOperands          022462 ♦ PowerShellSemantics                027973 ♦ PscApi
-021563 ♦ PscApplicationReference            021569 ♦ PscApplicationSource               042232 ♦ PscAssemblyInspection
-032297 ♦ PscAstPredicate                    032449 ♦ PscAstPredicateBinding             032557 ♦ PscAstPredicateEdit
-032467 ♦ PscAstPredicateKind                032491 ♦ PscAstPredicateShape               026735 ♦ PscAstRebuild
-025167 ♦ PscBaseConstructorInvocation       022675 ♦ PscBinding                         044270 ♦ PscBindingEvaluation
-022672 ♦ PscBindingTarget                   044022 ♦ PscBlocked                         022777 ♦ PscBoundOperands
-031300 ♦ PscCatalogIdentity                 031801 ♦ PscCatalogIdentityReader           022683 ♦ PscCharacterLiteral
-031222 ♦ PscCilByteCursor                   032262 ♦ PscCilFinallyRegion                030720 ♦ PscCilInstruction
-032290 ♦ PscCilMethod                       032274 ♦ PscCilMethodShape                  019320 ♦ PscClassModel
-030054 ♦ PscClassPlan                       031365 ♦ PscCliAcquisition                  031332 ♦ PscCliFieldDeclaration
-031355 ♦ PscCliMemberOperand                031314 ♦ PscCliMethodDeclaration            031340 ♦ PscCliTypeDeclaration
-031307 ♦ PscCliTypeSignature                042411 ♦ PscCoffArchive                     042402 ♦ PscCoffArchiveMember
-042455 ♦ PscCoffContribution                042333 ♦ PscCoffDirective                   042528 ♦ PscCoffImage
-042520 ♦ PscCoffImageImport                 042513 ♦ PscCoffImageSection                042349 ♦ PscCoffImport
-042340 ♦ PscCoffInput                       042346 ♦ PscCoffLinkerDefined               042385 ♦ PscCoffObject
-042499 ♦ PscCoffOutputSection               042431 ♦ PscCoffResolution                  042421 ♦ PscCoffResolvedImport
-042362 ♦ PscCoffSection                     042447 ♦ PscCoffSectionDefinition           042396 ♦ PscCoffSpan
-042373 ♦ PscCoffSymbol                      042488 ♦ PscCoffTarget                      042476 ♦ PscCoffTargetKind
-016650 ♦ PscCommittedSource                 044208 ♦ PscComparison                      043748 ♦ PscCondition
-016797 ♦ PscConformanceProvenance           016897 ♦ PscConformanceReport               016802 ♦ PscConformanceRequirement
-016883 ♦ PscConformanceStage                044357 ♦ PscConsolidation                   044402 ♦ PscConsolidationState
-008229 ♦ PscDeclarationScope                008224 ♦ PscDefinitionRevision              043754 ♦ PscDerivedCheck
-027851 ♦ PscDevelopment                     027841 ♦ PscDevelopmentImpact               020991 ♦ PscDifferential
-031003 ♦ PscDocument                        030881 ♦ PscDocumentEdit                    030889 ♦ PscDocumentGroup
-030873 ♦ PscDocumentPiece                   012501 ♦ PscElfCodeLibrary                  012259 ♦ PscElfEncoding
-012478 ♦ PscElfExport                       012729 ♦ PscElfImageReader                  012719 ♦ PscElfImageRecord
-012223 ♦ PscElfLayout                       012690 ♦ PscElfProgramRecord                012699 ♦ PscElfSectionRecord
-012242 ♦ PscElfStringTable                  012712 ♦ PscElfSymbolRecord                 018322 ♦ PscEntryFixture
-022703 ♦ PscEnvironment                     014977 ♦ PscFacultyInventory                014417 ♦ PscFacultyUnit
-029825 ♦ PscFieldData                       027159 ♦ PscFixedParameters                 016614 ♦ PscGitExecutable
-016713 ♦ PscGitRead                         043689 ♦ PscGuard                           016493 ♦ PscGuardVerdict
-018192 ♦ PscIcon                            018183 ♦ PscIconImage                       044348 ♦ PscIncludedScript
-017538 ♦ PscIndexedSource                   018167 ♦ PscInline                          018817 ♦ PscInlineLoop
-018825 ♦ PscInlineOverride                  032604 ♦ PscInstanceParticipantEdit         044062 ♦ PscInstrument
-044033 ♦ PscInvestigation                   033073 ♦ PscIrBlock                         033069 ♦ PscIrEdge
-033058 ♦ PscIrInstruction                   033082 ♦ PscIrMethod                        011945 ♦ PscJniFunctionTable
-011713 ♦ PscJniSlot                         027740 ♦ PscLeasedStructuralRewrite         024073 ♦ PscLocalRegion
-030069 ♦ PscLoweredAssembly                 030035 ♦ PscLoweringSource                  021341 ♦ PscManagedDelegatePlan
-030735 ♦ PscMatch                           008649 ♦ PscMaterializedSignature           043408 ♦ PscMeasure
-043466 ♦ PscMeasurementMethod               044540 ♦ PscMemberLowering                  030048 ♦ PscMemberPlan
-029975 ♦ PscMethodClosure                   042222 ♦ PscMethodInspection                022695 ♦ PscMutation
-022673 ♦ PscMutationState                   034183 ♦ PscNativeByteList                  026982 ♦ PscNativeCalls
-033458 ♦ PscNativeCatalog                   011227 ♦ PscNativeEncoding                  026966 ♦ PscNativeEntry
-032268 ♦ PscNativeGuard                     019133 ♦ PscNativeImportDefinition          019315 ♦ PscNativeImportMember
-011206 ♦ PscNativeInstruction               018429 ♦ PscNativeProgramVerdict            027050 ♦ PscNativeStubFill
-034310 ♦ PscNativeTextList                  034315 ♦ PscNativeTextMap                   044219 ♦ PscNotExecuted
-044027 ♦ PscObservation                     043716 ♦ PscOperand                         022783 ♦ PscOperandBinding
-043702 ♦ PscOperandOrigin                   026722 ♦ PscOperation                       022774 ♦ PscOperatorKind
-027113 ♦ PscOperatorRebinding               044185 ♦ PscOutcome                         020063 ♦ PscOutputOrigin
-019851 ♦ PscOutputPath                      026711 ♦ PscParameter                       018391 ♦ PscPeResource
-030896 ♦ PscPieceTable                      043725 ♦ PscPredicate                       043694 ♦ PscPredicateKind
-018706 ♦ PscProgramMetadataVerdict          030757 ♦ PscQueryCoverage                   032068 ♦ PscQueryCursor
-030734 ♦ PscQueryKind                       032210 ♦ PscQueryLease                      030778 ♦ PscQuerySpec
-027403 ♦ PscReachability                    008200 ♦ PscReceiver                        013753 ♦ PscReceiverDeclaration
-032693 ♦ PscReceiverStorageEdit             032689 ♦ PscReceiverStorageUse              027143 ♦ PscRecord
-027454 ♦ PscRecordRewrite                   027136 ♦ PscRecordSlot                      044199 ♦ PscRelation
-013413 ♦ PscResidentDeclarationGraph        018190 ♦ PscResourceType                    027960 ♦ PscRoadmapAssessment
-027942 ♦ PscRoadmapObjective                027936 ♦ PscRoadmapState                    016813 ♦ PscRuntimeFile
-016818 ♦ PscRuntimeInventory                015231 ♦ PscRuntimeSelection                013800 ♦ PscScriptTypeAcquisition
-017556 ♦ PscSemanticIndex                   030062 ♦ PscSemanticsPlan                   043415 ♦ PscSource
-027799 ♦ PscSourceFormat                    030796 ♦ PscSourceQueryVisitor              000711 ♦ PscSourceResource
-030041 ♦ PscStaticDataField                 029838 ♦ PscStaticGraph                     027500 ♦ PscStructuralRewrite
-018756 ♦ PscTableAssignment                 018751 ♦ PscTableElement                    000704 ♦ PscTreeDelta
-000693 ♦ PscTreeSnapshot                    000716 ♦ PscTreeText                        000679 ♦ PscTreeUnit
-018806 ♦ PscTypedArrayVerdict               016430 ♦ PscVerify                          033431 ♦ PscX64Fixup
-033326 ♦ PscX64Function                     033550 ♦ PscX64IrPlan                       033436 ♦ PscX64IrStep
-034002 ♦ PscX64LeafState                    034022 ♦ PscX64SystemEdge                   012389 ♦ PscZipArchive
-012367 ♦ PscZipEntry                        012379 ♦ PscZipRecord                       043640 ♦ QuotedTextConstants
-035282 ♣ Read-Ahead                         035961 ♣ Read-Array                         036116 ♣ Read-Assignment
-035989 ♣ Read-Binary                        036165 ♣ Read-Block                         036019 ♣ Read-Call
-035367 ♣ Read-Class                         042644 ♣ Read-CoffArchive                   042571 ♣ Read-CoffImportObject
-042538 ♣ Read-CoffName                      042589 ♣ Read-CoffObject                    042544 ♣ Read-CoffStringAt
-036187 ♣ Read-Condition                     034921 ♣ Read-Decimal                       036225 ♣ Read-For
-036342 ♣ Read-Function                      035337 ♣ Read-Given                         036199 ♣ Read-If
-040828 ♣ Read-Input                         035632 ♣ Read-Inside                        036388 ♣ Read-Line
-035944 ♣ Read-List                          035459 ♣ Read-Make                          035212 ♣ Read-Mark
-035319 ♣ Read-Method                        035775 ♣ Read-New                           035538 ♣ Read-Number
-035273 ♣ Read-Open                          035290 ♣ Read-Parameters                    021636 ♣ Read-PowerShellClass
-021605 ♣ Read-PowerShellSource              035737 ♣ Read-Primary                       021598 ♣ Read-PscApplicationSource
-032974 ♣ Read-PscCilInstructions            032929 ♣ Read-PscCilMethod                  033028 ♣ Read-PscCliScalarMethod
-016751 ♣ Read-PscCommittedSource            015645 ♣ Read-PscContractInputs             016746 ♣ Read-PscGitBytes
-034538 ♣ Read-PscNativeByte                 034397 ♣ Read-PscNativeTextMap              034389 ♣ Read-PscNativeTextMapOrZero
-034544 ♣ Read-PscNativeUnit                 034672 ♣ Read-PscReachableSource            000919 ♣ Read-PscSourceTree
-000770 ♣ Read-PscTreeAst                    036099 ♣ Read-Put                           035817 ♣ Read-Single
-036275 ♣ Read-Statement                     036086 ♣ Read-Step                          035652 ♣ Read-Text
-040208 ♣ Read-Thrown                        036245 ♣ Read-Try                           035491 ♣ Read-TypeName
-035847 ♣ Read-Unary                         036059 ♣ Read-Value                         040201 ♣ Read-Word
-044114 ♦ ReferenceInstrument                043667 ♦ RegexUses                          015021 ♣ Remove-PscUnusedFacultyScopes
-034195 ♣ Resize-PscNativeByteList           018917 ♣ Resolve-AstType                    042844 ♣ Resolve-CoffLink
-022259 ♣ Resolve-MatchingConstructor        022427 ♣ Resolve-MatchingMember             022027 ♣ Resolve-MatchingMethod
-042957 ♣ Resolve-PscCoffNameTarget          042982 ♣ Resolve-PscCoffSymbolTarget        019563 ♣ Resolve-PscDeclarationRoot
-021822 ♣ Resolve-PscEnumLiteral             016645 ♣ Resolve-PscGitExecutable           043977 ♣ Resolve-PscPathExpression
-044472 ♣ Resolve-PscScriptInvocation        022363 ♣ Resolve-PscSourceField             021860 ♣ Resolve-PscSourceOperation
-017749 ♣ Resolve-SmaEdges                   039711 ♣ Save-Function                      025470 ♣ Save-PersistedAssemblySession
-043559 ♦ ScriptBlockCreateCalls             043580 ♦ ScriptBlockExpressions             043588 ♦ ScriptBlockLiteralsInvoked
-012185 ♦ ScriptBytes                        011994 ♦ ScriptDecimal                      012016 ♦ ScriptDefinition
-012119 ♦ ScriptDraft                        012054 ♦ ScriptFunction                     012112 ♦ ScriptGuard
-012201 ♦ ScriptLibrary                      012001 ♦ ScriptNode                         012191 ♦ ScriptPart
-012032 ♦ ScriptReader                       012075 ♦ ScriptShell                        008404 ♦ ScriptTypeBinding
-010114 ♦ ScriptTypeBindingExtension         010070 ♦ ScriptTypeCall                     010567 ♦ ScriptTypeCatalog
-008410 ♦ ScriptTypeContract                 008325 ♦ ScriptTypeMember                   011075 ♦ ScriptTypeObjectDispatch
-010580 ♦ ScriptTypePrimitiveConversion      010209 ♦ ScriptTypeRealization              008260 ♦ ScriptTypeReference
-008257 ♦ ScriptTypeReferenceKind            010267 ♦ ScriptTypeReflection               010261 ♦ ScriptTypeRole
-010107 ♦ ScriptTypeSelectionMemo            010178 ♦ ScriptTypeSmaSelector              012211 ♦ ScriptWork
-021989 ♣ Select-PscCtsNumericOperation      034026 ♣ Select-PscNativeFailure
-027559 ♣ Select-PscStructuralNumericOverload
-035727 ♣ Set-Constant                       025365 ♣ Set-DeterministicMvid              036481 ♣ Set-DraftFault
-035008 ♣ Set-Fault                          035245 ♣ Set-Layout                         039855 ♣ Set-Mark
-019279 ♣ Set-NativeCallbackAttribute        018304 ♣ Set-ProgramEntryAttributes         034592 ♣ Set-PscNativeMark
-041208 ♣ Set-PscNativeRelease               035020 ♣ Set-ScanFault                      040223 ♣ Set-Value
-038496 ♣ Set-Void                           040020 ♣ Show-BoolArray                     040631 ♣ Show-Classes
-040002 ♣ Show-DoubleArray                   040668 ♣ Show-Function                      040646 ♣ Show-Functions
-039968 ♣ Show-IntArray                      036424 ♣ Show-List                          039985 ♣ Show-LongArray
-036408 ♣ Show-Node                          040051 ♣ Show-ObjectArray                   040061 ♣ Show-Table
-040037 ♣ Show-TextArray                     018172 ♦ SingleThreadedApartment            035181 ♣ Skip-Lines
-017253 ♦ SmaAbsence                         017257 ♦ SmaChange                          017248 ♦ SmaCoverage
-017229 ♦ SmaEdge                            016484 ♦ SmaLintConversion                  016433 ♦ SmaLintEdit
-016456 ♦ SmaLintEditedFile                  016478 ♦ SmaLintEnumFit                     016471 ♦ SmaLintEnumSource
-016443 ♦ SmaLintFinding                     016463 ♦ SmaLintRebinding                   016442 ♦ SmaLintSeverity
-017304 ♦ SmaProject                         017283 ♦ SmaRedundancyFinding               017261 ♦ SmaRedundancyProfile
-017292 ♦ SmaRedundancyReport                017242 ♦ SmaSource                          017191 ♦ SmaUnit
-042550 ♣ Split-CoffDirectives               040917 ♣ Start-NativePrompt                 034700 ♣ Step-Limbs
-014525 ♦ SurfaceDrawList                    014427 ♦ SurfaceHitNode                     014461 ♦ SurfaceHitTree
-036067 ♣ Test-ArrayMark                     019029 ♣ Test-AstAdmitted                   018143 ♣ Test-AttributeClass
-037546 ♣ Test-Caught                        035516 ♣ Test-Decimal                       035238 ♣ Test-Definition
-034963 ♣ Test-Digit                         015704 ♣ Test-DriveRooted                   037964 ♣ Test-Flat
-036010 ♣ Test-Keyword                       034969 ♣ Test-Letter                        035809 ♣ Test-List
-042243 ♣ Test-LoweredAssembly               035203 ♣ Test-Mark                          036866 ♣ Test-Number
-038516 ♣ Test-Owner                         039889 ♣ Test-Plain                         036852 ♣ Test-Point
-016786 ♣ Test-PscCandidateGuard             042842 ♣ Test-PscCoffResolvedName           017073 ♣ Test-PscConformanceInputs
-017063 ♣ Test-PscConformanceResources       022009 ♣ Test-PscCtsConversionReachable     021504 ♣ Test-PscDynamicMemberTarget
-020067 ♣ Test-PscExactOutputConstruction    032804 ♣ Test-PscHoldsReferences            018812 ♣ Test-PscInline
-018717 ♣ Test-PscInlineMethod               032761 ♣ Test-PscNativeCollection           034523 ♣ Test-PscNativeEdge
-032762 ♣ Test-PscNativeEnum                 032779 ♣ Test-PscNativePlainConstructor     018435 ♣ Test-PscNativeProgram
-032763 ♣ Test-PscNativeScalar               034470 ♣ Test-PscNativeTextEmpty            034291 ♣ Test-PscNativeTextEnd
-034063 ♣ Test-PscNativeTextEqual            034382 ♣ Test-PscNativeTextMap              034279 ♣ Test-PscNativeTextStart
-032773 ♣ Test-PscNativeType                 022980 ♣ Test-PscNullableNumber             020639 ♣ Test-PscProgramEntry
-018563 ♣ Test-PscProgramMetadata            041394 ♣ Test-PscReaches                    017092 ♣ Test-PscResourceInventory
-022960 ♣ Test-PscSinglePipelineBranches     020075 ♣ Test-PscStaticOutputOrigin         021509 ♣ Test-PscStrictMode
-000876 ♣ Test-PscTemporaryPath              018781 ♣ Test-PscTypedArrayAssignment       019832 ♣ Test-PscWrittenWhole
-033413 ♣ Test-PscX64Assignable              041794 ♣ Test-PscX64EdgeBytes               041811 ♣ Test-PscX64LeafAbi
-021479 ♣ Test-PSObjectView                  015992 ♣ Test-QualifiedReceiver             036841 ♣ Test-Quotient
-040685 ♣ Test-Reference                     039841 ♣ Test-Room                          040364 ♣ Test-SameContract
-020647 ♣ Test-ScriptFunctionMember          017964 ♣ Test-SmaGraph                      016539 ♣ Test-SmaGuard 🔒
-037808 ♣ Test-Whole                         035188 ♣ Test-Word                          019595 ♣ Use-DeclarationScope
-043032 ♣ Write-CoffImage                    040330 ♣ Write-Fault                        025730 ♣ Write-IlArgumentLoad
-025744 ♣ Write-IlArgumentStore              025782 ♣ Write-IlArrayLoad                  025796 ♣ Write-IlArrayStore
-026014 ♣ Write-IlAssign                     025810 ♣ Write-IlConstant                   025910 ♣ Write-IlConversion
-025999 ♣ Write-IlDiscarded                  026085 ♣ Write-IlExpression                 026597 ♣ Write-IlFieldDataArray
-025719 ♣ Write-IlInstanceCall               025752 ♣ Write-IlLocalLoad                  025767 ♣ Write-IlLocalStore
-026621 ♣ Write-IlMethodBody                 025661 ♣ Write-IlReceiver                   026069 ♣ Write-IlStoredValue
-039945 ♣ Write-Items                        038602 ♣ Write-Literal                      041925 ♣ Write-PscAcquiredCil
-033287 ♣ Write-PscIrEdge                    034137 ♣ Write-PscNativeBytes               034524 ♣ Write-PscNativeCode
-034304 ♣ Write-PscNativeFailure             034120 ♣ Write-PscNativeLine                034125 ♣ Write-PscNativePart
-034084 ♣ Write-PscNativeText                015618 ♣ Write-PscRuntimeSelectionRecord    033292 ♣ Write-PscScalarIr
-000996 ♣ Write-PscSourceTree                041765 ♣ Write-PscWindowsX64Program         019483 ♣ Write-ThrowBody
-040507 ♣ Write-Value
+013440 ♦ AdbHeader                          048351 ♣ Add-Abandon                        047399 ♣ Add-Again
+054644 ♣ Add-Aligned                        050322 ♣ Add-Among                          053575 ♣ Add-Around
+047375 ♣ Add-Arrival                        062172 ♣ Add-AsideBack                      062345 ♣ Add-AsideBody
+062328 ♣ Add-AsideCall                      062186 ♣ Add-AsideThrow                     062503 ♣ Add-AsideWait
+049243 ♣ Add-Asked                          053721 ♣ Add-Asks                           052607 ♣ Add-Assignment
+068706 ♣ Add-At                             051071 ♣ Add-Back                           046118 ♣ Add-Bare
+047610 ♣ Add-Barrier                        047695 ♣ Add-Begin                          050086 ♣ Add-Binary
+065792 ♣ Add-Blank                          049485 ♣ Add-Block                          045456 ♣ Add-BlockClass
+049521 ♣ Add-BlockDelegate                  057289 ♣ Add-Body                           066750 ♣ Add-Bound
+045488 ♣ Add-Box                            046667 ♣ Add-Boxed                          045472 ♣ Add-Boxes
+045425 ♣ Add-BoxPart                        051598 ♣ Add-ByClass                        054055 ♣ Add-Bytes
+051800 ♣ Add-Call                           051588 ♣ Add-Callee                         067766 ♣ Add-Carry
+054210 ♣ Add-CatalogText                    054237 ♣ Add-CatalogType                    047580 ♣ Add-Caught
+047272 ♣ Add-Cell                           047652 ♣ Add-CellPlace                      064585 ♣ Add-Cil
+068544 ♣ Add-CilArray                       066663 ♣ Add-CilBare                        067032 ♣ Add-CilBinary
+067420 ♣ Add-CilCall                        065030 ♣ Add-CilCast                        066221 ♣ Add-CilDefault
+065485 ♣ Add-CilElement                     067197 ♣ Add-CilEntry                       066427 ♣ Add-CilField
+066622 ♣ Add-CilFit                         069005 ♣ Add-CilForeign                     065360 ♣ Add-CilGrid
+067240 ♣ Add-CilHand                        066592 ♣ Add-CilItem                        064959 ♣ Add-CilJump
+065763 ♣ Add-CilKept                        064083 ♣ Add-CilLeave                       067842 ♣ Add-CilOwn
+065198 ♣ Add-CilPlace                       065815 ♣ Add-CilRaw                         066250 ♣ Add-CilSpan
+063759 ♣ Add-CilStart                       066269 ♣ Add-CilStep                        064978 ♣ Add-CilTest
+068911 ♣ Add-CilText                        064104 ♣ Add-CilThrow                       065903 ♣ Add-CilToken
+068496 ♣ Add-CilTrade                       066874 ♣ Add-CilTurn                        066168 ♣ Add-CilType
+068724 ♣ Add-CilUnsafe                      067135 ♣ Add-CilUsual                       057307 ♣ Add-Class
+049575 ♣ Add-Closure                        055021 ♣ Add-Commit                         052557 ♣ Add-Condition
+044963 ♣ Add-Constant                       063419 ♣ Add-Constants                      057375 ♣ Add-Contracts
+046640 ♣ Add-Copied                         054759 ♣ Add-Copy                           068672 ♣ Add-Count
+048405 ♣ Add-Counter                        040962 ♣ Add-Declaration                    050977 ♣ Add-Delegate
+067310 ♣ Add-DelegateBody                   051609 ♣ Add-Dispatch                       046078 ♣ Add-Division
+052670 ♣ Add-Do                             045743 ♣ Add-Double                         046036 ♣ Add-DoubleBinary
+066819 ♣ Add-DoubleTurn                     045138 ♣ Add-Early                          052999 ♣ Add-Ending
+051671 ♣ Add-Enter                          056865 ♣ Add-Entry                          045350 ♣ Add-EnumAsk
+049191 ♣ Add-EnumBinary                     051130 ♣ Add-EnumCall                       063446 ♣ Add-EnumNames
+045338 ♣ Add-EnumText                       050421 ♣ Add-Exception                      044940 ♣ Add-Exit
+052301 ♣ Add-Expression                     053805 ♣ Add-Failure                        049786 ♣ Add-Far
+063887 ♣ Add-FarBody                        049842 ♣ Add-FarPut                         063584 ♣ Add-Fields
+054575 ♣ Add-FileName                       063826 ♣ Add-Filled                         047412 ♣ Add-Finally
+045981 ♣ Add-Fit                            048223 ♣ Add-Flowing                        049051 ♣ Add-ForEach
+050451 ♣ Add-Foreign                        064500 ♣ Add-ForeignBody                    050063 ♣ Add-Format
+054359 ♣ Add-Frame                          056390 ♣ Add-Frames                         053738 ♣ Add-Free
+057188 ♣ Add-Function                       065114 ♣ Add-Further                        048425 ♣ Add-Gathered
+026234 ♣ Add-GenericInference               051183 ♣ Add-GetType                        045175 ♣ Add-Given
+045122 ♣ Add-Global                         048457 ♣ Add-Gotten                         065340 ♣ Add-GridAt
+065451 ♣ Add-GridSays                       047323 ♣ Add-Guard                          045640 ♣ Add-Hand
+054560 ♣ Add-Handed                         059802 ♣ Add-HandleNeed                     047296 ♣ Add-Handler
+064013 ♣ Add-Handlers                       048285 ♣ Add-Handover                       061851 ♣ Add-Hold
+053553 ♣ Add-Holds                          064217 ♣ Add-Hole                           048384 ♣ Add-Homeward
+054530 ♣ Add-Import                         050352 ♣ Add-In                             052142 ♣ Add-Indexed
+063182 ♣ Add-Inherited                      068690 ♣ Add-InReach                        048207 ♣ Add-Inside
+051372 ♣ Add-Invoke                         050301 ♣ Add-Isa                            043684 ♣ Add-Item
+051921 ♣ Add-Items                          052279 ♣ Add-Joined                         054683 ♣ Add-Keeping
+045274 ♣ Add-Kept                           062336 ♣ Add-KeptPlace                      052247 ♣ Add-Keyed
+050637 ♣ Add-KeyPart                        047777 ♣ Add-KeyPut                         045500 ♣ Add-Kind
+049858 ♣ Add-KindOf                         040954 ♣ Add-Known                          062996 ♣ Add-Leads
+053753 ♣ Add-Leave                          047443 ♣ Add-Leaving                        049417 ♣ Add-Left
+046273 ♣ Add-Length                         068949 ♣ Add-LetterSame                     050040 ♣ Add-Likes
+065714 ♣ Add-Limited                        041026 ♣ Add-Lines                          047980 ♣ Add-List
+046299 ♣ Add-Literal                        046677 ♣ Add-Load                           047261 ♣ Add-Lookup
+049989 ♣ Add-Loose                          058136 ♣ Add-LooseItem                      047311 ♣ Add-Lower
+046883 ♣ Add-Make                           046199 ♣ Add-Maker                          063872 ♣ Add-MakerBody
+054487 ♣ Add-Mapping                        060881 ♣ Add-Meeting                        059834 ♣ Add-MemberNeed
+046845 ♣ Add-MemberPlace                    052027 ♣ Add-Members                        044922 ♣ Add-Memory
+047542 ♣ Add-Message                        060850 ♣ Add-Met                            051685 ♣ Add-Method
+059785 ♣ Add-Missing                        046581 ♣ Add-Move                           044991 ♣ Add-Name
+050412 ♣ Add-Named                          045723 ♣ Add-Narrow                         050583 ♣ Add-Native
+023762 ♣ Add-NativeImportMethod             055435 ♣ Add-Need                           047938 ♣ Add-New
+054069 ♣ Add-Number                         046868 ♣ Add-Object                         045605 ♣ Add-ObjectText
+049365 ♣ Add-ObjectWork                     045519 ♣ Add-Of                             049394 ♣ Add-One
+046615 ♣ Add-Onward                         062940 ♣ Add-Opener                         063675 ♣ Add-Operations
+047101 ♣ Add-Output                         064229 ♣ Add-OwnBody                        055570 ♣ Add-Pages
+055237 ♣ Add-Part                           048237 ♣ Add-Passed                         050571 ♣ Add-Pattern
+051343 ♣ Add-Perhaps                        044536 ♣ Add-Phase                          056876 ♣ Add-Piece
+048567 ♣ Add-Pipe                           045059 ♣ Add-Place                          051940 ♣ Add-Plain
+045716 ♣ Add-Port                           046241 ♣ Add-Primitive                      049176 ♣ Add-Print
+047754 ♣ Add-Property                       037501 ♣ Add-PscCilCatchChoice              071178 ♣ Add-PscCoffLibrary
+071191 ♣ Add-PscCoffObject                  071383 ♣ Add-PscCoffReachableTarget         071328 ♣ Add-PscCoffSyntheticContribution
+026878 ♣ Add-PscDefaultArguments            072878 ♣ Add-PscFoldedScript                038915 ♣ Add-PscNativeByte
+038924 ♣ Add-PscNativeBytes                 039821 ♣ Add-PscNativeText                  039919 ♣ Add-PscNativeTextMap
+039896 ♣ Add-PscNativeTextMapNew            039834 ♣ Add-PscNativeTexts                 024255 ♣ Add-PscSemanticsToSession
+001122 ♣ Add-PscTreeDeclarations            001094 ♣ Add-PscTreeUnit                    069933 ♣ Add-PscWindowsX64Call
+069780 ♣ Add-PscX64Arena                    069494 ♣ Add-PscX64IrBase                   038277 ♣ Add-PscX64IrEdge
+038270 ♣ Add-PscX64IrLabel                  038271 ♣ Add-PscX64IrLoad                   038267 ♣ Add-PscX64IrStep
+038274 ♣ Add-PscX64IrStore                  047816 ♣ Add-Put                            049868 ♣ Add-Quick
+049965 ♣ Add-QuickAt                        048416 ♣ Add-Rack                           049278 ♣ Add-Range
+048666 ♣ Add-RangeFlow                      046855 ♣ Add-Reach                          047743 ♣ Add-Reached
+053592 ♣ Add-Record                         051035 ♣ Add-Reference                      055504 ♣ Add-Refused
+063996 ♣ Add-RegionStart                    047337 ♣ Add-Reguard                        053795 ♣ Add-Release
+053039 ♣ Add-Restore                        052759 ♣ Add-Result                         054627 ♣ Add-Return
+055066 ♣ Add-Returner                       054567 ♣ Add-Room                           052658 ♣ Add-Round
+049654 ♣ Add-Run                            061585 ♣ Add-RunCode                        049502 ♣ Add-RunHere
+056069 ♣ Add-Said                           046927 ♣ Add-Same                           068681 ♣ Add-Scaled
+060179 ♣ Add-Scope                          048500 ♣ Add-Script                         057170 ♣ Add-Seat
+057159 ♣ Add-Seats                          056557 ♣ Add-Section                        048911 ♣ Add-Selected
+051738 ♣ Add-Self                           046220 ♣ Add-Service                        045704 ♣ Add-Settle
+053654 ♣ Add-Shape                          047661 ♣ Add-Shared                         065132 ♣ Add-Shelf
+046654 ♣ Add-ShelfRoom                      065180 ♣ Add-Shelved                        064831 ♣ Add-Shifted
+054476 ♣ Add-Shortage                       066614 ♣ Add-Signed                         045734 ♣ Add-Single
+049702 ♣ Add-Site                           061705 ♣ Add-SiteCode                       054674 ♣ Add-Size
+046521 ♣ Add-Slot                           063149 ♣ Add-Slots                          022203 ♣ Add-SmaGraphSource
+021076 ♣ Add-SmaGuardFindings 🔒            049263 ♣ Add-Spelled                        048798 ♣ Add-Stage
+048968 ♣ Add-StageEnd                       048729 ♣ Add-StageStart                     041427 ♣ Add-Start
+052792 ♣ Add-Statement                      052643 ♣ Add-Statements                     044901 ♣ Add-Step
+059857 ♣ Add-StepNeed                       046696 ♣ Add-Store                          046623 ♣ Add-Stride
+057776 ♣ Add-Survivor                       052701 ♣ Add-Switch                         054467 ♣ Add-System
+046971 ♣ Add-Table                          060310 ♣ Add-Tables                         055490 ♣ Add-Taken
+060572 ♣ Add-TakenDefinition                064273 ♣ Add-Taking                         047178 ♣ Add-Target
+049126 ♣ Add-TextBinary                     054732 ♣ Add-TextCopies                     068923 ♣ Add-TextSame
+046212 ♣ Add-TextService                    054704 ♣ Add-TextSizes                      047515 ♣ Add-Throw
+049770 ♣ Add-Thrown                         051632 ♣ Add-Title                          040544 ♣ Add-Token
+052596 ♣ Add-Told                           054613 ♣ Add-Transfer                       046024 ♣ Add-Truth
+047457 ♣ Add-Try                            050610 ♣ Add-TryGet                         046160 ♣ Add-Turn
+052118 ♣ Add-Turned                         050944 ♣ Add-TypeAnswer                     059820 ♣ Add-TypeNeed
+050922 ♣ Add-TypeValue                      045650 ♣ Add-Unbox                          047364 ♣ Add-Unguard
+061861 ♣ Add-Unhold                         055496 ♣ Add-Unknown                        045212 ♣ Add-Unset
+047427 ♣ Add-Unwind                         064943 ♣ Add-Value                          049019 ♣ Add-Values
+045284 ♣ Add-Variable                       049025 ♣ Add-Walk                           048064 ♣ Add-Wanted
+066761 ♣ Add-Whole                          066720 ♣ Add-WholePart                      066998 ♣ Add-WideDivision
+051302 ♣ Add-Widened                        051237 ♣ Add-Widest                         068639 ♣ Add-Width
+055246 ♣ Add-Wish                           052687 ♣ Add-Within                         049155 ♣ Add-Write
+071913 ♦ AddTypeCommands                    071922 ♦ AddTypeSourceText                  018812 ♦ AndroidCanvasBridge
+022734 ♦ ApplicationIcon                    037464 ♣ Assert-PscCilType                  021250 ♣ Assert-PscGitEnvironment
+023283 ♣ Assert-PscInlineOverrides          037767 ♣ Assert-PscIrAssignment             021550 ♣ Assert-PscProcessHostIdentity
+021242 ♣ Assert-PscRunnerIdentity           037930 ♣ Assert-PscScalarIr                 034820 ♣ Assert-PscSelectedTypeReference
+001201 ♣ Assert-PscSourcePlacement          021256 ♣ Assert-PscStandaloneGitContext     019593 ♣ Build-PscFaculty
+019700 ♣ Build-PscRuntime                   039939 ♣ Clear-PscNativeBlock               054553 ♣ Close-Call
+051721 ♣ Close-Method                       040085 ♣ Close-PscNativeFile                048191 ♣ Close-Scope
+065775 ♣ Close-Shelf                        071975 ♦ CommandsNamedByOtherExpression     071967 ♦ CommandsNamedByVariable
+059283 ♣ Compare-Bits                       040285 ♣ Compare-Decimal                    059463 ♣ Compare-Loose
+038954 ♣ Compare-PscNativeText              072668 ♣ Compare-PscOperandBinding          001267 ♣ Compare-PscSourceTree
+022466 ♣ Compare-SmaRuntimeGraph            058042 ♣ Compare-Words                      073004 ♦ CompareInstrument
+053878 ♣ Complete-Draft                     041146 ♣ Complete-Node                      023948 ♣ Complete-PscProjectionType
+034494 ♣ Complete-PscStaticGraph            069566 ♣ Compress-PscIrValues               019259 ♦ ConsoleAction
+019252 ♦ ConsoleActionKind                  019117 ♦ ConsoleCells                       019269 ♦ ConsoleParser
+019457 ♦ ConsoleSgr                         019108 ♦ ConsoleStyle                       019161 ♦ ConsoleWidth
+027594 ♣ Convert-AstExpression              025934 ♣ Convert-AstExpressionAs            028845 ♣ Convert-AstStatement
+045360 ♣ Convert-Enum                       051999 ♣ Convert-Given                      051984 ♣ Convert-Held
+029703 ♣ Convert-InitializersToLambda       045751 ♣ Convert-Kind                       029614 ♣ Convert-MethodAstToLambda
+023845 ♣ Convert-NativeAddressExpression    051151 ♣ Convert-Place                      028547 ♣ Convert-PredicateSwitch
+025903 ♣ Convert-PscStaticDelegate          040394 ♣ Convert-SingleBits                 040008 ♣ ConvertFrom-PscNativeBytes
+040018 ♣ ConvertFrom-PscNativeHalfBytes     039998 ♣ ConvertFrom-PscNativeWideBytes     041066 ♣ ConvertFrom-Utf8
+025522 ♣ ConvertTo-IntegralQuotient         058310 ♣ ConvertTo-LooseArray               059581 ♣ ConvertTo-LooseKind
+059206 ♣ ConvertTo-LooseNumber              059179 ♣ ConvertTo-LooseText                059455 ♣ ConvertTo-LooseWhole
+034202 ♣ ConvertTo-MarkdownCell             034212 ♣ ConvertTo-MarkdownTable            025265 ♣ ConvertTo-PowerShellType
+018175 ♣ ConvertTo-PscBindingReference      037774 ♣ ConvertTo-PscIr
+032319 ♣ ConvertTo-PscLeasedStructuralSource
+027531 ♣ ConvertTo-PscMatchText
+018217 ♣ ConvertTo-PscMaterializedSignatureType
+039949 ♣ ConvertTo-PscNativeAscii           038946 ♣ ConvertTo-PscNativeBytes           069595 ♣ ConvertTo-PscNativeIr
+038835 ♣ ConvertTo-PscNativeText            039990 ♣ ConvertTo-PscNativeWideBytes       025030 ♣ ConvertTo-PscRecordSource
+037999 ♣ ConvertTo-PscScriptTypeReferences  072755 ♣ ConvertTo-PscSingleScript          032124 ♣ ConvertTo-PscStructuralSource
+038690 ♣ ConvertTo-PscX64IrBytes            038296 ♣ ConvertTo-PscX64IrPlan             034225 ♣ ConvertTo-Readme
+034532 ♣ ConvertTo-StaticDataExpression     034433 ♣ ConvertTo-TypedExpression          058600 ♣ Copy-Longs
+058359 ♣ Copy-LooseObject                   048073 ♣ Copy-Node                          037471 ♣ Copy-PscCilHandler
+039926 ♣ Copy-PscNativeBlock                038934 ♣ Copy-PscNativeBytes                039185 ♣ Copy-PscNativeCatalog
+038781 ♣ Copy-PscNativeText                 039840 ♣ Copy-PscNativeTexts                064779 ♣ Copy-Stack
+072487 ♦ DerivedCheckInstrument             020971 ♣ Edit-SmaLintFinding                023456 ♣ Enter-LoweringKeywords
+039397 ♣ Enter-PscNativeObject              027458 ♣ Enter-PscRefinedReads              039405 ♣ Exit-PscNativeObject
+037524 ♣ Expand-PscCilGuards                072033 ♦ ExpandableTexts                    034709 ♣ Export-LoweredAssembly
+035291 ♣ Export-NativeImage                 071091 ♣ Export-PscWin64ImportControl       018561 ♦ FacultyKind
+065691 ♣ Find-Answer                        062280 ♣ Find-AsideBody                     061222 ♣ Find-Beside
+048103 ♣ Find-Body                          057125 ♣ Find-Callers                       047683 ♣ Find-Cell
+040580 ♣ Find-Close                         044270 ♣ Find-Closing                       071069 ♣ Find-CoffLibrary
+046710 ♣ Find-Contract                      065501 ♣ Find-Core                          062310 ♣ Find-CoreMethod
+060456 ♣ Find-DeclaredRow                   041156 ♣ Find-Definition                    062618 ♣ Find-Door
+040823 ♣ Find-End                           044804 ♣ Find-EnumName                      066398 ♣ Find-FarMember
+060910 ♣ Find-FarRow                        046739 ♣ Find-Field                         042912 ♣ Find-Foreign
+050679 ♣ Find-Function                      051753 ♣ Find-Given                         060551 ♣ Find-Half
+063989 ♣ Find-Inner                         053637 ♣ Find-Later                         064459 ♣ Find-Library
+060764 ♣ Find-ListMeeting                   060788 ♣ Find-Lowest                        060403 ♣ Find-Made
+066202 ♣ Find-MadeCore                      065557 ♣ Find-MadeMeeting                   060497 ♣ Find-MadeMethod
+053288 ♣ Find-Making                        060709 ♣ Find-Meeting                       046819 ♣ Find-Member
+050696 ♣ Find-Method                        044984 ♣ Find-Name                          041651 ♣ Find-Named
+060186 ♣ Find-NamedRow                      060698 ♣ Find-Node                          061133 ♣ Find-NodeAt
+067290 ♣ Find-Offset                        048470 ♣ Find-Option                        060212 ♣ Find-Outside
+050030 ♣ Find-OwnOperator                   045020 ♣ Find-Place                         072165 ♣ Find-PscAssignment
+072611 ♣ Find-PscEffect                     038062 ♣ Find-PscNativeDefinition           039856 ♣ Find-PscNativeTextMapPlace
+039983 ♣ Find-PscNativeTextUnit             039078 ♣ Find-PscNativeTypeRow              026369 ♣ Find-PscPersistedDeclarationOwner
+038029 ♣ Find-PscX64Function                069732 ♣ Find-PscX64System                  061049 ♣ Find-Reach
+025212 ♣ Find-ScriptFunction                040675 ♣ Find-Shared                        063127 ♣ Find-Slot
+040926 ♣ Find-Source                        058607 ♣ Find-Starter                       060749 ♣ Find-Stated
+060561 ♣ Find-Taken                         045008 ♣ Find-Target                        067160 ♣ Find-TextMaker
+050809 ♣ Find-Turner                        041783 ♣ Find-TypeEnd                       044740 ♣ Find-UnitAfter
+045229 ♣ Find-Variable                      065537 ♣ Find-Virtual                       058403 ♣ Find-WordData
+023697 ♣ Format-PscNativeImportDiagnostic   063111 ♣ Get-Above                          063103 ♣ Get-AboveRow
+063337 ♣ Get-AcquiredType                   062694 ♣ Get-AgainPiece                     058537 ♣ Get-Alike
+062209 ♣ Get-AsideAgain                     062266 ♣ Get-AsideKind                      062008 ♣ Get-AsidePiece
+062107 ♣ Get-AsideRunner                    069149 ♣ Get-AssemblyImage                  035240 ♣ Get-AssemblyReferenceIdentity
+023677 ♣ Get-AttributeArgumentValue         067562 ♣ Get-Bare                           060374 ♣ Get-BareName
+044702 ♣ Get-BareText                       055306 ♣ Get-BaseName                       066031 ♣ Get-Before
+062830 ♣ Get-BeginPiece                     060041 ♣ Get-BitCount                       063785 ♣ Get-Blob
+061528 ♣ Get-BlockPlace                     040302 ♣ Get-Border                         045446 ♣ Get-Box
+045392 ♣ Get-BoxKinds                       055100 ♣ Get-Bridge                         065807 ♣ Get-Bytes
+067180 ♣ Get-CalledTypes                    054278 ♣ Get-Catalog                        064767 ♣ Get-CilNumber
+066369 ♣ Get-CilParameter                   065122 ♣ Get-CilSlot                        066378 ♣ Get-CilType
+063236 ♣ Get-ClassFault                     023893 ♣ Get-ClassModel                     060350 ♣ Get-ClrTitle
+024236 ♣ Get-ClrTypeProjection              046451 ♣ Get-CodedType                      071059 ♣ Get-CoffArchiveMember
+071302 ♣ Get-CoffSectionDefinitions         041887 ♣ Get-Collection                     064786 ♣ Get-Common
+055266 ♣ Get-Compiled                       063390 ♣ Get-ConstantNode                   057090 ♣ Get-Contract
+051173 ♣ Get-CoreClass                      065508 ♣ Get-CoreName                       041208 ♣ Get-Count
+064481 ♣ Get-Crossing                       062752 ♣ Get-CrossingPiece                  040350 ♣ Get-DecimalText
+024183 ♣ Get-DeclarationScope               061153 ♣ Get-DefaultNodes                   046729 ♣ Get-Definition
+041836 ♣ Get-Delegate                       041798 ♣ Get-DelegateClass                  053621 ♣ Get-Depth
+055462 ♣ Get-Door                           062556 ♣ Get-DoorPiece                      040312 ♣ Get-DoubleBits
+040442 ♣ Get-DoubleRemainder                040412 ♣ Get-DoubleText                     055585 ♣ Get-Edge
+053843 ♣ Get-Encoded                        055512 ♣ Get-Entering                       061893 ♣ Get-EnterPiece
+058473 ♣ Get-EnumLists                      044826 ♣ Get-EnumNumber                     040940 ♣ Get-EnumText
+044758 ♣ Get-EnumTitle                      044721 ♣ Get-EnumWords                      058809 ♣ Get-Environ
+043275 ♣ Get-Escape                         040242 ♣ Get-Expansion                      050730 ♣ Get-Fit
+051744 ♣ Get-Flags                          064855 ♣ Get-FormType                       060272 ♣ Get-Forward
+054376 ♣ Get-Frames                         054787 ♣ Get-Front                          060390 ♣ Get-GivenFault
+060366 ♣ Get-GivenKey                       054933 ♣ Get-Giver                          058699 ♣ Get-Global
+065300 ♣ Get-GridType                       062645 ♣ Get-HeadPiece                      054046 ♣ Get-Held
+057278 ♣ Get-Holder                         030159 ♣ Get-IlMember                       030140 ♣ Get-IlType
+056288 ♣ Get-Image                          040867 ♣ Get-Index                          060972 ♣ Get-Inferred
+025885 ♣ Get-IntIndexer                     046503 ♣ Get-ItemKind                       046311 ♣ Get-ItemType
+065101 ♣ Get-ItemWidth                      065519 ♣ Get-ItsTaken                       025872 ♣ Get-KeyIndexer
+041100 ♣ Get-Kind                           057764 ♣ Get-KindType                       054219 ♣ Get-KindWord
+068877 ♣ Get-KnownCall                      068857 ♣ Get-KnownToken                     051296 ♣ Get-Last
+042824 ♣ Get-LastPart                       061868 ♣ Get-LeavePiece                     058028 ♣ Get-LetterRank
+057079 ♣ Get-LineStub                       057803 ♣ Get-LinkCount                      061989 ♣ Get-ListenPiece
+061239 ♣ Get-Listing                        045329 ♣ Get-ListKind                       046284 ♣ Get-Literal
+062729 ♣ Get-Lock                           044954 ♣ Get-Longer                         059306 ♣ Get-LongLess
+059320 ♣ Get-LongMore                       059292 ♣ Get-LongRest                       046553 ♣ Get-Longs
+058161 ♣ Get-LooseAt                        058071 ♣ Get-LooseCount                     059260 ♣ Get-LooseDouble
+058237 ♣ Get-LooseFlat                      058079 ♣ Get-LooseItems                     059272 ♣ Get-LooseKind
+059704 ♣ Get-LooseNames                     058274 ♣ Get-LooseOutput                    058089 ♣ Get-LoosePart
+051958 ♣ Get-Looser                         059381 ♣ Get-LooseWhole                     059400 ♣ Get-LooseWide
+034409 ♣ Get-LoweringCapability             023439 ♣ Get-LoweringKeywords               060427 ♣ Get-MadeTaken
+061361 ♣ Get-MainThread                     054983 ♣ Get-Maker                          056588 ♣ Get-Mark
+063475 ♣ Get-MarkName                       063484 ♣ Get-Marks                          055539 ♣ Get-MemoryEdge
+069144 ♣ Get-Metadata                       063743 ♣ Get-MethodFault                    057354 ♣ Get-MethodName
+023703 ♣ Get-NativeImport                   023798 ♣ Get-NativeMethodContract           035255 ♣ Get-NativeReferenceClosure
+035181 ♣ Get-NativeToolset                  059926 ♣ Get-NeedText                       042851 ♣ Get-NetClass
+042810 ♣ Get-NetName                        042832 ♣ Get-NetNames                       063264 ♣ Get-NetReference
+060925 ♣ Get-NetShort                       061125 ♣ Get-Nodes                          063121 ♣ Get-Number
+044846 ♣ Get-NumberText                     058353 ♣ Get-ObjectBytes                    058303 ♣ Get-ObjectWorks
+060964 ♣ Get-Openness                       043616 ♣ Get-OperatorName                   057636 ♣ Get-Outline
+067576 ♣ Get-OwnWord                        023932 ♣ Get-ParameterType                  023940 ♣ Get-ParameterTypes
+040528 ♣ Get-Part                           055200 ♣ Get-PartCode                       054122 ♣ Get-Parts
+041932 ♣ Get-PatternClass                   042866 ♣ Get-PatternWord                    052098 ♣ Get-Peek
+061825 ♣ Get-PieceCode                      031235 ♣ Get-PinnedPowerShell               056946 ♣ Get-Place
+040996 ♣ Get-Plain                          040629 ♣ Get-PlainName                      060200 ♣ Get-PlainType
+026043 ♣ Get-PowerShellNoteProperty         034192 ♣ Get-PresentedProperty              054131 ♣ Get-Product
+022843 ♣ Get-ProgramIcon                    061794 ♣ Get-ProgramRoom                    056217 ♣ Get-ProgramText
+020232 ♣ Get-ProjectRemote                  020242 ♣ Get-Projects                       034096 ♣ Get-PscApi
+034164 ♣ Get-PscApiParameter                008620 ♣ Get-PscCallParameters              071324 ♣ Get-PscCoffAlignedSize
+071411 ♣ Get-PscCoffDirectoryRva            071338 ♣ Get-PscCoffOutputAtRva             071326 ♣ Get-PscCoffOutputName
+071397 ♣ Get-PscCoffTargetRva               021610 ♣ Get-PscConformanceResources        040128 ♣ Get-PscDeclarationIndex
+040206 ♣ Get-PscDeclarationText             072276 ♣ Get-PscDerivedCheck                027436 ♣ Get-PscDynamicObjectContext
+027443 ♣ Get-PscDynamicObjectName           001327 ♣ Get-PscEmbeddedSources             008659 ♣ Get-PscFacultyDeclarations
+019541 ♣ Get-PscFacultyInventory            019505 ♣ Get-PscFacultyUnits                072797 ♣ Get-PscFixedPath
+072837 ♣ Get-PscFixedVariable               069526 ♣ Get-PscFreshValues                 025184 ♣ Get-PscFunctionDeclaration
+024688 ♣ Get-PscFunctionOutputType          025172 ♣ Get-PscFunctionSource              024882 ♣ Get-PscInferredType
+025044 ♣ Get-PscInferredTypeName            072148 ♣ Get-PscInnerExpression             037755 ♣ Get-PscIrConstant
+037749 ♣ Get-PscIrIndex                     037742 ♣ Get-PscIrStorageType               020493 ♣ Get-PscLintNumber
+020488 ♣ Get-PscLintNumberType              069833 ♣ Get-PscLinuxX64Edge                028687 ♣ Get-PscLocalRegions
+028640 ♣ Get-PscLocalWriteType              038285 ♣ Get-PscNativeCell                  039361 ♣ Get-PscNativeClock
+039367 ♣ Get-PscNativeClockRate             038041 ♣ Get-PscNativeDefinition            037437 ♣ Get-PscNativeDefinitionFault
+040071 ♣ Get-PscNativeEntry                 039051 ♣ Get-PscNativeExceptionText         039763 ♣ Get-PscNativeFloor
+038848 ♣ Get-PscNativeHelper                040091 ♣ Get-PscNativeMark                  038746 ♣ Get-PscNativeMessage
+069586 ♣ Get-PscNativeOverride              038975 ♣ Get-PscNativePlainLength           039162 ♣ Get-PscNativePlainText
+037412 ♣ Get-PscNativeRealization           040121 ♣ Get-PscNativeSource                039775 ♣ Get-PscNativeTextSum
+039121 ♣ Get-PscNativeType                  039207 ♣ Get-PscNativeTypeOf                022715 ♣ Get-PscNonAttributeClasses
+072183 ♣ Get-PscOperand                     024134 ♣ Get-PscOperationalScope            009079 ♣ Get-PscOtherFacultyDeclarations
+022955 ♣ Get-PscPeResource                  022936 ♣ Get-PscPeResourceBytes             072242 ♣ Get-PscPredicate
+040145 ♣ Get-PscReachableDeclarations       008613 ♣ Get-PscReceiverParameter           024902 ♣ Get-PscRecord
+026299 ♣ Get-PscResidentOwnerMap            001099 ♣ Get-PscResourceUnits 🔒            021431 ♣ Get-PscRuntimeInventory
+024280 ♣ Get-PscScalarFunctionType          072867 ♣ Get-PscScriptDifference            025231 ♣ Get-PscSemanticsClass
+024246 ♣ Get-PscSemanticsMethod             034519 ♣ Get-PscStaticGraphPrologue         034477 ♣ Get-PscStaticInstance
+032081 ♣ Get-PscStructuralMembers           001159 ♣ Get-PscTreeProjection              026262 ♣ Get-PscVisibleDeclarationScopes
+069986 ♣ Get-PscWindowsX64Edge              038286 ♣ Get-PscX64KindWord                 038077 ♣ Get-PscX64StackOperation
+038051 ♣ Get-PscX64StorageOffset            038291 ♣ Get-PscX64Trap                     064205 ♣ Get-RaisedText
+064148 ♣ Get-Raiser                         060950 ♣ Get-ReachFit                       057430 ♣ Get-Reason
+063949 ♣ Get-Regions                        063495 ♣ Get-Repeat                         034617 ♣ Get-RequiredClassMethods
+055058 ♣ Get-Returner                       047288 ♣ Get-Room                           054103 ♣ Get-Root
+065800 ♣ Get-RowBytes                       068717 ♣ Get-RowWidth                       061479 ♣ Get-RunCode
+046464 ♣ Get-ScalarType                     048706 ♣ Get-Script                         025164 ♣ Get-ScriptField
+024302 ♣ Get-ScriptFunctionClass            018138 ♣ Get-ScriptTypeContract             025105 ♣ Get-ScriptVariable
+055118 ♣ Get-Servant                        046228 ♣ Get-Service                        054154 ♣ Get-Sha256
+044869 ♣ Get-Shape                          065190 ♣ Get-Shift                          040381 ♣ Get-SingleText
+021069 ♣ Get-SmaChecker 🔒                  020408 ♣ Get-SmaCheckOnly                   022355 ♣ Get-SmaEncodedSourceOrigins
+022396 ♣ Get-SmaGraph                       021086 ♣ Get-SmaGuardResources 🔒           022182 ♣ Get-SmaLexicalScope
+020510 ♣ Get-SmaLint 🔒                     022193 ♣ Get-SmaOwner                       020431 ♣ Get-SmaReport
+022349 ♣ Get-SmaSourceFiles                 020390 ♣ Get-SmaUnits                       024867 ♣ Get-SmaVariableName
+058637 ♣ Get-Sorted                         055090 ♣ Get-Sources                        064912 ♣ Get-StackType
+043846 ♣ Get-StageName                      056080 ♣ Get-Start                          062793 ♣ Get-StartPiece
+048536 ♣ Get-Step                           044019 ♣ Get-StepName                       054427 ♣ Get-Steps
+069268 ♣ Get-SupportText                    063943 ♣ Get-SwitchWay                      060413 ♣ Get-Taken
+059711 ♣ Get-TextPlace                      066160 ♣ Get-ThingType                      053417 ♣ Get-Top
+053048 ♣ Get-Touched                        060328 ♣ Get-Trial                          057757 ♣ Get-TrueType
+054147 ♣ Get-Turn                           061964 ♣ Get-TurnPiece                      050859 ♣ Get-Turns
+054269 ♣ Get-Twelfth                        046438 ♣ Get-TypeCode                       063284 ♣ Get-TypeFault
+065939 ♣ Get-TypeFlags                      050934 ♣ Get-TypeHelper                     065885 ♣ Get-TypeObject
+065932 ♣ Get-TypeQuestions                  066038 ♣ Get-TypeSays                       052571 ♣ Get-TypeWord
+057744 ♣ Get-Under                          040509 ♣ Get-Unit                           020267 ♣ Get-UnitProfile
+056405 ♣ Get-Unwinding                      065586 ♣ Get-Usual                          054076 ♣ Get-Utf8
+064823 ♣ Get-Value                          024859 ♣ Get-VariableName                   049633 ♣ Get-VariableNames
+053320 ♣ Get-Webs                           056550 ♣ Get-Whole                          057031 ♣ Get-WholeCode
+046833 ♣ Get-Width                          055836 ♣ Get-WindowsEdge                    056434 ♣ Get-WindowsImage
+054514 ♣ Get-WindowsName                    054507 ♣ Get-WindowsNames                   056126 ♣ Get-WindowsStart
+041121 ♣ Get-Word                           058460 ♣ Get-Words                          010170 ♦ HandleCleanupContext
+009827 ♦ HandleCollector                    010208 ♦ HandleOperationAdmission           010042 ♦ HandleProcess
+009994 ♦ HandleProcessWindows               009149 ♦ HandleTable                        009092 ♦ HandleTableCell
+009954 ♦ HandleTableFence                   009121 ♦ HandleTableInfo                    009138 ♦ HandleTableLease
+009144 ♦ HandleTablePairLease               009087 ♦ HandleTableRetention               009084 ♦ HandleTableState
+072000 ♦ HashtableLiterals                  072006 ♦ HashtableRecords                   071953 ♦ HereStrings
+016024 ♦ HexagonCatalog                     012130 ♦ HexagonDecoded                     016896 ♦ HexagonEffect
+016652 ♦ HexagonEncoder                     012116 ♦ HexagonFields                      012096 ♦ HexagonForm
+015991 ♦ HexagonInstruction                 015965 ♦ HexagonIssue                       016905 ♦ HexagonKernelEffects
+016633 ♦ HexagonLayout                      016838 ♦ HexagonLibrary                     017431 ♦ HexagonMatrixBuilder
+017361 ♦ HexagonMatrixKernel                015985 ♦ HexagonOperand                     016500 ♦ HexagonPacketOptions
+016522 ♦ HexagonPackets                     012135 ♦ HexagonPatternEncoder              017391 ♦ HexagonProgram
+016930 ♦ HexagonReplay                      016916 ♦ HexagonReplayThread                015960 ♦ HexagonRule
+017190 ♦ HexagonSeries                      016289 ♦ HexagonStep                        017326 ♦ HexagonStore
+017351 ♦ HexagonSum                         017332 ♦ HexagonTap                         015967 ♦ HexagonTarget
+017329 ♦ HexagonWalk                        063072 ♣ Import-Assembly                    060243 ♣ Import-Beside
+061173 ♣ Import-Near                        061229 ♣ Import-Once                        070344 ♣ Import-PscCilAssembly
+069469 ♣ Import-PscNativeHelpers            060293 ♣ Import-Quiet                       010223 ♦ InquiryAxis
+010328 ♦ InquiryBlock                       010341 ♦ InquiryCase                        010411 ♦ InquiryExecutionTier
+010426 ♦ InquiryJudgment                    010235 ♦ InquiryOrigin                      010230 ♦ InquiryPredictiveScalar
+010334 ♦ InquiryReading                     010413 ♦ InquiryReliance                    010403 ♦ InquirySemanticAttachment
+010214 ♦ InquirySourceCleanReference        010415 ♦ InquiryWhenClause                  072991 ♦ InterpretInstrument
+064263 ♣ Invoke-Asked                       061465 ♣ Invoke-BodyService                 057066 ♣ Invoke-Draft
+061315 ♣ Invoke-FarService                  057525 ♣ Invoke-Line                        059606 ♣ Invoke-Loose
+059510 ♣ Invoke-LooseBits                   059542 ♣ Invoke-LooseShift                  059338 ♣ Invoke-LooseSum
+060815 ♣ Invoke-MeetingService              056640 ♣ Invoke-NumberService               059740 ♣ Invoke-ObjectService
+058856 ♣ Invoke-ObjectWork                  046718 ♣ Invoke-Opener                      069236 ♣ Invoke-Prompt
+035147 ♣ Invoke-PscCompile                  021660 ♣ Invoke-PscConformance              021559 ♣ Invoke-PscConformanceStage
+021298 ♣ Invoke-PscGitRead                  072519 ♣ Invoke-PscInvestigation            040036 ♣ Invoke-PscNativeCode
+024973 ♣ Invoke-PscRun                      061661 ♣ Invoke-SiteService                 022507 ♣ Invoke-SmaObservedOperation
+020333 ♣ Invoke-SmaProfile                  069154 ♣ Invoke-Text                        056600 ♣ Invoke-TextService
+061438 ♣ Invoke-ThreadService               071933 ♦ InvokeExpressionCommands           015417 ♦ IssueForm
+015460 ♦ IssueMember                        015431 ♦ IssueOperation                     015468 ♦ IssueProgram
+015844 ♦ IssueReplay                        015449 ♦ IssueSchedule                      045199 ♣ Join-Branches
+056674 ♣ Join-Items                         058148 ♣ Join-Loose                         053220 ♣ Join-Moves
+059795 ♣ Join-Needs                         043292 ♣ Join-Node                          038757 ♣ Join-PscNativeText
+026276 ♣ Join-PscResidentDeclarationScopes  001283 ♣ Join-PscSourceTree                 064800 ♣ Join-Stack
+053133 ♣ Join-Tests                         057816 ♣ Keep-Line                          045318 ♣ Keep-Value
+058511 ♣ Limit-Bits                         040328 ♣ Limit-Decimal                      057460 ♣ Limit-Names
+064921 ♣ Limit-Value                        072958 ♦ LowerInstrument                    038941 ♣ Measure-PscNativeBytes
+024582 ♣ Measure-PscOutputPaths             024413 ♣ Measure-PscOutputStatement         072479 ♦ MeasureInstrument
+071983 ♦ MemberLookupsByText                072933 ♦ MemberLoweringInstrument           056955 ♣ Move-Bytes
+072040 ♦ NamespaceUsings                    050394 ♣ New-Argument                       062041 ♣ New-Aside
+048789 ♣ New-Asked                          056760 ♣ New-BoolArray                      045399 ♣ New-Box
+054038 ♣ New-Bytes                          023971 ♣ New-ClrDeclarationProjection       046347 ♣ New-ClrType
+058627 ♣ New-Cut                            046336 ♣ New-DefinitionType                 056743 ♣ New-DoubleArray
+044882 ♣ New-Draft                          056998 ♣ New-Entry                          042950 ♣ New-EnumType
+040655 ♣ New-Environment                    063373 ♣ New-FarCell                        060532 ♣ New-FarNode
+048397 ♣ New-Flow                           040984 ♣ New-Function                       050403 ♣ New-Held
+044306 ♣ New-Here                           056709 ♣ New-IntArray                       048522 ♣ New-Item
+044932 ♣ New-Label                          046327 ♣ New-ListType                       056726 ♣ New-LongArray
+057964 ♣ New-Loose                          057991 ♣ New-LooseDouble                    057971 ♣ New-LooseFault
+058126 ♣ New-LooseList                      058253 ♣ New-LooseNone                      058372 ♣ New-LooseObject
+058524 ♣ New-LooseRow                       057978 ♣ New-LooseText                      057985 ♣ New-LooseTruth
+066150 ♣ New-LooseType                      029730 ♣ New-LoweredBody                    026093 ♣ New-MemberAccess
+040645 ♣ New-Named                          040536 ♣ New-Node                           044527 ♣ New-Once
+024367 ♣ New-OutputBlock                    024395 ♣ New-OutputWrite                    063555 ♣ New-OwnCell
+062083 ♣ New-OwnFunction                    030005 ♣ New-PersistedAssemblySession       044519 ♣ New-Phases
+065087 ♣ New-PlaceType                      025442 ♣ New-PowerShellArithmetic           025817 ♣ New-PowerShellArrayIndex
+026016 ♣ New-PowerShellCustomObject         026049 ♣ New-PowerShellNotePropertyRead     025408 ♣ New-PowerShellStringComparison
+025974 ♣ New-PowerShellTableObject          028500 ♣ New-PredicateTruth                 056195 ♣ New-Program
+037213 ♣ New-PscAstPredicateEdit            038110 ♣ New-PscCatalogReference            027526 ♣ New-PscCollectedValue
+038034 ♣ New-PscDefinition                  038036 ♣ New-PscDefinitionReference         027451 ♣ New-PscDynamicObjectCall
+022904 ♣ New-PscEntryFixtureAst             037260 ♣ New-PscInstanceParticipantEdit     069582 ♣ New-PscIrNode
+069746 ♣ New-PscLinuxX64Array               069799 ♣ New-PscLinuxX64Guard               069498 ♣ New-PscLinuxX64Mark
+069811 ♣ New-PscLinuxX64Raise               069506 ♣ New-PscLinuxX64Release             069822 ♣ New-PscLinuxX64Start
+069789 ♣ New-PscLinuxX64Static              038895 ♣ New-PscNativeByteList              039036 ♣ New-PscNativeException
+040097 ♣ New-PscNativeIdentity              039236 ♣ New-PscNativeObject                039331 ♣ New-PscNativePages
+039814 ♣ New-PscNativeTextList              039847 ♣ New-PscNativeTextMap               025429 ♣ New-PscOrderingComparison
+026324 ♣ New-PscPersistedDeclarationScope   037349 ♣ New-PscReceiverStorageEdit         038100 ♣ New-PscScalarReference
+001209 ♣ New-PscSourceTree                  027544 ♣ New-PscStepLocation                027575 ♣ New-PscStepResult
+038035 ♣ New-PscStorageMember               032235 ♣ New-PscStructuralThunkSource       071079 ♣ New-PscWin64CodeImport
+069934 ♣ New-PscWindowsX64Array             070107 ♣ New-PscWindowsX64Object            069973 ♣ New-PscWindowsX64Start
+069488 ♣ New-PscX64SystemEdge               041276 ♣ New-Received                       060172 ♣ New-Scope
+024806 ♣ New-ScriptFunctionCall             056895 ♣ New-Shell                          065850 ♣ New-Standing
+055166 ♣ New-Support                        060619 ♣ New-Taken                          048869 ♣ New-Test
+056778 ♣ New-TextArray                      061817 ♣ New-ThreadRoom                     061800 ♣ New-Threads
+046318 ♣ New-Type                           025793 ♣ New-TypedArrayLiteral              056785 ♣ New-UnitArray
+056353 ♣ New-UnwindInfo                     060161 ♣ Open-Assembly                      045164 ♣ Open-Branch
+054542 ♣ Open-Call                          064286 ♣ Open-Foreign                       051695 ♣ Open-Method
+040701 ♣ Open-Part                          026132 ♣ Open-PscApplicationReferences      040078 ♣ Open-PscNativeFile
+039101 ♣ Open-PscNativeTypes                020197 ♣ Open-PscRuntimeSelection           053582 ♣ Open-Record
+048120 ♣ Open-Scope                         060897 ♣ Open-Taken                         040614 ♣ Open-Text
+062875 ♣ Open-Threads                       058447 ♣ Open-Words                         015475 ♦ PacketIssue
+072475 ♦ ParseErrorInstrument               072465 ♦ ParseInstrument                    037761 ♣ Pop-PscIrValues
+027359 ♦ PowerShellNumericOperands          027019 ♦ PowerShellSemantics                032530 ♦ PscApi
+013590 ♦ PscApkSignature                    013597 ♦ PscApkSigner                       026120 ♦ PscApplicationReference
+026126 ♦ PscApplicationSource               070615 ♦ PscAssemblyInspection              036945 ♦ PscAstPredicate
+037097 ♦ PscAstPredicateBinding             037205 ♦ PscAstPredicateEdit                037115 ♦ PscAstPredicateKind
+037139 ♦ PscAstPredicateShape               031292 ♦ PscAstRebuild                      013777 ♦ PscAxmlAttribute
+013813 ♦ PscAxmlDocument                    013793 ♦ PscAxmlNode                        013792 ♦ PscAxmlNodeKind
+029724 ♦ PscBaseConstructorInvocation       027232 ♦ PscBinding                         072653 ♦ PscBindingEvaluation
+027229 ♦ PscBindingTarget                   072405 ♦ PscBlocked                         027334 ♦ PscBoundOperands
+035925 ♦ PscCatalogIdentity                 036449 ♦ PscCatalogIdentityReader           027240 ♦ PscCharacterLiteral
+035847 ♦ PscCilByteCursor                   036910 ♦ PscCilFinallyRegion                035345 ♦ PscCilInstruction
+036938 ♦ PscCilMethod                       036922 ♦ PscCilMethodShape                  023877 ♦ PscClassModel
+034679 ♦ PscClassPlan                       035990 ♦ PscCliAcquisition                  035957 ♦ PscCliFieldDeclaration
+035980 ♦ PscCliMemberOperand                035939 ♦ PscCliMethodDeclaration            035965 ♦ PscCliTypeDeclaration
+035932 ♦ PscCliTypeSignature                070794 ♦ PscCoffArchive                     070785 ♦ PscCoffArchiveMember
+070838 ♦ PscCoffContribution                070716 ♦ PscCoffDirective                   070911 ♦ PscCoffImage
+070903 ♦ PscCoffImageImport                 070896 ♦ PscCoffImageSection                070732 ♦ PscCoffImport
+070723 ♦ PscCoffInput                       070729 ♦ PscCoffLinkerDefined               070768 ♦ PscCoffObject
+070882 ♦ PscCoffOutputSection               070814 ♦ PscCoffResolution                  070804 ♦ PscCoffResolvedImport
+070745 ♦ PscCoffSection                     070830 ♦ PscCoffSectionDefinition           070779 ♦ PscCoffSpan
+070756 ♦ PscCoffSymbol                      070871 ♦ PscCoffTarget                      070859 ♦ PscCoffTargetKind
+021207 ♦ PscCommittedSource                 072591 ♦ PscComparison                      072131 ♦ PscCondition
+021354 ♦ PscConformanceProvenance           021454 ♦ PscConformanceReport               021359 ♦ PscConformanceRequirement
+021440 ♦ PscConformanceStage                072740 ♦ PscConsolidation                   072785 ♦ PscConsolidationState
+008637 ♦ PscDeclarationScope                008632 ♦ PscDefinitionRevision              072137 ♦ PscDerivedCheck
+032408 ♦ PscDevelopment                     032398 ♦ PscDevelopmentImpact               013931 ♦ PscDexClassMethod
+013921 ♦ PscDexCode                         014022 ♦ PscDexImage                        013912 ♦ PscDexMethodRef
+013940 ♦ PscDexPool                         013900 ♦ PscDexProto                        025548 ♦ PscDifferential
+035628 ♦ PscDocument                        035506 ♦ PscDocumentEdit                    035514 ♦ PscDocumentGroup
+035498 ♦ PscDocumentPiece                   014889 ♦ PscElfCodeLibrary                  013368 ♦ PscElfEncoding
+014850 ♦ PscElfExport                       014813 ♦ PscElfFixup                        014812 ♦ PscElfFixupKind
+015273 ♦ PscElfImageReader                  015263 ♦ PscElfImageRecord                  014800 ♦ PscElfImport
+013332 ♦ PscElfLayout                       014842 ♦ PscElfLinkedImage                  014831 ♦ PscElfPointerSlot
+015234 ♦ PscElfProgramRecord                015243 ♦ PscElfSectionRecord                013351 ♦ PscElfStringTable
+015256 ♦ PscElfSymbolRecord                 022879 ♦ PscEntryFixture                    027260 ♦ PscEnvironment
+019534 ♦ PscFacultyInventory                018566 ♦ PscFacultyUnit                     034450 ♦ PscFieldData
+031716 ♦ PscFixedParameters                 021171 ♦ PscGitExecutable                   021270 ♦ PscGitRead
+072072 ♦ PscGuard                           021050 ♦ PscGuardVerdict                    022749 ♦ PscIcon
+022740 ♦ PscIconImage                       072731 ♦ PscIncludedScript                  022095 ♦ PscIndexedSource
+022724 ♦ PscInline                          023374 ♦ PscInlineLoop                      023382 ♦ PscInlineOverride
+037252 ♦ PscInstanceParticipantEdit         072445 ♦ PscInstrument                      072416 ♦ PscInvestigation
+037725 ♦ PscIrBlock                         037721 ♦ PscIrEdge                          037710 ♦ PscIrInstruction
+037734 ♦ PscIrMethod                        012428 ♦ PscJniFunctionTable                012196 ♦ PscJniSlot
+032297 ♦ PscLeasedStructuralRewrite         028630 ♦ PscLocalRegion                     034694 ♦ PscLoweredAssembly
+034660 ♦ PscLoweringSource                  025898 ♦ PscManagedDelegatePlan             035360 ♦ PscMatch
+009068 ♦ PscMaterializedSignature           071791 ♦ PscMeasure                         071849 ♦ PscMeasurementMethod
+072923 ♦ PscMemberLowering                  034673 ♦ PscMemberPlan                      034600 ♦ PscMethodClosure
+070605 ♦ PscMethodInspection                027252 ♦ PscMutation                        027230 ♦ PscMutationState
+042115 ♦ PscNativeAssemblyDefinition        042136 ♦ PscNativeAssemblyReference         041956 ♦ PscNativeBindingFlags
+042061 ♦ PscNativeBlobReader                038890 ♦ PscNativeByteList                  031539 ♦ PscNativeCalls
+038123 ♦ PscNativeCatalog                   038116 ♦ PscNativeCatalogTypes              042159 ♦ PscNativeConstant
+042757 ♦ PscNativeCorHeader                 042169 ♦ PscNativeCustomAttribute           042753 ♦ PscNativeDirectoryEntry
+011679 ♦ PscNativeEncoding                  031523 ♦ PscNativeEntry                     039028 ♦ PscNativeException
+042647 ♦ PscNativeExceptionRegion           041950 ♦ PscNativeExceptionRegionKind       042139 ♦ PscNativeExportedType
+041955 ♦ PscNativeFieldAttributes           042174 ♦ PscNativeFieldDefinition           042717 ♦ PscNativeFile
+042738 ♦ PscNativeFileStream                039656 ♦ PscNativeFill                      041958 ♦ PscNativeFlowControl
+042208 ♦ PscNativeGenericParameter
+042205 ♦ PscNativeGenericParameterConstraint
+036916 ♦ PscNativeGuard                     042042 ♦ PscNativeGuid                      042020 ♦ PscNativeHandle
+041948 ♦ PscNativeHandleKind                039810 ♦ PscNativeIdentities                023690 ♦ PscNativeImportDefinition
+023872 ♦ PscNativeImportMember              011658 ♦ PscNativeInstruction               042133 ♦ PscNativeInterfaceImplementation
+039413 ♦ PscNativeItem                      039496 ♦ PscNativeKey                       039417 ♦ PscNativeList
+042164 ♦ PscNativeManifestResource          042149 ♦ PscNativeMemberReference           041949 ♦ PscNativeMemberReferenceKind
+039283 ♦ PscNativeMemory                    042278 ♦ PscNativeMetadataReader            042033 ♦ PscNativeMetadataTokens
+041953 ♦ PscNativeMethodAttributes          042656 ♦ PscNativeMethodBodyBlock           042224 ♦ PscNativeMethodDefinition
+041952 ♦ PscNativeMethodImplAttributes      042128 ♦ PscNativeMethodImplementation      042216 ♦ PscNativeMethodImport
+042124 ♦ PscNativeMethodSpecification       042111 ♦ PscNativeModuleDefinition          042221 ♦ PscNativeModuleReference
+039022 ♦ PscNativeObject                    041959 ♦ PscNativeOpCode                    041968 ♦ PscNativeOpCodes
+041957 ♦ PscNativeOperandType               039670 ♦ PscNativeOrder                     042195 ♦ PscNativeParameter
+042194 ♦ PscNativeParameterAttributes       042760 ♦ PscNativePEHeaders                 042745 ♦ PscNativePEMemoryBlock
+042764 ♦ PscNativePEReader                  042806 ♦ PscNativePEReaderExtensions        041951 ♦ PscNativePEStreamOptions
+022986 ♦ PscNativeProgramVerdict            051031 ♦ PscNativeReference                 039632 ♦ PscNativeSet
+042050 ♦ PscNativeSignatureHeader           041947 ♦ PscNativeSignatureKind             041946 ♦ PscNativeSignatureTypeCode
+042118 ♦ PscNativeStandaloneSignature       039247 ♦ PscNativeStopwatch                 031607 ♦ PscNativeStubFill
+039500 ♦ PscNativeTable                     039017 ♦ PscNativeTextList                  039802 ♦ PscNativeTextMap
+039242 ♦ PscNativeThread                    041954 ♦ PscNativeTypeAttributes            042253 ♦ PscNativeTypeDefinition
+042106 ♦ PscNativeTypeLayout                042144 ♦ PscNativeTypeReference             039058 ♦ PscNativeTypes
+042121 ♦ PscNativeTypeSpecification         072602 ♦ PscNotExecuted                     072410 ♦ PscObservation
+072099 ♦ PscOperand                         027340 ♦ PscOperandBinding                  072085 ♦ PscOperandOrigin
+031279 ♦ PscOperation                       027331 ♦ PscOperatorKind                    031670 ♦ PscOperatorRebinding
+072568 ♦ PscOutcome                         024620 ♦ PscOutputOrigin                    024408 ♦ PscOutputPath
+031268 ♦ PscParameter                       022948 ♦ PscPeResource                      035521 ♦ PscPieceTable
+072108 ♦ PscPredicate                       072077 ♦ PscPredicateKind                   023263 ♦ PscProgramMetadataVerdict
+035382 ♦ PscQueryCoverage                   036716 ♦ PscQueryCursor                     035359 ♦ PscQueryKind
+036858 ♦ PscQueryLease                      035403 ♦ PscQuerySpec                       031960 ♦ PscReachability
+008608 ♦ PscReceiver                        017902 ♦ PscReceiverDeclaration             037341 ♦ PscReceiverStorageEdit
+037337 ♦ PscReceiverStorageUse              031700 ♦ PscRecord                          032011 ♦ PscRecordRewrite
+031693 ♦ PscRecordSlot                      072582 ♦ PscRelation                        017562 ♦ PscResidentDeclarationGraph
+022747 ♦ PscResourceType                    032517 ♦ PscRoadmapAssessment               032499 ♦ PscRoadmapObjective
+032493 ♦ PscRoadmapState                    014233 ♦ PscRsa                             021370 ♦ PscRuntimeFile
+021375 ♦ PscRuntimeInventory                019788 ♦ PscRuntimeSelection                017949 ♦ PscScriptTypeAcquisition
+022113 ♦ PscSemanticIndex                   034687 ♦ PscSemanticsPlan                   014431 ♦ PscSetting
+014430 ♦ PscSettingKind                     014477 ♦ PscSettingsContract                014599 ♦ PscSettingsReader
+014172 ♦ PscSha256                          071798 ♦ PscSource                          032356 ♦ PscSourceFormat
+035421 ♦ PscSourceQueryVisitor              001023 ♦ PscSourceResource                  034666 ♦ PscStaticDataField
+034463 ♦ PscStaticGraph                     032057 ♦ PscStructuralRewrite               023313 ♦ PscTableAssignment
+023308 ♦ PscTableElement                    001016 ♦ PscTreeDelta                       001005 ♦ PscTreeSnapshot
+001028 ♦ PscTreeText                        000991 ♦ PscTreeUnit                        023363 ♦ PscTypedArrayVerdict
+020987 ♦ PscVerify                          038084 ♦ PscX64Fixup                        037978 ♦ PscX64Function
+038255 ♦ PscX64IrPlan                       038089 ♦ PscX64IrStep                       038707 ♦ PscX64LeafState
+038727 ♦ PscX64SystemEdge                   013498 ♦ PscZipArchive                      013476 ♦ PscZipEntry
+013488 ♦ PscZipRecord                       072023 ♦ QuotedTextConstants                041227 ♣ Read-Ahead
+042882 ♣ Read-Argument                      043934 ♣ Read-Arguments                     043754 ♣ Read-Array
+057951 ♣ Read-Asked                         044060 ♣ Read-Assignment                    041235 ♣ Read-Attributes
+043790 ♣ Read-Binary                        044118 ♣ Read-Block                         058794 ♣ Read-BlockText
+043922 ♣ Read-Call                          041454 ♣ Read-Cell                          041495 ♣ Read-Class
+071027 ♣ Read-CoffArchive                   070954 ♣ Read-CoffImportObject              070921 ♣ Read-CoffName
+070972 ♣ Read-CoffObject                    070927 ♣ Read-CoffStringAt                  044140 ♣ Read-Condition
+063396 ♣ Read-ConstantNode                  044610 ♣ Read-Contract                      040474 ♣ Read-Decimal
+044228 ♣ Read-Do                            042958 ♣ Read-EnumName                      043217 ♣ Read-Exact
+058834 ♣ Read-Fact                          041050 ♣ Read-File                          044178 ♣ Read-For
+042931 ♣ Read-Foreign                       044571 ♣ Read-Function                      041397 ♣ Read-Given
+044321 ♣ Read-Group                         058728 ♣ Read-Held                          044152 ♣ Read-If
+057910 ♣ Read-Input                         043301 ♣ Read-Inside                        043239 ♣ Read-Kind
+044657 ♣ Read-Line                          043695 ♣ Read-List                          044747 ♣ Read-Long
+057996 ♣ Read-Loose                         058005 ♣ Read-LooseAt                       059218 ♣ Read-LooseNumber
+041659 ♣ Read-Made                          041612 ♣ Read-Make                          041138 ♣ Read-Mark
+041363 ♣ Read-Method                        059937 ♣ Read-Needs                         043454 ♣ Read-New
+043065 ♣ Read-Number                        041218 ♣ Read-Open                          060050 ♣ Read-Openings
+041308 ♣ Read-Parameters                    044544 ♣ Read-Phases                        043821 ♣ Read-Piece
+026193 ♣ Read-PowerShellClass               026162 ♣ Read-PowerShellSource              043415 ♣ Read-Primary
+026155 ♣ Read-PscApplicationSource          037626 ♣ Read-PscCilInstructions            037581 ♣ Read-PscCilMethod
+037680 ♣ Read-PscCliScalarMethod            021308 ♣ Read-PscCommittedSource            020202 ♣ Read-PscContractInputs
+021303 ♣ Read-PscGitBytes                   040043 ♣ Read-PscNativeByte                 039191 ♣ Read-PscNativeCatalog
+040114 ♣ Read-PscNativeFile                 039337 ♣ Read-PscNativeInt                  039201 ♣ Read-PscNativeKind
+039343 ♣ Read-PscNativeLong                 039071 ♣ Read-PscNativeName                 039066 ♣ Read-PscNativeNumber
+039888 ♣ Read-PscNativeTextMap              039880 ♣ Read-PscNativeTextMapOrZero        039084 ♣ Read-PscNativeTypeCode
+040049 ♣ Read-PscNativeUnit                 040194 ♣ Read-PscReachableSource            001231 ♣ Read-PscSourceTree
+001082 ♣ Read-PscTreeAst                    044043 ♣ Read-Put                           041770 ♣ Read-Ranks
+044341 ♣ Read-Rest                          044249 ♣ Read-Right                         043904 ♣ Read-Run
+043855 ♣ Read-Script                        058386 ♣ Read-Seven                         043520 ♣ Read-Single
+044450 ♣ Read-Statement                     044030 ♣ Read-Step                          044376 ♣ Read-Switch
+043721 ♣ Read-Table                         043324 ♣ Read-Text                          056969 ♣ Read-Thrown
+044198 ♣ Read-Try                           041698 ♣ Read-TypeName                      043559 ♣ Read-Unary
+043982 ♣ Read-Value                         056962 ♣ Read-Word                          058421 ♣ Read-Words
+072497 ♦ ReferenceInstrument                072050 ♦ RegexUses                          019578 ♣ Remove-PscUnusedFacultyScopes
+057181 ♣ Remove-Seat                        047081 ♣ Rename-Calls                       044359 ♣ Rename-Item
+038902 ♣ Resize-PscNativeByteList           023474 ♣ Resolve-AstType                    071227 ♣ Resolve-CoffLink
+026816 ♣ Resolve-MatchingConstructor        026984 ♣ Resolve-MatchingMember             026584 ♣ Resolve-MatchingMethod
+071340 ♣ Resolve-PscCoffNameTarget          071365 ♣ Resolve-PscCoffSymbolTarget        024120 ♣ Resolve-PscDeclarationRoot
+026379 ♣ Resolve-PscEnumLiteral             021202 ♣ Resolve-PscGitExecutable           072360 ♣ Resolve-PscPathExpression
+072855 ♣ Resolve-PscScriptInvocation        026920 ♣ Resolve-PscSourceField             026417 ♣ Resolve-PscSourceOperation
+022306 ♣ Resolve-SmaEdges                   055314 ♣ Save-Function                      030027 ♣ Save-PersistedAssemblySession
+056230 ♣ Save-Program                       012750 ♦ ScriptAssembly                     012740 ♦ ScriptBlob
+071942 ♦ ScriptBlockCreateCalls             071963 ♦ ScriptBlockExpressions             071971 ♦ ScriptBlockLiteralsInvoked
+013264 ♦ ScriptBytes                        013283 ♦ ScriptCatalog                      012846 ♦ ScriptClause
+012477 ♦ ScriptDecimal                      012499 ♦ ScriptDefinition                   013105 ♦ ScriptDraft
+013060 ♦ ScriptFlow                         012606 ♦ ScriptForeign                      012841 ♦ ScriptFound
+012570 ♦ ScriptFunction                     013051 ♦ ScriptGuard                        013093 ♦ ScriptInlay
+013293 ♦ ScriptLibrary                      012671 ♦ ScriptLoose                        012786 ♦ ScriptMeeting
+012714 ♦ ScriptNeeds                        012484 ♦ ScriptNode                         012733 ♦ ScriptOutside
+013270 ♦ ScriptPart                         012909 ♦ ScriptReach                        012535 ♦ ScriptReader
+012853 ♦ ScriptRegion                       012832 ♦ ScriptScope                        012922 ♦ ScriptShape
+013044 ♦ ScriptShelf                        012931 ♦ ScriptShell                        012889 ♦ ScriptSite
+013311 ♦ ScriptSource                       012871 ♦ ScriptStack                        012797 ♦ ScriptTaken
+012623 ♦ ScriptThreads                      008814 ♦ ScriptTypeBinding                  010566 ♦ ScriptTypeBindingExtension
+010522 ♦ ScriptTypeCall                     011019 ♦ ScriptTypeCatalog                  008820 ♦ ScriptTypeContract
+008735 ♦ ScriptTypeMember                   011527 ♦ ScriptTypeObjectDispatch           011032 ♦ ScriptTypePrimitiveConversion
+010661 ♦ ScriptTypeRealization              008668 ♦ ScriptTypeReference                008665 ♦ ScriptTypeReferenceKind
+010719 ♦ ScriptTypeReflection               010713 ♦ ScriptTypeRole                     010559 ♦ ScriptTypeSelectionMemo
+010630 ♦ ScriptTypeSmaSelector              013242 ♦ ScriptWebs                         012745 ♦ ScriptWords
+013320 ♦ ScriptWork                         050875 ♣ Select-Method                      026546 ♣ Select-PscCtsNumericOperation
+038731 ♣ Select-PscNativeFailure
+032116 ♣ Select-PscStructuralNumericOverload
+039379 ♣ Send-PscNativeObject               046796 ♣ Set-BelowFault                     049468 ♣ Set-Block
+057482 ♣ Set-Classes                        043405 ♣ Set-Constant                       029922 ♣ Set-DeterministicMvid
+053871 ♣ Set-Distance                       044894 ♣ Set-DraftFault                     063435 ♣ Set-EnumContract
+042975 ♣ Set-EnumNumber                     060677 ♣ Set-Faces                          040561 ♣ Set-Fault
+051767 ♣ Set-Flags                          061786 ♣ Set-FloorMark                      047068 ♣ Set-Hidden
+053081 ♣ Set-Later                          041184 ♣ Set-Layout                         047046 ♣ Set-Lister
+057497 ♣ Set-Loose                          058189 ♣ Set-LooseAt                        051951 ♣ Set-Looser
+056594 ♣ Set-Mark                           023836 ♣ Set-NativeCallbackAttribute        053210 ♣ Set-Number
+057331 ♣ Set-Operations                     053425 ♣ Set-Order                          063508 ♣ Set-Packed
+022861 ♣ Set-ProgramEntryAttributes         040107 ♣ Set-PscNativeMark                  069539 ♣ Set-PscNativeRelease
+046561 ♣ Set-Referring                      053449 ♣ Set-Registers                      040573 ♣ Set-ScanFault
+064843 ♣ Set-Site                           053163 ♣ Set-Source                         065863 ♣ Set-Standing
+048530 ♣ Set-StepFault                      064252 ♣ Set-Text                           048905 ♣ Set-Unasked
+056984 ♣ Set-Value                          052990 ♣ Set-Void                           052086 ♣ Set-Walker
+056769 ♣ Show-BoolArray                     057681 ♣ Show-Classes                       056751 ♣ Show-DoubleArray
+057719 ♣ Show-Function                      057697 ♣ Show-Functions                     056717 ♣ Show-IntArray
+044693 ♣ Show-List                          056734 ♣ Show-LongArray                     058261 ♣ Show-Loose
+060071 ♣ Show-Missing                       044677 ♣ Show-Node                          056808 ♣ Show-ObjectArray
+056818 ♣ Show-Table                         056794 ♣ Show-TextArray                     022729 ♦ SingleThreadedApartment
+043018 ♣ Skip-Attributes                    041107 ♣ Skip-Lines                         053125 ♣ Skip-Step
+021810 ♦ SmaAbsence                         021814 ♦ SmaChange                          021805 ♦ SmaCoverage
+021786 ♦ SmaEdge                            021041 ♦ SmaLintConversion                  020990 ♦ SmaLintEdit
+021013 ♦ SmaLintEditedFile                  021035 ♦ SmaLintEnumFit                     021028 ♦ SmaLintEnumSource
+021000 ♦ SmaLintFinding                     021020 ♦ SmaLintRebinding                   020999 ♦ SmaLintSeverity
+021861 ♦ SmaProject                         021840 ♦ SmaRedundancyFinding               021818 ♦ SmaRedundancyProfile
+021849 ♦ SmaRedundancyReport                021799 ♦ SmaSource                          021748 ♦ SmaUnit
+070933 ♣ Split-CoffDirectives               069209 ♣ Start-NativePrompt                 059771 ♣ Start-Runspace
+061380 ♣ Start-Thread                       040222 ♣ Step-Limbs                         018674 ♦ SurfaceDrawList
+018576 ♦ SurfaceHitNode                     018610 ♦ SurfaceHitTree                     043210 ♣ Test-Above
+046386 ♣ Test-Alike                         064881 ♣ Test-AnyArray                      050724 ♣ Test-ArrayClass
+045508 ♣ Test-ArrayOf                       023586 ♣ Test-AstAdmitted                   022700 ♣ Test-AttributeClass
+044262 ♣ Test-Begins                        046746 ♣ Test-Below                         050791 ♣ Test-Better
+060934 ♣ Test-Block                         057475 ♣ Test-Box                           047603 ♣ Test-Caught
+047675 ♣ Test-Cell                          056573 ♣ Test-Compiled                      064493 ♣ Test-Curve
+043043 ♣ Test-Decimal                       041177 ♣ Test-Definition                    060941 ♣ Test-Delegate
+067303 ♣ Test-DelegateClass                 051657 ♣ Test-Derived                       040516 ♣ Test-Digit
+062635 ♣ Test-Door                          020261 ♣ Test-DriveRooted                   045090 ♣ Test-Early
+057736 ♣ Test-Enum                          044788 ♣ Test-EnumNumber                    041644 ♣ Test-Exception
+056223 ♣ Test-FileName                      063773 ♣ Test-Filled                        050964 ♣ Test-Fits
+050689 ♣ Test-Flat                          069137 ♣ Test-Front                         065990 ♣ Test-Fulfils
+065331 ♣ Test-Grid                          057148 ♣ Test-Held                          063095 ♣ Test-Hidden
+060992 ♣ Test-Inferred                      061041 ♣ Test-InferredParts                 046360 ♣ Test-Interface
+066012 ♣ Test-Is                            052108 ♣ Test-Keyed                         043812 ♣ Test-Keyword
+046781 ♣ Test-Known                         049458 ♣ Test-Leaving                       040522 ♣ Test-Letter
+043505 ♣ Test-List                          046414 ♣ Test-ListType                      051198 ♣ Test-Longer
+059330 ♣ Test-LooseFits                     058064 ♣ Test-LooseList                     058023 ♣ Test-LooseNumber
+059481 ♣ Test-LooseSame                     059438 ♣ Test-LooseTrue                     058683 ♣ Test-Lower
+070626 ♣ Test-LoweredAssembly               041129 ♣ Test-Mark                          046368 ♣ Test-Meets
+063016 ♣ Test-Missing                       048092 ♣ Test-Names                         045113 ♣ Test-Near
+046193 ♣ Test-Number                        046399 ♣ Test-Object                        046802 ♣ Test-Open
+060321 ♣ Test-OpenType                      048487 ♣ Test-Options                       063574 ♣ Test-Own
+053019 ♣ Test-Owner                         050383 ♣ Test-Pattern                       041267 ♣ Test-Phase
+065096 ♣ Test-Place                         056633 ♣ Test-Plain                         046179 ♣ Test-Point
+021343 ♣ Test-PscCandidateGuard             071225 ♣ Test-PscCoffResolvedName           021630 ♣ Test-PscConformanceInputs
+021620 ♣ Test-PscConformanceResources       026566 ♣ Test-PscCtsConversionReachable     026061 ♣ Test-PscDynamicMemberTarget
+024624 ♣ Test-PscExactOutputConstruction    037456 ♣ Test-PscHoldsReferences            023369 ♣ Test-PscInline
+023274 ♣ Test-PscInlineMethod               039222 ♣ Test-PscNativeAssignable           037409 ♣ Test-PscNativeCollection
+040028 ♣ Test-PscNativeEdge                 037410 ♣ Test-PscNativeEnum                 039230 ♣ Test-PscNativeInstance
+037429 ♣ Test-PscNativePlainConstructor     022992 ♣ Test-PscNativeProgram              037411 ♣ Test-PscNativeScalar
+039961 ♣ Test-PscNativeTextBlank            039975 ♣ Test-PscNativeTextEmpty            038998 ♣ Test-PscNativeTextEnd
+038768 ♣ Test-PscNativeTextEqual            039873 ♣ Test-PscNativeTextMap              039788 ♣ Test-PscNativeTextSame
+038986 ♣ Test-PscNativeTextStart            037423 ♣ Test-PscNativeType                 027537 ♣ Test-PscNullableNumber
+025196 ♣ Test-PscProgramEntry               023120 ♣ Test-PscProgramMetadata            069736 ♣ Test-PscReaches
+021649 ♣ Test-PscResourceInventory          027517 ♣ Test-PscSinglePipelineBranches     024632 ♣ Test-PscStaticOutputOrigin
+026066 ♣ Test-PscStrictMode                 001188 ♣ Test-PscTemporaryPath              023338 ♣ Test-PscTypedArrayAssignment
+024389 ♣ Test-PscWrittenWhole               038066 ♣ Test-PscX64Assignable              070175 ♣ Test-PscX64EdgeBytes
+070192 ♣ Test-PscX64LeafAbi                 026036 ♣ Test-PSObjectView                  057516 ♣ Test-Pure
+020549 ♣ Test-QualifiedReceiver             046168 ♣ Test-Quotient                      051210 ♣ Test-Reaching
+057751 ♣ Test-Reference                     067831 ♣ Test-Refers                        061141 ♣ Test-RestOfAll
+050768 ♣ Test-Rival                         056580 ♣ Test-Room                          057138 ♣ Test-SameContract
+041484 ♣ Test-SameGiven                     063138 ♣ Test-SameGivens                    061517 ♣ Test-SameShape
+060441 ♣ Test-SameSign                      046422 ♣ Test-SameType                      040621 ♣ Test-Scope
+025204 ♣ Test-ScriptFunctionMember          053600 ♣ Test-Seen                          066213 ♣ Test-Self
+045102 ♣ Test-Sets                          045187 ♣ Test-Settled                       046485 ♣ Test-Signed
+022521 ♣ Test-SmaGraph                      021096 ♣ Test-SmaGuard 🔒                   046491 ♣ Test-Small
+064889 ♣ Test-Stands                        044282 ♣ Test-Statements                    048377 ♣ Test-Stopping
+046544 ♣ Test-Struct                        053202 ♣ Test-Sum                           046771 ♣ Test-Sure
+050779 ♣ Test-Takes                         069226 ♣ Test-Threads                       065973 ♣ Test-Truly
+046406 ♣ Test-Type                          043512 ♣ Test-TypeAlone                     042906 ♣ Test-Unknown
+046497 ♣ Test-Unsigned                      065949 ♣ Test-Varies                        046430 ♣ Test-Void
+052020 ♣ Test-Walked                        052014 ♣ Test-Walker                        049185 ♣ Test-Whole
+058744 ♣ Test-Wild                          041114 ♣ Test-Word                          024152 ♣ Use-DeclarationScope
+064870 ♣ Use-Value                          069218 ♣ Wait-Input                         039387 ♣ Wait-PscNativeObject
+039373 ♣ Wait-PscNativeTime                 071415 ♣ Write-CoffImage                    057104 ♣ Write-Fault
+030287 ♣ Write-IlArgumentLoad               030301 ♣ Write-IlArgumentStore              030339 ♣ Write-IlArrayLoad
+030353 ♣ Write-IlArrayStore                 030571 ♣ Write-IlAssign                     030367 ♣ Write-IlConstant
+030467 ♣ Write-IlConversion                 030556 ♣ Write-IlDiscarded                  030642 ♣ Write-IlExpression
+031154 ♣ Write-IlFieldDataArray             030276 ♣ Write-IlInstanceCall               030309 ♣ Write-IlLocalLoad
+030324 ♣ Write-IlLocalStore                 031178 ♣ Write-IlMethodBody                 030218 ♣ Write-IlReceiver
+030626 ♣ Write-IlStoredValue                058589 ♣ Write-Item                         056694 ♣ Write-Items
+053826 ♣ Write-Literal                      059721 ♣ Write-Loose                        070306 ♣ Write-PscAcquiredCil
+037939 ♣ Write-PscIrEdge                    038842 ♣ Write-PscNativeBytes               040029 ♣ Write-PscNativeCode
+039011 ♣ Write-PscNativeFailure             039349 ♣ Write-PscNativeInt                 038825 ♣ Write-PscNativeLine
+039355 ♣ Write-PscNativeLong                038830 ♣ Write-PscNativePart                038789 ♣ Write-PscNativeText
+020175 ♣ Write-PscRuntimeSelectionRecord    037944 ♣ Write-PscScalarIr                  001308 ♣ Write-PscSourceTree
+070146 ♣ Write-PscWindowsX64Program         024040 ♣ Write-ThrowBody                    057420 ♣ Write-Value
 #>
 
 <#
@@ -8165,6 +8477,102 @@ foreach($section in 'Lead','Body','Tail'){
 Assert-Issue ($moved -gt 0) "a lone load moved to slot 1 is refused in $moved sections"
 $context.Unload()
 '@)
+    [PscSourceResource]::new('Tests/Test-Hexagon.ps1', @'
+#requires -Version 7.7
+# Hexagon: the instruction table, packets, encoding, the library, the replay, programs merged by a count, and the matrix kernel.
+param([Parameter(Mandatory)][string]$FacultyPath,[Parameter(Mandatory)][string]$FacultySha256)
+$ErrorActionPreference='Stop'
+$image=[IO.File]::ReadAllBytes($FacultyPath)
+if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image)) -ine $FacultySha256){throw 'PSC.Hexagon SHA-256 mismatch.'}
+$context=[Runtime.Loader.AssemblyLoadContext]::new('Hexagon fixture',$true)
+foreach($needed in 'NativeEncoding','ElfEncoding'){$null=$context.LoadFromStream([IO.MemoryStream]::new([IO.File]::ReadAllBytes((Join-Path (Split-Path $FacultyPath) "$needed.dll")),$false))}
+$library=$context.LoadFromStream([IO.MemoryStream]::new($image,$false))
+[type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$program=$library.GetType('HexagonProgram',$true)
+[type]$target=$library.GetType('HexagonTarget',$true);[type]$output=$library.GetType('HexagonLibrary',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true);[type]$replay=$library.GetType('HexagonReplay',$true)
+[type]$effect=$library.GetType('HexagonEffect',$true);[type]$effects=$library.GetType('HexagonKernelEffects',$true);[type]$series=$library.GetType('HexagonSeries',$true)
+[type]$matrix=$library.GetType('HexagonMatrixKernel',$true);[type]$builder=$library.GetType('HexagonMatrixBuilder',$true);[type]$tap=$library.GetType('HexagonTap',$true)
+$catalog=$library.GetType('HexagonCatalog',$true)::V73()
+function Assert-Hexagon([bool]$Condition,[string]$Name){if(!$Condition){throw "FAIL $Name"};"PASS $Name"}
+function Get-Refusal([string]$Case){
+    try{
+        switch($Case){
+            'immediate'{$null=$output::Create($catalog,$target::V73(),'x.so','x',(ConvertTo-Step @(@{Op='addi';d=1;s=2;i=40000})))}
+            'field'{$null=ConvertTo-Step @(@{Op='add';d=1;s=2;q=3})}
+            'instruction'{$null=ConvertTo-Step @(@{Op='no-such'})}
+            'stride'{$other=Get-Counted 11;$other[1].i++;$null=$series::Merge((New-Merge),$catalog,(Get-Counted 9),(Get-Counted 10),$other)}
+        }
+    }catch{return $_.Exception.Message}
+    ''
+}
+function ConvertTo-Step([object[]]$Tables){,$step::FromTables($catalog,[object[]]$Tables)}
+function Get-Hash([byte[]]$Bytes){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))}
+# Words worked out by hand from the encodings in the V73 manual.
+$one=ConvertTo-Step @(@{Op='add';d=3;s=1;t=2},@{Op='addi';d=5;s=6;i=-4},@{Op='load';d=7;s=29;Offset=8},@{Op='store';s=29;t=8;Offset=12},@{Op='lo';x=9;i=0xbeef},@{Op='hi';x=9;i=0xdead},@{Op='return'})
+$made=$output::Create($catalog,$target::V73(),'libone.so','one',$one)
+$words=for($at=0;$at -lt $made.CodeBytes;$at+=4){[BitConverter]::ToUInt32($made.Bytes,[int]$made.Entry+$at).ToString('X8')}
+Assert-Hexagon (($words -join ' ') -ceq 'F301C203 BFE6FF85 919DC047 A19DC803 71A9FEEF 72E9DEAD 529FC000') 'seven scalar instructions have the words of the manual'
+Assert-Hexagon ($made.Bytes[0] -eq 127 -and [BitConverter]::ToUInt16($made.Bytes,18) -eq 164 -and [BitConverter]::ToUInt32($made.Bytes,36) -eq 0x73) 'the library is a Hexagon V73 shared object'
+Assert-Hexagon ((Get-Refusal 'immediate') -clike '*immediate out of range*') 'an immediate that does not fit is refused'
+Assert-Hexagon ((Get-Refusal 'field') -clike '*field=q*') 'an unknown field is refused'
+Assert-Hexagon ((Get-Refusal 'instruction') -clike '*no-such*') 'an unknown instruction is refused'
+# Random scalar programs: packets must leave the registers and the memory that the plain order leaves.
+$random=[Random]::new(73);$joined=0
+for($n=0;$n -lt 60;$n++){
+    $tables=@(@{Op='label';Name='from'})+@(for($k=0;$k -lt 40;$k++){
+        $d=$random.Next(1,9);$s=$random.Next(1,9);$t=$random.Next(1,9)
+        switch($random.Next(9)){0{@{Op='add';d=$d;s=$s;t=$t}}1{@{Op='sub';d=$d;s=$s;t=$t}}2{@{Op='addi';d=$d;s=$s;i=$random.Next(-99,99)}}3{@{Op='lo';x=$d;i=$random.Next(65536)}}4{@{Op='hi';x=$d;i=$random.Next(65536)}}
+            5{@{Op='load';d=$d;s=10;Offset=4*$random.Next(8)}}6{@{Op='store';s=10;t=$t;Offset=4*$random.Next(8)}}7{@{Op='and';d=$d;s=$s;t=$t}}8{@{Op='or';d=$d;s=$s;t=$t}}}})+@(@{Op='label';Name='to'})
+    $plain=ConvertTo-Step $tables;$packed=$packets::Group($catalog,$plain,$option::Create($random.Next(1,5),5,$false));$joined+=@($packed|Where-Object Pack).Count
+    $said=foreach($code in $plain,$packed){
+        $m=$replay::Create($catalog,$code,65536,0x40000000L,65536);$thread=$replay::Start($m,0,'from',0x50000000L);for($r=1;$r -lt 9;$r++){$thread.Registers[$r]=1000*$r};$thread.Registers[10]=0x40000000L
+        $replay::RunTo($m,@($thread) -as $thread.GetType().MakeArrayType(),'to');($thread.Registers -join ',')+'|'+($(for($r=0;$r -lt 8;$r++){$x=0L;$null=$m.Words.TryGetValue(0x40000000L+4*$r,[ref]$x);$x}) -join ',')}
+    if($said[0] -cne $said[1]){throw "FAIL packets of random program $n change what it does"}
+}
+Assert-Hexagon ($joined -gt 300) "sixty random programs do the same in packets ($joined instructions share one)"
+# phase-pack reads r7, which only its own text names: r7 must not change in a packet before it.
+$named=$packets::Group($catalog,(ConvertTo-Step @(@{Op='vmpy-h-rnd-sat';d=10;s=6;t=7},@{Op='vmpyie-w-uh';d=0;s=1;t=6},@{Op='phase-pack';d=6;s=4;t=8},@{Op='add';d=7;s=1;t=3})),$option::Create(3,7,$true))
+$place=-1;$phase=-1;$adds=-1;$packet=0;foreach($x in $named){$text=$catalog.All[$x.Op].Name;if($text -ceq 'phase-pack'){$phase=$packet}elseif($text -ceq 'add'){$adds=$packet};if($x.Pack -eq 0){$packet++}}
+Assert-Hexagon ($adds -ge $phase) 'a register that only the text of an instruction names is read there'
+# Three programs that differ by a count become one: it must do for any count what a program made for that count does.
+function Get-Counted([int]$Count,[int]$First){
+    ConvertTo-Step @(@{Op='label';Name='from'},@{Op='lo';x=1;i=(300*$Count) -band 65535},@{Op='hi';x=1;i=(300*$Count) -shr 16},@{Op='lo';x=2;i=(4096+256*($Count%4)) -band 65535;Ring=@{Base=4096;Slots=4;SlotBytes=256}},@{Op='hi';x=2;i=0},@{Op='add';d=3;s=1;t=2},@{Op='label';Name='to'})
+}
+function New-Merge{$merge=$series::new();$merge.From=1;$merge.To=6;$merge.BodyPrefix='body_';$merge.MayFollow=[Collections.Generic.HashSet[string]]::new();$merge.FirstCount=9;$merge.BaseRegister=20;$merge.CountAt=128;$merge.Scratch=14;$merge.FrameSlot=8;$merge.AdmitLabel='none';$merge}
+$merge=New-Merge
+$merged=$series::Merge($merge,$catalog,(Get-Counted 9),(Get-Counted 10),(Get-Counted 11))
+foreach($count in 1,5,9,10,1000,65537){
+    $m=$replay::Create($catalog,$merged,65536,0x40000000L,65536);$thread=$replay::Start($m,0,'from',0x50000000L);$thread.Registers[20]=0x40000000L;$m.Words[0x40000000L+128]=$count
+    $replay::RunTo($m,@($thread) -as $thread.GetType().MakeArrayType(),'to')
+    if($thread.Registers[1] -ne 300*$count -or $thread.Registers[2] -ne 4096+256*($count%4)){throw "FAIL the merged program for $count"}
+}
+Assert-Hexagon ($merge.Moved -eq 2) 'one program made from counts 9, 10 and 11 is right for 1, 5, 9, 10, 1,000 and 65,537'
+Assert-Hexagon ((Get-Refusal 'stride') -clike '*does not advance by one stride*') 'programs that do not differ by a stride are refused'
+# A copy kernel moves two lines out; the replay finds the one that was never restored.
+$copy=ConvertTo-Step @(@{Op='label';Name='kernel'},@{Op='return'},@{Op='label';Name='from'},@{Op='call-direct';Label='kernel'},@{Op='label';Name='to'})
+foreach($known in 1,2){
+    $m=$replay::Create($catalog,$copy,65536,0x40000000L,65536);$list=[Array]::CreateInstance($effect,2);$list[0]=$effect::Read(0,0,64,64);$list[1]=$effect::Write(1,0,64,64)
+    $replay::SetKernel($m,$effects::Create('kernel',2,$list,[int[]]@(0,1)));$replay::Begin($m);$replay::Set($m,$m.TcmAt,64*$known,0)
+    $thread=$replay::Start($m,0,'from',0x50000000L);$thread.Registers[0]=$m.TcmAt;$thread.Registers[1]=0x40000000L;$thread.Registers[2]=2
+    $replay::RunTo($m,@($thread) -as $thread.GetType().MakeArrayType(),'to');$found=$replay::UnknownOutside($m,[long[]]@())
+    if($found[0] -ne 64*(2-$known) -or ($known -eq 1 -and $found[1] -ne 0x40000000L+64)){throw "FAIL the replay with $known lines restored: $found"}
+}
+'PASS the replay finds the line that was not restored, and only that'
+# A matrix kernel: a multiply of 64 by 128 channels, one tap, and a three-tap line with 16-bit weights.
+[int]$exact=0
+foreach($walk in 'Stream','Batch'){foreach($planes in 1,2){
+    $spec=$matrix::Create(2,2,$tap::Line(3,1,0),$matrix::Exact($planes),$planes+1,65536,$walk);$code=$builder::Build($catalog,'k',$spec);$pairs=0;foreach($x in $code){if($catalog.All[$x.Op].Name -ceq 'hmx-pair'){$pairs++}}
+    if($pairs -ne 3*2*(3*$planes-2 + (2-$planes))){throw "FAIL $walk with $planes weight planes has $pairs products"}
+    $what=$builder::Effects($catalog,'k',$spec);if(@($what.Effects|Where-Object Writes).Count -ne 2*2*2*($planes+1)){throw 'FAIL the effects of a matrix kernel'}
+    foreach($register in $what.Changes){if($register -gt 15 -and $register -ne 28){throw 'FAIL a matrix kernel changes a register that its caller keeps'}}
+    $null=$output::Create($catalog,$target::V73(),'k.so','k',$code);$exact++
+}}
+Assert-Hexagon ($exact -eq 4) 'the matrix kernel has its products, its effects and legal words both ways'
+# Steps survive a file.
+$path=Join-Path ([IO.Path]::GetTempPath()) "psc-hexagon-$PID.bin"
+try{$step::Write($catalog,$path,$merged);$again=$step::Read($catalog,$path)}finally{Remove-Item -LiteralPath $path -ErrorAction Ignore}
+Assert-Hexagon ((Get-Hash $output::Create($catalog,$target::V73(),'m.so','m',$again).Bytes) -ceq (Get-Hash $output::Create($catalog,$target::V73(),'m.so','m',$merged).Bytes)) 'steps read from a file make the same library'
+$context.Unload()
+'@)
     [PscSourceResource]::new('Tests/Test-SourcePlacement.ps1', @'
 # PSC refuses to write its own source under the temporary directory. Every
 # projection here stays in memory; this test writes no source file.
@@ -15543,6 +15951,1611 @@ class IssueReplay {
         $result.Packets=$clock;return $result
     }
 }
+# Faculty: Hexagon.ps1
+# Hexagon code for any program: one table of instructions that the packer, the encoder and the replay share, typed steps, packets
+# for straight-line code, layout and encoding, a library that FastRPC can load, a replay that finds state a program forgot to
+# keep, and one program made from three that differ by a count. No model, tensor or application is known here: a caller supplies
+# steps, options and what its kernels read and write.
+# The table and the rules came from Kokoroku Invoke-HexagonDevelopment.ps1 at 8206a70 and write the same bytes.
+enum HexagonRule {
+    Plain;Label;EndLoop;LoopStart;Pairs;PairShift;Unsigned;Signed16;Raw;Offset;VectorOffset;VectorPost;Branch;AlignRegister
+    Lookup;Shuffle;CounterPair;Registers;GotCall;Frame;HmxPair;HmxMultiply;Return
+}
+# What an instruction takes in a packet. The order is the packer's.
+enum HexagonIssue { VectorLoad;VectorStore;Shift;Multiply;Vector;Load;Store;Jump;Scalar;Alone }
+# The processor a program is made for. Only facts of the processor; nothing here changes how an instruction is encoded.
+class HexagonTarget {
+    [string]$Name
+    [int]$Version
+    [uint]$ElfFlags
+    [int]$VectorBytes
+    [int]$VectorContexts
+    [int]$HardwareThreads
+    [long]$TcmBytes
+    [int]$PageBytes
+    static [HexagonTarget] V73(){
+        [HexagonTarget]$target=[HexagonTarget]::new()
+        $target.Name='Hexagon V73';$target.Version=73;$target.ElfFlags=0x73u;$target.VectorBytes=128;$target.VectorContexts=4
+        $target.HardwareThreads=6;$target.TcmBytes=8388608L;$target.PageBytes=4096
+        return $target
+    }
+}
+# A register that an instruction names: which field holds its number, what is added to it, and whether it is read and written.
+# Registers are numbered in one row: r0-31, v0-31 at 32, p0-3 at 64, q0-3 at 68.
+class HexagonOperand {
+    [int]$Field
+    [int]$Base
+    [bool]$Reads
+    [bool]$Writes
+}
+class HexagonInstruction {
+    [int]$Index
+    [string]$Name
+    [string]$Pattern
+    [HexagonRule]$Rule
+    [int]$Bytes
+    [string]$Text
+    [string]$Source
+    [long]$Scale
+    [long]$Min
+    [long]$Max
+    [string]$Pairs=''
+    [string]$Fields=''
+    [string]$Message=''
+    [string]$Message2=''
+    [string]$PairMessage=''
+    [string]$Act=''
+    [string]$Wt=''
+    [bool]$EvenDestination
+    [HexagonIssue]$Issue=[HexagonIssue]::Alone
+    [int]$Slots
+    [int]$SlotCount
+    # Which sets of instructions it belongs to when packets are made: 1 the base set, 2 the wider vector set, 4 control code.
+    [int]$Group
+    [HexagonOperand[]]$Operands
+    # The word: fixed bits, and for each bit of a field its letter and place. Form is its place in the decoder's order.
+    [long]$Mask
+    [long]$Bits
+    [int[]]$Letters
+    [int[]]$Widths
+    [int[]]$BitLetter
+    [int[]]$BitShift
+}
+class HexagonCatalog {
+    # The places of the word load and of the label.
+    [int]$LoadWord
+    [int]$LabelMark
+    [Collections.Generic.List[HexagonInstruction]]$All=[Collections.Generic.List[HexagonInstruction]]::new()
+    [Collections.Generic.Dictionary[string,HexagonInstruction]]$ByName=[Collections.Generic.Dictionary[string,HexagonInstruction]]::new([StringComparer]::OrdinalIgnoreCase)
+    # The instructions with a word, those with the most fixed bits first: the order in which a word is read.
+    [HexagonInstruction[]]$Decode
+    # Form is the name, a space, and the bit pattern where there is one.
+    static [HexagonInstruction] Add([HexagonCatalog]$catalog,[string]$Form,[HexagonRule]$Rule,[int]$Bytes,[string]$Text,[string]$Source){
+        [HexagonInstruction]$one=[HexagonInstruction]::new()
+        [int]$gap=$Form.IndexOf(' ',[StringComparison]::Ordinal);$one.Index=$catalog.All.Count;$one.Name=$Form.Substring(0,$gap);$one.Pattern=$Form.Substring($gap+1);$one.Rule=$Rule;$one.Bytes=$Bytes;$one.Text=$Text;$one.Source=$Source
+        $catalog.ByName.Add($one.Name,$one);$catalog.All.Add($one)
+        return $one
+    }
+    static [void] Issue([HexagonInstruction]$one,[HexagonIssue]$Issue,[int]$Slots,[int]$Group){
+        $one.Issue=$Issue;$one.Slots=$Slots;$one.Group=$Group
+        for([int]$slot=0;$slot -lt 4;$slot++){if(($Slots -band (1 -shl $slot)) -ne 0){$one.SlotCount=$one.SlotCount+1}}
+    }
+    static [HexagonInstruction] Find([HexagonCatalog]$catalog,[string]$Name){
+        if($null -eq $Name -or !$catalog.ByName.ContainsKey($Name)){throw [ArgumentException]::new('Invalid instruction form: '+$Name)}
+        return $catalog.ByName.get_Item($Name)
+    }
+    # Reads the registers of an instruction out of its assembly text: v{d} on the left of an assignment is written, all others
+    # are read, += and |= read what they write, r{x}.l writes half and so reads the rest, and {d1}:{d} is a pair.
+    static [void] ReadOperands([HexagonInstruction]$one){
+        [Collections.Generic.List[HexagonOperand]]$found=[Collections.Generic.List[HexagonOperand]]::new()
+        [string]$text=$one.Text
+        [int]$split=$text.IndexOf(' = ',[StringComparison]::Ordinal);[bool]$also=$false
+        for([int]$k=0;$k -lt 3;$k++){
+            [string]$sign=' += ';if($k -eq 1){$sign=' -= '}elseif($k -eq 2){$sign=' |= '}
+            [int]$place=$text.IndexOf($sign,[StringComparison]::Ordinal);if($place -ge 0){$split=$place;$also=$true}
+        }
+        for([int]$at=0;$at+1 -lt $text.Length;$at++){
+            [int]$base=[HexagonCatalog]::RegisterBase([int]$text.get_Chars($at));if($base -lt 0){continue}
+            [int]$before=32;if($at -gt 0){$before=[int]$text.get_Chars($at-1)}
+            if([HexagonCatalog]::IsWord($before)){continue}
+            [int]$next=[int]$text.get_Chars($at+1)
+            if($next -eq 123 -and $at+3 -lt $text.Length){
+                [int]$field=[int]$text.get_Chars($at+2);[bool]$pair=[int]$text.get_Chars($at+3) -eq 49
+                if($field -lt 97 -or (!$pair -and [int]$text.get_Chars($at+3) -ne 125)){continue}
+                [bool]$write=$at -lt $split -and $before -ne 40 -and $before -ne 33
+                [bool]$half=$base -eq 0 -and !$pair -and $at+6 -le $text.Length -and [int]$text.get_Chars($at+4) -eq 46 -and ([int]$text.get_Chars($at+5) -eq 108 -or [int]$text.get_Chars($at+5) -eq 104)
+                [HexagonOperand]$operand=[HexagonOperand]::new();$operand.Field=$field;$operand.Base=$base;$operand.Writes=$write;$operand.Reads=!$write -or $also -or $half
+                $found.Add($operand)
+                if($pair){[HexagonOperand]$high=[HexagonOperand]::new();$high.Field=$field;$high.Base=$base+1;$high.Writes=$operand.Writes;$high.Reads=$operand.Reads;$found.Add($high)}
+            }elseif($next -ge 48 -and $next -le 57 -and $base -eq 0){
+                # A register that the text itself names, such as r7 of phase-pack.
+                [int]$number=0;[int]$digit=$at+1
+                while($digit -lt $text.Length -and [int]$text.get_Chars($digit) -ge 48 -and [int]$text.get_Chars($digit) -le 57){$number=10*$number+[int]$text.get_Chars($digit)-48;$digit++}
+                if($number -gt 31){continue}
+                [HexagonOperand]$named=[HexagonOperand]::new();$named.Field=0;$named.Base=$number;$named.Reads=$true;$found.Add($named)
+            }
+        }
+        $one.Operands=$found.ToArray()
+    }
+    static [int] RegisterBase([int]$letter){
+        if($letter -eq 114){return 0}
+        if($letter -eq 118){return 32}
+        if($letter -eq 112){return 64}
+        if($letter -eq 113){return 68}
+        return -1
+    }
+    static [bool] IsWord([int]$key){return ($key -ge 97 -and $key -le 122) -or ($key -ge 65 -and $key -le 90) -or ($key -ge 48 -and $key -le 57) -or $key -eq 95 -or $key -eq 125}
+    static [void] ReadPattern([HexagonInstruction]$one){
+        [HexagonForm]$form=[HexagonForm]::Create($one.Name,$one.Pattern)
+        $one.Mask=$form.Mask;$one.Bits=$form.Bits
+        [Collections.Generic.List[int]]$letters=[Collections.Generic.List[int]]::new();[Collections.Generic.List[int]]$widths=[Collections.Generic.List[int]]::new()
+        for([int]$key=0;$key -lt 128;$key++){if($form.Counts[$key] -ne 0){$letters.Add($key);$widths.Add($form.Counts[$key])}}
+        $one.Letters=$letters.ToArray();$one.Widths=$widths.ToArray()
+        [int]$count=0;for([int]$k=0;$k -lt $one.Widths.Length;$k++){$count+=$one.Widths[$k]}
+        $one.BitLetter=[int[]]::new($count);$one.BitShift=[int[]]::new($count);[int]$bit=0
+        for([int]$place=0;$place -lt 32;$place++){
+            [int]$letter=$form.Pattern[$place];if($letter -eq 48 -or $letter -eq 49 -or $letter -eq 45){continue}
+            $one.BitLetter[$bit]=$letter;$one.BitShift[$bit]=31-$place;$bit++
+        }
+    }
+    static [void] Finish([HexagonCatalog]$catalog){
+        [Collections.Generic.List[HexagonInstruction]]$words=[Collections.Generic.List[HexagonInstruction]]::new()
+        [int[]]$fixed=[int[]]::new($catalog.All.Count)
+        for([int]$n=0;$n -lt $catalog.All.Count;$n++){
+            [HexagonInstruction]$one=$catalog.All.get_Item($n)
+            if($one.Text.Length -gt 0){[HexagonCatalog]::ReadOperands($one)}else{$one.Operands=[HexagonOperand[]]::new(0)}
+            if($one.Pattern.Length -gt 0){[HexagonCatalog]::ReadPattern($one);$words.Add($one);$fixed[$n]=32-$one.BitShift.Length}
+        }
+        $catalog.Decode=[HexagonInstruction[]]::new($words.Count);[bool[]]$taken=[bool[]]::new($words.Count)
+        for([int]$slot=0;$slot -lt $words.Count;$slot++){
+            [int]$best=-1
+            for([int]$k=0;$k -lt $words.Count;$k++){
+                if($taken[$k]){continue}
+                if($best -lt 0 -or $fixed[$words.get_Item($k).Index] -gt $fixed[$words.get_Item($best).Index]){$best=$k}
+            }
+            $taken[$best]=$true;$catalog.Decode[$slot]=$words.get_Item($best)
+        }
+    }
+    # Pattern letters: 0 and 1 are fixed, - is a fixed zero, P the packet bits, other letters are operand fields. In the texts
+    # {d1} is the odd register of a pair.
+    static [HexagonCatalog] V73(){
+        [HexagonCatalog]$c=[HexagonCatalog]::new();[HexagonInstruction]$i=$null
+        $i=[HexagonCatalog]::Add($c,'imm 01111000ii-iiiiiPPiiiiiiiiiddddd',[HexagonRule]::Signed16,4,'r{d} = #{i}','PRM p.145');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
+        $i=[HexagonCatalog]::Add($c,'lo 01110001ii1xxxxxPPiiiiiiiiiiiiii',[HexagonRule]::Raw,4,'r{x}.l = #{i}','PRM p.145');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
+        $i=[HexagonCatalog]::Add($c,'hi 01110010ii1xxxxxPPiiiiiiiiiiiiii',[HexagonRule]::Raw,4,'r{x}.h = #{i}','PRM p.145');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
+        $i=[HexagonCatalog]::Add($c,'eq 11110010-00sssssPP-ttttt---000dd',[HexagonRule]::Plain,4,'p{d} = cmp.eq(r{s},r{t})','PRM p.157');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,4)
+        $i=[HexagonCatalog]::Add($c,'gtu 11110010-11sssssPP-ttttt---000dd',[HexagonRule]::Plain,4,'p{d} = cmp.gtu(r{s},r{t})','PRM p.157');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,4)
+        $i=[HexagonCatalog]::Add($c,'call-direct 0101101iiiiiiiiiPPiiiiiiiiiiiii0',[HexagonRule]::Branch,4,'call {Label}','Hexagon J2_call')
+        $i=[HexagonCatalog]::Add($c,'jump-p 01011100ii0iiiiiPPi00-uuiiiiiii-',[HexagonRule]::Branch,4,'if (p{u}) jump:nt {Label}','PRM p.163');[HexagonCatalog]::Issue($i,[HexagonIssue]::Jump,8,4)
+        $i=[HexagonCatalog]::Add($c,'loop0-r 01100000000sssssPP-iiiii---ii---',[HexagonRule]::LoopStart,4,'loop0({Label},r{s})','PRM pp.146,195')
+        $i=[HexagonCatalog]::Add($c,'loop1-r 01100000001sssssPP-iiiii---ii---',[HexagonRule]::LoopStart,4,'loop1({Label},r{s})','PRM pp.146,195')
+        $i=[HexagonCatalog]::Add($c,'load 10010ii1100sssssPPiiiiiiiiiddddd',[HexagonRule]::Offset,4,'r{d} = memw(r{s}+#{Offset})','PRM p.206');$i.Scale=4;$i.Min=-4096;$i.Max=4092;$i.Message='Word offset out of range';[HexagonCatalog]::Issue($i,[HexagonIssue]::Load,3,4);$c.LoadWord=$i.Index
+        $i=[HexagonCatalog]::Add($c,'store 10100ii1100sssssPPitttttiiiiiiii',[HexagonRule]::Offset,4,'memw(r{s}+#{Offset}) = r{t}','PRM p.214');$i.Scale=4;$i.Min=-4096;$i.Max=4092;$i.Message='Word offset out of range';[HexagonCatalog]::Issue($i,[HexagonIssue]::Store,1,4)
+        $i=[HexagonCatalog]::Add($c,'add 11110011000sssssPP-ttttt---ddddd',[HexagonRule]::Plain,4,'r{d} = add(r{s},r{t})','PRM p.189');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
+        $i=[HexagonCatalog]::Add($c,'addi 1011iiiiiiisssssPPiiiiiiiiiddddd',[HexagonRule]::Signed16,4,'r{d} = add(r{s},#{i})','PRM p.189');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
+        $i=[HexagonCatalog]::Add($c,'sfadd 11101011000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfadd(r{s},r{t})','PRM p.242')
+        $i=[HexagonCatalog]::Add($c,'sfsub 11101011000sssssPP0ttttt001ddddd',[HexagonRule]::Plain,4,'r{d} = sfsub(r{s},r{t})','PRM p.242')
+        $i=[HexagonCatalog]::Add($c,'sfmpy 11101011010sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfmpy(r{s},r{t})','PRM p.242')
+        $i=[HexagonCatalog]::Add($c,'sfmax 11101011100sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfmax(r{s},r{t})','PRM p.474')
+        $i=[HexagonCatalog]::Add($c,'sfinvsqrta 10001011111sssssPP------0eeddddd',[HexagonRule]::Plain,4,'r{d},p{e} = sfinvsqrta(r{s})','PRM p.470')
+        $i=[HexagonCatalog]::Add($c,'and 11110001000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = and(r{s},r{t})','PRM p.304');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,4)
+        $i=[HexagonCatalog]::Add($c,'xor 11110001011sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = xor(r{s},r{t})','PRM p.304')
+        $i=[HexagonCatalog]::Add($c,'mpyi 11101101000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = mpyi(r{s},r{t})','V73 PRM 80-N2040-53 Rev. AB, Multiply and use lower result (p. 480)')
+        $i=[HexagonCatalog]::Add($c,'or 11110001001sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = or(r{s},r{t})','SDK 6.4.0.2 hexagon-llvm-mc: r24 = or(r24,r0) = 0xF138C018');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,4)
+        $i=[HexagonCatalog]::Add($c,'conv-sf2w-chop 10001011100sssssPP000000001ddddd',[HexagonRule]::Plain,4,'r{d} = convert_sf2w(r{s}):chop','PRM p.242')
+        $i=[HexagonCatalog]::Add($c,'conv-w2sf 10001011010sssssPP000000000ddddd',[HexagonRule]::Plain,4,'r{d} = convert_w2sf(r{s})','PRM p.242')
+        $i=[HexagonCatalog]::Add($c,'vload 00101000000sssssPPiiiiii---ddddd',[HexagonRule]::VectorOffset,4,'v{d} = vmem(r{s}+#{VectorOffset})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::VectorLoad,3,1)
+        $i=[HexagonCatalog]::Add($c,'vload-post 00101001000sssssPPiiiiii---ddddd',[HexagonRule]::VectorPost,4,'v{d} = vmem(r{s}++#{VectorPost})','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vload-tmp 00101000000sssssPPiiiiii010ddddd',[HexagonRule]::VectorOffset,4,'v{d}.tmp = vmem(r{s}+#{VectorOffset})','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vload-tmp-post 00101001000sssssPPiiiiii010ddddd',[HexagonRule]::VectorPost,4,'v{d}.tmp = vmem(r{s}++#{VectorPost})','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vstore 00101000001sssssPPiiiiii---ttttt',[HexagonRule]::VectorOffset,4,'vmem(r{s}+#{VectorOffset}) = v{t}','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::VectorStore,1,1)
+        $i=[HexagonCatalog]::Add($c,'vstore-u 00101000001sssssPPiiiiii111ttttt',[HexagonRule]::VectorOffset,4,'vmemu(r{s}+#{VectorOffset}) = v{t}','LLVM 19.1.7 V6_vS32Ub_ai')
+        $i=[HexagonCatalog]::Add($c,'vstore-post 00101001001sssssPPiiiiii---ttttt',[HexagonRule]::VectorPost,4,'vmem(r{s}++#{VectorPost}) = v{t}','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vadd-sf 00011111100tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vadd(v{s}.sf,v{t}.sf)','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vsub-sf 00011111100tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vsub(v{s}.sf,v{t}.sf)','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vmpy-sf 00011111100tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vmpy(v{s}.sf,v{t}.sf)','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vmpy-hf-qf32 00011111111tttttPP1sssss111ddddd',[HexagonRule]::Pairs,4,'v{d1}:{d}.qf32 = vmpy(v{s}.hf,v{t}.hf)','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='d';$i.Message='FP32 conversion destination pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'vconv-qf32-hf 00011110--0--100PP1sssss110ddddd',[HexagonRule]::Pairs,4,'v{d}.hf = v{s1}:{s}.qf32','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='s';$i.Message='QFloat source pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'vsat-h-w 00011111011tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsat(v{s}.w,v{t}.w)','LLVM 19.1.7 V6_vsatwh');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vmpyo-w-h-rnd 00011111010tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpyo(v{s}.w,v{t}.h):<<1:rnd:sat','LLVM 19.1.7 V6_vmpyowh_rnd');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
+        $i=[HexagonCatalog]::Add($c,'vshuffe-b 00011111010tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.b = vshuffe(v{s}.b,v{t}.b)','LLVM 19.1.7 V6_vshuffeb');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vshuffo-b 00011111010tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.b = vshuffo(v{s}.b,v{t}.b)','LLVM 19.1.7 V6_vshuffob');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vmpy-ww-h-h 00011100000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w = vmpy(v{s}.h,v{t}.h)','LLVM 19.1.7 V6_vmpyhv');$i.EvenDestination=$true;[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,2)
+        $i=[HexagonCatalog]::Add($c,'phase-pack 00011011ttttt111PP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.w,v{t}.w,r7)','LLVM 19.1.7 V6_vasrwh / Enc_a30110');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
+        $i=[HexagonCatalog]::Add($c,'vshuffe-h 00011111010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vshuffe(v{s}.h,v{t}.h)','SDK 19.0.04');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vmpy-sf-qf32 00011111111tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vmpy(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262')
+        $i=[HexagonCatalog]::Add($c,'vadd-sf-qf32 00011111101tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262')
+        $i=[HexagonCatalog]::Add($c,'vconv-qf32-sf 00011110--0--100PP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.sf = v{s}.qf32','HVX PRM pp.154,250,262')
+        $i=[HexagonCatalog]::Add($c,'vsplat 00011001101sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d} = vsplat(r{s})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,12,1)
+        $i=[HexagonCatalog]::Add($c,'vand 00011100001tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d} = vand(v{s},v{t})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vxor 00011100001tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d} = vxor(v{s},v{t})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vlsr-uw 00011001100tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.uw = vlsr(v{s}.uw,r{t})','SDK 6.4.0.2: v0.uw=vlsr(v1.uw,r2) -> 0x1982C120');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
+        $i=[HexagonCatalog]::Add($c,'vadd-w 00011100010tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vadd(v{s}.w,v{t}.w)','SDK 6.4.0.2: v0.w=vadd(v1.w,v2.w) -> 0x1C42C100');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vmpyie-w-uh 00011111110tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpyie(v{s}.w,v{t}.uh)','SDK 6.4.0.2: v0.w=vmpyie(v1.w,v2.uh) -> 0x1FC2C100');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
+        $i=[HexagonCatalog]::Add($c,'mpyu-d 11100101010sssssPP0ttttt000ddddd',[HexagonRule]::Pairs,4,'r{d1}:{d} = mpyu(r{s},r{t})','SDK 6.4.0.2');$i.Pairs='d';$i.Message='Integer register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'mpy-d 11100101000sssssPP0ttttt000ddddd',[HexagonRule]::Pairs,4,'r{d1}:{d} = mpy(r{s},r{t})','SDK 6.4.0.2');$i.Pairs='d';$i.Message='Integer register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'add-d 11010011000sssssPP0ttttt111ddddd',[HexagonRule]::Pairs,4,'r{d1}:{d} = add(r{s1}:{s},r{t1}:{t})','SDK 6.4.0.2');$i.Pairs='dst';$i.Message='Integer register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'sub-d 11010011001tttttPP0sssss111ddddd',[HexagonRule]::Pairs,4,'r{d1}:{d} = sub(r{s1}:{s},r{t1}:{t})','SDK 6.4.0.2');$i.Pairs='dst';$i.Message='Integer register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'gtu-d 11010010100sssssPP0ttttt100000dd',[HexagonRule]::Pairs,4,'p{d} = cmp.gtu(r{s1}:{s},r{t1}:{t})','SDK 6.4.0.2');$i.Pairs='st';$i.Message='Integer register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'gt 11110010010sssssPP0ttttt000000dd',[HexagonRule]::Plain,4,'p{d} = cmp.gt(r{s},r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,4)
+        $i=[HexagonCatalog]::Add($c,'sub 11110011001tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'r{d} = sub(r{s},r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
+        $i=[HexagonCatalog]::Add($c,'lsr-i 10001100000sssssPP0iiiii001ddddd',[HexagonRule]::Unsigned,4,'r{d} = lsr(r{s},#{i})','SDK 6.4.0.2');$i.Scale=0;$i.Min=0;$i.Max=31;$i.Message='Word shift out of range';[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,4)
+        $i=[HexagonCatalog]::Add($c,'asl-i 10001100000sssssPP0iiiii010ddddd',[HexagonRule]::Unsigned,4,'r{d} = asl(r{s},#{i})','SDK 6.4.0.2');$i.Scale=0;$i.Min=0;$i.Max=31;$i.Message='Word shift out of range';[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,4)
+        $i=[HexagonCatalog]::Add($c,'asr-d-i 10000000000sssssPPiiiiii000ddddd',[HexagonRule]::PairShift,4,'r{d1}:{d} = asr(r{s1}:{s},#{i})','SDK 6.4.0.2');$i.Scale=0;$i.Min=0;$i.Max=63;$i.Pairs='ds';$i.Message='Integer register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'vasr-w-acc 00011001011tttttPP1sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w += vasr(v{s}.w,r{t})','Hexagon V6_vasrw_acc');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
+        $i=[HexagonCatalog]::Add($c,'vabs-w 0001111000000000PP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.w = vabs(v{s}.w)','Hexagon V6_vabsw');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vasr-w 00011001011tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasr(v{s}.w,r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
+        $i=[HexagonCatalog]::Add($c,'vasl-w 00011001011tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
+        $i=[HexagonCatalog]::Add($c,'vmax-w 00011111001tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmax(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vasr-wv 00011111101tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasr(v{s}.w,v{t}.w)','SDK 6.4.0.2; HVX PRM: amount > 0 shifts right')
+        $i=[HexagonCatalog]::Add($c,'vlsr-wv 00011111101tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.w = vlsr(v{s}.w,v{t}.w)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vasr-hv 00011111101tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,v{t}.h)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vasl-wv 00011111101tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,v{t}.w)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vmin-w 00011111000tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmin(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vor 00011100001tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d} = vor(v{s},v{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vsub-w 00011100010tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vsub(v{s}.w,v{t}.w)','HVX PRM pp.227-230')
+        $i=[HexagonCatalog]::Add($c,'vmpy-h-rnd-sat 00011100001tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmpy(v{s}.h,v{t}.h):<<1:rnd:sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
+        $i=[HexagonCatalog]::Add($c,'vadd-h 00011111101tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h)','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vadd-h-sat 00011100010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vsub-h 00011100010tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsub(v{s}.h,v{t}.h)','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vabs-h-sat 0001111000000000PP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vabs(v{s}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vasr-h 00011001011tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,r{t})','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
+        $i=[HexagonCatalog]::Add($c,'vasl-h 00011001100tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasl(v{s}.h,r{t})','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
+        $i=[HexagonCatalog]::Add($c,'vsplat-h 00011001110sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsplat(r{s})','SDK 6.4.0.2 +hvxv73 128B')
+        $i=[HexagonCatalog]::Add($c,'vmpye-w-uh 00011111111tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpye(v{s}.w,v{t}.uh)','SDK 6.4.0.2; Q31 multiply pair, first half');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
+        $i=[HexagonCatalog]::Add($c,'vmpyo-acc-w-h-rnd-sat-shift 00011100001tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w += vmpyo(v{s}.w,v{t}.h):<<1:rnd:sat:shift','SDK 6.4.0.2; Q31 multiply pair, accumulating half (d read and written)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
+        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-h 00011100000tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,v{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');$i.EvenDestination=$true
+        $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-r 00011001101tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,r{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');$i.EvenDestination=$true
+        $i=[HexagonCatalog]::Add($c,'vlut16 00011011vvvvvxxxPP1sssss110ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h = vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
+        $i=[HexagonCatalog]::Add($c,'vlut16-or 00011011vvvvvxxxPP1sssss111ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h |= vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
+        $i=[HexagonCatalog]::Add($c,'valign 00011011tttttxxxPP0sssss000ddddd',[HexagonRule]::AlignRegister,4,'v{d} = valign(v{s},v{t},r{AlignRegister})','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'valign-imm 00011110001tttttPP1sssssiiiddddd',[HexagonRule]::Unsigned,4,'v{d} = valign(v{s},v{t},#{i})','HVX PRM');$i.Scale=0;$i.Min=0;$i.Max=7;$i.Message='Valign immediate out of range (0..7)'
+        $i=[HexagonCatalog]::Add($c,'vcmp-gt-w 00011111100tttttPP0sssss000110dd',[HexagonRule]::Plain,4,'q{d} = vcmp.gt(v{s}.w,v{t}.w)','LLVM 19.1.7 V6_vgtw');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vadd-w-q 00011110uu000001PP1sssss010xxxxx',[HexagonRule]::Plain,4,'if (q{u}) v{x}.w += v{s}.w','LLVM 19.1.7 V6_vaddwq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vadd-w-nq 00011110uu000001PP1sssss101xxxxx',[HexagonRule]::Plain,4,'if (!q{u}) v{x}.w += v{s}.w','LLVM 19.1.7 V6_vaddwnq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vsub-w-q 00011110uu000010PP1sssss000xxxxx',[HexagonRule]::Plain,4,'if (q{u}) v{x}.w -= v{s}.w','LLVM 19.1.7 V6_vsubwq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vsub-w-nq 00011110uu000010PP1sssss011xxxxx',[HexagonRule]::Plain,4,'if (!q{u}) v{x}.w -= v{s}.w','LLVM 19.1.7 V6_vsubwnq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        $i=[HexagonCatalog]::Add($c,'vdeal-h 0001111000000000PP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vdeal(v{s}.h)','LLVM 19.1.7 V6_vdealh')
+        $i=[HexagonCatalog]::Add($c,'vshuff 00011011tttttrrrPP1sssss011ddddd',[HexagonRule]::Shuffle,4,'v{d1}:{d} = vshuff(v{s},v{t},r{r})','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'trap0 0101010000000000PP0iiiii000iii00',[HexagonRule]::Unsigned,4,'trap0(#{i})','PRM');$i.Scale=0;$i.Min=0;$i.Max=255;$i.Message='Trap0 immediate out of range (0..255)'
+        $i=[HexagonCatalog]::Add($c,'pause 0101010001000000PP0iiiii000iii00',[HexagonRule]::Unsigned,4,'pause(#{i})','LLVM test/MC/Hexagon/instructions/system_user.s: pause(#255) = 0x5440DF1C');$i.Scale=0;$i.Min=0;$i.Max=255;$i.Message='Pause immediate out of range (0..255)'
+        $i=[HexagonCatalog]::Add($c,'pcycle 0110111100011110PP000000000ddddd',[HexagonRule]::CounterPair,4,'r{d1}:{d} = pcycle','PRM')
+        $i=[HexagonCatalog]::Add($c,'hwticks 0110100000011110PP000000000ddddd',[HexagonRule]::CounterPair,4,'r{d1}:{d} = c31:30','PRM')
+        $i=[HexagonCatalog]::Add($c,'upcycle 0110100000001110PP000000000ddddd',[HexagonRule]::CounterPair,4,'r{d1}:{d} = upcycle','SDK 6.4.0.2: r7:6 = upcycle -> 0x680EC006; PRM 2.2.9: reads zero unless the RTOS enables user access')
+        $i=[HexagonCatalog]::Add($c,'load-locked 10010010000sssssPP000---000ddddd',[HexagonRule]::Plain,4,'r{d} = memw_locked(r{s})','V73 PRM 80-N2040-53 Rev. AB, Load locked (p. 311)')
+        $i=[HexagonCatalog]::Add($c,'store-locked 10100000101sssssPP-ttttt----00dd',[HexagonRule]::Plain,4,'memw_locked(r{s},p{d}) = r{t}','V73 PRM 80-N2040-53 Rev. AB, Store conditional (p. 312)')
+        $i=[HexagonCatalog]::Add($c,'store-d 10100ii1110sssssPPitttttiiiiiiii',[HexagonRule]::Offset,4,'memd(r{s}+#{Offset}) = r{t1}:{t}','SDK 6.4.0.2');$i.Scale=8;$i.Min=-8192;$i.Max=8184;$i.Pairs='t';$i.Message='Double word offset out of range or unaligned';$i.PairMessage='Store-d source register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'mxclracc 1010011011100000PP00000000010001',[HexagonRule]::Plain,4,'mxclracc','SDK 6.4.0.2 +hmxv73')
+        $i=[HexagonCatalog]::Add($c,'mxclracc.hf 1010011011100000PP00000000010011',[HexagonRule]::Plain,4,'mxclracc.hf','SDK 6.4.0.2 +hmxv73')
+        $i=[HexagonCatalog]::Add($c,'cvt-hf 10100110111sssssPP01101000010000',[HexagonRule]::Registers,4,'cvt.hf = acc(r{s})','SDK 6.4.0.2 +hmxv73');$i.Fields='s';$i.Message='Cvt source register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'cvt-ub 10100110111sssssPP01011100010000',[HexagonRule]::Registers,4,'cvt.ub = acc(r{s})','SDK 6.4.0.2 +hmxv73');$i.Fields='s';$i.Message='Cvt source register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'cvt-ub-sc0 10100110111sssssPP01110000010000',[HexagonRule]::Registers,4,'cvt.ub = acc(r{s}):sc0','SDK 6.4.0.2 +hmxv73');$i.Fields='s';$i.Message='Cvt source register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'cvt-ub-sc1 10100110111sssssPP01110100010000',[HexagonRule]::Registers,4,'cvt.ub = acc(r{s}):sc1','SDK 6.4.0.2 +hmxv73');$i.Fields='s';$i.Message='Cvt source register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'mxmem-cvt 10100110111sssssPP0ttttt00011000',[HexagonRule]::Registers,4,'mxmem(r{s},r{t}) = cvt','SDK 6.4.0.2 +hmxv73');$i.Fields='st';$i.Message='Mxmem-cvt base register out of range (0..31)';$i.Message2='Mxmem-cvt stride register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'mxmem-after-hf 10100110111sssssPP1ttttt00000100',[HexagonRule]::Registers,4,'mxmem(r{s},r{t}):after.hf = acc','SDK 6.4.0.2 +hmxv73');$i.Fields='st';$i.Message='Mxmem-cvt base register out of range (0..31)';$i.Message2='Mxmem-cvt stride register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'mxmem-after-retain-cm-ub 10100110111sssssPP0ttttt00001111',[HexagonRule]::Registers,4,'mxmem(r{s},r{t}):after:retain:cm.ub = acc','SDK 6.4.0.2 +hmxv73');$i.Fields='st';$i.Message='Mxmem-cvt base register out of range (0..31)';$i.Message2='Mxmem-cvt stride register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'bias-mxmem 10010010000sssssPP00001111111111',[HexagonRule]::Registers,4,'bias = mxmem(r{s})','SDK 6.4.0.2 +hmxv73');$i.Fields='s';$i.Message='Bias address register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'bias-mxmem2 10010010000sssssPP00001111111110',[HexagonRule]::Registers,4,'bias = mxmem2(r{s})','SDK 6.4.0.2 +hmxv73');$i.Fields='s';$i.Message='Bias address register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'act-hf 10010010000sssssPP0ttttt11100100',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73; slot 1 of an HMX packet')
+        $i=[HexagonCatalog]::Add($c,'act-ub 10010010000sssssPP0ttttt11101100',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73; slot 1 of an HMX packet')
+        $i=[HexagonCatalog]::Add($c,'act-ub-cm 10010010000sssssPP0ttttt11101101',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73; slot 1 of an HMX packet')
+        $i=[HexagonCatalog]::Add($c,'wt-hf 10010010000uuuuuPP1vvvvv11101111',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73; slot 0 of an HMX packet')
+        $i=[HexagonCatalog]::Add($c,'wt-b 10010010000uuuuuPP1vvvvv11100000',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73; slot 0 of an HMX packet')
+        $i=[HexagonCatalog]::Add($c,'wt-n 10010010000uuuuuPP1vvvvv11100001',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73; slot 0 of an HMX packet')
+        $i=[HexagonCatalog]::Add($c,'act-ub-single 10010010000sssssPP0ttttt11110000',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73 conv forms')
+        $i=[HexagonCatalog]::Add($c,'act-hf-single 10010010000sssssPP0ttttt11111000',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73 conv forms')
+        $i=[HexagonCatalog]::Add($c,'wt-b-deep 10010010000uuuuuPP1vvvvv11101000',[HexagonRule]::Plain,4,'','SDK 6.4.0.2 +hmxv73 conv forms')
+        $i=[HexagonCatalog]::Add($c,'mxmem-after-sat-ub 10100110111sssssPP0ttttt00000100',[HexagonRule]::Registers,4,'mxmem(r{s},r{t}):after:sat.ub = acc','SDK 6.4.0.2 +hmxv73');$i.Fields='st';$i.Message='Mxmem-cvt base register out of range (0..31)';$i.Message2='Mxmem-cvt stride register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'mxmem-after-retain-sat-ub 10100110111sssssPP0ttttt00001100',[HexagonRule]::Registers,4,'mxmem(r{s},r{t}):after:retain:sat.ub = acc','SDK 6.4.0.2 +hmxv73; :retain keeps the accumulator');$i.Fields='st';$i.Message='Mxmem-cvt base register out of range (0..31)';$i.Message2='Mxmem-cvt stride register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'mxmem-after-ub 10100110111sssssPP0ttttt00000110',[HexagonRule]::Registers,4,'mxmem(r{s},r{t}):after.ub = acc','SDK 6.4.0.2 +hmxv73; .ub without :sat wraps modulo 256');$i.Fields='st';$i.Message='Mxmem-cvt base register out of range (0..31)';$i.Message2='Mxmem-cvt stride register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'mxmem-after-retain-ub 10100110111sssssPP0ttttt00001110',[HexagonRule]::Registers,4,'mxmem(r{s},r{t}):after:retain.ub = acc','The :after.ub store with the :retain bit of :after:retain:sat.ub; checked on SM8550 by exact PCM');$i.Fields='st';$i.Message='Mxmem-cvt base register out of range (0..31)';$i.Message2='Mxmem-cvt stride register out of range (0..31)'
+        $i=[HexagonCatalog]::Add($c,'immext 0000iiiiiiiiiiiiPPiiiiiiiiiiiiii',[HexagonRule]::Plain,4,'','SDK 6.4.0.2; first word of got-call')
+        $i=[HexagonCatalog]::Add($c,'add-pc 0110101001001001PP0iiiiii00ddddd',[HexagonRule]::Unsigned,4,'r{d} = add(pc,#{i})','SDK 6.4.0.2');$i.Scale=0;$i.Min=0;$i.Max=63;$i.Message='add(pc) immediate out of range (0..63)'
+        $i=[HexagonCatalog]::Add($c,'callr 01010000101sssssPP00000000000000',[HexagonRule]::Plain,4,'callr r{s}','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'syncht 1010100001000000PP00000000000000',[HexagonRule]::Plain,4,'syncht','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'dccleana 10100000000sssssPP00000000000000',[HexagonRule]::Plain,4,'dccleana(r{s})','LLVM Hexagon system-inst.s')
+        $i=[HexagonCatalog]::Add($c,'dcinva 10100000001sssssPP00000000000000',[HexagonRule]::Plain,4,'dcinva(r{s})','LLVM Hexagon system-inst.s')
+        $i=[HexagonCatalog]::Add($c,'allocframe 1010000010011101PP000iiiiiiiiiii',[HexagonRule]::Frame,4,'allocframe(#{Bytes})','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'dealloc-return 1001011000011110PP00000000011110',[HexagonRule]::Plain,4,'dealloc_return','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'load-d 10010ii1110sssssPPiiiiiiiiiddddd',[HexagonRule]::Offset,4,'r{d1}:{d} = memd(r{s}+#{Offset})','SDK 6.4.0.2');$i.Scale=8;$i.Min=-8192;$i.Max=8184;$i.Pairs='d';$i.Message='Double word offset out of range or unaligned';$i.PairMessage='Load-d destination register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'return 01010010100sssssPP--------------',[HexagonRule]::Return,4,'jumpr r31','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'dmstart 10100110000sssssPP00000000100000',[HexagonRule]::Plain,4,'dmstart(r{s})','SDK 6.4.0.2 user DMA')
+        $i=[HexagonCatalog]::Add($c,'dmlink 10100110000sssssPP0ttttt01000000',[HexagonRule]::Plain,4,'dmlink(r{s},r{t})','SDK 6.4.0.2 user DMA')
+        $i=[HexagonCatalog]::Add($c,'dmwait 1010100000000000PP000000001ddddd',[HexagonRule]::Plain,4,'r{d} = dmwait','SDK 6.4.0.2 user DMA')
+        $i=[HexagonCatalog]::Add($c,'dmpoll 1010100000000000PP000000010ddddd',[HexagonRule]::Plain,4,'r{d} = dmpoll','SDK 6.4.0.2 user DMA')
+        $i=[HexagonCatalog]::Add($c,'release-at 10100000111sssssPP00000000001100',[HexagonRule]::Plain,4,'release(r{s}):at','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'load-ub 10010ii1001sssssPPiiiiiiiiiddddd',[HexagonRule]::Offset,4,'r{d} = memub(r{s}+#{Offset})','SDK 6.4.0.2');$i.Scale=1;$i.Min=-1024;$i.Max=1023;$i.Message='Byte offset out of range'
+        $i=[HexagonCatalog]::Add($c,'store-h 10100ii1010sssssPPitttttiiiiiiii',[HexagonRule]::Offset,4,'memh(r{s}+#{Offset}) = r{t}','SDK 6.4.0.2');$i.Scale=2;$i.Min=-2048;$i.Max=2046;$i.Message='Halfword offset out of range or unaligned'
+        $i=[HexagonCatalog]::Add($c,'max 11010101110sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = max(r{s},r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,4)
+        $i=[HexagonCatalog]::Add($c,'min 11010101101tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'r{d} = min(r{s},r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,4)
+        $i=[HexagonCatalog]::Add($c,'asr-i 10001100000sssssPP0iiiii000ddddd',[HexagonRule]::Unsigned,4,'r{d} = asr(r{s},#{i})','SDK 6.4.0.2');$i.Scale=0;$i.Min=0;$i.Max=31;$i.Message='Word shift out of range'
+        $i=[HexagonCatalog]::Add($c,'label ',[HexagonRule]::Label,0,'','');$c.LabelMark=$i.Index
+        $i=[HexagonCatalog]::Add($c,'endloop0 ',[HexagonRule]::EndLoop,8,'{ r14 = add(r14,#0); r15 = add(r15,#0) }:endloop0','Loop-end packet of preserving adds')
+        $i=[HexagonCatalog]::Add($c,'endloop1 ',[HexagonRule]::EndLoop,12,'{ r13 = add(r13,#0); r14 = add(r14,#0); r15 = add(r15,#0) }:endloop1','Loop-end packet of preserving adds')
+        $i=[HexagonCatalog]::Add($c,'got-call ',[HexagonRule]::GotCall,16,'','{ rd = add(pc,##slot-pc) }; rd = memw(rd); callr rd. Clobbers rd and the caller-saved registers.')
+        $i=[HexagonCatalog]::Add($c,'hmx-pair ',[HexagonRule]::HmxPair,8,'','One packet: activation load (slot 1) then weight load (slot 0), named by form')
+        $i=[HexagonCatalog]::Add($c,'mxmpy-fp16 ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-hf';$i.Wt='wt-hf'
+        $i=[HexagonCatalog]::Add($c,'mxmpy-w8a8 ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-ub';$i.Wt='wt-b'
+        $i=[HexagonCatalog]::Add($c,'mxmpy-w4a8 ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-ub';$i.Wt='wt-n'
+        $i=[HexagonCatalog]::Add($c,'mxmpy-w8a8-cm ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-ub-cm';$i.Wt='wt-b'
+        $i=[HexagonCatalog]::Add($c,'mxmpy-w4a8-cm ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-ub-cm';$i.Wt='wt-n'
+        [HexagonCatalog]::Finish($c)
+        return $c
+    }
+}
+# One instruction of a program. Present has a bit for each field that was given: a zero that was given is not an absent one.
+class HexagonStep {
+    [int]$Op
+    [int]$d
+    [int]$s
+    [int]$t
+    [int]$u
+    [int]$x
+    [int]$e
+    [int]$r
+    [int]$v
+    # 1 goes on in the same packet, 2 starts a loop-end packet of address steps.
+    [int]$Pack
+    [int]$CallPart
+    [int]$Present
+    [long]$i
+    [long]$Offset
+    [long]$Bytes
+    [string]$Name
+    [string]$Label
+    [string]$Import
+    [string]$Act
+    [string]$Wt
+    [string]$CallTo
+    # An address in a ring of buffers: the first buffer, how many there are and the bytes of each.
+    [long[]]$Ring
+    [bool]$New
+    static [int] Field([string]$Name){
+        if($Name.Length -eq 1){
+            [int]$key=[int]$Name.get_Chars(0)
+            if($key -eq 100){return 0}
+            if($key -eq 115){return 1}
+            if($key -eq 116){return 2}
+            if($key -eq 117){return 3}
+            if($key -eq 120){return 4}
+            if($key -eq 101){return 5}
+            if($key -eq 114){return 6}
+            if($key -eq 118){return 7}
+            if($key -eq 105){return 8}
+            return -1
+        }
+        # The other fields in order, from 9 on.
+        [string]$fields=' Offset Bytes Pack Name Label Import Act Wt CallTo CallPart Ring New Op ';[int]$at=$fields.IndexOf(' '+$Name+' ',[StringComparison]::Ordinal)
+        if($at -ge 0){[int]$field=9;for([int]$k=1;$k -le $at;$k++){if($fields.get_Chars($k) -eq ' '){$field++}};return $field}
+        return -1
+    }
+    static [bool] Has([HexagonStep]$step,[int]$Field){return ($step.Present -band (1 -shl $Field)) -ne 0}
+    # The register field that a letter names.
+    static [int] Register([HexagonStep]$step,[int]$letter){
+        if($letter -eq 100){return $step.d}
+        if($letter -eq 115){return $step.s}
+        if($letter -eq 116){return $step.t}
+        if($letter -eq 117){return $step.u}
+        if($letter -eq 120){return $step.x}
+        if($letter -eq 101){return $step.e}
+        if($letter -eq 114){return $step.r}
+        if($letter -eq 118){return $step.v}
+        throw [ArgumentException]::new('Unknown register field')
+    }
+    static [HexagonStep] Copy([HexagonStep]$from){
+        [HexagonStep]$to=[HexagonStep]::new()
+        $to.Op=$from.Op;$to.d=$from.d;$to.s=$from.s;$to.t=$from.t;$to.u=$from.u;$to.x=$from.x;$to.e=$from.e;$to.r=$from.r;$to.v=$from.v
+        $to.Pack=$from.Pack;$to.CallPart=$from.CallPart;$to.Present=$from.Present;$to.i=$from.i;$to.Offset=$from.Offset;$to.Bytes=$from.Bytes
+        $to.Name=$from.Name;$to.Label=$from.Label;$to.Import=$from.Import;$to.Act=$from.Act;$to.Wt=$from.Wt;$to.CallTo=$from.CallTo;$to.Ring=$from.Ring;$to.New=$from.New
+        return $to
+    }
+    static [HexagonStep] Immediate([HexagonCatalog]$catalog,[string]$Op,[int]$x,[long]$value){
+        [HexagonStep]$step=[HexagonStep]::new();$step.Op=[HexagonCatalog]::Find($catalog,$Op).Index;$step.x=$x;$step.i=$value;$step.Present=(1 -shl 4) -bor (1 -shl 8);return $step
+    }
+    static [HexagonStep] Three([HexagonCatalog]$catalog,[string]$Op,[int]$d,[int]$s,[int]$t){
+        [HexagonStep]$step=[HexagonStep]::new();$step.Op=[HexagonCatalog]::Find($catalog,$Op).Index;$step.d=$d;$step.s=$s;$step.t=$t;$step.Present=7;return $step
+    }
+    static [HexagonStep] Load([HexagonCatalog]$catalog,[int]$d,[int]$s,[long]$Offset){
+        [HexagonStep]$step=[HexagonStep]::new();$step.Op=$catalog.LoadWord;$step.d=$d;$step.s=$s;$step.Offset=$Offset;$step.Present=3 -bor (1 -shl 9);return $step
+    }
+    static [HexagonStep] Store([HexagonCatalog]$catalog,[int]$s,[int]$t,[long]$Offset){
+        [HexagonStep]$step=[HexagonStep]::new();$step.Op=[HexagonCatalog]::Find($catalog,'store').Index;$step.s=$s;$step.t=$t;$step.Offset=$Offset;$step.Present=6 -bor (1 -shl 9);return $step
+    }
+    static [HexagonStep] AddImmediate([HexagonCatalog]$catalog,[int]$d,[int]$s,[long]$value){
+        [HexagonStep]$step=[HexagonStep]::new();$step.Op=[HexagonCatalog]::Find($catalog,'addi').Index;$step.d=$d;$step.s=$s;$step.i=$value;$step.Present=3 -bor (1 -shl 8);return $step
+    }
+    static [Exception] Invalid([int]$at,[string]$Op,[string]$Field){return [ArgumentException]::new('Step '+[Convert]::ToString($at)+' Op='+$Op+' field='+$Field+': not a value that this field takes')}
+    static [bool] IsWhole([object]$raw){return $raw -is [int] -or $raw -is [long]}
+    static [long] Whole([object]$raw){if($raw -is [int]){return [long][int]$raw};return [long]$raw}
+    # Steps from tables, for code that writes them as @{Op='add';d=1;s=2;t=3}. A field that is not known, or a value of another
+    # kind, stops here.
+    static [HexagonStep[]] FromTables([HexagonCatalog]$catalog,[Collections.IList]$Source){
+        [HexagonStep[]]$result=[HexagonStep[]]::new($Source.Count)
+        for([int]$at=0;$at -lt $Source.Count;$at++){
+            [hashtable]$table=[hashtable]$Source.get_Item($at)
+            if($null -eq $table){throw [HexagonStep]::Invalid($at,'<missing>','<step>')}
+            $result[$at]=[HexagonStep]::FromTable($catalog,$table,$at)
+        }
+        return $result
+    }
+    static [HexagonStep] FromTable([HexagonCatalog]$catalog,[hashtable]$table,[int]$at){
+        [HexagonStep]$step=[HexagonStep]::new();[string]$operation='<missing>'
+        [object]$rawOp=$table.get_Item('Op');if($rawOp -is [string]){$operation=[string]$rawOp}else{throw [HexagonStep]::Invalid($at,$operation,'Op')}
+        $step.Op=[HexagonCatalog]::Find($catalog,$operation).Index
+        [Collections.IDictionaryEnumerator]$pairs=$table.GetEnumerator()
+        while($pairs.MoveNext()){
+            [object]$rawKey=$pairs.get_Key();if(!($rawKey -is [string])){throw [HexagonStep]::Invalid($at,$operation,'<key>')}
+            [string]$key=[string]$rawKey;[int]$field=[HexagonStep]::Field($key);[object]$raw=$pairs.get_Value()
+            if($field -eq 21){continue}
+            if($field -lt 0 -or $null -eq $raw){throw [HexagonStep]::Invalid($at,$operation,$key)}
+            if($field -le 11 -or $field -eq 18){
+                [long]$number=0L
+                if($raw -is [bool] -and $field -eq 18){if([bool]$raw){$number=1L}}
+                elseif([HexagonStep]::IsWhole($raw)){$number=[HexagonStep]::Whole($raw)}else{throw [HexagonStep]::Invalid($at,$operation,$key)}
+                [HexagonStep]::SetNumber($step,$field,$number)
+            }elseif($field -le 17){
+                if(!($raw -is [string])){throw [HexagonStep]::Invalid($at,$operation,$key)}
+                [HexagonStep]::SetText($step,$field,[string]$raw)
+            }elseif($field -eq 19){
+                if(!($raw -is [hashtable])){throw [HexagonStep]::Invalid($at,$operation,$key)}
+                [hashtable]$places=[hashtable]$raw;[long[]]$three=[long[]]::new(3)
+                $three[0]=[HexagonStep]::Whole($places.get_Item('Base'));$three[1]=[HexagonStep]::Whole($places.get_Item('Slots'));$three[2]=[HexagonStep]::Whole($places.get_Item('SlotBytes'))
+                $step.Ring=$three
+            }else{if($raw -is [bool]){$step.New=[bool]$raw}else{$step.New=[HexagonStep]::Whole($raw) -ne 0L}}
+            $step.Present=$step.Present -bor (1 -shl $field)
+        }
+        return $step
+    }
+    static [void] SetNumber([HexagonStep]$step,[int]$field,[long]$number){
+        if($field -eq 8){$step.i=$number;return}
+        if($field -eq 9){$step.Offset=$number;return}
+        if($field -eq 10){$step.Bytes=$number;return}
+        [int]$small=[int]$number
+        if($field -eq 0){$step.d=$small}
+        elseif($field -eq 1){$step.s=$small}
+        elseif($field -eq 2){$step.t=$small}
+        elseif($field -eq 3){$step.u=$small}
+        elseif($field -eq 4){$step.x=$small}
+        elseif($field -eq 5){$step.e=$small}
+        elseif($field -eq 6){$step.r=$small}
+        elseif($field -eq 7){$step.v=$small}
+        elseif($field -eq 11){$step.Pack=$small}
+        elseif($field -eq 18){$step.CallPart=$small}
+        else{throw [ArgumentOutOfRangeException]::new('field')}
+    }
+    static [long] GetNumber([HexagonStep]$step,[int]$field){
+        if($field -eq 0){return $step.d}
+        if($field -eq 1){return $step.s}
+        if($field -eq 2){return $step.t}
+        if($field -eq 3){return $step.u}
+        if($field -eq 4){return $step.x}
+        if($field -eq 5){return $step.e}
+        if($field -eq 6){return $step.r}
+        if($field -eq 7){return $step.v}
+        if($field -eq 8){return $step.i}
+        if($field -eq 9){return $step.Offset}
+        if($field -eq 10){return $step.Bytes}
+        if($field -eq 11){return $step.Pack}
+        if($field -eq 18){return $step.CallPart}
+        throw [ArgumentOutOfRangeException]::new('field')
+    }
+    static [void] SetText([HexagonStep]$step,[int]$field,[string]$text){
+        if($field -eq 12){$step.Name=$text}
+        elseif($field -eq 13){$step.Label=$text}
+        elseif($field -eq 14){$step.Import=$text}
+        elseif($field -eq 15){$step.Act=$text}
+        elseif($field -eq 16){$step.Wt=$text}
+        elseif($field -eq 17){$step.CallTo=$text}
+        else{throw [ArgumentOutOfRangeException]::new('field')}
+    }
+    static [string] GetText([HexagonStep]$step,[int]$field){
+        if($field -eq 12){return $step.Name}
+        if($field -eq 13){return $step.Label}
+        if($field -eq 14){return $step.Import}
+        if($field -eq 15){return $step.Act}
+        if($field -eq 16){return $step.Wt}
+        if($field -eq 17){return $step.CallTo}
+        throw [ArgumentOutOfRangeException]::new('field')
+    }
+    # Steps in a file, for a program that another process wrote part of. The reader wants the same table of instructions.
+    static [void] Write([HexagonCatalog]$catalog,[string]$Path,[HexagonStep[]]$Steps){
+        [IO.BinaryWriter]$to=[IO.BinaryWriter]::new([IO.BufferedStream]::new([IO.File]::Create($Path),1048576))
+        try{
+            $to.Write([int]0x50455448);$to.Write([int]$catalog.All.Count);$to.Write([int]$Steps.Length)
+            for([int]$at=0;$at -lt $Steps.Length;$at++){
+                [HexagonStep]$step=$Steps[$at];$to.Write([byte]$step.Op);$to.Write([int]$step.Present)
+                for([int]$field=0;$field -le 20;$field++){
+                    if(($step.Present -band (1 -shl $field)) -eq 0){continue}
+                    if($field -eq 8 -or $field -eq 9 -or $field -eq 10){$to.Write([long][HexagonStep]::GetNumber($step,$field))}
+                    elseif($field -lt 8 -or $field -eq 11 -or $field -eq 18){$to.Write([byte][HexagonStep]::GetNumber($step,$field))}
+                    elseif($field -le 17){$to.Write([string][HexagonStep]::GetText($step,$field))}
+                    elseif($field -eq 19){for([int]$k=0;$k -lt 3;$k++){$to.Write([long]$step.Ring[$k])}}
+                    else{$to.Write([bool]$step.New)}
+                }
+            }
+        }finally{$to.Dispose()}
+    }
+    static [HexagonStep[]] Read([HexagonCatalog]$catalog,[string]$Path){
+        [IO.BinaryReader]$from=[IO.BinaryReader]::new([IO.MemoryStream]::new([IO.File]::ReadAllBytes($Path)))
+        if($from.ReadInt32() -ne 0x50455448 -or $from.ReadInt32() -ne $catalog.All.Count){throw [IO.InvalidDataException]::new($Path+' holds no steps of this table.')}
+        [HexagonStep[]]$steps=[HexagonStep[]]::new($from.ReadInt32())
+        for([int]$at=0;$at -lt $steps.Length;$at++){
+            [HexagonStep]$step=[HexagonStep]::new();$step.Op=[int]$from.ReadByte();$step.Present=$from.ReadInt32()
+            for([int]$field=0;$field -le 20;$field++){
+                if(($step.Present -band (1 -shl $field)) -eq 0){continue}
+                if($field -eq 8 -or $field -eq 9 -or $field -eq 10){[HexagonStep]::SetNumber($step,$field,$from.ReadInt64())}
+                elseif($field -lt 8 -or $field -eq 11 -or $field -eq 18){[HexagonStep]::SetNumber($step,$field,[long]$from.ReadByte())}
+                elseif($field -le 17){[HexagonStep]::SetText($step,$field,$from.ReadString())}
+                elseif($field -eq 19){[long[]]$three=[long[]]::new(3);for([int]$k=0;$k -lt 3;$k++){$three[$k]=$from.ReadInt64()};$step.Ring=$three}
+                else{$step.New=$from.ReadBoolean()}
+            }
+            $steps[$at]=$step
+        }
+        return $steps
+    }
+}
+# How packets are made. A caller that wants what an older build had says so here and nowhere else.
+class HexagonPacketOptions {
+    # At most so many instructions in a packet.
+    [int]$Limit=4
+    # The sets of instructions that may share packets (HexagonInstruction.Group); all others stand alone.
+    [int]$Groups=1
+    # Waits for results: a vector read early (by a multiply or a shift) stands Early packets after its producer, one read late
+    # Late packets. V73 itineraries (LLVM HexagonDepIICHVX.td) give HVX results at stage 9, multiplies and shifts read at stage
+    # 5, ALU operations and accumulators at 7, and one thread issues an HVX packet every 2 cycles.
+    [bool]$Latency
+    [int]$Early=2
+    [int]$Late=1
+    static [HexagonPacketOptions] Create([int]$Limit,[int]$Groups,[bool]$Latency){
+        if($Limit -lt 1 -or $Limit -gt 4){throw [ArgumentOutOfRangeException]::new('Limit')}
+        [HexagonPacketOptions]$options=[HexagonPacketOptions]::new();$options.Limit=$Limit;$options.Groups=$Groups;$options.Latency=$Latency;return $options
+    }
+}
+# Packets for straight-line code. Each instruction joins the earliest packet that follows every packet writing a register it reads
+# or writes (a packet reads its registers before writing them, so one instruction may write what another in the same packet
+# reads); loads and stores keep their order around stores. A packet has one vector load, one vector store, one shift, a multiply
+# that takes both multiply pipes, four HVX pipes in all, and a slot for each instruction, given most constrained first, highest
+# slot first, and written slot 3 first. Labels and any other operation end a run and stay single; a branch ends one and may share
+# the last packet.
+class HexagonPackets {
+    # The new order: Order has the old place of each step, Join is 1 where the packet goes on.
+    [int[]]$Order
+    [int[]]$Join
+    [int]$Count
+    static [HexagonPackets] Plan([HexagonCatalog]$catalog,[HexagonStep[]]$Steps,[HexagonPacketOptions]$Options){
+        [HexagonPackets]$plan=[HexagonPackets]::new();$plan.Order=[int[]]::new($Steps.Length);$plan.Join=[int[]]::new($Steps.Length)
+        [int]$from=0
+        for([int]$at=0;$at -lt $Steps.Length;$at++){
+            [HexagonInstruction]$one=$catalog.All.get_Item($Steps[$at].Op)
+            if(($one.Group -band $Options.Groups) -ne 0 -and ($Steps[$at].Present -band 2048) -eq 0){
+                if($one.Issue -eq [HexagonIssue]::Jump){[HexagonPackets]::Run($catalog,$Steps,$from,$at+1-$from,$Options,$plan);$from=$at+1}
+            }else{
+                [HexagonPackets]::Run($catalog,$Steps,$from,$at-$from,$Options,$plan);$from=$at+1
+                $plan.Order[$plan.Count]=$at;$plan.Count=$plan.Count+1
+            }
+        }
+        [HexagonPackets]::Run($catalog,$Steps,$from,$Steps.Length-$from,$Options,$plan)
+        return $plan
+    }
+    static [HexagonStep[]] Group([HexagonCatalog]$catalog,[HexagonStep[]]$Steps,[HexagonPacketOptions]$Options){
+        [HexagonPackets]$plan=[HexagonPackets]::Plan($catalog,$Steps,$Options);[HexagonStep[]]$result=[HexagonStep[]]::new($Steps.Length)
+        for([int]$at=0;$at -lt $result.Length;$at++){
+            [HexagonStep]$step=$Steps[$plan.Order[$at]]
+            if($plan.Join[$at] -ne 0){$step=[HexagonStep]::Copy($step);$step.Pack=1;$step.Present=$step.Present -bor 2048}
+            $result[$at]=$step
+        }
+        return $result
+    }
+    static [void] Run([HexagonCatalog]$catalog,[HexagonStep[]]$Steps,[int]$first,[int]$n,[HexagonPacketOptions]$Options,[HexagonPackets]$plan){
+        if($n -eq 0){return}
+        # For each packet its members (four at most) and how many it has of each kind.
+        [int]$room=2*$n+2;[int[]]$size=[int[]]::new($room);[int[]]$tally=[int[]]::new(9*$room);[int[]]$member=[int[]]::new(4*$room);[int]$packets=0
+        [int[]]$kindOf=[int[]]::new($n);[int[]]$slotOf=[int[]]::new($n);[int[]]$trial=[int[]]::new(4)
+        [int[]]$lastWrite=[int[]]::new(72);[int[]]$lastRead=[int[]]::new(72);[bool[]]$fromVector=[bool[]]::new(72);[int]$lastStore=-1;[int]$lastLoad=-1
+        for([int]$k=0;$k -lt 72;$k++){$lastWrite[$k]=-1;$lastRead[$k]=-1}
+        for([int]$x=0;$x -lt $n;$x++){
+            [HexagonStep]$step=$Steps[$first+$x];[HexagonInstruction]$one=$catalog.All.get_Item($step.Op);[int]$kind=[int]$one.Issue;$kindOf[$x]=$kind
+            [int]$at=0;[bool]$early=$Options.Latency -and ($kind -eq 3 -or $kind -eq 2)
+            for([int]$k=0;$k -lt $one.Operands.Length;$k++){
+                [HexagonOperand]$operand=$one.Operands[$k];[int]$register=[HexagonPackets]::Number($step,$operand)
+                if($operand.Reads -and $lastWrite[$register] -ge 0){
+                    [int]$gap=1
+                    if($Options.Latency -and $register -ge 32 -and $register -lt 64 -and $fromVector[$register]){
+                        $gap=$Options.Late;if($early -and ![HexagonPackets]::Writes($step,$one,$register)){$gap=$Options.Early}
+                    }
+                    if($lastWrite[$register]+$gap -gt $at){$at=$lastWrite[$register]+$gap}
+                }
+                if($operand.Writes){
+                    if($lastWrite[$register] -ge 0 -and $lastWrite[$register]+1 -gt $at){$at=$lastWrite[$register]+1}
+                    if($lastRead[$register] -gt $at){$at=$lastRead[$register]}
+                }
+            }
+            if(($kind -eq 0 -or $kind -eq 5) -and $lastStore+1 -gt $at){$at=$lastStore+1}
+            if($kind -eq 7 -and $packets-1 -gt $at){$at=$packets-1}
+            if($kind -eq 1 -or $kind -eq 6){if($lastStore+1 -gt $at){$at=$lastStore+1};if($lastLoad+1 -gt $at){$at=$lastLoad+1}}
+            while($true){
+                if($at -ge $packets){$packets=$at+1}
+                [int]$have=$size[$at];[int]$base=9*$at
+                [bool]$fits=$have -lt $Options.Limit -and ($kind -gt 3 -or $tally[$base+$kind] -eq 0)
+                if($fits){
+                    [int]$pipes=$tally[$base+4]+$tally[$base+2]+2*$tally[$base+3]
+                    if($kind -eq 4 -or $kind -eq 2){$pipes++}elseif($kind -eq 3){$pipes+=2}
+                    $fits=$pipes -le 4
+                }
+                if($fits){
+                    # Slots as the SDK assembler gives them: most constrained first in program order, loads and stores the lowest
+                    # free slot, the rest the highest.
+                    [int]$free=15;$member[4*$at+$have]=$x
+                    for([int]$choices=1;$choices -le 4 -and $fits;$choices++){
+                        for([int]$m=0;$m -le $have;$m++){
+                            [int]$y=$member[4*$at+$m];[HexagonInstruction]$other=$catalog.All.get_Item($Steps[$first+$y].Op);if($other.SlotCount -ne $choices){continue}
+                            [int]$open=$other.Slots -band $free;if($open -eq 0){$fits=$false;break}
+                            [int]$ky=$kindOf[$y];[int]$slot=0
+                            if($ky -le 1 -or $ky -eq 5 -or $ky -eq 6){while(($open -band (1 -shl $slot)) -eq 0){$slot++}}
+                            else{$slot=3;while(($open -band (1 -shl $slot)) -eq 0){$slot--}}
+                            $free=$free -bxor (1 -shl $slot);$trial[$m]=$slot
+                        }
+                    }
+                    if($fits){for([int]$m=0;$m -le $have;$m++){$slotOf[$member[4*$at+$m]]=$trial[$m]};break}
+                }
+                $at++
+            }
+            $size[$at]=$size[$at]+1;$tally[9*$at+$kind]=$tally[9*$at+$kind]+1
+            for([int]$k=0;$k -lt $one.Operands.Length;$k++){
+                [HexagonOperand]$operand=$one.Operands[$k];[int]$register=[HexagonPackets]::Number($step,$operand)
+                if($operand.Reads -and $at -gt $lastRead[$register]){$lastRead[$register]=$at}
+                if($operand.Writes){$lastWrite[$register]=$at;$fromVector[$register]=$kind -ne 8}
+            }
+            if(($kind -eq 1 -or $kind -eq 6) -and $at -gt $lastStore){$lastStore=$at}
+            if(($kind -eq 0 -or $kind -eq 5) -and $at -gt $lastLoad){$lastLoad=$at}
+        }
+        for([int]$q=0;$q -lt $packets;$q++){
+            [int]$left=$size[$q]
+            for([int]$slot=3;$slot -ge 0;$slot--){
+                for([int]$m=0;$m -lt $size[$q];$m++){
+                    [int]$y=$member[4*$q+$m];if($slotOf[$y] -ne $slot){continue}
+                    $left--;$plan.Order[$plan.Count]=$first+$y;if($left -gt 0){$plan.Join[$plan.Count]=1};$plan.Count=$plan.Count+1
+                }
+            }
+        }
+    }
+    static [int] Number([HexagonStep]$step,[HexagonOperand]$operand){
+        if($operand.Field -eq 0){return $operand.Base}
+        return $operand.Base+[HexagonStep]::Register($step,$operand.Field)
+    }
+    static [bool] Writes([HexagonStep]$step,[HexagonInstruction]$one,[int]$register){
+        for([int]$k=0;$k -lt $one.Operands.Length;$k++){if($one.Operands[$k].Writes -and [HexagonPackets]::Number($step,$one.Operands[$k]) -eq $register){return $true}}
+        return $false
+    }
+}
+class HexagonLayout {
+    [long[]]$At
+    [long]$Size
+    [Collections.Generic.Dictionary[string,long]]$Labels
+    [string[]]$Imports
+    static [HexagonLayout] Create([HexagonCatalog]$catalog,[HexagonStep[]]$Steps){
+        [HexagonLayout]$layout=[HexagonLayout]::new();$layout.At=[long[]]::new($Steps.Length+1);[long]$pc=0L
+        $layout.Labels=[Collections.Generic.Dictionary[string,long]]::new([StringComparer]::OrdinalIgnoreCase)
+        [Collections.Generic.List[string]]$wanted=[Collections.Generic.List[string]]::new()
+        for([int]$n=0;$n -lt $Steps.Length;$n++){
+            [HexagonStep]$step=$Steps[$n];[HexagonInstruction]$one=$catalog.All.get_Item($step.Op);$layout.At[$n]=$pc
+            if($one.Rule -eq [HexagonRule]::Label){if(!$layout.Labels.TryAdd($step.Name,$pc)){throw [ArgumentException]::new('Duplicate label '+$step.Name)}}
+            if(![string]::IsNullOrEmpty($step.Import) -and !$wanted.Contains($step.Import)){$wanted.Add($step.Import)}
+            $pc+=$one.Bytes
+        }
+        $layout.At[$Steps.Length]=$pc;$layout.Size=$pc;$layout.Imports=$wanted.ToArray()
+        return $layout
+    }
+}
+class HexagonEncoder {
+    [HexagonCatalog]$Catalog
+    # The fields of the word being made, by letter.
+    hidden [long[]]$Values=[long[]]::new(128)
+    hidden [bool[]]$Given=[bool[]]::new(128)
+    hidden [HexagonInstruction]$ImmediateExtend
+    hidden [HexagonInstruction]$AddPc
+    hidden [HexagonInstruction]$LoadWord
+    hidden [HexagonInstruction]$CallRegister
+    hidden [HexagonInstruction]$AddImmediate
+    static [HexagonEncoder] Create([HexagonCatalog]$catalog){
+        [HexagonEncoder]$encoder=[HexagonEncoder]::new();$encoder.Catalog=$catalog
+        $encoder.ImmediateExtend=[HexagonCatalog]::Find($catalog,'immext');$encoder.AddPc=[HexagonCatalog]::Find($catalog,'add-pc');$encoder.LoadWord=$catalog.All.get_Item($catalog.LoadWord)
+        $encoder.CallRegister=[HexagonCatalog]::Find($catalog,'callr');$encoder.AddImmediate=[HexagonCatalog]::Find($catalog,'addi')
+        return $encoder
+    }
+    static [void] Clear([HexagonEncoder]$encoder,[long]$parse){[Array]::Clear($encoder.Given,0,128);[HexagonEncoder]::Set($encoder,80,$parse)}
+    static [void] Set([HexagonEncoder]$encoder,[int]$letter,[long]$value){$encoder.Values[$letter]=$value;$encoder.Given[$letter]=$true}
+    # Makes the word, reads it back by the whole table and wants the same instruction and the same fields.
+    static [void] Word([HexagonEncoder]$encoder,[HexagonInstruction]$one,[byte[]]$Image,[int]$At){
+        if($one.Pattern.Length -eq 0){throw [ArgumentException]::new('Invalid instruction form: '+$one.Name)}
+        [long[]]$numbers=$encoder.Values
+        for([int]$k=0;$k -lt $one.Letters.Length;$k++){
+            [int]$letter=$one.Letters[$k]
+            if(!$encoder.Given[$letter]){throw [ArgumentException]::new('Missing '+$one.Name+' field '+[Convert]::ToString([char]$letter))}
+            if($numbers[$letter] -lt 0L -or $numbers[$letter] -ge (1L -shl $one.Widths[$k])){throw [ArgumentOutOfRangeException]::new($one.Name+' field '+[Convert]::ToString([char]$letter)+' out of range')}
+        }
+        [long]$word=$one.Bits
+        # The last bit of a field stands lowest: go backwards and take the field's bits from its low end.
+        [int[]]$letterAt=$one.BitLetter;[int[]]$shiftAt=$one.BitShift
+        for([int]$bit=$letterAt.Length-1;$bit -ge 0;$bit--){
+            [int]$letter=$letterAt[$bit]
+            $word=$word -bor (($numbers[$letter] -band 1L) -shl $shiftAt[$bit]);$numbers[$letter]=$numbers[$letter] -shr 1
+        }
+        [HexagonInstruction]$read=[HexagonEncoder]::Find($encoder.Catalog,$word)
+        if(![object]::ReferenceEquals($read,$one)){throw [InvalidOperationException]::new('Instruction decoded to a different operation: '+$one.Name)}
+        $Image[$At]=[byte]($word -band 255L);$Image[$At+1]=[byte](($word -shr 8) -band 255L);$Image[$At+2]=[byte](($word -shr 16) -band 255L);$Image[$At+3]=[byte](($word -shr 24) -band 255L)
+    }
+    static [HexagonInstruction] Find([HexagonCatalog]$catalog,[long]$word){
+        [HexagonInstruction[]]$order=$catalog.Decode
+        for([int]$k=0;$k -lt $order.Length;$k++){if(($word -band $order[$k].Mask) -eq $order[$k].Bits){return $order[$k]}}
+        throw [NotSupportedException]::new('Unknown Hexagon instruction 0x'+$word.ToString('X8'))
+    }
+    static [void] RequirePairs([HexagonStep]$step,[string]$Fields,[string]$Message){
+        for([int]$at=0;$at -lt $Fields.Length;$at++){
+            [int]$value=[HexagonStep]::Register($step,[int]$Fields.get_Chars($at))
+            if($value%2 -ne 0 -or $value -lt 0 -or $value -gt 30){throw [ArgumentException]::new($Message)}
+        }
+    }
+    static [void] RequireRegister([long]$value,[int]$Last,[string]$Message){if($value -lt 0L -or $value -gt $Last){throw [ArgumentException]::new($Message)}}
+    static [void] Packet([HexagonEncoder]$encoder,[string]$Act,[string]$Wt,[HexagonStep]$step,[byte[]]$Image,[int]$At){
+        [HexagonEncoder]::Clear($encoder,1L);[HexagonEncoder]::Set($encoder,115,$step.s);[HexagonEncoder]::Set($encoder,116,$step.t)
+        [HexagonEncoder]::Word($encoder,[HexagonCatalog]::Find($encoder.Catalog,$Act),$Image,$At)
+        [HexagonEncoder]::Clear($encoder,3L);[HexagonEncoder]::Set($encoder,117,$step.u);[HexagonEncoder]::Set($encoder,118,$step.v)
+        [HexagonEncoder]::Word($encoder,[HexagonCatalog]::Find($encoder.Catalog,$Wt),$Image,$At+4)
+    }
+    static [long] Low([long]$value,[int]$width){return $value -band ((1L -shl $width)-1L)}
+    static [void] Instruction([HexagonEncoder]$encoder,[HexagonStep]$step,[HexagonInstruction]$one,[long]$Pc,[long]$Target,[byte[]]$Image,[int]$At){
+        [HexagonRule]$rule=$one.Rule
+        if($rule -eq [HexagonRule]::Label){return}
+        # Pack 1 goes on with a packet. Pack 2 starts a loop-0 end packet of independent scalar pointer advances.
+        [long]$parse=3L
+        if($step.Pack -eq 2){if($one.Index -ne $encoder.AddImmediate.Index){throw [ArgumentException]::new('A loop-0 pointer packet must start with addi.')};$parse=2L}
+        elseif($step.Pack -ne 0){$parse=1L}
+        [HexagonEncoder]::Clear($encoder,$parse);[int]$present=$step.Present
+        if(($present -band 1) -ne 0){[HexagonEncoder]::Set($encoder,100,$step.d)}
+        if(($present -band 2) -ne 0){[HexagonEncoder]::Set($encoder,115,$step.s)}
+        if(($present -band 4) -ne 0){[HexagonEncoder]::Set($encoder,116,$step.t)}
+        if(($present -band 8) -ne 0){[HexagonEncoder]::Set($encoder,117,$step.u)}
+        if(($present -band 16) -ne 0){[HexagonEncoder]::Set($encoder,120,$step.x)}
+        if(($present -band 32) -ne 0){[HexagonEncoder]::Set($encoder,101,$step.e)}
+        if($rule -eq [HexagonRule]::Plain){}
+        elseif($rule -eq [HexagonRule]::Raw){[HexagonEncoder]::Set($encoder,105,$step.i)}
+        elseif($rule -eq [HexagonRule]::Offset){
+            if($step.Offset%$one.Scale -ne 0L -or $step.Offset -lt $one.Min -or $step.Offset -gt $one.Max){throw [ArgumentException]::new($one.Message)}
+            if($one.Pairs.Length -gt 0){[HexagonEncoder]::RequirePairs($step,$one.Pairs,$one.PairMessage);[HexagonEncoder]::Set($encoder,115,$step.s);if($one.Pairs -ceq 't'){[HexagonEncoder]::Set($encoder,116,$step.t)}}
+            [HexagonEncoder]::Set($encoder,105,[HexagonEncoder]::Low([long]($step.Offset/$one.Scale),11))
+        }
+        elseif($rule -eq [HexagonRule]::Signed16){
+            if($step.i -lt -32768L -or $step.i -gt 32767L){throw [ArgumentException]::new('Signed immediate out of range')}
+            [HexagonEncoder]::Set($encoder,105,$step.i -band 65535L)
+        }
+        elseif($rule -eq [HexagonRule]::Unsigned){
+            if($step.i -lt $one.Min -or $step.i -gt $one.Max){throw [ArgumentException]::new($one.Message)}
+            [HexagonEncoder]::Set($encoder,105,$step.i)
+        }
+        elseif($rule -eq [HexagonRule]::Pairs){[HexagonEncoder]::RequirePairs($step,$one.Pairs,$one.Message)}
+        elseif($rule -eq [HexagonRule]::PairShift){
+            [HexagonEncoder]::RequirePairs($step,$one.Pairs,$one.Message)
+            if($step.i -lt $one.Min -or $step.i -gt $one.Max){throw [ArgumentException]::new('Double-word shift out of range')}
+            [HexagonEncoder]::Set($encoder,105,$step.i)
+        }
+        elseif($rule -eq [HexagonRule]::Branch){
+            [long]$delta=$Target-$Pc
+            if($one.Name -ceq 'call-direct'){
+                if($delta%4L -ne 0L -or $delta -lt -8388608L -or $delta -gt 8388604L){throw [ArgumentException]::new('Direct call out of range')}
+                [HexagonEncoder]::Set($encoder,105,[HexagonEncoder]::Low([long]($delta/4L),22))
+            }else{
+                if($delta%4L -ne 0L -or $delta -lt -65536L -or $delta -gt 65532L){throw [ArgumentException]::new('Branch out of range')}
+                [HexagonEncoder]::Set($encoder,105,[HexagonEncoder]::Low([long]($delta/4L),15))
+            }
+        }
+        elseif($rule -eq [HexagonRule]::LoopStart){
+            [long]$delta=$Target-$Pc
+            if($delta%4L -ne 0L -or $delta -lt -256L -or $delta -gt 252L){throw [ArgumentException]::new('Hardware loop start out of range or unaligned')}
+            [HexagonEncoder]::Set($encoder,105,[HexagonEncoder]::Low([long]($delta/4L),7))
+        }
+        elseif($rule -eq [HexagonRule]::EndLoop){
+            # The loop-end packet that the processor wants, made of adds that change nothing: two words for loop 0, three for loop 1.
+            [int]$words=[int]($one.Bytes/4)
+            for([int]$k=0;$k -lt $words;$k++){
+                [long]$bits=1L;if($k -eq $words-1){$bits=3L}elseif($k -eq $words-2){$bits=2L}
+                [HexagonEncoder]::Clear($encoder,$bits);[long]$register=16-$words+$k
+                [HexagonEncoder]::Set($encoder,115,$register);[HexagonEncoder]::Set($encoder,100,$register);[HexagonEncoder]::Set($encoder,105,0L)
+                [HexagonEncoder]::Word($encoder,$encoder.AddImmediate,$Image,$At+4*$k)
+            }
+            return
+        }
+        elseif($rule -eq [HexagonRule]::VectorOffset -or $rule -eq [HexagonRule]::VectorPost){
+            [long]$vectors=0L
+            if($rule -eq [HexagonRule]::VectorPost){$vectors=1L;if(($present -band 256) -ne 0){$vectors=$step.i}}
+            elseif(($present -band 512) -ne 0){if($step.Offset%128L -ne 0L){throw [ArgumentException]::new('Vector offset must be multiple of 128 bytes')};$vectors=[long]($step.Offset/128L)}
+            elseif(($present -band 256) -ne 0){$vectors=$step.i}
+            if($vectors -lt -8L -or $vectors -gt 7L){throw [ArgumentException]::new('Vector offset out of range (-8..7)')}
+            if($vectors -lt 0L){$vectors=32L -bor ($vectors -band 7L)}
+            [HexagonEncoder]::Set($encoder,105,$vectors)
+        }
+        elseif($rule -eq [HexagonRule]::AlignRegister){
+            if(($present -band 64) -ne 0){[HexagonEncoder]::Set($encoder,120,$step.r)}
+            [HexagonEncoder]::RequireRegister($encoder.Values[120],7,'Valign register out of range (r0..r7)')
+        }
+        elseif($rule -eq [HexagonRule]::Lookup){
+            [HexagonEncoder]::RequirePairs($step,'d','Lookup destination pair must be even and 0..30')
+            [HexagonEncoder]::RequireRegister($step.x,7,'Lookup scalar control must be r0..7');[HexagonEncoder]::RequireRegister($step.v,31,'Lookup table vector out of range')
+            [HexagonEncoder]::Set($encoder,118,$step.v)
+        }
+        elseif($rule -eq [HexagonRule]::Shuffle){
+            [HexagonEncoder]::RequirePairs($step,'d','Vshuff destination register pair must be even and 0..30');[HexagonEncoder]::RequireRegister($step.r,7,'Vshuff scalar register out of range (r0..r7)')
+            [HexagonEncoder]::Set($encoder,100,$step.d);[HexagonEncoder]::Set($encoder,115,$step.s);[HexagonEncoder]::Set($encoder,116,$step.t);[HexagonEncoder]::Set($encoder,114,$step.r)
+        }
+        elseif($rule -eq [HexagonRule]::CounterPair){[HexagonEncoder]::RequirePairs($step,'d','Pcycle/Hwticks destination register pair must be even and 0..30');[HexagonEncoder]::Set($encoder,100,$step.d)}
+        elseif($rule -eq [HexagonRule]::Registers){
+            for([int]$k=0;$k -lt $one.Fields.Length;$k++){
+                [int]$letter=[int]$one.Fields.get_Chars($k);[int]$value=[HexagonStep]::Register($step,$letter);[string]$message=$one.Message;if($k -gt 0){$message=$one.Message2}
+                [HexagonEncoder]::RequireRegister($value,31,$message);[HexagonEncoder]::Set($encoder,$letter,$value)
+            }
+        }
+        elseif($rule -eq [HexagonRule]::GotCall){
+            if([string]::IsNullOrEmpty($step.Import)){throw [ArgumentException]::new('got-call needs an Import')}
+            [HexagonEncoder]::RequireRegister($step.d,27,'got-call register out of range (r0..r27)')
+            [long]$delta=$Target-$Pc;if($delta -lt -2147483648L -or $delta -gt 2147483647L){throw [ArgumentException]::new('GOT slot out of range')}
+            [long]$bits=$delta -band 4294967295L
+            [HexagonEncoder]::Clear($encoder,1L);[HexagonEncoder]::Set($encoder,105,$bits -shr 6);[HexagonEncoder]::Word($encoder,$encoder.ImmediateExtend,$Image,$At)
+            [HexagonEncoder]::Clear($encoder,3L);[HexagonEncoder]::Set($encoder,105,$bits -band 63L);[HexagonEncoder]::Set($encoder,100,$step.d);[HexagonEncoder]::Word($encoder,$encoder.AddPc,$Image,$At+4)
+            [HexagonEncoder]::Clear($encoder,3L);[HexagonEncoder]::Set($encoder,105,0L);[HexagonEncoder]::Set($encoder,115,$step.d);[HexagonEncoder]::Set($encoder,100,$step.d);[HexagonEncoder]::Word($encoder,$encoder.LoadWord,$Image,$At+8)
+            [HexagonEncoder]::Clear($encoder,3L);[HexagonEncoder]::Set($encoder,115,$step.d);[HexagonEncoder]::Word($encoder,$encoder.CallRegister,$Image,$At+12)
+            return
+        }
+        elseif($rule -eq [HexagonRule]::Frame){
+            if($step.Bytes%8L -ne 0L -or $step.Bytes -lt 0L -or $step.Bytes -gt 16376L){throw [ArgumentException]::new('Frame size must be a multiple of 8 up to 16376')}
+            [HexagonEncoder]::Set($encoder,105,[long]($step.Bytes/8L))
+        }
+        elseif($rule -eq [HexagonRule]::HmxPair){
+            if($step.Act -cne 'act-hf' -and $step.Act -cne 'act-hf-single' -and $step.Act -cne 'act-ub' -and $step.Act -cne 'act-ub-cm' -and $step.Act -cne 'act-ub-single'){throw [NotSupportedException]::new('Unsupported HMX activation form: '+$step.Act)}
+            if($step.Wt -cne 'wt-hf' -and $step.Wt -cne 'wt-b' -and $step.Wt -cne 'wt-n' -and $step.Wt -cne 'wt-b-deep'){throw [NotSupportedException]::new('Unsupported HMX weight form: '+$step.Wt)}
+            [HexagonEncoder]::Packet($encoder,$step.Act,$step.Wt,$step,$Image,$At);return
+        }
+        elseif($rule -eq [HexagonRule]::HmxMultiply){[HexagonEncoder]::Packet($encoder,$one.Act,$one.Wt,$step,$Image,$At);return}
+        elseif($rule -eq [HexagonRule]::Return){[HexagonEncoder]::Set($encoder,115,31L)}
+        [HexagonEncoder]::Word($encoder,$one,$Image,$At)
+    }
+    # Encodes steps into Image from At, where the first stands at address Base. Got has the place of each imported function's slot.
+    static [void] Encode([HexagonEncoder]$encoder,[HexagonStep[]]$Steps,[HexagonLayout]$Layout,[long]$Base,[Collections.Generic.Dictionary[string,long]]$Got,[byte[]]$Image,[int]$At){
+        for([int]$n=0;$n -lt $Steps.Length;$n++){
+            [HexagonStep]$step=$Steps[$n];[long]$target=0L
+            if(![string]::IsNullOrEmpty($step.Import)){$target=$Got.get_Item($step.Import)}
+            elseif(![string]::IsNullOrEmpty($step.Label)){
+                if(!$Layout.Labels.TryGetValue($step.Label,[ref]$target)){throw [ArgumentException]::new('Unknown label '+$step.Label)}
+                $target=$target+$Base
+            }
+            [HexagonEncoder]::Instruction($encoder,$step,$encoder.Catalog.All.get_Item($step.Op),$Base+$Layout.At[$n],$target,$Image,[int]($At+$Layout.At[$n]))
+        }
+    }
+}
+# A shared library with one entry, as FastRPC loads it: what describes it, then the code, then the slots of imported functions,
+# which the loader fills before the first call.
+class HexagonLibrary {
+    [byte[]]$Bytes
+    [long]$Entry
+    [long]$CodeBytes
+    [HexagonLayout]$Layout
+    [Collections.Generic.Dictionary[string,long]]$GotSlots
+    static [HexagonLibrary] Create([HexagonCatalog]$catalog,[HexagonTarget]$Target,[string]$Soname,[string]$Symbol,[HexagonStep[]]$Steps){
+        [HexagonLibrary]$library=[HexagonLibrary]::new();[PscElfLayout]$l=[PscElfLayout]::Create(32);[int]$w=4;[int]$headers=6;[long]$page=$Target.PageBytes
+        [HexagonLayout]$code=[HexagonLayout]::Create($catalog,$Steps);$library.Layout=$code;[int]$imports=$code.Imports.Length
+        [string[]]$names=[string[]]::new($imports+2);$names[0]=$Soname;for([int]$k=0;$k -lt $imports;$k++){$names[$k+1]=$code.Imports[$k]};$names[$imports+1]=$Symbol
+        [PscElfStringTable]$strings=[PscElfStringTable]::Create($names)
+        # One bucket with every symbol in its chain.
+        [int]$symbols=$imports+1;[byte[]]$hash=[byte[]]::new(16+4*$symbols);[PscElfEncoding]::Field($hash,0,4,1);[PscElfEncoding]::Field($hash,4,4,[ulong]($symbols+1));[PscElfEncoding]::Field($hash,8,4,1)
+        for([int]$k=1;$k -lt $symbols;$k++){[PscElfEncoding]::Field($hash,12+4*$k,4,[ulong]($k+1))}
+        [long]$stringsAt=$l.Header+$headers*$l.ProgramHeader;[long]$symbolsAt=[PscElfEncoding]::AlignedOffset($stringsAt+$strings.Bytes.Length,$w)
+        [long]$hashAt=[PscElfEncoding]::AlignedOffset($symbolsAt+$l.Symbol*($symbols+1),$w);[long]$relocationsAt=[PscElfEncoding]::AlignedOffset($hashAt+$hash.Length,$w)
+        [long]$relocationBytes=$l.Rela*$imports;[long]$dynamicAt=[PscElfEncoding]::AlignedOffset($relocationsAt+$relocationBytes,$w);[long]$dynamicBytes=12*$l.Dynamic;[long]$described=$dynamicAt+$dynamicBytes
+        [long]$codeAt=[PscElfEncoding]::AlignedOffset($described,$page);[long]$codeEnd=$codeAt+$code.Size;[long]$slotsAt=[PscElfEncoding]::AlignedOffset($codeEnd,$page)
+        [long]$slotBytes=$w*[Math]::Max(1,$imports);[long]$imageEnd=$slotsAt+$slotBytes
+        # The section table names what the loader looks for: the strings and the dynamic table.
+        [string[]]$sectionNames=[string[]]::new(3);$sectionNames[0]='.dynstr';$sectionNames[1]='.dynamic';$sectionNames[2]='.shstrtab'
+        [PscElfStringTable]$sections=[PscElfStringTable]::Create($sectionNames);[long]$sectionStringsAt=[PscElfEncoding]::AlignedOffset($imageEnd,$w)
+        [long]$tableAt=[PscElfEncoding]::AlignedOffset($sectionStringsAt+$sections.Bytes.Length,$w);[byte[]]$image=[byte[]]::new([int]($tableAt+4*$l.SectionHeader))
+        [PscElfEncoding]::Header($image,$l,[ushort]3,[ushort]164,$Target.ElfFlags,0,[ushort]$headers)
+        [long]$at=$l.Header
+        [PscElfEncoding]::ProgramHeader($image,$l,$at,6,4,[ulong]$l.Header,[ulong]($headers*$l.ProgramHeader),[ulong]($headers*$l.ProgramHeader),[ulong]$w);$at+=$l.ProgramHeader
+        [PscElfEncoding]::ProgramHeader($image,$l,$at,1,4,0,[ulong]$described,[ulong]$described,[ulong]$page);$at+=$l.ProgramHeader
+        [PscElfEncoding]::ProgramHeader($image,$l,$at,1,5,[ulong]$codeAt,[ulong]$code.Size,[ulong]$code.Size,[ulong]$page);$at+=$l.ProgramHeader
+        [PscElfEncoding]::ProgramHeader($image,$l,$at,1,6,[ulong]$slotsAt,[ulong]$slotBytes,[ulong]$slotBytes,[ulong]$page);$at+=$l.ProgramHeader
+        [PscElfEncoding]::ProgramHeader($image,$l,$at,2,4,[ulong]$dynamicAt,[ulong]$dynamicBytes,[ulong]$dynamicBytes,[ulong]$w);$at+=$l.ProgramHeader
+        [PscElfEncoding]::ProgramHeader($image,$l,$at,0x6474E551u,6,0,0,0,16)
+        [Array]::Copy($strings.Bytes,0,$image,[int]$stringsAt,$strings.Bytes.Length);[Array]::Copy($hash,0,$image,[int]$hashAt,$hash.Length)
+        $library.GotSlots=[Collections.Generic.Dictionary[string,long]]::new([StringComparer]::Ordinal)
+        for([int]$k=0;$k -lt $imports;$k++){
+            [string]$name=$code.Imports[$k];[long]$slot=$slotsAt+$w*$k;$library.GotSlots.Add($name,$slot)
+            [PscElfEncoding]::Symbol($image,$l,$symbolsAt+$l.Symbol*($k+1),$strings.Offset.get_Item($name),0,0,[byte]18,[ushort]0)
+            # R_HEX_GLOB_DAT
+            [PscElfEncoding]::Relocation($image,$l,$relocationsAt+$l.Rela*$k,$true,[ulong]$slot,[uint]($k+1),33,0L)
+        }
+        [PscElfEncoding]::Symbol($image,$l,$symbolsAt+$l.Symbol*$symbols,$strings.Offset.get_Item($Symbol),[ulong]$codeAt,[ulong]$code.Size,[byte]18,[ushort]1)
+        # Name, hash, strings, symbols, sizes, relocations, bind at load, and DT_HEXAGON_VER 3, which the ABI asks for.
+        [ulong[]]$dynamic=[ulong[]]::new(24)
+        $dynamic[0]=14;$dynamic[1]=[ulong]$strings.Offset.get_Item($Soname);$dynamic[2]=4;$dynamic[3]=[ulong]$hashAt;$dynamic[4]=5;$dynamic[5]=[ulong]$stringsAt;$dynamic[6]=6;$dynamic[7]=[ulong]$symbolsAt
+        $dynamic[8]=10;$dynamic[9]=[ulong]$strings.Bytes.Length;$dynamic[10]=11;$dynamic[11]=[ulong]$l.Symbol;$dynamic[12]=7;$dynamic[13]=[ulong]$relocationsAt;$dynamic[14]=8;$dynamic[15]=[ulong]$relocationBytes
+        $dynamic[16]=9;$dynamic[17]=[ulong]$l.Rela;$dynamic[18]=30;$dynamic[19]=8;$dynamic[20]=0x70000001;$dynamic[21]=3
+        for([int]$k=0;$k -lt 12;$k++){[PscElfEncoding]::DynamicEntry($image,$l,$dynamicAt+$k*$l.Dynamic,$dynamic[2*$k],$dynamic[2*$k+1])}
+        [HexagonEncoder]::Encode([HexagonEncoder]::Create($catalog),$Steps,$code,$codeAt,$library.GotSlots,$image,[int]$codeAt)
+        [Array]::Copy($sections.Bytes,0,$image,[int]$sectionStringsAt,$sections.Bytes.Length)
+        [PscElfEncoding]::SectionHeader($image,$l,$tableAt+$l.SectionHeader,$sections.Offset.get_Item('.dynstr'),3,2,[ulong]$stringsAt,[ulong]$stringsAt,[ulong]$strings.Bytes.Length,0,0,1,0)
+        [PscElfEncoding]::SectionHeader($image,$l,$tableAt+2*$l.SectionHeader,$sections.Offset.get_Item('.dynamic'),6,3,[ulong]$dynamicAt,[ulong]$dynamicAt,[ulong]$dynamicBytes,1,0,[ulong]$w,[ulong]$l.Dynamic)
+        [PscElfEncoding]::SectionHeader($image,$l,$tableAt+3*$l.SectionHeader,$sections.Offset.get_Item('.shstrtab'),3,0,0,[ulong]$sectionStringsAt,[ulong]$sections.Bytes.Length,0,0,1,0)
+        [PscElfEncoding]::SectionDirectory($image,$l,[ulong]$tableAt,[ushort]4,[ushort]3)
+        $library.Bytes=$image;$library.Entry=$codeAt;$library.CodeBytes=$code.Size
+        return $library
+    }
+}
+# What a kernel reads and writes, given as data by whoever has the kernel: Bytes from Register+Offset, Stride further for each turn.
+# A stride of zero is read or written for the whole call.
+class HexagonEffect {
+    [bool]$Writes
+    [int]$Register
+    [long]$Offset
+    [long]$Stride
+    [long]$Bytes
+    static [HexagonEffect] Read([int]$Register,[long]$Offset,[long]$Stride,[long]$Bytes){[HexagonEffect]$one=[HexagonEffect]::new();$one.Register=$Register;$one.Offset=$Offset;$one.Stride=$Stride;$one.Bytes=$Bytes;return $one}
+    static [HexagonEffect] Write([int]$Register,[long]$Offset,[long]$Stride,[long]$Bytes){[HexagonEffect]$one=[HexagonEffect]::Read($Register,$Offset,$Stride,$Bytes);$one.Writes=$true;return $one}
+}
+class HexagonKernelEffects {
+    [string]$Name
+    # The register with the number of turns.
+    [int]$Turns
+    [HexagonEffect[]]$Effects
+    # What a call may leave changed; nothing may rely on those registers.
+    [int[]]$Changes
+    static [HexagonKernelEffects] Create([string]$Name,[int]$Turns,[HexagonEffect[]]$Effects,[int[]]$Changes){
+        [HexagonKernelEffects]$one=[HexagonKernelEffects]::new();$one.Name=$Name;$one.Turns=$Turns;$one.Effects=$Effects;$one.Changes=$Changes;return $one
+    }
+}
+class HexagonReplayThread {
+    [int]$Number
+    [int]$At
+    [long[]]$Registers=[long[]]::new(32)
+    [bool[]]$Predicates=[bool[]]::new(4)
+    [byte[]]$Vectors=[byte[]]::new(32)
+    [long[]]$Before=[long[]]::new(32)
+    [long]$Reserved=-1L
+    [long]$Seen
+}
+# Runs a program's scalar code, all its threads in turns, and carries a mark for each 64 bytes of memory: known or unknown.
+# Transfers and kernels carry the marks from what they read to what they write; a kernel's reads and writes come as data. Set
+# everything that is not kept to unknown, run from the restore to the save, and an unknown line where results belong is state
+# that was forgotten. The threads take turns in a fixed order: whether they wait correctly for each other isn't checked.
+class HexagonReplay {
+    [int[]]$Op
+    [int[]]$D
+    [int[]]$S
+    [int[]]$T
+    [int[]]$U
+    [int[]]$To
+    [long[]]$I
+    [bool[]]$Pack
+    [bool[]]$New
+    [string[]]$Names
+    [long[]]$Pc
+    [Collections.Generic.Dictionary[long,int]]$At
+    [Collections.Generic.Dictionary[string,int]]$Labels
+    [HexagonKernelEffects[]]$Kernels
+    [Collections.Generic.Dictionary[long,long]]$Words=[Collections.Generic.Dictionary[long,long]]::new()
+    # Addresses: code, tightly coupled memory, main memory, and from SinkAt what only a caller reads.
+    [long]$CodeAt=0x7e000000L
+    [long]$TcmAt=0x10000000L
+    [long]$SinkAt=0x90000000L
+    [long]$MemoryAt
+    [byte[]]$Tcm
+    # Written since the marks were last cleared.
+    [byte[]]$Dirty
+    [byte[]]$Memory
+    # The kept state in tightly coupled memory, and how much further its place in main memory lies.
+    [long]$StateFrom
+    [long]$StateEnd
+    [long]$StateShift
+    [int]$MatrixOwner=-1
+    [long]$Written
+    [long]$StepsRun
+    [long]$KernelsRun
+    # Unknown bytes that reached the caller, and the first kernels that wrote something unknown.
+    [long]$Lost
+    [string]$Now=''
+    [Collections.Generic.List[string]]$First=[Collections.Generic.List[string]]::new()
+    static [int[]] Kinds([HexagonCatalog]$catalog){
+        [int[]]$kinds=[int[]]::new($catalog.All.Count);for([int]$k=0;$k -lt $kinds.Length;$k++){$kinds[$k]=99}
+        [string[]]$known='lo hi add addi load store eq jump-p imm asl-i and sub lsr-i gtu mpyi or xor gt max min label call-direct callr add-pc pause load-d store-d allocframe dealloc-return return dmstart dmlink dmwait hwticks trap0 load-locked store-locked got-call vsplat vload vstore vand'.Split(' ')
+        for([int]$k=0;$k -lt $known.Length;$k++){$kinds[[HexagonCatalog]::Find($catalog,$known[$k]).Index]=$k}
+        $kinds[[HexagonCatalog]::Find($catalog,'syncht').Index]=20;$kinds[[HexagonCatalog]::Find($catalog,'release-at').Index]=20
+        $kinds[[HexagonCatalog]::Find($catalog,'vor').Index]=41;$kinds[[HexagonCatalog]::Find($catalog,'vxor').Index]=41;$kinds[[HexagonCatalog]::Find($catalog,'vadd-w').Index]=41
+        return $kinds
+    }
+    static [HexagonReplay] Create([HexagonCatalog]$catalog,[HexagonStep[]]$Steps,[long]$TcmBytes,[long]$MemoryAt,[long]$MemoryBytes){
+        [HexagonReplay]$m=[HexagonReplay]::new();[int]$n=$Steps.Length;[int[]]$kinds=[HexagonReplay]::Kinds($catalog)
+        $m.Op=[int[]]::new($n+1);$m.D=[int[]]::new($n+1);$m.S=[int[]]::new($n+1);$m.T=[int[]]::new($n+1);$m.U=[int[]]::new($n+1);$m.To=[int[]]::new($n+1);$m.I=[long[]]::new($n+1)
+        $m.Pack=[bool[]]::new($n+1);$m.New=[bool[]]::new($n+1);$m.Names=[string[]]::new($n+1);$m.Kernels=[HexagonKernelEffects[]]::new($n+1);$m.At=[Collections.Generic.Dictionary[long,int]]::new($n);$m.Labels=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        $m.Tcm=[byte[]]::new([int]($TcmBytes -shr 6));$m.Dirty=[byte[]]::new($m.Tcm.Length);$m.MemoryAt=$MemoryAt;$m.Memory=[byte[]]::new([int]($MemoryBytes -shr 6))
+        [HexagonLayout]$layout=[HexagonLayout]::Create($catalog,$Steps);$m.Pc=$layout.At;[string]$near=''
+        for([int]$k=0;$k -lt $n;$k++){
+            [HexagonStep]$step=$Steps[$k];[HexagonInstruction]$one=$catalog.All.get_Item($step.Op);[int]$kind=$kinds[$step.Op];$m.Op[$k]=$kind
+            if($one.Rule -eq [HexagonRule]::Label){$near=$step.Name;$m.Labels.set_Item($near,$k)}
+            $m.Names[$k]=$near;$m.Pack[$k]=$step.Pack -ne 0;$m.New[$k]=$step.New;$null=$m.At.TryAdd($m.Pc[$k],$k)
+            if($kind -eq 99){$m.Names[$k]=$one.Name+' after '+$near;continue}
+            if($kind -eq 37){$m.Names[$k]=$step.Import}
+            $m.D[$k]=$step.d;if(![HexagonStep]::Has($step,0)){$m.D[$k]=$step.x}
+            $m.S[$k]=$step.s;$m.T[$k]=$step.t;$m.U[$k]=$step.u;$m.I[$k]=$step.i
+            if([HexagonStep]::Has($step,9)){$m.I[$k]=$step.Offset}elseif([HexagonStep]::Has($step,10)){$m.I[$k]=$step.Bytes}
+        }
+        for([int]$k=0;$k -lt $n;$k++){if($m.Op[$k] -eq 7 -or $m.Op[$k] -eq 21){$m.To[$k]=[HexagonReplay]::Place($m,$Steps[$k].Label)}}
+        return $m
+    }
+    # Where a label's first instruction stands: labels at one address are one place.
+    static [int] Place([HexagonReplay]$m,[string]$label){
+        [int]$k=0;if(!$m.Labels.TryGetValue($label,[ref]$k)){throw [ArgumentException]::new('Unknown label '+$label)}
+        return $m.At.get_Item($m.Pc[$k])
+    }
+    static [void] SetKernel([HexagonReplay]$m,[HexagonKernelEffects]$kernel){$m.Kernels[[HexagonReplay]::Place($m,$kernel.Name)]=$kernel}
+    static [HexagonReplayThread] Start([HexagonReplay]$m,[int]$Number,[string]$Label,[long]$Stack){
+        [HexagonReplayThread]$thread=[HexagonReplayThread]::new();$thread.Number=$Number;if(![string]::IsNullOrEmpty($Label)){$thread.At=$m.Labels.get_Item($Label)}
+        for([int]$k=0;$k -lt 32;$k++){$thread.Registers[$k]=0x33330000L};$thread.Registers[29]=$Stack
+        return $thread
+    }
+    static [bool] InTcm([HexagonReplay]$m,[long]$a,[long]$n){return $a -ge $m.TcmAt -and $a+$n -le $m.TcmAt+64L*$m.Tcm.Length}
+    static [bool] InMemory([HexagonReplay]$m,[long]$a,[long]$n){return $a -ge $m.MemoryAt -and $a+$n -le $m.MemoryAt+64L*$m.Memory.Length}
+    static [byte] Unknown([HexagonReplay]$m,[long]$a,[long]$n){
+        [long]$base=$m.MemoryAt;[byte[]]$marks=$m.Memory
+        if($a -ge $m.TcmAt -and $a -lt $m.TcmAt+64L*$m.Tcm.Length){$base=$m.TcmAt;$marks=$m.Tcm}elseif(![HexagonReplay]::InMemory($m,$a,$n)){return [byte]0}
+        [int]$from=[int](($a-$base) -shr 6);[int]$count=[int]((($a+$n-1L-$base) -shr 6)-$from+1L)
+        if([Array]::IndexOf[byte]($marks,[byte]1,$from,$count) -ge 0){return [byte]1}
+        return [byte]0
+    }
+    static [void] Set([HexagonReplay]$m,[long]$a,[long]$n,[byte]$mark){
+        if((($a -bor $n) -band 63L) -ne 0L){throw [InvalidOperationException]::new('A write of '+$n.ToString()+' bytes at '+$a.ToString()+' is not made of whole lines.')}
+        if($mark -ne 0 -and $m.Now.Length -gt 0 -and $m.First.Count -lt 6){$m.First.Add($m.Now+' at '+$a.ToString())}
+        if($a -ge $m.SinkAt){$m.Written=$m.Written+$n;if($mark -ne 0){$m.Lost=$m.Lost+$n};return}
+        if([HexagonReplay]::InTcm($m,$a,$n)){[int]$from=[int](($a-$m.TcmAt) -shr 6);[Array]::Fill[byte]($m.Tcm,$mark,$from,[int]($n -shr 6));[Array]::Fill[byte]($m.Dirty,[byte]1,$from,[int]($n -shr 6));return}
+        if([HexagonReplay]::InMemory($m,$a,$n)){[Array]::Fill[byte]($m.Memory,$mark,[int](($a-$m.MemoryAt) -shr 6),[int]($n -shr 6));$m.Written=$m.Written+$n;return}
+        throw [InvalidOperationException]::new('A write at '+$a.ToString()+' lies outside the memory of the program.')
+    }
+    static [long[]] KeysFrom([HexagonReplay]$m,[long]$from,[long]$n){
+        [Collections.Generic.List[long]]$found=[Collections.Generic.List[long]]::new()
+        foreach($a in $m.Words.Keys){if($a -ge $from -and $a -lt $from+$n){$found.Add($a)}}
+        return $found.ToArray()
+    }
+    static [void] ForgetWords([HexagonReplay]$m,[long]$from,[long]$n){[long[]]$keys=[HexagonReplay]::KeysFrom($m,$from,$n);for([int]$k=0;$k -lt $keys.Length;$k++){$null=$m.Words.Remove($keys[$k])}}
+    static [void] Copy([HexagonReplay]$m,[long]$from,[long]$to,[long]$n){
+        if($n -le 0L){throw [InvalidOperationException]::new('A transfer of '+$n.ToString()+' bytes from '+$from.ToString()+' to '+$to.ToString()+'.')}
+        if($n -le 1024L){
+            for([long]$o=0L;$o -lt $n;$o+=4L){[long]$word=0L;if($m.Words.TryGetValue($from+$o,[ref]$word)){$m.Words.set_Item($to+$o,$word)}else{$null=$m.Words.Remove($to+$o)}}
+        }elseif(($from -lt $m.StateEnd -and $from+$n -gt $m.StateFrom) -or ($to -lt $m.StateEnd -and $to+$n -gt $m.StateFrom)){
+            # The few words that a large part of the state holds.
+            [long[]]$there=[HexagonReplay]::KeysFrom($m,$to,$n);[long[]]$here=[HexagonReplay]::KeysFrom($m,$from,$n)
+            for([int]$k=0;$k -lt $there.Length;$k++){if(!$m.Words.ContainsKey($there[$k]-$to+$from)){$null=$m.Words.Remove($there[$k])}}
+            for([int]$k=0;$k -lt $here.Length;$k++){$m.Words.set_Item($here[$k]-$from+$to,$m.Words.get_Item($here[$k]))}
+        }
+        if($n -lt 64L -and ($to -band 63L)+$n -le 64L){[HexagonReplay]::Set($m,$to-($to -band 63L),64L,[HexagonReplay]::Unknown($m,$from,$n));return}
+        if($to -ge $m.SinkAt){$m.Written=$m.Written+$n;if([HexagonReplay]::Unknown($m,$from,$n) -ne 0){$m.Lost=$m.Lost+$n};return}
+        if((($from -bor $to -bor $n) -band 63L) -ne 0L){throw [InvalidOperationException]::new('A transfer of '+$n.ToString()+' bytes from '+$from.ToString()+' to '+$to.ToString()+' is not made of whole lines.')}
+        [long]$done=0L
+        while($done -lt $n){
+            # As long a run of equal marks as there is.
+            [byte]$mark=[HexagonReplay]::Unknown($m,$from+$done,64L);[long]$run=64L
+            if($mark -eq 0 -and [HexagonReplay]::Unknown($m,$from+$done,$n-$done) -eq 0){$run=$n-$done}
+            else{while($done+$run -lt $n -and [HexagonReplay]::Unknown($m,$from+$done+$run,64L) -eq $mark){$run+=64L}}
+            [HexagonReplay]::Set($m,$to+$done,$run,$mark);$done+=$run
+        }
+        # State that goes to its own place in main memory, or comes from there, is the same in both.
+        [long]$inside=$from;[long]$other=$to;if([HexagonReplay]::InTcm($m,$to,1L)){$inside=$to;$other=$from}
+        if($inside -ge $m.StateFrom -and $inside+$n -le $m.StateEnd -and $other-$inside -eq $m.StateShift){[Array]::Fill[byte]($m.Dirty,[byte]0,[int](($inside-$m.TcmAt) -shr 6),[int]($n -shr 6))}
+    }
+    static [long] ReadWord([HexagonReplay]$m,[long]$a){
+        [long]$word=0L;if($m.Words.TryGetValue($a,[ref]$word)){return $word}
+        if($a -ge $m.StateFrom -and $a -lt $m.StateEnd){throw [InvalidOperationException]::new('A word of the state at '+($a-$m.TcmAt).ToString()+' is read, and neither the restore nor the program has set it.')}
+        return 0L
+    }
+    static [void] Kernel([HexagonReplay]$m,[HexagonKernelEffects]$kernel,[long[]]$r){
+        $m.KernelsRun=$m.KernelsRun+1L;$m.Now=$kernel.Name;[HexagonEffect[]]$effects=$kernel.Effects;[int]$whole=0
+        for([int]$k=0;$k -lt $effects.Length;$k++){if(!$effects[$k].Writes -and $effects[$k].Stride -eq 0L){$whole=$whole -bor [HexagonReplay]::Unknown($m,$r[$effects[$k].Register]+$effects[$k].Offset,$effects[$k].Bytes)}}
+        for([long]$turn=0L;$turn -lt $r[$kernel.Turns];$turn++){
+            [int]$mark=$whole
+            for([int]$k=0;$k -lt $effects.Length;$k++){[HexagonEffect]$one=$effects[$k];if(!$one.Writes -and $one.Stride -ne 0L){$mark=$mark -bor [HexagonReplay]::Unknown($m,$r[$one.Register]+$one.Offset+$turn*$one.Stride,$one.Bytes)}}
+            for([int]$k=0;$k -lt $effects.Length;$k++){[HexagonEffect]$one=$effects[$k];if($one.Writes){[HexagonReplay]::Set($m,$r[$one.Register]+$one.Offset+$turn*$one.Stride,$one.Bytes,[byte]$mark)}}
+        }
+        $m.Now='';for([int]$k=0;$k -lt $kernel.Changes.Length;$k++){$r[$kernel.Changes[$k]]=0x33330000L}
+    }
+    static [int] Reached([HexagonReplay]$m,[long]$address,[int]$ip){
+        [int]$place=0;if(!$m.At.TryGetValue($address-$m.CodeAt,[ref]$place)){throw [InvalidOperationException]::new('A jump to '+$address.ToString()+' near '+$m.Names[$ip]+'.')}
+        return $place
+    }
+    static [long] Signed([long]$value){if($value -gt 0x7fffffffL){return $value-0x100000000L};return $value}
+    # Runs one thread until it waits, or to End. True at End.
+    static [bool] Turn([HexagonReplay]$m,[HexagonReplayThread]$thread,[int]$End){
+        [long[]]$r=$thread.Registers;[bool[]]$p=$thread.Predicates;[long[]]$old=$thread.Before;[int]$ip=$thread.At;[int]$jump=-1;[long]$mask=0xffffffffL
+        [int[]]$ops=$m.Op;[int[]]$dd=$m.D;[int[]]$ss=$m.S;[int[]]$tt=$m.T;[long[]]$ii=$m.I;[bool]$in=$false;[long]$count=0L
+        while($true){
+            if($ip -eq $End){$thread.At=$ip;$m.StepsRun=$m.StepsRun+$count;return $true}
+            $count++;if($count -gt 2000000L){throw [InvalidOperationException]::new('Thread '+$thread.Number.ToString()+' does not wait or finish near '+$m.Names[$ip]+'.')}
+            [int]$kind=$ops[$ip];[bool]$more=$m.Pack[$ip];[int]$next=$ip+1;[bool]$yield=$false
+            # The instructions of a packet read the registers from before the packet.
+            if($more -and !$in){[Array]::Copy($r,$old,32);$in=$true}
+            [long[]]$q=$r;if($in -and !$m.New[$ip]){$q=$old}
+            [int]$into=$dd[$ip];[long]$value=$ii[$ip];[int]$one=$ss[$ip];[int]$two=$tt[$ip]
+            if($kind -lt 8){
+                if($kind -eq 0){$r[$into]=($r[$into] -band 0xffff0000L) -bor ($value -band 0xffffL)}
+                elseif($kind -eq 1){$r[$into]=($r[$into] -band 0xffffL) -bor (($value -band 0xffffL) -shl 16)}
+                elseif($kind -eq 2){$r[$into]=($q[$one]+$q[$two]) -band $mask}
+                elseif($kind -eq 3){$r[$into]=($q[$one]+$value) -band $mask}
+                elseif($kind -eq 4){$r[$into]=[HexagonReplay]::ReadWord($m,($q[$one]+$value) -band $mask)}
+                elseif($kind -eq 5){$m.Words.set_Item(($q[$one]+$value) -band $mask,$q[$two])}
+                elseif($kind -eq 6){$p[$into]=$q[$one] -eq $q[$two]}
+                elseif($jump -lt 0 -and $p[$m.U[$ip]]){$jump=$m.To[$ip]}
+            }elseif($kind -lt 20){
+                if($kind -eq 8){$r[$into]=$value -band $mask}
+                elseif($kind -eq 9){$r[$into]=($q[$one] -shl [int]$value) -band $mask}
+                elseif($kind -eq 10){$r[$into]=$q[$one] -band $q[$two]}
+                elseif($kind -eq 11){$r[$into]=($q[$one]-$q[$two]) -band $mask}
+                elseif($kind -eq 12){$r[$into]=$q[$one] -shr [int]$value}
+                elseif($kind -eq 13){$p[$into]=$q[$one] -gt $q[$two]}
+                elseif($kind -eq 14){$r[$into]=[HexagonReplay]::Multiply($q[$one],$q[$two])}
+                elseif($kind -eq 15){$r[$into]=$q[$one] -bor $q[$two]}
+                elseif($kind -eq 16){$r[$into]=$q[$one] -bxor $q[$two]}
+                else{
+                    [long]$a=[HexagonReplay]::Signed($q[$one]);[long]$b=[HexagonReplay]::Signed($q[$two])
+                    if($kind -eq 17){$p[$into]=$a -gt $b}elseif($kind -eq 18){$r[$into]=[Math]::Max($a,$b) -band $mask}else{$r[$into]=[Math]::Min($a,$b) -band $mask}
+                }
+            }elseif($kind -eq 20){}
+            elseif($kind -eq 21 -or $kind -eq 22){
+                [int]$target=$m.To[$ip];if($kind -eq 22){$target=[HexagonReplay]::Reached($m,$q[$one],$ip)}
+                [HexagonKernelEffects]$kernel=$m.Kernels[$target]
+                if($null -ne $kernel){[HexagonReplay]::Kernel($m,$kernel,$r)}
+                else{if($m.Names[$target] -ceq 'spin_failed'){throw [InvalidOperationException]::new('A wait gave up.')};$r[31]=$m.CodeAt+$m.Pc[$next];$next=$target}
+            }
+            elseif($kind -eq 23){$r[$into]=$m.CodeAt+$m.Pc[$ip]+$value}
+            elseif($kind -eq 24){$yield=$true}
+            elseif($kind -eq 25){[long]$a=($q[$one]+$value) -band $mask;$r[$into]=[HexagonReplay]::ReadWord($m,$a);$r[$into+1]=[HexagonReplay]::ReadWord($m,$a+4L)}
+            elseif($kind -eq 26){[long]$a=($q[$one]+$value) -band $mask;$m.Words.set_Item($a,$q[$two]);$m.Words.set_Item($a+4L,$q[$two+1])}
+            elseif($kind -eq 27){[long]$a=$r[29]-8L;$m.Words.set_Item($a,$r[30]);$m.Words.set_Item($a+4L,$r[31]);$r[30]=$a;$r[29]=$a-$value}
+            elseif($kind -eq 28 -or $kind -eq 29){
+                if($kind -eq 28){[long]$a=$r[30];$r[30]=[HexagonReplay]::ReadWord($m,$a);$r[31]=[HexagonReplay]::ReadWord($m,$a+4L);$r[29]=$a+8L}
+                $next=[HexagonReplay]::Reached($m,$r[31],$ip)
+            }
+            elseif($kind -eq 30 -or $kind -eq 31){
+                # A transfer's descriptor: next, length, from, to.
+                [long]$a=$q[$one];if($kind -eq 31){$a=$q[$two]}
+                [HexagonReplay]::Copy($m,[HexagonReplay]::ReadWord($m,$a+8L),[HexagonReplay]::ReadWord($m,$a+12L),([HexagonReplay]::ReadWord($m,$a+4L) -band 0xffffffL))
+            }
+            elseif($kind -eq 32){$r[$into]=0L}
+            elseif($kind -eq 33){$r[$into]=0L;$r[$into+1]=0L}   # the time stands still, so no wait gives up
+            elseif($kind -eq 34){
+                if($value -eq 0x1dL){   # QuRT's matrix lock: r5 is 2 to try, 1 to leave
+                    if($r[5] -eq 2L){if($m.MatrixOwner -lt 0 -or $m.MatrixOwner -eq $thread.Number){$m.MatrixOwner=$thread.Number;$r[0]=0L}else{$r[0]=1L;$yield=$true}}
+                    else{if($m.MatrixOwner -eq $thread.Number){$m.MatrixOwner=-1};$r[0]=0L}
+                }
+                elseif($value -eq 0x20L){if([HexagonReplay]::ReadWord($m,$r[0]) -eq $r[1]){$next=$ip;$yield=$true}else{$r[0]=0L}}   # its futex wait
+                elseif($value -eq 0x11L -or $value -eq 0x55L){$r[0]=0L}
+                else{throw [NotSupportedException]::new('Trap '+$value.ToString()+' is not known here.')}
+            }
+            elseif($kind -eq 35){$r[$into]=[HexagonReplay]::ReadWord($m,$q[$one]);$thread.Reserved=$q[$one];$thread.Seen=$r[$into]}
+            elseif($kind -eq 36){[long]$a=$q[$one];$p[$into]=$thread.Reserved -eq $a -and [HexagonReplay]::ReadWord($m,$a) -eq $thread.Seen;if($p[$into]){$m.Words.set_Item($a,$q[$two])};$thread.Reserved=-1L}
+            elseif($kind -eq 37){   # QuRT's own lock waits instead of failing
+                [string]$import=$m.Names[$ip]
+                if($import.Contains('hmx_lock',[StringComparison]::Ordinal)){if($m.MatrixOwner -ge 0 -and $m.MatrixOwner -ne $thread.Number){$next=$ip;$yield=$true}else{$m.MatrixOwner=$thread.Number;$r[0]=0L}}
+                elseif($import.Contains('hmx_unlock',[StringComparison]::Ordinal)){if($m.MatrixOwner -eq $thread.Number){$m.MatrixOwner=-1};$r[0]=0L}
+                else{throw [NotSupportedException]::new('A call to '+$import+' is not known here.')}
+            }
+            # Vectors outside the kernels: one is unknown if one that it is made from is.
+            elseif($kind -eq 38){$thread.Vectors[$into]=[byte]0}
+            elseif($kind -eq 39){$thread.Vectors[$into]=[HexagonReplay]::Unknown($m,($q[$one]+$value) -band $mask,128L)}
+            elseif($kind -eq 40){[HexagonReplay]::Set($m,($q[$one]+$value) -band $mask,128L,$thread.Vectors[$two])}
+            elseif($kind -eq 41){$thread.Vectors[$into]=[byte]([int]$thread.Vectors[$one] -bor [int]$thread.Vectors[$two])}
+            else{throw [NotSupportedException]::new('The step '+$m.Names[$ip]+' is not known here: a kernel whose reads and writes nobody gave?')}
+            if(!$more){$in=$false;if($jump -ge 0){$next=$jump;$jump=-1}}
+            $ip=$next
+            if($yield -and !$in){$thread.At=$ip;$m.StepsRun=$m.StepsRun+$count;return $false}
+        }
+        return $false
+    }
+    static [long] Multiply([long]$a,[long]$b){return ((($a -band 0xffffL)*$b)+(((($a -shr 16)*($b -band 0xffffL)) -band 0xffffL) -shl 16)) -band 0xffffffffL}
+    # All threads in turns until the first reaches the label End.
+    static [void] RunTo([HexagonReplay]$m,[HexagonReplayThread[]]$Threads,[string]$End){
+        [int]$last=$m.Labels.get_Item($End);[int]$idle=0;[long]$before=-1L
+        while($true){
+            for([int]$k=0;$k -lt $Threads.Length;$k++){[int]$stop=-1;if($k -eq 0){$stop=$last};if([HexagonReplay]::Turn($m,$Threads[$k],$stop)){return}}
+            if($m.KernelsRun -eq $before){$idle++;if($idle -gt 5000){throw [TimeoutException]::new('The threads wait for each other before '+$End+'.')}}else{$before=$m.KernelsRun;$idle=0}
+        }
+    }
+    # A new run: all of the tightly coupled memory is unknown and nothing is counted yet.
+    static [void] Begin([HexagonReplay]$m){
+        [Array]::Fill[byte]($m.Tcm,[byte]1);[Array]::Clear($m.Dirty,0,$m.Dirty.Length);$m.Written=0L;$m.Lost=0L;$m.First.Clear();$m.KernelsRun=0L;$m.StepsRun=0L
+        [HexagonReplay]::ForgetWords($m,$m.TcmAt,64L*$m.Tcm.Length)
+    }
+    # State that the run changed and did not save is something older in its place in main memory: unknown.
+    static [void] MarkUnsaved([HexagonReplay]$m){
+        [int]$line=[int](($m.StateFrom-$m.TcmAt) -shr 6);[int]$lines=[int](($m.StateEnd-$m.StateFrom) -shr 6);[int]$place=[int](($m.StateFrom+$m.StateShift-$m.MemoryAt) -shr 6)
+        for([int]$k=0;$k -lt $lines;$k++){if($m.Dirty[$line+$k] -ne 0){$m.Memory[$place+$k]=[byte]1}}
+    }
+    # Unknown bytes in main memory outside the given places (from, bytes, from, bytes ...), and the first of them, or -1.
+    static [long[]] UnknownOutside([HexagonReplay]$m,[long[]]$Places){
+        [bool[]]$skip=[bool[]]::new($m.Memory.Length);[long[]]$found=[long[]]::new(2);$found[1]=-1L
+        for([int]$k=0;$k -lt $Places.Length;$k+=2){[Array]::Fill[bool]($skip,$true,[int](($Places[$k]-$m.MemoryAt) -shr 6),[int]($Places[$k+1] -shr 6))}
+        for([int]$k=0;$k -lt $skip.Length;$k++){if($m.Memory[$k] -ne 0 -and !$skip[$k]){if($found[1] -lt 0L){$found[1]=$m.MemoryAt+64L*$k};$found[0]=$found[0]+64L}}
+        return $found
+    }
+}
+# One program for any count, made from three that differ by one, two and three more of something (such as turns of a loop that were
+# written out). An immediate that differs is either a straight line of the count or a place in a ring of buffers, and becomes a few
+# instructions that compute it from the count that the program finds in memory while it runs. All else has to be the same.
+class HexagonSeries {
+    # The steps where immediates may follow the count. Past To only the bodies in MayFollow may, and those keep Scratch in the frame.
+    [int]$From
+    [int]$To
+    [string]$BodyPrefix
+    [Collections.Generic.HashSet[string]]$MayFollow
+    [long]$FirstCount
+    # The count stands at BaseRegister+CountAt. Scratch is free between From and To.
+    [int]$BaseRegister
+    [long]$CountAt
+    [int]$Scratch
+    [int]$FrameRegister=29
+    [long]$FrameSlot
+    # One immediate that may differ and stays as the first program has it: an imm of this value, compared right after, before a
+    # branch to this label.
+    [long]$AdmitValue
+    [string]$AdmitLabel
+    [int]$Moved
+    [int]$Gathered
+    static [bool] Same([HexagonStep]$x,[HexagonStep]$y){
+        # Everything but names, labels, rings, i and call targets.
+        [int]$apart=(1 -shl 12) -bor (1 -shl 13) -bor (1 -shl 19) -bor (1 -shl 8) -bor (1 -shl 17)
+        if($x.Op -ne $y.Op -or ($x.Present -band (-bnot $apart)) -ne ($y.Present -band (-bnot $apart))){return $false}
+        return $x.d -eq $y.d -and $x.s -eq $y.s -and $x.t -eq $y.t -and $x.u -eq $y.u -and $x.x -eq $y.x -and $x.e -eq $y.e -and $x.r -eq $y.r -and $x.v -eq $y.v -and
+            $x.Pack -eq $y.Pack -and $x.CallPart -eq $y.CallPart -and $x.Offset -eq $y.Offset -and $x.Bytes -eq $y.Bytes -and $x.New -eq $y.New -and
+            $x.Import -ceq $y.Import -and $x.Act -ceq $y.Act -and $x.Wt -ceq $y.Wt
+    }
+    static [bool] Names([HexagonStep]$step,[int]$register){
+        return ([HexagonStep]::Has($step,0) -and $step.d -eq $register) -or ([HexagonStep]::Has($step,1) -and $step.s -eq $register) -or ([HexagonStep]::Has($step,2) -and $step.t -eq $register) -or
+            ([HexagonStep]::Has($step,4) -and $step.x -eq $register) -or ([HexagonStep]::Has($step,3) -and $step.u -eq $register)
+    }
+    static [Exception] Refusal([string]$text,[int]$at){return [InvalidOperationException]::new($text+' (step '+$at.ToString()+').')}
+    # Packets spread some pairs of lo and hi over two packets. One that differs is brought together again, alone and in front of
+    # the packet that its hi was in; nothing between or in that packet may name the register. All three programs get the same move.
+    static [void] Gather([HexagonSeries]$series,[HexagonCatalog]$catalog,[HexagonStep[][]]$All){
+        [HexagonStep[]]$a=$All[0];[HexagonStep[]]$b=$All[1];[HexagonStep[]]$c=$All[2];[int]$low=[HexagonCatalog]::Find($catalog,'lo').Index;[int]$high=[HexagonCatalog]::Find($catalog,'hi').Index;[int]$label=$catalog.LabelMark
+        for([int]$h=1;$h -lt $a.Length;$h++){
+            if($a[$h].Op -ne $high -or $a[$h].CallPart -ne 0){continue}
+            [int]$register=$a[$h].x;[int]$l=$h-1;while($l -gt 0 -and $l -gt $h-12 -and !($a[$l].Op -eq $low -and $a[$l].x -eq $register)){$l--}
+            [bool]$changes=$a[$h].i -ne $b[$h].i -or $a[$h].i -ne $c[$h].i
+            if($a[$l].Op -ne $low -or $a[$l].x -ne $register){if($changes){throw [HexagonSeries]::Refusal('This hi has no lo',$h)};continue}
+            if(!$changes -and $a[$l].i -eq $b[$l].i -and $a[$l].i -eq $c[$l].i){continue}
+            if($l -eq $h-1 -and $a[$l].Pack -eq 0 -and $a[$h].Pack -eq 0 -and $a[$l-1].Pack -eq 0){continue}
+            [int]$p=$h;while($a[$p-1].Pack -ne 0){$p--};[int]$e=$h;while($a[$e].Pack -ne 0){$e++}
+            if($p -le $l){throw [HexagonSeries]::Refusal('This pair is in one packet',$h)}
+            for([int]$q=$l;$q -le $e;$q++){if($a[$q].Op -eq $label -or $a[$q].Pack -eq 2 -or ($q -ne $l -and $q -ne $h -and [HexagonSeries]::Names($a[$q],$register))){throw [HexagonSeries]::Refusal('This pair cannot be brought together',$h)}}
+            for([int]$one=0;$one -lt 3;$one++){
+                [HexagonStep[]]$list=$All[$one];[HexagonStep]$lo=[HexagonSeries]::Alone($list[$l]);[HexagonStep]$hi=[HexagonSeries]::Alone($list[$h])
+                # Where one of the two ended its packet, the step before it does now.
+                if($list[$l].Pack -eq 0 -and $list[$l-1].Pack -ne 0){$list[$l-1]=[HexagonSeries]::Ending($list[$l-1])}
+                if($list[$h].Pack -eq 0 -and $list[$h-1].Pack -ne 0){$list[$h-1]=[HexagonSeries]::Ending($list[$h-1])}
+                [HexagonStep[]]$order=[HexagonStep[]]::new($h-$l+1);[int]$count=0
+                for([int]$q=$l+1;$q -lt $p;$q++){$order[$count]=$list[$q];$count++}
+                $order[$count]=$lo;$order[$count+1]=$hi;$count+=2
+                for([int]$q=$p;$q -lt $h;$q++){$order[$count]=$list[$q];$count++}
+                for([int]$q=0;$q -lt $count;$q++){$list[$l+$q]=$order[$q]}
+            }
+            $series.Gathered=$series.Gathered+1
+        }
+    }
+    static [HexagonStep] Alone([HexagonStep]$from){[HexagonStep]$made=[HexagonStep]::Copy($from);$made.Pack=0;$made.Present=$made.Present -band (-bnot 2048);return $made}
+    static [HexagonStep] Ending([HexagonStep]$from){[HexagonStep]$made=[HexagonStep]::Copy($from);$made.Pack=0;return $made}
+    static [HexagonStep] Plain([HexagonStep]$from){
+        if($null -eq $from.Ring){return $from}
+        [HexagonStep]$made=[HexagonStep]::Copy($from);$made.Ring=$null;$made.Present=$made.Present -band (-bnot (1 -shl 19));return $made
+    }
+    static [long] Pair([HexagonStep]$lo,[HexagonStep]$hi){return ($lo.i -band 65535L) -bor (($hi.i -band 65535L) -shl 16)}
+    static [void] Constant([HexagonCatalog]$catalog,[Collections.Generic.List[HexagonStep]]$out,[int]$register,[long]$value){
+        $out.Add([HexagonStep]::Immediate($catalog,'lo',$register,$value -band 65535L));$out.Add([HexagonStep]::Immediate($catalog,'hi',$register,($value -shr 16) -band 65535L))
+    }
+    static [HexagonStep[]] Merge([HexagonSeries]$series,[HexagonCatalog]$catalog,[HexagonStep[]]$First,[HexagonStep[]]$Second,[HexagonStep[]]$Third){
+        if($First.Length -ne $Second.Length -or $First.Length -ne $Third.Length){throw [ArgumentException]::new('Programs one apart have different numbers of steps.')}
+        [HexagonStep[][]]$all=[HexagonStep[][]]::new(3);$all[0]=[HexagonStep[]]$First.Clone();$all[1]=[HexagonStep[]]$Second.Clone();$all[2]=[HexagonStep[]]$Third.Clone()
+        [HexagonSeries]::Gather($series,$catalog,$all);[HexagonStep[]]$a=$all[0];[HexagonStep[]]$b=$all[1];[HexagonStep[]]$c=$all[2]
+        [int]$low=[HexagonCatalog]::Find($catalog,'lo').Index;[int]$high=[HexagonCatalog]::Find($catalog,'hi').Index;[int]$label=$catalog.LabelMark;[int]$immediate=[HexagonCatalog]::Find($catalog,'imm').Index;[int]$equal=[HexagonCatalog]::Find($catalog,'eq').Index
+        [Collections.Generic.List[HexagonStep]]$out=[Collections.Generic.List[HexagonStep]]::new($a.Length+4096);[string]$body='';[long]$mask=0xffffffffL;[long[]]$v=[long[]]::new(3);[int]$spare=$series.Scratch
+        for([int]$at=0;$at -lt $a.Length;$at++){
+            [HexagonStep]$x=$a[$at]
+            if($at -ge $series.To -and $x.Op -eq $label -and $x.Name.StartsWith($series.BodyPrefix,[StringComparison]::Ordinal)){$body=$x.Name}
+            if(![HexagonSeries]::Same($x,$b[$at]) -or ![HexagonSeries]::Same($x,$c[$at])){throw [HexagonSeries]::Refusal('Programs one apart differ in kind',$at)}
+            if($x.Op -eq $low -and $x.CallPart -eq 0 -and $at+1 -lt $a.Length -and $a[$at+1].Op -eq $high -and $a[$at+1].x -eq $x.x){
+                $v[0]=[HexagonSeries]::Pair($a[$at],$a[$at+1]);$v[1]=[HexagonSeries]::Pair($b[$at],$b[$at+1]);$v[2]=[HexagonSeries]::Pair($c[$at],$c[$at+1])
+                if($v[0] -eq $v[1] -and $v[0] -eq $v[2] -and ($null -eq $x.Ring -or $at -lt $series.From -or $at -ge $series.To)){$out.Add([HexagonSeries]::Plain($x));$out.Add($a[$at+1]);$at++;continue}
+                if($at -lt $series.From){throw [HexagonSeries]::Refusal('An immediate before the last turns follows the count',$at)}
+                [bool]$inBody=$at -ge $series.To;[int]$register=$x.x
+                if($inBody -and !$series.MayFollow.Contains($body)){throw [HexagonSeries]::Refusal('An immediate in '+$body+' follows the count',$at)}
+                if($register -eq $spare -or $register -eq 16 -or $register -eq $series.BaseRegister -or $register -eq $series.FrameRegister){throw [HexagonSeries]::Refusal('An immediate that follows the count cannot use r'+$register.ToString(),$at)}
+                if($inBody){$out.Add([HexagonStep]::Store($catalog,$series.FrameRegister,$spare,$series.FrameSlot))}
+                [HexagonSeries]::Constant($catalog,$out,$register,$series.CountAt);$out.Add([HexagonStep]::Three($catalog,'add',$register,$series.BaseRegister,$register));$out.Add([HexagonStep]::Load($catalog,$register,$register,0L))
+                [long]$base=0L
+                if($null -ne $x.Ring){
+                    [long]$slots=$x.Ring[1];[long]$bytes=$x.Ring[2];$base=$x.Ring[0];[long]$ahead=-1L
+                    for([long]$q=0L;$q -lt $slots -and $ahead -lt 0L;$q++){
+                        [bool]$fits=$true;for([int]$j=0;$j -lt 3;$j++){if($v[$j] -ne (($base+(($series.FirstCount+$j+$q)%$slots)*$bytes) -band $mask)){$fits=$false}}
+                        if($fits){$ahead=$q}
+                    }
+                    if($ahead -lt 0L){throw [HexagonSeries]::Refusal('This immediate is not its place in the ring',$at)}
+                    if($ahead -ne 0L){$out.Add([HexagonStep]::AddImmediate($catalog,$register,$register,$ahead))}
+                    [HexagonSeries]::Constant($catalog,$out,$spare,$slots-1L);$out.Add([HexagonStep]::Three($catalog,'and',$register,$register,$spare))
+                    [HexagonSeries]::Constant($catalog,$out,$spare,$bytes);$out.Add([HexagonStep]::Three($catalog,'mpyi',$register,$register,$spare))
+                }else{
+                    [long]$stride=($v[1]-$v[0]) -band $mask
+                    if($stride -ne (($v[2]-$v[1]) -band $mask)){throw [HexagonSeries]::Refusal('This immediate does not advance by one stride',$at)}
+                    [HexagonSeries]::Constant($catalog,$out,$spare,$stride);$out.Add([HexagonStep]::Three($catalog,'mpyi',$register,$register,$spare))
+                    $base=($v[0]-$series.FirstCount*$stride) -band $mask
+                }
+                [HexagonSeries]::Constant($catalog,$out,$spare,$base);$out.Add([HexagonStep]::Three($catalog,'add',$register,$register,$spare))
+                if($inBody){$out.Add([HexagonStep]::Load($catalog,$spare,$series.FrameRegister,$series.FrameSlot))}
+                $at++;$series.Moved=$series.Moved+1;continue
+            }
+            if($x.Op -ne $label -and ![HexagonStep]::Has($x,13) -and $x.CallPart -eq 0 -and ($x.i -ne $b[$at].i -or $x.i -ne $c[$at].i)){
+                [bool]$admitted=$x.Op -eq $immediate -and $x.i -eq $series.AdmitValue -and $at+2 -lt $a.Length -and $a[$at+1].Op -eq $equal -and $a[$at+2].Label -ceq $series.AdmitLabel
+                if(!$admitted){throw [HexagonSeries]::Refusal('Programs one apart differ',$at)}
+            }
+            $out.Add([HexagonSeries]::Plain($x))
+        }
+        return [HexagonSeries]::ResolveCalls($catalog,$out.ToArray())
+    }
+    # Calls by address: an add-pc that names its target in CallTo, then the lo and hi of the distance, marked CallPart. The marks go.
+    static [HexagonStep[]] ResolveCalls([HexagonCatalog]$catalog,[HexagonStep[]]$Steps){
+        [HexagonLayout]$layout=[HexagonLayout]::Create($catalog,$Steps)
+        for([int]$k=0;$k -lt $Steps.Length;$k++){
+            if([string]::IsNullOrEmpty($Steps[$k].CallTo)){continue}
+            if($k+2 -ge $Steps.Length -or $Steps[$k+1].CallPart -eq 0 -or $Steps[$k+2].CallPart -eq 0){throw [HexagonSeries]::Refusal('This call lost its immediates',$k)}
+            [long]$delta=($layout.Labels.get_Item($Steps[$k].CallTo)-$layout.At[$k]) -band 0xffffffffL
+            $Steps[$k+1]=[HexagonStep]::Immediate($catalog,'lo',$Steps[$k+1].x,$delta -band 65535L);$Steps[$k+2]=[HexagonStep]::Immediate($catalog,'hi',$Steps[$k+2].x,$delta -shr 16)
+            [HexagonStep]$plain=[HexagonStep]::Copy($Steps[$k]);$plain.CallTo=$null;$plain.Present=$plain.Present -band (-bnot (1 -shl 17));$Steps[$k]=$plain
+        }
+        for([int]$k=0;$k -lt $Steps.Length;$k++){if($Steps[$k].CallPart -ne 0){throw [HexagonSeries]::Refusal('A call immediate was left unresolved',$k)}}
+        return $Steps
+    }
+}
+# One typed matrix kernel for every sum of products on the matrix unit with 8-bit planes. A specification holds only what changes the
+# instructions. Addresses, tile counts, weights and tables are call arguments: r0 input high plane, r1 input low plane, r2 weights,
+# r3 column tables, r4 output tiles, r5 output planes.
+# How a sum leaves the accumulator: kept for another store or not, saturated or wrapped.
+enum HexagonStore { KeepSaturate; KeepWrap; Saturate; Wrap }
+# Stream: tap by tap, one pointer walking the blocks. Batch: block by block, three pointers ahead, a hardware loop over the
+# output groups. Both ask for the same sums; the order of the products, and so the library's bytes, differ.
+enum HexagonWalk { Stream; Batch }
+
+# One weight panel applied at one place: rows from the output row, and tiles from the output tile.
+class HexagonTap {
+    [int]$Tile
+    [int]$Row
+    static [HexagonTap] At([int]$Tile,[int]$Shift){
+        [HexagonTap]$tap=[HexagonTap]::new();[int]$whole=[int][Math]::Floor($Shift/32.0);$tap.Tile=$Tile+$whole;$tap.Row=$Shift-32*$whole;return $tap
+    }
+    static [HexagonTap[]] Line([int]$Kernel,[int]$Dilation,[int]$Delay){
+        [HexagonTap[]]$taps=[HexagonTap[]]::new($Kernel);[int]$half=($Kernel-1) -shr 1
+        for([int]$k=0;$k -lt $Kernel;$k++){$taps[$k]=[HexagonTap]::At(0,$Dilation*($k-$half)-$Delay)}
+        return $taps
+    }
+    # Image lines lie one after another, LineTiles tiles apart (halo tiles included).
+    static [HexagonTap[]] Image([int]$Height,[int]$Width,[int]$LineTiles){
+        [HexagonTap[]]$taps=[HexagonTap[]]::new($Height*$Width)
+        for([int]$y=0;$y -lt $Height;$y++){for([int]$x=0;$x -lt $Width;$x++){$taps[$y*$Width+$x]=[HexagonTap]::At(($y-(($Height-1) -shr 1))*$LineTiles,$x-(($Width-1) -shr 1))}}
+        return $taps
+    }
+}
+# One sum: the products it adds up, and the stores it leaves through.
+class HexagonSum {
+    [int[]]$Inputs         # for each term the input plane (0 high, 1 low) ...
+    [int[]]$Weights        # ... and the weight plane
+    [int[]]$Planes         # for each store the output plane
+    [HexagonStore[]]$Stores
+    static [HexagonSum] Create([int[]]$Inputs,[int[]]$Weights,[int[]]$Planes,[HexagonStore[]]$Stores){
+        if($Inputs.Length -ne $Weights.Length -or $Planes.Length -ne $Stores.Length -or $Planes.Length -lt 1){throw [ArgumentException]::new('A sum needs matching terms and stores')}
+        [HexagonSum]$x=[HexagonSum]::new();$x.Inputs=$Inputs;$x.Weights=$Weights;$x.Planes=$Planes;$x.Stores=$Stores;return $x
+    }
+}
+class HexagonMatrixKernel {
+    [int]$InputBlocks      # of 32 channels
+    [int]$OutputGroups     # of 64 channels
+    [int]$OutputHalves=2   # 1 stores only the first 32 channels of a group
+    [HexagonTap[]]$Taps
+    [int[]]$Panels         # weight panels in use, tap * InputBlocks + block; none given means all
+    [HexagonSum[]]$Sums
+    [int]$TableGroups      # stride of the column tables, in pairs of tables
+    [long]$PlaneStride     # bytes between output planes
+    [HexagonWalk]$Walk
+    static [HexagonMatrixKernel] Create([int]$InputBlocks,[int]$OutputGroups,[HexagonTap[]]$Taps,[HexagonSum[]]$Sums,[int]$TableGroups,[long]$PlaneStride,[HexagonWalk]$Walk){
+        if($InputBlocks -lt 1 -or $OutputGroups -lt 1 -or $Taps.Length -lt 1 -or $Sums.Length -lt 1){throw [ArgumentException]::new('A matrix kernel needs channels, taps and sums')}
+        if(($PlaneStride -band 2047L) -ne 0L){throw [ArgumentException]::new('Output planes start on whole tiles')}
+        foreach($sum in $Sums){foreach($plane in $sum.Planes){if($plane -ge 2*$TableGroups){throw [ArgumentException]::new('Every output plane needs a column table')}}}
+        [HexagonMatrixKernel]$k=[HexagonMatrixKernel]::new();$k.InputBlocks=$InputBlocks;$k.OutputGroups=$OutputGroups;$k.Taps=$Taps;$k.Panels=[int[]]::new(0)
+        $k.Sums=$Sums;$k.TableGroups=$TableGroups;$k.PlaneStride=$PlaneStride;$k.Walk=$Walk;return $k
+    }
+    # The usual 16-bit input with 8-bit (one plane) or 16-bit (two planes) weights: two or three sums, each leaving as an exact high and low byte.
+    static [HexagonSum[]] Exact([int]$WeightPlanes){
+        [HexagonStore[]]$both=[HexagonStore[]]@([HexagonStore]::KeepSaturate,[HexagonStore]::Wrap)
+        if($WeightPlanes -eq 1){return [HexagonSum[]]@([HexagonSum]::Create([int[]]@(0),[int[]]@(0),[int[]]@(0,1),$both),[HexagonSum]::Create([int[]]@(1),[int[]]@(0),[int[]]@(2,3),$both))}
+        return [HexagonSum[]]@([HexagonSum]::Create([int[]]@(0),[int[]]@(0),[int[]]@(0,1),$both),[HexagonSum]::Create([int[]]@(1,0),[int[]]@(0,1),[int[]]@(2,3),$both),[HexagonSum]::Create([int[]]@(1),[int[]]@(1),[int[]]@(4,5),$both))
+    }
+    [bool] Uses([int]$Panel){
+        if($this.Panels.Length -eq 0){return $true}
+        foreach($p in $this.Panels){if($p -eq $Panel){return $true}}
+        return $false
+    }
+}
+# A program being written: its steps so far, with a method for each thing that is written often.
+class HexagonProgram {
+    [HexagonCatalog]$Catalog
+    [Collections.Generic.List[HexagonStep]]$Steps=[Collections.Generic.List[HexagonStep]]::new()
+    static [HexagonProgram] Create([HexagonCatalog]$Catalog){[HexagonProgram]$p=[HexagonProgram]::new();$p.Catalog=$Catalog;return $p}
+    static [HexagonStep] Plain([HexagonProgram]$p,[string]$Op){
+        [HexagonStep]$step=[HexagonStep]::new();$step.Op=[HexagonCatalog]::Find($p.Catalog,$Op).Index;$p.Steps.Add($step);return $step
+    }
+    static [void] Label([HexagonProgram]$p,[string]$Name){[HexagonStep]$step=[HexagonStep]::new();$step.Op=$p.Catalog.LabelMark;$step.Name=$Name;$step.Present=1 -shl 12;$p.Steps.Add($step)}
+    # A whole register, always as a low and a high half.
+    static [void] Word([HexagonProgram]$p,[int]$d,[long]$value){
+        $p.Steps.Add([HexagonStep]::Immediate($p.Catalog,'lo',$d,$value -band 65535L));$p.Steps.Add([HexagonStep]::Immediate($p.Catalog,'hi',$d,($value -shr 16) -band 65535L))
+    }
+    static [void] Small([HexagonProgram]$p,[int]$d,[long]$value){[HexagonStep]$step=[HexagonProgram]::Plain($p,'imm');$step.d=$d;$step.i=$value;$step.Present=1 -bor (1 -shl 8)}
+    static [void] AddImmediate([HexagonProgram]$p,[int]$d,[int]$s,[long]$value){$p.Steps.Add([HexagonStep]::AddImmediate($p.Catalog,$d,$s,$value))}
+    static [void] Three([HexagonProgram]$p,[string]$Op,[int]$d,[int]$s,[int]$t){$p.Steps.Add([HexagonStep]::Three($p.Catalog,$Op,$d,$s,$t))}
+    # An instruction that only reads s, or s and t.
+    static [void] Uses([HexagonProgram]$p,[string]$Op,[int]$s){[HexagonStep]$step=[HexagonProgram]::Plain($p,$Op);$step.s=$s;$step.Present=2}
+    static [void] Uses([HexagonProgram]$p,[string]$Op,[int]$s,[int]$t){[HexagonStep]$step=[HexagonProgram]::Plain($p,$Op);$step.s=$s;$step.t=$t;$step.Present=6}
+    static [void] JumpIf([HexagonProgram]$p,[int]$u,[string]$Label){[HexagonStep]$step=[HexagonProgram]::Plain($p,'jump-p');$step.u=$u;$step.Label=$Label;$step.Present=8 -bor (1 -shl 13)}
+    # A hardware loop from Label to the packet that ends it, s times.
+    static [void] Repeat([HexagonProgram]$p,[int]$s,[string]$Label){[HexagonStep]$step=[HexagonProgram]::Plain($p,'loop0-r');$step.s=$s;$step.Label=$Label;$step.Present=2 -bor (1 -shl 13)}
+    # d = s + value, through r15 where an addi does not reach.
+    static [void] Offset([HexagonProgram]$p,[int]$d,[int]$s,[long]$value){
+        if($value -ge -32768L -and $value -le 32767L){[HexagonProgram]::AddImmediate($p,$d,$s,$value)}else{[HexagonProgram]::Far($p,$d,$s,$value)}
+    }
+    # d = s + value, always through r15.
+    static [void] Far([HexagonProgram]$p,[int]$d,[int]$s,[long]$value){[HexagonProgram]::Word($p,15,$value);[HexagonProgram]::Three($p,'add',$d,$s,15)}
+    # The last instruction written goes on in its packet (1), or also ends the hardware loop (2).
+    static [void] Join([HexagonProgram]$p,[int]$Pack){[HexagonStep]$step=$p.Steps.get_Item($p.Steps.Count-1);$step.Pack=$Pack;$step.Present=$step.Present -bor 2048}
+    # The general registers that steps change, r0 to r31 in order.
+    static [int[]] Changes([HexagonCatalog]$Catalog,[HexagonStep[]]$Steps){
+        [bool[]]$changed=[bool[]]::new(72);[Collections.Generic.List[int]]$found=[Collections.Generic.List[int]]::new()
+        for([int]$k=0;$k -lt $Steps.Length;$k++){
+            [HexagonOperand[]]$operands=$Catalog.All.get_Item($Steps[$k].Op).Operands
+            for([int]$n=0;$n -lt $operands.Length;$n++){if($operands[$n].Writes){$changed[[HexagonPackets]::Number($Steps[$k],$operands[$n])]=$true}}
+        }
+        for([int]$k=0;$k -lt 32;$k++){if($changed[$k]){$found.Add($k)}}
+        return $found.ToArray()
+    }
+}
+class HexagonMatrixBuilder {
+    # Values used, to whole vectors. The matrix unit's window is wider: both croutons of a pair must lie in one VTCM page.
+    static [HexagonKernelEffects] Effects([HexagonCatalog]$Catalog,[string]$Name,[HexagonMatrixKernel]$Spec){
+        [Collections.Generic.List[HexagonEffect]]$to=[Collections.Generic.List[HexagonEffect]]::new()
+        [long]$tile=[long]$Spec.InputBlocks*2048L;[long]$weights=[long]$Spec.OutputGroups*[long]$Spec.Taps.Length*$tile
+        for([int]$r=0;$r -lt 2;$r++){
+            [bool]$used=$false;foreach($sum in $Spec.Sums){foreach($plane in $sum.Inputs){if($plane -eq $r){$used=$true}}}
+            if(-not $used){continue}
+            for([int]$k=0;$k -lt $Spec.Taps.Length;$k++){for([int]$c=0;$c -lt $Spec.InputBlocks;$c++){
+                if(-not $Spec.Uses($k*$Spec.InputBlocks+$c)){continue}
+                [HexagonTap]$tap=$Spec.Taps[$k]
+                [long]$at=[long]$tap.Tile*$tile+2048L*[long]$c;[long]$from=128L*[long]($tap.Row -shr 1);[long]$rest=128L*[long](($tap.Row+1) -shr 1)
+                $to.Add([HexagonEffect]::Read($r,$at+$from,$tile,2048L-$from));if($rest -gt 0L){$to.Add([HexagonEffect]::Read($r,$at+$tile,$tile,$rest))}
+            }}
+        }
+        for([int]$w=0;$w -lt 2;$w++){
+            [bool]$used=$false;foreach($sum in $Spec.Sums){foreach($plane in $sum.Weights){if($plane -eq $w){$used=$true}}}
+            if(-not $used){continue}
+            for([int]$g=0;$g -lt $Spec.OutputGroups;$g++){for([int]$p=0;$p -lt $Spec.Taps.Length*$Spec.InputBlocks;$p++){
+                if($Spec.Uses($p)){$to.Add([HexagonEffect]::Read(2,[long]$w*$weights+[long]$g*[long]$Spec.Taps.Length*$tile+2048L*[long]$p,0L,2048L))}
+            }}
+        }
+        foreach($sum in $Spec.Sums){foreach($plane in $sum.Planes){for([int]$g=0;$g -lt $Spec.OutputGroups;$g++){for([int]$h=0;$h -lt $Spec.OutputHalves;$h++){
+            [long]$o=[long](2*$g+$h)
+            $to.Add([HexagonEffect]::Read(3,512L*[long]$Spec.TableGroups*$o+256L*[long]$plane,0L,256L))
+            $to.Add([HexagonEffect]::Write(5,[long]$plane*$Spec.PlaneStride+2048L*$o,4096L*[long]$Spec.OutputGroups,2048L))
+        }}}}
+        return [HexagonKernelEffects]::Create($Name,4,$to.ToArray(),[HexagonProgram]::Changes($Catalog,[HexagonMatrixBuilder]::Build($Catalog,$Name,$Spec)))
+    }
+    static [long] Reach([HexagonTap]$Tap,[int]$Blocks){return [long]$Tap.Tile*[long]$Blocks*2048L+[long](($Tap.Row -shr 1)*128+($Tap.Row -band 1)*2)}
+    static [void] Multiply([HexagonProgram]$To,[int]$Activation,[int]$Weights){
+        [HexagonStep]$pair=[HexagonProgram]::Plain($To,'hmx-pair');$pair.Act='act-ub-single';$pair.Wt='wt-b-deep';$pair.s=$Activation;$pair.t=9;$pair.u=$Weights;$pair.v=10
+        $pair.Present=14 -bor (1 -shl 7) -bor (1 -shl 15) -bor (1 -shl 16)
+    }
+    static [void] Leave([HexagonProgram]$To,[HexagonStore]$Kind){
+        [string]$op='mxmem-after-retain-sat-ub';if($Kind -eq [HexagonStore]::KeepWrap){$op='mxmem-after-retain-ub'}elseif($Kind -eq [HexagonStore]::Saturate){$op='mxmem-after-sat-ub'}elseif($Kind -eq [HexagonStore]::Wrap){$op='mxmem-after-ub'}
+        [HexagonProgram]::Uses($To,$op,14,11)
+    }
+    # Counts down and goes back to Label while something is left. r11 is zero.
+    static [void] Back([HexagonProgram]$To,[int]$Counter,[string]$Label){
+        [HexagonProgram]::AddImmediate($To,$Counter,$Counter,-1L);[HexagonProgram]::Three($To,'gtu',0,$Counter,11);[HexagonProgram]::JumpIf($To,0,$Label)
+    }
+    static [void] StreamTerm([HexagonProgram]$To,[HexagonMatrixKernel]$Spec,[int]$Input,[int]$Weights){
+        [HexagonProgram]::AddImmediate($To,12,$Weights,0L)
+        for([int]$k=0;$k -lt $Spec.Taps.Length;$k++){
+            [HexagonProgram]::Offset($To,8,$Input,[HexagonMatrixBuilder]::Reach($Spec.Taps[$k],$Spec.InputBlocks))
+            for([int]$c=0;$c -lt $Spec.InputBlocks;$c++){
+                if($Spec.Uses($k*$Spec.InputBlocks+$c)){[HexagonMatrixBuilder]::Multiply($To,8,12)}
+                [HexagonProgram]::AddImmediate($To,8,8,2048L);[HexagonProgram]::AddImmediate($To,12,12,2048L)
+            }
+        }
+    }
+    static [void] BatchTerm([HexagonProgram]$To,[HexagonMatrixKernel]$Spec,[int]$Input,[int]$Weights){
+        [Collections.Generic.List[long]]$offsets=[Collections.Generic.List[long]]::new();[Collections.Generic.List[long]]$panels=[Collections.Generic.List[long]]::new()
+        for([int]$c=0;$c -lt $Spec.InputBlocks;$c++){for([int]$k=0;$k -lt $Spec.Taps.Length;$k++){
+            [int]$panel=$k*$Spec.InputBlocks+$c;if(-not $Spec.Uses($panel)){continue}
+            $offsets.Add([HexagonMatrixBuilder]::Reach($Spec.Taps[$k],$Spec.InputBlocks)+2048L*[long]$c);$panels.Add(2048L*[long]$panel)
+        }}
+        [int[]]$inputs=[int[]]@(8,6,14);[int[]]$pointers=[int[]]@(12,7,15);[long]$prior=0L;[int]$from=$Weights
+        for([int]$at=0;$at -lt $offsets.Count;$at+=3){
+            [int]$count=[Math]::Min(3,$offsets.Count-$at)
+            for([int]$n=0;$n -lt $count;$n++){
+                [int]$w=$pointers[$n];[long]$delta=$panels[$at+$n]-$prior
+                if($delta -ge -32768L -and $delta -le 32767L){[HexagonProgram]::AddImmediate($To,$w,$from,$delta)}
+                else{[HexagonProgram]::Word($To,$w,$delta);[HexagonProgram]::Three($To,'add',$w,$from,$w)}
+                [HexagonProgram]::Join($To,1)
+                [HexagonProgram]::AddImmediate($To,$inputs[$n],$Input,$offsets[$at+$n])
+                $prior=$panels[$at+$n];$from=$w
+            }
+            for([int]$n=0;$n -lt $count;$n++){[HexagonMatrixBuilder]::Multiply($To,$inputs[$n],$pointers[$n])}
+        }
+    }
+    static [HexagonStep[]] Build([HexagonCatalog]$Catalog,[string]$Prefix,[HexagonMatrixKernel]$Spec){
+        [HexagonProgram]$to=[HexagonProgram]::Create($Catalog)
+        [HexagonProgram]::Word($to,9,[long]$Spec.InputBlocks*2048L -bor 0x7ffL)
+        [HexagonProgram]::Small($to,10,0x7ffL);[HexagonProgram]::Small($to,11,0L)
+        [HexagonProgram]::Label($to,$Prefix+'_tile')
+        if($Spec.Walk -eq [HexagonWalk]::Stream){[HexagonMatrixBuilder]::Stream($to,$Prefix,$Spec)}else{[HexagonMatrixBuilder]::Batch($to,$Prefix,$Spec)}
+        [HexagonMatrixBuilder]::Back($to,4,$Prefix+'_tile')
+        $null=[HexagonProgram]::Plain($to,'return')
+        return $to.Steps.ToArray()
+    }
+    static [void] Stream([HexagonProgram]$To,[string]$Prefix,[HexagonMatrixKernel]$Spec){
+        [long]$tile=[long]$Spec.InputBlocks*2048L;[long]$group=[long]$Spec.Taps.Length*$tile;[long]$low=[long]$Spec.OutputGroups*$group
+        [HexagonProgram]::AddImmediate($To,7,2,0L);[HexagonProgram]::AddImmediate($To,28,3,0L);[HexagonProgram]::Small($To,6,[long]$Spec.OutputGroups)
+        [HexagonProgram]::Label($To,$Prefix+'_group')
+        foreach($sum in $Spec.Sums){
+            $null=[HexagonProgram]::Plain($To,'mxclracc')
+            for([int]$n=0;$n -lt $sum.Inputs.Length;$n++){
+                [int]$weights=7;if($sum.Weights[$n] -eq 1){$weights=13;[HexagonProgram]::Offset($To,13,7,$low)}
+                [HexagonMatrixBuilder]::StreamTerm($To,$Spec,$sum.Inputs[$n],$weights)
+            }
+            for([int]$half=0;$half -lt $Spec.OutputHalves;$half++){for([int]$n=0;$n -lt $sum.Planes.Length;$n++){
+                [HexagonProgram]::Offset($To,14,28,512L*[long]$Spec.TableGroups*[long]$half+256L*[long]$sum.Planes[$n]);[HexagonProgram]::Uses($To,'bias-mxmem2',14)
+                [HexagonProgram]::Offset($To,14,5,[long]$sum.Planes[$n]*$Spec.PlaneStride+2048L*[long]$half)
+                [HexagonMatrixBuilder]::Leave($To,$sum.Stores[$n])
+            }}
+        }
+        [HexagonProgram]::Offset($To,7,7,$group);[HexagonProgram]::Offset($To,28,28,1024L*[long]$Spec.TableGroups);[HexagonProgram]::Offset($To,5,5,4096L)
+        [HexagonMatrixBuilder]::Back($To,6,$Prefix+'_group')
+        [HexagonProgram]::Offset($To,0,0,$tile);[HexagonProgram]::Offset($To,1,1,$tile)
+    }
+    static [void] Batch([HexagonProgram]$To,[string]$Prefix,[HexagonMatrixKernel]$Spec){
+        [long]$tile=[long]$Spec.InputBlocks*2048L;[long]$group=[long]$Spec.Taps.Length*$tile;[long]$low=[long]$Spec.OutputGroups*$group;[bool]$looped=$Spec.OutputGroups -gt 1
+        if($looped){[HexagonProgram]::Small($To,15,[long]$Spec.OutputGroups);[HexagonProgram]::Repeat($To,15,$Prefix+'_group');[HexagonProgram]::Label($To,$Prefix+'_group')}
+        foreach($sum in $Spec.Sums){
+            $null=[HexagonProgram]::Plain($To,'mxclracc')
+            if($sum.Inputs.Length -eq 0){[HexagonProgram]::Far($To,13,2,0L)}   # no use; keeps today's bytes
+            for([int]$n=0;$n -lt $sum.Inputs.Length;$n++){
+                [HexagonProgram]::Far($To,13,2,[long]$sum.Weights[$n]*$low);[HexagonMatrixBuilder]::BatchTerm($To,$Spec,$sum.Inputs[$n],13)
+            }
+            for([int]$half=0;$half -lt $Spec.OutputHalves;$half++){for([int]$n=0;$n -lt $sum.Planes.Length;$n++){
+                [HexagonProgram]::AddImmediate($To,14,3,512L*[long]$Spec.TableGroups*[long]$half+256L*[long]$sum.Planes[$n]);[HexagonProgram]::Uses($To,'bias-mxmem2',14)
+                [HexagonProgram]::Far($To,14,5,[long]$sum.Planes[$n]*$Spec.PlaneStride+2048L*[long]$half)
+                [HexagonMatrixBuilder]::Leave($To,$sum.Stores[$n])
+            }}
+        }
+        if($looped){
+            [HexagonProgram]::Far($To,2,2,$group)
+            [HexagonProgram]::AddImmediate($To,3,3,1024L*[long]$Spec.TableGroups);[HexagonProgram]::Join($To,2)
+            [HexagonProgram]::AddImmediate($To,5,5,4096L)
+            [HexagonProgram]::Far($To,2,2,-$low);[HexagonProgram]::AddImmediate($To,3,3,-1024L*[long]$Spec.OutputGroups*[long]$Spec.TableGroups)
+        }
+        if($tile -le 32767L){[HexagonProgram]::Offset($To,0,0,$tile);[HexagonProgram]::Offset($To,1,1,$tile)}
+        else{[HexagonProgram]::Far($To,0,0,$tile);[HexagonProgram]::Three($To,'add',1,1,15)}
+        if(-not $looped){[HexagonProgram]::Offset($To,5,5,4096L)}
+    }
+}
 # Compiler-side resident declaration acquisition and binding.
 # Scope identity is distinct from AST identity: the same AST may be realized
 # in several independent declaration scopes.
@@ -17500,6 +19513,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('ElfEncoding','PscElfEncoding',@('PscElfLayout','PscElfStringTable','PscElfEncoding','PscElfImport','PscElfFixupKind','PscElfFixup','PscElfPointerSlot','PscElfLinkedImage','PscElfExport','PscElfCodeLibrary','PscElfProgramRecord','PscElfSectionRecord','PscElfSymbolRecord','PscElfImageRecord','PscElfImageReader'),@())
     [PscFacultyUnit]::new('PacketIssue','PacketIssue',@('IssueForm','IssueOperation','IssueSchedule','IssueMember','IssueProgram','PacketIssue','IssueReplay'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
+    [PscFacultyUnit]::new('Hexagon','HexagonLibrary',@('HexagonRule','HexagonIssue','HexagonTarget','HexagonOperand','HexagonInstruction','HexagonCatalog','HexagonStep','HexagonPacketOptions','HexagonPackets','HexagonLayout','HexagonEncoder','HexagonLibrary','HexagonEffect','HexagonKernelEffects','HexagonReplayThread','HexagonReplay','HexagonSeries','HexagonStore','HexagonWalk','HexagonTap','HexagonSum','HexagonMatrixKernel','HexagonProgram','HexagonMatrixBuilder'),@('NativeEncoding','ElfEncoding'))
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
     [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
