@@ -2709,14 +2709,14 @@ jobs:
           What most methods hang on: with all that they call, in themselves, and how many it opens alone:
             3  1  3  try, catch and finally
             2  2  1  references to places
-            1  1  1  sbyte, short and float
             1  1  1  methods made from types
+            1  1  1  sbyte, short and float
             1  1  0  System.Int32::ToString
           What to do next, each time what opens most: how many methods run then, and how many more that is:
             11  +3  try, catch and finally
             12  +1  references to places
-            13  +1  sbyte, short and float
-            14  +1  methods made from types
+            13  +1  methods made from types
+            14  +1  sbyte, short and float
             15  +1  System.Int32::ToString
           TXT
           test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
@@ -2742,6 +2742,75 @@ jobs:
           said="$(cd self; echo "Show-Missing -Path '$home/System.Management.Automation.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//')"
           printf '%s\n' "$said"
           test "$(printf '%s\n' "$said" | head -n 1)" = "$wants"
+
+          # An assembly with more classes than are taken in at once: each class is read when something uses it, and a method compiled at its
+          # first call, also one that calls itself through ninety classes.
+          {
+            echo 'namespace Many { public enum Kind { One = 1, Two, Three }'
+            for i in $(seq 1 90); do
+              next=$((i % 90 + 1)); up=''; word=virtual; if [ $((i % 10)) != 1 ]; then up=" : C$((i - 1))"; word=override; fi
+              echo "public class C$i$up { public int V$i = $i; private int own = $((i * 7)); public static int Count; static int hidden = $i; public $word int Me() { Count++; return $i + own; } public virtual int Up$i(int n) { return n <= 0 ? hidden : new C$next().Up$next(n - 1) + $i; } public C$next Next() { return new C$next(); } public Kind K() { return (Kind)($i % 3 + 1); } }"
+            done
+            cat <<'CS'
+          public class Odd { public int name = 1, Name = 2; int _x = 3, _X = 4; public int All() { return name * 1000 + Name * 100 + _x * 10 + _X; } public static bool Under(double a, double b) { return a < b; } public static bool Not(double a, double b) { return !(a >= b); } public static int Turn(double a, double b) { int r = 0; if (a < b) r += 1; if (a <= b) r += 2; if (a > b) r += 4; if (a >= b) r += 8; if (a == b) r += 16; if (a != b) r += 32; if (!(a < b)) r += 64; if (!(a > b)) r += 128; if (!(a <= b)) r += 256; if (!(a >= b)) r += 512; return r; } public static double Nan() { return double.NaN; } public static double Rest(double a, double b) { return a % b; } public static object New() { return new object(); } public static bool Is(object o) { return o is C5; } public static ulong Up(ulong a, ulong b) { return a / b + a % b; } } }
+          CS
+          } > self/net/many.cs
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/many.cs) -OutputAssembly self/net/Many.dll -OutputType Library"
+          cat > self/net/many.ps1 <<'PS'
+          Add-Type -Path 'net/Many.dll'
+          [Many.C1]::new().Me()
+          [Many.C10]::new().Me()
+          $c=[Many.C37]::new()
+          $c.Me()
+          $c.V31+$c.V37
+          $c.Up37(5)
+          $c.Up31(200)
+          "$($c.Next())"
+          $c.K()
+          [Many.C37]::Count
+          [Many.C38]::Count
+          [Many.Kind]::Two
+          [Many.Kind]3
+          [many.c5]::new().V5
+          [Many.Odd]::Under(1,2)
+          [Many.Odd]::Not(1,2)
+          [Many.Odd]::Turn(1,2)
+          [Many.Odd]::Turn(2,1)
+          [Many.Odd]::Turn(2,2)
+          $n=[Many.Odd]::Nan()
+          [Many.Odd]::Turn($n,1)
+          [Many.Odd]::Turn(1,$n)
+          [Many.Odd]::Turn($n,$n)
+          [Many.Odd]::Not($n,1)
+          [Many.Odd]::Under($n,1)
+          [Many.Odd]::Rest(7.5,2)
+          [Many.Odd]::Rest(-7.5,2)
+          $o=[Many.Odd]::New()
+          "$o"
+          [Many.Odd]::Is($o)
+          [Many.Odd]::Is([Many.C9]::new())
+          [Many.Odd]::Is([Many.C15]::new())
+          $l=@([Many.C71]::new(),[Many.C72]::new(),5)
+          function F($x){$x.Me()+1}
+          F ([Many.C80]::new())
+          F ([Many.C62]::new())
+          $t=0
+          foreach($i in 1..50){$t+=[Many.C3]::new().Up3($i)}
+          $t
+          [Many.C3]::Count
+          PS
+          said="$(cd self; ./runspace < net/many.ps1 | sed 's/^\(PSC> \)*//; / -> [^ ]*  [0-9]* bytes$/d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/many.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 33
+          # Show-Missing against the compiler, method by method: here, and on two assemblies that come with PowerShell.
+          test "$(cd self; echo "Test-Missing -Path 'net/Many.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '550 of 550 methods compile, and Show-Missing is wrong about 0'
+          test "$(cd self; echo "Test-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = '10 of 15 methods compile, and Show-Missing is wrong about 0'
+          said="$(cd self; echo "Test-Missing -Path '$home/Newtonsoft.Json.dll'" | timeout 120 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
+          printf '%s\n' "$said"
+          case "$said" in *' methods compile, and Show-Missing is wrong about 0') ;; *) exit 1;; esac
+          said="$(cd self; echo "Test-Missing -Path '$home/System.Management.Automation.dll'" | timeout 300 ./runspace | sed 's/^\(PSC> \)*//; /^$/d')"
+          printf '%s\n' "$said"
+          test "$(printf '%s\n' "$said" | sed -n 's/.* wrong about //p')" -le 12
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
