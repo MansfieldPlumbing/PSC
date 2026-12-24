@@ -12426,6 +12426,8 @@ class ScriptShell{
     [long]$Space
     [int]$SpaceBytes
     # Where the services for arrays start: for each kind of element one that makes an array and one that writes it.
+    # What instructions are as bytes, by what they are. See Get-Encoded.
+    [long[]]$Encoded
     [int[]]$Entries
     # Where the two services start in that range.
     [int]$TextEntry
@@ -41203,7 +41205,7 @@ function Read-Table{
         if((Get-Kind $reader) -ne 1 -and (Get-Kind $reader) -ne 125){return Set-Fault $reader 'A new line or ; belongs here.'}
         $null=Skip-Lines $reader
     }
-    if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
+    [bool]$closed=Read-Mark $reader 125 'A } belongs here.'
     return Complete-Node $reader $table
 }
 function Read-Array{
@@ -48665,7 +48667,7 @@ function Add-Keyed{
     [ScriptNode]$pair=$node.First
     while($null -ne $pair){
         [ScriptNode]$add=New-Node 'Invoke' $pair.From $pair.Size
-        $add.Name='Add';$add.First=$table
+        $add.Name='add';$add.First=$table
         [ScriptNode]$value=$pair.Second
         [ScriptNode]$given=New-Argument $null $pair.First
         $add.Second=$given
@@ -50000,6 +50002,34 @@ function Write-Literal{
     return $to
 }
 
+function Get-Encoded{
+    # The place in the table where the bytes of a step stand: eight longs, five that say which step it is, the bytes, and how many.
+    # Code repeats itself, so most steps were here before. A distance is still 0 and stands in the last four bytes.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[PscNativeInstruction]$step)
+    [string]$op=$step.Op
+    [long]$first=0L
+    [long]$second=0L
+    [int]$length=$op.Length
+    for([int]$i=0;$i -lt $length;$i++){
+        if($i -lt 8){$first=($first -shl 8) -bor [long][int]$op[$i]}else{$second=($second -shl 8) -bor [long][int]$op[$i]}
+    }
+    [long]$third=1L+[long]$step.Dst+([long]$step.Src -shl 8)+([long]$step.Reg -shl 16)+([long]$step.Base -shl 24)
+    [long]$mixed=$first -bxor ($first -shr 29) -bxor ($second -shl 7) -bxor ($third*40503L) -bxor ($step.Disp*31L) -bxor ($step.Imm*17L)
+    [int]$at=8*[int](($mixed -bxor ($mixed -shr 11)) -band 2047L)
+    [long[]]$table=$shell.Encoded
+    if($table[$at] -eq $first -and $table[$at+1] -eq $second -and $table[$at+2] -eq $third -and $table[$at+3] -eq $step.Disp -and $table[$at+4] -eq $step.Imm){return $at}
+    [byte[]]$bytes=[PscNativeEncoding]::X64($step,0L)
+    $length=$bytes.Length
+    [long]$low=0L
+    [long]$high=0L
+    for([int]$i=$length-1;$i -ge 0;$i--){
+        if($i -lt 8){$low=($low -shl 8) -bor [long][int]$bytes[$i]}else{$high=($high -shl 8) -bor [long][int]$bytes[$i]}
+    }
+    $table[$at]=$first;$table[$at+1]=$second;$table[$at+2]=$third;$table[$at+3]=$step.Disp;$table[$at+4]=$step.Imm
+    $table[$at+5]=$low;$table[$at+6]=$high;$table[$at+7]=[long]$length
+    return $at
+}
 function Complete-Draft{
     # Put the entrance in front, the exits behind, and give every step its final place.
     [OutputType([byte[]])]
@@ -50065,6 +50095,10 @@ function Complete-Draft{
     [int]$total=$draft.Count
     [int[]]$labels=[int[]]::new($draft.LabelCount)
     [int[]]$sizes=[int[]]::new($total)
+    if($null -eq $draft.Shell.Encoded){$draft.Shell.Encoded=[long[]]::new(16384)}
+    [long[]]$low=[long[]]::new($total)
+    [long[]]$high=[long[]]::new($total)
+    [long[]]$table=$draft.Shell.Encoded
     [int]$offset=0
     for([int]$k=0;$k -lt $total;$k++){
         [int]$i=$k+$body
@@ -50078,9 +50112,11 @@ function Complete-Draft{
         if($place -eq 3){$step.Disp=[long]($frame+8+8*$slot)}
         if($place -eq 7){$step.Imm=[long]$frame}
         if($place -eq 10){$step.Imm=[long](8*($draft.Out+$draft.NameCount+$slot))}
-        [byte[]]$probe=[PscNativeEncoding]::X64($step,0L)
-        $sizes[$i]=$probe.Length
-        $offset=$offset+$probe.Length
+        [int]$known=Get-Encoded $draft.Shell $step
+        $low[$i]=$table[$known+5];$high[$i]=$table[$known+6]
+        [int]$size=[int]$table[$known+7]
+        $sizes[$i]=$size
+        $offset=$offset+$size
     }
     if($draft.Shell.Windows){$draft.Frames=Get-Frames $draft $body $sizes}
     # Each literal stands behind the code in the layout of a text: length, kind, all bytes, then its units.
@@ -50113,8 +50149,18 @@ function Complete-Draft{
         if($place -eq 8){$distance=$draft.Target[$i]-($at+$end);if($draft.Library){$distance=$draft.Services[$draft.Target[$i]]-($at+$end)}}
         if($place -eq 11){$distance=$draft.Doors[$draft.Target[$i]]-($at+$end)}
         if($place -eq 9){$distance=$literals[$draft.Target[$i]]-$end}
-        [byte[]]$bytes=[PscNativeEncoding]::X64($draft.Steps[$i],[long]$distance)
-        [Array]::Copy($bytes,0,$code,$offset,$bytes.Length)
+        [long]$word=$low[$i]
+        [int]$byte=$offset
+        while($byte -lt $end){
+            if($byte -eq $offset+8){$word=$high[$i]}
+            $code[$byte]=[byte]($word -band 255L)
+            $word=$word -shr 8
+            $byte=$byte+1
+        }
+        if($distance -ne 0){
+            # It is the end of the instruction in all of them.
+            for([int]$j=4;$j -gt 0;$j--){$code[$end-$j]=[byte]($distance -band 255);$distance=$distance -shr 8}
+        }
         $offset=$end
     }
     return ,$code
@@ -52968,6 +53014,7 @@ function New-Shell{
     $shell.Names=[string[]]::new(256);$shell.Types=[ScriptTypeReference[]]::new(256);$shell.Values=[long[]]::new(512)
     $shell.Fixed=[int[]]::new(256);$shell.Definitions=[ScriptDefinition[]]::new(256)
     $shell.SpaceBytes=67108864
+    $shell.Encoded=[long[]]::new(16384)
     # The first page is kept for the code of the line that runs now.
     $shell.Used=16384
     [long]$text=Get-PscNativeEntry 'Invoke-TextService'
