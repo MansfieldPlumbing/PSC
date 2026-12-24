@@ -2688,8 +2688,8 @@ jobs:
                   public static ulong Mix(int n) { ulong x = 88172645463325252, all = 0; for (int i = 0; i < n; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; ulong a = x >> (i % 7 * 9), b = (x * 6364136223846793005) >> (i % 64) | 1; all = all * 31 + Div(a, b); all = all * 31 + Rem(a, b); } return all; }
               }
               public class Half {
-                  public short Small; public int Fine;
-                  public int Read() { return Fine; } public int Look() { return Small; }
+                  public float Small; public int Fine;
+                  public int Read() { return Fine; } public int Look() { return (int)Small; }
                   public static int Catch(int n) { try { return 10 / n; } catch { return 0; } }
                   public static int Calls(int n) { return n > 5 ? Catch(n) : Even(n); } public static int Through(int n) { return Calls(n) + 1; }
                   // These two call each other.
@@ -2707,9 +2707,9 @@ jobs:
           14 of those call only such methods, all the way down (transitive coverage)
           14 of those call nothing that a class below could replace
           What most methods hang on: with all that they call, in themselves, and how many it opens alone:
-            1  1  1  sbyte, short and float
+            1  1  1  float
           What to do next, each time what opens most: how many methods run then, and how many more that is:
-            15  +1  sbyte, short and float
+            15  +1  float
           TXT
           test "$(cd self; echo "Show-Missing -Path 'net/Needs.dll'" | ./runspace | sed 's/^\(PSC> \)*//; /^$/d')" = "$(cat self/net/needs.txt)"
           # What it finds missing is what the compiler refuses.
@@ -3578,6 +3578,151 @@ jobs:
           said="$(cd self; ./runspace < net/throws.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/throws.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 44
+
+          # The core library's own code: its lists, dictionaries, sorting, numbers, texts and types, compiled here from its CIL.
+          cat > self/net/core1.cs <<'CS'
+          using System; using System.Collections.Generic; using System.Text;
+          namespace Cor {
+            public class Args : EventArgs { public int N; public Args(int n) { N = n; } }
+            public class Oops : Exception { public Oops(string m) : base(m) { } }
+            public class Of {
+              public static int Empty() { Args a = new Args(4); return a.N; }
+              public static string Message() { return new Oops("bad").Message; }
+              public static int Nums(int n) { List<int> l = new List<int>(); for (int i = 0; i < n; i++) l.Add(i * i); return l[n - 1] + l.Count; }
+              public static string Words() { List<string> l = new List<string>(); l.Add("a"); l.Add("bc"); l.Insert(1, "x"); l.RemoveAt(0); string s = ""; foreach (string t in l) s += t; return s + l.Count.ToString(); }
+              public static int Sum(int n) { List<int> l = new List<int>(n); for (int i = 0; i < n; i++) l.Add(i); int s = 0; foreach (int x in l) s += x; return s; }
+              public static int Finds() { Dictionary<int,int> d = new Dictionary<int,int>(); for (int i = 0; i < 100; i++) d[i * 7] = i; int v; d.TryGetValue(49, out v); return v * 1000 + d.Count; }
+              public static string Texts() { Dictionary<string,string> d = new Dictionary<string,string>(); d["a"] = "1"; d.Add("b", "2"); return d["a"] + d["b"] + (d.ContainsKey("c") ? "y" : "n"); }
+              public static string Build() { StringBuilder b = new StringBuilder(); b.Append("ab").Append('c').Append(12); b.Insert(0, "<").Append(">"); return b.ToString(); }
+              public static int Maths() { return Math.Max(3, 4) * 100 + Math.Abs(-7) + Math.Min(1, 2); }
+              public static string Trims() { return "  hi there ".Trim().ToUpperInvariant().Replace("HI", "ho").Substring(1, 4); }
+              public static int Finding() { return "hello world".IndexOf("wor") * 100 + "hello".IndexOf('l') * 10 + (("hello".StartsWith("he", StringComparison.Ordinal)) ? 1 : 0); }
+              public static string Splits() { string s = ""; foreach (string p in "a,b,,c".Split(',')) s += "[" + p + "]"; return s; }
+              public static int Parses() { return int.Parse("123") + 1; }
+              public static string Joins() { return string.Join("-", new string[] { "a", "b", "c" }); }
+              public static int Stacks() { Stack<int> s = new Stack<int>(); s.Push(1); s.Push(5); return s.Pop() * 10 + s.Peek(); }
+              public static int Queues() { Queue<int> q = new Queue<int>(); q.Enqueue(1); q.Enqueue(5); return q.Dequeue() * 10 + q.Count; }
+              public static int Sorts() { int[] a = { 5, 3, 9, 1 }; Array.Sort(a); return a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]; }
+              public static int Sets() { HashSet<string> h = new HashSet<string>(); h.Add("a"); h.Add("a"); h.Add("b"); return h.Count; }
+              public static string Tuples() { var t = new Tuple<int,string>(4, "f"); return t.Item1.ToString() + t.Item2; }
+              public static int Nulls() { int? a = 5, b = null; return (a.HasValue ? a.Value : 0) * 10 + (b ?? 3); }
+              public static string Form() { return string.Format("{0}+{1}", 1, "b"); }
+              public static bool Same() { return "abc".Equals("ABC", StringComparison.OrdinalIgnoreCase); }
+              public static int Hash() { return "abc".GetHashCode() == "abc".GetHashCode() ? 1 : 0; }
+              public static int Copies() { byte[] a = { 1, 2, 3 }; byte[] b = new byte[3]; Array.Copy(a, 0, b, 0, 3); Buffer.BlockCopy(a, 0, b, 1, 2); return b[0] * 100 + b[1] * 10 + b[2]; }
+            }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Core1
+          cat > self/net/core2.cs <<'CS'
+          using System; using System.Collections.Generic; using System.Linq; using System.Text; using System.Globalization;
+          namespace Cor2 {
+            public enum Hue { Red, Green = 5, Blue }
+            public struct Pt { public int X, Y; public Pt(int x, int y) { X = x; Y = y; } }
+            public struct Eq : IEquatable<Eq> { public int N; public Eq(int n) { N = n; } public bool Equals(Eq o) { return N % 10 == o.N % 10; } public override int GetHashCode() { return N % 10; } public override bool Equals(object o) { return o is Eq && Equals((Eq)o); } }
+            public class Cmp : IComparable<Cmp> { public int N; public Cmp(int n) { N = n; } public int CompareTo(Cmp o) { return o.N - N; } public override string ToString() { return "#" + N; } }
+            public class Gen<T> { public static string Name() { return typeof(T).Name; } public static bool Val() { return typeof(T).IsValueType; } public static bool IsInt() { return typeof(T) == typeof(int); } }
+            public class Of {
+              public static string Types() { return typeof(int).Name + " " + typeof(string).FullName + " " + typeof(List<int>).Name + " " + typeof(Hue).IsEnum + typeof(Pt).IsValueType + typeof(int[]).IsArray + " " + typeof(int[]).Name + " " + typeof(Dictionary<string,int>).ToString(); }
+              public static string Gens() { return Gen<int>.Name() + Gen<string>.Name() + Gen<int>.Val() + Gen<string>.Val() + Gen<int>.IsInt() + Gen<long>.IsInt(); }
+              public static string Its() { object o = 5; object s = "x"; object a = new int[2]; object p = new Pt(1, 2); object h = Hue.Blue; return o.GetType().Name + s.GetType().Name + a.GetType().Name + p.GetType().Name + h.GetType().Name + new Cmp(1).GetType().FullName; }
+              public static bool SameType() { object o = 5; return o.GetType() == typeof(int) && o.GetType() != typeof(long) && typeof(Cmp).BaseType == typeof(object) && typeof(Hue).BaseType == typeof(Enum); }
+              public static string Isa() { return "" + typeof(object).IsAssignableFrom(typeof(string)) + typeof(IComparable).IsAssignableFrom(typeof(int)) + typeof(IEnumerable<int>).IsAssignableFrom(typeof(int[])) + typeof(IList<string>).IsAssignableFrom(typeof(int[])) + typeof(string).IsAssignableFrom(typeof(object)) + typeof(ValueType).IsAssignableFrom(typeof(Pt)); }
+              public static string Faces() { object o = 5, s = "ab", a = new int[] { 1, 2, 3 }; string r = "" + (o is IComparable) + (s is IEnumerable<char>) + (a is IList<int>) + (a is IList<string>) + (o is IFormattable); r += ((IComparable)o).CompareTo(7); r += ((IComparable)s).CompareTo("aa") ; r += ((ICollection<int>)a).Count; return r; }
+              public static int Each() { int s = 0; IEnumerable<int> e = new int[] { 4, 5, 6 }; foreach (int x in e) s = s * 10 + x; return s; }
+              public static string Letters() { string r = ""; IEnumerable<char> e = "abc"; foreach (char c in e) r = c + r; return r; }
+              public static string Structs() { object a = new Pt(1, 2), b = new Pt(1, 2), c = new Pt(2, 1); return "" + a.Equals(b) + a.Equals(c) + (a.GetHashCode() == b.GetHashCode()); }
+              public static int EqKeys() { var d = new Dictionary<Eq,int>(); d[new Eq(3)] = 1; d[new Eq(13)] = 2; d[new Eq(4)] = 3; return d.Count * 10 + d[new Eq(23)]; }
+              public static int PtKeys() { var d = new Dictionary<Pt,int>(); d[new Pt(1, 2)] = 7; d[new Pt(1, 2)] = 8; d[new Pt(2, 2)] = 9; return d.Count * 10 + d[new Pt(1, 2)]; }
+              public static int HueKeys() { var d = new Dictionary<Hue,int>(); d[Hue.Red] = 1; d[Hue.Blue] = 2; d[Hue.Blue] = 5; return d.Count * 10 + d[Hue.Blue]; }
+              public static string SortObj() { var l = new List<Cmp>(); for (int i = 0; i < 40; i++) l.Add(new Cmp(i * 7 % 40)); l.Sort(); return l[0] + " " + l[1] + " " + l[39]; }
+              public static string SortText() { string[] a = { "pear", "apple", "fig", "Fig" }; Array.Sort(a, StringComparer.Ordinal); return string.Join(",", a); }
+              public static int SortLong() { int[] a = new int[1000]; int x = 7; for (int i = 0; i < a.Length; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; a[i] = x; } Array.Sort(a); int bad = 0; for (int i = 1; i < a.Length; i++) if (a[i - 1] > a[i]) bad++; return bad; }
+              public static int BinSearch() { int[] a = { 1, 4, 9, 16 }; return Array.BinarySearch(a, 9) * 10 + Array.IndexOf(a, 16); }
+              public static string Nums() { return (-12345).ToString() + " " + 255.ToString("X") + " " + 255.ToString("x4") + " " + 7.ToString("D3") + " " + 1234567.ToString("N0", CultureInfo.InvariantCulture); }
+              public static string Longs() { return long.MinValue.ToString() + ulong.MaxValue.ToString() + ((sbyte)-5).ToString() + ((short)-300).ToString(); }
+              public static string Tries() { int n; bool a = int.TryParse("12x", out n), b = int.TryParse(" 42 ", out n); return "" + a + b + n; }
+              public static string BadParse() { try { return "" + int.Parse("zz"); } catch (FormatException e) { return e.Message; } }
+              public static string Bools() { return true.ToString() + bool.Parse("False") + char.IsLetter('x') + char.IsDigit('x') + char.ToUpperInvariant('q'); }
+              public static string Subs() { string s = "Hello, World"; return s.Substring(7) + s.IndexOf("World") + s.LastIndexOf('o') + s.Contains("lo,") + s.EndsWith("ld") + s.ToLowerInvariant() + s.PadLeft(14, '*') + s.Remove(5) + s.Insert(5, "!") ; }
+              public static string Forms() { return string.Format("{0:D4}|{1,6}|{2,-6}|{3}", 42, "ab", "cd", true) + $"{5}+{"x"}={'c'}"; }
+              public static string Build() { var b = new StringBuilder(); for (int i = 0; i < 300; i++) b.Append(i); b.Replace("99", "--").Remove(0, 10).AppendFormat("<{0}>", 5).AppendLine(); return b.Length + b.ToString().Substring(b.Length - 12, 10); }
+              public static string LinkedL() { var l = new LinkedList<int>(); l.AddLast(1); l.AddLast(2); l.AddFirst(0); string s = ""; foreach (int x in l) s += x; return s; }
+              public static string SortedD() { var d = new SortedDictionary<string,int>(StringComparer.Ordinal); d["b"] = 2; d["a"] = 1; d["c"] = 3; string s = ""; foreach (var p in d) s += p.Key + p.Value; return s; }
+              public static string DictEach() { var d = new Dictionary<string,int>(); d["b"] = 2; d["a"] = 1; d.Remove("b"); d["z"] = 3; string s = ""; foreach (var p in d) s += p.Key + p.Value; foreach (var k in d.Keys) s += k; return s; }
+              public static string KeyMiss() { try { var d = new Dictionary<int,int>(); return "" + d[4]; } catch (KeyNotFoundException e) { return e.Message; } }
+              public static string OutOf() { try { var l = new List<int>(); return "" + l[4]; } catch (ArgumentOutOfRangeException e) { return e.ParamName; } }
+              public static string NullArg() { try { string.Join(",", (string[])null); return "no"; } catch (ArgumentNullException e) { return e.Message; } }
+              public static string Guids() { return new Guid(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11).ToString(); }
+              public static string Dates() { var d = new DateTime(2026, 12, 24); return d.AddDays(10).Year + " " + (int)d.DayOfWeek + " " + d.DayOfYear + " " + new TimeSpan(1, 2, 3).TotalSeconds; }
+              public static string Bytes() { byte[] b = Encoding.UTF8.GetBytes("h\u00e9\u20ac"); return b.Length + Encoding.UTF8.GetString(b) + Convert.ToBase64String(b) + Convert.ToHexString(b); }
+              public static string Bits() { return "" + BitConverter.ToInt32(new byte[] { 1, 2, 0, 0 }, 0) + System.Numerics.BitOperations.PopCount(255u) + System.Numerics.BitOperations.LeadingZeroCount(1u) + System.Numerics.BitOperations.Log2(1024u); }
+              public static string Shorts() { short a = -7; sbyte b = 100; b += 100; short[] s = { -1, 2, 300 }; int t = 0; foreach (short x in s) t += x; return a + "," + b + "," + t + "," + unchecked((short)70000) + "," + unchecked((sbyte)200); }
+              public static string Spans() { Span<int> s = stackalloc int[4]; for (int i = 0; i < 4; i++) s[i] = i * i; ReadOnlySpan<char> c = "hello".AsSpan(1, 3); return s[3] + c.ToString() + s.Slice(1, 2).Length + c.IndexOf('l'); }
+            }
+          }
+          CS
+          pwsh -NoProfile -File self/net/compile.ps1 Core2
+          cp "$home/System.Collections.dll" self/net/Core1.dll self/net/Core2.dll self/net/cor/
+          cat > self/net/core.ps1 <<'PS'
+          Add-Type -Path 'net/cor/Core1.dll'
+          [Cor.Of]::Empty()
+          [Cor.Of]::Message()
+          [Cor.Of]::Nums(10)
+          [Cor.Of]::Words()
+          [Cor.Of]::Sum(1000)
+          [Cor.Of]::Finds()
+          [Cor.Of]::Texts()
+          [Cor.Of]::Build()
+          [Cor.Of]::Maths()
+          [Cor.Of]::Trims()
+          [Cor.Of]::Finding()
+          [Cor.Of]::Splits()
+          [Cor.Of]::Parses()
+          [Cor.Of]::Joins()
+          [Cor.Of]::Stacks()
+          [Cor.Of]::Queues()
+          [Cor.Of]::Sorts()
+          [Cor.Of]::Sets()
+          [Cor.Of]::Tuples()
+          [Cor.Of]::Nulls()
+          [Cor.Of]::Form()
+          [Cor.Of]::Same()
+          [Cor.Of]::Hash()
+          [Cor.Of]::Copies()
+          Add-Type -Path 'net/cor/Core2.dll'
+          [Cor2.Of]::Types()
+          [Cor2.Of]::Gens()
+          [Cor2.Of]::Its()
+          [Cor2.Of]::SameType()
+          [Cor2.Of]::Isa()
+          [Cor2.Of]::Faces()
+          [Cor2.Of]::Each()
+          [Cor2.Of]::Letters()
+          [Cor2.Of]::Structs()
+          [Cor2.Of]::EqKeys()
+          [Cor2.Of]::PtKeys()
+          [Cor2.Of]::HueKeys()
+          [Cor2.Of]::SortObj()
+          [Cor2.Of]::SortLong()
+          [Cor2.Of]::BinSearch()
+          [Cor2.Of]::Nums()
+          [Cor2.Of]::Longs()
+          [Cor2.Of]::Tries()
+          [Cor2.Of]::Bools()
+          [Cor2.Of]::Subs()
+          [Cor2.Of]::Build()
+          [Cor2.Of]::LinkedL()
+          [Cor2.Of]::SortedD()
+          [Cor2.Of]::DictEach()
+          [Cor2.Of]::Guids()
+          [Cor2.Of]::Bits()
+          [Cor2.Of]::Shorts()
+          [Cor2.Of]::Spans()
+          PS
+          said="$(cd self; ./runspace < net/core.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/core.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 52
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
