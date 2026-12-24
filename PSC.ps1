@@ -40968,7 +40968,7 @@ function Open-Part{
         # Marks of two characters: 1000 and the character when it is doubled, 2000 and the character before an equals sign.
         if(($c -eq 43 -or $c -eq 45 -or $c -eq 38 -or $c -eq 124) -and $next -eq $c){$i=$i+1;$null=Add-Token $reader (1000+$c) $start 2;continue}
         if(($c -eq 43 -or $c -eq 45 -or $c -eq 42 -or $c -eq 37 -or $c -eq 47) -and $next -eq 61){$i=$i+1;$null=Add-Token $reader (2000+$c) $start 2;continue}
-        if($c -eq 33 -or $c -eq 37 -or $c -eq 38 -or $c -eq 124 -or ($c -ge 40 -and $c -le 47) -or $c -eq 61 -or $c -eq 63 -or $c -eq 91 -or $c -eq 93 -or $c -eq 123 -or $c -eq 125){$null=Add-Token $reader $c $start 1;continue}
+        if($c -eq 33 -or $c -eq 37 -or $c -eq 38 -or $c -eq 124 -or ($c -ge 40 -and $c -le 47) -or $c -eq 58 -or $c -eq 61 -or $c -eq 63 -or $c -eq 91 -or $c -eq 93 -or $c -eq 123 -or $c -eq 125){$null=Add-Token $reader $c $start 1;continue}
         if($c -eq 34 -or $c -eq 39){
             # A doubled quote stands for itself. A backtick keeps the next character out of this, in double quotes only.
             [bool]$closed=$false
@@ -41669,6 +41669,194 @@ function Test-SameGiven{
     return $null -eq $one -and $null -eq $other
 }
 
+function Get-Folded{
+    # What numbers and operators that stand in a definition come to, for one that has to be known as it is read. Known says whether it is.
+    [OutputType([long])]
+    param([ScriptDefinition]$definition,[ScriptNode]$node,[long[]]$known)
+    if($node.Form -ceq 'Number'){
+        if($null -ne $node.Type){if((Test-Type $node.Type ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $node.Type ([ScriptTypeReferenceKind]::F32))){$known[0]=0L}}
+        return $node.Value
+    }
+    if($node.Form -ceq 'Text'){
+        # As everywhere in PowerShell, a text that is a number counts as one.
+        [ScriptReader]$inner=Open-Part $node.Name 0 $node.Name.Length $true
+        if($inner.Count -gt 0){
+            [int]$kind=Get-Kind $inner
+            if($kind -eq 3 -or $kind -eq 45){
+                [ScriptNode]$number=Read-Unary $inner
+                if($inner.Fault.Length -eq 0 -and $null -ne $number){if($number.Form -ceq 'Number' -and (Get-Kind $inner) -eq 0){return Get-Folded $definition $number $known}}
+            }
+        }
+    }
+    if($node.Form -ceq 'Cell'){
+        # A name that stands further up.
+        if([object]::ReferenceEquals($node.Type,$definition.Type)){
+            [ScriptNode]$cell=$definition.Cells
+            while($null -ne $cell){if($cell.Name -eq $node.Name){return $cell.Second.Value};$cell=$cell.Next}
+        }
+    }
+    if($node.Form -ceq 'Unary'){
+        [long]$one=Get-Folded $definition $node.First $known
+        if($node.Name -ceq 'negate'){return 0L-$one}
+        if($node.Name -ceq 'bnot'){return $one -bxor -1L}
+    }
+    if($node.Form -ceq 'Binary'){
+        [long]$left=Get-Folded $definition $node.First $known
+        [long]$right=Get-Folded $definition $node.Second $known
+        if($node.Name -ceq 'bor'){return $left -bor $right}
+        if($node.Name -ceq 'band'){return $left -band $right}
+        if($node.Name -ceq 'bxor'){return $left -bxor $right}
+        if($node.Name -ceq 'add'){return $left+$right}
+        if($node.Name -ceq 'sub'){return $left-$right}
+        if($node.Name -ceq 'mul'){return $left*$right}
+        if($node.Name -ceq 'shl'){return $left -shl [int]($right -band 31L)}
+        if($node.Name -ceq 'shr'){return $left -shr [int]($right -band 31L)}
+    }
+    $known[0]=0L
+    return 0L
+}
+function Test-Holds{
+    # Whether a number fits the type behind an enum.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type,[long]$number)
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U64))){return $true}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I32)){return $number -ge -2147483648L -and $number -le 2147483647L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){return $number -ge 0L -and $number -le 4294967295L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I16)){return $number -ge -32768L -and $number -le 32767L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U16)){return $number -ge 0L -and $number -le 65535L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I8)){return $number -ge -128L -and $number -le 127L}
+    return $number -ge 0L -and $number -le 255L
+}
+function Find-FlagsMark{
+    # Attributes may stand in front of an enum or a class at the prompt. This passes them, and says 1 when [Flags()] is one of them, 0
+    # when it is not, and -1 when no enum or class follows, with the reader where it was.
+    [OutputType([int])]
+    param([ScriptReader]$reader)
+    [int]$from=$reader.At
+    if((Get-Kind $reader) -ne 91){return -1}
+    $null=Skip-Attributes $reader
+    [int]$until=$reader.At
+    if($until -eq $from -or -not ((Test-Word (Get-Word $reader) 'enum') -or (Test-Word (Get-Word $reader) 'class'))){$reader.At=$from;return -1}
+    for([int]$i=$from+1;$i -lt $until;$i++){
+        if($reader.Form[$i] -ne 4 -or $reader.Form[$i+1] -ne 40){continue}
+        [string]$word=Get-Part $reader.Text $reader.From[$i] $reader.Size[$i]
+        if((Test-Word $word 'Flags') -or (Test-Word $word 'FlagsAttribute')){return 1}
+    }
+    return 0
+}
+function Read-Enum{
+    # enum Color{ Red; Green=4; Blue }. Each name counts one on from the one before it, unless it says its number. An enum of an
+    # assembly has the same definition, so whatever knows those knows these.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[bool]$flags)
+    [ScriptNode]$node=New-Node 'Enum' $reader.From[$reader.At] 0
+    $reader.At=$reader.At+1
+    if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'The name of the enum belongs here.'}
+    $node.Name=Get-Word $reader
+    if($null -eq $reader.Definitions){return Set-Fault $reader 'No enum can be defined here.'}
+    for([int]$i=0;$i -lt $node.Name.Length;$i++){if([int]$node.Name[$i] -eq 45){return Set-Fault $reader 'The name of an enum has no dash.'}}
+    if($null -ne (Get-ScalarType $node.Name)){return Set-Fault $reader 'This name is a type already.'}
+    if($null -ne $reader.Prompt){if($reader.Prompt.DefinitionCount -gt $reader.DefinitionCount){$reader.DefinitionCount=$reader.Prompt.DefinitionCount}}
+    if($reader.DefinitionCount+2 -gt $reader.Definitions.Length){return Set-Fault $reader 'The prompt holds no more classes for now.'}
+    $reader.At=$reader.At+1
+    [ScriptTypeReference]$under=New-Type ([ScriptTypeReferenceKind]::I32)
+    if((Get-Kind $reader) -eq 58){
+        $reader.At=$reader.At+1
+        if((Get-Kind $reader) -eq 4){$under=Get-ScalarType (Get-Word $reader)}
+        [bool]$whole=$null -ne $under
+        if($whole){$whole=(Test-Number $under) -and -not (Test-Type $under ([ScriptTypeReferenceKind]::F64)) -and -not (Test-Type $under ([ScriptTypeReferenceKind]::F32)) -and -not (Test-Type $under ([ScriptTypeReferenceKind]::Char))}
+        if(-not $whole){return Set-Fault $reader 'A type of whole numbers belongs here.'}
+        $reader.At=$reader.At+1
+    }
+    [ScriptDefinition]$definition=[ScriptDefinition]::new()
+    $definition.Name=$node.Name;$definition.Type=New-DefinitionType $node.Name
+    $definition.Type.Kind=[ScriptTypeReferenceKind]::Clr
+    # An enum is known by its name. One that takes the place of another has to be told from it, and nobody sees this.
+    $definition.Type.ClrIdentity=$node.Name+'#'+(Get-NumberText ([long]$reader.DefinitionCount))
+    $definition.Type.Definition.IsEnum=$true;$definition.Type.Definition.EnumUnderlying=$under
+    $definition.Members=[ScriptTypeMember[]]::new(0);$definition.Places=[int[]]::new(0)
+    $reader.Definitions[$reader.DefinitionCount]=$definition
+    $node.Value=[long]$reader.DefinitionCount
+    $reader.DefinitionCount=$reader.DefinitionCount+1
+    if(-not (Read-Ahead $reader 123 'A { belongs here.')){return $null}
+    [string[]]$names=[string[]]::new(1024)
+    [long[]]$numbers=[long[]]::new(1024)
+    [int]$count=0
+    [long]$following=0L
+    while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 125){
+        if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A name belongs here.'}
+        if($count -eq 1024){return Set-Fault $reader 'An enum holds 1024 names for now.'}
+        [ScriptNode]$cell=New-Node 'Constant' $reader.From[$reader.At] $reader.Size[$reader.At]
+        $cell.Name=Get-Word $reader;$cell.Type=$definition.Type
+        for([int]$i=0;$i -lt $count;$i++){if($names[$i] -eq $cell.Name){return Set-Fault $reader 'This name is there twice.'}}
+        $reader.At=$reader.At+1
+        [long]$number=$following
+        [int]$stands=$reader.At-1
+        if((Get-Kind $reader) -eq 61){
+            $reader.At=$reader.At+1
+            $null=Skip-Lines $reader
+            $stands=$reader.At
+            [ScriptNode]$says=Read-Binary $reader 1
+            if($reader.Fault.Length -ne 0 -or $null -eq $says){return $null}
+            [long[]]$known=[long[]]::new(1)
+            $known[0]=1L
+            $number=Get-Folded $definition $says $known
+            if($known[0] -eq 0L){$reader.At=$stands;return Set-Fault $reader 'The number of a name has to be known here.'}
+        }
+        if(-not (Test-Holds $under $number)){$reader.At=$stands;return Set-Fault $reader ('This number does not fit '+(Get-TypeWord $under)+'.')}
+        $cell.Second=New-Node 'Number' $cell.From $cell.Size
+        $cell.Second.Type=$definition.Type;$cell.Second.Value=$number
+        $cell.Next=$definition.Cells
+        $definition.Cells=$cell
+        $names[$count]=$cell.Name;$numbers[$count]=$number
+        $count=$count+1
+        $following=$number+1L
+        if((Get-Kind $reader) -ne 1 -and (Get-Kind $reader) -ne 125){return Set-Fault $reader 'A new line or ; belongs here.'}
+        $null=Skip-Lines $reader
+    }
+    if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
+    [string[]]$all=[string[]]::new($count)
+    [long[]]$values=[long[]]::new($count)
+    [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){
+        $all[$i]=$names[$i];$values[$i]=$numbers[$i]
+        $members[$i]=[ScriptTypeMember]::new()
+        $members[$i].Name=$names[$i];$members[$i].Static=$true;$members[$i].ResultReference=$definition.Type
+    }
+    $definition.Type.Definition.Members=$members
+    $definition.Words=Get-EnumWords $all $values $flags (Test-Type $under ([ScriptTypeReferenceKind]::U64))
+    return Complete-Node $reader $node
+}
+function Add-Enum{
+    # What an enum of the prompt needs beside its names: a class for its numbers as objects, where there are objects.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptNode]$node)
+    [ScriptDefinition]$definition=$shell.Definitions[[int]$node.Value]
+    if($null -ne $shell.Boxes){$null=New-Box $shell $definition.Type}
+    if($shell.Quiet){return 1}
+    # The numbers are shown where they are not the usual ones.
+    [string]$text=$definition.Name+' { '
+    [long]$following=0L
+    [ScriptNode[]]$cells=Get-Turned $definition.Cells
+    for([int]$i=0;$i -lt $cells.Length;$i++){
+        if($i -ne 0){$text=$text+'; '}
+        $text=$text+$cells[$i].Name
+        if($cells[$i].Second.Value -ne $following){$text=$text+'='+(Get-NumberText $cells[$i].Second.Value)}
+        $following=$cells[$i].Second.Value+1L
+    }
+    [Console]::WriteLine(($text+' }'))
+    return 1
+}
+function Get-Turned{
+    # A chain in which the last one stands first, in its order.
+    [OutputType([ScriptNode[]])]
+    param([ScriptNode]$last)
+    [int]$count=Get-Count $last
+    [ScriptNode[]]$all=[ScriptNode[]]::new($count)
+    [ScriptNode]$at=$last
+    for([int]$i=$count-1;$i -ge 0;$i--){$all[$i]=$at;$at=$at.Next}
+    return ,$all
+}
 function Read-Class{
     # class Name{ [type]$Member ... }. The name is known from its own members on.
     [OutputType([ScriptNode])]
@@ -44933,9 +45121,11 @@ function Read-Line{
     if((Get-Kind $reader) -eq 0){return New-Node 'Nothing' 0 0}
     [ScriptNode]$node=$null
     [string]$word=''
+    [int]$marks=Find-FlagsMark $reader
     if((Get-Kind $reader) -eq 4){$word=Get-Word $reader}
     if((Test-Word $word 'function') -or (Test-Word $word 'filter')){$node=Read-Function $reader}
     elseif(Test-Word $word 'class'){$node=Read-Class $reader}
+    elseif(Test-Word $word 'enum'){$node=Read-Enum $reader ($marks -gt 0)}
     elseif((Test-Word $word 'if') -or (Test-Word $word 'for') -or (Test-Word $word 'while') -or (Test-Word $word 'foreach') -or (Test-Word $word 'switch') -or (Test-Word $word 'do') -or (Test-Word $word 'try') -or (Test-Word $word 'throw')){$node=Read-Statement $reader}
     else{$node=Read-Assignment $reader}
     if($reader.Fault.Length -ne 0){return $null}
@@ -51540,7 +51730,7 @@ function Add-EnumCall{
     if((Test-Word $call.Name 'HasFlag') -and $count -eq 1){
         [int]$kept=Keep-Value $draft
         [ScriptTypeReference]$asked=Add-Expression $draft $call.Second.First
-        if($draft.Fault.Length -eq 0 -and -not (Test-SameType $asked $type)){$null=Set-DraftFault $draft $node ('HasFlag asks about a value of '+(Get-TypeWord $type)+'.')}
+        if($draft.Fault.Length -eq 0){$null=Convert-Given $draft $node $asked $type}
         $draft.Depth=$kept
         if($draft.Fault.Length -ne 0){return $null}
         $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $kept
@@ -75139,9 +75329,10 @@ function Invoke-Text{
     if($shell.DefinitionCount -ne $defined){$shell.Stay=1}
     [ScriptNode]$at=$first.Next
     while($null -ne $at){
-        if($at.Form -ceq 'Class' -or $at.Form -ceq 'Function'){$shell.Stay=1}
+        if($at.Form -ceq 'Class' -or $at.Form -ceq 'Function' -or $at.Form -ceq 'Enum'){$shell.Stay=1}
         if($at.Form -ceq 'Class'){if((Add-Class $shell $text $at) -eq 0){return 1}}
         elseif($at.Form -ceq 'Function'){$null=Add-Function $shell $text $at}
+        elseif($at.Form -ceq 'Enum'){$null=Add-Enum $shell $at}
         else{
             if($at.Form -ceq 'Ask'){if($at.Name.Length -eq 0){$null=Show-Functions $shell}else{$null=Show-Function $shell $at.Name}}
             elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Save-Program'){$null=Save-Program $text $at}
