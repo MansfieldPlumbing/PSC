@@ -41682,6 +41682,17 @@ function Add-Back{
     [bool]$any=$false
     while($null -ne $argument){if($argument.First.Form -ceq 'Place'){$any=$true};$argument=$argument.Next}
     if(-not $any -or $draft.Fault.Length -ne 0){return 0}
+    # A value goes there and back as a copy. Where that could be seen, it is refused.
+    if($null -ne $draft.Guard){$null=Set-DraftFault $draft $node '[ref] inside a try is not ready yet: an error would lose what the method left in it.';return 0}
+    $argument=$first
+    while($null -ne $argument){
+        [ScriptNode]$other=$argument.Next
+        while($null -ne $other){
+            if($argument.First.Form -ceq 'Place' -and $other.First.Form -ceq 'Place'){if(Test-Word $argument.First.First.Name $other.First.First.Name){$null=Set-DraftFault $draft $other 'Two [ref] to one variable in one call are not ready yet.';return 0}}
+            $other=$other.Next
+        }
+        $argument=$argument.Next
+    }
     [int]$base=$draft.Depth
     $draft.Depth=$free
     [ScriptNode]$result=New-Held $draft $node $answer
