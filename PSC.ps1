@@ -12400,6 +12400,8 @@ class ScriptAssembly{
     [bool]$Core
     # The object that stands for it as a module, or 0.
     [long]$Module
+    # And as an assembly, or 0.
+    [long]$Object
     # Which assembly it sends on to for a type, once somebody asked, and the names of assemblies that were looked for beside it.
     [Collections.Generic.Dictionary[string,string]]$Forwards
     [Collections.Generic.List[string]]$Asked
@@ -12522,6 +12524,8 @@ class ScriptStack{
     [int]$Token
     # The method that such a call means when the type already says which, counted from 1.
     [int]$Means
+    # Whether .NET wrote this code while it runs. That says nothing where it takes an object for one of another class.
+    [bool]$Trusted
 }
 class ScriptSite{
     # A place in compiled code that asks an object for a member by its name, where the class of the object is known only when the
@@ -40143,8 +40147,19 @@ class PscNativeModuleDefinition{
     [PscNativeHandle]$Name
     [PscNativeHandle]$Mvid
 }
+class PscNativeVersion{
+    [int]$Major
+    [int]$Minor
+    [int]$Build
+    [int]$Revision
+}
 class PscNativeAssemblyDefinition{
     [PscNativeHandle]$Name
+    [PscNativeHandle]$Culture
+    [PscNativeHandle]$PublicKey
+    [int]$Flags
+    [int]$HashAlgorithm
+    [PscNativeVersion]$Version
 }
 class PscNativeStandaloneSignature{
     [PscNativeHandle]$Signature
@@ -40620,7 +40635,9 @@ class PscNativeMetadataReader{
     }
     [PscNativeAssemblyDefinition] GetAssemblyDefinition(){
         [PscNativeAssemblyDefinition]$made=[PscNativeAssemblyDefinition]::new()
-        $made.Name=$this.Refer(32,1,7)
+        $made.Name=$this.Refer(32,1,7);$made.Culture=$this.Refer(32,1,8);$made.PublicKey=$this.Refer(32,1,6)
+        $made.HashAlgorithm=$this.Cell(32,1,0);$made.Flags=$this.Cell(32,1,5);$made.Version=[PscNativeVersion]::new()
+        $made.Version.Major=$this.Cell(32,1,1);$made.Version.Minor=$this.Cell(32,1,2);$made.Version.Build=$this.Cell(32,1,3);$made.Version.Revision=$this.Cell(32,1,4)
         return $made
     }
     [PscNativeTypeReference] GetTypeReference([PscNativeHandle]$handle){
@@ -56968,14 +56985,14 @@ function Get-RuntimeAsks{
     # What .NET's own code asks its runtime, by class and method. One of the library QCall is known by the name it has there.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('T:get_IsInterface','T:get_IsValueType','T:get_IsPrimitive','T:get_IsTruePrimitive','T:get_IsNullable','T:get_IsByRefLike','T:get_IsArray','T:get_HasInstantiation','T:get_IsGenericTypeDefinition','T:get_IsConstructedGenericType','T:get_ContainsGenericVariables','T:get_MultiDimensionalArrayRank','H:get_IsTypeDesc','Q:TypeHandle_GetCorElementType','N:GetValue','B:Box','B:Box_Nullable','Q:ReflectionInvocation_RunClassConstructor','starts','T:get_IsCollectible','Q:RuntimeFieldHandle_GetValue','Q:RuntimeFieldHandle_SetValue','Y:GetParentType','Y:IsDelegate','R:GetRuntimeType','T:GetPrimitiveCorElementType','T:GetNumInstanceFieldBytes','T:get_HasDefaultConstructor',
+    [string[]]$names=[string[]]@('T:get_IsInterface','T:get_IsValueType','T:get_IsPrimitive','T:get_IsTruePrimitive','T:get_IsNullable','T:get_IsByRefLike','T:get_IsArray','T:get_HasInstantiation','T:get_IsGenericTypeDefinition','T:get_IsConstructedGenericType','T:get_ContainsGenericVariables','T:get_MultiDimensionalArrayRank','H:get_IsTypeDesc','Q:TypeHandle_GetCorElementType','N:GetValue','B:Box','B:Box_Nullable','Q:ReflectionInvocation_RunClassConstructor','starts','T:get_IsCollectible','Q:RuntimeFieldHandle_GetValue','Q:RuntimeFieldHandle_SetValue','Y:GetParentType','Y:IsDelegate','R:GetRuntimeType','R:GetRuntimeTypeFromHandle','R:GetAssemblyIfExists','T:InstantiationArg0','M:GetLoaderAllocatorInternal','E:get_MethodDesc','Q:Delegate_CreateMethodInfo','A:GetManifestModule','A:GetIsDynamic','A:GetIsCollectible','A:GetTokenInternal','Q:AssemblyNative_GetExecutingAssembly','Q:AssemblyNative_GetEntryAssembly','Q:AssemblyNative_GetFullName','Q:AssemblyNative_GetSimpleName','Q:AssemblyNative_GetLocation','Q:AssemblyNative_GetLocale','Q:AssemblyNative_GetImageRuntimeVersion','Q:AssemblyNative_GetExportedTypes','Q:AssemblyNative_GetTypeCore','Q:AssemblyNative_GetTypeCoreIgnoreCase','Q:AssemblyNative_GetVersion','Q:AssemblyNative_GetFlags','Q:AssemblyNative_GetHashAlgorithm','Q:AssemblyNative_GetPublicKey','Q:AssemblyNative_GetModules','Q:AssemblyNative_InternalLoad','Q:AssemblyNative_GetManifestResourceNames','Q:RuntimeModule_GetTypes','Q:RuntimeModule_GetScopeName','Q:RuntimeModule_GetFullyQualifiedName','Q:ModuleHandle_GetModuleType','Q:ModuleHandle_GetToken','T:GetPrimitiveCorElementType','T:GetNumInstanceFieldBytes','T:get_HasDefaultConstructor',
         'R:GetAttributes','R:GetToken','R:GetArrayRank','R:IsGenericVariable','R:GetGenericVariableIndex','R:ContainsGenericVariables','R:IsUnmanagedFunctionPointer','R:GetElementTypeHandle','R:GetFirstIntroducedMethod','R:GetNextIntroducedMethod','R:GetNumVirtuals','R:CompareCanonicalHandles','R:GetUtf8NameInternal',
         'Q:RuntimeTypeHandle_InternalAlloc','Q:RuntimeTypeHandle_GetFields','Q:RuntimeTypeHandle_GetInterfaces','Q:RuntimeTypeHandle_GetDeclaringTypeHandle','Q:RuntimeTypeHandle_GetInstantiation','Q:RuntimeTypeHandle_GetGenericTypeDefinition','Q:RuntimeTypeHandle_Instantiate','Q:RuntimeTypeHandle_MakeArray','Q:RuntimeTypeHandle_MakeSZArray','Q:RuntimeTypeHandle_MakeByRef','Q:RuntimeTypeHandle_MakePointer','Q:RuntimeTypeHandle_ConstructName','Q:RuntimeTypeHandle_GetNumVirtualsAndStaticVirtuals','Q:RuntimeTypeHandle_GetMethodAt','Q:RuntimeTypeHandle_GetConstraints','Q:RuntimeTypeHandle_GetDeclaringMethodForGenericParameter','Q:RuntimeTypeHandle_GetDeclaringTypeHandleForGenericVariable','Q:RuntimeTypeHandle_IsVisible',
         'M:GetAttributes','M:GetImplAttributes','M:GetMethodTable','M:GetSlot','M:GetMethodDef','M:GetUtf8NameInternal','M:HasMethodInstantiation','M:GetStubIfNeededInternal','M:GetMethodFromCanonical','M:IsGenericMethodDefinition','M:IsTypicalMethodDefinition','M:GetGenericParameterCount','M:IsDynamicMethod','M:IsConstructor','M:IsAsyncMethod','M:IsCollectible',
         'Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'Q:ModuleHandle_GetDynamicMethod','Q:Delegate_BindToMethodInfo','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+        'Q:ModuleHandle_GetDynamicMethod','E:BindToMethodInfo','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -56987,18 +57004,20 @@ function Find-RuntimeAsk{
         'System.Runtime.CompilerServices.MethodTable' {$short='T:'}
         'System.Runtime.CompilerServices.TypeHandle' {$short='H:'}
         'System.Runtime.CompilerServices.CastHelpers' {$short='B:'}
+        'System.Delegate' {$short='E:'}
         'System.IRuntimeMethodInfo' {$short='N:'}
         'System.IRuntimeFieldInfo' {$short='N:'}
         'System.RuntimeType' {$short='Y:'}
         'System.RuntimeTypeHandle' {$short='R:'}
         'System.RuntimeMethodHandle' {$short='M:'}
         'System.RuntimeFieldHandle' {$short='F:'}
+        'System.Reflection.RuntimeAssembly' {$short='A:'}
         'System.Reflection.MetadataImport' {$short='I:'}
         'System.Reflection.Emit.DynamicMethod' {$short='D:'}
     }
     if($null -ne $method.Cil){
         # Some have CIL that reads what .NET keeps about its classes.
-        if($short -cne 'T:' -and $short -cne 'D:' -and $short -cne 'H:' -and $short -cne 'Y:' -and $short -cne 'N:' -and $short -cne 'B:' -and ($method.Name -cne 'GetRuntimeType' -or $method.Parameters.Length -ne 1)){return -1}
+        if($short -cne 'T:' -and $short -cne 'D:' -and $short -cne 'H:' -and $short -cne 'Y:' -and $short -cne 'N:' -and $short -cne 'B:' -and ($short -cne 'E:' -or ($method.Parameters.Length -ne 4 -and $method.Name -cne 'get_MethodDesc')) -and (($method.Name -cne 'GetRuntimeType' -and $method.Name -cne 'GetRuntimeTypeFromHandle') -or $method.Parameters.Length -ne 1)){return -1}
         if($short -ceq 'H:' -and $method.Name -cne 'get_IsTypeDesc'){return -1}
     }
     elseif(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -ne 0){
@@ -57226,6 +57245,7 @@ function Get-MirrorRow{
     if($from.Core){
         [ScriptTypeReference]$plain=Get-PlainType (Get-NetReference $from $handle)
         if($null -ne $plain){return $plain}
+        if((Get-NetReference $from $handle) -ceq 'System.Void'){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
     }
     if((Get-Metadata $from).GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle).GetGenericParameters().Count -ne 0){return Get-OpenType $from $row}
     [ScriptTaken]$class=Find-Taken $from $row
@@ -57254,6 +57274,7 @@ function Get-ModuleObject{
         [ScriptTypeReference]$kind=(Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeModule')).Definition.Type
         $from.Module=New-Standing $from.Shell $kind
         $null=Set-Standing $from.Shell $kind $from.Module 'm_pData' $from.Module
+        $null=Set-Standing $from.Shell $kind $from.Module 'm_runtimeAssembly' (Get-AssemblyObject $from)
     }
     return $from.Module
 }
@@ -57424,6 +57445,7 @@ function Invoke-RuntimeAsk{
     try{
         [int]$sort=[int]$name[0]
         if($sort -eq 84 -or $sort -eq 89 -or (Test-Front $name 'Q:TypeHandle') -or $sort -eq 72 -or $sort -eq 82 -or (Test-Front $name 'Q:RuntimeTypeHandle')){$answer=Get-TypeAnswer $shell $name $a}
+        elseif($sort -eq 65 -or $name -ceq 'R:GetAssemblyIfExists' -or (Test-Front $name 'Q:Assembly') -or (Test-Front $name 'Q:RuntimeModule') -or $name -ceq 'Q:ModuleHandle_GetModuleType' -or $name -ceq 'Q:ModuleHandle_GetToken'){$answer=Get-AssemblyAnswer $shell $name $a}
         elseif($name -ceq 'starts'){$answer=Get-Beginning $shell $a[0]}
         elseif($sort -eq 77 -or (Test-Front $name 'Q:RuntimeMethodHandle')){$answer=Get-MethodAnswer $shell $name $a}
         elseif($sort -eq 70 -or (Test-Front $name 'Q:RuntimeFieldHandle')){$answer=Get-FieldAnswer $shell $name $a}
@@ -57518,6 +57540,11 @@ function Get-TypeAnswer{
             return $over.Bits
         }
         'R:GetRuntimeType' {return $a[0]}
+        'R:GetRuntimeTypeFromHandle' {return $a[0]}
+        'T:InstantiationArg0' {
+            [ScriptTypeReference[]]$fills=Get-ItsGiven $shell $type
+            return Get-TypeObject $shell $fills[0]
+        }
         'Q:TypeHandle_GetCorElementType' {return [long]$kind}
         'T:GetPrimitiveCorElementType' {if(Test-Enum $type){return [long](Get-ElementKind $shell (Get-Under $type))};return [long]$kind}
         'T:GetNumInstanceFieldBytes' {if(Test-Struct $type){$null=Get-Definition $shell $type;return [long](Get-RowBytes $type)};return [long](Get-ItemWidth $type)}
@@ -57735,6 +57762,7 @@ function Get-MethodAnswer{
         'M:IsConstructor' {[string]$called=(Get-Metadata $member.Class.From).GetString($one.Name);$yes=$called -ceq '.ctor' -or $called -ceq '.cctor'}
         'M:IsAsyncMethod' {$yes=([int]$one.ImplAttributes -band 8192) -ne 0}
         'M:IsDynamicMethod' {$yes=$false}
+        'M:GetLoaderAllocatorInternal' {return 0L}
         'M:IsCollectible' {$yes=$false}
         'M:GetStubIfNeededInternal' {$null=Write-PscNativeLong $a[2] (Get-MovedMember $shell $member (Get-HandledType $shell $a[1]) $member.Given);return 0L}
         'M:GetMethodFromCanonical' {$null=Write-PscNativeLong $a[2] (Get-MovedMember $shell $member (Get-HandledType $shell $a[1]) $member.Given);return 0L}
@@ -58366,7 +58394,9 @@ function Get-SignatureAnswer{
         $null=Write-PscNativeLong $a[5] (New-MethodStub $shell $written.Place)
         return 0L
     }
-    if($name -ceq 'Q:Delegate_BindToMethodInfo'){return Set-DelegateMethod $shell (Read-PscNativeLong $a[0]) (Read-PscNativeLong $a[1]) (Get-HandledMember $a[2])}
+    if($name -ceq 'E:get_MethodDesc'){return Get-DelegateMember $shell $a[0]}
+    if($name -ceq 'Q:Delegate_CreateMethodInfo'){$null=Write-PscNativeLong $a[1] (New-MethodStub $shell $a[0]);return 0L}
+    if($name -ceq 'E:BindToMethodInfo'){return Set-DelegateMethod $shell $a[0] $a[1] (Get-HandledMember (Get-StubHandle $shell $a[2]))}
     if($name -ceq 'Q:Signature_AreEqual'){
         [ScriptTypeReference[]]$one=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[2])) $a[0] ([int]$a[1])
         [ScriptTypeReference[]]$two=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[5])) $a[3] ([int]$a[4])
@@ -58534,12 +58564,327 @@ function Get-MirrorFlags{
     }
     return Get-TypeFlags $shell $type
 }
+function Get-Sha1{
+    # The hash that the short name of a public key is made with.
+    [OutputType([byte[]])]
+    param([byte[]]$data)
+    [long]$mask=4294967295L
+    [int]$size=(($data.Length+72) -shr 6)*64
+    [byte[]]$all=[byte[]]::new($size)
+    for([int]$i=0;$i -lt $data.Length;$i++){$all[$i]=$data[$i]}
+    $all[$data.Length]=[byte]128
+    [long]$bits=8L*[long]$data.Length
+    for([int]$i=0;$i -lt 8;$i++){$all[$size-1-$i]=[byte](($bits -shr (8*$i)) -band 255L)}
+    [long[]]$state=[long[]]@(1732584193L,4023233417L,2562383102L,271733878L,3285377520L)
+    [long[]]$w=[long[]]::new(80)
+    for([int]$block=0;$block -lt $size;$block+=64){
+        for([int]$i=0;$i -lt 16;$i++){
+            [int]$at=$block+4*$i
+            $w[$i]=([long]$all[$at] -shl 24) -bor ([long]$all[$at+1] -shl 16) -bor ([long]$all[$at+2] -shl 8) -bor [long]$all[$at+3]
+        }
+        for([int]$i=16;$i -lt 80;$i++){
+            [long]$mixed=$w[$i-3] -bxor $w[$i-8] -bxor $w[$i-14] -bxor $w[$i-16]
+            $w[$i]=(($mixed -shl 1) -bor ($mixed -shr 31)) -band $mask
+        }
+        [long]$p=$state[0]
+        [long]$q=$state[1]
+        [long]$r=$state[2]
+        [long]$s=$state[3]
+        [long]$t=$state[4]
+        for([int]$i=0;$i -lt 80;$i++){
+            [long]$chosen=$q -bxor $r -bxor $s
+            [long]$add=1859775393L
+            if($i -lt 20){$chosen=($q -band $r) -bor (($q -bxor $mask) -band $s);$add=1518500249L}
+            elseif($i -ge 40 -and $i -lt 60){$chosen=($q -band $r) -bor ($q -band $s) -bor ($r -band $s);$add=2400959708L}
+            elseif($i -ge 60){$add=3395469782L}
+            [long]$next=((($p -shl 5) -bor ($p -shr 27)) -band $mask)+$chosen+$t+$add+$w[$i]
+            $t=$s;$s=$r
+            $r=(($q -shl 30) -bor ($q -shr 2)) -band $mask
+            $q=$p
+            $p=$next -band $mask
+        }
+        $state[0]=($state[0]+$p) -band $mask
+        $state[1]=($state[1]+$q) -band $mask
+        $state[2]=($state[2]+$r) -band $mask
+        $state[3]=($state[3]+$s) -band $mask
+        $state[4]=($state[4]+$t) -band $mask
+    }
+    [byte[]]$hash=[byte[]]::new(20)
+    for([int]$i=0;$i -lt 20;$i++){$hash[$i]=[byte](($state[$i -shr 2] -shr (24-8*($i -band 3))) -band 255L)}
+    return ,$hash
+}
+function Get-AssemblyTitle{
+    # The full name of an assembly: its name, version, culture and the short form of its public key.
+    [OutputType([string])]
+    param([ScriptAssembly]$from)
+    $book=Get-Metadata $from
+    $one=$book.GetAssemblyDefinition()
+    $version=$one.Version
+    [string]$text=$book.GetString($one.Name)+', Version='+(Get-NumberText ([long]$version.Major))+'.'+(Get-NumberText ([long]$version.Minor))+'.'+(Get-NumberText ([long]$version.Build))+'.'+(Get-NumberText ([long]$version.Revision))+', Culture='
+    if($one.Culture.IsNil){$text=$text+'neutral'}else{$text=$text+$book.GetString($one.Culture)}
+    $text=$text+', PublicKeyToken='
+    if($one.PublicKey.IsNil){return $text+'null'}
+    $reader=$book.GetBlobReader($one.PublicKey)
+    [byte[]]$hash=Get-Sha1 $reader.ReadBytes($reader.RemainingBytes)
+    [string]$digits='0123456789abcdef'
+    for([int]$i=19;$i -ge 12;$i--){$text=$text+$digits[[int]$hash[$i] -shr 4]+$digits[[int]$hash[$i] -band 15]}
+    return $text
+}
+function Get-AssemblyObject{
+    # The object that stands for an assembly. Its address is its handle too.
+    [OutputType([long])]
+    param([ScriptAssembly]$from)
+    if($from.Object -eq 0L){
+        [ScriptAssembly]$core=Find-Core $from.Shell
+        [ScriptTypeReference]$kind=(Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeAssembly')).Definition.Type
+        $from.Object=New-Standing $from.Shell $kind
+        $null=Set-Standing $from.Shell $kind $from.Object 'm_assembly' $from.Object
+    }
+    return $from.Object
+}
+function Find-HandledAssembly{
+    [OutputType([ScriptAssembly])]
+    param([ScriptShell]$shell,[long]$handle)
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){if($handle -ne 0L -and [ScriptLoose]::Assemblies[$i].Object -eq $handle){return [ScriptLoose]::Assemblies[$i]}}
+    throw [ArgumentException]::new('This handle is not one of an assembly here.')
+}
+function Get-CharText{
+    # A text of 16 bit characters that ends with a zero.
+    [OutputType([string])]
+    param([long]$at)
+    [string]$text=''
+    if($at -eq 0L){return $text}
+    while($true){
+        [long]$one=(Read-PscNativeLong $at) -band 65535L
+        if($one -eq 0L){return $text}
+        $text=$text+[char][int]$one
+        $at=$at+2L
+    }
+    return $text
+}
+function Find-AssemblyType{
+    # The type with this name in an assembly or in the one that it sends on to, or nothing.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[string]$name,[bool]$loose)
+    [ScriptAssembly]$there=$from
+    for([int]$hop=0;$hop -lt 4;$hop++){
+        [int]$row=Find-NamedRow $there $name
+        if($row -eq 0 -and $loose){foreach($key in $there.Names.Keys){if($key -ieq $name){$row=$there.Names[$key]}}}
+        if($row -ne 0){return Get-MirrorRow $there $row}
+        [string]$sent=Get-Forward $there $name
+        if($sent.Length -eq 0){return $null}
+        $there=Find-AssemblyNamed $from.Shell $sent
+        if($null -eq $there){return $null}
+    }
+    return $null
+}
+function Find-AssemblyNamed{
+    # The assembly with this name that is here, or stands beside one that is.
+    [OutputType([ScriptAssembly])]
+    param([ScriptShell]$shell,[string]$name)
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){
+        [ScriptAssembly]$one=[ScriptLoose]::Assemblies[$i]
+        if((Get-Metadata $one).GetString((Get-Metadata $one).GetAssemblyDefinition().Name) -ieq $name){return $one}
+    }
+    [int]$known=$shell.AssemblyCount
+    for([int]$i=0;$i -lt $known;$i++){
+        [string]$path=[ScriptLoose]::Assemblies[$i].Path
+        [int]$cut=$path.Length
+        while($cut -gt 0){if([int]$path[$cut-1] -eq 47 -or [int]$path[$cut-1] -eq 92){break};$cut=$cut-1}
+        $path=(Get-Part $path 0 $cut)+$name+'.dll'
+        if([IO.File]::Exists($path)){if((Import-Quiet $shell $path) -ne 0){return Find-Beside $shell $path}}
+    }
+    return $null
+}
+function Get-DelegateMember{
+    # The handle of the method that a delegate calls.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$delegate)
+    [ScriptTypeReference]$kind=Get-ThingType $shell $delegate
+    [long]$code=Read-Standing $shell $kind $delegate '_methodPtrAux'
+    if($code -eq 0L){$code=Read-Standing $shell $kind $delegate '_methodPtr'}
+    [int]$place=-1
+    for([int]$i=0;$i -lt $shell.FunctionCount;$i++){if($shell.Space+[long]$shell.Functions[$i].At -eq $code){$place=$i;break}}
+    # Where the code starts says which method it is too, as far as somebody only compares two.
+    if($place -lt 0){return $code}
+    for([int]$i=0;$i -lt [ScriptLoose]::Taken.Count;$i++){
+        [ScriptTaken]$class=[ScriptLoose]::Taken[$i]
+        if($null -eq $class.Places){continue}
+        for([int]$k=0;$k -lt $class.Places.Length;$k++){if($class.Places[$k] -eq $place){return Get-MemberHandle $shell (Get-OwnersType $class) $class $false $k $null}}
+    }
+    return $code
+}
+function Get-AssemblyAnswer{
+    # What .NET asks about a whole file. An assembly and its module are known by their objects.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    if($name -ceq 'R:GetAssemblyIfExists'){
+        [ScriptTaken]$class=Get-ItsTaken $shell (Get-HandledType $shell $a[0])
+        [ScriptMirror]$shape=Get-Mirror $shell (Get-HandledType $shell $a[0])
+        if($null -ne $shape){if($null -ne $shape.From){return Get-AssemblyObject $shape.From}}
+        if($null -eq $class){return Get-AssemblyObject (Find-Core $shell)}
+        return Get-AssemblyObject $class.From
+    }
+    if($name -ceq 'Q:AssemblyNative_GetExecutingAssembly' -or $name -ceq 'Q:AssemblyNative_GetEntryAssembly'){
+        # Whoever called into the core library wrote down which assembly it is. See Add-CilCall. A prompt has none that it began with.
+        [long]$caller=0L
+        if($name -ceq 'Q:AssemblyNative_GetExecutingAssembly'){
+            $caller=Read-PscNativeLong ([ScriptLoose]::Asks+184L)
+            if($caller -eq 0L){$caller=Get-AssemblyObject (Find-Core $shell)}
+            $null=Write-PscNativeLong $a[1] $caller
+        }
+        else{$null=Write-PscNativeLong $a[0] 0L}
+        return 0L
+    }
+    if($name -ceq 'Q:AssemblyNative_InternalLoad'){
+        [string]$wants=Get-CharText (Read-PscNativeLong $a[0])
+        [ScriptAssembly]$near=Find-AssemblyNamed $shell $wants
+        if($null -eq $near){
+            if($a[3] -ne 0L){throw [IO.FileNotFoundException]::new("Could not load file or assembly '"+$wants+"'. The system cannot find the file specified.")}
+            $null=Write-PscNativeLong $a[5] 0L
+            return 0L
+        }
+        $null=Write-PscNativeLong $a[5] (Get-AssemblyObject $near)
+        return 0L
+    }
+    [ScriptAssembly]$from=$null
+    if((Test-Front $name 'Q:RuntimeModule') -or (Test-Front $name 'Q:ModuleHandle')){$from=Find-Module $shell $a[0]}else{$from=Find-HandledAssembly $shell $a[0]}
+    $book=Get-Metadata $from
+    $one=$book.GetAssemblyDefinition()
+    [ScriptAssembly]$core=Find-Core $shell
+    switch($name){
+        'A:GetManifestModule' {return Get-ModuleObject $from}
+        'A:GetIsDynamic' {return 0L}
+        'A:GetIsCollectible' {return 0L}
+        'A:GetTokenInternal' {return 536870913L}
+        'Q:ModuleHandle_GetToken' {return 1L}
+        'Q:ModuleHandle_GetModuleType' {
+            [ScriptTaken]$free=Find-Taken $from 1
+            if($null -eq $free){$null=Write-PscNativeLong $a[1] 0L}else{$null=Write-PscNativeLong $a[1] (Get-TypeObject $shell $free.Definition.Type)}
+            return 0L
+        }
+        'Q:AssemblyNative_GetFullName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell (Get-AssemblyTitle $from));return 0L}
+        'Q:AssemblyNative_GetSimpleName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $book.GetString($one.Name));return 0L}
+        'Q:AssemblyNative_GetLocation' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $from.Path);return 0L}
+        'Q:RuntimeModule_GetFullyQualifiedName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $from.Path);return 0L}
+        'Q:RuntimeModule_GetScopeName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $book.GetString($book.GetModuleDefinition().Name));return 0L}
+        'Q:AssemblyNative_GetLocale' {
+            if(-not $one.Culture.IsNil){$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $book.GetString($one.Culture))}
+            return 0L
+        }
+        'Q:AssemblyNative_GetImageRuntimeVersion' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell 'v4.0.30319');return 0L}
+        'Q:AssemblyNative_GetVersion' {
+            $null=Write-PscNativeInt $a[1] $one.Version.Major
+            $null=Write-PscNativeInt $a[2] $one.Version.Minor
+            $null=Write-PscNativeInt $a[3] $one.Version.Build
+            $null=Write-PscNativeInt $a[4] $one.Version.Revision
+            return 0L
+        }
+        'Q:AssemblyNative_GetFlags' {return [long][int]$one.Flags}
+        'Q:AssemblyNative_GetHashAlgorithm' {return [long][int]$one.HashAlgorithm}
+        'Q:AssemblyNative_GetPublicKey' {
+            [byte[]]$key=[byte[]]::new(0)
+            if(-not $one.PublicKey.IsNil){$reader=$book.GetBlobReader($one.PublicKey);$key=$reader.ReadBytes($reader.RemainingBytes)}
+            [ScriptLoose]$row=New-LooseRow $shell (New-Type ([ScriptTypeReferenceKind]::U8)) $key.Length
+            $shell.Stay=1
+            [long]$held=0L
+            for([int]$i=0;$i -lt $key.Length;$i++){
+                $held=$held -bor (([long][int]$key[$i]) -shl (8*($i -band 7)))
+                if(($i -band 7) -eq 7 -or $i -eq $key.Length-1){$null=Write-PscNativeLong ($row.Bits+16L+[long]($i -band -8)) $held;$held=0L}
+            }
+            $null=Write-PscNativeLong $a[1] $row.Bits
+            return 0L
+        }
+        'Q:AssemblyNative_GetModules' {
+            [ScriptLoose]$modules=New-LooseRow $shell (Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeModule')).Definition.Type 1
+            $shell.Stay=1
+            $null=Write-PscNativeLong ($modules.Bits+16L) (Get-ModuleObject $from)
+            $null=Write-PscNativeLong $a[3] $modules.Bits
+            return 0L
+        }
+        'Q:AssemblyNative_GetManifestResourceNames' {
+            $files=$book.ManifestResources
+            [ScriptLoose]$texts=New-LooseRow $shell (New-Type ([ScriptTypeReferenceKind]::Text)) $files.Count
+            $shell.Stay=1
+            [int]$next=0
+            foreach($file in $files){
+                $null=Write-PscNativeLong ($texts.Bits+16L+8L*$next) (Get-TextPlace $shell $book.GetString($book.GetManifestResource($file).Name))
+                $next++
+            }
+            $null=Write-PscNativeLong $a[1] $texts.Bits
+            return 0L
+        }
+        'Q:AssemblyNative_GetTypeCore' {
+            [string]$whole=Get-ByteText $a[1]
+            for([int]$i=0;[long]$i -lt $a[3];$i++){$whole=$whole+'+'+(Get-ByteText (Read-PscNativeLong ($a[2]+8L*$i)))}
+            [ScriptTypeReference]$exact=Find-AssemblyType $from $whole $false
+            if($null -ne $exact){$null=Write-PscNativeLong $a[4] (Get-TypeObject $shell $exact)}
+            return 0L
+        }
+        'Q:AssemblyNative_GetTypeCoreIgnoreCase' {
+            [string]$any=Get-CharText $a[1]
+            for([int]$i=0;[long]$i -lt $a[3];$i++){$any=$any+'+'+(Get-CharText (Read-PscNativeLong ($a[2]+8L*$i)))}
+            [ScriptTypeReference]$alike=Find-AssemblyType $from $any $true
+            if($null -ne $alike){$null=Write-PscNativeLong $a[4] (Get-TypeObject $shell $alike)}
+            return 0L
+        }
+    }
+    if($name -cne 'Q:RuntimeModule_GetTypes' -and $name -cne 'Q:AssemblyNative_GetExportedTypes'){throw [NotSupportedException]::new($name+' is not ready.')}
+    [Collections.Generic.List[ScriptTypeReference]]$types=[Collections.Generic.List[ScriptTypeReference]]::new()
+    for([int]$at=2;$at -lt $from.Classes.Length;$at++){
+        [ScriptTypeReference]$type=Get-MirrorRow $from $at
+        if($name -ceq 'Q:AssemblyNative_GetExportedTypes'){
+            [long[]]$asks=[long[]]::new(16)
+            $asks[0]=Get-TypeObject $shell $type
+            if((Get-TypeAnswer $shell 'Q:RuntimeTypeHandle_IsVisible' $asks) -eq 0L){continue}
+        }
+        $types.Add($type)
+    }
+    if($name -ceq 'Q:RuntimeModule_GetTypes'){return Set-RowAnswer $shell $types.ToArray() 'System.RuntimeType' $a[1]}
+    return Set-RowAnswer $shell $types.ToArray() 'System.Type' $a[1]
+}
 function Get-MirrorName{
     # The name of a type. 1 asks for its namespace, 2 for all that its parts are, and 4 for the assemblies.
     [OutputType([string])]
     param([ScriptShell]$shell,[ScriptTypeReference]$type,[int]$asks)
     if(($asks -band 3) -eq 0){return (Get-TypeSays $shell $type 'Name' $null).Text}
-    return Get-ClrTitle $shell $type
+    if(($asks -band 6) -eq 0){return Get-ClrTitle $shell $type}
+    [string]$behind=''
+    [ScriptTypeReference]$core=$type
+    while($true){
+        [int]$kind=Get-ElementKind $shell $core
+        if($kind -eq 29){$behind='[]'+$behind;$core=$core.Element}
+        elseif($kind -eq 20){
+            $behind=']'+$behind
+            for([int]$i=(Get-Definition $shell $core).Members.Length-1;$i -gt 1;$i--){$behind=','+$behind}
+            $behind='['+$behind
+            $core=(Get-Definition $shell $core).Members[0].ResultReference.Element
+        }
+        elseif($kind -eq 15){$behind='*'+$behind;$core=(Get-Mirror $shell $core).Of}
+        elseif($kind -eq 16){$behind='&'+$behind;$core=(Get-Mirror $shell $core).Of}
+        else{break}
+    }
+    [string]$text=Get-ClrTitle $shell $core
+    [ScriptAssembly]$home=Find-Core $shell
+    [ScriptTaken]$class=Get-MirrorClass $shell $core
+    if(Test-Enum $core){$class=[ScriptLoose]::Taken[(Get-Definition $shell $core).Taken-1]}
+    if($null -ne $class){
+        $home=$class.From
+        [ScriptTypeReference[]]$given=Get-ItsGiven $shell $core
+        if($given.Length -ne 0){
+            $text=Get-NetReference $home ([Reflection.Metadata.EntityHandle][Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($class.Row))
+            if(-not (Test-Unfilled $shell $core)){
+                for([int]$i=0;$i -lt $given.Length;$i++){
+                    if($i -eq 0){$text=$text+'[['}else{$text=$text+',['}
+                    $text=$text+(Get-MirrorName $shell $given[$i] 7)+']'
+                }
+                $text=$text+']'
+            }
+        }
+    }
+    $text=$text+$behind
+    if(($asks -band 4) -ne 0){$text=$text+', '+(Get-AssemblyTitle $home)}
+    return $text
 }
 function Get-MirrorSlots{
     # For each method of a class the number of the table's place that it stands in, or -1, and last how many places there are. One that
@@ -64446,6 +64791,7 @@ function Add-Cil{
         }
     }
     [ScriptStack]$stack=[ScriptStack]::new()
+    $stack.Trusted=$scope.Resolver -ne 0L
     $stack.Unready=$unready
     $stack.Regions=Get-Regions $draft $scope $method $node
     if($draft.Fault.Length -ne 0){return 0}
@@ -64688,7 +65034,9 @@ function Use-Value{
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$register,[int]$down,[ScriptTypeReference]$type)
     [ScriptTypeReference]$from=Get-Value $draft $node $stack $register $down
     if($draft.Fault.Length -ne 0){return 0}
-    if(-not (Test-Stands $from $type)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $from)+' as '+(Get-TypeWord $type));return 0}
+    [bool]$stands=Test-Stands $from $type
+    if(-not $stands -and $stack.Trusted){$stands=(Test-Reference $from) -and (Test-Reference $type) -and -not (Test-Struct $from) -and -not (Test-Struct $type) -and -not (Test-Place $from) -and -not (Test-Place $type)}
+    if(-not $stands){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $from)+' as '+(Get-TypeWord $type));return 0}
     if((Test-Type $from ([ScriptTypeReferenceKind]::I64)) -and (Test-Type (Get-StackType $type) ([ScriptTypeReferenceKind]::I32))){$null=Add-Step $draft 'movsxd' $register $register 0L 0 0}
     if((Test-Place $from) -ne (Test-Place $type)){return Add-Shifted $draft $register (Test-Place $from)}
     return Limit-Value $draft $register $type
@@ -67446,6 +67794,15 @@ function Add-CilCall{
     if($name -ceq 'newobj' -and -not $fresh){$place=$found.Class.Makers[$found.At]}
     if($place -lt 0){$null=Set-DraftFault $draft $node 'it calls a method that stayed out';return 0}
     [ScriptFunction]$callee=$draft.Shell.Functions[$place]
+    # A few methods of the core library ask from which assembly somebody called them.
+    if($found.Class.From.Core -and -not $scope.Class.From.Core -and $found.Class.Definition.Name -cin 'System.Reflection.Assembly','System.Type','System.Activator'){
+        if(([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Name -cin 'GetExecutingAssembly','GetType','Load','CreateInstance'){
+            if([ScriptLoose]::Asks -eq 0L){[ScriptLoose]::Asks=(Get-Place $draft.Shell ([long[]]::new(24)))+16L;$draft.Shell.Stay=1}
+            $null=Add-Constant $draft 0 (Get-AssemblyObject $scope.Class.From)
+            $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+            $null=Add-Memory $draft 'store64-base' 0 11 184
+        }
+    }
 
     [int]$count=$callee.Parameters.Length
     if($callee.Fills){$count=$count-1}
@@ -67558,6 +67915,7 @@ function Get-OwnWord{
         'System.RuntimeTypeHandle::GetActivationInfo' {return 'starter'}
         'System.RuntimeType+ActivatorCache::CreateUninitializedObject' {return 'freshof'}
         'System.Enum::InternalGetUnderlyingType' {return 'type.InternalGetUnderlyingType'}
+        'System.Delegate::get_IsUnmanagedFunctionPtr' {return 'popfalse'}
         'System.RuntimeTypeHandle::GetModule' {return 'moduleof'}
         'System.Reflection.RuntimeModule::get_RuntimeType' {return 'popnull'}
         'System.Enum::GetEnumValuesAndNames' {return 'enumwords'}
@@ -67577,6 +67935,7 @@ function Get-OwnWord{
         'System.Runtime.CompilerServices.RuntimeHelpers::CompileMethod' {return 'nothing'}
         'System.Reflection.Metadata.MetadataUpdater::get_IsSupported' {return 'false'}
         'System.LocalAppContextSwitches::get_ForceEmitInvoke' {return 'true'}
+        'System.StubHelpers.StubHelpers::NextCallReturnAddress' {return 'popzero'}
         'System.Diagnostics.Tracing.EventSource::get_IsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::InitializeIsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::IsEnabled' {return 'popfalse'}
