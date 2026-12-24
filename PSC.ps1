@@ -49627,7 +49627,7 @@ function Get-Flags{
     [int[]]$flags=[int[]]::new($count)
     [ScriptNode]$parameter=$parameters
     for([int]$i=0;$i -lt $count -and $null -ne $parameter;$i++){if($parameter.Value -eq 2L){$flags[$i]=1};$parameter=$parameter.Next}
-    return $flags
+    return ,$flags
 }
 function Find-Given{
     # The parameter that a name means: that one, or the only one that begins so.
