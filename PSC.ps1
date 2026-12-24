@@ -1,4 +1,4 @@
-<# PSC | INDEX 37-719 | GLOSSARY 73778-73838 | LICENSES 73840-74158
+<# PSC | INDEX 37-774 | GLOSSARY 77867-77927 | LICENSES 77929-78247
 PSC | PowerShell Contracts | mansfieldplumbing.dev/psc
 A multi-platform, single-file compiler, runtime and structural development environment for PowerShell.
 Contact: scott@mansfieldplumbing.dev
@@ -42,680 +42,735 @@ WHAT'S NEW | retained change history (not release qualification)
 
 SOURCE INDEX | A-Z | absolute line numbers | full canonical names
 ♠ MODULES (declared faculties; coordinates identify primary types)
-013453 ♠ Adb                                012441 ♠ AndroidInterop                     018828 ♠ AndroidSurface
-013610 ♠ ApkSigning                         013826 ♠ BinaryXml                          014035 ♠ Dex
-010354 ♠ DiscoveryMechanisms                013381 ♠ ElfEncoding                        009162 ♠ HandleTable
-016854 ♠ Hexagon                            011692 ♠ NativeEncoding                     011540 ♠ ObjectDispatch
-015488 ♠ PacketIssue                        035598 ♠ PieceTable                         011045 ♠ PrimitiveConversion
-014246 ♠ Rsa                                010732 ♠ ScriptType                         014490 ♠ Settings
-014612 ♠ SettingsReader                     014185 ♠ Sha256                             018690 ♠ Surface
-019285 ♠ Terminal                           013511 ♠ ZipArchive
+013592 ♠ Adb                                012498 ♠ AndroidInterop                     018967 ♠ AndroidSurface
+013749 ♠ ApkSigning                         013965 ♠ BinaryXml                          014174 ♠ Dex
+010411 ♠ DiscoveryMechanisms                013520 ♠ ElfEncoding                        009219 ♠ HandleTable
+016993 ♠ Hexagon                            011749 ♠ NativeEncoding                     011597 ♠ ObjectDispatch
+015627 ♠ PacketIssue                        035737 ♠ PieceTable                         011102 ♠ PrimitiveConversion
+014385 ♠ Rsa                                010789 ♠ ScriptType                         014629 ♠ Settings
+014751 ♠ SettingsReader                     014324 ♠ Sha256                             018829 ♠ Surface
+019424 ♠ Terminal                           013650 ♠ ZipArchive
 ♣ FUNCTIONS (public compiler modes; dispatcher coordinates)
-073681 ♣ AnalyzeCilIr                       073586 ♣ Api                                073612 ♣ BuildFaculty
-073620 ♣ BuildRuntime                       073687 ♣ Capability                         073596 ♣ Collate
-073623 ♣ Compile                            073736 ♣ Conform                            073746 ♣ Consolidate
-073607 ♣ Diff                               073587 ♣ Edit                               073677 ♣ Expression
-073688 ♣ Graph                              073708 ♣ Guard                              073685 ♣ ImportCil
-073684 ♣ ImportCilIr                        073686 ♣ Inspect                            073750 ♣ Investigate
-073768 ♣ Link                               073699 ♣ Lint                               073683 ♣ NativeCil
-073622 ♣ PowerShell                         073729 ♣ Profile                            073621 ♣ Query
-073763 ♣ Readme                             073754 ♣ Records                            073730 ♣ Report
-073758 ♣ Run                                073600 ♣ Status                             073591 ♣ UnCollate
-073735 ♣ Verify                             073742 ♣ VerifyConformance                  073682 ♣ VerifyNativeLeaf
+077770 ♣ AnalyzeCilIr                       077675 ♣ Api                                077701 ♣ BuildFaculty
+077709 ♣ BuildRuntime                       077776 ♣ Capability                         077685 ♣ Collate
+077712 ♣ Compile                            077825 ♣ Conform                            077835 ♣ Consolidate
+077696 ♣ Diff                               077676 ♣ Edit                               077766 ♣ Expression
+077777 ♣ Graph                              077797 ♣ Guard                              077774 ♣ ImportCil
+077773 ♣ ImportCilIr                        077775 ♣ Inspect                            077839 ♣ Investigate
+077857 ♣ Link                               077788 ♣ Lint                               077772 ♣ NativeCil
+077711 ♣ PowerShell                         077818 ♣ Profile                            077710 ♣ Query
+077852 ♣ Readme                             077843 ♣ Records                            077819 ♣ Report
+077847 ♣ Run                                077689 ♣ Status                             077680 ♣ UnCollate
+077824 ♣ Verify                             077831 ♣ VerifyConformance                  077771 ♣ VerifyNativeLeaf
 DECLARATIONS | A-Z; methods and fields available through Read and ?
-013453 ♦ AdbHeader                          048428 ♣ Add-Abandon                        047476 ♣ Add-Again
-054721 ♣ Add-Aligned                        050399 ♣ Add-Among                          053652 ♣ Add-Around
-047452 ♣ Add-Arrival                        062249 ♣ Add-AsideBack                      062422 ♣ Add-AsideBody
-062405 ♣ Add-AsideCall                      062263 ♣ Add-AsideThrow                     062580 ♣ Add-AsideWait
-049320 ♣ Add-Asked                          053798 ♣ Add-Asks                           052684 ♣ Add-Assignment
-068783 ♣ Add-At                             051148 ♣ Add-Back                           046195 ♣ Add-Bare
-047687 ♣ Add-Barrier                        047772 ♣ Add-Begin                          050163 ♣ Add-Binary
-065869 ♣ Add-Blank                          049562 ♣ Add-Block                          045533 ♣ Add-BlockClass
-049598 ♣ Add-BlockDelegate                  057366 ♣ Add-Body                           066827 ♣ Add-Bound
-045565 ♣ Add-Box                            046744 ♣ Add-Boxed                          045549 ♣ Add-Boxes
-045502 ♣ Add-BoxPart                        051675 ♣ Add-ByClass                        054132 ♣ Add-Bytes
-051877 ♣ Add-Call                           051665 ♣ Add-Callee                         067843 ♣ Add-Carry
-054287 ♣ Add-CatalogText                    054314 ♣ Add-CatalogType                    047657 ♣ Add-Caught
-047349 ♣ Add-Cell                           047729 ♣ Add-CellPlace                      064662 ♣ Add-Cil
-068621 ♣ Add-CilArray                       066740 ♣ Add-CilBare                        067109 ♣ Add-CilBinary
-067497 ♣ Add-CilCall                        065107 ♣ Add-CilCast                        066298 ♣ Add-CilDefault
-065562 ♣ Add-CilElement                     067274 ♣ Add-CilEntry                       066504 ♣ Add-CilField
-066699 ♣ Add-CilFit                         069082 ♣ Add-CilForeign                     065437 ♣ Add-CilGrid
-067317 ♣ Add-CilHand                        066669 ♣ Add-CilItem                        065036 ♣ Add-CilJump
-065840 ♣ Add-CilKept                        064160 ♣ Add-CilLeave                       067919 ♣ Add-CilOwn
-065275 ♣ Add-CilPlace                       065892 ♣ Add-CilRaw                         066327 ♣ Add-CilSpan
-063836 ♣ Add-CilStart                       066346 ♣ Add-CilStep                        065055 ♣ Add-CilTest
-068988 ♣ Add-CilText                        064181 ♣ Add-CilThrow                       065980 ♣ Add-CilToken
-068573 ♣ Add-CilTrade                       066951 ♣ Add-CilTurn                        066245 ♣ Add-CilType
-068801 ♣ Add-CilUnsafe                      067212 ♣ Add-CilUsual                       057384 ♣ Add-Class
-049652 ♣ Add-Closure                        055098 ♣ Add-Commit                         052634 ♣ Add-Condition
-045040 ♣ Add-Constant                       063496 ♣ Add-Constants                      057452 ♣ Add-Contracts
-046717 ♣ Add-Copied                         054836 ♣ Add-Copy                           068749 ♣ Add-Count
-048482 ♣ Add-Counter                        041039 ♣ Add-Declaration                    051054 ♣ Add-Delegate
-067387 ♣ Add-DelegateBody                   051686 ♣ Add-Dispatch                       046155 ♣ Add-Division
-052747 ♣ Add-Do                             045820 ♣ Add-Double                         046113 ♣ Add-DoubleBinary
-066896 ♣ Add-DoubleTurn                     045215 ♣ Add-Early                          053076 ♣ Add-Ending
-051748 ♣ Add-Enter                          056942 ♣ Add-Entry                          045427 ♣ Add-EnumAsk
-049268 ♣ Add-EnumBinary                     051207 ♣ Add-EnumCall                       063523 ♣ Add-EnumNames
-045415 ♣ Add-EnumText                       050498 ♣ Add-Exception                      045017 ♣ Add-Exit
-052378 ♣ Add-Expression                     053882 ♣ Add-Failure                        049863 ♣ Add-Far
-063964 ♣ Add-FarBody                        049919 ♣ Add-FarPut                         063661 ♣ Add-Fields
-054652 ♣ Add-FileName                       063903 ♣ Add-Filled                         047489 ♣ Add-Finally
-046058 ♣ Add-Fit                            048300 ♣ Add-Flowing                        049128 ♣ Add-ForEach
-050528 ♣ Add-Foreign                        064577 ♣ Add-ForeignBody                    050140 ♣ Add-Format
-054436 ♣ Add-Frame                          056467 ♣ Add-Frames                         053815 ♣ Add-Free
-057265 ♣ Add-Function                       065191 ♣ Add-Further                        048502 ♣ Add-Gathered
-026311 ♣ Add-GenericInference               051260 ♣ Add-GetType                        045252 ♣ Add-Given
-045199 ♣ Add-Global                         048534 ♣ Add-Gotten                         065417 ♣ Add-GridAt
-065528 ♣ Add-GridSays                       047400 ♣ Add-Guard                          045717 ♣ Add-Hand
-054637 ♣ Add-Handed                         059879 ♣ Add-HandleNeed                     047373 ♣ Add-Handler
-064090 ♣ Add-Handlers                       048362 ♣ Add-Handover                       061928 ♣ Add-Hold
-053630 ♣ Add-Holds                          064294 ♣ Add-Hole                           048461 ♣ Add-Homeward
-054607 ♣ Add-Import                         050429 ♣ Add-In                             052219 ♣ Add-Indexed
-063259 ♣ Add-Inherited                      068767 ♣ Add-InReach                        048284 ♣ Add-Inside
-051449 ♣ Add-Invoke                         050378 ♣ Add-Isa                            043761 ♣ Add-Item
-051998 ♣ Add-Items                          052356 ♣ Add-Joined                         054760 ♣ Add-Keeping
-045351 ♣ Add-Kept                           062413 ♣ Add-KeptPlace                      052324 ♣ Add-Keyed
-050714 ♣ Add-KeyPart                        047854 ♣ Add-KeyPut                         045577 ♣ Add-Kind
-049935 ♣ Add-KindOf                         041031 ♣ Add-Known                          063073 ♣ Add-Leads
-053830 ♣ Add-Leave                          047520 ♣ Add-Leaving                        049494 ♣ Add-Left
-046350 ♣ Add-Length                         069026 ♣ Add-LetterSame                     050117 ♣ Add-Likes
-065791 ♣ Add-Limited                        041103 ♣ Add-Lines                          048057 ♣ Add-List
-046376 ♣ Add-Literal                        046754 ♣ Add-Load                           047338 ♣ Add-Lookup
-050066 ♣ Add-Loose                          058213 ♣ Add-LooseItem                      047388 ♣ Add-Lower
-046960 ♣ Add-Make                           046276 ♣ Add-Maker                          063949 ♣ Add-MakerBody
-054564 ♣ Add-Mapping                        060958 ♣ Add-Meeting                        059911 ♣ Add-MemberNeed
-046922 ♣ Add-MemberPlace                    052104 ♣ Add-Members                        044999 ♣ Add-Memory
-047619 ♣ Add-Message                        060927 ♣ Add-Met                            051762 ♣ Add-Method
-059862 ♣ Add-Missing                        046658 ♣ Add-Move                           045068 ♣ Add-Name
-050489 ♣ Add-Named                          045800 ♣ Add-Narrow                         050660 ♣ Add-Native
-023839 ♣ Add-NativeImportMethod             055512 ♣ Add-Need                           048015 ♣ Add-New
-054146 ♣ Add-Number                         046945 ♣ Add-Object                         045682 ♣ Add-ObjectText
-049442 ♣ Add-ObjectWork                     045596 ♣ Add-Of                             049471 ♣ Add-One
-046692 ♣ Add-Onward                         063017 ♣ Add-Opener                         063752 ♣ Add-Operations
-047178 ♣ Add-Output                         064306 ♣ Add-OwnBody                        055647 ♣ Add-Pages
-055314 ♣ Add-Part                           048314 ♣ Add-Passed                         050648 ♣ Add-Pattern
-051420 ♣ Add-Perhaps                        044613 ♣ Add-Phase                          056953 ♣ Add-Piece
-048644 ♣ Add-Pipe                           045136 ♣ Add-Place                          052017 ♣ Add-Plain
-045793 ♣ Add-Port                           046318 ♣ Add-Primitive                      049253 ♣ Add-Print
-047831 ♣ Add-Property                       037578 ♣ Add-PscCilCatchChoice              071665 ♣ Add-PscCoffLibrary
-071678 ♣ Add-PscCoffObject                  071870 ♣ Add-PscCoffReachableTarget         071815 ♣ Add-PscCoffSyntheticContribution
-026955 ♣ Add-PscDefaultArguments            073365 ♣ Add-PscFoldedScript                070695 ♣ Add-PscHexagonJump
-070605 ♣ Add-PscHexagonOperation            070756 ♣ Add-PscHexagonPackets              038992 ♣ Add-PscNativeByte
-039001 ♣ Add-PscNativeBytes                 039898 ♣ Add-PscNativeText                  039996 ♣ Add-PscNativeTextMap
-039973 ♣ Add-PscNativeTextMapNew            039911 ♣ Add-PscNativeTexts                 024332 ♣ Add-PscSemanticsToSession
-001135 ♣ Add-PscTreeDeclarations            001107 ♣ Add-PscTreeUnit                    070769 ♣ Add-PscVectorSource
-070010 ♣ Add-PscWindowsX64Call              069857 ♣ Add-PscX64Arena                    069571 ♣ Add-PscX64IrBase
-038354 ♣ Add-PscX64IrEdge                   038347 ♣ Add-PscX64IrLabel                  038348 ♣ Add-PscX64IrLoad
-038344 ♣ Add-PscX64IrStep                   038351 ♣ Add-PscX64IrStore                  047893 ♣ Add-Put
-049945 ♣ Add-Quick                          050042 ♣ Add-QuickAt                        048493 ♣ Add-Rack
-049355 ♣ Add-Range                          048743 ♣ Add-RangeFlow                      046932 ♣ Add-Reach
-047820 ♣ Add-Reached                        053669 ♣ Add-Record                         051112 ♣ Add-Reference
-055581 ♣ Add-Refused                        064073 ♣ Add-RegionStart                    047414 ♣ Add-Reguard
-053872 ♣ Add-Release                        053116 ♣ Add-Restore                        052836 ♣ Add-Result
-054704 ♣ Add-Return                         055143 ♣ Add-Returner                       054644 ♣ Add-Room
-052735 ♣ Add-Round                          049731 ♣ Add-Run                            061662 ♣ Add-RunCode
-049579 ♣ Add-RunHere                        056146 ♣ Add-Said                           047004 ♣ Add-Same
-068758 ♣ Add-Scaled                         060256 ♣ Add-Scope                          048577 ♣ Add-Script
-057247 ♣ Add-Seat                           057236 ♣ Add-Seats                          056634 ♣ Add-Section
-048988 ♣ Add-Selected                       051815 ♣ Add-Self                           046297 ♣ Add-Service
-045781 ♣ Add-Settle                         053731 ♣ Add-Shape                          047738 ♣ Add-Shared
-065209 ♣ Add-Shelf                          046731 ♣ Add-ShelfRoom                      065257 ♣ Add-Shelved
-064908 ♣ Add-Shifted                        054553 ♣ Add-Shortage                       066691 ♣ Add-Signed
-045811 ♣ Add-Single                         049779 ♣ Add-Site                           061782 ♣ Add-SiteCode
-054751 ♣ Add-Size                           046598 ♣ Add-Slot                           063226 ♣ Add-Slots
-022219 ♣ Add-SmaGraphSource                 021092 ♣ Add-SmaGuardFindings 🔒            049340 ♣ Add-Spelled
-048875 ♣ Add-Stage                          049045 ♣ Add-StageEnd                       048806 ♣ Add-StageStart
-041504 ♣ Add-Start                          052869 ♣ Add-Statement                      052720 ♣ Add-Statements
-044978 ♣ Add-Step                           059934 ♣ Add-StepNeed                       046773 ♣ Add-Store
-046700 ♣ Add-Stride                         057853 ♣ Add-Survivor                       052778 ♣ Add-Switch
-054544 ♣ Add-System                         047048 ♣ Add-Table                          060387 ♣ Add-Tables
-055567 ♣ Add-Taken                          060649 ♣ Add-TakenDefinition                064350 ♣ Add-Taking
-047255 ♣ Add-Target                         049203 ♣ Add-TextBinary                     054809 ♣ Add-TextCopies
-069000 ♣ Add-TextSame                       046289 ♣ Add-TextService                    054781 ♣ Add-TextSizes
-047592 ♣ Add-Throw                          049847 ♣ Add-Thrown                         051709 ♣ Add-Title
-040621 ♣ Add-Token                          052673 ♣ Add-Told                           054690 ♣ Add-Transfer
-046101 ♣ Add-Truth                          047534 ♣ Add-Try                            050687 ♣ Add-TryGet
-046237 ♣ Add-Turn                           052195 ♣ Add-Turned                         051021 ♣ Add-TypeAnswer
-059897 ♣ Add-TypeNeed                       050999 ♣ Add-TypeValue                      045727 ♣ Add-Unbox
-047441 ♣ Add-Unguard                        061938 ♣ Add-Unhold                         055573 ♣ Add-Unknown
-045289 ♣ Add-Unset                          047504 ♣ Add-Unwind                         065020 ♣ Add-Value
-049096 ♣ Add-Values                         045361 ♣ Add-Variable                       049102 ♣ Add-Walk
-048141 ♣ Add-Wanted                         066838 ♣ Add-Whole                          066797 ♣ Add-WholePart
-067075 ♣ Add-WideDivision                   051379 ♣ Add-Widened                        051314 ♣ Add-Widest
-068716 ♣ Add-Width                          055323 ♣ Add-Wish                           052764 ♣ Add-Within
-049232 ♣ Add-Write                          072400 ♦ AddTypeCommands                    072409 ♦ AddTypeSourceText
-018828 ♦ AndroidCanvasBridge                022751 ♦ ApplicationIcon                    037541 ♣ Assert-PscCilType
-021266 ♣ Assert-PscGitEnvironment           023360 ♣ Assert-PscInlineOverrides          037844 ♣ Assert-PscIrAssignment
-021566 ♣ Assert-PscProcessHostIdentity      021258 ♣ Assert-PscRunnerIdentity           038007 ♣ Assert-PscScalarIr
-034897 ♣ Assert-PscSelectedTypeReference    001214 ♣ Assert-PscSourcePlacement          021272 ♣ Assert-PscStandaloneGitContext
-019609 ♣ Build-PscFaculty                   019716 ♣ Build-PscRuntime                   040016 ♣ Clear-PscNativeBlock
-054630 ♣ Close-Call                         051798 ♣ Close-Method                       040162 ♣ Close-PscNativeFile
-048268 ♣ Close-Scope                        065852 ♣ Close-Shelf                        072462 ♦ CommandsNamedByOtherExpression
-072454 ♦ CommandsNamedByVariable            059360 ♣ Compare-Bits                       040362 ♣ Compare-Decimal
-059540 ♣ Compare-Loose                      039031 ♣ Compare-PscNativeText              073155 ♣ Compare-PscOperandBinding
-001280 ♣ Compare-PscSourceTree              022482 ♣ Compare-SmaRuntimeGraph            058119 ♣ Compare-Words
-073491 ♦ CompareInstrument                  053955 ♣ Complete-Draft                     041223 ♣ Complete-Node
-024025 ♣ Complete-PscProjectionType         034571 ♣ Complete-PscStaticGraph            069643 ♣ Compress-PscIrValues
-019275 ♦ ConsoleAction                      019268 ♦ ConsoleActionKind                  019133 ♦ ConsoleCells
-019285 ♦ ConsoleParser                      019473 ♦ ConsoleSgr                         019124 ♦ ConsoleStyle
-019177 ♦ ConsoleWidth                       027671 ♣ Convert-AstExpression              026011 ♣ Convert-AstExpressionAs
-028922 ♣ Convert-AstStatement               045437 ♣ Convert-Enum                       052076 ♣ Convert-Given
-052061 ♣ Convert-Held                       029780 ♣ Convert-InitializersToLambda       045828 ♣ Convert-Kind
-029691 ♣ Convert-MethodAstToLambda          023922 ♣ Convert-NativeAddressExpression    051228 ♣ Convert-Place
-028624 ♣ Convert-PredicateSwitch            025980 ♣ Convert-PscStaticDelegate          040471 ♣ Convert-SingleBits
-040085 ♣ ConvertFrom-PscNativeBytes         040095 ♣ ConvertFrom-PscNativeHalfBytes     040075 ♣ ConvertFrom-PscNativeWideBytes
-041143 ♣ ConvertFrom-Utf8                   025599 ♣ ConvertTo-IntegralQuotient         058387 ♣ ConvertTo-LooseArray
-059658 ♣ ConvertTo-LooseKind                059283 ♣ ConvertTo-LooseNumber              059256 ♣ ConvertTo-LooseText
-059532 ♣ ConvertTo-LooseWhole               034279 ♣ ConvertTo-MarkdownCell             034289 ♣ ConvertTo-MarkdownTable
-025342 ♣ ConvertTo-PowerShellType           018191 ♣ ConvertTo-PscBindingReference      070699 ♣ ConvertTo-PscHexagonIrPlan
-037851 ♣ ConvertTo-PscIr
-032396 ♣ ConvertTo-PscLeasedStructuralSource
-027608 ♣ ConvertTo-PscMatchText
-018233 ♣ ConvertTo-PscMaterializedSignatureType
-040026 ♣ ConvertTo-PscNativeAscii           039023 ♣ ConvertTo-PscNativeBytes           069672 ♣ ConvertTo-PscNativeIr
-038912 ♣ ConvertTo-PscNativeText            040067 ♣ ConvertTo-PscNativeWideBytes       025107 ♣ ConvertTo-PscRecordSource
-038076 ♣ ConvertTo-PscScriptTypeReferences  073242 ♣ ConvertTo-PscSingleScript          032201 ♣ ConvertTo-PscStructuralSource
-038767 ♣ ConvertTo-PscX64IrBytes            038373 ♣ ConvertTo-PscX64IrPlan             034302 ♣ ConvertTo-Readme
-034609 ♣ ConvertTo-StaticDataExpression     034510 ♣ ConvertTo-TypedExpression          058677 ♣ Copy-Longs
-058436 ♣ Copy-LooseObject                   048150 ♣ Copy-Node                          037548 ♣ Copy-PscCilHandler
-040003 ♣ Copy-PscNativeBlock                039011 ♣ Copy-PscNativeBytes                039262 ♣ Copy-PscNativeCatalog
-038858 ♣ Copy-PscNativeText                 039917 ♣ Copy-PscNativeTexts                064856 ♣ Copy-Stack
-072974 ♦ DerivedCheckInstrument             020987 ♣ Edit-SmaLintFinding                023533 ♣ Enter-LoweringKeywords
-039474 ♣ Enter-PscNativeObject              027535 ♣ Enter-PscRefinedReads              039482 ♣ Exit-PscNativeObject
-037601 ♣ Expand-PscCilGuards                072520 ♦ ExpandableTexts                    034786 ♣ Export-LoweredAssembly
-035368 ♣ Export-NativeImage                 070815 ♣ Export-PscHexagonLibrary           071578 ♣ Export-PscWin64ImportControl
-018577 ♦ FacultyKind                        065768 ♣ Find-Answer                        062357 ♣ Find-AsideBody
-061299 ♣ Find-Beside                        048180 ♣ Find-Body                          057202 ♣ Find-Callers
-047760 ♣ Find-Cell                          040657 ♣ Find-Close                         044347 ♣ Find-Closing
-071556 ♣ Find-CoffLibrary                   046787 ♣ Find-Contract                      065578 ♣ Find-Core
-062387 ♣ Find-CoreMethod                    060533 ♣ Find-DeclaredRow                   041233 ♣ Find-Definition
-062695 ♣ Find-Door                          040900 ♣ Find-End                           044881 ♣ Find-EnumName
-066475 ♣ Find-FarMember                     060987 ♣ Find-FarRow                        046816 ♣ Find-Field
-042989 ♣ Find-Foreign                       050756 ♣ Find-Function                      051830 ♣ Find-Given
-060628 ♣ Find-Half                          064066 ♣ Find-Inner                         053714 ♣ Find-Later
-064536 ♣ Find-Library                       060841 ♣ Find-ListMeeting                   060865 ♣ Find-Lowest
-060480 ♣ Find-Made                          066279 ♣ Find-MadeCore                      065634 ♣ Find-MadeMeeting
-060574 ♣ Find-MadeMethod                    053365 ♣ Find-Making                        060786 ♣ Find-Meeting
-046896 ♣ Find-Member                        050773 ♣ Find-Method                        045061 ♣ Find-Name
-041728 ♣ Find-Named                         060263 ♣ Find-NamedRow                      060775 ♣ Find-Node
-061210 ♣ Find-NodeAt                        067367 ♣ Find-Offset                        048547 ♣ Find-Option
-060289 ♣ Find-Outside                       050107 ♣ Find-OwnOperator                   045097 ♣ Find-Place
-072652 ♣ Find-PscAssignment                 073098 ♣ Find-PscEffect                     038139 ♣ Find-PscNativeDefinition
-039933 ♣ Find-PscNativeTextMapPlace         040060 ♣ Find-PscNativeTextUnit             039155 ♣ Find-PscNativeTypeRow
-026446 ♣ Find-PscPersistedDeclarationOwner  038106 ♣ Find-PscX64Function                069809 ♣ Find-PscX64System
-061126 ♣ Find-Reach                         025289 ♣ Find-ScriptFunction                040752 ♣ Find-Shared
-063204 ♣ Find-Slot                          041003 ♣ Find-Source                        058684 ♣ Find-Starter
-060826 ♣ Find-Stated                        060638 ♣ Find-Taken                         045085 ♣ Find-Target
-067237 ♣ Find-TextMaker                     050886 ♣ Find-Turner                        041860 ♣ Find-TypeEnd
-044817 ♣ Find-UnitAfter                     045306 ♣ Find-Variable                      065614 ♣ Find-Virtual
-058480 ♣ Find-WordData                      023774 ♣ Format-PscNativeImportDiagnostic   063188 ♣ Get-Above
-063180 ♣ Get-AboveRow                       063414 ♣ Get-AcquiredType                   062771 ♣ Get-AgainPiece
-058614 ♣ Get-Alike                          062286 ♣ Get-AsideAgain                     062343 ♣ Get-AsideKind
-062085 ♣ Get-AsidePiece                     062184 ♣ Get-AsideRunner                    069226 ♣ Get-AssemblyImage
-035317 ♣ Get-AssemblyReferenceIdentity      023754 ♣ Get-AttributeArgumentValue         067639 ♣ Get-Bare
-060451 ♣ Get-BareName                       044779 ♣ Get-BareText                       055383 ♣ Get-BaseName
-066108 ♣ Get-Before                         062907 ♣ Get-BeginPiece                     060118 ♣ Get-BitCount
-063862 ♣ Get-Blob                           061605 ♣ Get-BlockPlace                     040379 ♣ Get-Border
-045523 ♣ Get-Box                            045469 ♣ Get-BoxKinds                       055177 ♣ Get-Bridge
-065884 ♣ Get-Bytes                          067257 ♣ Get-CalledTypes                    054355 ♣ Get-Catalog
-064844 ♣ Get-CilNumber                      066446 ♣ Get-CilParameter                   065199 ♣ Get-CilSlot
-066455 ♣ Get-CilType                        063313 ♣ Get-ClassFault                     023970 ♣ Get-ClassModel
-060427 ♣ Get-ClrTitle                       024313 ♣ Get-ClrTypeProjection              046528 ♣ Get-CodedType
-071546 ♣ Get-CoffArchiveMember              071789 ♣ Get-CoffSectionDefinitions         041964 ♣ Get-Collection
-064863 ♣ Get-Common                         055343 ♣ Get-Compiled                       063467 ♣ Get-ConstantNode
-057167 ♣ Get-Contract                       051250 ♣ Get-CoreClass                      065585 ♣ Get-CoreName
-041285 ♣ Get-Count                          064558 ♣ Get-Crossing                       062829 ♣ Get-CrossingPiece
-040427 ♣ Get-DecimalText                    024260 ♣ Get-DeclarationScope               061230 ♣ Get-DefaultNodes
-046806 ♣ Get-Definition                     041913 ♣ Get-Delegate                       041875 ♣ Get-DelegateClass
-053698 ♣ Get-Depth                          055539 ♣ Get-Door                           062633 ♣ Get-DoorPiece
-040389 ♣ Get-DoubleBits                     040519 ♣ Get-DoubleRemainder                040489 ♣ Get-DoubleText
-055662 ♣ Get-Edge                           053920 ♣ Get-Encoded                        055589 ♣ Get-Entering
-061970 ♣ Get-EnterPiece                     058550 ♣ Get-EnumLists                      044903 ♣ Get-EnumNumber
-041017 ♣ Get-EnumText                       044835 ♣ Get-EnumTitle                      044798 ♣ Get-EnumWords
-058886 ♣ Get-Environ                        043352 ♣ Get-Escape                         040319 ♣ Get-Expansion
-050807 ♣ Get-Fit                            051821 ♣ Get-Flags                          064932 ♣ Get-FormType
-060349 ♣ Get-Forward                        054453 ♣ Get-Frames                         054864 ♣ Get-Front
-060467 ♣ Get-GivenFault                     060443 ♣ Get-GivenKey                       055010 ♣ Get-Giver
-058776 ♣ Get-Global                         065377 ♣ Get-GridType                       062722 ♣ Get-HeadPiece
-054123 ♣ Get-Held                           057355 ♣ Get-Holder                         030236 ♣ Get-IlMember
-030217 ♣ Get-IlType                         056365 ♣ Get-Image                          040944 ♣ Get-Index
-061049 ♣ Get-Inferred                       025962 ♣ Get-IntIndexer                     046580 ♣ Get-ItemKind
-046388 ♣ Get-ItemType                       065178 ♣ Get-ItemWidth                      065596 ♣ Get-ItsTaken
-025949 ♣ Get-KeyIndexer                     041177 ♣ Get-Kind                           057841 ♣ Get-KindType
-054296 ♣ Get-KindWord                       068954 ♣ Get-KnownCall                      068934 ♣ Get-KnownToken
-051373 ♣ Get-Last                           042901 ♣ Get-LastPart                       061945 ♣ Get-LeavePiece
-058105 ♣ Get-LetterRank                     057156 ♣ Get-LineStub                       057880 ♣ Get-LinkCount
-062066 ♣ Get-ListenPiece                    061316 ♣ Get-Listing                        045406 ♣ Get-ListKind
-046361 ♣ Get-Literal                        062806 ♣ Get-Lock                           045031 ♣ Get-Longer
-059383 ♣ Get-LongLess                       059397 ♣ Get-LongMore                       059369 ♣ Get-LongRest
-046630 ♣ Get-Longs                          058238 ♣ Get-LooseAt                        058148 ♣ Get-LooseCount
-059337 ♣ Get-LooseDouble                    058314 ♣ Get-LooseFlat                      058156 ♣ Get-LooseItems
-059349 ♣ Get-LooseKind                      059781 ♣ Get-LooseNames                     058351 ♣ Get-LooseOutput
-058166 ♣ Get-LoosePart                      052035 ♣ Get-Looser                         059458 ♣ Get-LooseWhole
-059477 ♣ Get-LooseWide                      034486 ♣ Get-LoweringCapability             023516 ♣ Get-LoweringKeywords
-060504 ♣ Get-MadeTaken                      061438 ♣ Get-MainThread                     055060 ♣ Get-Maker
-056665 ♣ Get-Mark                           063552 ♣ Get-MarkName                       063561 ♣ Get-Marks
-055616 ♣ Get-MemoryEdge                     069221 ♣ Get-Metadata                       063820 ♣ Get-MethodFault
-057431 ♣ Get-MethodName                     023780 ♣ Get-NativeImport                   023875 ♣ Get-NativeMethodContract
-035332 ♣ Get-NativeReferenceClosure         035258 ♣ Get-NativeToolset                  060003 ♣ Get-NeedText
-042928 ♣ Get-NetClass                       042887 ♣ Get-NetName                        042909 ♣ Get-NetNames
-063341 ♣ Get-NetReference                   061002 ♣ Get-NetShort                       061202 ♣ Get-Nodes
-063198 ♣ Get-Number                         044923 ♣ Get-NumberText                     058430 ♣ Get-ObjectBytes
-058380 ♣ Get-ObjectWorks                    061041 ♣ Get-Openness                       043693 ♣ Get-OperatorName
-057713 ♣ Get-Outline                        067653 ♣ Get-OwnWord                        024009 ♣ Get-ParameterType
-024017 ♣ Get-ParameterTypes                 040605 ♣ Get-Part                           055277 ♣ Get-PartCode
-054199 ♣ Get-Parts                          042009 ♣ Get-PatternClass                   042943 ♣ Get-PatternWord
-052175 ♣ Get-Peek                           061902 ♣ Get-PieceCode                      031312 ♣ Get-PinnedPowerShell
-057023 ♣ Get-Place                          041073 ♣ Get-Plain                          040706 ♣ Get-PlainName
-060277 ♣ Get-PlainType                      026120 ♣ Get-PowerShellNoteProperty         034269 ♣ Get-PresentedProperty
-054208 ♣ Get-Product                        022860 ♣ Get-ProgramIcon                    061871 ♣ Get-ProgramRoom
-056294 ♣ Get-ProgramText                    020248 ♣ Get-ProjectRemote                  020258 ♣ Get-Projects
-034173 ♣ Get-PscApi                         034241 ♣ Get-PscApiParameter                008633 ♣ Get-PscCallParameters
-071811 ♣ Get-PscCoffAlignedSize             071898 ♣ Get-PscCoffDirectoryRva            071825 ♣ Get-PscCoffOutputAtRva
-071813 ♣ Get-PscCoffOutputName              071884 ♣ Get-PscCoffTargetRva               021626 ♣ Get-PscConformanceResources
-040205 ♣ Get-PscDeclarationIndex            040283 ♣ Get-PscDeclarationText             072763 ♣ Get-PscDerivedCheck
-027513 ♣ Get-PscDynamicObjectContext        027520 ♣ Get-PscDynamicObjectName           001340 ♣ Get-PscEmbeddedSources
-008672 ♣ Get-PscFacultyDeclarations         019557 ♣ Get-PscFacultyInventory            019521 ♣ Get-PscFacultyUnits
-073284 ♣ Get-PscFixedPath                   073324 ♣ Get-PscFixedVariable               069603 ♣ Get-PscFreshValues
-025261 ♣ Get-PscFunctionDeclaration         024765 ♣ Get-PscFunctionOutputType          025249 ♣ Get-PscFunctionSource
-070625 ♣ Get-PscHexagonClamped              070647 ♣ Get-PscHexagonHalf                 070644 ♣ Get-PscHexagonLoad
-070610 ♣ Get-PscHexagonNumber               070617 ♣ Get-PscHexagonRounding             070614 ♣ Get-PscHexagonShift
-070673 ♣ Get-PscHexagonWords                024959 ♣ Get-PscInferredType                025121 ♣ Get-PscInferredTypeName
-072635 ♣ Get-PscInnerExpression             037832 ♣ Get-PscIrConstant                  037826 ♣ Get-PscIrIndex
-037819 ♣ Get-PscIrStorageType               020509 ♣ Get-PscLintNumber                  020504 ♣ Get-PscLintNumberType
-069910 ♣ Get-PscLinuxX64Edge                028764 ♣ Get-PscLocalRegions                028717 ♣ Get-PscLocalWriteType
-038362 ♣ Get-PscNativeCell                  039438 ♣ Get-PscNativeClock                 039444 ♣ Get-PscNativeClockRate
-038118 ♣ Get-PscNativeDefinition            037514 ♣ Get-PscNativeDefinitionFault       040148 ♣ Get-PscNativeEntry
-039128 ♣ Get-PscNativeExceptionText         039840 ♣ Get-PscNativeFloor                 038925 ♣ Get-PscNativeHelper
-040168 ♣ Get-PscNativeMark                  038823 ♣ Get-PscNativeMessage               069663 ♣ Get-PscNativeOverride
-039052 ♣ Get-PscNativePlainLength           039239 ♣ Get-PscNativePlainText             037489 ♣ Get-PscNativeRealization
-040198 ♣ Get-PscNativeSource                039852 ♣ Get-PscNativeTextSum               039198 ♣ Get-PscNativeType
-039284 ♣ Get-PscNativeTypeOf                022732 ♣ Get-PscNonAttributeClasses         072670 ♣ Get-PscOperand
-024211 ♣ Get-PscOperationalScope            009092 ♣ Get-PscOtherFacultyDeclarations    022972 ♣ Get-PscPeResource
-022953 ♣ Get-PscPeResourceBytes             072729 ♣ Get-PscPredicate                   040222 ♣ Get-PscReachableDeclarations
-008626 ♣ Get-PscReceiverParameter           024979 ♣ Get-PscRecord                      026376 ♣ Get-PscResidentOwnerMap
-001112 ♣ Get-PscResourceUnits 🔒            021447 ♣ Get-PscRuntimeInventory            024357 ♣ Get-PscScalarFunctionType
-073354 ♣ Get-PscScriptDifference            025308 ♣ Get-PscSemanticsClass              024323 ♣ Get-PscSemanticsMethod
-034596 ♣ Get-PscStaticGraphPrologue         034554 ♣ Get-PscStaticInstance              032158 ♣ Get-PscStructuralMembers
-001172 ♣ Get-PscTreeProjection              070491 ♣ Get-PscVectorElement               026339 ♣ Get-PscVisibleDeclarationScopes
-070063 ♣ Get-PscWindowsX64Edge              038363 ♣ Get-PscX64KindWord                 038154 ♣ Get-PscX64StackOperation
-038128 ♣ Get-PscX64StorageOffset            038368 ♣ Get-PscX64Trap                     064282 ♣ Get-RaisedText
-064225 ♣ Get-Raiser                         061027 ♣ Get-ReachFit                       057507 ♣ Get-Reason
-064026 ♣ Get-Regions                        063572 ♣ Get-Repeat                         034694 ♣ Get-RequiredClassMethods
-055135 ♣ Get-Returner                       047365 ♣ Get-Room                           054180 ♣ Get-Root
-065877 ♣ Get-RowBytes                       068794 ♣ Get-RowWidth                       061556 ♣ Get-RunCode
-046541 ♣ Get-ScalarType                     048783 ♣ Get-Script                         025241 ♣ Get-ScriptField
-024379 ♣ Get-ScriptFunctionClass            018154 ♣ Get-ScriptTypeContract             025182 ♣ Get-ScriptVariable
-055195 ♣ Get-Servant                        046305 ♣ Get-Service                        054231 ♣ Get-Sha256
-044946 ♣ Get-Shape                          065267 ♣ Get-Shift                          040458 ♣ Get-SingleText
-021085 ♣ Get-SmaChecker 🔒                  020424 ♣ Get-SmaCheckOnly                   022371 ♣ Get-SmaEncodedSourceOrigins
-022412 ♣ Get-SmaGraph                       021102 ♣ Get-SmaGuardResources 🔒           022198 ♣ Get-SmaLexicalScope
-020526 ♣ Get-SmaLint 🔒                     022209 ♣ Get-SmaOwner                       020447 ♣ Get-SmaReport
-022365 ♣ Get-SmaSourceFiles                 020406 ♣ Get-SmaUnits                       024944 ♣ Get-SmaVariableName
-058714 ♣ Get-Sorted                         055167 ♣ Get-Sources                        064989 ♣ Get-StackType
-043923 ♣ Get-StageName                      056157 ♣ Get-Start                          062870 ♣ Get-StartPiece
-048613 ♣ Get-Step                           044096 ♣ Get-StepName                       054504 ♣ Get-Steps
-069345 ♣ Get-SupportText                    064020 ♣ Get-SwitchWay                      060490 ♣ Get-Taken
-059788 ♣ Get-TextPlace                      066237 ♣ Get-ThingType                      053494 ♣ Get-Top
-053125 ♣ Get-Touched                        060405 ♣ Get-Trial                          057834 ♣ Get-TrueType
-054224 ♣ Get-Turn                           062041 ♣ Get-TurnPiece                      050936 ♣ Get-Turns
-054346 ♣ Get-Twelfth                        046515 ♣ Get-TypeCode                       063361 ♣ Get-TypeFault
-066016 ♣ Get-TypeFlags                      051011 ♣ Get-TypeHelper                     065962 ♣ Get-TypeObject
-066009 ♣ Get-TypeQuestions                  066115 ♣ Get-TypeSays                       052648 ♣ Get-TypeWord
-057821 ♣ Get-Under                          040586 ♣ Get-Unit                           020283 ♣ Get-UnitProfile
-056482 ♣ Get-Unwinding                      065663 ♣ Get-Usual                          054153 ♣ Get-Utf8
-064900 ♣ Get-Value                          024936 ♣ Get-VariableName                   049710 ♣ Get-VariableNames
-053397 ♣ Get-Webs                           056627 ♣ Get-Whole                          057108 ♣ Get-WholeCode
-046910 ♣ Get-Width                          055913 ♣ Get-WindowsEdge                    056511 ♣ Get-WindowsImage
-054591 ♣ Get-WindowsName                    054584 ♣ Get-WindowsNames                   056203 ♣ Get-WindowsStart
-041198 ♣ Get-Word                           058537 ♣ Get-Words                          010183 ♦ HandleCleanupContext
-009840 ♦ HandleCollector                    010221 ♦ HandleOperationAdmission           010055 ♦ HandleProcess
-010007 ♦ HandleProcessWindows               009162 ♦ HandleTable                        009105 ♦ HandleTableCell
-009967 ♦ HandleTableFence                   009134 ♦ HandleTableInfo                    009151 ♦ HandleTableLease
-009157 ♦ HandleTablePairLease               009100 ♦ HandleTableRetention               009097 ♦ HandleTableState
-072487 ♦ HashtableLiterals                  072493 ♦ HashtableRecords                   072440 ♦ HereStrings
-016037 ♦ HexagonCatalog                     012143 ♦ HexagonDecoded                     016912 ♦ HexagonEffect
-016668 ♦ HexagonEncoder                     012129 ♦ HexagonFields                      012109 ♦ HexagonForm
-016004 ♦ HexagonInstruction                 015978 ♦ HexagonIssue                       016921 ♦ HexagonKernelEffects
-016649 ♦ HexagonLayout                      016854 ♦ HexagonLibrary                     017447 ♦ HexagonMatrixBuilder
-017377 ♦ HexagonMatrixKernel                015998 ♦ HexagonOperand                     016516 ♦ HexagonPacketOptions
-016538 ♦ HexagonPackets                     012148 ♦ HexagonPatternEncoder              017407 ♦ HexagonProgram
-016946 ♦ HexagonReplay                      016932 ♦ HexagonReplayThread                015973 ♦ HexagonRule
-017206 ♦ HexagonSeries                      016305 ♦ HexagonStep                        017342 ♦ HexagonStore
-017367 ♦ HexagonSum                         017348 ♦ HexagonTap                         015980 ♦ HexagonTarget
-017345 ♦ HexagonWalk                        063149 ♣ Import-Assembly                    060320 ♣ Import-Beside
-061250 ♣ Import-Near                        061306 ♣ Import-Once                        070823 ♣ Import-PscCilAssembly
-069546 ♣ Import-PscNativeHelpers            060370 ♣ Import-Quiet                       010236 ♦ InquiryAxis
-010341 ♦ InquiryBlock                       010354 ♦ InquiryCase                        010424 ♦ InquiryExecutionTier
-010439 ♦ InquiryJudgment                    010248 ♦ InquiryOrigin                      010243 ♦ InquiryPredictiveScalar
-010347 ♦ InquiryReading                     010426 ♦ InquiryReliance                    010416 ♦ InquirySemanticAttachment
-010227 ♦ InquirySourceCleanReference        010428 ♦ InquiryWhenClause                  073478 ♦ InterpretInstrument
-064340 ♣ Invoke-Asked                       061542 ♣ Invoke-BodyService                 057143 ♣ Invoke-Draft
-061392 ♣ Invoke-FarService                  057602 ♣ Invoke-Line                        059683 ♣ Invoke-Loose
-059587 ♣ Invoke-LooseBits                   059619 ♣ Invoke-LooseShift                  059415 ♣ Invoke-LooseSum
-060892 ♣ Invoke-MeetingService              056717 ♣ Invoke-NumberService               059817 ♣ Invoke-ObjectService
-058933 ♣ Invoke-ObjectWork                  046795 ♣ Invoke-Opener                      069313 ♣ Invoke-Prompt
-035224 ♣ Invoke-PscCompile                  021676 ♣ Invoke-PscConformance              021575 ♣ Invoke-PscConformanceStage
-021314 ♣ Invoke-PscGitRead                  073006 ♣ Invoke-PscInvestigation            040113 ♣ Invoke-PscNativeCode
-025050 ♣ Invoke-PscRun                      061738 ♣ Invoke-SiteService                 022523 ♣ Invoke-SmaObservedOperation
-020349 ♣ Invoke-SmaProfile                  069231 ♣ Invoke-Text                        056677 ♣ Invoke-TextService
-061515 ♣ Invoke-ThreadService               072420 ♦ InvokeExpressionCommands           015430 ♦ IssueForm
-015473 ♦ IssueMember                        015444 ♦ IssueOperation                     015481 ♦ IssueProgram
-015857 ♦ IssueReplay                        015462 ♦ IssueSchedule                      045276 ♣ Join-Branches
-056751 ♣ Join-Items                         058225 ♣ Join-Loose                         053297 ♣ Join-Moves
-059872 ♣ Join-Needs                         043369 ♣ Join-Node                          038834 ♣ Join-PscNativeText
-026353 ♣ Join-PscResidentDeclarationScopes  001296 ♣ Join-PscSourceTree                 070452 ♣ Join-PscVectorValue
-064877 ♣ Join-Stack                         053210 ♣ Join-Tests                         057893 ♣ Keep-Line
-045395 ♣ Keep-Value                         058588 ♣ Limit-Bits                         040405 ♣ Limit-Decimal
-057537 ♣ Limit-Names                        064998 ♣ Limit-Value                        073445 ♦ LowerInstrument
-039018 ♣ Measure-PscNativeBytes             024659 ♣ Measure-PscOutputPaths             024490 ♣ Measure-PscOutputStatement
-072966 ♦ MeasureInstrument                  072470 ♦ MemberLookupsByText                073420 ♦ MemberLoweringInstrument
-057032 ♣ Move-Bytes                         072527 ♦ NamespaceUsings                    050471 ♣ New-Argument
-062118 ♣ New-Aside                          048866 ♣ New-Asked                          056837 ♣ New-BoolArray
-045476 ♣ New-Box                            054115 ♣ New-Bytes                          024048 ♣ New-ClrDeclarationProjection
-046424 ♣ New-ClrType                        058704 ♣ New-Cut                            046413 ♣ New-DefinitionType
-056820 ♣ New-DoubleArray                    044959 ♣ New-Draft                          057075 ♣ New-Entry
-043027 ♣ New-EnumType                       040732 ♣ New-Environment                    063450 ♣ New-FarCell
-060609 ♣ New-FarNode                        048474 ♣ New-Flow                           041061 ♣ New-Function
-050480 ♣ New-Held                           044383 ♣ New-Here                           056786 ♣ New-IntArray
-048599 ♣ New-Item                           045009 ♣ New-Label                          046404 ♣ New-ListType
-056803 ♣ New-LongArray                      058041 ♣ New-Loose                          058068 ♣ New-LooseDouble
-058048 ♣ New-LooseFault                     058203 ♣ New-LooseList                      058330 ♣ New-LooseNone
-058449 ♣ New-LooseObject                    058601 ♣ New-LooseRow                       058055 ♣ New-LooseText
-058062 ♣ New-LooseTruth                     066227 ♣ New-LooseType                      029807 ♣ New-LoweredBody
-026170 ♣ New-MemberAccess                   040722 ♣ New-Named                          040613 ♣ New-Node
-044604 ♣ New-Once                           024444 ♣ New-OutputBlock                    024472 ♣ New-OutputWrite
-063632 ♣ New-OwnCell                        062160 ♣ New-OwnFunction                    030082 ♣ New-PersistedAssemblySession
-044596 ♣ New-Phases                         065164 ♣ New-PlaceType                      025519 ♣ New-PowerShellArithmetic
-025894 ♣ New-PowerShellArrayIndex           026093 ♣ New-PowerShellCustomObject         026126 ♣ New-PowerShellNotePropertyRead
-025485 ♣ New-PowerShellStringComparison     026051 ♣ New-PowerShellTableObject          028577 ♣ New-PredicateTruth
-056272 ♣ New-Program                        037290 ♣ New-PscAstPredicateEdit            038187 ♣ New-PscCatalogReference
-027603 ♣ New-PscCollectedValue              038111 ♣ New-PscDefinition                  038113 ♣ New-PscDefinitionReference
-027528 ♣ New-PscDynamicObjectCall           022921 ♣ New-PscEntryFixtureAst             070775 ♣ New-PscHexagonEntry
-037337 ♣ New-PscInstanceParticipantEdit     069659 ♣ New-PscIrNode                      069823 ♣ New-PscLinuxX64Array
-069876 ♣ New-PscLinuxX64Guard               069575 ♣ New-PscLinuxX64Mark                069888 ♣ New-PscLinuxX64Raise
-069583 ♣ New-PscLinuxX64Release             069899 ♣ New-PscLinuxX64Start               069866 ♣ New-PscLinuxX64Static
-038972 ♣ New-PscNativeByteList              039113 ♣ New-PscNativeException             040174 ♣ New-PscNativeIdentity
-039313 ♣ New-PscNativeObject                039408 ♣ New-PscNativePages                 039891 ♣ New-PscNativeTextList
-039924 ♣ New-PscNativeTextMap               025506 ♣ New-PscOrderingComparison          026401 ♣ New-PscPersistedDeclarationScope
-037426 ♣ New-PscReceiverStorageEdit         038177 ♣ New-PscScalarReference             001222 ♣ New-PscSourceTree
-027621 ♣ New-PscStepLocation                027652 ♣ New-PscStepResult                  038112 ♣ New-PscStorageMember
-032312 ♣ New-PscStructuralThunkSource       070450 ♣ New-PscVectorNumber                070444 ♣ New-PscVectorValue
-071566 ♣ New-PscWin64CodeImport             070011 ♣ New-PscWindowsX64Array             070184 ♣ New-PscWindowsX64Object
-070050 ♣ New-PscWindowsX64Start             069565 ♣ New-PscX64SystemEdge               041353 ♣ New-Received
-060249 ♣ New-Scope                          024883 ♣ New-ScriptFunctionCall             056972 ♣ New-Shell
-065927 ♣ New-Standing                       055243 ♣ New-Support                        060696 ♣ New-Taken
-048946 ♣ New-Test                           056855 ♣ New-TextArray                      061894 ♣ New-ThreadRoom
-061877 ♣ New-Threads                        046395 ♣ New-Type                           025870 ♣ New-TypedArrayLiteral
-056862 ♣ New-UnitArray                      056430 ♣ New-UnwindInfo                     060238 ♣ Open-Assembly
-045241 ♣ Open-Branch                        054619 ♣ Open-Call                          064363 ♣ Open-Foreign
-051772 ♣ Open-Method                        040778 ♣ Open-Part                          026209 ♣ Open-PscApplicationReferences
-040155 ♣ Open-PscNativeFile                 039178 ♣ Open-PscNativeTypes                020213 ♣ Open-PscRuntimeSelection
-053659 ♣ Open-Record                        048197 ♣ Open-Scope                         060974 ♣ Open-Taken
-040691 ♣ Open-Text                          062952 ♣ Open-Threads                       058524 ♣ Open-Words
-015488 ♦ PacketIssue                        072962 ♦ ParseErrorInstrument               072952 ♦ ParseInstrument
-037838 ♣ Pop-PscIrValues                    027436 ♦ PowerShellNumericOperands          027096 ♦ PowerShellSemantics
-032607 ♦ PscApi                             013603 ♦ PscApkSignature                    013610 ♦ PscApkSigner
-026197 ♦ PscApplicationReference            026203 ♦ PscApplicationSource               071102 ♦ PscAssemblyInspection
-037022 ♦ PscAstPredicate                    037174 ♦ PscAstPredicateBinding             037282 ♦ PscAstPredicateEdit
-037192 ♦ PscAstPredicateKind                037216 ♦ PscAstPredicateShape               031369 ♦ PscAstRebuild
-013790 ♦ PscAxmlAttribute                   013826 ♦ PscAxmlDocument                    013806 ♦ PscAxmlNode
-013805 ♦ PscAxmlNodeKind                    029801 ♦ PscBaseConstructorInvocation       027309 ♦ PscBinding
-073140 ♦ PscBindingEvaluation               027306 ♦ PscBindingTarget                   072892 ♦ PscBlocked
-027411 ♦ PscBoundOperands                   036002 ♦ PscCatalogIdentity                 036526 ♦ PscCatalogIdentityReader
-027317 ♦ PscCharacterLiteral                035924 ♦ PscCilByteCursor                   036987 ♦ PscCilFinallyRegion
-035422 ♦ PscCilInstruction                  037015 ♦ PscCilMethod                       036999 ♦ PscCilMethodShape
-023954 ♦ PscClassModel                      034756 ♦ PscClassPlan                       036067 ♦ PscCliAcquisition
-036034 ♦ PscCliFieldDeclaration             036057 ♦ PscCliMemberOperand                036016 ♦ PscCliMethodDeclaration
-036042 ♦ PscCliTypeDeclaration              036009 ♦ PscCliTypeSignature                071281 ♦ PscCoffArchive
-071272 ♦ PscCoffArchiveMember               071325 ♦ PscCoffContribution                071203 ♦ PscCoffDirective
-071398 ♦ PscCoffImage                       071390 ♦ PscCoffImageImport                 071383 ♦ PscCoffImageSection
-071219 ♦ PscCoffImport                      071210 ♦ PscCoffInput                       071216 ♦ PscCoffLinkerDefined
-071255 ♦ PscCoffObject                      071369 ♦ PscCoffOutputSection               071301 ♦ PscCoffResolution
-071291 ♦ PscCoffResolvedImport              071232 ♦ PscCoffSection                     071317 ♦ PscCoffSectionDefinition
-071266 ♦ PscCoffSpan                        071243 ♦ PscCoffSymbol                      071358 ♦ PscCoffTarget
-071346 ♦ PscCoffTargetKind                  021223 ♦ PscCommittedSource                 073078 ♦ PscComparison
-072618 ♦ PscCondition                       021370 ♦ PscConformanceProvenance           021470 ♦ PscConformanceReport
-021375 ♦ PscConformanceRequirement          021456 ♦ PscConformanceStage                073227 ♦ PscConsolidation
-073272 ♦ PscConsolidationState              008650 ♦ PscDeclarationScope                008645 ♦ PscDefinitionRevision
-072624 ♦ PscDerivedCheck                    032485 ♦ PscDevelopment                     032475 ♦ PscDevelopmentImpact
-013944 ♦ PscDexClassMethod                  013934 ♦ PscDexCode                         014035 ♦ PscDexImage
-013925 ♦ PscDexMethodRef                    013953 ♦ PscDexPool                         013913 ♦ PscDexProto
-025625 ♦ PscDifferential                    035705 ♦ PscDocument                        035583 ♦ PscDocumentEdit
-035591 ♦ PscDocumentGroup                   035575 ♦ PscDocumentPiece                   014902 ♦ PscElfCodeLibrary
-013381 ♦ PscElfEncoding                     014863 ♦ PscElfExport                       014826 ♦ PscElfFixup
-014825 ♦ PscElfFixupKind                    015286 ♦ PscElfImageReader                  015276 ♦ PscElfImageRecord
-014813 ♦ PscElfImport                       013345 ♦ PscElfLayout                       014855 ♦ PscElfLinkedImage
-014844 ♦ PscElfPointerSlot                  015247 ♦ PscElfProgramRecord                015256 ♦ PscElfSectionRecord
-013364 ♦ PscElfStringTable                  015269 ♦ PscElfSymbolRecord                 022896 ♦ PscEntryFixture
-027337 ♦ PscEnvironment                     019550 ♦ PscFacultyInventory                018582 ♦ PscFacultyUnit
-034527 ♦ PscFieldData                       031793 ♦ PscFixedParameters                 021187 ♦ PscGitExecutable
-021286 ♦ PscGitRead                         072559 ♦ PscGuard                           021066 ♦ PscGuardVerdict
-070590 ♦ PscHexagonPlan                     022766 ♦ PscIcon                            022757 ♦ PscIconImage
-073218 ♦ PscIncludedScript                  022111 ♦ PscIndexedSource                   022741 ♦ PscInline
-023451 ♦ PscInlineLoop                      023459 ♦ PscInlineOverride                  037329 ♦ PscInstanceParticipantEdit
-072932 ♦ PscInstrument                      072903 ♦ PscInvestigation                   037802 ♦ PscIrBlock
-037798 ♦ PscIrEdge                          037787 ♦ PscIrInstruction                   037811 ♦ PscIrMethod
-012441 ♦ PscJniFunctionTable                012209 ♦ PscJniSlot                         032374 ♦ PscLeasedStructuralRewrite
-028707 ♦ PscLocalRegion                     034771 ♦ PscLoweredAssembly                 034737 ♦ PscLoweringSource
-025975 ♦ PscManagedDelegatePlan             035437 ♦ PscMatch                           009081 ♦ PscMaterializedSignature
-072278 ♦ PscMeasure                         072336 ♦ PscMeasurementMethod               073410 ♦ PscMemberLowering
-034750 ♦ PscMemberPlan                      034677 ♦ PscMethodClosure                   071092 ♦ PscMethodInspection
-027329 ♦ PscMutation                        027307 ♦ PscMutationState                   042192 ♦ PscNativeAssemblyDefinition
-042213 ♦ PscNativeAssemblyReference         042033 ♦ PscNativeBindingFlags              042138 ♦ PscNativeBlobReader
-038967 ♦ PscNativeByteList                  031616 ♦ PscNativeCalls                     038200 ♦ PscNativeCatalog
-038193 ♦ PscNativeCatalogTypes              042236 ♦ PscNativeConstant                  042834 ♦ PscNativeCorHeader
-042246 ♦ PscNativeCustomAttribute           042830 ♦ PscNativeDirectoryEntry            011692 ♦ PscNativeEncoding
-031600 ♦ PscNativeEntry                     039105 ♦ PscNativeException                 042724 ♦ PscNativeExceptionRegion
-042027 ♦ PscNativeExceptionRegionKind       042216 ♦ PscNativeExportedType              042032 ♦ PscNativeFieldAttributes
-042251 ♦ PscNativeFieldDefinition           042794 ♦ PscNativeFile                      042815 ♦ PscNativeFileStream
-039733 ♦ PscNativeFill                      042035 ♦ PscNativeFlowControl               042285 ♦ PscNativeGenericParameter
-042282 ♦ PscNativeGenericParameterConstraint
-036993 ♦ PscNativeGuard                     042119 ♦ PscNativeGuid                      042097 ♦ PscNativeHandle
-042025 ♦ PscNativeHandleKind                039887 ♦ PscNativeIdentities                023767 ♦ PscNativeImportDefinition
-023949 ♦ PscNativeImportMember              011671 ♦ PscNativeInstruction               042210 ♦ PscNativeInterfaceImplementation
-039490 ♦ PscNativeItem                      039573 ♦ PscNativeKey                       039494 ♦ PscNativeList
-042241 ♦ PscNativeManifestResource          042226 ♦ PscNativeMemberReference           042026 ♦ PscNativeMemberReferenceKind
-039360 ♦ PscNativeMemory                    042355 ♦ PscNativeMetadataReader            042110 ♦ PscNativeMetadataTokens
-042030 ♦ PscNativeMethodAttributes          042733 ♦ PscNativeMethodBodyBlock           042301 ♦ PscNativeMethodDefinition
-042029 ♦ PscNativeMethodImplAttributes      042205 ♦ PscNativeMethodImplementation      042293 ♦ PscNativeMethodImport
-042201 ♦ PscNativeMethodSpecification       042188 ♦ PscNativeModuleDefinition          042298 ♦ PscNativeModuleReference
-039099 ♦ PscNativeObject                    042036 ♦ PscNativeOpCode                    042045 ♦ PscNativeOpCodes
-042034 ♦ PscNativeOperandType               039747 ♦ PscNativeOrder                     042272 ♦ PscNativeParameter
-042271 ♦ PscNativeParameterAttributes       042837 ♦ PscNativePEHeaders                 042822 ♦ PscNativePEMemoryBlock
-042841 ♦ PscNativePEReader                  042883 ♦ PscNativePEReaderExtensions        042028 ♦ PscNativePEStreamOptions
-023003 ♦ PscNativeProgramVerdict            051108 ♦ PscNativeReference                 039709 ♦ PscNativeSet
-042127 ♦ PscNativeSignatureHeader           042024 ♦ PscNativeSignatureKind             042023 ♦ PscNativeSignatureTypeCode
-042195 ♦ PscNativeStandaloneSignature       039324 ♦ PscNativeStopwatch                 031684 ♦ PscNativeStubFill
-039577 ♦ PscNativeTable                     039094 ♦ PscNativeTextList                  039879 ♦ PscNativeTextMap
-039319 ♦ PscNativeThread                    042031 ♦ PscNativeTypeAttributes            042330 ♦ PscNativeTypeDefinition
-042183 ♦ PscNativeTypeLayout                042221 ♦ PscNativeTypeReference             039135 ♦ PscNativeTypes
-042198 ♦ PscNativeTypeSpecification         073089 ♦ PscNotExecuted                     072897 ♦ PscObservation
-072586 ♦ PscOperand                         027417 ♦ PscOperandBinding                  072572 ♦ PscOperandOrigin
-031356 ♦ PscOperation                       027408 ♦ PscOperatorKind                    031747 ♦ PscOperatorRebinding
-073055 ♦ PscOutcome                         024697 ♦ PscOutputOrigin                    024485 ♦ PscOutputPath
-031345 ♦ PscParameter                       022965 ♦ PscPeResource                      035598 ♦ PscPieceTable
-072595 ♦ PscPredicate                       072564 ♦ PscPredicateKind                   023340 ♦ PscProgramMetadataVerdict
-035459 ♦ PscQueryCoverage                   036793 ♦ PscQueryCursor                     035436 ♦ PscQueryKind
-036935 ♦ PscQueryLease                      035480 ♦ PscQuerySpec                       032037 ♦ PscReachability
-008621 ♦ PscReceiver                        017918 ♦ PscReceiverDeclaration             037418 ♦ PscReceiverStorageEdit
-037414 ♦ PscReceiverStorageUse              031777 ♦ PscRecord                          032088 ♦ PscRecordRewrite
-031770 ♦ PscRecordSlot                      073069 ♦ PscRelation                        017578 ♦ PscResidentDeclarationGraph
-022764 ♦ PscResourceType                    032594 ♦ PscRoadmapAssessment               032576 ♦ PscRoadmapObjective
-032570 ♦ PscRoadmapState                    014246 ♦ PscRsa                             021386 ♦ PscRuntimeFile
-021391 ♦ PscRuntimeInventory                019804 ♦ PscRuntimeSelection                017965 ♦ PscScriptTypeAcquisition
-022129 ♦ PscSemanticIndex                   034764 ♦ PscSemanticsPlan                   014444 ♦ PscSetting
-014443 ♦ PscSettingKind                     014490 ♦ PscSettingsContract                014612 ♦ PscSettingsReader
-014185 ♦ PscSha256                          072285 ♦ PscSource                          032433 ♦ PscSourceFormat
-035498 ♦ PscSourceQueryVisitor              001036 ♦ PscSourceResource                  034743 ♦ PscStaticDataField
-034540 ♦ PscStaticGraph                     032134 ♦ PscStructuralRewrite               023390 ♦ PscTableAssignment
-023385 ♦ PscTableElement                    001029 ♦ PscTreeDelta                       001018 ♦ PscTreeSnapshot
-001041 ♦ PscTreeText                        001004 ♦ PscTreeUnit                        023440 ♦ PscTypedArrayVerdict
-070423 ♦ PscVectorKind                      070434 ♦ PscVectorLoop                      070424 ♦ PscVectorValue
-021003 ♦ PscVerify                          038161 ♦ PscX64Fixup                        038055 ♦ PscX64Function
-038332 ♦ PscX64IrPlan                       038166 ♦ PscX64IrStep                       038784 ♦ PscX64LeafState
-038804 ♦ PscX64SystemEdge                   013511 ♦ PscZipArchive                      013489 ♦ PscZipEntry
-013501 ♦ PscZipRecord                       072510 ♦ QuotedTextConstants                041304 ♣ Read-Ahead
-042959 ♣ Read-Argument                      044011 ♣ Read-Arguments                     043831 ♣ Read-Array
-058028 ♣ Read-Asked                         044137 ♣ Read-Assignment                    041312 ♣ Read-Attributes
-043867 ♣ Read-Binary                        044195 ♣ Read-Block                         058871 ♣ Read-BlockText
-043999 ♣ Read-Call                          041531 ♣ Read-Cell                          041572 ♣ Read-Class
-071514 ♣ Read-CoffArchive                   071441 ♣ Read-CoffImportObject              071408 ♣ Read-CoffName
-071459 ♣ Read-CoffObject                    071414 ♣ Read-CoffStringAt                  044217 ♣ Read-Condition
-063473 ♣ Read-ConstantNode                  044687 ♣ Read-Contract                      040551 ♣ Read-Decimal
-044305 ♣ Read-Do                            043035 ♣ Read-EnumName                      043294 ♣ Read-Exact
-058911 ♣ Read-Fact                          041127 ♣ Read-File                          044255 ♣ Read-For
-043008 ♣ Read-Foreign                       044648 ♣ Read-Function                      041474 ♣ Read-Given
-044398 ♣ Read-Group                         058805 ♣ Read-Held                          044229 ♣ Read-If
-057987 ♣ Read-Input                         043378 ♣ Read-Inside                        043316 ♣ Read-Kind
-044734 ♣ Read-Line                          043772 ♣ Read-List                          044824 ♣ Read-Long
-058073 ♣ Read-Loose                         058082 ♣ Read-LooseAt                       059295 ♣ Read-LooseNumber
-041736 ♣ Read-Made                          041689 ♣ Read-Make                          041215 ♣ Read-Mark
-041440 ♣ Read-Method                        060014 ♣ Read-Needs                         043531 ♣ Read-New
-043142 ♣ Read-Number                        041295 ♣ Read-Open                          060127 ♣ Read-Openings
-041385 ♣ Read-Parameters                    044621 ♣ Read-Phases                        043898 ♣ Read-Piece
-026270 ♣ Read-PowerShellClass               026239 ♣ Read-PowerShellSource              043492 ♣ Read-Primary
-026232 ♣ Read-PscApplicationSource          037703 ♣ Read-PscCilInstructions            037658 ♣ Read-PscCilMethod
-037757 ♣ Read-PscCliScalarMethod            021324 ♣ Read-PscCommittedSource            020218 ♣ Read-PscContractInputs
-021319 ♣ Read-PscGitBytes                   040120 ♣ Read-PscNativeByte                 039268 ♣ Read-PscNativeCatalog
-040191 ♣ Read-PscNativeFile                 039414 ♣ Read-PscNativeInt                  039278 ♣ Read-PscNativeKind
-039420 ♣ Read-PscNativeLong                 039148 ♣ Read-PscNativeName                 039143 ♣ Read-PscNativeNumber
-039965 ♣ Read-PscNativeTextMap              039957 ♣ Read-PscNativeTextMapOrZero        039161 ♣ Read-PscNativeTypeCode
-040126 ♣ Read-PscNativeUnit                 040271 ♣ Read-PscReachableSource            001244 ♣ Read-PscSourceTree
-001095 ♣ Read-PscTreeAst                    070501 ♣ Read-PscVectorLoop                 044120 ♣ Read-Put
-041847 ♣ Read-Ranks                         044418 ♣ Read-Rest                          044326 ♣ Read-Right
-043981 ♣ Read-Run                           043932 ♣ Read-Script                        058463 ♣ Read-Seven
-043597 ♣ Read-Single                        044527 ♣ Read-Statement                     044107 ♣ Read-Step
-044453 ♣ Read-Switch                        043798 ♣ Read-Table                         043401 ♣ Read-Text
-057046 ♣ Read-Thrown                        044275 ♣ Read-Try                           041775 ♣ Read-TypeName
-043636 ♣ Read-Unary                         044059 ♣ Read-Value                         057039 ♣ Read-Word
-058498 ♣ Read-Words                         072984 ♦ ReferenceInstrument                072537 ♦ RegexUses
-019594 ♣ Remove-PscUnusedFacultyScopes      057258 ♣ Remove-Seat                        047158 ♣ Rename-Calls
-044436 ♣ Rename-Item                        038979 ♣ Resize-PscNativeByteList           023551 ♣ Resolve-AstType
-071714 ♣ Resolve-CoffLink                   026893 ♣ Resolve-MatchingConstructor        027061 ♣ Resolve-MatchingMember
-026661 ♣ Resolve-MatchingMethod             071827 ♣ Resolve-PscCoffNameTarget          071852 ♣ Resolve-PscCoffSymbolTarget
-024197 ♣ Resolve-PscDeclarationRoot         026456 ♣ Resolve-PscEnumLiteral             021218 ♣ Resolve-PscGitExecutable
-072847 ♣ Resolve-PscPathExpression          073342 ♣ Resolve-PscScriptInvocation        026997 ♣ Resolve-PscSourceField
-026494 ♣ Resolve-PscSourceOperation         022322 ♣ Resolve-SmaEdges                   055391 ♣ Save-Function
-030104 ♣ Save-PersistedAssemblySession      056307 ♣ Save-Program                       012763 ♦ ScriptAssembly
-012753 ♦ ScriptBlob                         072429 ♦ ScriptBlockCreateCalls             072450 ♦ ScriptBlockExpressions
-072458 ♦ ScriptBlockLiteralsInvoked         013277 ♦ ScriptBytes                        013296 ♦ ScriptCatalog
-012859 ♦ ScriptClause                       012490 ♦ ScriptDecimal                      012512 ♦ ScriptDefinition
-013118 ♦ ScriptDraft                        013073 ♦ ScriptFlow                         012619 ♦ ScriptForeign
-012854 ♦ ScriptFound                        012583 ♦ ScriptFunction                     013064 ♦ ScriptGuard
-013106 ♦ ScriptInlay                        013306 ♦ ScriptLibrary                      012684 ♦ ScriptLoose
-012799 ♦ ScriptMeeting                      012727 ♦ ScriptNeeds                        012497 ♦ ScriptNode
-012746 ♦ ScriptOutside                      013283 ♦ ScriptPart                         012922 ♦ ScriptReach
-012548 ♦ ScriptReader                       012866 ♦ ScriptRegion                       012845 ♦ ScriptScope
-012935 ♦ ScriptShape                        013057 ♦ ScriptShelf                        012944 ♦ ScriptShell
-012902 ♦ ScriptSite                         013324 ♦ ScriptSource                       012884 ♦ ScriptStack
-012810 ♦ ScriptTaken                        012636 ♦ ScriptThreads                      008827 ♦ ScriptTypeBinding
-010579 ♦ ScriptTypeBindingExtension         010535 ♦ ScriptTypeCall                     011032 ♦ ScriptTypeCatalog
-008833 ♦ ScriptTypeContract                 008748 ♦ ScriptTypeMember                   011540 ♦ ScriptTypeObjectDispatch
-011045 ♦ ScriptTypePrimitiveConversion      010674 ♦ ScriptTypeRealization              008681 ♦ ScriptTypeReference
-008678 ♦ ScriptTypeReferenceKind            010732 ♦ ScriptTypeReflection               010726 ♦ ScriptTypeRole
-010572 ♦ ScriptTypeSelectionMemo            010643 ♦ ScriptTypeSmaSelector              013255 ♦ ScriptWebs
-012758 ♦ ScriptWords                        013333 ♦ ScriptWork                         050952 ♣ Select-Method
-026623 ♣ Select-PscCtsNumericOperation      038808 ♣ Select-PscNativeFailure
-032193 ♣ Select-PscStructuralNumericOverload
-039456 ♣ Send-PscNativeObject               046873 ♣ Set-BelowFault                     049545 ♣ Set-Block
-057559 ♣ Set-Classes                        043482 ♣ Set-Constant                       029999 ♣ Set-DeterministicMvid
-053948 ♣ Set-Distance                       044971 ♣ Set-DraftFault                     063512 ♣ Set-EnumContract
-043052 ♣ Set-EnumNumber                     060754 ♣ Set-Faces                          040638 ♣ Set-Fault
-051844 ♣ Set-Flags                          061863 ♣ Set-FloorMark                      047145 ♣ Set-Hidden
-053158 ♣ Set-Later                          041261 ♣ Set-Layout                         047123 ♣ Set-Lister
-057574 ♣ Set-Loose                          058266 ♣ Set-LooseAt                        052028 ♣ Set-Looser
-056671 ♣ Set-Mark                           023913 ♣ Set-NativeCallbackAttribute        053287 ♣ Set-Number
-057408 ♣ Set-Operations                     053502 ♣ Set-Order                          063585 ♣ Set-Packed
-022878 ♣ Set-ProgramEntryAttributes         040184 ♣ Set-PscNativeMark                  069616 ♣ Set-PscNativeRelease
-046638 ♣ Set-Referring                      053526 ♣ Set-Registers                      040650 ♣ Set-ScanFault
-064920 ♣ Set-Site                           053240 ♣ Set-Source                         065940 ♣ Set-Standing
-048607 ♣ Set-StepFault                      064329 ♣ Set-Text                           048982 ♣ Set-Unasked
-057061 ♣ Set-Value                          053067 ♣ Set-Void                           052163 ♣ Set-Walker
-056846 ♣ Show-BoolArray                     057758 ♣ Show-Classes                       056828 ♣ Show-DoubleArray
-057796 ♣ Show-Function                      057774 ♣ Show-Functions                     056794 ♣ Show-IntArray
-044770 ♣ Show-List                          056811 ♣ Show-LongArray                     058338 ♣ Show-Loose
-060148 ♣ Show-Missing                       044754 ♣ Show-Node                          056885 ♣ Show-ObjectArray
-056895 ♣ Show-Table                         056871 ♣ Show-TextArray                     022746 ♦ SingleThreadedApartment
-043095 ♣ Skip-Attributes                    041184 ♣ Skip-Lines                         053202 ♣ Skip-Step
-021826 ♦ SmaAbsence                         021830 ♦ SmaChange                          021821 ♦ SmaCoverage
-021802 ♦ SmaEdge                            021057 ♦ SmaLintConversion                  021006 ♦ SmaLintEdit
-021029 ♦ SmaLintEditedFile                  021051 ♦ SmaLintEnumFit                     021044 ♦ SmaLintEnumSource
-021016 ♦ SmaLintFinding                     021036 ♦ SmaLintRebinding                   021015 ♦ SmaLintSeverity
-021877 ♦ SmaProject                         021856 ♦ SmaRedundancyFinding               021834 ♦ SmaRedundancyProfile
-021865 ♦ SmaRedundancyReport                021815 ♦ SmaSource                          021764 ♦ SmaUnit
-071420 ♣ Split-CoffDirectives               069286 ♣ Start-NativePrompt                 059848 ♣ Start-Runspace
-061457 ♣ Start-Thread                       040299 ♣ Step-Limbs                         018690 ♦ SurfaceDrawList
-018592 ♦ SurfaceHitNode                     018626 ♦ SurfaceHitTree                     043287 ♣ Test-Above
-046463 ♣ Test-Alike                         064958 ♣ Test-AnyArray                      050801 ♣ Test-ArrayClass
-045585 ♣ Test-ArrayOf                       023663 ♣ Test-AstAdmitted                   022717 ♣ Test-AttributeClass
-044339 ♣ Test-Begins                        046823 ♣ Test-Below                         050868 ♣ Test-Better
-061011 ♣ Test-Block                         057552 ♣ Test-Box                           047680 ♣ Test-Caught
-047752 ♣ Test-Cell                          056650 ♣ Test-Compiled                      064570 ♣ Test-Curve
-043120 ♣ Test-Decimal                       041254 ♣ Test-Definition                    061018 ♣ Test-Delegate
-067380 ♣ Test-DelegateClass                 051734 ♣ Test-Derived                       040593 ♣ Test-Digit
-062712 ♣ Test-Door                          020277 ♣ Test-DriveRooted                   045167 ♣ Test-Early
-057813 ♣ Test-Enum                          044865 ♣ Test-EnumNumber                    041721 ♣ Test-Exception
-056300 ♣ Test-FileName                      063850 ♣ Test-Filled                        051041 ♣ Test-Fits
-050766 ♣ Test-Flat                          069214 ♣ Test-Front                         066067 ♣ Test-Fulfils
-065408 ♣ Test-Grid                          057225 ♣ Test-Held                          063172 ♣ Test-Hidden
-061069 ♣ Test-Inferred                      061118 ♣ Test-InferredParts                 046437 ♣ Test-Interface
-066089 ♣ Test-Is                            052185 ♣ Test-Keyed                         043889 ♣ Test-Keyword
-046858 ♣ Test-Known                         049535 ♣ Test-Leaving                       040599 ♣ Test-Letter
-043582 ♣ Test-List                          046491 ♣ Test-ListType                      051275 ♣ Test-Longer
-059407 ♣ Test-LooseFits                     058141 ♣ Test-LooseList                     058100 ♣ Test-LooseNumber
-059558 ♣ Test-LooseSame                     059515 ♣ Test-LooseTrue                     058760 ♣ Test-Lower
-071113 ♣ Test-LoweredAssembly               041206 ♣ Test-Mark                          046445 ♣ Test-Meets
-063093 ♣ Test-Missing                       048169 ♣ Test-Names                         045190 ♣ Test-Near
-046270 ♣ Test-Number                        046476 ♣ Test-Object                        046879 ♣ Test-Open
-060398 ♣ Test-OpenType                      048564 ♣ Test-Options                       063651 ♣ Test-Own
-053096 ♣ Test-Owner                         050460 ♣ Test-Pattern                       041344 ♣ Test-Phase
-065173 ♣ Test-Place                         056710 ♣ Test-Plain                         046256 ♣ Test-Point
-021359 ♣ Test-PscCandidateGuard             071712 ♣ Test-PscCoffResolvedName           021646 ♣ Test-PscConformanceInputs
-021636 ♣ Test-PscConformanceResources       026643 ♣ Test-PscCtsConversionReachable     026138 ♣ Test-PscDynamicMemberTarget
-024701 ♣ Test-PscExactOutputConstruction    070630 ♣ Test-PscHexagonHalf                023137 ♣ Test-PscHexagonLoop
-070615 ♣ Test-PscHexagonShort               037533 ♣ Test-PscHoldsReferences            023446 ♣ Test-PscInline
-023351 ♣ Test-PscInlineMethod               039299 ♣ Test-PscNativeAssignable           037486 ♣ Test-PscNativeCollection
-040105 ♣ Test-PscNativeEdge                 037487 ♣ Test-PscNativeEnum                 039307 ♣ Test-PscNativeInstance
-037506 ♣ Test-PscNativePlainConstructor     023009 ♣ Test-PscNativeProgram              037488 ♣ Test-PscNativeScalar
-040038 ♣ Test-PscNativeTextBlank            040052 ♣ Test-PscNativeTextEmpty            039075 ♣ Test-PscNativeTextEnd
-038845 ♣ Test-PscNativeTextEqual            039950 ♣ Test-PscNativeTextMap              039865 ♣ Test-PscNativeTextSame
-039063 ♣ Test-PscNativeTextStart            037500 ♣ Test-PscNativeType                 027614 ♣ Test-PscNullableNumber
-025273 ♣ Test-PscProgramEntry               023197 ♣ Test-PscProgramMetadata            069813 ♣ Test-PscReaches
-021665 ♣ Test-PscResourceInventory          027594 ♣ Test-PscSinglePipelineBranches     024709 ♣ Test-PscStaticOutputOrigin
-026143 ♣ Test-PscStrictMode                 001201 ♣ Test-PscTemporaryPath              023415 ♣ Test-PscTypedArrayAssignment
-024466 ♣ Test-PscWrittenWhole               038143 ♣ Test-PscX64Assignable              070252 ♣ Test-PscX64EdgeBytes
-070269 ♣ Test-PscX64LeafAbi                 026113 ♣ Test-PSObjectView                  057593 ♣ Test-Pure
-020565 ♣ Test-QualifiedReceiver             046245 ♣ Test-Quotient                      051287 ♣ Test-Reaching
-057828 ♣ Test-Reference                     067908 ♣ Test-Refers                        061218 ♣ Test-RestOfAll
-050845 ♣ Test-Rival                         056657 ♣ Test-Room                          057215 ♣ Test-SameContract
-041561 ♣ Test-SameGiven                     063215 ♣ Test-SameGivens                    061594 ♣ Test-SameShape
-060518 ♣ Test-SameSign                      046499 ♣ Test-SameType                      040698 ♣ Test-Scope
-025281 ♣ Test-ScriptFunctionMember          053677 ♣ Test-Seen                          066290 ♣ Test-Self
-045179 ♣ Test-Sets                          045264 ♣ Test-Settled                       046562 ♣ Test-Signed
-022537 ♣ Test-SmaGraph                      021112 ♣ Test-SmaGuard 🔒                   046568 ♣ Test-Small
-064966 ♣ Test-Stands                        044359 ♣ Test-Statements                    048454 ♣ Test-Stopping
-046621 ♣ Test-Struct                        053279 ♣ Test-Sum                           046848 ♣ Test-Sure
-050856 ♣ Test-Takes                         069303 ♣ Test-Threads                       066050 ♣ Test-Truly
-046483 ♣ Test-Type                          043589 ♣ Test-TypeAlone                     042983 ♣ Test-Unknown
-046574 ♣ Test-Unsigned                      066026 ♣ Test-Varies                        046507 ♣ Test-Void
-052097 ♣ Test-Walked                        052091 ♣ Test-Walker                        049262 ♣ Test-Whole
-058821 ♣ Test-Wild                          041191 ♣ Test-Word                          024229 ♣ Use-DeclarationScope
-064947 ♣ Use-Value                          069295 ♣ Wait-Input                         039464 ♣ Wait-PscNativeObject
-039450 ♣ Wait-PscNativeTime                 071902 ♣ Write-CoffImage                    057181 ♣ Write-Fault
-030364 ♣ Write-IlArgumentLoad               030378 ♣ Write-IlArgumentStore              030416 ♣ Write-IlArrayLoad
-030430 ♣ Write-IlArrayStore                 030648 ♣ Write-IlAssign                     030444 ♣ Write-IlConstant
-030544 ♣ Write-IlConversion                 030633 ♣ Write-IlDiscarded                  030719 ♣ Write-IlExpression
-031231 ♣ Write-IlFieldDataArray             030353 ♣ Write-IlInstanceCall               030386 ♣ Write-IlLocalLoad
-030401 ♣ Write-IlLocalStore                 031255 ♣ Write-IlMethodBody                 030295 ♣ Write-IlReceiver
-030703 ♣ Write-IlStoredValue                058666 ♣ Write-Item                         056771 ♣ Write-Items
-053903 ♣ Write-Literal                      059798 ♣ Write-Loose                        070383 ♣ Write-PscAcquiredCil
-038016 ♣ Write-PscIrEdge                    038919 ♣ Write-PscNativeBytes               040106 ♣ Write-PscNativeCode
-039088 ♣ Write-PscNativeFailure             039426 ♣ Write-PscNativeInt                 038902 ♣ Write-PscNativeLine
-039432 ♣ Write-PscNativeLong                038907 ♣ Write-PscNativePart                038866 ♣ Write-PscNativeText
-020191 ♣ Write-PscRuntimeSelectionRecord    038021 ♣ Write-PscScalarIr                  001321 ♣ Write-PscSourceTree
-070223 ♣ Write-PscWindowsX64Program         024117 ♣ Write-ThrowBody                    057497 ♣ Write-Value
+013592 ♦ AdbHeader                          048673 ♣ Add-Abandon                        047721 ♣ Add-Again
+055140 ♣ Add-Aligned                        050680 ♣ Add-Among                          049448 ♣ Add-Apart
+054071 ♣ Add-Around                         047697 ♣ Add-Arrival                        066106 ♣ Add-AsideBack
+066279 ♣ Add-AsideBody                      066262 ♣ Add-AsideCall                      066120 ♣ Add-AsideThrow
+066437 ♣ Add-AsideWait                      049601 ♣ Add-Asked                          054217 ♣ Add-Asks
+052977 ♣ Add-Assignment                     072853 ♣ Add-At                             051429 ♣ Add-Back
+046427 ♣ Add-Bare                           047932 ♣ Add-Barrier                        048017 ♣ Add-Begin
+050444 ♣ Add-Binary                         069787 ♣ Add-Blank                          049843 ♣ Add-Block
+045765 ♣ Add-BlockClass                     049879 ♣ Add-BlockDelegate                  057785 ♣ Add-Body
+070882 ♣ Add-Bound                          045797 ♣ Add-Box                            046985 ♣ Add-Boxed
+045781 ♣ Add-Boxes                          045734 ♣ Add-BoxPart                        051968 ♣ Add-ByClass
+054551 ♣ Add-Bytes                          052170 ♣ Add-Call                           051958 ♣ Add-Callee
+071913 ♣ Add-Carry                          054706 ♣ Add-CatalogText                    054733 ♣ Add-CatalogType
+047902 ♣ Add-Caught                         047594 ♣ Add-Cell                           047974 ♣ Add-CellPlace
+068569 ♣ Add-Cil                            072691 ♣ Add-CilArray                       070795 ♣ Add-CilBare
+071164 ♣ Add-CilBinary                      071553 ♣ Add-CilCall                        069025 ♣ Add-CilCast
+070339 ♣ Add-CilDefault                     069480 ♣ Add-CilElement                     071330 ♣ Add-CilEntry
+070559 ♣ Add-CilField                       070754 ♣ Add-CilFit                         073152 ♣ Add-CilForeign
+069355 ♣ Add-CilGrid                        071373 ♣ Add-CilHand                        070724 ♣ Add-CilItem
+068954 ♣ Add-CilJump                        069758 ♣ Add-CilKept                        068067 ♣ Add-CilLeave
+071989 ♣ Add-CilOwn                         069193 ♣ Add-CilPlace                       069810 ♣ Add-CilRaw
+070368 ♣ Add-CilSpan                        067729 ♣ Add-CilStart                       070387 ♣ Add-CilStep
+068973 ♣ Add-CilTest                        073058 ♣ Add-CilText                        068088 ♣ Add-CilThrow
+069925 ♣ Add-CilToken                       072643 ♣ Add-CilTrade                       071006 ♣ Add-CilTurn
+070284 ♣ Add-CilType                        072871 ♣ Add-CilUnsafe                      071267 ♣ Add-CilUsual
+057803 ♣ Add-Class                          049933 ♣ Add-Closure                        061834 ♣ Add-CodeToken
+061825 ♣ Add-CodeValue                      055517 ♣ Add-Commit                         052927 ♣ Add-Condition
+045272 ♣ Add-Constant                       067389 ♣ Add-Constants                      057871 ♣ Add-Contracts
+046958 ♣ Add-Copied                         055255 ♣ Add-Copy                           072819 ♣ Add-Count
+048727 ♣ Add-Counter                        041178 ♣ Add-Declaration                    051335 ♣ Add-Delegate
+071443 ♣ Add-DelegateBody                   051979 ♣ Add-Dispatch                       046387 ♣ Add-Division
+053040 ♣ Add-Do                             046052 ♣ Add-Double                         046345 ♣ Add-DoubleBinary
+070951 ♣ Add-DoubleTurn                     045447 ♣ Add-Early                          053369 ♣ Add-Ending
+052041 ♣ Add-Enter                          057361 ♣ Add-Entry                          045659 ♣ Add-EnumAsk
+049549 ♣ Add-EnumBinary                     051488 ♣ Add-EnumCall                       067416 ♣ Add-EnumNames
+045647 ♣ Add-EnumText                       050779 ♣ Add-Exception                      045249 ♣ Add-Exit
+052671 ♣ Add-Expression                     054301 ♣ Add-Failure                        050144 ♣ Add-Far
+067857 ♣ Add-FarBody                        050200 ♣ Add-FarPut                         067554 ♣ Add-Fields
+055071 ♣ Add-FileName                       067796 ♣ Add-Filled                         047734 ♣ Add-Finally
+046290 ♣ Add-Fit                            048545 ♣ Add-Flowing                        049373 ♣ Add-ForEach
+050809 ♣ Add-Foreign                        068484 ♣ Add-ForeignBody                    050421 ♣ Add-Format
+054855 ♣ Add-Frame                          056886 ♣ Add-Frames                         054234 ♣ Add-Free
+057684 ♣ Add-Function                       069109 ♣ Add-Further                        048747 ♣ Add-Gathered
+026450 ♣ Add-GenericInference               051550 ♣ Add-GetType                        045484 ♣ Add-Given
+045431 ♣ Add-Global                         048779 ♣ Add-Gotten                         069335 ♣ Add-GridAt
+069446 ♣ Add-GridSays                       047645 ♣ Add-Guard                          045949 ♣ Add-Hand
+055056 ♣ Add-Handed                         063736 ♣ Add-HandleNeed                     047618 ♣ Add-Handler
+067997 ♣ Add-Handlers                       048607 ♣ Add-Handover                       065785 ♣ Add-Hold
+054049 ♣ Add-Holds                          068201 ♣ Add-Hole                           048706 ♣ Add-Homeward
+055026 ♣ Add-Import                         050710 ♣ Add-In                             052512 ♣ Add-Indexed
+067149 ♣ Add-Inherited                      072837 ♣ Add-InReach                        048529 ♣ Add-Inside
+051742 ♣ Add-Invoke                         050659 ♣ Add-Isa                            043993 ♣ Add-Item
+052291 ♣ Add-Items                          052649 ♣ Add-Joined                         055179 ♣ Add-Keeping
+045583 ♣ Add-Kept                           066270 ♣ Add-KeptPlace                      052617 ♣ Add-Keyed
+050995 ♣ Add-KeyPart                        048099 ♣ Add-KeyPut                         045809 ♣ Add-Kind
+050216 ♣ Add-KindOf                         041170 ♣ Add-Known                          066930 ♣ Add-Leads
+054249 ♣ Add-Leave                          047765 ♣ Add-Leaving                        049775 ♣ Add-Left
+046591 ♣ Add-Length                         073096 ♣ Add-LetterSame                     050398 ♣ Add-Likes
+069709 ♣ Add-Limited                        041242 ♣ Add-Lines                          048302 ♣ Add-List
+046617 ♣ Add-Literal                        046995 ♣ Add-Load                           047583 ♣ Add-Lookup
+050347 ♣ Add-Loose                          058632 ♣ Add-LooseItem                      047633 ♣ Add-Lower
+047205 ♣ Add-Make                           046508 ♣ Add-Maker                          067842 ♣ Add-MakerBody
+054983 ♣ Add-Mapping                        061841 ♣ Add-MeantType                      064815 ♣ Add-Meeting
+063768 ♣ Add-MemberNeed                     047167 ♣ Add-MemberPlace                    052397 ♣ Add-Members
+069898 ♣ Add-MemberToken                    045231 ♣ Add-Memory                         047864 ♣ Add-Message
+064784 ♣ Add-Met                            052055 ♣ Add-Method                         060533 ♣ Add-Mirror
+060846 ♣ Add-MirrorFaces                    063719 ♣ Add-Missing                        046899 ♣ Add-Move
+045300 ♣ Add-Name                           050770 ♣ Add-Named                          046032 ♣ Add-Narrow
+050941 ♣ Add-Native                         023978 ♣ Add-NativeImportMethod             055931 ♣ Add-Need
+048260 ♣ Add-New                            054565 ♣ Add-Number                         047190 ♣ Add-Object
+045914 ♣ Add-ObjectText                     049723 ♣ Add-ObjectWork                     045828 ♣ Add-Of
+049752 ♣ Add-One                            046933 ♣ Add-Onward                         066874 ♣ Add-Opener
+067645 ♣ Add-Operations                     047423 ♣ Add-Output                         068213 ♣ Add-OwnBody
+056066 ♣ Add-Pages                          055733 ♣ Add-Part                           048559 ♣ Add-Passed
+050929 ♣ Add-Pattern                        051713 ♣ Add-Perhaps                        044845 ♣ Add-Phase
+057372 ♣ Add-Piece                          048889 ♣ Add-Pipe                           045368 ♣ Add-Place
+052310 ♣ Add-Plain                          046025 ♣ Add-Port                           046550 ♣ Add-Primitive
+049534 ♣ Add-Print                          048076 ♣ Add-Property                       037717 ♣ Add-PscCilCatchChoice
+075754 ♣ Add-PscCoffLibrary                 075767 ♣ Add-PscCoffObject                  075959 ♣ Add-PscCoffReachableTarget
+075904 ♣ Add-PscCoffSyntheticContribution   027094 ♣ Add-PscDefaultArguments            077454 ♣ Add-PscFoldedScript
+074784 ♣ Add-PscHexagonJump                 074694 ♣ Add-PscHexagonOperation            074845 ♣ Add-PscHexagonPackets
+039131 ♣ Add-PscNativeByte                  039140 ♣ Add-PscNativeBytes                 040037 ♣ Add-PscNativeText
+040135 ♣ Add-PscNativeTextMap               040112 ♣ Add-PscNativeTextMapNew            040050 ♣ Add-PscNativeTexts
+024471 ♣ Add-PscSemanticsToSession          001190 ♣ Add-PscTreeDeclarations            001162 ♣ Add-PscTreeUnit
+074858 ♣ Add-PscVectorSource                074099 ♣ Add-PscWindowsX64Call              073946 ♣ Add-PscX64Arena
+073660 ♣ Add-PscX64IrBase                   038493 ♣ Add-PscX64IrEdge                   038486 ♣ Add-PscX64IrLabel
+038487 ♣ Add-PscX64IrLoad                   038483 ♣ Add-PscX64IrStep                   038490 ♣ Add-PscX64IrStore
+048138 ♣ Add-Put                            050226 ♣ Add-Quick                          050323 ♣ Add-QuickAt
+048738 ♣ Add-Rack                           049636 ♣ Add-Range                          048988 ♣ Add-RangeFlow
+047177 ♣ Add-Reach                          048065 ♣ Add-Reached                        054088 ♣ Add-Record
+051393 ♣ Add-Reference                      056000 ♣ Add-Refused                        067980 ♣ Add-RegionStart
+047659 ♣ Add-Reguard                        054291 ♣ Add-Release                        059423 ♣ Add-Remembered
+053409 ♣ Add-Restore                        053129 ♣ Add-Result                         055123 ♣ Add-Return
+055562 ♣ Add-Returner                       055063 ♣ Add-Room                           053028 ♣ Add-Round
+050012 ♣ Add-Run                            065519 ♣ Add-RunCode                        049860 ♣ Add-RunHere
+060441 ♣ Add-RuntimeBody                    056565 ♣ Add-Said                           047249 ♣ Add-Same
+072828 ♣ Add-Scaled                         064113 ♣ Add-Scope                          048822 ♣ Add-Script
+057666 ♣ Add-Seat                           057655 ♣ Add-Seats                          057053 ♣ Add-Section
+049233 ♣ Add-Selected                       052108 ♣ Add-Self                           046529 ♣ Add-Service
+046013 ♣ Add-Settle                         054150 ♣ Add-Shape                          047983 ♣ Add-Shared
+069127 ♣ Add-Shelf                          046972 ♣ Add-ShelfRoom                      069175 ♣ Add-Shelved
+068824 ♣ Add-Shifted                        054972 ♣ Add-Shortage                       070746 ♣ Add-Signed
+046043 ♣ Add-Single                         050060 ♣ Add-Site                           065639 ♣ Add-SiteCode
+055170 ♣ Add-Size                           046839 ♣ Add-Slot                           067100 ♣ Add-Slots
+022358 ♣ Add-SmaGraphSource                 021231 ♣ Add-SmaGuardFindings 🔒            049621 ♣ Add-Spelled
+049120 ♣ Add-Stage                          049290 ♣ Add-StageEnd                       049051 ♣ Add-StageStart
+041643 ♣ Add-Start                          053162 ♣ Add-Statement                      053013 ♣ Add-Statements
+045210 ♣ Add-Step                           063791 ♣ Add-StepNeed                       047014 ♣ Add-Store
+046941 ♣ Add-Stride                         058272 ♣ Add-Survivor                       053071 ♣ Add-Switch
+054963 ♣ Add-System                         047293 ♣ Add-Table                          064244 ♣ Add-Tables
+055986 ♣ Add-Taken                          064506 ♣ Add-TakenDefinition                068257 ♣ Add-Taking
+047500 ♣ Add-Target                         049481 ♣ Add-TextBinary                     055228 ♣ Add-TextCopies
+073070 ♣ Add-TextSame                       046521 ♣ Add-TextService                    055200 ♣ Add-TextSizes
+047837 ♣ Add-Throw                          050128 ♣ Add-Thrown                         052002 ♣ Add-Title
+040760 ♣ Add-Token                          061573 ♣ Add-TokenPair                      052966 ♣ Add-Told
+055109 ♣ Add-Transfer                       059728 ♣ Add-Tree                           060200 ♣ Add-TreeAssign
+059850 ♣ Add-TreeBinary                     060214 ♣ Add-TreeBlock                      060328 ♣ Add-TreeCall
+060162 ♣ Add-TreeChoice                     059833 ♣ Add-TreeConstant                   059964 ♣ Add-TreeCut
+060296 ♣ Add-TreeFilled                     059452 ♣ Add-TreeFront                      060256 ♣ Add-TreeHeld
+060281 ♣ Add-TreeJump                       060248 ♣ Add-TreeKept                       060339 ♣ Add-TreeListed
+060263 ♣ Add-TreeLoop                       060010 ♣ Add-TreeMember                     059988 ♣ Add-TreeMethodBinary
+059823 ♣ Add-TreeName                       060416 ♣ Add-TreeRow                        060360 ♣ Add-TreeSwitch
+060144 ♣ Add-TreeTurn                       060057 ♣ Add-TreeUnary                      060191 ♣ Add-TreeVariable
+046333 ♣ Add-Truth                          047779 ♣ Add-Try                            050968 ♣ Add-TryGet
+046469 ♣ Add-Turn                           052488 ♣ Add-Turned                         051302 ♣ Add-TypeAnswer
+063754 ♣ Add-TypeNeed                       051280 ♣ Add-TypeValue                      045959 ♣ Add-Unbox
+047686 ♣ Add-Unguard                        065795 ♣ Add-Unhold                         055992 ♣ Add-Unknown
+045521 ♣ Add-Unset                          047749 ♣ Add-Unwind                         068938 ♣ Add-Value
+049341 ♣ Add-Values                         045593 ♣ Add-Variable                       049347 ♣ Add-Walk
+048386 ♣ Add-Wanted                         070893 ♣ Add-Whole                          070852 ♣ Add-WholePart
+051541 ♣ Add-WhoseQuick                     071130 ♣ Add-WideDivision                   051672 ♣ Add-Widened
+051607 ♣ Add-Widest                         072786 ♣ Add-Width                          055742 ♣ Add-Wish
+053057 ♣ Add-Within                         049513 ♣ Add-Write                          062045 ♣ Add-WrittenFunction
+076489 ♦ AddTypeCommands                    076498 ♦ AddTypeSourceText                  018967 ♦ AndroidCanvasBridge
+022890 ♦ ApplicationIcon                    037680 ♣ Assert-PscCilType                  021405 ♣ Assert-PscGitEnvironment
+023499 ♣ Assert-PscInlineOverrides          037983 ♣ Assert-PscIrAssignment             021705 ♣ Assert-PscProcessHostIdentity
+021397 ♣ Assert-PscRunnerIdentity           038146 ♣ Assert-PscScalarIr                 035036 ♣ Assert-PscSelectedTypeReference
+001269 ♣ Assert-PscSourcePlacement          021411 ♣ Assert-PscStandaloneGitContext     019748 ♣ Build-PscFaculty
+019855 ♣ Build-PscRuntime                   040155 ♣ Clear-PscNativeBlock               055049 ♣ Close-Call
+052091 ♣ Close-Method                       040301 ♣ Close-PscNativeFile                048513 ♣ Close-Scope
+069770 ♣ Close-Shelf                        076551 ♦ CommandsNamedByOtherExpression     076543 ♦ CommandsNamedByVariable
+063217 ♣ Compare-Bits                       040501 ♣ Compare-Decimal                    063397 ♣ Compare-Loose
+039170 ♣ Compare-PscNativeText              077244 ♣ Compare-PscOperandBinding          001335 ♣ Compare-PscSourceTree
+022621 ♣ Compare-SmaRuntimeGraph            058538 ♣ Compare-Words                      077580 ♦ CompareInstrument
+054374 ♣ Complete-Draft                     041362 ♣ Complete-Node                      024164 ♣ Complete-PscProjectionType
+034710 ♣ Complete-PscStaticGraph            073732 ♣ Compress-PscIrValues               019414 ♦ ConsoleAction
+019407 ♦ ConsoleActionKind                  019272 ♦ ConsoleCells                       019424 ♦ ConsoleParser
+019612 ♦ ConsoleSgr                         019263 ♦ ConsoleStyle                       019316 ♦ ConsoleWidth
+027810 ♣ Convert-AstExpression              026150 ♣ Convert-AstExpressionAs            029061 ♣ Convert-AstStatement
+045669 ♣ Convert-Enum                       052369 ♣ Convert-Given                      052354 ♣ Convert-Held
+029919 ♣ Convert-InitializersToLambda       046060 ♣ Convert-Kind                       029830 ♣ Convert-MethodAstToLambda
+024061 ♣ Convert-NativeAddressExpression    051509 ♣ Convert-Place                      028763 ♣ Convert-PredicateSwitch
+026119 ♣ Convert-PscStaticDelegate          040610 ♣ Convert-SingleBits                 062120 ♣ ConvertFrom-Mirror
+040224 ♣ ConvertFrom-PscNativeBytes         040234 ♣ ConvertFrom-PscNativeHalfBytes     040214 ♣ ConvertFrom-PscNativeWideBytes
+041282 ♣ ConvertFrom-Utf8                   025738 ♣ ConvertTo-IntegralQuotient         058806 ♣ ConvertTo-LooseArray
+063515 ♣ ConvertTo-LooseKind                063140 ♣ ConvertTo-LooseNumber              063113 ♣ ConvertTo-LooseText
+063389 ♣ ConvertTo-LooseWhole               034418 ♣ ConvertTo-MarkdownCell             034428 ♣ ConvertTo-MarkdownTable
+025481 ♣ ConvertTo-PowerShellType           018330 ♣ ConvertTo-PscBindingReference      074788 ♣ ConvertTo-PscHexagonIrPlan
+037990 ♣ ConvertTo-PscIr
+032535 ♣ ConvertTo-PscLeasedStructuralSource
+027747 ♣ ConvertTo-PscMatchText
+018372 ♣ ConvertTo-PscMaterializedSignatureType
+040165 ♣ ConvertTo-PscNativeAscii           039162 ♣ ConvertTo-PscNativeBytes           073761 ♣ ConvertTo-PscNativeIr
+039051 ♣ ConvertTo-PscNativeText            040206 ♣ ConvertTo-PscNativeWideBytes       025246 ♣ ConvertTo-PscRecordSource
+038215 ♣ ConvertTo-PscScriptTypeReferences  077331 ♣ ConvertTo-PscSingleScript          032340 ♣ ConvertTo-PscStructuralSource
+038906 ♣ ConvertTo-PscX64IrBytes            038512 ♣ ConvertTo-PscX64IrPlan             034441 ♣ ConvertTo-Readme
+034748 ♣ ConvertTo-StaticDataExpression     034649 ♣ ConvertTo-TypedExpression          061320 ♣ Copy-FieldBits
+059096 ♣ Copy-Longs                         058855 ♣ Copy-LooseObject                   048395 ♣ Copy-Node
+037687 ♣ Copy-PscCilHandler                 040142 ♣ Copy-PscNativeBlock                039150 ♣ Copy-PscNativeBytes
+039401 ♣ Copy-PscNativeCatalog              038997 ♣ Copy-PscNativeText                 040056 ♣ Copy-PscNativeTexts
+068772 ♣ Copy-Stack                         077063 ♦ DerivedCheckInstrument             021126 ♣ Edit-SmaLintFinding
+023672 ♣ Enter-LoweringKeywords             039613 ♣ Enter-PscNativeObject              027674 ♣ Enter-PscRefinedReads
+039621 ♣ Exit-PscNativeObject               037740 ♣ Expand-PscCilGuards                076609 ♦ ExpandableTexts
+034925 ♣ Export-LoweredAssembly             035507 ♣ Export-NativeImage                 074904 ♣ Export-PscHexagonLibrary
+075667 ♣ Export-PscWin64ImportControl       018716 ♦ FacultyKind                        069686 ♣ Find-Answer
+066214 ♣ Find-AsideBody                     062478 ♣ Find-AssemblyNamed                 062462 ♣ Find-AssemblyType
+065156 ♣ Find-Beside                        048425 ♣ Find-Body                          057621 ♣ Find-Callers
+048005 ♣ Find-Cell                          040796 ♣ Find-Close                         044579 ♣ Find-Closing
+075645 ♣ Find-CoffLibrary                   047028 ♣ Find-Contract                      069496 ♣ Find-Core
+066244 ♣ Find-CoreMethod                    064390 ♣ Find-DeclaredRow                   041372 ♣ Find-Definition
+066552 ♣ Find-Door                          041039 ♣ Find-End                           045113 ♣ Find-EnumName
+070523 ♣ Find-FarMember                     064844 ♣ Find-FarRow                        047061 ♣ Find-Field
+053514 ♣ Find-Flip                          043221 ♣ Find-Foreign                       051037 ♣ Find-Function
+052123 ♣ Find-Given                         064485 ♣ Find-Half                          062442 ♣ Find-HandledAssembly
+067973 ♣ Find-Inner                         054133 ♣ Find-Later                         068443 ♣ Find-Library
+064698 ♣ Find-ListMeeting                   053877 ♣ Find-Live                          064722 ♣ Find-Lowest
+064337 ♣ Find-Made                          070320 ♣ Find-MadeCore                      069552 ♣ Find-MadeMeeting
+064431 ♣ Find-MadeMethod                    053704 ♣ Find-Making                        061859 ♣ Find-MarkType
+064643 ♣ Find-Meeting                       047141 ♣ Find-Member                        051054 ♣ Find-Method
+062720 ♣ Find-MirrorSlot                    060720 ♣ Find-Module                        045293 ♣ Find-Name
+041867 ♣ Find-Named                         064120 ♣ Find-NamedRow                      064632 ♣ Find-Node
+065067 ♣ Find-NodeAt                        071423 ♣ Find-Offset                        048792 ♣ Find-Option
+064146 ♣ Find-Outside                       050388 ♣ Find-OwnOperator                   045329 ♣ Find-Place
+076741 ♣ Find-PscAssignment                 077187 ♣ Find-PscEffect                     038278 ♣ Find-PscNativeDefinition
+040072 ♣ Find-PscNativeTextMapPlace         040199 ♣ Find-PscNativeTextUnit             039294 ♣ Find-PscNativeTypeRow
+026585 ♣ Find-PscPersistedDeclarationOwner  038245 ♣ Find-PscX64Function                073898 ♣ Find-PscX64System
+064983 ♣ Find-Reach                         059366 ♣ Find-RuntimeAsk                    025428 ♣ Find-ScriptFunction
+040891 ♣ Find-Shared                        067061 ♣ Find-Slot                          041142 ♣ Find-Source
+059103 ♣ Find-Starter                       064683 ♣ Find-Stated                        064495 ♣ Find-Taken
+045317 ♣ Find-Target                        071292 ♣ Find-TextMaker                     051167 ♣ Find-Turner
+041999 ♣ Find-TypeEnd                       045049 ♣ Find-UnitAfter                     045538 ♣ Find-Variable
+069532 ♣ Find-Virtual                       058899 ♣ Find-WordData                      023913 ♣ Format-PscNativeImportDiagnostic
+067045 ♣ Get-Above                          067037 ♣ Get-AboveRow                       067305 ♣ Get-AcquiredType
+066628 ♣ Get-AgainPiece                     059033 ♣ Get-Alike                          066143 ♣ Get-AsideAgain
+066200 ♣ Get-AsideKind                      065942 ♣ Get-AsidePiece                     066041 ♣ Get-AsideRunner
+062519 ♣ Get-AssemblyAnswer                 073301 ♣ Get-AssemblyImage                  062430 ♣ Get-AssemblyObject
+035456 ♣ Get-AssemblyReferenceIdentity      062413 ♣ Get-AssemblyTitle                  023893 ♣ Get-AttributeArgumentValue
+071704 ♣ Get-Bare                           064308 ♣ Get-BareName                       045011 ♣ Get-BareText
+055802 ♣ Get-BaseName                       070060 ♣ Get-Before                         061290 ♣ Get-Beginning
+066764 ♣ Get-BeginPiece                     063975 ♣ Get-BitCount                       067755 ♣ Get-Blob
+065462 ♣ Get-BlockPlace                     040518 ♣ Get-Border                         045755 ♣ Get-Box
+045701 ♣ Get-BoxKinds                       055596 ♣ Get-Bridge                         060798 ♣ Get-ByteCopy
+069802 ♣ Get-Bytes                          061670 ♣ Get-ByteText                       061949 ♣ Get-CallAnswer
+071312 ♣ Get-CalledTypes                    061758 ♣ Get-CallingCode                    054774 ♣ Get-Catalog
+062448 ♣ Get-CharText                       068760 ♣ Get-CilNumber                      070493 ♣ Get-CilParameter
+069117 ♣ Get-CilSlot                        070502 ♣ Get-CilType                        067203 ♣ Get-ClassFault
+024109 ♣ Get-ClassModel                     064284 ♣ Get-ClrTitle                       024452 ♣ Get-ClrTypeProjection
+046769 ♣ Get-CodedType                      075635 ♣ Get-CoffArchiveMember              075878 ♣ Get-CoffSectionDefinitions
+042103 ♣ Get-Collection                     068779 ♣ Get-Common                         055762 ♣ Get-Compiled
+067360 ♣ Get-ConstantNode                   057586 ♣ Get-Contract                       051531 ♣ Get-CoreClass
+069503 ♣ Get-CoreName                       041424 ♣ Get-Count                          068465 ♣ Get-Crossing
+066686 ♣ Get-CrossingPiece                  040566 ♣ Get-DecimalText                    024399 ♣ Get-DeclarationScope
+065087 ♣ Get-DefaultNodes                   047051 ♣ Get-Definition                     042052 ♣ Get-Delegate
+042014 ♣ Get-DelegateClass                  062510 ♣ Get-DelegateCode                   062496 ♣ Get-DelegateMember
+054117 ♣ Get-Depth                          055958 ♣ Get-Door                           066490 ♣ Get-DoorPiece
+040528 ♣ Get-DoubleBits                     040658 ♣ Get-DoubleRemainder                040628 ♣ Get-DoubleText
+056081 ♣ Get-Edge                           060908 ♣ Get-ElementKind                    054339 ♣ Get-Encoded
+056008 ♣ Get-Entering                       065827 ♣ Get-EnterPiece                     058969 ♣ Get-EnumLists
+045135 ♣ Get-EnumNumber                     041156 ♣ Get-EnumText                       045067 ♣ Get-EnumTitle
+045030 ♣ Get-EnumWords                      059305 ♣ Get-Environ                        043584 ♣ Get-Escape
+040458 ♣ Get-Expansion                      061357 ♣ Get-FieldAnswer                    061274 ♣ Get-FieldOffset
+061311 ♣ Get-FieldPlace                     060772 ♣ Get-FieldToken                     060601 ♣ Get-FilledType
+060777 ♣ Get-FirstField                     051088 ♣ Get-Fit                            052114 ♣ Get-Flags
+068848 ♣ Get-FormType                       064206 ♣ Get-Forward                        054872 ♣ Get-Frames
+055283 ♣ Get-Front                          064324 ♣ Get-GivenFault                     064300 ♣ Get-GivenKey
+055429 ♣ Get-Giver                          059195 ♣ Get-Global                         069295 ♣ Get-GridType
+060750 ♣ Get-HandledMember                  059623 ♣ Get-HandledResult                  060517 ♣ Get-HandledType
+066579 ♣ Get-HeadPiece                      054542 ♣ Get-Held                           057774 ♣ Get-Holder
+030375 ♣ Get-IlMember                       030356 ♣ Get-IlType                         056784 ♣ Get-Image
+041083 ♣ Get-Index                          064906 ♣ Get-Inferred                       026101 ♣ Get-IntIndexer
+046821 ♣ Get-ItemKind                       046629 ♣ Get-ItemType                       069096 ♣ Get-ItemWidth
+059971 ♣ Get-ItemWord                       060833 ♣ Get-ItsGiven                       069514 ♣ Get-ItsTaken
+026088 ♣ Get-KeyIndexer                     041316 ♣ Get-Kind                           058260 ♣ Get-KindType
+054715 ♣ Get-KindWord                       073024 ♣ Get-KnownCall                      073004 ♣ Get-KnownToken
+051666 ♣ Get-Last                           043133 ♣ Get-LastPart                       065802 ♣ Get-LeavePiece
+058524 ♣ Get-LetterRank                     057575 ♣ Get-LineStub                       058299 ♣ Get-LinkCount
+065923 ♣ Get-ListenPiece                    065173 ♣ Get-Listing                        045638 ♣ Get-ListKind
+046602 ♣ Get-Literal                        066663 ♣ Get-Lock                           045263 ♣ Get-Longer
+063240 ♣ Get-LongLess                       063254 ♣ Get-LongMore                       063226 ♣ Get-LongRest
+046871 ♣ Get-Longs                          058657 ♣ Get-LooseAt                        058567 ♣ Get-LooseCount
+063194 ♣ Get-LooseDouble                    058733 ♣ Get-LooseFlat                      058575 ♣ Get-LooseItems
+063206 ♣ Get-LooseKind                      063638 ♣ Get-LooseNames                     058770 ♣ Get-LooseOutput
+058585 ♣ Get-LoosePart                      052328 ♣ Get-Looser                         063315 ♣ Get-LooseWhole
+063334 ♣ Get-LooseWide                      034625 ♣ Get-LoweringCapability             023655 ♣ Get-LoweringKeywords
+064361 ♣ Get-MadeTaken                      065295 ♣ Get-MainThread                     055479 ♣ Get-Maker
+057084 ♣ Get-Mark                           067445 ♣ Get-MarkName                       067454 ♣ Get-Marks
+062073 ♣ Get-MeantScope                     062111 ♣ Get-MeantToken                     060727 ♣ Get-MemberHandle
+059403 ♣ Get-Memory                         056035 ♣ Get-MemoryEdge                     073296 ♣ Get-Metadata
+061426 ♣ Get-MetadataAnswer                 061191 ♣ Get-MethodAnswer                   061148 ♣ Get-MethodCode
+067713 ♣ Get-MethodFault                    057850 ♣ Get-MethodName                     060767 ♣ Get-MethodToken
+060524 ♣ Get-Mirror                         060680 ♣ Get-MirrorClass                    062351 ♣ Get-MirrorFlags
+062762 ♣ Get-MirrorMethod                   062648 ♣ Get-MirrorName                     060657 ♣ Get-MirrorNamed
+060666 ♣ Get-MirrorRow                      070067 ♣ Get-MirrorSays                     062747 ♣ Get-MirrorSign
+062691 ♣ Get-MirrorSlots                    060865 ♣ Get-MirrorToken                    060627 ♣ Get-MirrorType
+060707 ♣ Get-ModuleObject                   061115 ♣ Get-MovedMember                    023919 ♣ Get-NativeImport
+024014 ♣ Get-NativeMethodContract           035471 ♣ Get-NativeReferenceClosure         035397 ♣ Get-NativeToolset
+063860 ♣ Get-NeedText                       043160 ♣ Get-NetClass                       043119 ♣ Get-NetName
+043141 ♣ Get-NetNames                       067231 ♣ Get-NetReference                   064859 ♣ Get-NetShort
+065059 ♣ Get-Nodes                          067055 ♣ Get-Number                         045155 ♣ Get-NumberText
+058849 ♣ Get-ObjectBytes                    058799 ♣ Get-ObjectWorks                    064898 ♣ Get-Openness
+060583 ♣ Get-OpenType                       043925 ♣ Get-OperatorName                   058132 ♣ Get-Outline
+060757 ♣ Get-OwnersType                     071718 ♣ Get-OwnWord                        024148 ♣ Get-ParameterType
+024156 ♣ Get-ParameterTypes                 060933 ♣ Get-ParentType                     040744 ♣ Get-Part
+055696 ♣ Get-PartCode                       054618 ♣ Get-Parts                          042148 ♣ Get-PatternClass
+043175 ♣ Get-PatternWord                    052468 ♣ Get-Peek                           065759 ♣ Get-PieceCode
+031451 ♣ Get-PinnedPowerShell               057442 ♣ Get-Place                          041212 ♣ Get-Plain
+040845 ♣ Get-PlainName                      064134 ♣ Get-PlainType                      026259 ♣ Get-PowerShellNoteProperty
+034408 ♣ Get-PresentedProperty              054627 ♣ Get-Product                        022999 ♣ Get-ProgramIcon
+065728 ♣ Get-ProgramRoom                    056713 ♣ Get-ProgramText                    020387 ♣ Get-ProjectRemote
+020397 ♣ Get-Projects                       034312 ♣ Get-PscApi                         034380 ♣ Get-PscApiParameter
+008688 ♣ Get-PscCallParameters              075900 ♣ Get-PscCoffAlignedSize             075987 ♣ Get-PscCoffDirectoryRva
+075914 ♣ Get-PscCoffOutputAtRva             075902 ♣ Get-PscCoffOutputName              075973 ♣ Get-PscCoffTargetRva
+021765 ♣ Get-PscConformanceResources        040344 ♣ Get-PscDeclarationIndex            040422 ♣ Get-PscDeclarationText
+076852 ♣ Get-PscDerivedCheck                027652 ♣ Get-PscDynamicObjectContext        027659 ♣ Get-PscDynamicObjectName
+001395 ♣ Get-PscEmbeddedSources             008727 ♣ Get-PscFacultyDeclarations         019696 ♣ Get-PscFacultyInventory
+019660 ♣ Get-PscFacultyUnits                077373 ♣ Get-PscFixedPath                   077413 ♣ Get-PscFixedVariable
+073692 ♣ Get-PscFreshValues                 025400 ♣ Get-PscFunctionDeclaration         024904 ♣ Get-PscFunctionOutputType
+025388 ♣ Get-PscFunctionSource              074714 ♣ Get-PscHexagonClamped              074736 ♣ Get-PscHexagonHalf
+074733 ♣ Get-PscHexagonLoad                 074699 ♣ Get-PscHexagonNumber               074706 ♣ Get-PscHexagonRounding
+074703 ♣ Get-PscHexagonShift                074762 ♣ Get-PscHexagonWords                025098 ♣ Get-PscInferredType
+025260 ♣ Get-PscInferredTypeName            076724 ♣ Get-PscInnerExpression             037971 ♣ Get-PscIrConstant
+037965 ♣ Get-PscIrIndex                     037958 ♣ Get-PscIrStorageType               020648 ♣ Get-PscLintNumber
+020643 ♣ Get-PscLintNumberType              073999 ♣ Get-PscLinuxX64Edge                028903 ♣ Get-PscLocalRegions
+028856 ♣ Get-PscLocalWriteType              038501 ♣ Get-PscNativeCell                  039577 ♣ Get-PscNativeClock
+039583 ♣ Get-PscNativeClockRate             038257 ♣ Get-PscNativeDefinition            037653 ♣ Get-PscNativeDefinitionFault
+040287 ♣ Get-PscNativeEntry                 039267 ♣ Get-PscNativeExceptionText         039979 ♣ Get-PscNativeFloor
+039064 ♣ Get-PscNativeHelper                040307 ♣ Get-PscNativeMark                  038962 ♣ Get-PscNativeMessage
+073752 ♣ Get-PscNativeOverride              039191 ♣ Get-PscNativePlainLength           039378 ♣ Get-PscNativePlainText
+037628 ♣ Get-PscNativeRealization           040337 ♣ Get-PscNativeSource                039991 ♣ Get-PscNativeTextSum
+039337 ♣ Get-PscNativeType                  039423 ♣ Get-PscNativeTypeOf                022871 ♣ Get-PscNonAttributeClasses
+076759 ♣ Get-PscOperand                     024350 ♣ Get-PscOperationalScope            009149 ♣ Get-PscOtherFacultyDeclarations
+023111 ♣ Get-PscPeResource                  023092 ♣ Get-PscPeResourceBytes             076818 ♣ Get-PscPredicate
+040361 ♣ Get-PscReachableDeclarations       008681 ♣ Get-PscReceiverParameter           025118 ♣ Get-PscRecord
+026515 ♣ Get-PscResidentOwnerMap            001167 ♣ Get-PscResourceUnits 🔒            021586 ♣ Get-PscRuntimeInventory
+024496 ♣ Get-PscScalarFunctionType          077443 ♣ Get-PscScriptDifference            025447 ♣ Get-PscSemanticsClass
+024462 ♣ Get-PscSemanticsMethod             034735 ♣ Get-PscStaticGraphPrologue         034693 ♣ Get-PscStaticInstance
+032297 ♣ Get-PscStructuralMembers           001227 ♣ Get-PscTreeProjection              074580 ♣ Get-PscVectorElement
+026478 ♣ Get-PscVisibleDeclarationScopes    074152 ♣ Get-PscWindowsX64Edge              038502 ♣ Get-PscX64KindWord
+038293 ♣ Get-PscX64StackOperation           038267 ♣ Get-PscX64StorageOffset            038507 ♣ Get-PscX64Trap
+068189 ♣ Get-RaisedText                     068132 ♣ Get-Raiser                         064884 ♣ Get-ReachFit
+057926 ♣ Get-Reason                         067919 ♣ Get-Regions                        067465 ♣ Get-Repeat
+034833 ♣ Get-RequiredClassMethods           055554 ♣ Get-Returner                       047610 ♣ Get-Room
+054599 ♣ Get-Root                           069795 ♣ Get-RowBytes                       061139 ♣ Get-RowTypes
+072864 ♣ Get-RowWidth                       065413 ♣ Get-RunCode                        059352 ♣ Get-RuntimeAsks
+046782 ♣ Get-ScalarType                     049028 ♣ Get-Script                         025380 ♣ Get-ScriptField
+024518 ♣ Get-ScriptFunctionClass            018293 ♣ Get-ScriptTypeContract             025321 ♣ Get-ScriptVariable
+055614 ♣ Get-Servant                        046537 ♣ Get-Service                        062364 ♣ Get-Sha1
+054650 ♣ Get-Sha256                         045178 ♣ Get-Shape                          062324 ♣ Get-SharedPlace
+069185 ♣ Get-Shift                          062155 ♣ Get-SignatureAnswer                040597 ♣ Get-SingleText
+060570 ♣ Get-SlotHandle                     060577 ♣ Get-SlotName                       062332 ♣ Get-SlotScope
+060561 ♣ Get-SlotType                       021224 ♣ Get-SmaChecker 🔒                  020563 ♣ Get-SmaCheckOnly
+022510 ♣ Get-SmaEncodedSourceOrigins        022551 ♣ Get-SmaGraph                       021241 ♣ Get-SmaGuardResources 🔒
+022337 ♣ Get-SmaLexicalScope                020665 ♣ Get-SmaLint 🔒                     022348 ♣ Get-SmaOwner
+020586 ♣ Get-SmaReport                      022504 ♣ Get-SmaSourceFiles                 020545 ♣ Get-SmaUnits
+025083 ♣ Get-SmaVariableName                059133 ♣ Get-Sorted                         055586 ♣ Get-Sources
+068907 ♣ Get-StackType                      044155 ♣ Get-StageName                      056576 ♣ Get-Start
+066727 ♣ Get-StartPiece                     048858 ♣ Get-Step                           044328 ♣ Get-StepName
+054923 ♣ Get-Steps                          061165 ♣ Get-StubHandle                     073420 ♣ Get-SupportText
+067913 ♣ Get-SwitchWay                      064347 ♣ Get-Taken                          063645 ♣ Get-TextPlace
+070276 ♣ Get-ThingType                      062281 ♣ Get-TokenMember                    061535 ♣ Get-TokenRows
+061410 ♣ Get-TokenSign                      053836 ♣ Get-Top                            053418 ♣ Get-Touched
+059644 ♣ Get-TreeAnswer                     059476 ♣ Get-TreeForm                       060236 ♣ Get-TreeGoal
+059521 ♣ Get-TreeItems                      059614 ♣ Get-TreeSteps                      059556 ♣ Get-TreeType
+064262 ♣ Get-Trial                          058253 ♣ Get-TrueType                       054643 ♣ Get-Turn
+065898 ♣ Get-TurnPiece                      051217 ♣ Get-Turns                          054765 ♣ Get-Twelfth
+060944 ♣ Get-TypeAnswer                     046756 ♣ Get-TypeCode                       067251 ♣ Get-TypeFault
+069968 ♣ Get-TypeFlags                      051292 ♣ Get-TypeHelper                     069880 ♣ Get-TypeObject
+069961 ♣ Get-TypeQuestions                  070151 ♣ Get-TypeSays                       061648 ♣ Get-TypeScope
+052941 ♣ Get-TypeWord                       058240 ♣ Get-Under                          040725 ♣ Get-Unit
+020422 ♣ Get-UnitProfile                    056901 ♣ Get-Unwinding                      069581 ♣ Get-Usual
+054572 ♣ Get-Utf8                           060786 ♣ Get-Utf8Copy                       068816 ♣ Get-Value
+025075 ♣ Get-VariableName                   049991 ♣ Get-VariableNames                  053736 ♣ Get-Webs
+057046 ♣ Get-Whole                          057527 ♣ Get-WholeCode                      047155 ♣ Get-Width
+056332 ♣ Get-WindowsEdge                    056930 ♣ Get-WindowsImage                   055010 ♣ Get-WindowsName
+055003 ♣ Get-WindowsNames                   056622 ♣ Get-WindowsStart                   041337 ♣ Get-Word
+058956 ♣ Get-Words                          060553 ♣ Get-WrappedType                    061708 ♣ Get-WrittenGuards
+061746 ♣ Get-WrittenTypes                   010240 ♦ HandleCleanupContext               009897 ♦ HandleCollector
+010278 ♦ HandleOperationAdmission           010112 ♦ HandleProcess                      010064 ♦ HandleProcessWindows
+009219 ♦ HandleTable                        009162 ♦ HandleTableCell                    010024 ♦ HandleTableFence
+009191 ♦ HandleTableInfo                    009208 ♦ HandleTableLease                   009214 ♦ HandleTablePairLease
+009157 ♦ HandleTableRetention               009154 ♦ HandleTableState                   076576 ♦ HashtableLiterals
+076582 ♦ HashtableRecords                   076529 ♦ HereStrings                        016176 ♦ HexagonCatalog
+012200 ♦ HexagonDecoded                     017051 ♦ HexagonEffect                      016807 ♦ HexagonEncoder
+012186 ♦ HexagonFields                      012166 ♦ HexagonForm                        016143 ♦ HexagonInstruction
+016117 ♦ HexagonIssue                       017060 ♦ HexagonKernelEffects               016788 ♦ HexagonLayout
+016993 ♦ HexagonLibrary                     017586 ♦ HexagonMatrixBuilder               017516 ♦ HexagonMatrixKernel
+016137 ♦ HexagonOperand                     016655 ♦ HexagonPacketOptions               016677 ♦ HexagonPackets
+012205 ♦ HexagonPatternEncoder              017546 ♦ HexagonProgram                     017085 ♦ HexagonReplay
+017071 ♦ HexagonReplayThread                016112 ♦ HexagonRule                        017345 ♦ HexagonSeries
+016444 ♦ HexagonStep                        017481 ♦ HexagonStore                       017506 ♦ HexagonSum
+017487 ♦ HexagonTap                         016119 ♦ HexagonTarget                      017484 ♦ HexagonWalk
+067006 ♣ Import-Assembly                    064177 ♣ Import-Beside                      065107 ♣ Import-Near
+065163 ♣ Import-Once                        074912 ♣ Import-PscCilAssembly              073635 ♣ Import-PscNativeHelpers
+064227 ♣ Import-Quiet                       010293 ♦ InquiryAxis                        010398 ♦ InquiryBlock
+010411 ♦ InquiryCase                        010481 ♦ InquiryExecutionTier               010496 ♦ InquiryJudgment
+010305 ♦ InquiryOrigin                      010300 ♦ InquiryPredictiveScalar            010404 ♦ InquiryReading
+010483 ♦ InquiryReliance                    010473 ♦ InquirySemanticAttachment          010284 ♦ InquirySourceCleanReference
+010485 ♦ InquiryWhenClause                  077567 ♦ InterpretInstrument                068247 ♣ Invoke-Asked
+065399 ♣ Invoke-BodyService                 057562 ♣ Invoke-Draft                       065249 ♣ Invoke-FarService
+058021 ♣ Invoke-Line                        063540 ♣ Invoke-Loose                       063444 ♣ Invoke-LooseBits
+063476 ♣ Invoke-LooseShift                  063272 ♣ Invoke-LooseSum                    064749 ♣ Invoke-MeetingService
+057136 ♣ Invoke-NumberService               063674 ♣ Invoke-ObjectService               062776 ♣ Invoke-ObjectWork
+047040 ♣ Invoke-Opener                      073388 ♣ Invoke-Prompt                      035363 ♣ Invoke-PscCompile
+021815 ♣ Invoke-PscConformance              021714 ♣ Invoke-PscConformanceStage         021453 ♣ Invoke-PscGitRead
+077095 ♣ Invoke-PscInvestigation            040252 ♣ Invoke-PscNativeCode               025189 ♣ Invoke-PscRun
+060872 ♣ Invoke-RuntimeAsk                  065595 ♣ Invoke-SiteService                 022662 ♣ Invoke-SmaObservedOperation
+020488 ♣ Invoke-SmaProfile                  073306 ♣ Invoke-Text                        057096 ♣ Invoke-TextService
+065372 ♣ Invoke-ThreadService               076509 ♦ InvokeExpressionCommands           015569 ♦ IssueForm
+015612 ♦ IssueMember                        015583 ♦ IssueOperation                     015620 ♦ IssueProgram
+015996 ♦ IssueReplay                        015601 ♦ IssueSchedule                      045508 ♣ Join-Branches
+057170 ♣ Join-Items                         053885 ♣ Join-Jumps                         058644 ♣ Join-Loose
+053636 ♣ Join-Moves                         063729 ♣ Join-Needs                         043601 ♣ Join-Node
+038973 ♣ Join-PscNativeText                 026492 ♣ Join-PscResidentDeclarationScopes  001351 ♣ Join-PscSourceTree
+074541 ♣ Join-PscVectorValue                068793 ♣ Join-Stack                         053525 ♣ Join-Tests
+058312 ♣ Keep-Line                          045627 ♣ Keep-Value                         059007 ♣ Limit-Bits
+040544 ♣ Limit-Decimal                      057956 ♣ Limit-Names                        068916 ♣ Limit-Value
+077534 ♦ LowerInstrument                    039157 ♣ Measure-PscNativeBytes             024798 ♣ Measure-PscOutputPaths
+024629 ♣ Measure-PscOutputStatement         077055 ♦ MeasureInstrument                  076559 ♦ MemberLookupsByText
+077509 ♦ MemberLoweringInstrument           057451 ♣ Move-Bytes                         076616 ♦ NamespaceUsings
+050752 ♣ New-Argument                       065975 ♣ New-Aside                          049111 ♣ New-Asked
+057256 ♣ New-BoolArray                      045708 ♣ New-Box                            061343 ♣ New-BoxAt
+054534 ♣ New-Bytes                          024187 ♣ New-ClrDeclarationProjection       046665 ♣ New-ClrType
+061689 ♣ New-CodedSign                      059123 ♣ New-Cut                            046654 ♣ New-DefinitionType
+057239 ♣ New-DoubleArray                    045191 ♣ New-Draft                          057494 ♣ New-Entry
+043259 ♣ New-EnumType                       040871 ♣ New-Environment                    067343 ♣ New-FarCell
+064466 ♣ New-FarNode                        048719 ♣ New-Flow                           041200 ♣ New-Function
+050761 ♣ New-Held                           044615 ♣ New-Here                           057205 ♣ New-IntArray
+048844 ♣ New-Item                           045241 ♣ New-Label                          046645 ♣ New-ListType
+057222 ♣ New-LongArray                      058460 ♣ New-Loose                          058487 ♣ New-LooseDouble
+058467 ♣ New-LooseFault                     058622 ♣ New-LooseList                      058749 ♣ New-LooseNone
+058868 ♣ New-LooseObject                    059020 ♣ New-LooseRow                       058474 ♣ New-LooseText
+058481 ♣ New-LooseTruth                     070266 ♣ New-LooseType                      029946 ♣ New-LoweredBody
+026309 ♣ New-MemberAccess                   062341 ♣ New-MethodStub                     040861 ♣ New-Named
+040752 ♣ New-Node                           044836 ♣ New-Once                           024583 ♣ New-OutputBlock
+024611 ♣ New-OutputWrite                    067525 ♣ New-OwnCell                        066017 ♣ New-OwnFunction
+030221 ♣ New-PersistedAssemblySession       044828 ♣ New-Phases                         069082 ♣ New-PlaceType
+025658 ♣ New-PowerShellArithmetic           026033 ♣ New-PowerShellArrayIndex           026232 ♣ New-PowerShellCustomObject
+026265 ♣ New-PowerShellNotePropertyRead     025624 ♣ New-PowerShellStringComparison     026190 ♣ New-PowerShellTableObject
+028716 ♣ New-PredicateTruth                 056691 ♣ New-Program                        037429 ♣ New-PscAstPredicateEdit
+038326 ♣ New-PscCatalogReference            027742 ♣ New-PscCollectedValue              038250 ♣ New-PscDefinition
+038252 ♣ New-PscDefinitionReference         027667 ♣ New-PscDynamicObjectCall           023060 ♣ New-PscEntryFixtureAst
+074864 ♣ New-PscHexagonEntry                037476 ♣ New-PscInstanceParticipantEdit     073748 ♣ New-PscIrNode
+073912 ♣ New-PscLinuxX64Array               073965 ♣ New-PscLinuxX64Guard               073664 ♣ New-PscLinuxX64Mark
+073977 ♣ New-PscLinuxX64Raise               073672 ♣ New-PscLinuxX64Release             073988 ♣ New-PscLinuxX64Start
+073955 ♣ New-PscLinuxX64Static              039111 ♣ New-PscNativeByteList              039252 ♣ New-PscNativeException
+040313 ♣ New-PscNativeIdentity              039452 ♣ New-PscNativeObject                039547 ♣ New-PscNativePages
+040030 ♣ New-PscNativeTextList              040063 ♣ New-PscNativeTextMap               025645 ♣ New-PscOrderingComparison
+026540 ♣ New-PscPersistedDeclarationScope   037565 ♣ New-PscReceiverStorageEdit         038316 ♣ New-PscScalarReference
+001277 ♣ New-PscSourceTree                  027760 ♣ New-PscStepLocation                027791 ♣ New-PscStepResult
+038251 ♣ New-PscStorageMember               032451 ♣ New-PscStructuralThunkSource       074539 ♣ New-PscVectorNumber
+074533 ♣ New-PscVectorValue                 075655 ♣ New-PscWin64CodeImport             074100 ♣ New-PscWindowsX64Array
+074273 ♣ New-PscWindowsX64Object            074139 ♣ New-PscWindowsX64Start             073654 ♣ New-PscX64SystemEdge
+041492 ♣ New-Received                       064106 ♣ New-Scope                          025022 ♣ New-ScriptFunctionCall
+057391 ♣ New-Shell                          069845 ♣ New-Standing                       055662 ♣ New-Support
+064553 ♣ New-Taken                          049191 ♣ New-Test                           057274 ♣ New-TextArray
+065751 ♣ New-ThreadRoom                     065734 ♣ New-Threads                        046636 ♣ New-Type
+026009 ♣ New-TypedArrayLiteral              057281 ♣ New-UnitArray                      056849 ♣ New-UnwindInfo
+064095 ♣ Open-Assembly                      045473 ♣ Open-Branch                        055038 ♣ Open-Call
+068270 ♣ Open-Foreign                       052065 ♣ Open-Method                        040917 ♣ Open-Part
+026348 ♣ Open-PscApplicationReferences      040294 ♣ Open-PscNativeFile                 039317 ♣ Open-PscNativeTypes
+020352 ♣ Open-PscRuntimeSelection           054078 ♣ Open-Record                        048442 ♣ Open-Scope
+061641 ♣ Open-Sign                          064831 ♣ Open-Taken                         040830 ♣ Open-Text
+066809 ♣ Open-Threads                       058943 ♣ Open-Words                         015627 ♦ PacketIssue
+077051 ♦ ParseErrorInstrument               077041 ♦ ParseInstrument                    037977 ♣ Pop-PscIrValues
+027575 ♦ PowerShellNumericOperands          027235 ♦ PowerShellSemantics                032746 ♦ PscApi
+013742 ♦ PscApkSignature                    013749 ♦ PscApkSigner                       026336 ♦ PscApplicationReference
+026342 ♦ PscApplicationSource               075191 ♦ PscAssemblyInspection              037161 ♦ PscAstPredicate
+037313 ♦ PscAstPredicateBinding             037421 ♦ PscAstPredicateEdit                037331 ♦ PscAstPredicateKind
+037355 ♦ PscAstPredicateShape               031508 ♦ PscAstRebuild                      013929 ♦ PscAxmlAttribute
+013965 ♦ PscAxmlDocument                    013945 ♦ PscAxmlNode                        013944 ♦ PscAxmlNodeKind
+029940 ♦ PscBaseConstructorInvocation       027448 ♦ PscBinding                         077229 ♦ PscBindingEvaluation
+027445 ♦ PscBindingTarget                   076981 ♦ PscBlocked                         027550 ♦ PscBoundOperands
+036141 ♦ PscCatalogIdentity                 036665 ♦ PscCatalogIdentityReader           027456 ♦ PscCharacterLiteral
+036063 ♦ PscCilByteCursor                   037126 ♦ PscCilFinallyRegion                035561 ♦ PscCilInstruction
+037154 ♦ PscCilMethod                       037138 ♦ PscCilMethodShape                  024093 ♦ PscClassModel
+034895 ♦ PscClassPlan                       036206 ♦ PscCliAcquisition                  036173 ♦ PscCliFieldDeclaration
+036196 ♦ PscCliMemberOperand                036155 ♦ PscCliMethodDeclaration            036181 ♦ PscCliTypeDeclaration
+036148 ♦ PscCliTypeSignature                075370 ♦ PscCoffArchive                     075361 ♦ PscCoffArchiveMember
+075414 ♦ PscCoffContribution                075292 ♦ PscCoffDirective                   075487 ♦ PscCoffImage
+075479 ♦ PscCoffImageImport                 075472 ♦ PscCoffImageSection                075308 ♦ PscCoffImport
+075299 ♦ PscCoffInput                       075305 ♦ PscCoffLinkerDefined               075344 ♦ PscCoffObject
+075458 ♦ PscCoffOutputSection               075390 ♦ PscCoffResolution                  075380 ♦ PscCoffResolvedImport
+075321 ♦ PscCoffSection                     075406 ♦ PscCoffSectionDefinition           075355 ♦ PscCoffSpan
+075332 ♦ PscCoffSymbol                      075447 ♦ PscCoffTarget                      075435 ♦ PscCoffTargetKind
+021362 ♦ PscCommittedSource                 077167 ♦ PscComparison                      076707 ♦ PscCondition
+021509 ♦ PscConformanceProvenance           021609 ♦ PscConformanceReport               021514 ♦ PscConformanceRequirement
+021595 ♦ PscConformanceStage                077316 ♦ PscConsolidation                   077361 ♦ PscConsolidationState
+008705 ♦ PscDeclarationScope                008700 ♦ PscDefinitionRevision              076713 ♦ PscDerivedCheck
+032624 ♦ PscDevelopment                     032614 ♦ PscDevelopmentImpact               014083 ♦ PscDexClassMethod
+014073 ♦ PscDexCode                         014174 ♦ PscDexImage                        014064 ♦ PscDexMethodRef
+014092 ♦ PscDexPool                         014052 ♦ PscDexProto                        025764 ♦ PscDifferential
+035844 ♦ PscDocument                        035722 ♦ PscDocumentEdit                    035730 ♦ PscDocumentGroup
+035714 ♦ PscDocumentPiece                   015041 ♦ PscElfCodeLibrary                  013520 ♦ PscElfEncoding
+015002 ♦ PscElfExport                       014965 ♦ PscElfFixup                        014964 ♦ PscElfFixupKind
+015425 ♦ PscElfImageReader                  015415 ♦ PscElfImageRecord                  014952 ♦ PscElfImport
+013484 ♦ PscElfLayout                       014994 ♦ PscElfLinkedImage                  014983 ♦ PscElfPointerSlot
+015386 ♦ PscElfProgramRecord                015395 ♦ PscElfSectionRecord                013503 ♦ PscElfStringTable
+015408 ♦ PscElfSymbolRecord                 023035 ♦ PscEntryFixture                    027476 ♦ PscEnvironment
+019689 ♦ PscFacultyInventory                018721 ♦ PscFacultyUnit                     034666 ♦ PscFieldData
+031932 ♦ PscFixedParameters                 021326 ♦ PscGitExecutable                   021425 ♦ PscGitRead
+076648 ♦ PscGuard                           021205 ♦ PscGuardVerdict                    074679 ♦ PscHexagonPlan
+022905 ♦ PscIcon                            022896 ♦ PscIconImage                       077307 ♦ PscIncludedScript
+022250 ♦ PscIndexedSource                   022880 ♦ PscInline                          023590 ♦ PscInlineLoop
+023598 ♦ PscInlineOverride                  037468 ♦ PscInstanceParticipantEdit         077021 ♦ PscInstrument
+076992 ♦ PscInvestigation                   037941 ♦ PscIrBlock                         037937 ♦ PscIrEdge
+037926 ♦ PscIrInstruction                   037950 ♦ PscIrMethod                        012498 ♦ PscJniFunctionTable
+012266 ♦ PscJniSlot                         032513 ♦ PscLeasedStructuralRewrite         028846 ♦ PscLocalRegion
+034910 ♦ PscLoweredAssembly                 034876 ♦ PscLoweringSource                  026114 ♦ PscManagedDelegatePlan
+035576 ♦ PscMatch                           009138 ♦ PscMaterializedSignature           076367 ♦ PscMeasure
+076425 ♦ PscMeasurementMethod               077499 ♦ PscMemberLowering                  034889 ♦ PscMemberPlan
+034816 ♦ PscMethodClosure                   075181 ♦ PscMethodInspection                027468 ♦ PscMutation
+027446 ♦ PscMutationState                   042337 ♦ PscNativeAssemblyDefinition        042397 ♦ PscNativeAssemblyReference
+042172 ♦ PscNativeBindingFlags              042277 ♦ PscNativeBlobReader                039106 ♦ PscNativeByteList
+031755 ♦ PscNativeCalls                     038339 ♦ PscNativeCatalog                   038332 ♦ PscNativeCatalogTypes
+042420 ♦ PscNativeConstant                  043066 ♦ PscNativeCorHeader                 042430 ♦ PscNativeCustomAttribute
+043062 ♦ PscNativeDirectoryEntry            011749 ♦ PscNativeEncoding                  031739 ♦ PscNativeEntry
+042389 ♦ PscNativeEventAccessors            042377 ♦ PscNativeEventDefinition           039244 ♦ PscNativeException
+042956 ♦ PscNativeExceptionRegion           042166 ♦ PscNativeExceptionRegionKind       042400 ♦ PscNativeExportedType
+042171 ♦ PscNativeFieldAttributes           042435 ♦ PscNativeFieldDefinition           043026 ♦ PscNativeFile
+043047 ♦ PscNativeFileStream                039872 ♦ PscNativeFill                      042174 ♦ PscNativeFlowControl
+042469 ♦ PscNativeGenericParameter
+042466 ♦ PscNativeGenericParameterConstraint
+037132 ♦ PscNativeGuard                     042258 ♦ PscNativeGuid                      042236 ♦ PscNativeHandle
+042164 ♦ PscNativeHandleKind                040026 ♦ PscNativeIdentities                023906 ♦ PscNativeImportDefinition
+024088 ♦ PscNativeImportMember              011728 ♦ PscNativeInstruction               042394 ♦ PscNativeInterfaceImplementation
+039629 ♦ PscNativeItem                      039712 ♦ PscNativeKey                       039633 ♦ PscNativeList
+042425 ♦ PscNativeManifestResource          042410 ♦ PscNativeMemberReference           042165 ♦ PscNativeMemberReferenceKind
+039499 ♦ PscNativeMemory                    042546 ♦ PscNativeMetadataReader            042249 ♦ PscNativeMetadataTokens
+042169 ♦ PscNativeMethodAttributes          042965 ♦ PscNativeMethodBodyBlock           042485 ♦ PscNativeMethodDefinition
+042168 ♦ PscNativeMethodImplAttributes      042355 ♦ PscNativeMethodImplementation      042477 ♦ PscNativeMethodImport
+042351 ♦ PscNativeMethodSpecification       042327 ♦ PscNativeModuleDefinition          042482 ♦ PscNativeModuleReference
+039238 ♦ PscNativeObject                    042175 ♦ PscNativeOpCode                    042184 ♦ PscNativeOpCodes
+042173 ♦ PscNativeOperandType               039886 ♦ PscNativeOrder                     042456 ♦ PscNativeParameter
+042455 ♦ PscNativeParameterAttributes       043069 ♦ PscNativePEHeaders                 043054 ♦ PscNativePEMemoryBlock
+043073 ♦ PscNativePEReader                  043115 ♦ PscNativePEReaderExtensions        042167 ♦ PscNativePEStreamOptions
+023142 ♦ PscNativeProgramVerdict            042373 ♦ PscNativePropertyAccessors         042360 ♦ PscNativePropertyDefinition
+051389 ♦ PscNativeReference                 039848 ♦ PscNativeSet                       042266 ♦ PscNativeSignatureHeader
+042163 ♦ PscNativeSignatureKind             042162 ♦ PscNativeSignatureTypeCode         042345 ♦ PscNativeStandaloneSignature
+039463 ♦ PscNativeStopwatch                 031823 ♦ PscNativeStubFill                  039716 ♦ PscNativeTable
+039233 ♦ PscNativeTextList                  040018 ♦ PscNativeTextMap                   039458 ♦ PscNativeThread
+042170 ♦ PscNativeTypeAttributes            042514 ♦ PscNativeTypeDefinition            042322 ♦ PscNativeTypeLayout
+042405 ♦ PscNativeTypeReference             039274 ♦ PscNativeTypes                     042348 ♦ PscNativeTypeSpecification
+042331 ♦ PscNativeVersion                   077178 ♦ PscNotExecuted                     076986 ♦ PscObservation
+076675 ♦ PscOperand                         027556 ♦ PscOperandBinding                  076661 ♦ PscOperandOrigin
+031495 ♦ PscOperation                       027547 ♦ PscOperatorKind                    031886 ♦ PscOperatorRebinding
+077144 ♦ PscOutcome                         024836 ♦ PscOutputOrigin                    024624 ♦ PscOutputPath
+031484 ♦ PscParameter                       023104 ♦ PscPeResource                      035737 ♦ PscPieceTable
+076684 ♦ PscPredicate                       076653 ♦ PscPredicateKind                   023479 ♦ PscProgramMetadataVerdict
+035598 ♦ PscQueryCoverage                   036932 ♦ PscQueryCursor                     035575 ♦ PscQueryKind
+037074 ♦ PscQueryLease                      035619 ♦ PscQuerySpec                       032176 ♦ PscReachability
+008676 ♦ PscReceiver                        018057 ♦ PscReceiverDeclaration             037557 ♦ PscReceiverStorageEdit
+037553 ♦ PscReceiverStorageUse              031916 ♦ PscRecord                          032227 ♦ PscRecordRewrite
+031909 ♦ PscRecordSlot                      077158 ♦ PscRelation                        017717 ♦ PscResidentDeclarationGraph
+022903 ♦ PscResourceType                    032733 ♦ PscRoadmapAssessment               032715 ♦ PscRoadmapObjective
+032709 ♦ PscRoadmapState                    014385 ♦ PscRsa                             021525 ♦ PscRuntimeFile
+021530 ♦ PscRuntimeInventory                019943 ♦ PscRuntimeSelection                018104 ♦ PscScriptTypeAcquisition
+022268 ♦ PscSemanticIndex                   034903 ♦ PscSemanticsPlan                   014583 ♦ PscSetting
+014582 ♦ PscSettingKind                     014629 ♦ PscSettingsContract                014751 ♦ PscSettingsReader
+014324 ♦ PscSha256                          076374 ♦ PscSource                          032572 ♦ PscSourceFormat
+035637 ♦ PscSourceQueryVisitor              001091 ♦ PscSourceResource                  034882 ♦ PscStaticDataField
+034679 ♦ PscStaticGraph                     032273 ♦ PscStructuralRewrite               023529 ♦ PscTableAssignment
+023524 ♦ PscTableElement                    001084 ♦ PscTreeDelta                       001073 ♦ PscTreeSnapshot
+001096 ♦ PscTreeText                        001059 ♦ PscTreeUnit                        023579 ♦ PscTypedArrayVerdict
+074512 ♦ PscVectorKind                      074523 ♦ PscVectorLoop                      074513 ♦ PscVectorValue
+021142 ♦ PscVerify                          038300 ♦ PscX64Fixup                        038194 ♦ PscX64Function
+038471 ♦ PscX64IrPlan                       038305 ♦ PscX64IrStep                       038923 ♦ PscX64LeafState
+038943 ♦ PscX64SystemEdge                   013650 ♦ PscZipArchive                      013628 ♦ PscZipEntry
+013640 ♦ PscZipRecord                       076599 ♦ QuotedTextConstants                041443 ♣ Read-Ahead
+043191 ♣ Read-Argument                      044243 ♣ Read-Arguments                     044063 ♣ Read-Array
+058447 ♣ Read-Asked                         044369 ♣ Read-Assignment                    041451 ♣ Read-Attributes
+044099 ♣ Read-Binary                        044427 ♣ Read-Block                         059290 ♣ Read-BlockText
+061680 ♣ Read-ByteRow                       044231 ♣ Read-Call                          041670 ♣ Read-Cell
+041711 ♣ Read-Class                         075603 ♣ Read-CoffArchive                   075530 ♣ Read-CoffImportObject
+075497 ♣ Read-CoffName                      075548 ♣ Read-CoffObject                    075503 ♣ Read-CoffStringAt
+044449 ♣ Read-Condition                     067366 ♣ Read-ConstantNode                  044919 ♣ Read-Contract
+040690 ♣ Read-Decimal                       044537 ♣ Read-Do                            043267 ♣ Read-EnumName
+043526 ♣ Read-Exact                         059330 ♣ Read-Fact                          041266 ♣ Read-File
+044487 ♣ Read-For                           043240 ♣ Read-Foreign                       044880 ♣ Read-Function
+041613 ♣ Read-Given                         044630 ♣ Read-Group                         062273 ♣ Read-HandleRow
+059224 ♣ Read-Held                          044461 ♣ Read-If                            058406 ♣ Read-Input
+043610 ♣ Read-Inside                        061738 ♣ Read-IntAt                         043548 ♣ Read-Kind
+044966 ♣ Read-Line                          044004 ♣ Read-List                          045056 ♣ Read-Long
+058492 ♣ Read-Loose                         058501 ♣ Read-LooseAt                       063152 ♣ Read-LooseNumber
+041875 ♣ Read-Made                          041828 ♣ Read-Make                          041354 ♣ Read-Mark
+061941 ♣ Read-MarkBits                      061850 ♣ Read-MarkText                      061889 ♣ Read-MarkType
+061904 ♣ Read-MarkValue                     041579 ♣ Read-Method                        063871 ♣ Read-Needs
+043763 ♣ Read-New                           043374 ♣ Read-Number                        041434 ♣ Read-Open
+063984 ♣ Read-Openings                      041524 ♣ Read-Parameters                    044853 ♣ Read-Phases
+044130 ♣ Read-Piece                         026409 ♣ Read-PowerShellClass               026378 ♣ Read-PowerShellSource
+043724 ♣ Read-Primary                       026371 ♣ Read-PscApplicationSource          037842 ♣ Read-PscCilInstructions
+037797 ♣ Read-PscCilMethod                  037896 ♣ Read-PscCliScalarMethod            021463 ♣ Read-PscCommittedSource
+020357 ♣ Read-PscContractInputs             021458 ♣ Read-PscGitBytes                   040259 ♣ Read-PscNativeByte
+039407 ♣ Read-PscNativeCatalog              040330 ♣ Read-PscNativeFile                 039553 ♣ Read-PscNativeInt
+039417 ♣ Read-PscNativeKind                 039559 ♣ Read-PscNativeLong                 039287 ♣ Read-PscNativeName
+039282 ♣ Read-PscNativeNumber               040104 ♣ Read-PscNativeTextMap              040096 ♣ Read-PscNativeTextMapOrZero
+039300 ♣ Read-PscNativeTypeCode             040265 ♣ Read-PscNativeUnit                 040410 ♣ Read-PscReachableSource
+001299 ♣ Read-PscSourceTree                 001150 ♣ Read-PscTreeAst                    074590 ♣ Read-PscVectorLoop
+044352 ♣ Read-Put                           041986 ♣ Read-Ranks                         044650 ♣ Read-Rest
+044558 ♣ Read-Right                         044213 ♣ Read-Run                           044164 ♣ Read-Script
+058882 ♣ Read-Seven                         061581 ♣ Read-SignByte                      061589 ♣ Read-SignNumber
+061656 ♣ Read-SignRow                       061600 ♣ Read-SignType                      043829 ♣ Read-Single
+061177 ♣ Read-Standing                      044759 ♣ Read-Statement                     044339 ♣ Read-Step
+044685 ♣ Read-Switch                        044030 ♣ Read-Table                         043633 ♣ Read-Text
+062065 ♣ Read-TextAt                        057465 ♣ Read-Thrown                        059503 ♣ Read-TreePart
+044507 ♣ Read-Try                           041914 ♣ Read-TypeName                      043868 ♣ Read-Unary
+044291 ♣ Read-Value                         057458 ♣ Read-Word                          058917 ♣ Read-Words
+077073 ♦ ReferenceInstrument                076626 ♦ RegexUses                          019733 ♣ Remove-PscUnusedFacultyScopes
+057677 ♣ Remove-Seat                        047403 ♣ Rename-Calls                       044668 ♣ Rename-Item
+039118 ♣ Resize-PscNativeByteList           023690 ♣ Resolve-AstType                    075803 ♣ Resolve-CoffLink
+027032 ♣ Resolve-MatchingConstructor        027200 ♣ Resolve-MatchingMember             026800 ♣ Resolve-MatchingMethod
+075916 ♣ Resolve-PscCoffNameTarget          075941 ♣ Resolve-PscCoffSymbolTarget        024336 ♣ Resolve-PscDeclarationRoot
+026595 ♣ Resolve-PscEnumLiteral             021357 ♣ Resolve-PscGitExecutable           076936 ♣ Resolve-PscPathExpression
+077431 ♣ Resolve-PscScriptInvocation        027136 ♣ Resolve-PscSourceField             026633 ♣ Resolve-PscSourceOperation
+022461 ♣ Resolve-SmaEdges                   055810 ♣ Save-Function                      030243 ♣ Save-PersistedAssemblySession
+056726 ♣ Save-Program                       012888 ♦ ScriptAssembly                     012878 ♦ ScriptBlob
+076518 ♦ ScriptBlockCreateCalls             076539 ♦ ScriptBlockExpressions             076547 ♦ ScriptBlockLiteralsInvoked
+013416 ♦ ScriptBytes                        013435 ♦ ScriptCatalog                      012996 ♦ ScriptClause
+012547 ♦ ScriptDecimal                      012569 ♦ ScriptDefinition                   013257 ♦ ScriptDraft
+013212 ♦ ScriptFlow                         012676 ♦ ScriptForeign                      012991 ♦ ScriptFound
+012640 ♦ ScriptFunction                     013203 ♦ ScriptGuard                        013245 ♦ ScriptInlay
+013445 ♦ ScriptLibrary                      012790 ♦ ScriptLoose                        012926 ♦ ScriptMeeting
+012741 ♦ ScriptMemberHandle                 012761 ♦ ScriptMirror                       012852 ♦ ScriptNeeds
+012554 ♦ ScriptNode                         012871 ♦ ScriptOutside                      013422 ♦ ScriptPart
+013061 ♦ ScriptReach                        012605 ♦ ScriptReader                       013003 ♦ ScriptRegion
+012972 ♦ ScriptScope                        013074 ♦ ScriptShape                        013196 ♦ ScriptShelf
+013083 ♦ ScriptShell                        012756 ♦ ScriptSignCursor                   013041 ♦ ScriptSite
+013463 ♦ ScriptSource                       013021 ♦ ScriptStack                        012937 ♦ ScriptTaken
+012693 ♦ ScriptThreads                      012777 ♦ ScriptTree                         012772 ♦ ScriptTreeGoal
+008882 ♦ ScriptTypeBinding                  010636 ♦ ScriptTypeBindingExtension         010592 ♦ ScriptTypeCall
+011089 ♦ ScriptTypeCatalog                  008888 ♦ ScriptTypeContract                 008803 ♦ ScriptTypeMember
+011597 ♦ ScriptTypeObjectDispatch           011102 ♦ ScriptTypePrimitiveConversion      010731 ♦ ScriptTypeRealization
+008736 ♦ ScriptTypeReference                008733 ♦ ScriptTypeReferenceKind            010789 ♦ ScriptTypeReflection
+010783 ♦ ScriptTypeRole                     010629 ♦ ScriptTypeSelectionMemo            010700 ♦ ScriptTypeSmaSelector
+013394 ♦ ScriptWebs                         012883 ♦ ScriptWords                        013472 ♦ ScriptWork
+051233 ♣ Select-Method                      026762 ♣ Select-PscCtsNumericOperation      038947 ♣ Select-PscNativeFailure
+032332 ♣ Select-PscStructuralNumericOverload
+039595 ♣ Send-PscNativeObject               053478 ♣ Set-After                          047118 ♣ Set-BelowFault
+060807 ♣ Set-BlobAnswer                     049826 ♣ Set-Block                          057978 ♣ Set-Classes
+043714 ♣ Set-Constant                       062130 ♣ Set-DelegateMethod                 030138 ♣ Set-DeterministicMvid
+054367 ♣ Set-Distance                       045203 ♣ Set-DraftFault                     067405 ♣ Set-EnumContract
+043284 ♣ Set-EnumNumber                     064611 ♣ Set-Faces                          040777 ♣ Set-Fault
+052137 ♣ Set-Flags                          065720 ♣ Set-FloorMark                      047390 ♣ Set-Hidden
+053451 ♣ Set-Later                          041400 ♣ Set-Layout                         047368 ♣ Set-Lister
+057993 ♣ Set-Loose                          058685 ♣ Set-LooseAt                        052321 ♣ Set-Looser
+057090 ♣ Set-Mark                           024052 ♣ Set-NativeCallbackAttribute        053626 ♣ Set-Number
+057827 ♣ Set-Operations                     053844 ♣ Set-Order                          067478 ♣ Set-Packed
+023017 ♣ Set-ProgramEntryAttributes         040323 ♣ Set-PscNativeMark                  073705 ♣ Set-PscNativeRelease
+046879 ♣ Set-Referring                      053944 ♣ Set-Registers                      059414 ♣ Set-Remembered
+060822 ♣ Set-RowAnswer                      040789 ♣ Set-ScanFault                      062263 ♣ Set-SignPlace
+068836 ♣ Set-Site                           053579 ♣ Set-Source                         069858 ♣ Set-Standing
+048852 ♣ Set-StepFault                      059722 ♣ Set-Strange                        068236 ♣ Set-Text
+049227 ♣ Set-Unasked                        057480 ♣ Set-Value                          053360 ♣ Set-Void
+052456 ♣ Set-Walker                         062013 ♣ Set-WrittenMethod                  057265 ♣ Show-BoolArray
+058177 ♣ Show-Classes                       057247 ♣ Show-DoubleArray                   058215 ♣ Show-Function
+058193 ♣ Show-Functions                     057213 ♣ Show-IntArray                      045002 ♣ Show-List
+057230 ♣ Show-LongArray                     058757 ♣ Show-Loose                         064005 ♣ Show-Missing
+044986 ♣ Show-Node                          057304 ♣ Show-ObjectArray                   057314 ♣ Show-Table
+057290 ♣ Show-TextArray                     022885 ♦ SingleThreadedApartment            043327 ♣ Skip-Attributes
+041323 ♣ Skip-Lines                         053506 ♣ Skip-Step                          021965 ♦ SmaAbsence
+021969 ♦ SmaChange                          021960 ♦ SmaCoverage                        021941 ♦ SmaEdge
+021196 ♦ SmaLintConversion                  021145 ♦ SmaLintEdit                        021168 ♦ SmaLintEditedFile
+021190 ♦ SmaLintEnumFit                     021183 ♦ SmaLintEnumSource                  021155 ♦ SmaLintFinding
+021175 ♦ SmaLintRebinding                   021154 ♦ SmaLintSeverity                    022016 ♦ SmaProject
+021995 ♦ SmaRedundancyFinding               021973 ♦ SmaRedundancyProfile               022004 ♦ SmaRedundancyReport
+021954 ♦ SmaSource                          021903 ♦ SmaUnit                            075509 ♣ Split-CoffDirectives
+073361 ♣ Start-NativePrompt                 063705 ♣ Start-Runspace                     065314 ♣ Start-Thread
+040438 ♣ Step-Limbs                         018829 ♦ SurfaceDrawList                    018731 ♦ SurfaceHitNode
+018765 ♦ SurfaceHitTree                     043519 ♣ Test-Above                         046704 ♣ Test-Alike
+068876 ♣ Test-AnyArray                      051082 ♣ Test-ArrayClass                    045817 ♣ Test-ArrayOf
+053868 ♣ Test-Asked                         023802 ♣ Test-AstAdmitted                   022856 ♣ Test-AttributeClass
+044571 ♣ Test-Begins                        047068 ♣ Test-Below                         051149 ♣ Test-Better
+064868 ♣ Test-Block                         057971 ♣ Test-Box                           047925 ♣ Test-Caught
+047997 ♣ Test-Cell                          057069 ♣ Test-Compiled                      068477 ♣ Test-Curve
+043352 ♣ Test-Decimal                       041393 ♣ Test-Definition                    064875 ♣ Test-Delegate
+071436 ♣ Test-DelegateClass                 052027 ♣ Test-Derived                       040732 ♣ Test-Digit
+066569 ♣ Test-Door                          020416 ♣ Test-DriveRooted                   045399 ♣ Test-Early
+058232 ♣ Test-Enum                          045097 ♣ Test-EnumNumber                    041860 ♣ Test-Exception
+067083 ♣ Test-FaceMember                    056719 ♣ Test-FileName                      067743 ♣ Test-Filled
+051322 ♣ Test-Fits                          051047 ♣ Test-Flat                          073289 ♣ Test-Front
+070019 ♣ Test-Fulfils                       069326 ♣ Test-Grid                          057644 ♣ Test-Held
+067029 ♣ Test-Hidden                        064926 ♣ Test-Inferred                      064975 ♣ Test-InferredParts
+046678 ♣ Test-Interface                     070041 ♣ Test-Is                            052478 ♣ Test-Keyed
+044121 ♣ Test-Keyword                       047103 ♣ Test-Known                         059445 ♣ Test-Lasting
+049816 ♣ Test-Leaving                       040738 ♣ Test-Letter                        043814 ♣ Test-List
+046732 ♣ Test-ListType                      051568 ♣ Test-Longer                        063264 ♣ Test-LooseFits
+058560 ♣ Test-LooseList                     058519 ♣ Test-LooseNumber                   063415 ♣ Test-LooseSame
+063372 ♣ Test-LooseTrue                     059179 ♣ Test-Lower                         075202 ♣ Test-LoweredAssembly
+041345 ♣ Test-Mark                          046686 ♣ Test-Meets                         070133 ♣ Test-MirrorIs
+066950 ♣ Test-Missing                       048414 ♣ Test-Names                         045422 ♣ Test-Near
+046502 ♣ Test-Number                        046717 ♣ Test-Object                        047124 ♣ Test-Open
+064255 ♣ Test-OpenType                      048809 ♣ Test-Options                       067544 ♣ Test-Own
+053389 ♣ Test-Owner                         050741 ♣ Test-Pattern                       041483 ♣ Test-Phase
+069091 ♣ Test-Place                         057129 ♣ Test-Plain                         046488 ♣ Test-Point
+021498 ♣ Test-PscCandidateGuard             075801 ♣ Test-PscCoffResolvedName           021785 ♣ Test-PscConformanceInputs
+021775 ♣ Test-PscConformanceResources       026782 ♣ Test-PscCtsConversionReachable     026277 ♣ Test-PscDynamicMemberTarget
+024840 ♣ Test-PscExactOutputConstruction    074719 ♣ Test-PscHexagonHalf                023276 ♣ Test-PscHexagonLoop
+074704 ♣ Test-PscHexagonShort               037672 ♣ Test-PscHoldsReferences            023585 ♣ Test-PscInline
+023490 ♣ Test-PscInlineMethod               039438 ♣ Test-PscNativeAssignable           037625 ♣ Test-PscNativeCollection
+040244 ♣ Test-PscNativeEdge                 037626 ♣ Test-PscNativeEnum                 039446 ♣ Test-PscNativeInstance
+037645 ♣ Test-PscNativePlainConstructor     023148 ♣ Test-PscNativeProgram              037627 ♣ Test-PscNativeScalar
+040177 ♣ Test-PscNativeTextBlank            040191 ♣ Test-PscNativeTextEmpty            039214 ♣ Test-PscNativeTextEnd
+038984 ♣ Test-PscNativeTextEqual            040089 ♣ Test-PscNativeTextMap              040004 ♣ Test-PscNativeTextSame
+039202 ♣ Test-PscNativeTextStart            037639 ♣ Test-PscNativeType                 027753 ♣ Test-PscNullableNumber
+025412 ♣ Test-PscProgramEntry               023336 ♣ Test-PscProgramMetadata            073902 ♣ Test-PscReaches
+021804 ♣ Test-PscResourceInventory          027733 ♣ Test-PscSinglePipelineBranches     024848 ♣ Test-PscStaticOutputOrigin
+026282 ♣ Test-PscStrictMode                 001256 ♣ Test-PscTemporaryPath              023554 ♣ Test-PscTypedArrayAssignment
+024605 ♣ Test-PscWrittenWhole               038282 ♣ Test-PscX64Assignable              074341 ♣ Test-PscX64EdgeBytes
+074358 ♣ Test-PscX64LeafAbi                 026252 ♣ Test-PSObjectView                  058012 ♣ Test-Pure
+020704 ♣ Test-QualifiedReceiver             046477 ♣ Test-Quotient                      051580 ♣ Test-Reaching
+058247 ♣ Test-Reference                     071978 ♣ Test-Refers                        065075 ♣ Test-RestOfAll
+051126 ♣ Test-Rival                         057076 ♣ Test-Room                          057634 ♣ Test-SameContract
+041700 ♣ Test-SameGiven                     067072 ♣ Test-SameGivens                    065451 ♣ Test-SameShape
+064375 ♣ Test-SameSign                      046740 ♣ Test-SameType                      040837 ♣ Test-Scope
+025420 ♣ Test-ScriptFunctionMember          054096 ♣ Test-Seen                          070331 ♣ Test-Self
+045411 ♣ Test-Sets                          045496 ♣ Test-Settled                       046803 ♣ Test-Signed
+022676 ♣ Test-SmaGraph                      021251 ♣ Test-SmaGuard 🔒                   046809 ♣ Test-Small
+068884 ♣ Test-Stands                        044591 ♣ Test-Statements                    048699 ♣ Test-Stopping
+046862 ♣ Test-Struct                        053618 ♣ Test-Sum                           047093 ♣ Test-Sure
+051137 ♣ Test-Takes                         073378 ♣ Test-Threads                       059636 ♣ Test-TreePlain
+070002 ♣ Test-Truly                         046724 ♣ Test-Type                          043821 ♣ Test-TypeAlone
+060591 ♣ Test-Unfilled                      043215 ♣ Test-Unknown                       046815 ♣ Test-Unsigned
+069978 ♣ Test-Varies                        046748 ♣ Test-Void                          052390 ♣ Test-Walked
+052384 ♣ Test-Walker                        049543 ♣ Test-Whole                         059240 ♣ Test-Wild
+041330 ♣ Test-Word                          024368 ♣ Use-DeclarationScope               068863 ♣ Use-Value
+073370 ♣ Wait-Input                         039603 ♣ Wait-PscNativeObject               039589 ♣ Wait-PscNativeTime
+075991 ♣ Write-CoffImage                    057600 ♣ Write-Fault                        030503 ♣ Write-IlArgumentLoad
+030517 ♣ Write-IlArgumentStore              030555 ♣ Write-IlArrayLoad                  030569 ♣ Write-IlArrayStore
+030787 ♣ Write-IlAssign                     030583 ♣ Write-IlConstant                   030683 ♣ Write-IlConversion
+030772 ♣ Write-IlDiscarded                  030858 ♣ Write-IlExpression                 031370 ♣ Write-IlFieldDataArray
+030492 ♣ Write-IlInstanceCall               030525 ♣ Write-IlLocalLoad                  030540 ♣ Write-IlLocalStore
+031394 ♣ Write-IlMethodBody                 030434 ♣ Write-IlReceiver                   030842 ♣ Write-IlStoredValue
+059085 ♣ Write-Item                         057190 ♣ Write-Items                        054322 ♣ Write-Literal
+063655 ♣ Write-Loose                        074472 ♣ Write-PscAcquiredCil               038155 ♣ Write-PscIrEdge
+039058 ♣ Write-PscNativeBytes               040245 ♣ Write-PscNativeCode                039227 ♣ Write-PscNativeFailure
+039565 ♣ Write-PscNativeInt                 039041 ♣ Write-PscNativeLine                039571 ♣ Write-PscNativeLong
+039046 ♣ Write-PscNativePart                039005 ♣ Write-PscNativeText                020330 ♣ Write-PscRuntimeSelectionRecord
+038160 ♣ Write-PscScalarIr                  001376 ♣ Write-PscSourceTree                074312 ♣ Write-PscWindowsX64Program
+024256 ♣ Write-ThrowBody                    057916 ♣ Write-Value
 #>
 
 <#
@@ -8951,6 +9006,8 @@ class ScriptTypeContract {
     [int] $OddBytes
     [decimal[]] $EnumValues
     [string] $Name
+    # Where a list of definitions had it the last time. See Find-Contract.
+    hidden [int] $Near
     [string] $Source
     [ScriptTypeMember[]] $Members
     [string[]] $BaseTypes
@@ -12681,6 +12738,55 @@ class ScriptThreads{
     # The number that the next thread gets.
     [int]$Next
 }
+class ScriptMemberHandle{
+    # What stands behind the handle of a method or a field that .NET's reflection holds: its class, which one it is there, and the
+    # types that stand for its own parameters.
+    [ScriptTaken]$Class
+    [int]$At
+    [bool]$Field
+    [ScriptTypeReference[]]$Given
+    [long]$Place
+    # The object that holds the code of a method that .NET writes while it runs, or 0, and the place of its function, from 1.
+    [long]$Resolver
+    [int]$Function
+    # The place, from 1, of a function that calls it with values that stand in memory, and where they stand.
+    [int]$Caller
+    [long]$Values
+}
+class ScriptSignCursor{
+    # Where the reading of a signature in memory has come to, and where it ends.
+    [long]$At
+    [long]$End
+}
+class ScriptMirror{
+    # A type that no value here has, but reflection speaks of: a reference to another one, an address of one, the parameter of a class
+    # or of a method, a class whose parameters nobody has filled in, or one that is made from any of these.
+    [string]$Form
+    [ScriptTypeReference]$Of
+    [ScriptAssembly]$From
+    [int]$Row
+    [int]$Method
+    [int]$Index
+    [ScriptTypeReference[]]$Given
+}
+class ScriptTreeGoal{
+    # Where a jump in a tree goes: the label, and the variable that has the value it brings, or -1.
+    [int]$Label
+    [int]$Holds
+}
+class ScriptTree{
+    # An expression tree of .NET while its code is made: what the code goes to, the variables by the objects that name them, and the goals
+    # of its jumps.
+    [ScriptShell]$Shell
+    [ScriptDraft]$Draft
+    [ScriptScope]$Scope
+    [ScriptNode]$Node
+    [ScriptStack]$Stack
+    [Collections.Generic.Dictionary[long,int]]$Names
+    [Collections.Generic.Dictionary[long,ScriptTreeGoal]]$Goals
+    # Something in it is not known here.
+    [bool]$Strange
+}
 class ScriptLoose{
     # What stands behind [object] while an operator looks at it: a number with its bits, a text, or neither.
     static [ScriptShell]$Shell
@@ -12714,6 +12820,25 @@ class ScriptLoose{
     # The objects that stand for types, by the numbers of the types.
     static [Collections.Generic.Dictionary[int,long]]$TypeObjects
     static [Collections.Generic.Dictionary[long,int]]$TypesThere
+    # The handles of members that reflection has, by what they mean and by where they stand.
+    static [Collections.Generic.List[ScriptMemberHandle]]$Members
+    # What was asked about a type or a member before, with its answer. See Add-Remembered.
+    static [long]$Remembered
+    static [string[]]$AskNames
+    # Which class of the library for trees each definition is, and where its members stand. See Get-TreeForm.
+    static [Collections.Generic.Dictionary[int,int]]$TreeForms
+    static [Collections.Generic.Dictionary[int,int]]$TreePlaces
+    # What reflection shows of object.
+    static [ScriptTaken]$Root
+    static [Collections.Generic.Dictionary[string,int]]$MemberKeys
+    static [Collections.Generic.Dictionary[long,int]]$MembersThere
+    # Types that only reflection speaks of, by the number of their definition.
+    static [Collections.Generic.Dictionary[int,ScriptMirror]]$Shapes
+    static [Collections.Generic.Dictionary[string,int]]$ShapeKeys
+    # Names and signatures as the metadata has them, copied to where they stay.
+    static [Collections.Generic.Dictionary[string,long]]$Copies
+    # Where a method that asks the runtime puts what it is given, and finds the answer.
+    static [long]$Asks
     # The kind of number, the kind of a text, NoReferent for nothing, or Source for whatever else.
     [ScriptTypeReferenceKind]$Kind
     [long]$Bits
@@ -12782,6 +12907,8 @@ class ScriptAssembly{
     [bool]$Core
     # The object that stands for it as a module, or 0.
     [long]$Module
+    # And as an assembly, or 0.
+    [long]$Object
     # Which assembly it sends on to for a type, once somebody asked, and the names of assemblies that were looked for beside it.
     [Collections.Generic.Dictionary[string,string]]$Forwards
     [Collections.Generic.List[string]]$Asked
@@ -12850,6 +12977,16 @@ class ScriptScope{
     [ScriptTypeReference[]]$Given
     # Whether the body gives the bare result of a method that may wait. See Add-AsideBody.
     [bool]$Aside
+    # Where the code of a method comes from that .NET wrote while it runs. Its tokens count what stands in a list there.
+    [long]$Resolver
+    # The same for code that is written here: what each token means. See Get-CallingCode.
+    [Collections.Generic.List[ScriptScope]]$Means
+    # Its regions, eight numbers for each. See Get-Regions.
+    [int[]]$Guards
+    # What such a token means, for the one instruction that has it.
+    [ScriptMemberHandle]$Meant
+    [ScriptTypeReference]$MeantType
+    [string]$MeantText
 }
 class ScriptFound{
     # What a token means: a field or a method, how far it stands behind the first of its class.
@@ -12898,6 +13035,8 @@ class ScriptStack{
     [int]$Token
     # The method that such a call means when the type already says which, counted from 1.
     [int]$Means
+    # Whether .NET wrote this code while it runs. That says nothing where it takes an object for one of another class.
+    [bool]$Trusted
 }
 class ScriptSite{
     # A place in compiled code that asks an object for a member by its name, where the class of the object is known only when the
@@ -42189,8 +42328,19 @@ class PscNativeModuleDefinition{
     [PscNativeHandle]$Name
     [PscNativeHandle]$Mvid
 }
+class PscNativeVersion{
+    [int]$Major
+    [int]$Minor
+    [int]$Build
+    [int]$Revision
+}
 class PscNativeAssemblyDefinition{
     [PscNativeHandle]$Name
+    [PscNativeHandle]$Culture
+    [PscNativeHandle]$PublicKey
+    [int]$Flags
+    [int]$HashAlgorithm
+    [PscNativeVersion]$Version
 }
 class PscNativeStandaloneSignature{
     [PscNativeHandle]$Signature
@@ -42206,6 +42356,40 @@ class PscNativeMethodImplementation{
     [PscNativeHandle]$Type
     [PscNativeHandle]$MethodBody
     [PscNativeHandle]$MethodDeclaration
+}
+class PscNativePropertyDefinition{
+    hidden [PscNativeMetadataReader]$Reader
+    hidden [int]$Row
+    [int]$Attributes
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Signature
+    [PscNativePropertyAccessors] GetAccessors(){
+        [PscNativePropertyAccessors]$two=[PscNativePropertyAccessors]::new()
+        $two.Setter=$this.Reader.Means(1,($this.Row -shl 1) -bor 1);$two.Getter=$this.Reader.Means(2,($this.Row -shl 1) -bor 1)
+        return $two
+    }
+    [PscNativeHandle] GetDefaultValue(){return [PscNativeHandle]::new([PscNativeHandleKind]::Constant,$this.Reader.Find(11,1,($this.Row -shl 2) -bor 2))}
+}
+class PscNativePropertyAccessors{
+    [PscNativeHandle]$Getter
+    [PscNativeHandle]$Setter
+}
+class PscNativeEventDefinition{
+    hidden [PscNativeMetadataReader]$Reader
+    hidden [int]$Row
+    [int]$Attributes
+    [PscNativeHandle]$Name
+    [PscNativeHandle]$Type
+    [PscNativeEventAccessors] GetAccessors(){
+        [PscNativeEventAccessors]$three=[PscNativeEventAccessors]::new()
+        $three.Adder=$this.Reader.Means(8,$this.Row -shl 1);$three.Remover=$this.Reader.Means(16,$this.Row -shl 1);$three.Raiser=$this.Reader.Means(32,$this.Row -shl 1)
+        return $three
+    }
+}
+class PscNativeEventAccessors{
+    [PscNativeHandle]$Adder
+    [PscNativeHandle]$Remover
+    [PscNativeHandle]$Raiser
 }
 class PscNativeInterfaceImplementation{
     [PscNativeHandle]$Interface
@@ -42347,6 +42531,13 @@ class PscNativeTypeDefinition{
     }
     [PscNativeHandle[]] GetCustomAttributes(){return $this.Reader.Those(12,0,($this.Row -shl 5) -bor 3)}
     [PscNativeHandle[]] GetFields(){return $this.Reader.Members(4,$this.Row)}
+    [PscNativeHandle[]] GetProperties(){return $this.Reader.Listed(21,23,$this.Row)}
+    [PscNativeHandle[]] GetEvents(){return $this.Reader.Listed(18,20,$this.Row)}
+    [PscNativeHandle[]] GetNestedTypes(){
+        [PscNativeHandle[]]$all=$this.Reader.Those(41,1,$this.Row)
+        for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=[PscNativeHandle]::new([PscNativeHandleKind]::TypeDefinition,$this.Reader.Cell(41,$all[$i].Row,0))}
+        return $all
+    }
     [PscNativeHandle[]] GetMethods(){return $this.Reader.Members(6,$this.Row)}
     [PscNativeHandle[]] GetInterfaceImplementations(){return $this.Reader.Those(9,0,$this.Row)}
     [PscNativeHandle[]] GetMethodImplementations(){return $this.Reader.Those(25,0,$this.Row)}
@@ -42541,6 +42732,45 @@ class PscNativeMetadataReader{
         for([int]$i=0;$i -lt $count;$i++){$all[$i]=[PscNativeHandle]::new($table,$from+$i)}
         return $all
     }
+    hidden [PscNativeHandle[]] Listed([int]$map,[int]$table,[int]$type){
+        # The properties or the events of a type stand behind a row of their own, up to where those of the next one start.
+        [int]$at=$this.Find($map,0,$type)
+        if($at -eq 0){return [PscNativeHandle[]]::new(0)}
+        [int]$from=$this.Cell($map,$at,1)
+        [int]$to=$this.Rows[$table]+1
+        if($at -lt $this.Rows[$map]){$to=$this.Cell($map,$at+1,1)}
+        [PscNativeHandle[]]$all=[PscNativeHandle[]]::new($to-$from)
+        for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=[PscNativeHandle]::new($table,$from+$i)}
+        return $all
+    }
+    hidden [PscNativeHandle] Means([int]$sense,[int]$of){
+        # The method that does this for a property or an event.
+        foreach($one in $this.Those(24,2,$of)){if(($this.Cell(24,$one.Row,0) -band $sense) -ne 0){return [PscNativeHandle]::new([PscNativeHandleKind]::MethodDefinition,$this.Cell(24,$one.Row,1))}}
+        return [PscNativeHandle]::new([PscNativeHandleKind]::MethodDefinition,0)
+    }
+    [PscNativePropertyDefinition] GetPropertyDefinition([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,23)
+        [PscNativePropertyDefinition]$made=[PscNativePropertyDefinition]::new()
+        $made.Reader=$this;$made.Row=$row
+        $made.Attributes=$this.Cell(23,$row,0);$made.Name=$this.Refer(23,$row,1);$made.Signature=$this.Refer(23,$row,2)
+        return $made
+    }
+    [PscNativeEventDefinition] GetEventDefinition([PscNativeHandle]$handle){
+        [int]$row=$this.Open($handle,20)
+        [PscNativeEventDefinition]$made=[PscNativeEventDefinition]::new()
+        $made.Reader=$this;$made.Row=$row
+        $made.Attributes=$this.Cell(20,$row,0);$made.Name=$this.Refer(20,$row,1);$made.Type=$this.Refer(20,$row,2)
+        return $made
+    }
+    [PscNativeHandle[]] GetCustomAttributes([PscNativeHandle]$handle){
+        # The number that a table has among those that may carry an attribute.
+        [string]$marked='c506040102080900000E1714111A1B20232627282A2C2B'
+        [string]$digits='0123456789ABCDEF'
+        for([int]$i=2;$i -lt $marked.Length;$i=$i+2){
+            if([int]$marked[$i] -eq [int]$digits[[int]$handle.Kind -shr 4] -and [int]$marked[$i+1] -eq [int]$digits[[int]$handle.Kind -band 15]){return $this.Those(12,0,($handle.Row -shl 5) -bor (($i-2) -shr 1))}
+        }
+        return [PscNativeHandle[]]::new(0)
+    }
     hidden [PscNativeHandle] Owner([int]$table,[int]$row){
         # The last type whose members start at or before this one.
         [int]$low=1
@@ -42586,7 +42816,9 @@ class PscNativeMetadataReader{
     }
     [PscNativeAssemblyDefinition] GetAssemblyDefinition(){
         [PscNativeAssemblyDefinition]$made=[PscNativeAssemblyDefinition]::new()
-        $made.Name=$this.Refer(32,1,7)
+        $made.Name=$this.Refer(32,1,7);$made.Culture=$this.Refer(32,1,8);$made.PublicKey=$this.Refer(32,1,6)
+        $made.HashAlgorithm=$this.Cell(32,1,0);$made.Flags=$this.Cell(32,1,5);$made.Version=[PscNativeVersion]::new()
+        $made.Version.Major=$this.Cell(32,1,1);$made.Version.Minor=$this.Cell(32,1,2);$made.Version.Build=$this.Cell(32,1,3);$made.Version.Revision=$this.Cell(32,1,4)
         return $made
     }
     [PscNativeTypeReference] GetTypeReference([PscNativeHandle]$handle){
@@ -46335,6 +46567,15 @@ function Add-Primitive{
     }
     $null=Add-Step $draft 'load64-stack' 1 0 0L 2 ($base+1)
     if($node.Name -eq 'Read-Unit'){$null=Add-Step $draft 'load16-element' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::I32)}
+    if($node.Name -eq 'Read-Units' -or $node.Name -eq 'Write-Units'){
+        # Four units at once, wherever the first of them stands.
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        if($node.Name -eq 'Read-Units'){$null=Add-Memory $draft 'load64-base' 0 0 16;return New-Type ([ScriptTypeReferenceKind]::I64)}
+        $null=Add-Step $draft 'load64-stack' 2 0 0L 2 ($base+2)
+        $null=Add-Memory $draft 'store64-base' 2 0 16
+        return New-Type ([ScriptTypeReferenceKind]::I32)
+    }
     if($node.Name -eq 'Write-Out'){
         $null=Add-Step $draft 'mov64' 6 0 0L 0 0
         $null=Add-Step $draft 'mov64' 2 1 0L 0 0
@@ -46788,7 +47029,11 @@ function Find-Contract{
     # The place of the class with this contract, or -1.
     [OutputType([int])]
     param([ScriptDefinition[]]$definitions,[int]$count,[ScriptTypeContract]$contract)
-    for([int]$i=0;$i -lt $count;$i++){if([object]::ReferenceEquals($definitions[$i].Type.Definition,$contract)){return $i}}
+    if($null -eq $contract){return -1}
+    # Most are asked for again and again, and stand where they stood.
+    [int]$near=$contract.Near
+    if($near -lt $count){if([object]::ReferenceEquals($definitions[$near].Type.Definition,$contract)){return $near}}
+    for([int]$i=0;$i -lt $count;$i++){if([object]::ReferenceEquals($definitions[$i].Type.Definition,$contract)){$contract.Near=$i;return $i}}
     return -1
 }
 
@@ -49200,6 +49445,39 @@ function Add-ForEach{
     return Add-Step $draft 'label' 0 0 0L 4 $leave
 }
 
+function Add-Apart{
+    # Most texts that are compared with one that stands in the source differ from it in the first letter. When both of these are
+    # plain, that is the answer, and nothing else has to look. The text to compare is in rsi.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$work,[int]$done)
+    if($node.Second.Form -cne 'Text' -or $null -eq $node.Second.Name){return 0}
+    if($node.Second.Name.Length -eq 0){return 0}
+    [int]$first=[int]$node.Second.Name[0]
+    if($first -lt 33 -or $first -gt 126){return 0}
+    [int]$slow=New-Label $draft
+    $null=Add-Step $draft 'mov64' 0 6 0L 0 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $slow
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    $null=Add-Step $draft 'load16-element' 0 0 0L 0 0
+    $null=Add-Step $draft 'cmp32-imm' 0 0 ([long]$first) 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $slow
+    [int]$small=$first -bor 32
+    if($work -eq 1 -and $small -gt 96 -and $small -lt 123){
+        # Either case of the same letter.
+        $null=Add-Step $draft 'cmp32-imm' 0 0 ([long]($first -bxor 32)) 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $slow
+    }
+    $null=Add-Step $draft 'cmp32-imm' 0 0 33L 0 0
+    $null=Add-Step $draft 'jl' 0 0 0L 5 $slow
+    $null=Add-Step $draft 'cmp32-imm' 0 0 126L 0 0
+    $null=Add-Step $draft 'jg' 0 0 0L 5 $slow
+    [long]$answer=0L
+    if($node.Name -ceq 'ne' -or $node.Name -ceq 'cne'){$answer=1L}
+    $null=Add-Constant $draft 0 $answer
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    return Add-Step $draft 'label' 0 0 0L 4 $slow
+}
 function Add-TextBinary{
     # An operator whose left side is text. That text is in rax.
     [OutputType([ScriptTypeReference])]
@@ -49219,6 +49497,8 @@ function Add-TextBinary{
     [int]$work=1
     if($name -ceq 'ceq' -or $name -ceq 'cne'){$work=2}
     [int]$leave=Add-Exit $draft 6 $node
+    [int]$done=New-Label $draft
+    $null=Add-Apart $draft $node $work $done
     $null=Add-Service $draft $work $draft.Shell.NumberEntry
     $null=Add-Step $draft 'cmp32-imm' 0 0 2L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $leave
@@ -49226,6 +49506,7 @@ function Add-TextBinary{
         $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
         $null=Add-Step $draft 'eor32' 0 1 0L 0 0
     }
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
     return New-Type ([ScriptTypeReferenceKind]::Bool)
 }
 
@@ -51257,6 +51538,15 @@ function Get-CoreClass{
     if($found -eq 0){return $null}
     return $shell.Definitions[$found-1].Type
 }
+function Add-WhoseQuick{
+    # The type of the object in rax, when one of its kind was asked for that before. Its first word says what kind it is.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$known)
+    $null=Add-Memory $draft 'load64-base' 0 0 0
+    $null=Add-Constant $draft 1 32L
+    $null=Add-Step $draft 'shr64-cl' 0 0 0L 0 0
+    return Add-Remembered $draft 0 $known
+}
 function Add-GetType{
     # The object of .NET that stands for the type of what is in rax.
     [OutputType([ScriptTypeReference])]
@@ -51268,7 +51558,10 @@ function Add-GetType{
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
     [int]$kept=Keep-Value $draft
+    [int]$known=New-Label $draft
+    $null=Add-WhoseQuick $draft $known
     $null=Add-ObjectWork $draft $node 'whose' $kept (-1) (-1)
+    $null=Add-Step $draft 'label' 0 0 0L 4 $known
     $draft.Depth=$base
     return Get-CoreClass $draft.Shell 'System.RuntimeType'
 }
@@ -51882,7 +52175,7 @@ function Add-Call{
     $draft.Direct=$false;$draft.Raw=$false
     if($node.Name -eq 'Write-Host'){return Set-DraftFault $draft $node 'Write-Host gives no value.'}
     [ScriptShell]$shell=$draft.Shell
-    if($shell.Support){if($node.Name -eq 'New-Text' -or $node.Name -eq 'Read-Unit' -or $node.Name -eq 'Write-Unit' -or $node.Name -eq 'Write-Byte' -or $node.Name -eq 'Write-Out'){return Add-Primitive $draft $node}}
+    if($shell.Support){if($node.Name -eq 'New-Text' -or $node.Name -eq 'Read-Unit' -or $node.Name -eq 'Write-Unit' -or $node.Name -eq 'Read-Units' -or $node.Name -eq 'Write-Units' -or $node.Name -eq 'Write-Byte' -or $node.Name -eq 'Write-Out'){return Add-Primitive $draft $node}}
     if($null -ne $shell.Sources -and ($node.Name -eq 'Get-PscNativeEntry' -or $node.Name -eq 'Get-PscNativeSource')){
         [ScriptNode]$word=$null
         if($null -ne $node.First){$word=$node.First.First}
@@ -53160,7 +53453,7 @@ function Set-Later{
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
     [int]$count=$draft.Count
-    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count);$webs.Wants=[int[]]::new($draft.LabelCount+1)
+    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count)
     [int]$set=0
     [int]$before=0
     for([int]$k=0;$k -lt $count;$k++){
@@ -53179,6 +53472,17 @@ function Set-Later{
         $webs.Touched[$k]=$mask
         $before=$place
     }
+    return Set-After $draft $first $webs
+}
+
+function Set-After{
+    # What a later step still needs, from the last step to the first. Only a jump back asks a label that has not been seen
+    # yet, so only a loop takes another turn.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    $webs.Wants=[int[]]::new($draft.LabelCount+1)
+    [int[]]$asked=[int[]]::new($draft.LabelCount+1)
     [bool]$changed=$true
     while($changed){
         $changed=$false
@@ -53188,8 +53492,8 @@ function Set-Later{
             if($i -ge $count){$i=$i-$count}
             [int]$place=$draft.Place[$i]
             [int]$label=$draft.Target[$i]
-            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;$changed=$true}
-            if($place -eq 5){if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
+            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;if($asked[$label] -ne 0){$changed=$true}}
+            if($place -eq 5){$asked[$label]=1;if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
             $webs.After[$k]=$held
             [int]$touched=$webs.Touched[$k]
             $held=$held -band (-1-($touched -shr 16)) -bor ($touched -band 65535)
@@ -53207,32 +53511,67 @@ function Skip-Step{
     return 0
 }
 
+function Find-Flip{
+    # Whether 1 becomes 0 and 0 becomes 1 from this step on: the last of its two steps, or -1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$at,[int]$end)
+    [PscNativeInstruction]$one=$draft.Steps[$at]
+    if($draft.Place[$at] -ne 0 -or $one.Imm -ne 1L -or $one.Dst -ne 1 -or -not ($one.Op -ceq 'movimm32')){return -1}
+    [int]$flip=Find-Live $draft ($at+1) $end
+    if($flip -lt 0){return -1}
+    if($draft.Place[$flip] -ne 0 -or -not ($draft.Steps[$flip].Op -ceq 'eor32')){return -1}
+    return $flip
+}
 function Join-Tests{
-    # A comparison that only decides a jump decides it without a value in between.
+    # A comparison that only decides a jump decides it without a value in between, and an answer that is turned round for a
+    # jump turns the jump.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
     [int]$count=$draft.Count
-    for([int]$k=0;$k+3 -lt $count;$k++){
+    for([int]$k=0;$k+2 -lt $count;$k++){
         [int]$i=$k+$first
         if($i -ge $count){$i=$i-$count}
-        if($i+3 -ge $count){continue}
-        if(-not ($draft.Steps[$i+1].Op -ceq 'movzx-eax-al')){continue}
+        if($draft.Place[$i] -ne 0){continue}
         [string]$set=$draft.Steps[$i].Op
-        [PscNativeInstruction]$test=$draft.Steps[$i+2]
-        if(-not ($test.Op -ceq 'test64') -or $test.Reg -ne 0 -or $draft.Place[$i+3] -ne 5){continue}
-        [PscNativeInstruction]$jump=$draft.Steps[$i+3]
+        [int]$end=$count
+        if($i -lt $first){$end=$first}
+        [int]$turn=Find-Flip $draft $i $end
+        [bool]$bare=$turn -ge 0
+        [int]$at=$turn
+        if(-not $bare){
+            if(-not $set.EndsWith('-al',[StringComparison]::Ordinal)){continue}
+            $at=Find-Live $draft ($i+1) $end
+            if($at -lt 0){continue}
+            if(-not ($draft.Steps[$at].Op -ceq 'movzx-eax-al')){continue}
+            [int]$after=Find-Live $draft ($at+1) $end
+            if($after -lt 0){continue}
+            $turn=Find-Flip $draft $after $end
+            if($turn -ge 0){$at=$turn}
+        }
+        [int]$test=Find-Live $draft ($at+1) $end
+        if($test -lt 0){continue}
+        if(-not (Test-Asked $draft $test)){continue}
+        [int]$last=Find-Live $draft ($test+1) $end
+        if($last -lt 0){continue}
+        [PscNativeInstruction]$jump=$draft.Steps[$last]
         [bool]$zero=$jump.Op -ceq 'jz'
-        if(-not $zero -and -not ($jump.Op -ceq 'jnz')){continue}
+        if($draft.Place[$last] -ne 5 -or (-not $zero -and -not ($jump.Op -ceq 'jnz'))){continue}
+        # Whoever arrives there could still use the answer, or the number that turned it.
+        [int]$where=$last-$first
+        if($where -lt 0){$where=$where+$count}
+        [int]$used=1
+        if($turn -ge 0){$zero=-not $zero;$used=3}
+        if(($webs.After[$where] -band $used) -ne 0){continue}
         [string]$op=''
         if($set -ceq 'setl-al'){$op='jl';if($zero){$op='jge'}}
         if($set -ceq 'setg-al'){$op='jg';if($zero){$op='jle'}}
-        if($set -ceq 'sete-al'){$op='jz';if($zero){$op='jnz'}}
+        if($set -ceq 'sete-al' -or $bare){$op='jz';if($zero){$op='jnz'}}
         if($set -ceq 'setb-al'){$op='jb';if($zero){$op='jae'}}
         if($op.Length -eq 0){continue}
-        # Whoever arrives there could still use the answer.
-        if(($webs.After[$k+3] -band 1) -ne 0){continue}
+        # After a bare turn: jumping on nothing is jumping on not 1.
+        if($bare){$op='jnz';if($zero){$op='jz'}}
         $jump.Op=$op
-        for([int]$n=0;$n -lt 3;$n++){$null=Skip-Step $draft ($i+$n)}
+        for([int]$n=$i;$n -lt $last;$n++){if($n -ne $test -or -not $bare){$null=Skip-Step $draft $n;$webs.Touched[$k+$n-$i]=0}}
     }
     return 0
 }
@@ -53422,6 +53761,8 @@ function Get-Webs{
     [int[]]$from=[int[]]::new(256)
     [int[]]$to=[int[]]::new(256)
     [int[]]$joins=[int[]]::new(256)
+    # Only a jump back asks a label that has not been seen yet, so only a loop takes another turn.
+    [int[]]$asked=[int[]]::new($draft.LabelCount+1)
     [bool]$changed=$true
     while($changed){
         $changed=$false
@@ -53450,7 +53791,7 @@ function Get-Webs{
                     [int]$is=0
                     if($open[$n] -ge 0){$is=1}
                     $pieces[$row+$n]=$open[$n]
-                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;$changed=$true}
+                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;if($asked[$label] -ne 0){$changed=$true}}
                 }
                 continue
             }
@@ -53461,6 +53802,7 @@ function Get-Webs{
             if($place -eq 5){
                 [int]$goal=$draft.Target[$i]
                 [int]$line=$goal*$slots
+                $asked[$goal]=1
                 for([int]$n=0;$n -lt $slots;$n++){
                     if($webs.Needs[$line+$n] -ne 0){
                         if($open[$n] -lt 0){$open[$n]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
@@ -53523,6 +53865,82 @@ function Set-Order{
     return 0
 }
 
+function Test-Asked{
+    # Does this step only ask whether the first register holds nothing.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[int]$at)
+    if($draft.Place[$at] -ne 0){return $false}
+    [PscNativeInstruction]$step=$draft.Steps[$at]
+    return ($step.Op -ceq 'test64' -or $step.Op -ceq 'test32') -and $step.Reg -eq 0 -and $step.Src -eq 0
+}
+
+function Find-Live{
+    # The next step from this one on that is still there, or -1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$from,[int]$end)
+    for([int]$i=$from;$i -lt $end;$i++){if($draft.Place[$i] -ne 0){return $i};if(-not ($draft.Steps[$i].Op -ceq 'label')){return $i}}
+    return -1
+}
+
+function Join-Jumps{
+    # What -and and -or leave behind: a jump to where the same answer is asked again goes on to where that one leads.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first)
+    [int]$count=$draft.Count
+    # The jumps to each label, as a chain, and one that comes from elsewhere than such a question.
+    [int[]]$head=[int[]]::new($draft.LabelCount+1)
+    [int[]]$other=[int[]]::new($draft.LabelCount+1)
+    [int[]]$next=[int[]]::new($count+1)
+    [int]$before=-1
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$place=$draft.Place[$i]
+        if($place -eq 5){
+            [int]$label=$draft.Target[$i]
+            [bool]$asks=$false
+            if($before -ge 0){$asks=($draft.Steps[$i].Op -ceq 'jz' -or $draft.Steps[$i].Op -ceq 'jnz') -and (Test-Asked $draft $before)}
+            if($asks){$next[$i]=$head[$label];$head[$label]=$i+1}else{$other[$label]=1}
+        }
+        $before=$i
+    }
+    for([int]$i=0;$i -lt $count;$i++){
+        if($draft.Place[$i] -ne 4){continue}
+        [int]$label=$draft.Target[$i]
+        if($head[$label] -eq 0 -or $other[$label] -ne 0){continue}
+        [int]$end=$count
+        if($i -lt $first){$end=$first}
+        [int]$test=Find-Live $draft ($i+1) $end
+        if($test -lt 0){continue}
+        if(-not (Test-Asked $draft $test)){continue}
+        [int]$jump=Find-Live $draft ($test+1) $end
+        if($jump -lt 0){continue}
+        if($draft.Place[$jump] -ne 5){continue}
+        [string]$way=$draft.Steps[$jump].Op
+        if(-not ($way -ceq 'jz' -or $way -ceq 'jnz')){continue}
+        [int]$goal=$draft.Target[$jump]
+        if($goal -eq $label){continue}
+        # The one with the same question leaves at once, the one with the opposite answer goes past both.
+        [int]$past=0
+        [int]$at=$head[$label]
+        while($at -ne 0){
+            [int]$from=$at-1
+            $at=$next[$from]
+            if($draft.Steps[$from].Op -ceq $way){$draft.Target[$from]=$goal;$next[$from]=$head[$goal];$head[$goal]=$from+1}
+            else{$next[$from]=$past;$past=$from+1}
+        }
+        $head[$label]=$past
+        [PscNativeInstruction]$mark=$draft.Steps[$i]
+        if($past -eq 0){$null=Skip-Step $draft $i;continue}
+        $draft.Steps[$i]=$draft.Steps[$test];$draft.Place[$i]=0;$draft.Target[$i]=0
+        $draft.Steps[$test]=$draft.Steps[$jump];$draft.Place[$test]=5;$draft.Target[$test]=$goal
+        $draft.Steps[$jump]=$mark;$draft.Place[$jump]=4;$draft.Target[$jump]=$label
+        # The jump stands elsewhere now, and was in the chain of its goal.
+        [int]$seen=$head[$goal]
+        [int]$last=-1
+        while($seen -ne 0 -and $seen -ne $jump+1){$last=$seen-1;$seen=$next[$last]}
+        if($seen -ne 0){$next[$test]=$next[$jump];if($last -lt 0){$head[$goal]=$test+1}else{$next[$last]=$test+1}}
+    }
+    return 0
+}
 function Set-Registers{
     # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
     # else needs it from its first step to its last.
@@ -53537,6 +53955,7 @@ function Set-Registers{
         if($draft.Place[$i] -eq 10 -or $draft.Place[$i] -eq 12){$tries=$true}
     }
     if($tries){return Add-Holds $draft $holds $leaves 7}
+    $null=Join-Jumps $draft $first
     [ScriptWebs]$webs=Get-Webs $draft $first
     [int]$pieces=$webs.Parent.Length
     if($pieces -eq 0){return 0}
@@ -53617,7 +54036,7 @@ function Set-Registers{
     }
     $null=Set-Later $draft $first $webs
     $null=Join-Tests $draft $first $webs
-    $null=Set-Later $draft $first $webs
+    $null=Set-After $draft $first $webs
     $null=Join-Moves $draft $first $webs
     for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){
         if($webs.Given[$n] -lt 0){continue}
@@ -58381,7 +58800,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers','inquire')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -58930,6 +59349,3430 @@ function Read-Fact{
     }
     return $number
 }
+function Get-RuntimeAsks{
+    # What .NET's own code asks its runtime, by class and method. One of the library QCall is known by the name it has there.
+    [OutputType([string[]])]
+    param()
+    [string[]]$names=[string[]]@('T:get_IsInterface','T:get_IsValueType','T:get_IsPrimitive','T:get_IsTruePrimitive','T:get_IsNullable','T:get_IsByRefLike','T:get_IsArray','T:get_HasInstantiation','T:get_IsGenericTypeDefinition','T:get_IsConstructedGenericType','T:get_ContainsGenericVariables','T:get_MultiDimensionalArrayRank','H:get_IsTypeDesc','Q:TypeHandle_GetCorElementType','N:GetValue','B:Box','B:Box_Nullable','Q:ReflectionInvocation_RunClassConstructor','starts','T:get_IsCollectible','Q:RuntimeFieldHandle_GetValue','Q:RuntimeFieldHandle_SetValue','Y:GetParentType','Y:IsDelegate','R:GetRuntimeType','R:GetRuntimeTypeFromHandle','R:GetAssemblyIfExists','T:InstantiationArg0','M:GetLoaderAllocatorInternal','E:get_MethodDesc','Q:Delegate_CreateMethodInfo','A:GetManifestModule','A:GetIsDynamic','A:GetIsCollectible','A:GetTokenInternal','Q:AssemblyNative_GetExecutingAssembly','Q:AssemblyNative_GetEntryAssembly','Q:AssemblyNative_GetFullName','Q:AssemblyNative_GetSimpleName','Q:AssemblyNative_GetLocation','Q:AssemblyNative_GetLocale','Q:AssemblyNative_GetImageRuntimeVersion','Q:AssemblyNative_GetExportedTypes','Q:AssemblyNative_GetTypeCore','Q:AssemblyNative_GetTypeCoreIgnoreCase','Q:AssemblyNative_GetVersion','Q:AssemblyNative_GetFlags','Q:AssemblyNative_GetHashAlgorithm','Q:AssemblyNative_GetPublicKey','Q:AssemblyNative_GetModules','Q:AssemblyNative_InternalLoad','Q:AssemblyNative_GetManifestResourceNames','Q:RuntimeModule_GetTypes','Q:RuntimeModule_GetScopeName','Q:RuntimeModule_GetFullyQualifiedName','Q:ModuleHandle_GetModuleType','Q:ModuleHandle_GetToken','T:GetPrimitiveCorElementType','T:GetNumInstanceFieldBytes','T:get_HasDefaultConstructor',
+        'R:GetAttributes','R:GetToken','R:GetArrayRank','R:IsGenericVariable','R:GetGenericVariableIndex','R:ContainsGenericVariables','R:IsUnmanagedFunctionPointer','R:GetElementTypeHandle','R:GetFirstIntroducedMethod','R:GetNextIntroducedMethod','R:GetNumVirtuals','R:CompareCanonicalHandles','R:GetUtf8NameInternal',
+        'Q:RuntimeTypeHandle_InternalAlloc','Q:RuntimeTypeHandle_GetFields','Q:RuntimeTypeHandle_GetInterfaces','Q:RuntimeTypeHandle_GetDeclaringTypeHandle','Q:RuntimeTypeHandle_GetInstantiation','Q:RuntimeTypeHandle_GetGenericTypeDefinition','Q:RuntimeTypeHandle_Instantiate','Q:RuntimeTypeHandle_MakeArray','Q:RuntimeTypeHandle_MakeSZArray','Q:RuntimeTypeHandle_MakeByRef','Q:RuntimeTypeHandle_MakePointer','Q:RuntimeTypeHandle_ConstructName','Q:RuntimeTypeHandle_GetNumVirtualsAndStaticVirtuals','Q:RuntimeTypeHandle_GetMethodAt','Q:RuntimeTypeHandle_GetConstraints','Q:RuntimeTypeHandle_GetDeclaringMethodForGenericParameter','Q:RuntimeTypeHandle_GetDeclaringTypeHandleForGenericVariable','Q:RuntimeTypeHandle_IsVisible',
+        'M:GetAttributes','M:GetImplAttributes','M:GetMethodTable','M:GetSlot','M:GetMethodDef','M:GetUtf8NameInternal','M:HasMethodInstantiation','M:GetStubIfNeededInternal','M:GetMethodFromCanonical','M:IsGenericMethodDefinition','M:IsTypicalMethodDefinition','M:GetGenericParameterCount','M:IsDynamicMethod','M:IsConstructor','M:IsAsyncMethod','M:IsCollectible',
+        'Q:RuntimeMethodHandle_ConstructInstantiation','Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType','Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
+        'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
+        'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
+        'tree','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+    return ,$names
+}
+function Find-RuntimeAsk{
+    # Which of these a method is, or -1.
+    [OutputType([int])]
+    param([ScriptScope]$scope,[PscCliMethodDeclaration]$method)
+    [string]$short=''
+    switch($scope.Class.Definition.Name){
+        'System.Runtime.CompilerServices.MethodTable' {$short='T:'}
+        'System.Runtime.CompilerServices.TypeHandle' {$short='H:'}
+        'System.Runtime.CompilerServices.CastHelpers' {$short='B:'}
+        'System.Delegate' {$short='E:'}
+        'System.IRuntimeMethodInfo' {$short='N:'}
+        'System.IRuntimeFieldInfo' {$short='N:'}
+        'System.RuntimeType' {$short='Y:'}
+        'System.RuntimeTypeHandle' {$short='R:'}
+        'System.RuntimeMethodHandle' {$short='M:'}
+        'System.RuntimeFieldHandle' {$short='F:'}
+        'System.Reflection.RuntimeAssembly' {$short='A:'}
+        'System.Reflection.MetadataImport' {$short='I:'}
+        'System.Reflection.Emit.DynamicMethod' {$short='D:'}
+    }
+    if($null -ne $method.Cil){
+        # Some have CIL that reads what .NET keeps about its classes.
+        if($short -cne 'T:' -and $short -cne 'D:' -and $short -cne 'H:' -and $short -cne 'Y:' -and $short -cne 'N:' -and $short -cne 'B:' -and ($short -cne 'E:' -or ($method.Parameters.Length -ne 4 -and $method.Name -cne 'get_MethodDesc')) -and (($method.Name -cne 'GetRuntimeType' -and $method.Name -cne 'GetRuntimeTypeFromHandle') -or $method.Parameters.Length -ne 1)){return -1}
+        if($short -ceq 'H:' -and $method.Name -cne 'get_IsTypeDesc'){return -1}
+    }
+    elseif(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -ne 0){
+        [Reflection.Metadata.MetadataReader]$book=Get-Metadata $scope.Class.From
+        $import=$book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method.MetadataToken)).GetImport()
+        if($book.GetString($book.GetModuleReference($import.Module).Name) -cne 'QCall'){return -1}
+        $short='Q:'+$book.GetString($import.Name)
+    }
+    if($short.Length -eq 0){return -1}
+    if($short.Length -eq 2){$short=$short+$method.Name}
+    [string[]]$names=Get-RuntimeAsks
+    for([int]$i=0;$i -lt $names.Length;$i++){if($names[$i] -ceq $short){return $i}}
+    return -1
+}
+function Get-Memory{
+    # Where the answers stand that code finds again without asking: 4096 pairs of two longs, a question and what came back.
+    [OutputType([long])]
+    param([ScriptShell]$shell)
+    if([ScriptLoose]::Remembered -eq 0L){
+        # Its pairs start where the lowest 16 bits of an address are free.
+        [ScriptLoose]::Remembered=(Get-Place $shell ([long[]]::new(8194)))+16L
+        $shell.Stay=1
+    }
+    return [ScriptLoose]::Remembered
+}
+function Set-Remembered{
+    # Keep an answer that will never be another one. The thing asked about never goes away either.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[long]$thing,[int]$question,[long]$answer)
+    [long]$at=(Get-Memory $shell)+(($thing+592L*$question) -band 65520L)
+    $null=Write-PscNativeLong $at (1024L*$thing+$question)
+    $null=Write-PscNativeLong ($at+8L) $answer
+    return 0
+}
+function Add-Remembered{
+    # The answer in rax when this question about the thing in rax was answered before, and then on to $known. Otherwise it goes on here.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$question,[int]$known)
+    [int]$slow=New-Label $draft
+    $null=Add-Constant $draft 11 ([long]$question)
+    $null=Add-Constant $draft 1 10L
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'shl64-cl' 2 0 0L 0 0
+    $null=Add-Step $draft 'add64' 2 11 0L 0 0
+    $null=Add-Constant $draft 11 (592L*$question)
+    $null=Add-Step $draft 'add64' 0 11 0L 0 0
+    $null=Add-Step $draft 'and64-imm' 0 0 65520L 0 0
+    $null=Add-Constant $draft 11 (Get-Memory $draft.Shell)
+    $null=Add-Step $draft 'add64' 11 0 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 0 11 0
+    $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $slow
+    $null=Add-Memory $draft 'load64-base' 0 11 8
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $known
+    return Add-Step $draft 'label' 0 0 0L 4 $slow
+}
+function Test-Lasting{
+    # Whether a question of .NET to its runtime has one answer for a type or a member, for as long as that is there.
+    [OutputType([bool])]
+    param([string]$name)
+    if(Test-Front $name 'T:'){return $true}
+    return $name -cin 'H:get_IsTypeDesc','Q:TypeHandle_GetCorElementType','Y:GetParentType','Y:IsDelegate','R:GetAttributes','R:GetToken','R:GetArrayRank','R:IsGenericVariable','R:GetGenericVariableIndex','R:ContainsGenericVariables','R:GetElementTypeHandle','R:GetNumVirtuals','R:GetUtf8NameInternal','R:GetAssemblyIfExists','M:GetAttributes','M:GetMethodTable','M:GetSlot','M:GetMethodDef','M:GetUtf8NameInternal','M:HasMethodInstantiation','M:IsGenericMethodDefinition','M:GetGenericParameterCount','M:IsDynamicMethod','M:IsConstructor','M:IsAsyncMethod','F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:GetToken'
+}
+function Add-TreeFront{
+    # The method that compiles a tree asks for the code first.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptShell]$shell=$draft.Shell
+    if([ScriptLoose]::Asks -eq 0L){[ScriptLoose]::Asks=(Get-Place $shell ([long[]]::new(24)))+16L;$shell.Stay=1}
+    [string[]]$names=Get-RuntimeAsks
+    [int]$ask=0
+    while($names[$ask] -cne 'tree'){$ask++}
+    [int]$go=New-Label $draft
+    $null=Add-Variable $draft 'load64-stack' 0 0
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'store64-base' 0 11 8
+    $null=Add-Constant $draft 0 ([long]$ask)
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'store64-base' 0 11 0
+    $null=Add-ObjectWork $draft $node 'inquire' (-1) (-1) (-1)
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'load64-base' 0 11 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $go
+    $null=Add-Leaving $draft
+    return Add-Step $draft 'label' 0 0 0L 4 $go
+}
+function Get-TreeForm{
+    # Which kind of expression an object is, by a number, or 0.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[long]$thing)
+    if($thing -eq 0L){return 0}
+    [int]$kind=[int]((Read-PscNativeLong $thing) -shr 40)
+    if($null -eq [ScriptLoose]::TreeForms){
+        [ScriptLoose]::TreeForms=[Collections.Generic.Dictionary[int,int]]::new()
+        [ScriptLoose]::TreePlaces=[Collections.Generic.Dictionary[int,int]]::new()
+    }
+    if([ScriptLoose]::TreeForms.ContainsKey($kind)){return [ScriptLoose]::TreeForms[$kind]}
+    [string]$name=$shell.Definitions[$kind].Name
+    [int]$form=0
+    if(Test-Front $name 'System.Linq.Expressions.'){
+        [string]$short=Get-Before (Get-Part $name 24 ($name.Length-24)) '`'
+        $short=Get-Before $short '['
+        [string[]]$forms=[string[]]@('SimpleBinaryExpression','LogicalBinaryExpression','MethodBinaryExpression','ConstantExpression','TypedConstantExpression','ParameterExpression','TypedParameterExpression','PrimitiveParameterExpression','UnaryExpression','ConditionalExpression','FullConditionalExpression','FullConditionalExpressionWithType','FieldExpression','PropertyExpression','NewExpression','AssignBinaryExpression','TypeBinaryExpression','DefaultExpression','LoopExpression','GotoExpression','LabelExpression','Scope1','ScopeN','ScopeWithType','BlockN','NewArrayInitExpression','NewArrayBoundsExpression','MemberInitExpression','ListInitExpression','SwitchExpression')
+        for([int]$i=0;$i -lt $forms.Length;$i++){if($short -ceq $forms[$i]){$form=$i+1}}
+        # Those that differ in how many parts they have follow.
+        if(Test-Front $short 'MethodCallExpression'){$form=40}
+        if(Test-Front $short 'InstanceMethodCallExpression'){$form=41}
+        if($short -cin 'Block2','Block3','Block4','Block5'){$form=42}
+        if($short -ceq 'ListArgumentProvider'){$form=50}
+    }
+    [ScriptLoose]::TreeForms.Add($kind,$form)
+    return $form
+}
+function Read-TreePart{
+    # A member of such an object: an address, or a number of four bytes in the lower half. The numbers of the names are those of a list here.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$thing,[int]$part)
+    [int]$kind=[int]((Read-PscNativeLong $thing) -shr 40)
+    [int]$key=64*$kind+$part
+    [int]$at=0
+    if([ScriptLoose]::TreePlaces.ContainsKey($key)){$at=[ScriptLoose]::TreePlaces[$key]}
+    else{
+        [string[]]$names=[string[]]@('Left','Right','NodeType','Type','Value','Operand','Method','Test','IfTrue','_false','_field','Expression','_property','_instance','_arg0','_arg1','_arg2','_arg3','_arg4','_arguments','Constructor','_body','_par0','_par1','_par2','_parameters','_variables','_expressions','Body','BreakLabel','ContinueLabel','Target','DefaultValue','TypeOperand','_method','m_getterMethod','list','_items','Expressions','_provider','_conversion','NewExpression','Bindings','Initializers','Member','_expression','AddMethod','Arguments','SwitchValue','Cases','DefaultBody','Comparison','TestValues','m_setterMethod')
+        [string]$name=$names[$part]
+        $at=Find-Offset $shell $shell.Definitions[$kind].Type $name
+        if($at -eq 0){$at=Find-Offset $shell $shell.Definitions[$kind].Type ('<'+$name+'>k__BackingField')}
+        [ScriptLoose]::TreePlaces.Add($key,$at)
+    }
+    if($at -eq 0){return 0L}
+    return Read-PscNativeLong ($thing+[long]$at)
+}
+function Get-TreeItems{
+    # The expressions of a list. Some objects keep the first one in a place of its own, and once somebody asked for all of them, the list
+    # stands in that place instead.
+    [OutputType([long[]])]
+    param([ScriptShell]$shell,[long]$thing,[int]$first,[int]$list)
+    [Collections.Generic.List[long]]$items=[Collections.Generic.List[long]]::new()
+    [long]$all=0L
+    if($list -ge 0){$all=Read-TreePart $shell $thing $list}
+    if($all -eq 0L -and $first -ge 0){
+        for([int]$i=0;$i -lt 5;$i++){
+            if($first -eq 22 -and $i -gt 2){break}
+            [long]$one=Read-TreePart $shell $thing ($first+$i)
+            if($one -eq 0L){break}
+            if($i -eq 0 -and (Get-TreeForm $shell $one) -eq 0){
+                # A collection around an object that has the first one still.
+                [long]$inside=Read-TreePart $shell $one 36
+                if($inside -ne 0L){$one=$inside}
+                if((Get-TreeForm $shell $one) -eq 50){$one=Read-TreePart $shell $one 14}
+                elseif($inside -ne 0L -and (Test-List (Get-ThingType $shell $inside))){$all=$inside;break}
+            }
+            $items.Add($one)
+        }
+    }
+    if($all -ne 0L){
+        [ScriptTypeReference]$type=Get-ThingType $shell $all
+        while(-not (Test-List $type)){
+            $all=Read-TreePart $shell $all 36
+            if($all -eq 0L){return $null}
+            $type=Get-ThingType $shell $all
+        }
+        [int]$many=[int]((Read-PscNativeLong $all) -band 2147483647L)
+        for([int]$i=0;$i -lt $many;$i++){$items.Add((Read-PscNativeLong ($all+16L+8L*$i)))}
+    }
+    return ,$items.ToArray()
+}
+function Get-TreeType{
+    # The type that an expression has, or nothing where that is not known here.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptShell]$shell=$tree.Shell
+    [int]$form=Get-TreeForm $shell $thing
+    [long]$type=0L
+    switch($form){
+        1 {$type=Read-TreePart $shell $thing 3}
+        2 {return New-Type ([ScriptTypeReferenceKind]::Bool)}
+        3 {$type=Read-TreePart $shell $thing 3}
+        4 {
+            [long]$value=Read-TreePart $shell $thing 4
+            if($value -eq 0L){return New-ClrType 'object'}
+            return Get-ThingType $shell $value
+        }
+        5 {$type=Read-TreePart $shell $thing 3}
+        6 {return New-ClrType 'object'}
+        7 {$type=Read-TreePart $shell $thing 3}
+        8 {[ScriptTypeReference[]]$given=Get-ItsGiven $shell (Get-ThingType $shell $thing);return $given[0]}
+        9 {$type=Read-TreePart $shell $thing 3}
+        10 {return Get-TreeType $tree (Read-TreePart $shell $thing 8)}
+        11 {return Get-TreeType $tree (Read-TreePart $shell $thing 8)}
+        12 {$type=Read-TreePart $shell $thing 3}
+        13 {return Get-HandledResult $shell (Get-StubHandle $shell (Read-TreePart $shell $thing 10))}
+        14 {
+            [long]$getter=Read-TreePart $shell (Read-TreePart $shell $thing 12) 35
+            if($getter -eq 0L){return $null}
+            return Get-HandledResult $shell (Get-StubHandle $shell $getter)
+        }
+        15 {return Get-OwnersType (Get-HandledMember (Get-StubHandle $shell (Read-TreePart $shell $thing 20))).Class}
+        16 {return Get-TreeType $tree (Read-TreePart $shell $thing 0)}
+        17 {return New-Type ([ScriptTypeReferenceKind]::Bool)}
+        18 {$type=Read-TreePart $shell $thing 3}
+        19 {
+            [long]$leaves=Read-TreePart $shell $thing 29
+            if($leaves -eq 0L){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
+            $type=Read-TreePart $shell $leaves 3
+        }
+        20 {$type=Read-TreePart $shell $thing 3}
+        21 {$type=Read-TreePart $shell (Read-TreePart $shell $thing 31) 3}
+        24 {$type=Read-TreePart $shell $thing 3}
+        26 {$type=Read-TreePart $shell $thing 3}
+        27 {$type=Read-TreePart $shell $thing 3}
+        28 {return Get-TreeType $tree (Read-TreePart $shell $thing 41)}
+        29 {return Get-TreeType $tree (Read-TreePart $shell $thing 41)}
+        30 {$type=Read-TreePart $shell $thing 3}
+        40 {return Get-HandledResult $shell (Get-StubHandle $shell (Read-TreePart $shell $thing 6))}
+        41 {return Get-HandledResult $shell (Get-StubHandle $shell (Read-TreePart $shell $thing 6))}
+    }
+    if($type -ne 0L){return ConvertFrom-Mirror $shell (Get-HandledType $shell $type)}
+    if($form -eq 22 -or $form -eq 23 -or $form -eq 25 -or $form -eq 42){
+        [long[]]$parts=Get-TreeSteps $shell $thing $form
+        if($null -eq $parts){return $null}
+        return Get-TreeType $tree $parts[$parts.Length-1]
+    }
+    return $null
+}
+function Get-TreeSteps{
+    # What a block does, in order.
+    [OutputType([long[]])]
+    param([ScriptShell]$shell,[long]$thing,[int]$form)
+    if($form -eq 22){[long[]]$only=[long[]]::new(1);$only[0]=Read-TreePart $shell $thing 21;if((Get-TreeForm $shell $only[0]) -ne 0){return ,$only}}
+    if($form -eq 42){return ,(Get-TreeItems $shell $thing 14 -1)}
+    if($form -eq 25){return ,(Get-TreeItems $shell $thing -1 27)}
+    return ,(Get-TreeItems $shell $thing -1 21)
+}
+function Get-HandledResult{
+    # The type of a field, or of what a method gives back.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[long]$handle)
+    if($handle -eq 0L){return $null}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    if($member.Resolver -ne 0L){return $shell.Functions[$member.Function-1].Return}
+    if($member.Field){return Get-MirrorType $member.Class.Scope ([PscCliAcquisition]::Field((Get-Metadata $member.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle((Get-FieldToken $member) -band 16777215))).Type}
+    [PscCliMethodDeclaration]$method=Get-MirrorMethod $member.Class $member.At
+    [ScriptScope]$scope=New-Scope $member.Class $method
+    $scope.Given=$member.Given
+    return Get-MirrorType $scope $method.Return
+}
+function Test-TreePlain{
+    # Whether a type is a number, a truth, a letter or an enum, which code has in a register as it is.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    if($null -eq $type){return $false}
+    if(Test-Struct $type){return $false}
+    return -not (Test-Reference $type)
+}
+function Get-TreeAnswer{
+    # A delegate for the code of a tree, or 0 when .NET's own compiler has to make it.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$lambda)
+    $null=Get-TreeForm $shell $lambda
+    [ScriptTypeReference[]]$given=Get-ItsGiven $shell (Get-ThingType $shell $lambda)
+    if($given.Length -ne 1){return 0L}
+    [ScriptTypeReference]$kind=$given[0]
+    [ScriptTaken]$class=Get-ItsTaken $shell $kind
+    if($null -eq $class){return 0L}
+    [ScriptMemberHandle]$called=[ScriptMemberHandle]::new()
+    $called.At=-1
+    for([int]$i=0;$i -lt $class.Type.Methods.Length;$i++){if((Get-Metadata $class.From).GetString((Get-Metadata $class.From).GetMethodDefinition($class.Type.Methods[$i]).Name) -ceq 'Invoke'){$called.At=$i}}
+    if($called.At -lt 0){return 0L}
+    [PscCliMethodDeclaration]$shape=Get-MirrorMethod $class $called.At
+    [ScriptScope]$around=New-Scope $class $shape
+    [long[]]$takes=Get-TreeItems $shell $lambda 22 25
+    if($null -eq $takes -or $takes.Length -ne $shape.Parameters.Length -or $takes.Length -gt 14){return 0L}
+    [ScriptMemberHandle]$host=[ScriptMemberHandle]::new()
+    $host.Class=Find-Taken (Find-Core $shell) (Find-NamedRow (Find-Core $shell) 'System.Reflection.Emit.DynamicMethod')
+    $null=Open-Taken $host.Class
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]::new()
+    $method.Name='lambda'
+    $method.Attributes=[Reflection.MethodAttributes]([int][Reflection.MethodAttributes]::Static -bor [int][Reflection.MethodAttributes]::Public)
+    $method.Return=New-CodedSign $shell (Get-MirrorType $around $shape.Return)
+    $method.Parameters=[PscCliTypeSignature[]]::new($takes.Length)
+    [ScriptTree]$tree=[ScriptTree]::new()
+    $tree.Names=[Collections.Generic.Dictionary[long,int]]::new()
+    $tree.Goals=[Collections.Generic.Dictionary[long,ScriptTreeGoal]]::new()
+    for([int]$i=0;$i -lt $takes.Length;$i++){
+        [ScriptTypeReference]$type=Get-MirrorType $around $shape.Parameters[$i]
+        [ScriptMirror]$mirror=Get-Mirror $shell $type
+        if($null -ne $mirror){return 0L}
+        $method.Parameters[$i]=New-CodedSign $shell $type
+        $tree.Names.Add($takes[$i],$i)
+    }
+    [ScriptScope]$scope=New-Scope $host.Class $method
+    $scope.Resolver=-1L
+    [int]$place=Add-WrittenFunction $shell $host $scope 'lambda'
+    [ScriptFunction]$function=$shell.Functions[$place]
+    $function.Scope=0
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $draft.OwnPlace=$place;$draft.Exact=$true
+    $null=Open-Method $draft $host.Class.Definition $function
+    $tree.Shell=$shell;$tree.Draft=$draft;$tree.Scope=$scope;$tree.Node=$function.Method
+    $tree.Stack=[ScriptStack]::new()
+    $tree.Stack.Trusted=$true;$tree.Stack.Unready=[string[]]::new(0);$tree.Stack.Regions=[ScriptRegion[]]::new(0)
+    $null=Add-Shelf $draft $tree.Node $tree.Stack ([Collections.Generic.List[PscCilInstruction]]::new()) $draft.NameCount
+    $tree.Stack.Base=$draft.Depth;$tree.Stack.Types=[ScriptTypeReference[]]::new(32)
+    [bool]$gives=-not (Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue))
+    try{
+        $null=Add-Tree $tree (Read-TreePart $shell $lambda 21) $gives
+        if(-not $tree.Strange -and $draft.Fault.Length -eq 0){
+            if($gives){
+                $null=Use-Value $draft $tree.Node $tree.Stack 0 1 $draft.Return
+                if($draft.Own.Fills){
+                    $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+                    $null=Add-Variable $draft 'load64-stack' 0 ($draft.ParameterCount-1)
+                    $null=Add-Move $draft $draft.Return
+                }
+            }
+            else{$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
+            $null=Add-Leaving $draft
+            $null=Close-Shelf $draft
+            $null=Close-Method $draft $function 1
+        }
+    }catch{$tree.Strange=$true;$draft.Fault=$_.Exception.Message}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){
+        # Nothing refers to its place yet.
+        if($place -eq $shell.FunctionCount-1){$shell.FunctionCount=$place}
+        return 0L
+    }
+    if((Add-Body $shell $draft $function) -eq 0){return 0L}
+    [long]$made=(New-LooseObject $shell $kind).Place
+    $null=Set-Standing $shell $kind $made '_methodPtrAux' ($shell.Space+[long]$function.At)
+    $null=Set-Standing $shell $kind $made '_target' $made
+    return $made
+}
+function Set-Strange{
+    [OutputType([int])]
+    param([ScriptTree]$tree)
+    $tree.Strange=$true
+    return 0
+}
+function Add-Tree{
+    # The code of an expression. What it gives is the last value that is kept, when somebody wants it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    if($tree.Strange -or $tree.Draft.Fault.Length -ne 0){return 0}
+    [ScriptShell]$shell=$tree.Shell
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [int]$form=Get-TreeForm $shell $thing
+    if($stack.Count+4 -gt $stack.Types.Length){
+        [ScriptTypeReference[]]$more=[ScriptTypeReference[]]::new(2*$stack.Types.Length)
+        for([int]$i=0;$i -lt $stack.Count;$i++){$more[$i]=$stack.Types[$i]}
+        $stack.Types=$more
+    }
+    [int]$level=$stack.Count
+    switch($form){
+        1 {$null=Add-TreeBinary $tree $thing}
+        2 {$null=Add-TreeBinary $tree $thing}
+        3 {$null=Add-TreeMethodBinary $tree $thing}
+        4 {$null=Add-TreeConstant $tree $thing}
+        5 {$null=Add-TreeConstant $tree $thing}
+        6 {$null=Add-TreeName $tree $thing}
+        7 {$null=Add-TreeName $tree $thing}
+        8 {$null=Add-TreeName $tree $thing}
+        9 {$null=Add-TreeUnary $tree $thing}
+        10 {$null=Add-TreeChoice $tree $thing $wants}
+        11 {$null=Add-TreeChoice $tree $thing $wants}
+        12 {$null=Add-TreeChoice $tree $thing $wants}
+        13 {$null=Add-TreeMember $tree (Read-TreePart $shell $thing 11) (Get-StubHandle $shell (Read-TreePart $shell $thing 10)) $null}
+        14 {
+            [long]$getter=Read-TreePart $shell (Read-TreePart $shell $thing 12) 35
+            if($getter -eq 0L){return Set-Strange $tree}
+            $null=Add-TreeMember $tree (Read-TreePart $shell $thing 11) (Get-StubHandle $shell $getter) ([long[]]::new(0))
+        }
+        15 {
+            [long[]]$parts=Get-TreeItems $shell $thing -1 19
+            if($null -eq $parts){return Set-Strange $tree}
+            $null=Add-TreeMember $tree -1L (Get-StubHandle $shell (Read-TreePart $shell $thing 20)) $parts
+        }
+        16 {return Add-TreeAssign $tree $thing $wants}
+        17 {
+            [long]$asked=Read-TreePart $shell $thing 11
+            [ScriptTypeReference]$from=Get-TreeType $tree $asked
+            if($null -eq $from -or ([int](Read-TreePart $shell $thing 2) -band 255) -ne 45){return Set-Strange $tree}
+            if(-not (Test-Reference $from) -or (Test-Struct $from)){return Set-Strange $tree}
+            $null=Add-Tree $tree $asked $true
+            if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+            [ScriptScope]$is=New-Scope $tree.Scope.Class $tree.Scope.Method
+            $is.MeantType=ConvertFrom-Mirror $shell (Get-HandledType $shell (Read-TreePart $shell $thing 33))
+            if(Test-Struct $is.MeantType){return Set-Strange $tree}
+            $null=Add-CilCast $draft $is $tree.Node $stack 'isinst' 0
+            $null=Get-Value $draft $tree.Node $stack 0 1
+            $stack.Count--
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Constant $draft 1 0L
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+            $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+            $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+            $null=Add-Step $draft 'eor32' 0 1 0L 0 0
+            $null=Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::Bool))
+        }
+        18 {
+            [ScriptTypeReference]$empty=Get-TreeType $tree $thing
+            if(Test-Struct $empty){return Set-Strange $tree}
+            if(-not (Test-Type $empty ([ScriptTypeReferenceKind]::NoValue))){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;$null=Add-Value $draft $tree.Node $stack $empty}
+        }
+        19 {$null=Add-TreeLoop $tree $thing}
+        20 {$null=Add-TreeJump $tree $thing}
+        21 {
+            [ScriptTreeGoal]$goal=Get-TreeGoal $tree (Read-TreePart $shell $thing 31)
+            [long]$usual=Read-TreePart $shell $thing 32
+            if($usual -ne 0L){$null=Add-TreeKept $tree $usual $goal}
+            if($tree.Strange){return 0}
+            $null=Add-Step $draft 'label' 0 0 0L 4 $goal.Label
+            $null=Add-TreeHeld $tree $goal
+        }
+        26 {$null=Add-TreeRow $tree $thing}
+        28 {$null=Add-TreeFilled $tree $thing}
+        29 {$null=Add-TreeListed $tree $thing}
+        30 {$null=Add-TreeSwitch $tree $thing $wants}
+        40 {$null=Add-TreeMember $tree 0L (Get-StubHandle $shell (Read-TreePart $shell $thing 6)) (Get-TreeItems $shell $thing 14 19)}
+        41 {$null=Add-TreeMember $tree (Read-TreePart $shell $thing 13) (Get-StubHandle $shell (Read-TreePart $shell $thing 6)) (Get-TreeItems $shell $thing 14 19)}
+        22 {return Add-TreeBlock $tree $thing $form $wants}
+        23 {return Add-TreeBlock $tree $thing $form $wants}
+        24 {return Add-TreeBlock $tree $thing $form $wants}
+        25 {return Add-TreeBlock $tree $thing $form $wants}
+        42 {return Add-TreeBlock $tree $thing $form $wants}
+        default {return Set-Strange $tree}
+    }
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    if(-not $wants){$stack.Count=$level}
+    elseif($stack.Count -ne $level+1){return Set-Strange $tree}
+    return 1
+}
+function Add-TreeName{
+    # A parameter or a variable.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    # One from outside of this lambda.
+    if(-not $tree.Names.ContainsKey($thing)){return Set-Strange $tree}
+    [int]$at=$tree.Names[$thing]
+    $null=Add-Variable $tree.Draft 'load64-stack' 0 $at
+    return Add-Value $tree.Draft $tree.Node $tree.Stack $tree.Draft.Types[$at]
+}
+function Add-TreeConstant{
+    # A value that stands in the tree. What a tree refers to stays for as long as the runspace, so its address can stand in the code.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [long]$value=Read-TreePart $tree.Shell $thing 4
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($value -eq 0L){
+        if(-not (Test-Reference $type) -or (Test-Struct $type)){return Set-Strange $tree}
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        return Add-Value $draft $tree.Node $tree.Stack $type
+    }
+    if(Test-TreePlain $type){$value=Limit-Bits (Get-Under $type) (Read-PscNativeLong ($value+16L))}
+    elseif((Test-Struct $type) -and -not (Test-SameType $type (Get-ThingType $tree.Shell $value))){return Set-Strange $tree}
+    $null=Add-Constant $draft 0 $value
+    return Add-Value $draft $tree.Node $tree.Stack $type
+}
+function Add-TreeBinary{
+    # An operator with two sides that has no method.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [int]$kind=[int]((Read-TreePart $tree.Shell $thing 2) -band 255L)
+    [long]$first=Read-TreePart $tree.Shell $thing 0
+    [long]$second=Read-TreePart $tree.Shell $thing 1
+    [ScriptTypeReference]$left=Get-TreeType $tree $first
+    if($null -eq $left -or (Test-Struct $left)){return Set-Strange $tree}
+    if($kind -eq 7){
+        # The second side stands for a first one that is nothing.
+        if(-not (Test-Reference $left)){return Set-Strange $tree}
+        [int]$there=New-Label $draft
+        $null=Add-Tree $tree $first $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Get-Value $draft $tree.Node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $there
+        $stack.Count--
+        $null=Add-Tree $tree $second $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $stack.Types[$stack.Count-1]=Get-StackType (Get-TreeType $tree $thing)
+        return Add-Step $draft 'label' 0 0 0L 4 $there
+    }
+    if($kind -eq 3 -or $kind -eq 37){
+        # The second side is only asked when the first one leaves it open.
+        if(-not (Test-Type $left ([ScriptTypeReferenceKind]::Bool))){return Set-Strange $tree}
+        [int]$end=New-Label $draft
+        $null=Add-Tree $tree $first $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Get-Value $draft $tree.Node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        if($kind -eq 3){$null=Add-Step $draft 'jz' 0 0 0L 5 $end}else{$null=Add-Step $draft 'jnz' 0 0 0L 5 $end}
+        $stack.Count--
+        $null=Add-Tree $tree $second $true
+        return Add-Step $draft 'label' 0 0 0L 4 $end
+    }
+    [int]$back=-1
+    if($kind -ge 63 -and $kind -le 76){
+        # The result goes back to the first side, which is a variable here.
+        if(-not $tree.Names.ContainsKey($first)){return Set-Strange $tree}
+        $back=$tree.Names[$first]
+        [int[]]$plain=[int[]]@(0,2,12,14,19,25,26,36,39,41,42,1,27,43)
+        $kind=$plain[$kind-63]
+    }
+    [ScriptTypeReference]$right=Get-TreeType $tree $second
+    if($null -eq $right -or (Test-Struct $right)){return Set-Strange $tree}
+    $null=Add-Tree $tree $first $true
+    $null=Add-Tree $tree $second $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [ScriptTypeReference]$under=Get-Under $left
+    [bool]$bare=(Test-Type $under ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $under ([ScriptTypeReferenceKind]::U64))
+    [bool]$real=(Test-Type $under ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $under ([ScriptTypeReferenceKind]::F32))
+    [string]$test=''
+    switch($kind){
+        13 {$test='eq'}
+        35 {$test='ne'}
+        15 {$test='gt'}
+        16 {$test='ge'}
+        20 {$test='lt'}
+        21 {$test='le'}
+    }
+    if($test.Length -ne 0){
+        if($kind -eq 13 -or $kind -eq 35){$bare=$false}
+        $null=Add-CilTest $draft $tree.Node $stack $test $bare
+        return Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::Bool))
+    }
+    if($kind -eq 7){return Set-Strange $tree}
+    if($kind -eq 5){
+        [string]$item=Get-ItemWord $left.Element
+        if($item.Length -eq 0){return Set-Strange $tree}
+        return Add-CilItem $draft $tree.Node $stack ('ldelem.'+$item)
+    }
+    if(-not (Test-TreePlain $left)){return Set-Strange $tree}
+    [string]$name=''
+    switch($kind){
+        0 {$name='add'}
+        1 {$name='add.ovf'}
+        42 {$name='sub'}
+        43 {$name='sub.ovf'}
+        26 {$name='mul'}
+        27 {$name='mul.ovf'}
+        12 {$name='div'}
+        25 {$name='rem'}
+        2 {$name='and'}
+        36 {$name='or'}
+        14 {$name='xor'}
+        19 {$name='shl'}
+        41 {$name='shr'}
+    }
+    if($name.Length -eq 0){return Set-Strange $tree}
+    if($name.Length -gt 3){
+        # A result that is too large for a short number shows where it is cut.
+        if($real){$name=Get-Part $name 0 3}
+        elseif(Test-Small $under){return Set-Strange $tree}
+        elseif($bare){$name=$name+'.un'}
+    }
+    elseif($bare -and $name -cin 'div','rem','shr'){$name=$name+'.un'}
+    if($kind -eq 19 -or $kind -eq 41){
+        [long]$mask=31L
+        if((Test-Type $under ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $under ([ScriptTypeReferenceKind]::U64))){$mask=63L}
+        $null=Add-Constant $draft 0 $mask
+        $null=Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
+        $null=Add-CilBinary $draft $tree.Node $stack 'and'
+    }
+    $null=Add-CilBinary $draft $tree.Node $stack $name
+    if($draft.Fault.Length -ne 0){return 0}
+    if($back -lt 0){return Add-TreeCut $tree $under}
+    $null=Add-TreeCut $tree $under
+    $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+    return Add-CilKept $draft $tree.Node $stack $back
+}
+function Add-TreeCut{
+    # A short number loses what its operator put in front of it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTypeReference]$type)
+    if(-not (Test-Small $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::Char))){return 1}
+    return Add-CilTurn $tree.Draft $tree.Node $tree.Stack ('conv.'+(Get-ItemWord $type))
+}
+function Get-ItemWord{
+    # How CIL calls what an array holds, or nothing.
+    [OutputType([string])]
+    param([ScriptTypeReference]$type)
+    if(Test-Struct $type){return ''}
+    [ScriptTypeReference]$under=Get-Under $type
+    if(Test-Type $under ([ScriptTypeReferenceKind]::I32)){return 'i4'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::U32)){return 'u4'}
+    if((Test-Type $under ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $under ([ScriptTypeReferenceKind]::U64))){return 'i8'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::F64)){return 'r8'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::F32)){return 'r4'}
+    if((Test-Type $under ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $under ([ScriptTypeReferenceKind]::Bool))){return 'u1'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::I8)){return 'i1'}
+    if(Test-Type $under ([ScriptTypeReferenceKind]::I16)){return 'i2'}
+    if((Test-Type $under ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $under ([ScriptTypeReferenceKind]::Char))){return 'u2'}
+    return 'ref'
+}
+function Add-TreeMethodBinary{
+    # An operator that a class has a method for.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [int]$kind=[int]((Read-TreePart $tree.Shell $thing 2) -band 255L)
+    [long]$handle=Get-StubHandle $tree.Shell (Read-TreePart $tree.Shell $thing 34)
+    if($handle -eq 0L -or $kind -eq 3 -or $kind -eq 37 -or $kind -ge 63){return Set-Strange $tree}
+    [long[]]$sides=[long[]]::new(2)
+    $sides[0]=Read-TreePart $tree.Shell $thing 0
+    $sides[1]=Read-TreePart $tree.Shell $thing 1
+    # Between values that may be missing the method is only asked when both are there.
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    [PscCliMethodDeclaration]$method=Get-MirrorMethod $member.Class $member.At
+    [ScriptScope]$scope=New-Scope $member.Class $method
+    $scope.Given=$member.Given
+    for([int]$i=0;$i -lt 2;$i++){
+        [ScriptTypeReference]$has=Get-TreeType $tree $sides[$i]
+        if($null -eq $has){return Set-Strange $tree}
+        if((Test-Struct $has) -and -not (Test-SameType $has (Get-MirrorType $scope $method.Parameters[$i]))){return Set-Strange $tree}
+    }
+    return Add-TreeMember $tree 0L $handle $sides
+}
+function Add-TreeMember{
+    # A field, or a call with these values: of a static method when there is no object, and with -1 for one the maker of a new object.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$object,[long]$handle,[long[]]$values)
+    [ScriptDraft]$draft=$tree.Draft
+    if($handle -eq 0L){return Set-Strange $tree}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    if($null -eq $member.Class.Definition -and $member.Resolver -eq 0L){return Set-Strange $tree}
+    [bool]$makes=$object -eq -1L
+    if($object -ne 0L -or $makes){
+        [ScriptTypeReference]$owner=Get-OwnersType $member.Class
+        if($makes -and (-not (Test-Reference $owner) -or (Test-Struct $owner))){return Set-Strange $tree}
+        if(-not $makes){
+            [ScriptTypeReference]$has=Get-TreeType $tree $object
+            if($null -eq $has){return Set-Strange $tree}
+            if(Test-TreePlain $has){return Set-Strange $tree}
+            if((Test-Struct $has) -and -not (Test-SameType $has $owner)){return Set-Strange $tree}
+            $null=Add-Tree $tree $object $true
+            if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+            # What is kept of a value of several members is where it stands, and its methods want no more.
+            if((Test-Struct $has) -and -not $member.Field){$tree.Stack.Types[$tree.Stack.Count-1]=New-PlaceType $has}
+        }
+    }
+    [ScriptScope]$meant=New-Scope $tree.Scope.Class $tree.Scope.Method
+    $meant.Resolver=-1L;$meant.Meant=$member
+    if($null -ne $member.Class.Definition){$meant.Class=$member.Class}
+    if($member.Field){
+        [string]$loads='ldfld'
+        if($object -eq 0L){$loads='ldsfld'}
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        return Add-CilField $draft $meant $tree.Node $tree.Stack $loads (Get-FieldToken $member)
+    }
+    if($null -eq $values){return Set-Strange $tree}
+    [PscCliMethodDeclaration]$method=$null
+    if($member.Resolver -eq 0L){
+        $method=Get-MirrorMethod $member.Class $member.At
+        foreach($taken in $method.Parameters){if([int]$taken.Kind -eq 16){return Set-Strange $tree}}
+        if([int]$method.Return.Kind -eq 16){return Set-Strange $tree}
+    }
+    foreach($value in $values){$null=Add-Tree $tree $value $true}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [string]$name='call'
+    if($makes){$name='newobj'}
+    elseif($object -ne 0L){$name='callvirt';if(Test-Struct (Get-OwnersType $member.Class)){$name='call'}}
+    if($member.Function -ne 0){$tree.Stack.Means=$member.Function}
+    return Add-CilCall $draft $meant $tree.Node $tree.Stack $name (Get-MeantToken $meant 0)
+}
+function Add-TreeUnary{
+    # An operator with one side, and the conversions.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [int]$kind=[int]((Read-TreePart $tree.Shell $thing 2) -band 255L)
+    [long]$one=Read-TreePart $tree.Shell $thing 5
+    [ScriptTypeReference]$from=Get-TreeType $tree $one
+    [ScriptTypeReference]$to=Get-TreeType $tree $thing
+    if($null -eq $from -or $null -eq $to){return Set-Strange $tree}
+    [long]$method=Read-TreePart $tree.Shell $thing 6
+    if($method -ne 0L){
+        [ScriptMemberHandle]$member=Get-HandledMember (Get-StubHandle $tree.Shell $method)
+        [PscCliMethodDeclaration]$shape=Get-MirrorMethod $member.Class $member.At
+        [ScriptScope]$scope=New-Scope $member.Class $shape
+        if($shape.Parameters.Length -ne 1 -or $null -ne $member.Given){return Set-Strange $tree}
+        if(-not (Test-SameType $from (Get-MirrorType $scope $shape.Parameters[0])) -or -not (Test-SameType $to (Get-MirrorType $scope $shape.Return))){return Set-Strange $tree}
+        [long[]]$only=[long[]]::new(1)
+        $only[0]=$one
+        return Add-TreeMember $tree 0L (Get-StubHandle $tree.Shell $method) $only
+    }
+    if((Test-Struct $from) -or (Test-Struct $to)){
+        # A value goes into a box as it is. One that may be missing does not.
+        if($kind -ne 10 -or -not (Test-Object $to) -or (Test-Front (Get-ClrTitle $tree.Shell $from) 'System.Nullable')){return Set-Strange $tree}
+    }
+    if($kind -ge 77 -and $kind -le 80){
+        # One more or one less for a variable. The last two give what was there before.
+        if(-not $tree.Names.ContainsKey($one) -or -not (Test-TreePlain $from)){return Set-Strange $tree}
+        if(-not (Test-Type $from ([ScriptTypeReferenceKind]::I32)) -and -not (Test-Type $from ([ScriptTypeReferenceKind]::I64))){return Set-Strange $tree}
+        $null=Add-Tree $tree $one $true
+        $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+        $null=Add-Constant $draft 0 1L
+        $null=Add-Value $draft $tree.Node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
+        if($kind -eq 77 -or $kind -eq 79){$null=Add-CilBinary $draft $tree.Node $stack 'add'}else{$null=Add-CilBinary $draft $tree.Node $stack 'sub'}
+        if($kind -ge 79){return Add-CilKept $draft $tree.Node $stack $tree.Names[$one]}
+        $null=Add-CilKept $draft $tree.Node $stack $tree.Names[$one]
+        $stack.Count--
+        return Add-TreeName $tree $one
+    }
+    $null=Add-Tree $tree $one $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [ScriptScope]$meant=New-Scope $tree.Scope.Class $tree.Scope.Method
+    $meant.MeantType=$to
+    [bool]$plain=Test-TreePlain $from
+    switch($kind){
+        10 {
+            if(Test-SameType $from $to){return 1}
+            if($plain -and (Test-TreePlain $to)){return Add-TreeTurn $tree (Get-Under $from) (Get-Under $to)}
+            if($plain -or (Test-Struct $from)){
+                $meant.MeantType=$from
+                return Add-CilCast $draft $meant $tree.Node $stack 'box' 0
+            }
+            if(Test-TreePlain $to){return Add-CilCast $draft $meant $tree.Node $stack 'unbox.any' 0}
+            if(Test-Object $to){if(-not (Test-Interface $to)){return 1}}
+            return Add-CilCast $draft $meant $tree.Node $stack 'castclass' 0
+        }
+        44 {
+            if($plain){return Set-Strange $tree}
+            return Add-CilCast $draft $meant $tree.Node $stack 'isinst' 0
+        }
+        28 {if(-not $plain){return Set-Strange $tree};$null=Add-CilTurn $draft $tree.Node $stack 'neg';return Add-TreeCut $tree $from}
+        29 {return 1}
+        34 {
+            if(Test-Type $from ([ScriptTypeReferenceKind]::Bool)){
+                $null=Get-Value $draft $tree.Node $stack 0 1
+                $stack.Count--
+                $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+                $null=Add-Step $draft 'eor32' 0 1 0L 0 0
+                return Add-Value $draft $tree.Node $stack $from
+            }
+            if(-not $plain){return Set-Strange $tree}
+            $null=Add-CilTurn $draft $tree.Node $stack 'not'
+            return Add-TreeCut $tree (Get-Under $from)
+        }
+        4 {
+            if(-not (Test-List $from)){return Set-Strange $tree}
+            $null=Get-Value $draft $tree.Node $stack 0 1
+            $stack.Count--
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 9 $tree.Node)
+            $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+            return Add-Value $draft $tree.Node $stack $to
+        }
+    }
+    return Set-Strange $tree
+}
+function Add-TreeTurn{
+    # From one kind of number to another, without a check.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    [ScriptDraft]$draft=$tree.Draft
+    if((Test-Type $from ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){return Set-Strange $tree}
+    if(Test-SameType $from $to){return 1}
+    [bool]$bare=(Test-Type $from ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $from ([ScriptTypeReferenceKind]::U64))
+    [string]$name=''
+    if(Test-Type $to ([ScriptTypeReferenceKind]::I64)){$name='conv.i8';if($bare){$name='conv.u8'}}
+    elseif(Test-Type $to ([ScriptTypeReferenceKind]::U64)){
+        $name='conv.i8'
+        if($bare -or (Test-Type $from ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $from ([ScriptTypeReferenceKind]::F32))){$name='conv.u8'}
+    }
+    else{$name='conv.'+(Get-ItemWord $to)}
+    if($bare -and ((Test-Type $to ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $to ([ScriptTypeReferenceKind]::F32)))){$null=Add-CilTurn $draft $tree.Node $tree.Stack 'conv.r.un'}
+    return Add-CilTurn $draft $tree.Node $tree.Stack $name
+}
+function Add-TreeChoice{
+    # One of two, by a test.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($null -eq $type){return Set-Strange $tree}
+    [bool]$gives=$wants -and -not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 7) $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    [int]$other=New-Label $draft
+    [int]$end=New-Label $draft
+    $null=Get-Value $draft $tree.Node $stack 0 1
+    $stack.Count--
+    [int]$level=$stack.Count
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 8) $gives
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $end
+    $stack.Count=$level
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    [long]$else=Read-TreePart $tree.Shell $thing 9
+    if($else -ne 0L){$null=Add-Tree $tree $else $gives}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $end
+    if($gives){$stack.Types[$level]=Get-StackType $type}
+    return 1
+}
+function Add-TreeVariable{
+    # A variable of its own for the code, with nothing in it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTypeReference]$type)
+    if(Test-Struct $type){$null=Set-Strange $tree;return 0}
+    [ScriptNode]$hidden=New-Node 'Variable' 0 $tree.Node.Size
+    $hidden.Name='#'
+    return Add-Name $tree.Draft $hidden $type 0
+}
+function Add-TreeAssign{
+    # A value for a variable, or for a field when nobody wants the value as well.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    [long]$to=Read-TreePart $tree.Shell $thing 0
+    if(-not $tree.Names.ContainsKey($to)){return Set-Strange $tree}
+    [int]$at=$tree.Names[$to]
+    if(Test-Struct $draft.Types[$at]){return Set-Strange $tree}
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 1) $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    if($wants){$null=Add-Value $draft $tree.Node $tree.Stack (Get-Value $draft $tree.Node $tree.Stack 0 1)}
+    return Add-CilKept $draft $tree.Node $tree.Stack $at
+}
+function Add-TreeBlock{
+    # Several things in order. The last one says what the block gives.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[int]$form,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    if($form -ge 22 -and $form -le 24){
+        [long[]]$own=Get-TreeItems $tree.Shell $thing -1 26
+        if($null -eq $own){return Set-Strange $tree}
+        foreach($name in $own){
+            [int]$at=Add-TreeVariable $tree (Get-TreeType $tree $name)
+            if($tree.Strange -or $tree.Names.ContainsKey($name)){return Set-Strange $tree}
+            $tree.Names.Add($name,$at)
+        }
+    }
+    [long[]]$steps=Get-TreeSteps $tree.Shell $thing $form
+    if($null -eq $steps){return Set-Strange $tree}
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($null -eq $type){return Set-Strange $tree}
+    [bool]$gives=$wants -and -not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))
+    for([int]$i=0;$i -lt $steps.Length;$i++){$null=Add-Tree $tree $steps[$i] ($gives -and $i -eq $steps.Length-1)}
+    return 1
+}
+function Get-TreeGoal{
+    # Where a jump to this target goes.
+    [OutputType([ScriptTreeGoal])]
+    param([ScriptTree]$tree,[long]$target)
+    if($tree.Goals.ContainsKey($target)){return $tree.Goals[$target]}
+    [ScriptTreeGoal]$goal=[ScriptTreeGoal]::new()
+    $goal.Label=New-Label $tree.Draft;$goal.Holds=-1
+    [ScriptTypeReference]$type=ConvertFrom-Mirror $tree.Shell (Get-HandledType $tree.Shell (Read-TreePart $tree.Shell $target 3))
+    if(-not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))){$goal.Holds=Add-TreeVariable $tree $type}
+    $tree.Goals.Add($target,$goal)
+    return $goal
+}
+function Add-TreeKept{
+    # What a jump brings along.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$value,[ScriptTreeGoal]$goal)
+    $null=Add-Tree $tree $value ($goal.Holds -ge 0)
+    if($goal.Holds -lt 0 -or $tree.Strange -or $tree.Draft.Fault.Length -ne 0){return 0}
+    return Add-CilKept $tree.Draft $tree.Node $tree.Stack $goal.Holds
+}
+function Add-TreeHeld{
+    [OutputType([int])]
+    param([ScriptTree]$tree,[ScriptTreeGoal]$goal)
+    if($goal.Holds -lt 0){return 0}
+    $null=Add-Variable $tree.Draft 'load64-stack' 0 $goal.Holds
+    return Add-Value $tree.Draft $tree.Node $tree.Stack $tree.Draft.Types[$goal.Holds]
+}
+function Add-TreeLoop{
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [int]$again=New-Label $draft
+    [long]$goes=Read-TreePart $tree.Shell $thing 30
+    $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Round $draft
+    if($goes -ne 0L){$null=Add-Step $draft 'label' 0 0 0L 4 (Get-TreeGoal $tree $goes).Label}
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 28) $false
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
+    [long]$leaves=Read-TreePart $tree.Shell $thing 29
+    if($leaves -eq 0L){return 0}
+    [ScriptTreeGoal]$goal=Get-TreeGoal $tree $leaves
+    $null=Add-Step $draft 'label' 0 0 0L 4 $goal.Label
+    return Add-TreeHeld $tree $goal
+}
+function Add-TreeJump{
+    # goto, break, continue and return. Nothing comes back from one, but whoever wants a value finds its place.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptTreeGoal]$goal=Get-TreeGoal $tree (Read-TreePart $tree.Shell $thing 31)
+    [long]$value=Read-TreePart $tree.Shell $thing 4
+    if($value -ne 0L){$null=Add-TreeKept $tree $value $goal}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $goal.Label
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if(Test-Type $type ([ScriptTypeReferenceKind]::NoValue)){return 0}
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    return Add-Value $draft $tree.Node $tree.Stack $type
+}
+function Add-TreeFilled{
+    # A new object, and values for some of its fields and properties.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 41) $true
+    [long[]]$parts=Get-TreeItems $tree.Shell $thing -1 42
+    if($null -eq $parts){return Set-Strange $tree}
+    foreach($part in $parts){
+        [long]$value=Read-TreePart $tree.Shell $part 45
+        [long]$member=Read-TreePart $tree.Shell $part 44
+        if($value -eq 0L -or $member -eq 0L -or $tree.Strange -or $draft.Fault.Length -ne 0){return Set-Strange $tree}
+        [int]$level=$stack.Count
+        $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+        $null=Add-Tree $tree $value $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        [long]$sets=Read-TreePart $tree.Shell $member 53
+        if($sets -ne 0L){$null=Add-TreeCall $tree (Get-StubHandle $tree.Shell $sets)}
+        else{
+            [long]$handle=Get-StubHandle $tree.Shell $member
+            if($handle -eq 0L){return Set-Strange $tree}
+            [ScriptMemberHandle]$field=Get-HandledMember $handle
+            if(-not $field.Field){return Set-Strange $tree}
+            [ScriptScope]$meant=New-Scope $field.Class $tree.Scope.Method
+            $meant.Resolver=-1L;$meant.Meant=$field
+            $null=Add-CilField $draft $meant $tree.Node $stack 'stfld' (Get-FieldToken $field)
+        }
+        $stack.Count=$level
+    }
+    return 1
+}
+function Add-TreeCall{
+    # Call a method of an object. That and the values are kept already.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$handle)
+    if($handle -eq 0L){return Set-Strange $tree}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    if($null -eq $member.Class.Definition){return Set-Strange $tree}
+    [ScriptScope]$meant=New-Scope $member.Class $tree.Scope.Method
+    $meant.Resolver=-1L;$meant.Meant=$member
+    return Add-CilCall $tree.Draft $meant $tree.Node $tree.Stack 'callvirt' (Get-MeantToken $meant 0)
+}
+function Add-TreeListed{
+    # A new collection, and what it starts with.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    $null=Add-Tree $tree (Read-TreePart $tree.Shell $thing 41) $true
+    [long[]]$parts=Get-TreeItems $tree.Shell $thing -1 43
+    if($null -eq $parts){return Set-Strange $tree}
+    foreach($part in $parts){
+        [long[]]$values=Get-TreeItems $tree.Shell $part -1 47
+        if($null -eq $values -or $tree.Strange -or $draft.Fault.Length -ne 0){return Set-Strange $tree}
+        [int]$level=$stack.Count
+        $null=Add-Value $draft $tree.Node $stack (Get-Value $draft $tree.Node $stack 0 1)
+        foreach($value in $values){$null=Add-Tree $tree $value $true}
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Add-TreeCall $tree (Get-StubHandle $tree.Shell (Read-TreePart $tree.Shell $part 46))
+        $stack.Count=$level
+    }
+    return 1
+}
+function Add-TreeSwitch{
+    # The first case with a value that is the same.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing,[bool]$wants)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptStack]$stack=$tree.Stack
+    [long]$asked=Read-TreePart $tree.Shell $thing 48
+    [long]$method=Read-TreePart $tree.Shell $thing 51
+    [ScriptTypeReference]$from=Get-TreeType $tree $asked
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    [long[]]$cases=Get-TreeItems $tree.Shell $thing -1 49
+    if($null -eq $from -or $null -eq $type -or $null -eq $cases){return Set-Strange $tree}
+    if($method -eq 0L -and -not (Test-TreePlain $from)){return Set-Strange $tree}
+    [bool]$gives=$wants -and -not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))
+    [int]$kept=Add-TreeVariable $tree $from
+    $null=Add-Tree $tree $asked $true
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-CilKept $draft $tree.Node $stack $kept
+    [int]$level=$stack.Count
+    [int]$end=New-Label $draft
+    foreach($case in $cases){
+        [int]$here=New-Label $draft
+        [int]$next=New-Label $draft
+        [long[]]$tests=Get-TreeItems $tree.Shell $case -1 52
+        if($null -eq $tests){return Set-Strange $tree}
+        foreach($test in $tests){
+            $null=Add-Variable $draft 'load64-stack' 0 $kept
+            $null=Add-Value $draft $tree.Node $stack $from
+            $null=Add-Tree $tree $test $true
+            if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+            if($method -eq 0L){$null=Add-CilTest $draft $tree.Node $stack 'eq' $false}
+            else{
+                [ScriptMemberHandle]$member=Get-HandledMember (Get-StubHandle $tree.Shell $method)
+                [ScriptScope]$meant=New-Scope $member.Class $tree.Scope.Method
+                $meant.Resolver=-1L;$meant.Meant=$member
+                $null=Add-CilCall $draft $meant $tree.Node $stack 'call' (Get-MeantToken $meant 0)
+                $null=Get-Value $draft $tree.Node $stack 0 1
+            }
+            $stack.Count=$level
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $here
+        }
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $next
+        $null=Add-Step $draft 'label' 0 0 0L 4 $here
+        $null=Add-Tree $tree (Read-TreePart $tree.Shell $case 28) $gives
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $end
+        $stack.Count=$level
+        $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    }
+    [long]$usual=Read-TreePart $tree.Shell $thing 50
+    if($usual -ne 0L){$null=Add-Tree $tree $usual $gives}
+    if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $end
+    if($gives){$stack.Types[$level]=Get-StackType $type}
+    return 1
+}
+function Add-TreeRow{
+    # A new array with these in it.
+    [OutputType([int])]
+    param([ScriptTree]$tree,[long]$thing)
+    [ScriptDraft]$draft=$tree.Draft
+    [ScriptTypeReference]$type=Get-TreeType $tree $thing
+    if($null -eq $type){return Set-Strange $tree}
+    if(-not (Test-List $type)){return Set-Strange $tree}
+    [string]$word=Get-ItemWord $type.Element
+    [long[]]$items=Get-TreeItems $tree.Shell $thing -1 38
+    if($null -eq $items -or $word.Length -eq 0){return Set-Strange $tree}
+    if($word -ceq 'u1' -or $word -ceq 'u2' -or $word -ceq 'u4'){$word='i'+(Get-Part $word 1 1)}
+    $null=Add-Constant $draft 0 ([long]$items.Length)
+    $null=Add-New $draft $tree.Node $type
+    $null=Add-Value $draft $tree.Node $tree.Stack $type
+    for([int]$i=0;$i -lt $items.Length;$i++){
+        $null=Add-Value $draft $tree.Node $tree.Stack (Get-Value $draft $tree.Node $tree.Stack 0 1)
+        $null=Add-Constant $draft 0 ([long]$i)
+        $null=Add-Value $draft $tree.Node $tree.Stack (New-Type ([ScriptTypeReferenceKind]::I32))
+        $null=Add-Tree $tree $items[$i] $true
+        if($tree.Strange -or $draft.Fault.Length -ne 0){return 0}
+        $null=Add-CilItem $draft $tree.Node $tree.Stack ('stelem.'+$word)
+    }
+    return 1
+}
+function Add-RuntimeBody{
+    # A method whose code .NET keeps in its runtime. What it is given goes to a place that stays, each value as C has it: an address, a
+    # number, or the last word of a small structure. Then the type system says the answer. See Invoke-RuntimeAsk.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$ask)
+    [ScriptShell]$shell=$draft.Shell
+    if([ScriptLoose]::Asks -eq 0L){[ScriptLoose]::Asks=(Get-Place $shell ([long[]]::new(24)))+16L;$shell.Stay=1}
+    [int]$count=$draft.ParameterCount
+    for([int]$i=0;$i -lt $count;$i++){
+        [ScriptTypeReference]$type=$draft.Types[$i]
+        $null=Add-Variable $draft 'load64-stack' 0 $i
+        if((Test-Struct $type) -and -not (Test-Enum $type)){
+            $null=Get-Definition $shell $type
+            if($i -eq $count-1 -and $draft.Own.Fills){$null=Add-Step $draft 'add64-imm8' 0 0 16L 0 0}
+            else{$null=Add-Memory $draft 'load64-base' 0 0 (8+8*(Get-Longs $type))}
+        }
+        elseif(Test-Place $type){$null=Add-Step $draft 'add64-imm8' 0 0 16L 0 0}
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'store64-base' 0 11 (8+8*$i)
+    }
+    [string[]]$names=Get-RuntimeAsks
+    if($names[$ask] -cin 'Q:RuntimeFieldHandle_GetValue','Q:RuntimeFieldHandle_SetValue','Q:ReflectionInvocation_RunClassConstructor'){
+        # The class begins first, where it has not yet.
+        [int]$begins=0
+        while($names[$begins] -cne 'starts'){$begins++}
+        [int]$begun=New-Label $draft
+        $null=Add-Constant $draft 0 ([long]$begins)
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'store64-base' 0 11 0
+        $null=Add-ObjectWork $draft $node 'inquire' (-1) (-1) (-1)
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'load64-base' 0 11 0
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $begun
+        $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $begun
+        if($names[$ask] -ceq 'Q:ReflectionInvocation_RunClassConstructor'){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return Add-Leaving $draft}
+        # What ran meanwhile may have asked something itself.
+        for([int]$i=0;$i -lt $count;$i++){
+            $null=Add-Variable $draft 'load64-stack' 0 $i
+            if(Test-Struct $draft.Types[$i]){$null=Add-Memory $draft 'load64-base' 0 0 (8+8*(Get-Longs $draft.Types[$i]))}
+            elseif(Test-Place $draft.Types[$i]){$null=Add-Step $draft 'add64-imm8' 0 0 16L 0 0}
+            $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+            $null=Add-Memory $draft 'store64-base' 0 11 (8+8*$i)
+        }
+    }
+    [int]$known=New-Label $draft
+    [bool]$lasts=Test-Lasting $names[$ask]
+    if($lasts){
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'load64-base' 0 11 8
+        if($names[$ask] -ceq 'H:get_IsTypeDesc'){$null=Add-Memory $draft 'load64-base' 0 0 0}
+        $null=Add-Remembered $draft (64+$ask) $known
+    }
+    $null=Add-Constant $draft 0 ([long]$ask)
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'store64-base' 0 11 0
+    $null=Add-ObjectWork $draft $node 'inquire' (-1) (-1) (-1)
+    if($names[$ask] -cin 'Q:CustomAttribute_CreateCustomAttributeInstance','Q:RuntimeMethodHandle_InvokeMethod'){
+        # The answer is a function that calls the method and gives what comes back as an object, for the place that the last value says.
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'load64-base' 0 11 0
+        $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+        $null=Add-Variable $draft 'load64-stack' 11 ($count-1)
+        if(Test-Struct $draft.Types[$count-1]){$null=Add-Memory $draft 'load64-base' 11 11 (8+8*(Get-Longs $draft.Types[$count-1]))}
+        $null=Add-Memory $draft 'store64-base' 0 11 0
+        return Add-Leaving $draft
+    }
+    if($draft.Own.Fills){$null=Add-Variable $draft 'load64-stack' 0 ($count-1)}
+    else{
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'load64-base' 0 11 0
+    }
+    if($lasts){$null=Add-Step $draft 'label' 0 0 0L 4 $known}
+    return Add-Leaving $draft
+}
+function Get-HandledType{
+    # The type whose object stands there. Its address is its handle too.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[long]$handle)
+    if($handle -eq 0L -or -not [ScriptLoose]::TypesThere.ContainsKey($handle)){throw [ArgumentException]::new('This handle is not one of a type here.')}
+    return Get-CodedType $shell ([ScriptLoose]::TypesThere[$handle])
+}
+function Get-Mirror{
+    # What reflection means with such a type, or nothing for any other.
+    [OutputType([ScriptMirror])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    if($null -eq [ScriptLoose]::Shapes -or (Test-List $type) -or -not (Test-Definition $type)){return $null}
+    [int]$at=Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition
+    if([ScriptLoose]::Shapes.ContainsKey($at)){return [ScriptLoose]::Shapes[$at]}
+    return $null
+}
+function Add-Mirror{
+    # The one type that means this.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[ScriptMirror]$shape,[string]$key,[string]$name)
+    if($null -eq [ScriptLoose]::Shapes){[ScriptLoose]::Shapes=[Collections.Generic.Dictionary[int,ScriptMirror]]::new();[ScriptLoose]::ShapeKeys=[Collections.Generic.Dictionary[string,int]]::new()}
+    if([ScriptLoose]::ShapeKeys.ContainsKey($key)){return $shell.Definitions[[ScriptLoose]::ShapeKeys[$key]].Type}
+    if($shell.DefinitionCount+2 -gt $shell.Definitions.Length){throw [InvalidOperationException]::new('The prompt has no room for more types.')}
+    [ScriptDefinition]$own=[ScriptDefinition]::new()
+    $own.Name=$name;$own.Pattern='Shape'
+    $own.Type=New-DefinitionType $name
+    $own.Type.Spelling=$name
+    $own.Members=[ScriptTypeMember[]]::new(0);$own.Places=[int[]]::new(0);$own.Slots=[ScriptNode[]]::new(1)
+    $own.Type.Definition.Members=$own.Members
+    [ScriptLoose]::Shapes.Add($shell.DefinitionCount,$shape)
+    [ScriptLoose]::ShapeKeys.Add($key,$shell.DefinitionCount)
+    $shell.Definitions[$shell.DefinitionCount]=$own
+    $shell.DefinitionCount=$shell.DefinitionCount+1
+    $shell.Stay=1
+    return $own.Type
+}
+function Get-WrappedType{
+    # A reference to this type, or an address of it.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[string]$mark)
+    [ScriptMirror]$shape=[ScriptMirror]::new()
+    $shape.Form=$mark;$shape.Of=$type
+    return Add-Mirror $shell $shape ($mark+(Get-NumberText ([long](Get-TypeCode $shell $type)))) ((Get-ClrTitle $shell $type)+$mark)
+}
+function Get-SlotType{
+    # A parameter of a class or, with its token, of a method.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[int]$row,[int]$method,[int]$index)
+    [ScriptMirror]$shape=[ScriptMirror]::new()
+    $shape.Form='slot';$shape.From=$from;$shape.Row=$row;$shape.Method=$method;$shape.Index=$index
+    [string]$key='slot '+(Get-NumberText (Get-ModuleObject $from))+' '+(Get-NumberText ([long]$row))+' '+(Get-NumberText ([long]$method))+' '+(Get-NumberText ([long]$index))
+    return Add-Mirror $from.Shell $shape $key (Get-SlotName $from $row $method $index)
+}
+function Get-SlotHandle{
+    [OutputType([Reflection.Metadata.GenericParameterHandle])]
+    param([ScriptAssembly]$from,[int]$row,[int]$method,[int]$index)
+    $book=Get-Metadata $from
+    if($method -ne 0){return $book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method)).GetGenericParameters()[$index]}
+    return $book.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row)).GetGenericParameters()[$index]
+}
+function Get-SlotName{
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[int]$row,[int]$method,[int]$index)
+    $book=Get-Metadata $from
+    return $book.GetString($book.GetGenericParameter((Get-SlotHandle $from $row $method $index)).Name)
+}
+function Get-OpenType{
+    # A class with parameters that nobody has filled in.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[int]$row)
+    [ScriptMirror]$shape=[ScriptMirror]::new()
+    $shape.Form='open';$shape.From=$from;$shape.Row=$row
+    return Add-Mirror $from.Shell $shape ('open '+(Get-NumberText (Get-ModuleObject $from))+' '+(Get-NumberText ([long]$row))) (Get-NetReference $from ([Reflection.Metadata.EntityHandle][Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row)))
+}
+function Test-Unfilled{
+    # Whether a parameter that nobody has filled in stands anywhere in a type.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    while(Test-List $type){$type=$type.Element}
+    [ScriptMirror]$shape=Get-Mirror $shell $type
+    if($null -eq $shape){return $false}
+    if($shape.Form -ceq 'slot' -or $shape.Form -ceq 'open' -or $shape.Form -ceq 'made'){return $true}
+    return Test-Unfilled $shell $shape.Of
+}
+function Get-FilledType{
+    # The class in this row, made from these types.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[int]$row,[ScriptTypeReference[]]$given)
+    [ScriptShell]$shell=$from.Shell
+    [bool]$own=$true
+    [bool]$open=$false
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        if(Test-Unfilled $shell $given[$i]){$open=$true}
+        [ScriptMirror]$one=Get-Mirror $shell $given[$i]
+        if($null -eq $one){$own=$false}
+        elseif($one.Form -cne 'slot' -or $one.Row -ne $row -or $one.Method -ne 0 -or $one.Index -ne $i -or -not [object]::ReferenceEquals($one.From,$from)){$own=$false}
+    }
+    # Filled with its own parameters it is the open class again.
+    if($own){return Get-OpenType $from $row}
+    if($open){
+        [ScriptMirror]$shape=[ScriptMirror]::new()
+        $shape.Form='made';$shape.From=$from;$shape.Row=$row;$shape.Given=$given
+        [string]$name=(Get-NetReference $from ([Reflection.Metadata.EntityHandle][Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row)))+'['
+        for([int]$i=0;$i -lt $given.Length;$i++){if($i -ne 0){$name=$name+','};$name=$name+(Get-ClrTitle $shell $given[$i])}
+        return Add-Mirror $shell $shape ('made '+(Get-NumberText (Get-ModuleObject $from))+' '+(Get-GivenKey $shell $row $given)) ($name+']')
+    }
+    [ScriptTaken]$class=Find-Made $from $row $given
+    if($null -eq $class){throw [TypeLoadException]::new('This type is not ready: '+$shell.Refused)}
+    return $class.Definition.Type
+}
+function Get-MirrorType{
+    # The type of a signature as reflection shows it. References and addresses are types there, and so are parameters.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptScope]$scope,[PscCliTypeSignature]$sign)
+    [ScriptAssembly]$from=$scope.Class.From
+    [ScriptShell]$shell=$from.Shell
+    [int]$kind=[int]$sign.Kind
+    if($kind -eq 16){return Get-WrappedType $shell (Get-MirrorType $scope $sign.Parts[0]) '&'}
+    if($kind -eq 15){return Get-WrappedType $shell (Get-MirrorType $scope $sign.Parts[0]) '*'}
+    if($kind -eq 27){return Get-WrappedType $shell (New-Type ([ScriptTypeReferenceKind]::NoValue)) '*'}
+    if($kind -eq 29){return New-ListType (Get-MirrorType $scope $sign.Parts[0])}
+    if($kind -eq 20){return Get-GridType $shell (Get-MirrorType $scope $sign.Parts[0]) $sign.ParameterIndex}
+    if($kind -eq 19){
+        if($null -ne $scope.Class.Given){return $scope.Class.Given[$sign.ParameterIndex]}
+        return Get-SlotType $from $scope.Class.Row 0 $sign.ParameterIndex
+    }
+    if($kind -eq 30){
+        if($null -ne $scope.Given){return $scope.Given[$sign.ParameterIndex]}
+        return Get-SlotType $from $scope.Class.Row $scope.Method.MetadataToken $sign.ParameterIndex
+    }
+    if($kind -eq 21){
+        [ScriptOutside]$made=Find-Outside $from $sign.Parts[0].Referent
+        if($null -eq $made.From){throw [TypeLoadException]::new('No assembly here has '+(Get-NetReference $from $sign.Parts[0].Referent)+'.')}
+        [ScriptTypeReference[]]$given=[ScriptTypeReference[]]::new($sign.Parts.Length-1)
+        for([int]$i=0;$i -lt $given.Length;$i++){$given[$i]=Get-MirrorType $scope $sign.Parts[$i+1]}
+        return Get-FilledType $made.From $made.Row $given
+    }
+    if($kind -eq 64){return Get-MirrorNamed $from $sign.Referent}
+    return Get-AcquiredType $scope $sign
+}
+function Get-MirrorNamed{
+    # The type that a token names, which is an open one where it has parameters.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$handle)
+    [ScriptOutside]$means=Find-Outside $from $handle
+    if($null -ne $means.Plain){return $means.Plain}
+    if($null -eq $means.From){throw [TypeLoadException]::new('No assembly here has '+(Get-NetReference $from $handle)+'.')}
+    return Get-MirrorRow $means.From $means.Row
+}
+function Get-MirrorRow{
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[int]$row)
+    [Reflection.Metadata.EntityHandle]$handle=[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row)
+    if($from.Core){
+        [ScriptTypeReference]$plain=Get-PlainType (Get-NetReference $from $handle)
+        if($null -ne $plain){return $plain}
+        if((Get-NetReference $from $handle) -ceq 'System.Void'){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
+    }
+    if((Get-Metadata $from).GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle).GetGenericParameters().Count -ne 0){return Get-OpenType $from $row}
+    [ScriptTaken]$class=Find-Taken $from $row
+    if($null -eq $class){throw [TypeLoadException]::new((Get-NetReference $from $handle)+' is not ready: '+$from.Reasons[$row])}
+    return $class.Definition.Type
+}
+function Get-MirrorClass{
+    # The class whose members reflection shows for a type, or nothing. One that is open has its members, though nothing can run them.
+    [OutputType([ScriptTaken])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptMirror]$shape=Get-Mirror $shell $type
+    if($null -eq $shape){
+        if(-not (Test-Type $type ([ScriptTypeReferenceKind]::Clr)) -or -not (Test-Object $type) -or (Test-Interface $type)){return Get-ItsTaken $shell $type}
+        # Object is a type of STS and no class here. Reflection shows the members that .NET has for it.
+        if($null -eq [ScriptLoose]::Root){
+            [ScriptTaken]$root=[ScriptTaken]::new()
+            $root.From=Find-Core $shell
+            if($null -eq $root.From){return $null}
+            $root.Row=Find-NamedRow $root.From 'System.Object'
+            $root.Scope=New-Scope $root $null
+            $root.Type=[PscCliAcquisition]::Declaration((Get-Metadata $root.From),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($root.Row))
+            [ScriptLoose]::Root=$root
+            $shell.Stay=1
+        }
+        return [ScriptLoose]::Root
+    }
+    if($shape.Form -cne 'open' -and $shape.Form -cne 'made'){return $null}
+    [ScriptTaken]$class=[ScriptTaken]::new()
+    $class.From=$shape.From;$class.Row=$shape.Row;$class.Given=$shape.Given
+    $class.Scope=New-Scope $class $null
+    $class.Type=[PscCliAcquisition]::Declaration((Get-Metadata $shape.From),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($shape.Row))
+    return $class
+}
+function Get-ModuleObject{
+    # The object that stands for an assembly as a module. Its address is its handle too.
+    [OutputType([long])]
+    param([ScriptAssembly]$from)
+    if($from.Module -eq 0L){
+        [ScriptAssembly]$core=Find-Core $from.Shell
+        [ScriptTypeReference]$kind=(Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeModule')).Definition.Type
+        $from.Module=New-Standing $from.Shell $kind
+        $null=Set-Standing $from.Shell $kind $from.Module 'm_pData' $from.Module
+        $null=Set-Standing $from.Shell $kind $from.Module 'm_runtimeAssembly' (Get-AssemblyObject $from)
+    }
+    return $from.Module
+}
+function Find-Module{
+    # The assembly behind such a handle.
+    [OutputType([ScriptAssembly])]
+    param([ScriptShell]$shell,[long]$handle)
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){if([ScriptLoose]::Assemblies[$i].Module -eq $handle){return [ScriptLoose]::Assemblies[$i]}}
+    throw [ArgumentException]::new('This handle is not one of a module here.')
+}
+function Get-MemberHandle{
+    # The handle of a method or a field.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[ScriptTaken]$class,[bool]$field,[int]$at,[ScriptTypeReference[]]$given)
+    if($null -eq [ScriptLoose]::Members){
+        [ScriptLoose]::Members=[Collections.Generic.List[ScriptMemberHandle]]::new()
+        [ScriptLoose]::MemberKeys=[Collections.Generic.Dictionary[string,int]]::new()
+        [ScriptLoose]::MembersThere=[Collections.Generic.Dictionary[long,int]]::new()
+    }
+    [string]$key='m'
+    if($field){$key='f'}
+    $key=$key+(Get-NumberText ([long](Get-TypeCode $shell $type)))+' '
+    if($null -eq $given){$key=$key+(Get-NumberText ([long]$at))}else{$key=$key+(Get-GivenKey $shell $at $given)}
+    if([ScriptLoose]::MemberKeys.ContainsKey($key)){return [ScriptLoose]::Members[[ScriptLoose]::MemberKeys[$key]].Place}
+    [ScriptMemberHandle]$member=[ScriptMemberHandle]::new()
+    $member.Class=$class;$member.At=$at;$member.Field=$field;$member.Given=$given
+    $member.Place=Get-Place $shell ([long[]]::new(2))
+    [ScriptLoose]::MemberKeys.Add($key,[ScriptLoose]::Members.Count)
+    [ScriptLoose]::MembersThere.Add($member.Place,[ScriptLoose]::Members.Count)
+    [ScriptLoose]::Members.Add($member)
+    $shell.Stay=1
+    return $member.Place
+}
+function Get-HandledMember{
+    [OutputType([ScriptMemberHandle])]
+    param([long]$handle)
+    if($null -eq [ScriptLoose]::Members){throw [ArgumentException]::new('This handle is not one of a member here.')}
+    if(-not [ScriptLoose]::MembersThere.ContainsKey($handle)){throw [ArgumentException]::new('This handle is not one of a member here.')}
+    return [ScriptLoose]::Members[[ScriptLoose]::MembersThere[$handle]]
+}
+function Get-OwnersType{
+    # The type that has a member.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptTaken]$class)
+    # A number, a text and object are types of STS, whichever class speaks for them.
+    if($null -eq $class.Given){return Get-MirrorRow $class.From $class.Row}
+    if($null -ne $class.Definition){return $class.Definition.Type}
+    if($null -ne $class.Given){return Get-FilledType $class.From $class.Row $class.Given}
+    return Get-OpenType $class.From $class.Row
+}
+function Get-MethodToken{
+    [OutputType([int])]
+    param([ScriptMemberHandle]$member)
+    return [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$member.Class.Type.Methods[$member.At])
+}
+function Get-FieldToken{
+    [OutputType([int])]
+    param([ScriptMemberHandle]$member)
+    return 67108864+(Get-FirstField $member.Class)+$member.At
+}
+function Get-FirstField{
+    # The row of the first field of a class.
+    [OutputType([int])]
+    param([ScriptTaken]$class)
+    foreach($one in (Get-Metadata $class.From).GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($class.Row)).GetFields()){
+        return [Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$one) -band 16777215
+    }
+    return 0
+}
+function Get-Utf8Copy{
+    # A name as the metadata has it: bytes with a zero behind them. The answer is where they stand.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$text)
+    if($null -eq [ScriptLoose]::Copies){[ScriptLoose]::Copies=[Collections.Generic.Dictionary[string,long]]::new()}
+    [string]$key='"'+$text
+    if([ScriptLoose]::Copies.ContainsKey($key)){return [ScriptLoose]::Copies[$key]}
+    [byte[]]$bytes=Get-Utf8 $text
+    [long]$at=Get-ByteCopy $shell $bytes
+    [ScriptLoose]::Copies.Add($key,$at)
+    return $at
+}
+function Get-ByteCopy{
+    # These bytes, and at least one zero behind them, where they stay.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[byte[]]$bytes)
+    [long[]]$words=[long[]]::new(($bytes.Length -shr 3)+1)
+    for([int]$i=0;$i -lt $bytes.Length;$i++){$words[$i -shr 3]=$words[$i -shr 3] -bor ([long]$bytes[$i] -shl (8*($i -band 7)))}
+    $shell.Stay=1
+    return (Get-Place $shell $words)+16L
+}
+function Set-BlobAnswer{
+    # Where a signature stands and how long it is, as .NET's ConstArray.
+    [OutputType([long])]
+    param([ScriptAssembly]$from,[Reflection.Metadata.BlobHandle]$handle,[long]$to)
+    if($handle.IsNil){
+        $null=Write-PscNativeInt $to 0
+        $null=Write-PscNativeLong ($to+8L) 0L
+        return 0L
+    }
+    $reader=(Get-Metadata $from).GetBlobReader($handle)
+    [byte[]]$bytes=$reader.ReadBytes($reader.RemainingBytes)
+    $null=Write-PscNativeInt $to $bytes.Length
+    $null=Write-PscNativeLong ($to+8L) (Get-ByteCopy $from.Shell $bytes)
+    return 0L
+}
+function Set-RowAnswer{
+    # An array of types as the answer to a question that hands over where to put it.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference[]]$types,[string]$name,[long]$to)
+    [ScriptAssembly]$core=Find-Core $shell
+    [ScriptLoose]$row=New-LooseRow $shell (Find-Taken $core (Find-NamedRow $core $name)).Definition.Type $types.Length
+    $shell.Stay=1
+    for([int]$i=0;$i -lt $types.Length;$i++){$null=Write-PscNativeLong ($row.Bits+16L+8L*$i) (Get-TypeObject $shell $types[$i])}
+    $null=Write-PscNativeLong $to $row.Bits
+    return 0L
+}
+function Get-ItsGiven{
+    # The types that a type is made from, or its own parameters where nobody has filled them in.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptTaken]$class=$null
+    if(-not (Test-List $type) -and ((Test-Definition $type) -or (Test-Struct $type) -or (Test-Interface $type))){$class=Get-MirrorClass $shell $type}
+    if($null -eq $class){return ,[ScriptTypeReference[]]::new(0)}
+    if($null -ne $class.Given){return ,$class.Given}
+    [int]$many=$class.Type.GenericParameters.Length
+    [ScriptTypeReference[]]$own=[ScriptTypeReference[]]::new($many)
+    for([int]$i=0;$i -lt $many;$i++){$own[$i]=Get-SlotType $class.From $class.Row 0 $i}
+    return ,$own
+}
+function Add-MirrorFaces{
+    # The interfaces of a class: those of the class above, then its own, each followed by the ones it stands for.
+    [OutputType([int])]
+    param([ScriptTaken]$class,[Collections.Generic.List[ScriptTypeReference]]$all)
+    $book=Get-Metadata $class.From
+    if(-not $class.Type.BaseType.IsNil){
+        [ScriptTaken]$above=Get-MirrorClass $class.From.Shell (Get-MirrorToken $class.Scope $class.Type.BaseType)
+        if($null -ne $above){$null=Add-MirrorFaces $above $all}
+    }
+    foreach($one in $book.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($class.Row)).GetInterfaceImplementations()){
+        [ScriptTypeReference]$face=Get-MirrorToken $class.Scope $book.GetInterfaceImplementation($one).Interface
+        [bool]$known=$false
+        for([int]$i=0;$i -lt $all.Count;$i++){if(Test-SameType $all[$i] $face){$known=$true}}
+        if($known){continue}
+        $all.Add($face)
+        $null=Add-MirrorFaces (Get-MirrorClass $class.From.Shell $face) $all
+    }
+    return $all.Count
+}
+function Get-MirrorToken{
+    # The type behind a token, whatever kind it is of.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptScope]$scope,[Reflection.Metadata.EntityHandle]$handle)
+    if($handle.Kind -ne [Reflection.Metadata.HandleKind]::TypeSpecification){return Get-MirrorNamed $scope.Class.From $handle}
+    return Get-MirrorType $scope ([PscCliAcquisition]::Specification((Get-Metadata $scope.Class.From),[Reflection.Metadata.TypeSpecificationHandle]$handle))
+}
+function Invoke-RuntimeAsk{
+    # One question of .NET's own code to its runtime, answered from what the type system knows. The values stand behind the number of
+    # the question, and the answer takes its place.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell)
+    [long]$at=[ScriptLoose]::Asks
+    if($null -eq [ScriptLoose]::AskNames){[ScriptLoose]::AskNames=Get-RuntimeAsks;$shell.Stay=1;[ScriptLoose]::Floor=Get-PscNativeMark}
+    [int]$number=[int](Read-PscNativeLong $at)
+    [string]$name=[ScriptLoose]::AskNames[$number]
+    [long[]]$a=[long[]]::new(16)
+    for([int]$i=0;$i -lt 16;$i++){$a[$i]=Read-PscNativeLong ($at+8L+8L*$i)}
+    [long]$answer=0L
+    [string]$failed=''
+    try{
+        [int]$sort=[int]$name[0]
+        if($name -ceq 'R:GetAssemblyIfExists'){$answer=Get-AssemblyAnswer $shell $name $a}
+        elseif($sort -eq 84 -or $sort -eq 89 -or (Test-Front $name 'Q:TypeHandle') -or $sort -eq 72 -or $sort -eq 82 -or (Test-Front $name 'Q:RuntimeTypeHandle')){$answer=Get-TypeAnswer $shell $name $a}
+        elseif($sort -eq 65 -or (Test-Front $name 'Q:Assembly') -or (Test-Front $name 'Q:RuntimeModule') -or $name -ceq 'Q:ModuleHandle_GetModuleType' -or $name -ceq 'Q:ModuleHandle_GetToken'){$answer=Get-AssemblyAnswer $shell $name $a}
+        elseif((Test-Front $name 'Q:CustomAttribute') -or $name -ceq 'Q:RuntimeMethodHandle_InvokeMethod'){$answer=Get-CallAnswer $shell $name $a}
+        elseif($name -ceq 'tree'){$answer=Get-TreeAnswer $shell $a[0]}
+        elseif($name -ceq 'starts'){$answer=Get-Beginning $shell $a[0]}
+        elseif($sort -eq 77 -or (Test-Front $name 'Q:RuntimeMethodHandle')){$answer=Get-MethodAnswer $shell $name $a}
+        elseif($sort -eq 70 -or (Test-Front $name 'Q:RuntimeFieldHandle')){$answer=Get-FieldAnswer $shell $name $a}
+        elseif($sort -eq 73 -or (Test-Front $name 'Q:Meta')){$answer=Get-MetadataAnswer $shell $name $a}
+        else{$answer=Get-SignatureAnswer $shell $name $a}
+    }catch{$failed=$_.Exception.Message}
+    $shell.Stay=1
+    [ScriptLoose]::Floor=Get-PscNativeMark
+    if($failed.Length -ne 0){return New-LooseFault $failed}
+    if(Test-Lasting $name){
+        # That one changed what it was asked about to what stands there.
+        $null=Set-Remembered $shell $a[0] (64+$number) $answer
+    }
+    $null=Write-PscNativeLong $at $answer
+    return New-LooseTruth $true
+}
+function Get-ElementKind{
+    # The number that metadata has for the kind of a type.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    if(Test-List $type){return 29}
+    if(Test-Grid $shell $type){return 20}
+    [ScriptMirror]$shape=Get-Mirror $shell $type
+    if($null -ne $shape){
+        if($shape.Form -ceq '&'){return 16}
+        if($shape.Form -ceq '*'){return 15}
+        if($shape.Form -ceq 'slot'){if($shape.Method -ne 0){return 30};return 19}
+        [ScriptTaken]$open=Get-MirrorClass $shell $type
+        if($open.Type.BaseType.IsNil){return 18}
+        if((Get-NetReference $open.From $open.Type.BaseType) -ceq 'System.ValueType'){return 17}
+        return 18
+    }
+    if(Test-Object $type){return 28}
+    if(Test-Enum $type){return 17}
+    if((Test-Struct $type) -or (Test-Definition $type) -or (Test-Interface $type)){if(Test-Struct $type){return 17};return 18}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::NoValue)){return 1}
+    [string]$plain=Get-CoreName $type
+    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.SByte','System.Byte','System.Int16','System.UInt16','System.Int32','System.UInt32','System.Int64','System.UInt64','System.Single','System.Double','System.String')
+    for([int]$i=0;$i -lt $names.Length;$i++){if($plain -ceq $names[$i]){return $i+2}}
+    return 18
+}
+function Get-ParentType{
+    # The object of the type above, or 0.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -eq $mirror){return Get-TypeSays $shell $type 'BaseType' $null}
+    [ScriptTaken]$class=Get-MirrorClass $shell $type
+    if($null -eq $class){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+    if($class.Type.BaseType.IsNil){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+    return New-LooseType $shell (Get-MirrorToken $class.Scope $class.Type.BaseType)
+}
+function Get-TypeAnswer{
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    if($name -ceq 'R:GetNextIntroducedMethod'){
+        [ScriptMemberHandle]$before=Get-HandledMember (Read-PscNativeLong $a[0])
+        [long]$next=0L
+        if($before.At+1 -lt $before.Class.Type.Methods.Length){$next=Get-MemberHandle $shell (Get-OwnersType $before.Class) $before.Class $false ($before.At+1) $null}
+        $null=Write-PscNativeLong $a[0] $next
+        return 0L
+    }
+    # That one stands in a structure of its own.
+    if($name -ceq 'H:get_IsTypeDesc'){$a[0]=Read-PscNativeLong $a[0]}
+    if($name -ceq 'Q:RuntimeTypeHandle_GetMethodAt'){throw [NotSupportedException]::new('A method by its slot is not ready here yet.')}
+    [ScriptTypeReference]$type=Get-HandledType $shell $a[0]
+    [ScriptMirror]$shape=Get-Mirror $shell $type
+    [int]$kind=Get-ElementKind $shell $type
+    [bool]$yes=$false
+    switch($name){
+        'T:get_IsInterface' {$yes=((Get-MirrorFlags $shell $type) -band 32) -ne 0}
+        'T:get_IsValueType' {$yes=$kind -eq 17 -or ($kind -ge 1 -and $kind -le 13)}
+        'T:get_IsPrimitive' {$yes=$kind -ge 2 -and $kind -le 13}
+        'T:get_IsTruePrimitive' {$yes=$kind -ge 2 -and $kind -le 13}
+        'T:get_IsNullable' {[ScriptTaken]$maybe=Get-MirrorClass $shell $type;if($null -ne $maybe){$yes=$maybe.From.Core -and (Get-NetReference $maybe.From ([Reflection.Metadata.EntityHandle]$maybe.Type.Handle)) -ceq 'System.Nullable`1'}}
+        'T:get_IsByRefLike' {$yes=(Get-TypeSays $shell $type 'IsByRefLike' $null).Bits -ne 0L}
+        'T:get_IsArray' {$yes=$kind -eq 29 -or $kind -eq 20}
+        'T:get_HasInstantiation' {$yes=(Get-ItsGiven $shell $type).Length -ne 0}
+        'T:get_IsGenericTypeDefinition' {if($null -ne $shape){$yes=$shape.Form -ceq 'open'}}
+        'T:get_IsConstructedGenericType' {$yes=(Get-ItsGiven $shell $type).Length -ne 0;if($null -ne $shape){if($shape.Form -ceq 'open'){$yes=$false}}}
+        'T:get_ContainsGenericVariables' {$yes=Test-Unfilled $shell $type}
+        'R:ContainsGenericVariables' {$yes=Test-Unfilled $shell $type}
+        'H:get_IsTypeDesc' {$yes=$kind -eq 15 -or $kind -eq 16 -or $kind -eq 19 -or $kind -eq 30}
+        'T:get_IsCollectible' {$yes=$false}
+        'T:get_HasDefaultConstructor' {$yes=(Find-Starter $shell $type) -gt 1L}
+        'R:IsGenericVariable' {$yes=$kind -eq 19 -or $kind -eq 30}
+        'R:CompareCanonicalHandles' {$yes=$a[0] -eq $a[1]}
+        'T:get_MultiDimensionalArrayRank' {if($kind -eq 20){return [long]((Get-Definition $shell $type).Members.Length-1)};return 0L}
+        'R:GetArrayRank' {if($kind -eq 20){return [long]((Get-Definition $shell $type).Members.Length-1)};return 1L}
+        'Y:IsDelegate' {
+            [ScriptTaken]$below=$null
+            if($kind -eq 18){$below=Get-MirrorClass $shell $type}
+            if($null -ne $below){if(-not $below.Type.BaseType.IsNil){$yes=(Get-NetReference $below.From $below.Type.BaseType) -ceq 'System.MulticastDelegate'}}
+        }
+        'Y:GetParentType' {
+            [ScriptLoose]$over=Get-ParentType $shell $type
+            return $over.Bits
+        }
+        'R:GetRuntimeType' {return $a[0]}
+        'R:GetRuntimeTypeFromHandle' {return $a[0]}
+        'T:InstantiationArg0' {
+            [ScriptTypeReference[]]$fills=Get-ItsGiven $shell $type
+            return Get-TypeObject $shell $fills[0]
+        }
+        'Q:TypeHandle_GetCorElementType' {return [long]$kind}
+        'T:GetPrimitiveCorElementType' {if(Test-Enum $type){return [long](Get-ElementKind $shell (Get-Under $type))};return [long]$kind}
+        'T:GetNumInstanceFieldBytes' {if(Test-Struct $type){$null=Get-Definition $shell $type;return [long](Get-RowBytes $type)};return [long](Get-ItemWidth $type)}
+        'R:GetAttributes' {return [long](Get-MirrorFlags $shell $type)}
+        'R:GetToken' {
+            if($null -ne $shape){if($shape.Form -ceq 'slot'){return [long][Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle](Get-SlotHandle $shape.From $shape.Row $shape.Method $shape.Index))}}
+            [ScriptTaken]$has=$null
+            if($kind -ne 29 -and $kind -ne 20){$has=Get-MirrorClass $shell $type}
+            if(Test-Enum $type){$has=[ScriptLoose]::Taken[(Get-Definition $shell $type).Taken-1]}
+            if($null -eq $has){return 33554432L}
+            return 33554432L+[long]$has.Row
+        }
+        'R:GetGenericVariableIndex' {return [long]$shape.Index}
+        'R:GetElementTypeHandle' {
+            if($kind -eq 29){return Get-TypeObject $shell $type.Element}
+            if($kind -eq 20){return Get-TypeObject $shell (Get-Definition $shell $type).Members[0].ResultReference.Element}
+            if($kind -eq 15 -or $kind -eq 16){return Get-TypeObject $shell $shape.Of}
+            return 0L
+        }
+        'R:GetFirstIntroducedMethod' {
+            [ScriptTaken]$first=Get-MirrorClass $shell $type
+            [long]$handle=0L
+            if($null -ne $first){if($first.Type.Methods.Length -ne 0){$handle=Get-MemberHandle $shell (Get-OwnersType $first) $first $false 0 $null}}
+            $null=Write-PscNativeLong $a[1] $handle
+            return 0L
+        }
+        'R:GetNumVirtuals' {[int[]]$slots=Get-MirrorSlots (Get-MirrorClass $shell $type);return [long]$slots[$slots.Length-1]}
+        'Q:RuntimeTypeHandle_GetNumVirtualsAndStaticVirtuals' {[int[]]$both=Get-MirrorSlots (Get-MirrorClass $shell $type);return [long]$both[$both.Length-1]}
+        'R:GetUtf8NameInternal' {return Get-Utf8Copy $shell (Get-TypeSays $shell $type 'Name' $null).Text}
+        'Q:RuntimeTypeHandle_InternalAlloc' {
+            if(-not (Test-Definition $type) -and -not (Test-Struct $type) -and -not (Test-Reference $type)){
+                # A number in a box: the memory it is made from is empty.
+                $null=Write-PscNativeLong $a[1] (New-BoxAt $shell $type ((Get-Place $shell ([long[]]::new(2)))+16L))
+                return 0L
+            }
+            $null=Write-PscNativeLong $a[1] (New-LooseObject $shell $type).Place;return 0L}
+        'Q:RuntimeTypeHandle_GetFields' {
+            [ScriptTaken]$holder=Get-MirrorClass $shell $type
+            [int]$many=0
+            if($null -ne $holder){
+                [ScriptTypeReference]$owner=Get-OwnersType $holder
+                $many=$holder.Type.Fields.Length
+                [bool]$fits=[long]$many -le ((Read-PscNativeLong $a[2]) -band 2147483647L)
+                if($fits){for([int]$i=0;$i -lt $many;$i++){$null=Write-PscNativeLong ($a[1]+8L*$i) (Get-MemberHandle $shell $owner $holder $true $i $null)}}
+                $null=Write-PscNativeInt $a[2] $many
+                if($fits){return 1L}
+                return 0L
+            }
+            $null=Write-PscNativeInt $a[2] 0
+            return 1L
+        }
+        'Q:RuntimeTypeHandle_GetInterfaces' {
+            [Collections.Generic.List[ScriptTypeReference]]$faces=[Collections.Generic.List[ScriptTypeReference]]::new()
+            [ScriptTaken]$seen=Get-MirrorClass $shell $type
+            if($null -ne $seen){$null=Add-MirrorFaces $seen $faces}
+            return Set-RowAnswer $shell $faces.ToArray() 'System.Type' $a[1]
+        }
+        'Q:RuntimeTypeHandle_GetDeclaringTypeHandle' {
+            if($null -ne $shape){if($shape.Form -ceq 'slot'){return Get-TypeObject $shell (Get-MirrorRow $shape.From $shape.Row)}}
+            [ScriptTaken]$inner=Get-MirrorClass $shell $type
+            if(Test-Enum $type){$inner=[ScriptLoose]::Taken[(Get-Definition $shell $type).Taken-1]}
+            if($null -eq $inner -or $kind -eq 29 -or $kind -eq 20){return 0L}
+            if($inner.Type.EnclosingType.IsNil){return 0L}
+            return Get-TypeObject $shell (Get-MirrorNamed $inner.From ([Reflection.Metadata.EntityHandle]$inner.Type.EnclosingType))
+        }
+        'Q:RuntimeTypeHandle_GetInstantiation' {
+            [ScriptTypeReference[]]$given=Get-ItsGiven $shell $type
+            if($given.Length -eq 0){return 0L}
+            [string]$whole='System.Type'
+            if($a[2] -ne 0L){$whole='System.RuntimeType'}
+            return Set-RowAnswer $shell $given $whole $a[1]
+        }
+        'Q:RuntimeTypeHandle_GetGenericTypeDefinition' {
+            [ScriptTaken]$filled=Get-MirrorClass $shell $type
+            $null=Write-PscNativeLong $a[1] (Get-TypeObject $shell (Get-OpenType $filled.From $filled.Row))
+            return 0L
+        }
+        'Q:RuntimeTypeHandle_Instantiate' {
+            [ScriptTypeReference[]]$with=[ScriptTypeReference[]]::new([int]$a[2])
+            for([int]$i=0;$i -lt $with.Length;$i++){$with[$i]=Get-HandledType $shell (Read-PscNativeLong ($a[1]+8L*$i))}
+            [ScriptTaken]$open=Get-MirrorClass $shell $type
+            $null=Write-PscNativeLong $a[3] (Get-TypeObject $shell (Get-FilledType $open.From $open.Row $with))
+            return 0L
+        }
+        'Q:RuntimeTypeHandle_MakeArray' {$null=Write-PscNativeLong $a[2] (Get-TypeObject $shell (Get-GridType $shell $type ([int]$a[1])));return 0L}
+        'Q:RuntimeTypeHandle_MakeSZArray' {$null=Write-PscNativeLong $a[1] (Get-TypeObject $shell (New-ListType $type));return 0L}
+        'Q:RuntimeTypeHandle_MakeByRef' {$null=Write-PscNativeLong $a[1] (Get-TypeObject $shell (Get-WrappedType $shell $type '&'));return 0L}
+        'Q:RuntimeTypeHandle_MakePointer' {$null=Write-PscNativeLong $a[1] (Get-TypeObject $shell (Get-WrappedType $shell $type '*'));return 0L}
+        'Q:RuntimeTypeHandle_ConstructName' {$null=Write-PscNativeLong $a[2] (Get-TextPlace $shell (Get-MirrorName $shell $type ([int]$a[1])));return 0L}
+        'Q:RuntimeTypeHandle_IsVisible' {
+            [int]$seenBy=(Get-MirrorFlags $shell $type) -band 7
+            if($seenBy -eq 1 -or $kind -eq 19 -or $kind -eq 30){return 1L}
+            if($seenBy -ne 2){return 0L}
+            [ScriptTaken]$within=Get-MirrorClass $shell $type
+            [long[]]$outer=[long[]]::new(16)
+            $outer[0]=Get-TypeObject $shell (Get-MirrorNamed $within.From ([Reflection.Metadata.EntityHandle]$within.Type.EnclosingType))
+            return Get-TypeAnswer $shell $name $outer
+        }
+        'Q:RuntimeTypeHandle_GetConstraints' {
+            [Collections.Generic.List[ScriptTypeReference]]$bounds=[Collections.Generic.List[ScriptTypeReference]]::new()
+            $book=Get-Metadata $shape.From
+            [ScriptScope]$around=Get-SlotScope $shape
+            foreach($one in $book.GetGenericParameter((Get-SlotHandle $shape.From $shape.Row $shape.Method $shape.Index)).GetConstraints()){$bounds.Add((Get-MirrorToken $around $book.GetGenericParameterConstraint($one).Type))}
+            return Set-RowAnswer $shell $bounds.ToArray() 'System.Type' $a[1]
+        }
+        'Q:RuntimeTypeHandle_GetDeclaringTypeHandleForGenericVariable' {return Get-TypeObject $shell (Get-MirrorRow $shape.From $shape.Row)}
+        'Q:RuntimeTypeHandle_GetDeclaringMethodForGenericParameter' {
+            if($shape.Method -eq 0){$null=Write-PscNativeLong $a[1] 0L;return 0L}
+            [ScriptTaken]$maker=(Get-SlotScope $shape).Class
+            [int]$which=0
+            while([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$maker.Type.Methods[$which]) -ne $shape.Method){$which++}
+            $null=Write-PscNativeLong $a[1] (New-MethodStub $shell (Get-MemberHandle $shell (Get-OwnersType $maker) $maker $false $which $null))
+            return 0L
+        }
+        default {throw [NotSupportedException]::new($name+' is not ready.')}
+    }
+    if($yes){return 1L}
+    return 0L
+}
+function Get-MovedMember{
+    # The same method in another type, or with other types for its own parameters.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$member,[ScriptTypeReference]$type,[ScriptTypeReference[]]$given)
+    [ScriptTaken]$class=Get-MirrorClass $shell $type
+    if($null -eq $class){$class=$member.Class}
+    # A class that inherits a method shows the one above.
+    while($class.Row -ne $member.Class.Row -or -not [object]::ReferenceEquals($class.From,$member.Class.From)){
+        if($class.Type.BaseType.IsNil){$class=$member.Class;break}
+        $class=Get-MirrorClass $shell (Get-MirrorToken $class.Scope $class.Type.BaseType)
+    }
+    if($null -ne $given){
+        # Filled with its own parameters it is the open method again.
+        [bool]$own=$given.Length -ne 0
+        [int]$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$class.Type.Methods[$member.At])
+        for([int]$i=0;$i -lt $given.Length;$i++){
+            [ScriptMirror]$slot=Get-Mirror $shell $given[$i]
+            if($null -eq $slot){$own=$false;break}
+            if($slot.Form -cne 'slot' -or $slot.Method -ne $token -or $slot.Index -ne $i){$own=$false;break}
+        }
+        if($own){$given=$null}
+    }
+    return Get-MemberHandle $shell (Get-OwnersType $class) $class $false $member.At $given
+}
+function Get-RowTypes{
+    # The types in an array that .NET handed over, or nothing.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptShell]$shell,[long]$row)
+    if($row -eq 0L){return $null}
+    [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new([int]((Read-PscNativeLong $row) -band 2147483647L))
+    for([int]$i=0;$i -lt $types.Length;$i++){$types[$i]=Get-HandledType $shell (Read-PscNativeLong ($row+16L+8L*$i))}
+    return ,$types
+}
+function Get-MethodCode{
+    # The place of the function behind a method that reflection has.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$member)
+    if($member.Function -ne 0){return $member.Function-1}
+    if($null -eq $member.Class.Definition){throw [InvalidOperationException]::new('Late bound operations cannot be performed on types or methods for which ContainsGenericParameters is true.')}
+    $null=Open-Taken $member.Class
+    [int]$place=-1
+    if($null -ne $member.Given){
+        $place=Find-MadeMethod $member.Class $member.At $member.Given
+        if($place -lt 0){throw [NotSupportedException]::new((Get-MirrorMethod $member.Class $member.At).Name+' is not ready: '+$shell.Refused)}
+        return $place
+    }
+    $place=$member.Class.Places[$member.At]
+    if($place -lt 0){throw [NotSupportedException]::new($member.Class.Definition.Name+'.'+(Get-MirrorMethod $member.Class $member.At).Name+' is not ready: '+$member.Class.Reasons[$member.At])}
+    return $place
+}
+function Get-StubHandle{
+    # The handle inside an object that .NET has for a method or a field.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$object)
+    if($object -eq 0L){return 0L}
+    [ScriptTypeReference]$type=Get-ThingType $shell $object
+    foreach($name in 'm_value','m_fieldHandle','m_handle'){
+        [long]$found=Read-Standing $shell $type $object $name
+        if($found -ne 0L){return $found}
+    }
+    return 0L
+}
+function Read-Standing{
+    # A member of an object that is as wide as an address, by the end of its name, or 0 where there is none.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[long]$place,[string]$name)
+    [ScriptDefinition]$definition=Get-Definition $shell $type
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){
+        [string]$one=$definition.Members[$i].Name
+        if($one -cne $name -and $one -cne '.'+$name){continue}
+        [ScriptNode]$member=New-Node 'Member' 0 0
+        $member.Form='Member';$member.Type=$type
+        return Read-PscNativeLong ($place+16L+[long]($definition.Places[$i]*(Get-ItemWidth (Get-Width $member $definition.Members[$i].ResultReference))))
+    }
+    return 0L
+}
+function Get-MethodAnswer{
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    if($name -ceq 'Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType'){
+        # An attribute counts where its class can be seen, or where it is from the same file.
+        if((Get-TypeAnswer $shell 'Q:RuntimeTypeHandle_IsVisible' $a) -ne 0L){return 1L}
+        [ScriptTaken]$marks=Get-MirrorClass $shell (Get-HandledType $shell $a[0])
+        if($null -ne $marks){if((Get-ModuleObject $marks.From) -eq $a[3]){return 1L}}
+        return 0L
+    }
+    [long]$handle=$a[0]
+    if($name -ceq 'M:GetImplAttributes' -or $name -ceq 'M:IsTypicalMethodDefinition'){$handle=Get-StubHandle $shell $a[0]}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    $one=(Get-Metadata $member.Class.From).GetMethodDefinition($member.Class.Type.Methods[$member.At])
+    [int]$arity=$one.GetGenericParameters().Count
+    [bool]$yes=$false
+    [long]$gives=0L
+    switch($name){
+        'M:GetAttributes' {return [long][int]$one.Attributes}
+        'M:GetImplAttributes' {return [long][int]$one.ImplAttributes}
+        'M:GetMethodTable' {return Get-TypeObject $shell (Get-OwnersType $member.Class)}
+        'M:GetMethodDef' {return [long](Get-MethodToken $member)}
+        'M:GetUtf8NameInternal' {return Get-Utf8Copy $shell (Get-Metadata $member.Class.From).GetString($one.Name)}
+        'M:GetSlot' {
+            [int[]]$slots=Get-MirrorSlots $member.Class
+            if($slots[$member.At] -ge 0){return [long]$slots[$member.At]}
+            return [long]($slots[$slots.Length-1]+$member.At)
+        }
+        'M:HasMethodInstantiation' {$yes=$arity -ne 0}
+        'M:IsGenericMethodDefinition' {$yes=$arity -ne 0 -and $null -eq $member.Given}
+        'M:IsTypicalMethodDefinition' {$yes=$null -eq $member.Given -and $null -eq $member.Class.Given}
+        'M:GetGenericParameterCount' {return [long]$arity}
+        'M:IsConstructor' {[string]$called=(Get-Metadata $member.Class.From).GetString($one.Name);$yes=$called -ceq '.ctor' -or $called -ceq '.cctor'}
+        'M:IsAsyncMethod' {$yes=([int]$one.ImplAttributes -band 8192) -ne 0}
+        'M:IsDynamicMethod' {$yes=$false}
+        'M:GetLoaderAllocatorInternal' {return 0L}
+        'M:IsCollectible' {$yes=$false}
+        'M:GetStubIfNeededInternal' {$null=Write-PscNativeLong $a[2] (Get-MovedMember $shell $member (Get-HandledType $shell $a[1]) $member.Given);return 0L}
+        'M:GetMethodFromCanonical' {$null=Write-PscNativeLong $a[2] (Get-MovedMember $shell $member (Get-HandledType $shell $a[1]) $member.Given);return 0L}
+        'Q:RuntimeMethodHandle_GetStubIfNeededSlow' {
+            [ScriptTypeReference[]]$filled=Get-RowTypes $shell (Read-PscNativeLong $a[2])
+            if($null -eq $filled){$filled=$member.Given}
+            $null=Write-PscNativeLong $a[3] (Get-MovedMember $shell $member (Get-HandledType $shell $a[1]) $filled)
+            return 0L
+        }
+        'Q:RuntimeMethodHandle_GetFunctionPointer' {return $shell.Space+[long]$shell.Functions[(Get-MethodCode $shell $member)].At}
+        'Q:RuntimeMethodHandle_ConstructInstantiation' {
+            [string]$text='['
+            for([int]$i=0;$i -lt $arity;$i++){
+                if($i -ne 0){$text=$text+','}
+                if($null -ne $member.Given){$text=$text+(Get-MirrorName $shell $member.Given[$i] ([int]($a[1] -band 2147483647L)))}
+                else{$text=$text+(Get-MirrorName $shell (Get-SlotType $member.Class.From $member.Class.Row (Get-MethodToken $member) $i) 0)}
+            }
+            $null=Write-PscNativeLong $a[2] (Get-TextPlace $shell ($text+']'))
+            return 0L
+        }
+        'Q:RuntimeMethodHandle_GetMethodInstantiation' {
+            [ScriptTypeReference[]]$given=$member.Given
+            if($null -eq $given){
+                $given=[ScriptTypeReference[]]::new($arity)
+                for([int]$i=0;$i -lt $arity;$i++){$given[$i]=Get-SlotType $member.Class.From $member.Class.Row (Get-MethodToken $member) $i}
+            }
+            if($given.Length -eq 0){return 0L}
+            [string]$whole='System.Type'
+            if($a[2] -ne 0L){$whole='System.RuntimeType'}
+            return Set-RowAnswer $shell $given $whole $a[1]
+        }
+        'Q:RuntimeMethodHandle_StripMethodInstantiation' {
+            $gives=Get-MemberHandle $shell (Get-OwnersType $member.Class) $member.Class $false $member.At $null
+            $null=Write-PscNativeLong $a[1] (New-MethodStub $shell $gives)
+            return 0L
+        }
+        'Q:RuntimeMethodHandle_GetTypicalMethodDefinition' {
+            [ScriptTypeReference]$openly=Get-MirrorRow $member.Class.From $member.Class.Row
+            $gives=Get-MemberHandle $shell $openly (Get-MirrorClass $shell $openly) $false $member.At $null
+            $null=Write-PscNativeLong $a[1] (New-MethodStub $shell $gives)
+            return 0L
+        }
+        default {throw [NotSupportedException]::new($name+' is not ready.')}
+    }
+    if($yes){return 1L}
+    return 0L
+}
+function Get-FieldOffset{
+    # How far a member stands behind the first in an object of its class.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$member)
+    if($null -eq $member.Class.Definition){throw [InvalidOperationException]::new('Late bound operations cannot be performed on fields with types for which Type.ContainsGenericParameters is true.')}
+    $null=Open-Taken $member.Class
+    [ScriptDefinition]$holder=Get-Definition $shell $member.Class.Definition.Type
+    [string]$wanted=$member.Class.Fields[$member.At]
+    for([int]$i=0;$i -lt $holder.Members.Length;$i++){
+        if($holder.Members[$i].Name -cne $wanted){continue}
+        [ScriptNode]$node=New-Node 'Member' 0 0
+        $node.Form='Member';$node.Type=$holder.Type
+        return [long]($holder.Places[$i]*(Get-ItemWidth (Get-Width $node $holder.Members[$i].ResultReference)))
+    }
+    throw [NotSupportedException]::new($holder.Name+'.'+$wanted+' has no place here.')
+}
+function Get-Beginning{
+    # Where the static constructor of a class starts, given the handle of the class or of a field, or 0 when there is none or it ran.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$handle)
+    [ScriptTaken]$class=$null
+    if([ScriptLoose]::TypesThere.ContainsKey($handle)){$class=Get-ItsTaken $shell (Get-HandledType $shell $handle)}
+    else{$class=(Get-HandledMember $handle).Class}
+    if($null -eq $class -or $null -eq $class.Definition){return 0L}
+    $null=Open-Taken $class
+    [ScriptNode]$done=$class.Definition.Cells
+    while($null -ne $done){if($done.Name -ceq '.cctor'){break};$done=$done.Next}
+    if($null -eq $done){return 0L}
+    if((Read-PscNativeLong $done.Value) -ne 0L){return 0L}
+    for([int]$i=0;$i -lt $class.Methods.Length;$i++){
+        if($null -eq $class.Methods[$i] -or $class.Places[$i] -lt 0){continue}
+        if(([PscCliMethodDeclaration]$class.Methods[$i]).Name -cne '.cctor'){continue}
+        $null=Write-PscNativeLong $done.Value 1L
+        return $shell.Space+[long]$shell.Functions[$class.Places[$i]].At
+    }
+    return 0L
+}
+function Get-FieldPlace{
+    # Where the value of a field stands, in the object that a handle leads to or for all of them.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$member,[long]$handle)
+    if($null -eq $member.Class.Definition){throw [InvalidOperationException]::new('Late bound operations cannot be performed on fields with types for which Type.ContainsGenericParameters is true.')}
+    $null=Open-Taken $member.Class
+    if($null -ne $member.Class.Cells[$member.At]){return Get-SharedPlace $shell $member.Class $member.At}
+    return (Read-PscNativeLong $handle)+16L+(Get-FieldOffset $shell $member)
+}
+function Copy-FieldBits{
+    # A value of this type from one place to another, or nothing at all there.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[long]$from,[long]$to,[bool]$none)
+    [int]$bytes=0
+    if(Test-Struct $type){$null=Get-Definition $shell $type;$bytes=8*(Get-Longs $type)}else{$bytes=Get-ItemWidth $type}
+    if($bytes -lt 8){
+        [long]$whole=$to-($to -band 7L)
+        [int]$shift=[int](($to -band 7L)*8L)
+        [long]$mask=(1L -shl (8*$bytes))-1L
+        [long]$bits=0L
+        if(-not $none){$bits=(Read-PscNativeLong $from) -band $mask}
+        [long]$kept=(Read-PscNativeLong $whole) -band (-1L -bxor ($mask -shl $shift))
+        $null=Write-PscNativeLong $whole ($kept -bor ($bits -shl $shift))
+        return 0L
+    }
+    for([int]$i=0;$i -lt $bytes;$i=$i+8){
+        [long]$word=0L
+        if(-not $none){$word=Read-PscNativeLong ($from+[long]$i)}
+        $null=Write-PscNativeLong ($to+[long]$i) $word
+    }
+    return 0L
+}
+function New-BoxAt{
+    # The value of this type that stands there, as an object.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[long]$at)
+    if(Test-Struct $type){
+        [ScriptLoose]$made=New-LooseObject $shell $type
+        $null=Copy-FieldBits $shell $type $at ($made.Place+16L) $false
+        return $made.Place
+    }
+    if(Test-Reference $type){return Read-PscNativeLong $at}
+    [ScriptLoose]$box=New-Loose (Get-Under $type).Kind (Limit-Bits (Get-Under $type) (Read-PscNativeLong $at))
+    if(Test-Enum $type){$box.Box=Get-Number $shell (Get-Box $shell $type)}
+    return Write-Loose $shell $box
+}
+function Get-FieldAnswer{
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    [long]$handle=$a[0]
+    if($name -ceq 'F:IsFastPathSupported' -or $name -ceq 'F:GetInstanceFieldOffset' -or $name -ceq 'F:GetStaticFieldAddress'){$handle=Get-StubHandle $shell $a[0]}
+    [ScriptMemberHandle]$member=Get-HandledMember $handle
+    $one=(Get-Metadata $member.Class.From).GetFieldDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle((Get-FieldToken $member) -band 16777215))
+    switch($name){
+        'F:GetUtf8NameInternal' {return Get-Utf8Copy $shell (Get-Metadata $member.Class.From).GetString($one.Name)}
+        'F:GetAttributes' {return [long][int]$one.Attributes}
+        'F:GetApproxDeclaringMethodTable' {return Get-TypeObject $shell (Get-OwnersType $member.Class)}
+        'F:GetToken' {return [long](Get-FieldToken $member)}
+        'F:AcquiresContextFromThis' {return 0L}
+        'F:IsFastPathSupported' {return 1L}
+        'F:GetStaticFieldForGenericType' {
+            [ScriptTypeReference]$other=Get-HandledType $shell $a[1]
+            $null=Write-PscNativeLong $a[2] (Get-MemberHandle $shell $other (Get-MirrorClass $shell $other) $true $member.At $null)
+            return 0L
+        }
+        'F:GetInstanceFieldOffset' {return Get-FieldOffset $shell $member}
+        'F:GetStaticFieldAddress' {
+            if($null -eq $member.Class.Definition){throw [InvalidOperationException]::new('Late bound operations cannot be performed on fields with types for which Type.ContainsGenericParameters is true.')}
+            $null=Open-Taken $member.Class
+            if(Test-Struct $member.Class.FieldTypes[$member.At]){
+                # .NET has such a value as an object of its own.
+                [long[]]$around=[long[]]::new(1)
+                $around[0]=(Get-SharedPlace $shell $member.Class $member.At)-16L
+                $shell.Stay=1
+                return (Get-Place $shell $around)+16L
+            }
+            return Get-SharedPlace $shell $member.Class $member.At
+        }
+        'Q:RuntimeFieldHandle_SetValue' {
+            [ScriptTypeReference]$wants=ConvertFrom-Mirror $shell (Get-HandledType $shell $a[3])
+            [long]$value=Read-PscNativeLong $a[2]
+            [long]$to=Get-FieldPlace $shell $member $a[1]
+            $null=Write-PscNativeInt $a[5] 1
+            if((Test-Reference $wants) -and -not (Test-Struct $wants)){$null=Write-PscNativeLong $to $value;return 0L}
+            return Copy-FieldBits $shell $wants ($value+16L) $to ($value -eq 0L)
+        }
+        'Q:RuntimeFieldHandle_GetValue' {
+            [ScriptTypeReference]$holds=ConvertFrom-Mirror $shell (Get-HandledType $shell $a[2])
+            [long]$at=Get-FieldPlace $shell $member $a[1]
+            $null=Write-PscNativeInt $a[4] 1
+            [long]$thing=0L
+            if((Test-Reference $holds) -and -not (Test-Struct $holds)){$thing=Read-PscNativeLong $at}else{$thing=New-BoxAt $shell $holds $at}
+            $null=Write-PscNativeLong $a[5] $thing
+            return 0L
+        }
+        default {throw [NotSupportedException]::new($name+' is not ready.')}
+    }
+    return 0L
+}
+function Get-TokenSign{
+    # The signature behind a token.
+    [OutputType([Reflection.Metadata.BlobHandle])]
+    param([Reflection.Metadata.MetadataReader]$book,[int]$token)
+    [Reflection.Metadata.EntityHandle]$handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)
+    switch($token -shr 24){
+        4 {return $book.GetFieldDefinition([Reflection.Metadata.FieldDefinitionHandle]$handle).Signature}
+        6 {return $book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$handle).Signature}
+        10 {return $book.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$handle).Signature}
+        17 {return $book.GetStandaloneSignature([Reflection.Metadata.StandaloneSignatureHandle]$handle).Signature}
+        23 {return $book.GetPropertyDefinition([Reflection.Metadata.PropertyDefinitionHandle]$handle).Signature}
+        27 {return $book.GetTypeSpecification([Reflection.Metadata.TypeSpecificationHandle]$handle).Signature}
+        43 {return $book.GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle]$handle).Signature}
+    }
+    throw [ArgumentException]::new('This token has no signature.')
+}
+function Get-MetadataAnswer{
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    if($name -ceq 'I:GetMetadataImport'){return $a[0]}
+    [ScriptAssembly]$from=Find-Module $shell $a[0]
+    $book=Get-Metadata $from
+    [int]$token=[int]($a[1] -band 2147483647L)
+    [int]$table=$token -shr 24
+    if($name -ceq 'Q:MetadataImport_Enum'){
+        [Collections.Generic.List[int]]$rows=Get-TokenRows $from $token ([int]($a[2] -band 2147483647L))
+        $null=Write-PscNativeInt $a[3] $rows.Count
+        [long]$into=$a[4]
+        if($rows.Count -gt 16){
+            [ScriptLoose]$row=New-LooseRow $shell (New-Type ([ScriptTypeReferenceKind]::I32)) $rows.Count
+            $shell.Stay=1
+            $null=Write-PscNativeLong $a[5] $row.Bits
+            $into=$row.Bits+16L
+        }
+        for([int]$i=0;$i -lt $rows.Count;$i++){$null=Write-PscNativeInt ($into+4L*$i) $rows[$i]}
+        return 0L
+    }
+    [Reflection.Metadata.EntityHandle]$handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)
+    [string]$text=''
+    switch($name){
+        'I:GetName' {
+            switch($table){
+                1 {$text=$book.GetString($book.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$handle).Name)}
+                2 {$text=$book.GetString($book.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle).Name)}
+                4 {$text=$book.GetString($book.GetFieldDefinition([Reflection.Metadata.FieldDefinitionHandle]$handle).Name)}
+                6 {$text=$book.GetString($book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$handle).Name)}
+                8 {$text=$book.GetString($book.GetParameter([Reflection.Metadata.ParameterHandle]$handle).Name)}
+                10 {$text=$book.GetString($book.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$handle).Name)}
+                20 {$text=$book.GetString($book.GetEventDefinition([Reflection.Metadata.EventDefinitionHandle]$handle).Name)}
+                23 {$text=$book.GetString($book.GetPropertyDefinition([Reflection.Metadata.PropertyDefinitionHandle]$handle).Name)}
+                42 {$text=$book.GetString($book.GetGenericParameter([Reflection.Metadata.GenericParameterHandle]$handle).Name)}
+            }
+            $null=Write-PscNativeLong $a[2] (Get-Utf8Copy $shell $text)
+        }
+        'I:GetNamespace' {
+            if($table -eq 1){$text=$book.GetString($book.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$handle).Namespace)}
+            else{$text=$book.GetString($book.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle).Namespace)}
+            $null=Write-PscNativeLong $a[2] (Get-Utf8Copy $shell $text)
+        }
+        'I:GetEventProps' {
+            $event=$book.GetEventDefinition([Reflection.Metadata.EventDefinitionHandle]$handle)
+            $null=Write-PscNativeLong $a[2] (Get-Utf8Copy $shell $book.GetString($event.Name))
+            $null=Write-PscNativeInt $a[3] ([int]$event.Attributes)
+        }
+        'I:GetPropertyProps' {
+            $property=$book.GetPropertyDefinition([Reflection.Metadata.PropertyDefinitionHandle]$handle)
+            $null=Write-PscNativeLong $a[2] (Get-Utf8Copy $shell $book.GetString($property.Name))
+            $null=Write-PscNativeInt $a[3] ([int]$property.Attributes)
+            return Set-BlobAnswer $from $property.Signature $a[4]
+        }
+        'I:GetFieldDefProps' {$null=Write-PscNativeInt $a[2] ([int]$book.GetFieldDefinition([Reflection.Metadata.FieldDefinitionHandle]$handle).Attributes)}
+        'I:GetParamDefProps' {
+            $parameter=$book.GetParameter([Reflection.Metadata.ParameterHandle]$handle)
+            $null=Write-PscNativeInt $a[2] $parameter.SequenceNumber
+            $null=Write-PscNativeInt $a[3] ([int]$parameter.Attributes)
+        }
+        'I:GetGenericParamProps' {$null=Write-PscNativeInt $a[2] ([int]$book.GetGenericParameter([Reflection.Metadata.GenericParameterHandle]$handle).Attributes)}
+        'I:GetParentToken' {
+            [int]$parent=0
+            if($table -eq 2){$parent=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$book.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle).GetDeclaringType())}
+            if($table -eq 4){$parent=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$book.GetFieldDefinition([Reflection.Metadata.FieldDefinitionHandle]$handle).GetDeclaringType())}
+            if($table -eq 6){$parent=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$handle).GetDeclaringType())}
+            if($table -eq 10){$parent=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($book.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$handle).Parent)}
+            $null=Write-PscNativeInt $a[2] $parent
+        }
+        'I:GetSigOfMethodDef' {return Set-BlobAnswer $from (Get-TokenSign $book $token) $a[2]}
+        'I:GetSigOfFieldDef' {return Set-BlobAnswer $from (Get-TokenSign $book $token) $a[2]}
+        'I:GetSignatureFromToken' {return Set-BlobAnswer $from (Get-TokenSign $book $token) $a[2]}
+        'I:GetMemberRefProps' {return Set-BlobAnswer $from (Get-TokenSign $book $token) $a[2]}
+        'I:GetFieldMarshal' {return Set-BlobAnswer $from ([Reflection.Metadata.BlobHandle]::new()) $a[2]}
+        'I:GetCustomAttributeProps' {
+            $mark=$book.GetCustomAttribute([Reflection.Metadata.CustomAttributeHandle]$handle)
+            $null=Write-PscNativeInt $a[2] ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($mark.Constructor))
+            return Set-BlobAnswer $from $mark.Value $a[3]
+        }
+        'I:GetClassLayout' {
+            $layout=$book.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle).GetLayout()
+            $null=Write-PscNativeInt $a[2] $layout.PackingSize
+            $null=Write-PscNativeInt $a[3] $layout.Size
+        }
+        'I:IsValidToken' {return 1L}
+        'I:GetDefaultValue' {
+            [Reflection.Metadata.ConstantHandle]$told=[Reflection.Metadata.ConstantHandle]::new()
+            if($table -eq 4){$told=$book.GetFieldDefinition([Reflection.Metadata.FieldDefinitionHandle]$handle).GetDefaultValue()}
+            if($table -eq 8){$told=$book.GetParameter([Reflection.Metadata.ParameterHandle]$handle).GetDefaultValue()}
+            if($table -eq 23){$told=$book.GetPropertyDefinition([Reflection.Metadata.PropertyDefinitionHandle]$handle).GetDefaultValue()}
+            if($told.IsNil){$null=Write-PscNativeInt $a[5] 0;return 0L}
+            $constant=$book.GetConstant($told)
+            $reader=$book.GetBlobReader($constant.Value)
+            [int]$size=$reader.RemainingBytes
+            [byte[]]$bytes=$reader.ReadBytes($size)
+            $null=Write-PscNativeInt $a[5] ([int]$constant.TypeCode)
+            if([int]$constant.TypeCode -eq 14){
+                $null=Write-PscNativeLong $a[3] (Get-ByteCopy $shell $bytes)
+                $null=Write-PscNativeInt $a[4] ($size -shr 1)
+                return 0L
+            }
+            [long]$bits=0L
+            for([int]$i=0;$i -lt $size -and $i -lt 8;$i++){$bits=$bits -bor ([long]$bytes[$i] -shl (8*$i))}
+            $null=Write-PscNativeLong $a[2] $bits
+        }
+        default {throw [NotSupportedException]::new($name+' is not ready.')}
+    }
+    return 0L
+}
+function Get-TokenRows{
+    # The members of this kind that a type, a method or a property has, as tokens.
+    [OutputType([Collections.Generic.List[int]])]
+    param([ScriptAssembly]$from,[int]$kind,[int]$parent)
+    [Collections.Generic.List[int]]$rows=[Collections.Generic.List[int]]::new()
+    $book=Get-Metadata $from
+    [Reflection.Metadata.EntityHandle]$of=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($parent)
+    if(($kind -shr 24) -eq 12){
+        foreach($mark in $book.GetCustomAttributes($of)){$rows.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$mark))}
+        return $rows
+    }
+    if(($kind -shr 24) -eq 8){
+        foreach($given in $book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$of).GetParameters()){$rows.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$given))}
+        return $rows
+    }
+    if(($kind -shr 24) -eq 6){
+        # The methods of a property or an event, each with what it is for: 1 sets, 2 gets, 8 adds, 16 takes away and 32 raises.
+        if(($parent -shr 24) -eq 23){
+            $two=$book.GetPropertyDefinition([Reflection.Metadata.PropertyDefinitionHandle]$of).GetAccessors()
+            $null=Add-TokenPair $rows $two.Setter 1
+            $null=Add-TokenPair $rows $two.Getter 2
+            return $rows
+        }
+        $three=$book.GetEventDefinition([Reflection.Metadata.EventDefinitionHandle]$of).GetAccessors()
+        $null=Add-TokenPair $rows $three.Adder 8
+        $null=Add-TokenPair $rows $three.Remover 16
+        $null=Add-TokenPair $rows $three.Raiser 32
+        return $rows
+    }
+    $type=$book.GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$of)
+    switch($kind -shr 24){
+        2 {foreach($inner in $type.GetNestedTypes()){$rows.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$inner))}}
+        4 {foreach($field in $type.GetFields()){$rows.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field))}}
+        20 {foreach($event in $type.GetEvents()){$rows.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$event))}}
+        23 {foreach($property in $type.GetProperties()){$rows.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$property))}}
+    }
+    return $rows
+}
+function Add-TokenPair{
+    [OutputType([int])]
+    param([Collections.Generic.List[int]]$rows,[Reflection.Metadata.MethodDefinitionHandle]$method,[int]$for)
+    if($method.IsNil){return 0}
+    $rows.Add([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$method))
+    $rows.Add($for)
+    return 1
+}
+function Read-SignByte{
+    [OutputType([int])]
+    param([ScriptSignCursor]$cursor)
+    if($cursor.At -ge $cursor.End){throw [BadImageFormatException]::new('This signature ends too early.')}
+    [int]$byte=[int]((Read-PscNativeLong $cursor.At) -band 255L)
+    $cursor.At=$cursor.At+1L
+    return $byte
+}
+function Read-SignNumber{
+    # A number of a signature: one byte, two or four, by the highest bits of the first.
+    [OutputType([int])]
+    param([ScriptSignCursor]$cursor)
+    [int]$first=Read-SignByte $cursor
+    if(($first -band 128) -eq 0){return $first}
+    [int]$second=Read-SignByte $cursor
+    if(($first -band 64) -eq 0){return (($first -band 63) -shl 8) -bor $second}
+    [int]$third=Read-SignByte $cursor
+    return (($first -band 31) -shl 24) -bor ($second -shl 16) -bor ($third -shl 8) -bor (Read-SignByte $cursor)
+}
+function Read-SignType{
+    # One type of a signature that stands in memory. Code that .NET writes while it runs names types by their handles in there.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptScope]$scope,[ScriptSignCursor]$cursor)
+    [ScriptShell]$shell=$scope.Class.From.Shell
+    [int]$kind=Read-SignByte $cursor
+    while($kind -eq 31 -or $kind -eq 32 -or $kind -eq 69 -or $kind -eq 65){if($kind -lt 65){$null=Read-SignNumber $cursor};$kind=Read-SignByte $cursor}
+    if($kind -eq 33){
+        [long]$handle=Read-PscNativeLong $cursor.At
+        $cursor.At=$cursor.At+8L
+        return Get-HandledType $shell $handle
+    }
+    [PscCliTypeSignature]$plain=[PscCliTypeSignature]::new()
+    $plain.Kind=[Reflection.Metadata.SignatureTypeCode]$kind
+    if($kind -eq 15){return Get-WrappedType $shell (Read-SignType $scope $cursor) '*'}
+    if($kind -eq 16){return Get-WrappedType $shell (Read-SignType $scope $cursor) '&'}
+    if($kind -eq 29){return New-ListType (Read-SignType $scope $cursor)}
+    if($kind -eq 17 -or $kind -eq 18){
+        [int]$coded=Read-SignNumber $cursor
+        [int]$table=2
+        if(($coded -band 3) -eq 1){$table=1}
+        if(($coded -band 3) -eq 2){$table=27}
+        return Get-MirrorToken $scope ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(($table -shl 24) -bor ($coded -shr 2)))
+    }
+    if($kind -eq 19 -or $kind -eq 30){$plain.ParameterIndex=Read-SignNumber $cursor;return Get-MirrorType $scope $plain}
+    if($kind -eq 21){
+        [ScriptTypeReference]$open=Read-SignType $scope $cursor
+        [ScriptTypeReference[]]$given=[ScriptTypeReference[]]::new((Read-SignNumber $cursor))
+        for([int]$i=0;$i -lt $given.Length;$i++){$given[$i]=Read-SignType $scope $cursor}
+        [ScriptTaken]$class=Get-MirrorClass $shell $open
+        return Get-FilledType $class.From $class.Row $given
+    }
+    if($kind -eq 20){
+        [ScriptTypeReference]$item=Read-SignType $scope $cursor
+        [int]$ways=Read-SignNumber $cursor
+        for([int]$part=0;$part -lt 2;$part++){for([int]$i=Read-SignNumber $cursor;$i -gt 0;$i--){$null=Read-SignNumber $cursor}}
+        return Get-GridType $shell $item $ways
+    }
+    if($kind -eq 27 -or $kind -gt 30){throw [NotSupportedException]::new('This kind of signature is not ready.')}
+    return Get-MirrorType $scope $plain
+}
+function Open-Sign{
+    [OutputType([ScriptSignCursor])]
+    param([long]$at,[int]$size)
+    [ScriptSignCursor]$cursor=[ScriptSignCursor]::new()
+    $cursor.At=$at;$cursor.End=$at+[long]$size
+    return $cursor
+}
+function Get-TypeScope{
+    # What a signature is read with that stands in the module of a type.
+    [OutputType([ScriptScope])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptTaken]$class=Get-MirrorClass $shell $type
+    if($null -eq $class){$class=[ScriptTaken]::new();$class.From=Find-Core $shell}
+    return New-Scope $class $null
+}
+function Read-SignRow{
+    # What a method or a property gives, and what it takes, from a signature in memory.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptScope]$scope,[long]$at,[int]$size)
+    [ScriptSignCursor]$cursor=Open-Sign $at $size
+    [int]$front=Read-SignByte $cursor
+    if(($front -band 15) -eq 6){return ,[ScriptTypeReference[]]@((Read-SignType $scope $cursor))}
+    if(($front -band 16) -ne 0){$null=Read-SignNumber $cursor}
+    [int]$count=Read-SignNumber $cursor
+    if(($front -band 15) -eq 7 -or ($front -band 15) -eq 10){$count--}
+    [ScriptTypeReference[]]$row=[ScriptTypeReference[]]::new($count+1)
+    for([int]$i=0;$i -le $count;$i++){$row[$i]=Read-SignType $scope $cursor}
+    return ,$row
+}
+function Get-ByteText{
+    # A text that ends with a zero, as C has it.
+    [OutputType([string])]
+    param([long]$at)
+    [int]$size=0
+    while(((Read-PscNativeLong ($at+[long]$size)) -band 255L) -ne 0L){$size++}
+    [byte[]]$bytes=[byte[]]::new($size)
+    for([int]$i=0;$i -lt $size;$i++){$bytes[$i]=[byte]((Read-PscNativeLong ($at+[long]$i)) -band 255L)}
+    return ConvertFrom-Utf8 $bytes 0 $size $true
+}
+function Read-ByteRow{
+    # The bytes of an array that .NET made, or nothing.
+    [OutputType([byte[]])]
+    param([long]$row)
+    if($row -eq 0L){return $null}
+    [byte[]]$bytes=[byte[]]::new([int]((Read-PscNativeLong $row) -band 2147483647L))
+    for([int]$i=0;$i -lt $bytes.Length;$i++){$bytes[$i]=[byte](((Read-PscNativeLong ($row+16L+[long]($i -band -8))) -shr (8*($i -band 7))) -band 255L)}
+    return $bytes
+}
+function New-CodedSign{
+    # A type as one of a signature. A reference stays one, and an address is a number.
+    [OutputType([PscCliTypeSignature])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [PscCliTypeSignature]$sign=[PscCliTypeSignature]::new()
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -ne $mirror){
+        if($mirror.Form -ceq '&'){
+            $sign.Kind=[Reflection.Metadata.SignatureTypeCode]16
+            $sign.Parts=[PscCliTypeSignature[]]::new(1)
+            $sign.Parts[0]=New-CodedSign $shell $mirror.Of
+            return $sign
+        }
+        if($mirror.Form -ceq '*'){$sign.Kind=[Reflection.Metadata.SignatureTypeCode]24;return $sign}
+    }
+    $sign.Kind=[Reflection.Metadata.SignatureTypeCode]33
+    $sign.ParameterIndex=Get-TypeCode $shell $type
+    return $sign
+}
+function Get-WrittenGuards{
+    # The regions of a method that .NET wrote, as Get-Regions reads them.
+    [OutputType([int[]])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$kind,[long]$resolver)
+    if((Read-Standing $shell $kind $resolver 'm_exceptionHeader') -ne 0L){throw [NotSupportedException]::new('Regions that are given as bytes are not ready.')}
+    [long]$list=Read-Standing $shell $kind $resolver 'm_exceptions'
+    [Collections.Generic.List[int]]$rows=[Collections.Generic.List[int]]::new()
+    if($list -ne 0L){
+        [int]$tries=[int]((Read-PscNativeLong $list) -band 2147483647L)
+        for([int]$i=0;$i -lt $tries;$i++){
+            [long]$one=Read-PscNativeLong ($list+16L+8L*$i)
+            [ScriptTypeReference]$form=Get-ThingType $shell $one
+            [int]$from=[int]((Read-Standing $shell $form $one 'm_startAddr') -band 2147483647L)
+            [int]$ends=[int]((Read-Standing $shell $form $one 'm_endAddr') -band 2147483647L)
+            [int]$last=[int]((Read-Standing $shell $form $one 'm_endFinally') -band 2147483647L)
+            [int]$many=[int]((Read-Standing $shell $form $one 'm_currentCatch') -band 2147483647L)
+            for([int]$k=0;$k -lt $many;$k++){
+                [int]$sort=Read-IntAt (Read-Standing $shell $form $one 'm_type') $k
+                [int]$begins=Read-IntAt (Read-Standing $shell $form $one 'm_catchAddr') $k
+                [int]$to=$ends
+                if(($sort -band 2) -ne 0){$to=$last}
+                $rows.Add($sort);$rows.Add($from);$rows.Add($to-$from);$rows.Add($begins)
+                $rows.Add((Read-IntAt (Read-Standing $shell $form $one 'm_catchEndAddr') $k)-$begins)
+                $rows.Add((Read-IntAt (Read-Standing $shell $form $one 'm_filterAddr') $k))
+                $rows.Add(0);$rows.Add(0)
+            }
+        }
+    }
+    return ,$rows.ToArray()
+}
+function Read-IntAt{
+    # An item of an array of int that .NET made.
+    [OutputType([int])]
+    param([long]$row,[int]$at)
+    [long]$bits=(Read-PscNativeLong ($row+16L+4L*$at)) -band 4294967295L
+    if($bits -gt 2147483647L){$bits=$bits-4294967296L}
+    return [int]$bits
+}
+function Get-WrittenTypes{
+    # What a method gives that .NET wrote, and behind it what it takes.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$member)
+    [ScriptFunction]$code=$shell.Functions[$member.Function-1]
+    [int]$takes=$code.ParameterTypes.Length
+    if($code.Fills){$takes--}
+    [ScriptTypeReference[]]$row=[ScriptTypeReference[]]::new($takes+1)
+    $row[0]=$code.Return
+    for([int]$i=0;$i -lt $takes;$i++){$row[$i+1]=$code.ParameterTypes[$i]}
+    return ,$row
+}
+function Get-CallingCode{
+    # The place of a function that calls a method with values from memory. For the object that it works on and for each value behind
+    # that, the memory says where it stands. What comes back is an object. It is made from CIL that is written here.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$member,[bool]$makes)
+    if($member.Caller -ne 0){return $member.Caller-1}
+    [PscCliMethodDeclaration]$called=[PscCliMethodDeclaration]::new()
+    [ScriptTypeReference[]]$row=$null
+    if($member.Resolver -ne 0L){
+        # One that .NET wrote has its types as a function.
+        $row=Get-WrittenTypes $shell $member
+        $called.Parameters=[PscCliTypeSignature[]]::new($row.Length-1)
+    }
+    else{$called=Get-MirrorMethod $member.Class $member.At}
+    [ScriptScope]$around=New-Scope $member.Class $called
+    $around.Given=$member.Given
+    # Another class of the core library lends its place, since not every method stands in a class of STS.
+    [ScriptMemberHandle]$host=[ScriptMemberHandle]::new()
+    $host.Class=Find-Taken (Find-Core $shell) (Find-NamedRow (Find-Core $shell) 'System.Reflection.Emit.DynamicMethod')
+    $null=Open-Taken $host.Class
+    [ScriptScope]$scope=New-Scope $host.Class ([PscCliMethodDeclaration]::new())
+    $scope.Resolver=-1L
+    $scope.Means=[Collections.Generic.List[ScriptScope]]::new()
+    [Collections.Generic.List[byte]]$code=[Collections.Generic.List[byte]]::new()
+    $member.Values=(Get-Place $shell ([long[]]::new($called.Parameters.Length+3)))+16L
+    [ScriptScope]$self=New-Scope $member.Class $called
+    $self.Meant=$member
+    $scope.Means.Add($self);$scope.Means.Add($self)
+    [ScriptTypeReference]$owner=Get-OwnersType $member.Class
+    [bool]$instance=$false
+    if($null -eq $row){$instance=$called.CallingConvention.IsInstance}
+    if($instance -and -not $makes){
+        $null=Add-CodeValue $code $member.Values
+        $code.Add([byte]80)
+        if(-not (Test-Reference $owner) -or (Test-Struct $owner)){$null=Add-CodeToken $code 121 (Add-MeantType $scope $owner)}
+        elseif(-not (Test-Object $owner)){$null=Add-CodeToken $code 116 (Add-MeantType $scope $owner)}
+    }
+    for([int]$i=0;$i -lt $called.Parameters.Length;$i++){
+        [ScriptTypeReference]$takes=$null
+        if($null -ne $row){$takes=$row[$i+1]}else{$takes=Get-MirrorType $around $called.Parameters[$i]}
+        $null=Add-CodeValue $code ($member.Values+8L+8L*$i)
+        $code.Add([byte]77)
+        [ScriptMirror]$wrapped=Get-Mirror $shell $takes
+        [bool]$there=$false
+        if($null -ne $wrapped){$there=$wrapped.Form -ceq '&'}
+        if(-not $there){$null=Add-CodeToken $code 113 (Add-MeantType $scope (ConvertFrom-Mirror $shell $takes))}
+    }
+    if($makes){$null=Add-CodeToken $code 115 100663297}
+    elseif($instance){$null=Add-CodeToken $code 111 100663297}
+    else{$null=Add-CodeToken $code 40 100663297}
+    [ScriptTypeReference]$gives=$owner
+    if($null -ne $row){$gives=$row[0]}elseif(-not $makes){$gives=Get-MirrorType $around $called.Return}
+    if(Test-Type $gives ([ScriptTypeReferenceKind]::NoValue)){$code.Add([byte]20)}
+    elseif(-not (Test-Reference $gives) -or (Test-Struct $gives)){$null=Add-CodeToken $code 140 (Add-MeantType $scope $gives)}
+    $code.Add([byte]42)
+    [PscCliMethodDeclaration]$method=$scope.Method
+    $method.Name='CallingCode'
+    $method.Attributes=[Reflection.MethodAttributes]([int][Reflection.MethodAttributes]::Static -bor [int][Reflection.MethodAttributes]::Public)
+    $method.Cil=$code.ToArray();$method.MaxStack=$called.Parameters.Length+3
+    $method.Return=New-CodedSign $shell (New-ClrType 'object')
+    $method.Parameters=[PscCliTypeSignature[]]::new(0)
+    $scope.Guards=[int[]]::new(0)
+    if($null -ne $member.Class.Definition){$null=Open-Taken $member.Class}
+    [int]$place=Add-WrittenFunction $shell $host $scope 'CallingCode'
+    $member.Caller=$place+1
+    return $place
+}
+function Add-CodeValue{
+    # An address on the stack of CIL.
+    [OutputType([int])]
+    param([Collections.Generic.List[byte]]$code,[long]$value)
+    $code.Add([byte]33)
+    for([int]$i=0;$i -lt 8;$i++){$code.Add([byte](($value -shr (8*$i)) -band 255L))}
+    $code.Add([byte]224)
+    return 0
+}
+function Add-CodeToken{
+    [OutputType([int])]
+    param([Collections.Generic.List[byte]]$code,[int]$word,[int]$token)
+    $code.Add([byte]$word)
+    for([int]$i=0;$i -lt 4;$i++){$code.Add([byte](($token -shr (8*$i)) -band 255))}
+    return 0
+}
+function Add-MeantType{
+    # A token for this type in code that is written here.
+    [OutputType([int])]
+    param([ScriptScope]$scope,[ScriptTypeReference]$type)
+    [ScriptScope]$one=New-Scope $scope.Class $scope.Method
+    $one.MeantType=$type
+    $scope.Means.Add($one)
+    return 33554431+$scope.Means.Count
+}
+function Read-MarkText{
+    # A text in what an attribute was given: how long it is and its bytes, or 255 for none.
+    [OutputType([string])]
+    param([ScriptSignCursor]$cursor)
+    if(((Read-PscNativeLong $cursor.At) -band 255L) -eq 255L){$cursor.At=$cursor.At+1L;return $null}
+    [byte[]]$bytes=[byte[]]::new((Read-SignNumber $cursor))
+    for([int]$i=0;$i -lt $bytes.Length;$i++){$bytes[$i]=[byte](Read-SignByte $cursor)}
+    return ConvertFrom-Utf8 $bytes 0 $bytes.Length $true
+}
+function Find-MarkType{
+    # A type by the name that metadata gives it in a text, with its assembly behind it where that is another one.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[string]$name)
+    [int]$cut=0
+    while($cut -lt $name.Length){if([int]$name[$cut] -eq 44 -or [int]$name[$cut] -eq 91){break};$cut++}
+    [string]$short=Get-Part $name 0 $cut
+    [int]$rows=0
+    while($cut+1 -lt $name.Length){
+        if([int]$name[$cut] -ne 91){break}
+        if([int]$name[$cut+1] -ne 93){throw [NotSupportedException]::new('An attribute with the type '+$name+' is not ready.')}
+        $rows++;$cut+=2
+    }
+    [ScriptTypeReference]$type=$null
+    if($cut -ge $name.Length){
+        $type=Find-AssemblyType $from $short $false
+        if($null -eq $type){$type=Find-AssemblyType (Find-Core $from.Shell) $short $false}
+    }
+    else{
+        [int]$starts=$cut+1
+        while($starts -lt $name.Length){if([int]$name[$starts] -ne 32){break};$starts++}
+        [int]$ends=$starts
+        while($ends -lt $name.Length){if([int]$name[$ends] -eq 44){break};$ends++}
+        [ScriptAssembly]$there=Find-AssemblyNamed $from.Shell (Get-Part $name $starts ($ends-$starts))
+        if($null -ne $there){$type=Find-AssemblyType $there $short $false}
+    }
+    if($null -eq $type){throw [TypeLoadException]::new('No assembly here has '+$name+'.')}
+    for([int]$i=0;$i -lt $rows;$i++){$type=New-ListType $type}
+    return $type
+}
+function Read-MarkType{
+    # The type that stands in front of a value without one of its own.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[ScriptSignCursor]$cursor)
+    [int]$kind=Read-SignByte $cursor
+    if($kind -eq 85){return Find-MarkType $from (Read-MarkText $cursor)}
+    if($kind -eq 29){return New-ListType (Read-MarkType $from $cursor)}
+    if($kind -eq 80){return Get-MirrorRow (Find-Core $from.Shell) (Find-NamedRow (Find-Core $from.Shell) 'System.Type')}
+    if($kind -eq 81){return New-ClrType 'object'}
+    if($kind -lt 2 -or $kind -gt 14){throw [BadImageFormatException]::new('This attribute has a value that nobody knows.')}
+    # The numbers for the others are those of signatures.
+    [PscCliTypeSignature]$sign=[PscCliTypeSignature]::new()
+    $sign.Kind=[Reflection.Metadata.SignatureTypeCode]$kind
+    return Get-AcquiredType $null $sign
+}
+function Read-MarkValue{
+    # A value that an attribute was given, as the word that a place for it holds.
+    [OutputType([long])]
+    param([ScriptAssembly]$from,[ScriptTypeReference]$type,[ScriptSignCursor]$cursor)
+    [ScriptShell]$shell=$from.Shell
+    if(Test-Type $type ([ScriptTypeReferenceKind]::Text)){
+        if(((Read-PscNativeLong $cursor.At) -band 255L) -eq 255L){$cursor.At=$cursor.At+1L;return 0L}
+        return Get-TextPlace $shell (Read-MarkText $cursor)
+    }
+    if(Test-Object $type){
+        [ScriptTypeReference]$own=Read-MarkType $from $cursor
+        [long]$room=(Get-Place $shell ([long[]]::new(2)))+16L
+        $null=Write-PscNativeLong $room (Read-MarkValue $from $own $cursor)
+        return New-BoxAt $shell $own $room
+    }
+    if(Test-List $type){
+        [long]$many=Read-MarkBits $cursor 4
+        if($many -eq 4294967295L){return 0L}
+        [ScriptLoose]$row=New-LooseRow $shell $type.Element ([int]$many)
+        $shell.Stay=1
+        [int]$wide=8
+        if(-not (Test-Reference $type.Element)){$wide=Get-ItemWidth $type.Element}
+        for([int]$i=0;[long]$i -lt $many;$i++){
+            [long]$bits=Read-MarkValue $from $type.Element $cursor
+            [int]$at=$i*$wide
+            [long]$word=$row.Bits+16L+[long]($at -band -8)
+            if($wide -lt 8){$bits=($bits -band ((1L -shl (8*$wide))-1L)) -shl (8*($at -band 7));$bits=$bits -bor (Read-PscNativeLong $word)}
+            $null=Write-PscNativeLong $word $bits
+        }
+        return $row.Bits
+    }
+    if(Test-Reference $type){
+        if(((Read-PscNativeLong $cursor.At) -band 255L) -eq 255L){$cursor.At=$cursor.At+1L;return 0L}
+        return Get-TypeObject $shell (Find-MarkType $from (Read-MarkText $cursor))
+    }
+    return Read-MarkBits $cursor (Get-ItemWidth $type)
+}
+function Read-MarkBits{
+    # So many bytes as a number.
+    [OutputType([long])]
+    param([ScriptSignCursor]$cursor,[int]$wide)
+    [long]$bits=0L
+    for([int]$i=0;$i -lt $wide;$i++){$bits=$bits -bor (([long](Read-SignByte $cursor)) -shl (8*$i))}
+    return $bits
+}
+function Get-CallAnswer{
+    # A call that .NET leaves to its runtime: the answer is a function that makes it. And what an attribute was given.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    [ScriptMemberHandle]$member=$null
+    if($name -ceq 'Q:CustomAttribute_ParseAttributeUsageAttribute'){
+        [ScriptSignCursor]$usage=Open-Sign ($a[0]+2L) ([int]($a[1] -band 2147483647L)-2)
+        $null=Write-PscNativeInt $a[2] ([int](Read-MarkBits $usage 4))
+        $null=Write-PscNativeInt $a[3] 0
+        $null=Write-PscNativeInt $a[4] 1
+        [int]$more=[int](Read-MarkBits $usage 2)
+        for([int]$i=0;$i -lt $more;$i++){
+            [int]$sort=Read-SignByte $usage
+            [ScriptTypeReference]$flag=Read-MarkType (Find-Core $shell) $usage
+            [string]$titled=Read-MarkText $usage
+            [int]$says=[int](Read-MarkValue (Find-Core $shell) $flag $usage)
+            if($titled -ceq 'AllowMultiple'){$null=Write-PscNativeInt $a[3] $says}
+            if($titled -ceq 'Inherited'){$null=Write-PscNativeInt $a[4] $says}
+        }
+        return 1L
+    }
+    if($name -ceq 'Q:RuntimeMethodHandle_InvokeMethod'){
+        [ScriptAssembly]$core=Find-Core $shell
+        [ScriptTypeReference]$kind=(Find-Taken $core (Find-NamedRow $core 'System.Signature')).Definition.Type
+        $member=Get-HandledMember (Read-Standing $shell $kind (Read-PscNativeLong $a[2]) '_pMethod')
+        [int]$caller=Get-CallingCode $shell $member ($a[3] -ne 0L)
+        $null=Write-PscNativeLong $member.Values (Read-PscNativeLong $a[0])
+        # Each is a reference to a place, which stands two longs in front of it.
+        [int]$count=0
+        if($member.Resolver -ne 0L){$count=(Get-WrittenTypes $shell $member).Length-1}else{$count=(Get-MirrorMethod $member.Class $member.At).Parameters.Length}
+        for([int]$i=0;$i -lt $count;$i++){$null=Write-PscNativeLong ($member.Values+8L+8L*$i) ((Read-PscNativeLong ($a[1]+8L*$i))+16L)}
+        return $shell.Space+[long]$shell.Functions[$caller].At
+    }
+    [ScriptAssembly]$from=Find-Module $shell $a[0]
+    if($name -ceq 'Q:CustomAttribute_CreatePropertyOrFieldData'){
+        [ScriptSignCursor]$named=[ScriptSignCursor]::new()
+        $named.At=Read-PscNativeLong $a[1];$named.End=$a[2]
+        [int]$property=0
+        if((Read-SignByte $named) -eq 84){$property=1}
+        [ScriptTypeReference]$form=Read-MarkType $from $named
+        $null=Write-PscNativeLong $a[3] (Get-TextPlace $shell (Read-MarkText $named))
+        $null=Write-PscNativeInt $a[4] $property
+        if(-not (Test-Object $form)){$null=Write-PscNativeLong $a[5] (Get-TypeObject $shell $form)}
+        [long]$held=(Get-Place $shell ([long[]]::new(2)))+16L
+        $null=Write-PscNativeLong $held (Read-MarkValue $from $form $named)
+        $null=Write-PscNativeLong $a[6] (New-BoxAt $shell $form $held)
+        $null=Write-PscNativeLong $a[1] $named.At
+        return 0L
+    }
+    $member=Get-HandledMember (Get-StubHandle $shell (Read-PscNativeLong $a[2]))
+    [ScriptSignCursor]$cursor=[ScriptSignCursor]::new()
+    $cursor.At=(Read-PscNativeLong $a[3])+2L;$cursor.End=$a[4]
+    [int]$place=Get-CallingCode $shell $member $true
+    [PscCliMethodDeclaration]$called=Get-MirrorMethod $member.Class $member.At
+    [ScriptScope]$around=New-Scope $member.Class $called
+    [long]$values=(Get-Place $shell ([long[]]::new($called.Parameters.Length+1)))+16L
+    for([int]$i=0;$i -lt $called.Parameters.Length;$i++){
+        $null=Write-PscNativeLong ($values+8L*$i) (Read-MarkValue $from (Get-MirrorType $around $called.Parameters[$i]) $cursor)
+        $null=Write-PscNativeLong ($member.Values+8L+8L*$i) ($values+8L*$i)
+    }
+    $null=Write-PscNativeInt $a[5] ([int](Read-MarkBits $cursor 2))
+    $null=Write-PscNativeLong $a[3] $cursor.At
+    return $shell.Space+[long]$shell.Functions[$place].At
+}
+function Set-WrittenMethod{
+    # A place among the functions for a method that .NET wrote while it runs. It is compiled when somebody calls it, from the same CIL
+    # as any other.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$written,[string]$name,[long]$sign,[int]$size)
+    [long]$resolver=$written.Resolver
+    [ScriptTypeReference]$kind=Get-ThingType $shell $resolver
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]::new()
+    $method.Name=$name
+    $method.Attributes=[Reflection.MethodAttributes]([int][Reflection.MethodAttributes]::Static -bor [int][Reflection.MethodAttributes]::Public)
+    $method.Cil=Read-ByteRow (Read-Standing $shell $kind $resolver 'm_code')
+    $method.MaxStack=[int]((Read-Standing $shell $kind $resolver 'm_stackSize') -band 2147483647L)
+    [ScriptScope]$scope=New-Scope $written.Class $method
+    $scope.Resolver=$resolver
+    $scope.Guards=Get-WrittenGuards $shell $kind $resolver
+    [ScriptTypeReference[]]$row=Read-SignRow $scope $sign $size
+    $method.Return=New-CodedSign $shell $row[0]
+    $method.Parameters=[PscCliTypeSignature[]]::new($row.Length-1)
+    for([int]$i=1;$i -lt $row.Length;$i++){$method.Parameters[$i-1]=New-CodedSign $shell $row[$i]}
+    if($method.Parameters.Length -gt 15){throw [NotSupportedException]::new('A method takes 15 values for now.')}
+    [byte[]]$own=Read-ByteRow (Read-Standing $shell $kind $resolver 'm_localSignature')
+    if($null -ne $own){
+        if($own.Length -gt 1){
+            [ScriptSignCursor]$cursor=Open-Sign ((Read-Standing $shell $kind $resolver 'm_localSignature')+17L) ($own.Length-1)
+            $method.Locals=[PscCliTypeSignature[]]::new((Read-SignNumber $cursor))
+            for([int]$i=0;$i -lt $method.Locals.Length;$i++){$method.Locals[$i]=New-CodedSign $shell (Read-SignType $scope $cursor)}
+        }
+    }
+    [int]$first=Add-WrittenFunction $shell $written $scope $name
+    $written.Function=1+$first
+    return $first
+}
+function Add-WrittenFunction{
+    # The place among the functions for code of this scope.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptMemberHandle]$written,[ScriptScope]$scope,[string]$name)
+    if($shell.FunctionCount -eq $shell.Functions.Length){throw [InvalidOperationException]::new('The prompt is full.')}
+    [ScriptDefinition]$definition=$written.Class.Definition
+    [ScriptNode]$node=New-FarNode $scope $name
+    [int]$first=$shell.FunctionCount
+    [ScriptNode]$kept=$definition.Methods
+    [ScriptTypeMember[]]$members=$definition.Type.Definition.Members
+    $definition.Methods=$node
+    [int]$count=Add-Contracts $shell $definition $definition.Name $definition.Name 0
+    $definition.Methods=$kept
+    $definition.Type.Definition.Members=$members
+    if($count -lt 1){throw [NotSupportedException]::new('It takes too many values.')}
+    $shell.Functions[$first].Name=$name
+    $shell.Functions[$first].Scope=Add-Scope $scope
+    $null=Add-Leads $shell $first 1
+    return $first
+}
+function Read-TextAt{
+    # The text whose object stands there.
+    [OutputType([string])]
+    param([long]$place)
+    [char[]]$units=[char[]]::new([int]((Read-PscNativeLong $place) -band 2147483647L))
+    for([int]$i=0;$i -lt $units.Length;$i++){$units[$i]=[char][int](((Read-PscNativeLong ($place+16L+[long](2*($i -band -4)))) -shr (16*($i -band 3))) -band 65535L)}
+    return [string]::new($units)
+}
+function Get-MeantScope{
+    # What a token of such a method means. It counts a list beside the code, in which a member or a type stands as its handle.
+    [OutputType([ScriptScope])]
+    param([ScriptShell]$shell,[ScriptScope]$scope,[int]$token)
+    if($null -ne $scope.Means){
+        [ScriptScope]$known=$scope.Means[$token -band 16777215]
+        $known.Class=$scope.Class;$known.Method=$scope.Method;$known.Resolver=$scope.Resolver
+        if($null -ne $known.Meant){if($null -ne $known.Meant.Class.Definition){$known.Class=$known.Meant.Class}}
+        return $known
+    }
+    [long]$tokens=Read-Standing $shell (Get-ThingType $shell $scope.Resolver) $scope.Resolver 'm_scope'
+    $tokens=Read-Standing $shell (Get-ThingType $shell $tokens) $tokens 'm_tokens'
+    $tokens=Read-Standing $shell (Get-ThingType $shell $tokens) $tokens '_items'
+    [long]$thing=Read-PscNativeLong ($tokens+16L+8L*($token -band 16777215))
+    [ScriptScope]$meant=New-Scope $scope.Class $scope.Method
+    $meant.Resolver=$scope.Resolver
+    [ScriptTypeReference]$type=Get-ThingType $shell $thing
+    if(Test-Type $type ([ScriptTypeReferenceKind]::Text)){$meant.MeantText=Read-TextAt $thing;return $meant}
+    [string]$title=Get-ClrTitle $shell $type
+    [long]$stub=Read-PscNativeLong ($thing+16L)
+    if($title -ceq 'System.RuntimeTypeHandle'){
+        $meant.MeantType=ConvertFrom-Mirror $shell (Get-HandledType $shell $stub)
+        return $meant
+    }
+    if($title -ceq 'System.RuntimeMethodHandle' -or $title -ceq 'System.RuntimeFieldHandle'){$meant.Meant=Get-HandledMember (Get-StubHandle $shell $stub)}
+    elseif($title -ceq 'System.Reflection.Emit.GenericMethodInfo' -or $title -ceq 'System.Reflection.Emit.GenericFieldInfo'){
+        [string]$held='m_methodHandle'
+        if($title -ceq 'System.Reflection.Emit.GenericFieldInfo'){$held='m_fieldHandle'}
+        [ScriptMemberHandle]$open=Get-HandledMember (Get-StubHandle $shell (Read-Standing $shell $type $thing $held))
+        [ScriptTypeReference]$around=Get-HandledType $shell (Read-Standing $shell $type $thing 'm_context')
+        if($open.Field){$meant.Meant=Get-HandledMember (Get-MemberHandle $shell $around (Get-MirrorClass $shell $around) $true $open.At $null)}
+        else{$meant.Meant=Get-HandledMember (Get-MovedMember $shell $open $around $open.Given)}
+    }
+    elseif($title -ceq 'System.Reflection.Emit.DynamicMethod'){$meant.Meant=Get-HandledMember (Get-StubHandle $shell (Read-Standing $shell $type $thing '_methodHandle'))}
+    else{throw [NotSupportedException]::new('It uses '+$title+' in code that is written while it runs.')}
+    if($null -ne $meant.Meant.Class.Definition){$meant.Class=$meant.Meant.Class}
+    return $meant
+}
+function Get-MeantToken{
+    # A token for such an instruction that the metadata of the class has.
+    [OutputType([int])]
+    param([ScriptScope]$meant,[int]$token)
+    if($null -eq $meant.Meant){return $token}
+    if($meant.Meant.Resolver -ne 0L){return 100663297}
+    if($meant.Meant.Field){return Get-FieldToken $meant.Meant}
+    return Get-MethodToken $meant.Meant
+}
+function ConvertFrom-Mirror{
+    # A type as code uses it: a reference to a place, or an address, which is a number.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -eq $mirror){return $type}
+    if($mirror.Form -ceq '&'){return New-PlaceType (ConvertFrom-Mirror $shell $mirror.Of)}
+    if($mirror.Form -ceq '*'){return New-Type ([ScriptTypeReferenceKind]::I64)}
+    throw [InvalidOperationException]::new('This type has parameters that nobody has filled in.')
+}
+function Set-DelegateMethod{
+    # What the constructor of a delegate writes, for one that reflection makes. 0 says that the method does not fit.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$delegate,[long]$target,[ScriptMemberHandle]$member)
+    [ScriptTypeReference]$kind=Get-ThingType $shell $delegate
+    [int]$place=Get-MethodCode $shell $member
+    [long]$code=$shell.Space+[long]$shell.Functions[$place].At
+    [ScriptTaken]$class=Get-ItsTaken $shell $kind
+    [int]$wants=-1
+    for([int]$i=0;$i -lt $class.Type.Methods.Length;$i++){
+        [PscCliMethodDeclaration]$one=Get-MirrorMethod $class $i
+        if($one.Name -ceq 'Invoke'){$wants=$one.Parameters.Length}
+    }
+    [int]$takes=$shell.Functions[$place].Parameters.Length
+    if($shell.Functions[$place].Fills){$takes--}
+    if($takes -eq $wants){
+        $null=Set-Standing $shell $kind $delegate '_methodPtrAux' $code
+        $null=Set-Standing $shell $kind $delegate '_target' $delegate
+        return 1L
+    }
+    if($takes -ne $wants+1){return 0L}
+    $null=Set-Standing $shell $kind $delegate '_methodPtr' $code
+    $null=Set-Standing $shell $kind $delegate '_target' $target
+    return 1L
+}
+function Get-SignatureAnswer{
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    if($name -ceq 'B:Box'){return New-BoxAt $shell (Get-HandledType $shell $a[0]) $a[1]}
+    if($name -ceq 'B:Box_Nullable'){
+        [ScriptDefinition]$maybe=Get-Definition $shell (Get-HandledType $shell $a[0])
+        [long]$held=0L
+        for([int]$i=0;$i -lt $maybe.Members.Length;$i++){
+            [ScriptNode]$part=New-Node 'Member' 0 0
+            $part.Form='Member';$part.Type=$maybe.Type
+            [long]$stands=$a[1]+[long]($maybe.Places[$i]*(Get-ItemWidth (Get-Width $part $maybe.Members[$i].ResultReference)))
+            if($maybe.Members[$i].Name -cin 'hasValue','.hasValue'){if(((Read-PscNativeLong $stands) -band 255L) -eq 0L){return 0L}}
+            else{$held=New-BoxAt $shell $maybe.Members[$i].ResultReference $stands}
+        }
+        return $held
+    }
+    # Every object of .NET that has such a handle keeps it in a member of its own.
+    if($name -ceq 'N:GetValue'){$null=Write-PscNativeLong $a[1] (Get-StubHandle $shell $a[0]);return 0L}
+    if($name -ceq 'D:GetDynamicMethodsModule'){return Get-ModuleObject (Find-Core $shell)}
+    if($name -ceq 'Q:ModuleHandle_GetDynamicMethod'){
+        if($null -eq [ScriptLoose]::Members){$null=Get-MemberHandle $shell (New-ClrType 'object') (Find-Taken (Find-Core $shell) (Find-NamedRow (Find-Core $shell) 'System.Object')) $false 0 $null}
+        [ScriptMemberHandle]$written=[ScriptMemberHandle]::new()
+        $written.Class=Find-Taken (Find-Core $shell) (Find-NamedRow (Find-Core $shell) 'System.Reflection.Emit.DynamicMethod')
+        $null=Open-Taken $written.Class
+        $written.Resolver=Read-PscNativeLong $a[4]
+        $written.Place=Get-Place $shell ([long[]]::new(2))
+        [ScriptLoose]::MembersThere.Add($written.Place,[ScriptLoose]::Members.Count)
+        [ScriptLoose]::Members.Add($written)
+        $null=Set-WrittenMethod $shell $written (Get-ByteText $a[1]) $a[2] ([int]$a[3])
+        $null=Write-PscNativeLong $a[5] (New-MethodStub $shell $written.Place)
+        return 0L
+    }
+    if($name -ceq 'E:get_MethodDesc'){return Get-DelegateCode $shell $a[0]}
+    if($name -ceq 'Q:Delegate_CreateMethodInfo'){$null=Write-PscNativeLong $a[1] (New-MethodStub $shell (Get-DelegateMember $shell $a[0]));return 0L}
+    if($name -ceq 'E:GetInvokeMethod'){
+        # What an object is stands in it as a number. See the word kind in Add-CilOwn.
+        [ScriptTypeReference]$called=Get-KindType $shell $a[0]
+        [ScriptTaken]$holder=Get-MirrorClass $shell $called
+        for([int]$i=0;$i -lt $holder.Type.Methods.Length;$i++){if((Get-Metadata $holder.From).GetString((Get-Metadata $holder.From).GetMethodDefinition($holder.Type.Methods[$i]).Name) -ceq 'Invoke'){return Get-MemberHandle $shell $called $holder $false $i $null}}
+        return 0L
+    }
+    if($name -ceq 'E:BindToMethodInfo'){return Set-DelegateMethod $shell $a[0] $a[1] (Get-HandledMember (Get-StubHandle $shell $a[2]))}
+    if($name -ceq 'Q:Signature_AreEqual'){
+        [ScriptTypeReference[]]$one=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[2])) $a[0] ([int]$a[1])
+        [ScriptTypeReference[]]$two=Read-SignRow (Get-TypeScope $shell (Get-HandledType $shell $a[5])) $a[3] ([int]$a[4])
+        if($one.Length -ne $two.Length){return 0L}
+        for([int]$i=0;$i -lt $one.Length;$i++){if(-not (Test-SameType $one[$i] $two[$i])){return 0L}}
+        return 1L
+    }
+    if($name -ceq 'Q:Signature_Init'){
+        [ScriptAssembly]$core=Find-Core $shell
+        [ScriptTypeReference]$kind=(Find-Taken $core (Find-NamedRow $core 'System.Signature')).Definition.Type
+        [long]$sign=Read-PscNativeLong $a[0]
+        # One that a method made while the program runs says all of this itself.
+        if((Read-Standing $shell $kind $sign '_arguments') -ne 0L){return 0L}
+        [ScriptTypeReference[]]$row=$null
+        [int]$calls=1
+        if($a[3] -ne 0L){
+            [ScriptMemberHandle]$field=Get-HandledMember $a[3]
+            $row=[ScriptTypeReference[]]::new(1)
+            $row[0]=Get-MirrorType $field.Class.Scope ([PscCliAcquisition]::Field((Get-Metadata $field.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle((Get-FieldToken $field) -band 16777215)).Type)
+        }
+        elseif($a[4] -ne 0L){
+            [ScriptMemberHandle]$member=Get-HandledMember $a[4]
+            [PscCliMethodDeclaration]$method=Get-MirrorMethod $member.Class $member.At
+            [ScriptScope]$scope=New-Scope $member.Class $method
+            $scope.Given=$member.Given
+            $row=[ScriptTypeReference[]]::new($method.Parameters.Length+1)
+            $row[0]=Get-MirrorType $scope $method.Return
+            for([int]$i=1;$i -lt $row.Length;$i++){$row[$i]=Get-MirrorType $scope $method.Parameters[$i-1]}
+            if($method.CallingConvention.IsInstance){$calls=33}
+            $null=Set-Standing $shell $kind $sign '_pMethod' $a[4]
+            $null=Set-SignPlace $shell $kind $sign $member.Class.From (Get-MethodToken $member)
+        }
+        else{
+            [ScriptTypeReference]$owner=Get-HandledType $shell (Read-Standing $shell $kind $sign '_declaringType')
+            $row=Read-SignRow (Get-TypeScope $shell $owner) $a[1] ([int]$a[2])
+            if(((Read-PscNativeLong $a[1]) -band 32L) -ne 0L){$calls=33}
+            $null=Set-Standing $shell $kind $sign '_sig' $a[1]
+            $null=Set-Standing $shell $kind $sign '_csig' $a[2]
+        }
+        [ScriptLoose]$types=New-LooseRow $shell (Find-Taken $core (Find-NamedRow $core 'System.RuntimeType')).Definition.Type ($row.Length-1)
+        $shell.Stay=1
+        for([int]$i=1;$i -lt $row.Length;$i++){$null=Write-PscNativeLong ($types.Bits+8L+8L*$i) (Get-TypeObject $shell $row[$i])}
+        $null=Set-Standing $shell $kind $sign '_arguments' $types.Bits
+        $null=Set-Standing $shell $kind $sign '_returnTypeORfieldType' (Get-TypeObject $shell $row[0])
+        $null=Set-Standing $shell $kind $sign '_managedCallingConventionAndArgIteratorFlags' ([long]$calls)
+        return 0L
+    }
+    # The rest finds what a token means, with these types for the parameters around it.
+    [ScriptScope]$around=New-Scope ([ScriptTaken]::new()) ([PscCliMethodDeclaration]::new())
+    $around.Class.From=Find-Module $shell $a[0]
+    if($a[3] -ne 0L){$around.Class.Given=Read-HandleRow $shell $a[2] ([int]$a[3])}
+    if($a[5] -ne 0L){$around.Given=Read-HandleRow $shell $a[4] ([int]$a[5])}
+    [int]$token=[int]($a[1] -band 2147483647L)
+    if($name -ceq 'Q:ModuleHandle_ResolveType'){
+        $null=Write-PscNativeLong $a[6] (Get-TypeObject $shell (Get-MirrorToken $around ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))))
+        return 0L
+    }
+    [long]$found=Get-TokenMember $around $token
+    if($name -ceq 'Q:ModuleHandle_ResolveMethod'){$null=Write-PscNativeLong $a[6] $found;return 0L}
+    [ScriptAssembly]$home=Find-Core $shell
+    [ScriptTypeReference]$stub=(Find-Taken $home (Find-NamedRow $home 'System.RuntimeFieldInfoStub')).Definition.Type
+    [long]$made=New-Standing $shell $stub
+    $null=Set-Standing $shell $stub $made 'm_fieldHandle' $found
+    $null=Write-PscNativeLong $a[6] $made
+    return 0L
+}
+function Set-SignPlace{
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$kind,[long]$sign,[ScriptAssembly]$from,[int]$token)
+    [long[]]$two=[long[]]::new(2)
+    [long]$at=(Get-Place $shell $two)+16L
+    $null=Set-BlobAnswer $from (Get-TokenSign (Get-Metadata $from) $token) $at
+    $null=Set-Standing $shell $kind $sign '_csig' ((Read-PscNativeLong $at) -band 2147483647L)
+    $null=Set-Standing $shell $kind $sign '_sig' (Read-PscNativeLong ($at+8L))
+    return 1
+}
+function Read-HandleRow{
+    # So many handles of types behind each other.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptShell]$shell,[long]$at,[int]$count)
+    [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$types[$i]=Get-HandledType $shell (Read-PscNativeLong ($at+8L*$i))}
+    return ,$types
+}
+function Get-TokenMember{
+    # The handle of the method or field that a token means.
+    [OutputType([long])]
+    param([ScriptScope]$scope,[int]$token)
+    [ScriptAssembly]$from=$scope.Class.From
+    [ScriptShell]$shell=$from.Shell
+    $book=Get-Metadata $from
+    [ScriptTypeReference[]]$given=$null
+    if(($token -shr 24) -eq 43){
+        $made=$book.GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+        $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($made.Method)
+        $reader=$book.GetBlobReader($made.Signature)
+        $null=$reader.ReadByte()
+        $given=[ScriptTypeReference[]]::new($reader.ReadCompressedInteger())
+        for([int]$i=0;$i -lt $given.Length;$i++){$given[$i]=Get-MirrorType $scope ([PscCliAcquisition]::Type([ref]$reader,0))}
+    }
+    [ScriptTaken]$class=$null
+    [int]$declared=$token
+    if(($token -shr 24) -eq 10){
+        $declared=Find-DeclaredRow $from $token
+        if($declared -eq 0){throw [MissingMethodException]::new('No assembly here has the member '+$book.GetString($book.GetMemberReference([Reflection.Metadata.MemberReferenceHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Name)+'.')}
+        [Reflection.Metadata.EntityHandle]$parent=$book.GetMemberReference([Reflection.Metadata.MemberReferenceHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Parent
+        $class=Get-MirrorClass $shell (Get-MirrorToken $scope $parent)
+    }
+    else{
+        [int]$owner=0
+        if(($token -shr 24) -eq 4){$owner=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$book.GetFieldDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($token -band 16777215)).GetDeclaringType())}
+        else{$owner=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$book.GetMethodDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::MethodDefinitionHandle($token -band 16777215)).GetDeclaringType())}
+        $class=Get-MirrorClass $shell (Get-MirrorRow $from ($owner -band 16777215))
+    }
+    # A class that only inherits it names the one above.
+    [int]$row=$declared -band 16777215
+    while($true){
+        [int]$first=0
+        [int]$many=0
+        if(($declared -shr 24) -eq 4){$first=Get-FirstField $class;$many=$class.Type.Fields.Length}
+        elseif($class.Type.Methods.Length -ne 0){$first=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$class.Type.Methods[0]) -band 16777215;$many=$class.Type.Methods.Length}
+        if($many -ne 0 -and $row -ge $first -and $row -lt $first+$many){return Get-MemberHandle $shell (Get-OwnersType $class) $class (($declared -shr 24) -eq 4) ($row-$first) $given}
+        if($class.Type.BaseType.IsNil){throw [MissingMemberException]::new('This member is not in its class.')}
+        $class=Get-MirrorClass $shell (Get-MirrorToken $class.Scope $class.Type.BaseType)
+    }
+    return 0L
+}
+function Get-SharedPlace{
+    # Where the value of a static member stands.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTaken]$class,[int]$at)
+    [ScriptNode]$cell=$class.Cells[$at]
+    if($null -eq $cell){throw [NotSupportedException]::new($class.Definition.Name+' has a member that is not ready.')}
+    return $cell.Value
+}
+function Get-SlotScope{
+    # What the signatures around a parameter are read with.
+    [OutputType([ScriptScope])]
+    param([ScriptMirror]$shape)
+    [ScriptTaken]$class=Get-MirrorClass $shape.From.Shell (Get-MirrorRow $shape.From $shape.Row)
+    [PscCliMethodDeclaration]$method=$null
+    if($shape.Method -ne 0){$method=[PscCliMethodDeclaration]::new();$method.MetadataToken=$shape.Method}
+    return New-Scope $class $method
+}
+function New-MethodStub{
+    # The object that .NET puts around the handle of a method.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$handle)
+    [ScriptAssembly]$core=Find-Core $shell
+    [ScriptTypeReference]$kind=(Find-Taken $core (Find-NamedRow $core 'System.RuntimeMethodInfoStub')).Definition.Type
+    [long]$stub=New-Standing $shell $kind
+    $null=Set-Standing $shell $kind $stub 'm_value' $handle
+    return $stub
+}
+function Get-MirrorFlags{
+    # The attributes of a type, as metadata or, for one that is made, the runtime has them.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    if((Test-List $type) -or (Test-Grid $shell $type)){return 8449}
+    [ScriptMirror]$shape=Get-Mirror $shell $type
+    if($null -ne $shape){
+        if($shape.Form -ceq 'slot'){return 1}
+        if($shape.Form -cne 'open' -and $shape.Form -cne 'made'){return 0}
+        return [int](Get-MirrorClass $shell $type).Type.Attributes
+    }
+    return Get-TypeFlags $shell $type
+}
+function Get-Sha1{
+    # The hash that the short name of a public key is made with.
+    [OutputType([byte[]])]
+    param([byte[]]$data)
+    [long]$mask=4294967295L
+    [int]$size=(($data.Length+72) -shr 6)*64
+    [byte[]]$all=[byte[]]::new($size)
+    for([int]$i=0;$i -lt $data.Length;$i++){$all[$i]=$data[$i]}
+    $all[$data.Length]=[byte]128
+    [long]$bits=8L*[long]$data.Length
+    for([int]$i=0;$i -lt 8;$i++){$all[$size-1-$i]=[byte](($bits -shr (8*$i)) -band 255L)}
+    [long[]]$state=[long[]]@(1732584193L,4023233417L,2562383102L,271733878L,3285377520L)
+    [long[]]$w=[long[]]::new(80)
+    for([int]$block=0;$block -lt $size;$block+=64){
+        for([int]$i=0;$i -lt 16;$i++){
+            [int]$at=$block+4*$i
+            $w[$i]=([long]$all[$at] -shl 24) -bor ([long]$all[$at+1] -shl 16) -bor ([long]$all[$at+2] -shl 8) -bor [long]$all[$at+3]
+        }
+        for([int]$i=16;$i -lt 80;$i++){
+            [long]$mixed=$w[$i-3] -bxor $w[$i-8] -bxor $w[$i-14] -bxor $w[$i-16]
+            $w[$i]=(($mixed -shl 1) -bor ($mixed -shr 31)) -band $mask
+        }
+        [long]$p=$state[0]
+        [long]$q=$state[1]
+        [long]$r=$state[2]
+        [long]$s=$state[3]
+        [long]$t=$state[4]
+        for([int]$i=0;$i -lt 80;$i++){
+            [long]$chosen=$q -bxor $r -bxor $s
+            [long]$add=1859775393L
+            if($i -lt 20){$chosen=($q -band $r) -bor (($q -bxor $mask) -band $s);$add=1518500249L}
+            elseif($i -ge 40 -and $i -lt 60){$chosen=($q -band $r) -bor ($q -band $s) -bor ($r -band $s);$add=2400959708L}
+            elseif($i -ge 60){$add=3395469782L}
+            [long]$next=((($p -shl 5) -bor ($p -shr 27)) -band $mask)+$chosen+$t+$add+$w[$i]
+            $t=$s;$s=$r
+            $r=(($q -shl 30) -bor ($q -shr 2)) -band $mask
+            $q=$p
+            $p=$next -band $mask
+        }
+        $state[0]=($state[0]+$p) -band $mask
+        $state[1]=($state[1]+$q) -band $mask
+        $state[2]=($state[2]+$r) -band $mask
+        $state[3]=($state[3]+$s) -band $mask
+        $state[4]=($state[4]+$t) -band $mask
+    }
+    [byte[]]$hash=[byte[]]::new(20)
+    for([int]$i=0;$i -lt 20;$i++){$hash[$i]=[byte](($state[$i -shr 2] -shr (24-8*($i -band 3))) -band 255L)}
+    return ,$hash
+}
+function Get-AssemblyTitle{
+    # The full name of an assembly: its name, version, culture and the short form of its public key.
+    [OutputType([string])]
+    param([ScriptAssembly]$from)
+    $book=Get-Metadata $from
+    $one=$book.GetAssemblyDefinition()
+    $version=$one.Version
+    [string]$text=$book.GetString($one.Name)+', Version='+(Get-NumberText ([long]$version.Major))+'.'+(Get-NumberText ([long]$version.Minor))+'.'+(Get-NumberText ([long]$version.Build))+'.'+(Get-NumberText ([long]$version.Revision))+', Culture='
+    if($one.Culture.IsNil){$text=$text+'neutral'}else{$text=$text+$book.GetString($one.Culture)}
+    $text=$text+', PublicKeyToken='
+    if($one.PublicKey.IsNil){return $text+'null'}
+    $reader=$book.GetBlobReader($one.PublicKey)
+    [byte[]]$hash=Get-Sha1 $reader.ReadBytes($reader.RemainingBytes)
+    [string]$digits='0123456789abcdef'
+    for([int]$i=19;$i -ge 12;$i--){$text=$text+$digits[[int]$hash[$i] -shr 4]+$digits[[int]$hash[$i] -band 15]}
+    return $text
+}
+function Get-AssemblyObject{
+    # The object that stands for an assembly. Its address is its handle too.
+    [OutputType([long])]
+    param([ScriptAssembly]$from)
+    if($from.Object -eq 0L){
+        [ScriptAssembly]$core=Find-Core $from.Shell
+        [ScriptTypeReference]$kind=(Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeAssembly')).Definition.Type
+        $from.Object=New-Standing $from.Shell $kind
+        $null=Set-Standing $from.Shell $kind $from.Object 'm_assembly' $from.Object
+    }
+    return $from.Object
+}
+function Find-HandledAssembly{
+    [OutputType([ScriptAssembly])]
+    param([ScriptShell]$shell,[long]$handle)
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){if($handle -ne 0L -and [ScriptLoose]::Assemblies[$i].Object -eq $handle){return [ScriptLoose]::Assemblies[$i]}}
+    throw [ArgumentException]::new('This handle is not one of an assembly here.')
+}
+function Get-CharText{
+    # A text of 16 bit characters that ends with a zero.
+    [OutputType([string])]
+    param([long]$at)
+    [string]$text=''
+    if($at -eq 0L){return $text}
+    while($true){
+        [long]$one=(Read-PscNativeLong $at) -band 65535L
+        if($one -eq 0L){return $text}
+        $text=$text+[char][int]$one
+        $at=$at+2L
+    }
+    return $text
+}
+function Find-AssemblyType{
+    # The type with this name in an assembly or in the one that it sends on to, or nothing.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[string]$name,[bool]$loose)
+    [ScriptAssembly]$there=$from
+    for([int]$hop=0;$hop -lt 4;$hop++){
+        [int]$row=Find-NamedRow $there $name
+        if($row -eq 0 -and $loose){foreach($key in $there.Names.Keys){if($key -ieq $name){$row=$there.Names[$key]}}}
+        if($row -ne 0){return Get-MirrorRow $there $row}
+        [string]$sent=Get-Forward $there $name
+        if($sent.Length -eq 0){return $null}
+        $there=Find-AssemblyNamed $from.Shell $sent
+        if($null -eq $there){return $null}
+    }
+    return $null
+}
+function Find-AssemblyNamed{
+    # The assembly with this name that is here, or stands beside one that is.
+    [OutputType([ScriptAssembly])]
+    param([ScriptShell]$shell,[string]$name)
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){
+        [ScriptAssembly]$one=[ScriptLoose]::Assemblies[$i]
+        if((Get-Metadata $one).GetString((Get-Metadata $one).GetAssemblyDefinition().Name) -ieq $name){return $one}
+    }
+    [int]$known=$shell.AssemblyCount
+    for([int]$i=0;$i -lt $known;$i++){
+        [string]$path=[ScriptLoose]::Assemblies[$i].Path
+        [int]$cut=$path.Length
+        while($cut -gt 0){if([int]$path[$cut-1] -eq 47 -or [int]$path[$cut-1] -eq 92){break};$cut=$cut-1}
+        $path=(Get-Part $path 0 $cut)+$name+'.dll'
+        if([IO.File]::Exists($path)){if((Import-Quiet $shell $path) -ne 0){return Find-Beside $shell $path}}
+    }
+    return $null
+}
+function Get-DelegateMember{
+    # The handle of the method whose code starts here, which a delegate calls.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$code)
+    [int]$place=-1
+    for([int]$i=0;$i -lt $shell.FunctionCount;$i++){if($shell.Space+[long]$shell.Functions[$i].At -eq $code){$place=$i;break}}
+    if($place -lt 0){throw [NotSupportedException]::new('The method behind this delegate is not known here.')}
+    for([int]$i=0;$i -lt [ScriptLoose]::Taken.Count;$i++){
+        [ScriptTaken]$class=[ScriptLoose]::Taken[$i]
+        if($null -eq $class.Places){continue}
+        for([int]$k=0;$k -lt $class.Places.Length;$k++){if($class.Places[$k] -eq $place){return Get-MemberHandle $shell (Get-OwnersType $class) $class $false $k $null}}
+    }
+    throw [NotSupportedException]::new('The method behind this delegate is not known here.')
+}
+function Get-DelegateCode{
+    # Where the method starts that a delegate calls. That says which one it is, as far as somebody only compares two.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$delegate)
+    [ScriptTypeReference]$kind=Get-ThingType $shell $delegate
+    [long]$code=Read-Standing $shell $kind $delegate '_methodPtrAux'
+    if($code -eq 0L){$code=Read-Standing $shell $kind $delegate '_methodPtr'}
+    return $code
+}
+function Get-AssemblyAnswer{
+    # What .NET asks about a whole file. An assembly and its module are known by their objects.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$name,[long[]]$a)
+    if($name -ceq 'R:GetAssemblyIfExists'){
+        [ScriptTaken]$class=Get-ItsTaken $shell (Get-HandledType $shell $a[0])
+        [ScriptMirror]$shape=Get-Mirror $shell (Get-HandledType $shell $a[0])
+        if($null -ne $shape){if($null -ne $shape.From){return Get-AssemblyObject $shape.From}}
+        if($null -eq $class){return Get-AssemblyObject (Find-Core $shell)}
+        return Get-AssemblyObject $class.From
+    }
+    if($name -ceq 'Q:AssemblyNative_GetExecutingAssembly' -or $name -ceq 'Q:AssemblyNative_GetEntryAssembly'){
+        # Whoever called into the core library wrote down which assembly it is. See Add-CilCall. A prompt has none that it began with.
+        [long]$caller=0L
+        if($name -ceq 'Q:AssemblyNative_GetExecutingAssembly'){
+            $caller=Read-PscNativeLong ([ScriptLoose]::Asks+184L)
+            if($caller -eq 0L){$caller=Get-AssemblyObject (Find-Core $shell)}
+            $null=Write-PscNativeLong $a[1] $caller
+        }
+        else{$null=Write-PscNativeLong $a[0] 0L}
+        return 0L
+    }
+    if($name -ceq 'Q:AssemblyNative_InternalLoad'){
+        [string]$wants=Get-CharText (Read-PscNativeLong $a[0])
+        [ScriptAssembly]$near=Find-AssemblyNamed $shell $wants
+        if($null -eq $near){
+            if($a[3] -ne 0L){throw [IO.FileNotFoundException]::new("Could not load file or assembly '"+$wants+"'. The system cannot find the file specified.")}
+            $null=Write-PscNativeLong $a[5] 0L
+            return 0L
+        }
+        $null=Write-PscNativeLong $a[5] (Get-AssemblyObject $near)
+        return 0L
+    }
+    [ScriptAssembly]$from=$null
+    if((Test-Front $name 'Q:RuntimeModule') -or (Test-Front $name 'Q:ModuleHandle')){$from=Find-Module $shell $a[0]}else{$from=Find-HandledAssembly $shell $a[0]}
+    $book=Get-Metadata $from
+    $one=$book.GetAssemblyDefinition()
+    [ScriptAssembly]$core=Find-Core $shell
+    switch($name){
+        'A:GetManifestModule' {return Get-ModuleObject $from}
+        'A:GetIsDynamic' {return 0L}
+        'A:GetIsCollectible' {return 0L}
+        'A:GetTokenInternal' {return 536870913L}
+        'Q:ModuleHandle_GetToken' {return 1L}
+        'Q:ModuleHandle_GetModuleType' {
+            [ScriptTaken]$free=Find-Taken $from 1
+            if($null -eq $free){$null=Write-PscNativeLong $a[1] 0L}else{$null=Write-PscNativeLong $a[1] (Get-TypeObject $shell $free.Definition.Type)}
+            return 0L
+        }
+        'Q:AssemblyNative_GetFullName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell (Get-AssemblyTitle $from));return 0L}
+        'Q:AssemblyNative_GetSimpleName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $book.GetString($one.Name));return 0L}
+        'Q:AssemblyNative_GetLocation' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $from.Path);return 0L}
+        'Q:RuntimeModule_GetFullyQualifiedName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $from.Path);return 0L}
+        'Q:RuntimeModule_GetScopeName' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $book.GetString($book.GetModuleDefinition().Name));return 0L}
+        'Q:AssemblyNative_GetLocale' {
+            if(-not $one.Culture.IsNil){$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell $book.GetString($one.Culture))}
+            return 0L
+        }
+        'Q:AssemblyNative_GetImageRuntimeVersion' {$null=Write-PscNativeLong $a[1] (Get-TextPlace $shell 'v4.0.30319');return 0L}
+        'Q:AssemblyNative_GetVersion' {
+            $null=Write-PscNativeInt $a[1] $one.Version.Major
+            $null=Write-PscNativeInt $a[2] $one.Version.Minor
+            $null=Write-PscNativeInt $a[3] $one.Version.Build
+            $null=Write-PscNativeInt $a[4] $one.Version.Revision
+            return 0L
+        }
+        'Q:AssemblyNative_GetFlags' {return [long][int]$one.Flags}
+        'Q:AssemblyNative_GetHashAlgorithm' {return [long][int]$one.HashAlgorithm}
+        'Q:AssemblyNative_GetPublicKey' {
+            [byte[]]$key=[byte[]]::new(0)
+            if(-not $one.PublicKey.IsNil){$reader=$book.GetBlobReader($one.PublicKey);$key=$reader.ReadBytes($reader.RemainingBytes)}
+            [ScriptLoose]$row=New-LooseRow $shell (New-Type ([ScriptTypeReferenceKind]::U8)) $key.Length
+            $shell.Stay=1
+            [long]$held=0L
+            for([int]$i=0;$i -lt $key.Length;$i++){
+                $held=$held -bor (([long][int]$key[$i]) -shl (8*($i -band 7)))
+                if(($i -band 7) -eq 7 -or $i -eq $key.Length-1){$null=Write-PscNativeLong ($row.Bits+16L+[long]($i -band -8)) $held;$held=0L}
+            }
+            $null=Write-PscNativeLong $a[1] $row.Bits
+            return 0L
+        }
+        'Q:AssemblyNative_GetModules' {
+            [ScriptLoose]$modules=New-LooseRow $shell (Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeModule')).Definition.Type 1
+            $shell.Stay=1
+            $null=Write-PscNativeLong ($modules.Bits+16L) (Get-ModuleObject $from)
+            $null=Write-PscNativeLong $a[3] $modules.Bits
+            return 0L
+        }
+        'Q:AssemblyNative_GetManifestResourceNames' {
+            $files=$book.ManifestResources
+            [ScriptLoose]$texts=New-LooseRow $shell (New-Type ([ScriptTypeReferenceKind]::Text)) $files.Count
+            $shell.Stay=1
+            [int]$next=0
+            foreach($file in $files){
+                $null=Write-PscNativeLong ($texts.Bits+16L+8L*$next) (Get-TextPlace $shell $book.GetString($book.GetManifestResource($file).Name))
+                $next++
+            }
+            $null=Write-PscNativeLong $a[1] $texts.Bits
+            return 0L
+        }
+        'Q:AssemblyNative_GetTypeCore' {
+            [string]$whole=Get-ByteText $a[1]
+            for([int]$i=0;[long]$i -lt $a[3];$i++){$whole=$whole+'+'+(Get-ByteText (Read-PscNativeLong ($a[2]+8L*$i)))}
+            [ScriptTypeReference]$exact=Find-AssemblyType $from $whole $false
+            if($null -ne $exact){$null=Write-PscNativeLong $a[4] (Get-TypeObject $shell $exact)}
+            return 0L
+        }
+        'Q:AssemblyNative_GetTypeCoreIgnoreCase' {
+            [string]$any=Get-CharText $a[1]
+            for([int]$i=0;[long]$i -lt $a[3];$i++){$any=$any+'+'+(Get-CharText (Read-PscNativeLong ($a[2]+8L*$i)))}
+            [ScriptTypeReference]$alike=Find-AssemblyType $from $any $true
+            if($null -ne $alike){$null=Write-PscNativeLong $a[4] (Get-TypeObject $shell $alike)}
+            return 0L
+        }
+    }
+    if($name -cne 'Q:RuntimeModule_GetTypes' -and $name -cne 'Q:AssemblyNative_GetExportedTypes'){throw [NotSupportedException]::new($name+' is not ready.')}
+    [Collections.Generic.List[ScriptTypeReference]]$types=[Collections.Generic.List[ScriptTypeReference]]::new()
+    for([int]$at=2;$at -lt $from.Classes.Length;$at++){
+        [ScriptTypeReference]$type=Get-MirrorRow $from $at
+        if($name -ceq 'Q:AssemblyNative_GetExportedTypes'){
+            [long[]]$asks=[long[]]::new(16)
+            $asks[0]=Get-TypeObject $shell $type
+            if((Get-TypeAnswer $shell 'Q:RuntimeTypeHandle_IsVisible' $asks) -eq 0L){continue}
+        }
+        $types.Add($type)
+    }
+    if($name -ceq 'Q:RuntimeModule_GetTypes'){return Set-RowAnswer $shell $types.ToArray() 'System.RuntimeType' $a[1]}
+    return Set-RowAnswer $shell $types.ToArray() 'System.Type' $a[1]
+}
+function Get-MirrorName{
+    # The name of a type. 1 asks for its namespace, 2 for all that its parts are, and 4 for the assemblies.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[int]$asks)
+    if(($asks -band 3) -eq 0){return (Get-TypeSays $shell $type 'Name' $null).Text}
+    if(($asks -band 6) -eq 0){return Get-ClrTitle $shell $type}
+    [string]$behind=''
+    [ScriptTypeReference]$core=$type
+    while($true){
+        [int]$kind=Get-ElementKind $shell $core
+        if($kind -eq 29){$behind='[]'+$behind;$core=$core.Element}
+        elseif($kind -eq 20){
+            $behind=']'+$behind
+            for([int]$i=(Get-Definition $shell $core).Members.Length-1;$i -gt 1;$i--){$behind=','+$behind}
+            $behind='['+$behind
+            $core=(Get-Definition $shell $core).Members[0].ResultReference.Element
+        }
+        elseif($kind -eq 15){$behind='*'+$behind;$core=(Get-Mirror $shell $core).Of}
+        elseif($kind -eq 16){$behind='&'+$behind;$core=(Get-Mirror $shell $core).Of}
+        else{break}
+    }
+    [string]$text=Get-ClrTitle $shell $core
+    [ScriptAssembly]$home=Find-Core $shell
+    [ScriptTaken]$class=Get-MirrorClass $shell $core
+    if(Test-Enum $core){$class=[ScriptLoose]::Taken[(Get-Definition $shell $core).Taken-1]}
+    if($null -ne $class){
+        $home=$class.From
+        [ScriptTypeReference[]]$given=Get-ItsGiven $shell $core
+        if($given.Length -ne 0){
+            $text=Get-NetReference $home ([Reflection.Metadata.EntityHandle][Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($class.Row))
+            if(-not (Test-Unfilled $shell $core)){
+                for([int]$i=0;$i -lt $given.Length;$i++){
+                    if($i -eq 0){$text=$text+'[['}else{$text=$text+',['}
+                    $text=$text+(Get-MirrorName $shell $given[$i] 7)+']'
+                }
+                $text=$text+']'
+            }
+        }
+    }
+    $text=$text+$behind
+    if(($asks -band 4) -ne 0){$text=$text+', '+(Get-AssemblyTitle $home)}
+    return $text
+}
+function Get-MirrorSlots{
+    # For each method of a class the number of the table's place that it stands in, or -1, and last how many places there are. One that
+    # replaces another has the place of that.
+    [OutputType([int[]])]
+    param([ScriptTaken]$class)
+    if($null -eq $class){return ,[int[]]::new(1)}
+    if($null -ne $class.Definition){$null=Open-Taken $class}
+    [int[]]$above=$null
+    [ScriptTaken]$over=$null
+    [int]$free=0
+    if(-not $class.Type.BaseType.IsNil){
+        $over=Get-MirrorClass $class.From.Shell (Get-MirrorToken $class.Scope $class.Type.BaseType)
+        $above=Get-MirrorSlots $over
+        $free=$above[$above.Length-1]
+    }
+    [int]$many=$class.Type.Methods.Length
+    [int[]]$slots=[int[]]::new($many+1)
+    $book=Get-Metadata $class.From
+    for([int]$i=0;$i -lt $many;$i++){
+        $slots[$i]=-1
+        $one=$book.GetMethodDefinition($class.Type.Methods[$i])
+        [int]$flags=[int]$one.Attributes
+        if(($flags -band 64) -eq 0){continue}
+        if(($flags -band 256) -eq 0 -and $null -ne $over){$slots[$i]=Find-MirrorSlot $class $i $over}
+        if($slots[$i] -lt 0){$slots[$i]=$free;$free++}
+    }
+    $slots[$many]=$free
+    return ,$slots
+}
+function Find-MirrorSlot{
+    # The place of the method above that this one replaces, or -1.
+    [OutputType([int])]
+    param([ScriptTaken]$class,[int]$at,[ScriptTaken]$over)
+    $book=Get-Metadata $class.From
+    [string]$name=$book.GetString($book.GetMethodDefinition($class.Type.Methods[$at]).Name)
+    [ScriptTypeReference[]]$wants=Get-MirrorSign $class $at
+    while($null -ne $over){
+        [int[]]$slots=$null
+        $other=Get-Metadata $over.From
+        for([int]$i=0;$i -lt $over.Type.Methods.Length;$i++){
+            $one=$other.GetMethodDefinition($over.Type.Methods[$i])
+            if(([int]$one.Attributes -band 64) -eq 0 -or ([int]$one.Attributes -band 7) -eq 1){continue}
+            if($other.GetString($one.Name) -cne $name){continue}
+            [ScriptTypeReference[]]$has=Get-MirrorSign $over $i
+            if($has.Length -ne $wants.Length){continue}
+            [bool]$same=$true
+            for([int]$k=0;$k -lt $has.Length;$k++){if(-not (Test-SameType $has[$k] $wants[$k])){$same=$false}}
+            if(-not $same){continue}
+            $slots=Get-MirrorSlots $over
+            return $slots[$i]
+        }
+        if($over.Type.BaseType.IsNil){return -1}
+        $over=Get-MirrorClass $over.From.Shell (Get-MirrorToken $over.Scope $over.Type.BaseType)
+    }
+    return -1
+}
+function Get-MirrorSign{
+    # What a method gives and takes, in this order. Its own parameters count by their numbers.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptTaken]$class,[int]$at)
+    [PscCliMethodDeclaration]$method=Get-MirrorMethod $class $at
+    [ScriptScope]$scope=New-Scope $class $method
+    if($method.GenericArity -ne 0){
+        $scope.Given=[ScriptTypeReference[]]::new($method.GenericArity)
+        for([int]$i=0;$i -lt $scope.Given.Length;$i++){$scope.Given[$i]=Get-WrappedType $class.From.Shell (New-Type ([ScriptTypeReferenceKind]::NoValue)) ('!'+(Get-NumberText ([long]$i)))}
+    }
+    [ScriptTypeReference[]]$sign=[ScriptTypeReference[]]::new($method.Parameters.Length+1)
+    $sign[0]=Get-MirrorType $scope $method.Return
+    for([int]$i=0;$i -lt $method.Parameters.Length;$i++){$sign[$i+1]=Get-MirrorType $scope $method.Parameters[$i]}
+    return ,$sign
+}
+function Get-MirrorMethod{
+    # The declaration of a method of a class, with its signature.
+    [OutputType([PscCliMethodDeclaration])]
+    param([ScriptTaken]$class,[int]$at)
+    $book=Get-Metadata $class.From
+    $one=$book.GetMethodDefinition($class.Type.Methods[$at])
+    [PscCliMemberOperand]$member=[PscCliAcquisition]::Member($book,[Reflection.Metadata.EntityHandle]$class.Type.Methods[$at])
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]::new()
+    $method.MetadataToken=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$class.Type.Methods[$at])
+    $method.Name=$member.Name;$method.Attributes=$one.Attributes;$method.Implementation=$one.ImplAttributes
+    $method.CallingConvention=$member.CallingConvention;$method.Return=$member.Type;$method.Parameters=$member.Parameters
+    $method.GenericArity=$one.GetGenericParameters().Count
+    return $method
+}
 function Invoke-ObjectWork{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$name,[ScriptLoose]$left,[ScriptLoose]$right,[long]$third)
@@ -58982,20 +62825,34 @@ function Invoke-ObjectWork{
         if($refused -ne 0L){return New-LooseFault ('The system starts no more threads: '+(Get-NumberText $refused))}
         return New-LooseTruth $true
     }
-    if($name -ceq 'whose'){return New-LooseType $shell (Get-ThingType $shell $left.Place)}
+    if($name -ceq 'whose'){
+        [ScriptLoose]$its=New-LooseType $shell (Get-ThingType $shell $left.Place)
+        $null=Set-Remembered $shell ((Read-PscNativeLong $left.Place) -shr 32) 0 $its.Place
+        return $its
+    }
     if($name -ceq 'type'){
         [string[]]$asked=Get-TypeQuestions
         # An object is asked for its type first.
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return Get-TypeSays $shell (Get-ThingType $shell $left.Place) $asked[[int]$third] $right}
-        return Get-TypeSays $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) $asked[[int]$third] $right
+        [ScriptLoose]$says=Get-TypeSays $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) $asked[[int]$third] $right
+        # Yes, no and a number stay what they are. So does another type.
+        if($null -eq $says.Fault -and $null -eq $says.Text -and [int]$third -ne 13 -and [int]$third -ne 14 -and [int]$third -ne 15 -and [int]$third -ne 16 -and [int]$third -ne 26){$null=Set-Remembered $shell $left.Place (1+[int]$third) $says.Bits}
+        return $says
     }
     if($name -ceq 'blank'){
+        # The handle of a type leads to its object, which stands far above any number of a kind.
+        if([ScriptLoose]::TypesThere.ContainsKey($third)){return New-LooseObject $shell (Get-HandledType $shell $third)}
         if(($third -band 255L) -ne 1L){return New-LooseFault 'This kind of object is not made without its size.'}
         return New-LooseObject $shell $shell.Definitions[[int]($third -shr 8)].Type
     }
     if($name -ceq 'fresh'){
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [ScriptTypeReference]$wanted=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
+        if(-not (Test-Definition $wanted) -and -not (Test-Struct $wanted) -and -not (Test-Reference $wanted)){
+            [ScriptLoose]$zero=New-Loose ([ScriptTypeReferenceKind]::Source) (New-BoxAt $shell $wanted ((Get-Place $shell ([long[]]::new(2)))+16L))
+            $zero.Place=$zero.Bits
+            return $zero
+        }
         if(-not (Test-Definition $wanted) -and -not (Test-Struct $wanted)){return New-LooseFault ('No '+(Get-ClrTitle $shell $wanted)+' is made without its constructor here yet.')}
         return New-LooseObject $shell $wanted
     }
@@ -59149,12 +63006,12 @@ function Invoke-ObjectWork{
             [ScriptTaken]$whose=Get-ItsTaken $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place]))
             if($null -ne $whose){$source=$whose.From}
         }
-        if($source.Module -eq 0L){$source.Module=New-Standing $shell (Find-Taken $core (Find-NamedRow $core 'System.Reflection.RuntimeModule')).Definition.Type}
-        [ScriptLoose]$module=New-Loose ([ScriptTypeReferenceKind]::Source) $source.Module
+        [ScriptLoose]$module=New-Loose ([ScriptTypeReferenceKind]::Source) (Get-ModuleObject $source)
         $module.Place=$source.Module
         [ScriptLoose]::Floor=Get-PscNativeMark
         return $module
     }
+    if($name -ceq 'inquire'){return Invoke-RuntimeAsk $shell}
     if($name -ceq 'refers'){
         # Whether what an array of this kind holds refers to anything.
         [ScriptTypeReference]$filled=Get-KindType $shell $third
@@ -63223,6 +67080,23 @@ function Test-SameGivens{
     }
     return $null -eq $left -and $null -eq $right
 }
+function Test-FaceMember{
+    # Whether a method that metadata refers to is one of an interface, without asking for its class.
+    [OutputType([bool])]
+    param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$handle)
+    $book=Get-Metadata $from
+    [Reflection.Metadata.EntityHandle]$owner=$handle
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::MethodDefinition){$owner=$book.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$handle).GetDeclaringType()}
+    else{$owner=$book.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$handle).Parent}
+    if($owner.Kind -eq [Reflection.Metadata.HandleKind]::TypeSpecification){
+        [PscCliTypeSignature]$made=[PscCliAcquisition]::Specification($book,[Reflection.Metadata.TypeSpecificationHandle]$owner)
+        if([int]$made.Kind -ne 21){return $true}
+        $owner=$made.Parts[0].Referent
+    }
+    [ScriptOutside]$means=Find-Outside $from $owner
+    if($null -eq $means.From){return $true}
+    return (([int](Get-Metadata $means.From).GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($means.Row)).Attributes) -band 32) -ne 0
+}
 function Add-Slots{
     # A place in the table for each method that a class below may replace. One that replaces takes the place it has above.
     [OutputType([int])]
@@ -63251,6 +67125,22 @@ function Add-Slots{
         if($at -lt 0){$at=$count;$count++}
         $slots[$at]=$here
         $shell.Functions[[int]$here.Value].Slot=$at+1
+    }
+    # One that gives a type further down than the one it replaces has a place of its own, and the class says which it replaces.
+    if($null -ne $above){
+        $book=Get-Metadata $taken.From
+        foreach($handle in $book.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($taken.Row)).GetMethodImplementations()){
+            $stated=$book.GetMethodImplementation($handle)
+            if($stated.MethodBody.Kind -ne [Reflection.Metadata.HandleKind]::MethodDefinition -or (Test-FaceMember $taken.From $stated.MethodDeclaration)){continue}
+            [ScriptFound]$meant=Find-FarMember $taken.Scope ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodDeclaration))
+            if($null -eq $meant){continue}
+            if($meant.Class.Places[$meant.At] -lt 0){continue}
+            [int]$old=$shell.Functions[$meant.Class.Places[$meant.At]].Slot
+            if($old -eq 0 -or $old -gt $count){continue}
+            [int]$body=([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($stated.MethodBody) -band 16777215)-$taken.FirstMethod
+            [ScriptNode]$one=$definition.Methods
+            while($null -ne $one){if($one.Form -ceq 'Method' -and $one.From -eq $body){$slots[$old-1]=$one};$one=$one.Next}
+        }
     }
     $definition.Slots=[ScriptNode[]]::new($count)
     for([int]$i=0;$i -lt $count;$i++){$definition.Slots[$i]=$slots[$i]}
@@ -63362,6 +67252,7 @@ function Get-TypeFault{
     # What a type of a signature is, when it has no meaning here, or nothing.
     [OutputType([string])]
     param([ScriptScope]$scope,[PscCliTypeSignature]$type)
+    if([int]$type.Kind -eq 33){return ''}
     switch($type.Kind){
         ([Reflection.Metadata.SignatureTypeCode]::Void) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Boolean) {return ''}
@@ -63433,6 +67324,8 @@ function Get-AcquiredType{
     # An address is a number as wide as one. What stands there is what the instruction says that reads it.
     if($kind -eq 15 -or $kind -eq 24){return New-Type ([ScriptTypeReferenceKind]::I64)}
     if($kind -eq 25){return New-Type ([ScriptTypeReferenceKind]::U64)}
+    # One that is known already, by its number.
+    if($kind -eq 33){return Get-CodedType $scope.Class.From.Shell $type.ParameterIndex}
     if($kind -eq 14){return New-Type ([ScriptTypeReferenceKind]::Text)}
     if($kind -eq 16){return New-PlaceType (Get-AcquiredType $scope $type.Parts[0])}
     if($kind -eq 19){return $scope.Class.Given[$type.ParameterIndex]}
@@ -64027,32 +67920,46 @@ function Get-Regions{
     # The regions of a method. Catches of the same try stand together.
     [OutputType([ScriptRegion[]])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
-    if($null -eq $method.ExceptionRegions){return ,[ScriptRegion[]]::new(0)}
-    [ScriptRegion[]]$all=[ScriptRegion[]]::new($method.ExceptionRegions.Length)
+    # Eight numbers for each, of which it uses six: what it is, the try and how long it is, the same for what follows a throw, and a type or a filter.
+    [int[]]$rows=$scope.Guards
+    if($null -eq $rows){
+        if($null -eq $method.ExceptionRegions){return ,[ScriptRegion[]]::new(0)}
+        $rows=[int[]]::new(8*$method.ExceptionRegions.Length)
+        [int]$to=0
+        foreach($clause in $method.ExceptionRegions){
+            $rows[$to]=[int]$clause.Kind;$rows[$to+1]=$clause.TryOffset;$rows[$to+2]=$clause.TryLength
+            $rows[$to+3]=$clause.HandlerOffset;$rows[$to+4]=$clause.HandlerLength
+            if([int]$clause.Kind -eq 1){$rows[$to+5]=$clause.FilterOffset}
+            if([int]$clause.Kind -eq 0){$rows[$to+5]=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($clause.CatchType)}
+            $to+=8
+        }
+    }
+    [ScriptRegion[]]$all=[ScriptRegion[]]::new($rows.Length -shr 3)
     [int]$count=0
-    foreach($clause in $method.ExceptionRegions){
-        [bool]$catches=$clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Catch -or $clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Filter
-        [int]$first=$clause.HandlerOffset
-        if($clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Filter){$first=$clause.FilterOffset}
+    for([int]$at=0;$at -lt $rows.Length;$at+=8){
+        [bool]$catches=$rows[$at] -eq 0 -or $rows[$at] -eq 1
+        [int]$first=$rows[$at+3]
+        if($rows[$at] -eq 1){$first=$rows[$at+5]}
         [ScriptRegion]$region=$null
-        if($catches -and $count -ne 0){if($all[$count-1].From -eq $clause.TryOffset -and $all[$count-1].To -eq $clause.TryOffset+$clause.TryLength -and $null -ne $all[$count-1].Clauses){$region=$all[$count-1]}}
+        if($catches -and $count -ne 0){if($all[$count-1].From -eq $rows[$at+1] -and $all[$count-1].To -eq $rows[$at+1]+$rows[$at+2] -and $null -ne $all[$count-1].Clauses){$region=$all[$count-1]}}
         if($null -eq $region){
             $region=[ScriptRegion]::new()
-            $region.From=$clause.TryOffset;$region.To=$clause.TryOffset+$clause.TryLength;$region.First=$first;$region.Inner=New-Label $draft
-            $region.Finally=$clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Finally;$region.Fault=$clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Fault
+            $region.From=$rows[$at+1];$region.To=$rows[$at+1]+$rows[$at+2];$region.First=$first;$region.Inner=New-Label $draft
+            $region.Finally=$rows[$at] -eq 2;$region.Fault=$rows[$at] -eq 4
             $region.Ways=[Collections.Generic.List[int]]::new()
             if($catches){$region.Clauses=[ScriptClause[]]::new(0)}
             $all[$count]=$region
             $count++
         }
         if($first -lt $region.First){$region.First=$first}
-        if($clause.HandlerOffset+$clause.HandlerLength -gt $region.Last){$region.Last=$clause.HandlerOffset+$clause.HandlerLength}
+        if($rows[$at+3]+$rows[$at+4] -gt $region.Last){$region.Last=$rows[$at+3]+$rows[$at+4]}
         if($region.From -lt 0 -or $region.To -gt $region.First -or $region.Last -gt $method.Cil.Length){$null=Set-DraftFault $draft $node 'its try and its catch do not follow each other';return $null}
         if(-not $catches){continue}
         [ScriptClause]$one=[ScriptClause]::new()
-        $one.At=$clause.HandlerOffset;$one.Filter=-1;$one.Miss=New-Label $draft;$one.Type=New-ClrType 'object'
-        if($clause.Kind -eq [Reflection.Metadata.ExceptionRegionKind]::Filter){$one.Filter=$clause.FilterOffset}
-        else{$one.Type=Get-CilType $draft $scope $node ([Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($clause.CatchType))}
+        $one.At=$rows[$at+3];$one.Filter=-1;$one.Miss=New-Label $draft;$one.Type=New-ClrType 'object'
+        if($rows[$at] -eq 1){$one.Filter=$rows[$at+5]}
+        elseif($scope.Resolver -ne 0L){$one.Type=(Get-MeantScope $draft.Shell $scope $rows[$at+5]).MeantType}
+        else{$one.Type=Get-CilType $draft $scope $node ($rows[$at+5])}
         if($draft.Fault.Length -ne 0){return $null}
         [ScriptClause[]]$more=[ScriptClause[]]::new($region.Clauses.Length+1)
         for([int]$i=0;$i -lt $region.Clauses.Length;$i++){$more[$i]=$region.Clauses[$i]}
@@ -64665,10 +68572,18 @@ function Add-Cil{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
     [ScriptAssembly]$from=$scope.Class.From
-    if($from.Core){
+    if($from.Core -and $scope.Resolver -eq 0L){
         # A method that is a few instructions where it is called is the same ones where a table leads to it.
         [string]$known=Get-KnownToken $from $method.MetadataToken
         if($known.Length -ne 0){if([int]$known[0] -eq 33 -and $known -cne '!likeness' -and $known -cne '!hash'){return Add-OwnBody $draft $scope $method $node $known}}
+    }
+    if($from.Core){
+        [int]$ask=Find-RuntimeAsk $scope $method
+        if($ask -ge 0){return Add-RuntimeBody $draft $node $ask}
+    }
+    elseif($method.Name -ceq 'Compile' -and $scope.Class.Definition.Name -ceq 'System.Linq.Expressions.Compiler.LambdaCompiler'){
+        # A tree becomes machine code without CIL. Where it has something that is not known here, .NET's own compiler goes on.
+        if($method.Parameters.Length -eq 1){$null=Add-TreeFront $draft $node}
     }
     if($null -eq $method.Cil){
         if(Test-DelegateClass $scope.Class){return Add-DelegateBody $draft $scope $method $node}
@@ -64708,6 +68623,7 @@ function Add-Cil{
         }
     }
     [ScriptStack]$stack=[ScriptStack]::new()
+    $stack.Trusted=$scope.Resolver -ne 0L
     $stack.Unready=$unready
     $stack.Regions=Get-Regions $draft $scope $method $node
     if($draft.Fault.Length -ne 0){return 0}
@@ -64950,7 +68866,9 @@ function Use-Value{
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$register,[int]$down,[ScriptTypeReference]$type)
     [ScriptTypeReference]$from=Get-Value $draft $node $stack $register $down
     if($draft.Fault.Length -ne 0){return 0}
-    if(-not (Test-Stands $from $type)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $from)+' as '+(Get-TypeWord $type));return 0}
+    [bool]$stands=Test-Stands $from $type
+    if(-not $stands -and $stack.Trusted){$stands=(Test-Reference $from) -and (Test-Reference $type) -and -not (Test-Struct $from) -and -not (Test-Struct $type) -and -not (Test-Place $from) -and -not (Test-Place $type)}
+    if(-not $stands){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $from)+' as '+(Get-TypeWord $type));return 0}
     if((Test-Type $from ([ScriptTypeReferenceKind]::I64)) -and (Test-Type (Get-StackType $type) ([ScriptTypeReferenceKind]::I32))){$null=Add-Step $draft 'movsxd' $register $register 0L 0 0}
     if((Test-Place $from) -ne (Test-Place $type)){return Add-Shifted $draft $register (Test-Place $from)}
     return Limit-Value $draft $register $type
@@ -65977,6 +69895,33 @@ function Get-TypeObject{
     [ScriptLoose]::TypesThere.Add($place,$code)
     return $place
 }
+function Add-MemberToken{
+    # ldtoken of a method or a field: the structure around the object that .NET has for its handle.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token)
+    [ScriptShell]$shell=$draft.Shell
+    [ScriptAssembly]$core=Find-Core $shell
+    [long]$member=0L
+    if($null -ne $scope.Meant){$member=$scope.Meant.Place}
+    else{try{$member=Get-TokenMember $scope $token}catch{$null=Set-DraftFault $draft $node ('it takes a member as a value: '+$_.Exception.Message);return 0}}
+    [string]$outer='System.RuntimeMethodHandle'
+    [long]$stub=0L
+    if((Get-HandledMember $member).Field){
+        $outer='System.RuntimeFieldHandle'
+        [ScriptTypeReference]$inner=(Find-Taken $core (Find-NamedRow $core 'System.RuntimeFieldInfoStub')).Definition.Type
+        $stub=New-Standing $shell $inner
+        $null=Set-Standing $shell $inner $stub 'm_fieldHandle' $member
+    }
+    else{$stub=New-MethodStub $shell $member}
+    [ScriptTypeReference]$type=(Find-Taken $core (Find-NamedRow $core $outer)).Definition.Type
+    $null=Get-Definition $shell $type
+    [long[]]$words=[long[]]::new(1)
+    $words[0]=$stub
+    $shell.Stay=1
+    $null=Add-Constant $draft 0 (Get-Place $shell $words)
+    $null=Add-Copied $draft $type
+    return Add-Value $draft $node $stack $type
+}
 function Add-CilToken{
     # ldtoken. A type becomes the structure that .NET hands to Type.GetTypeFromHandle, with the object of the type in it. A member is
     # kept for the instruction behind this one.
@@ -65984,13 +69929,20 @@ function Add-CilToken{
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token)
     [ScriptShell]$shell=$draft.Shell
     [int]$table=$token -shr 24
+    if($null -eq $scope.MeantType -and ($table -eq 4 -or $table -eq 6 -or $table -eq 10 -or $table -eq 43)){
+        [bool]$image=$false
+        if($table -eq 4 -and $null -eq $scope.Meant){$image=(Get-Metadata $scope.Class.From).GetFieldDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($token -band 16777215)).GetRelativeVirtualAddress() -ne 0}
+        if(-not $image -and $null -ne (Find-Core $shell)){return Add-MemberToken $draft $scope $node $stack $token}
+    }
     if($table -eq 4){
         $stack.Token=$token
         $null=Add-Constant $draft 0 0L
         return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I64))
     }
     if($table -ne 1 -and $table -ne 2 -and $table -ne 27){$null=Set-DraftFault $draft $node 'it takes a method as a value';return 0}
-    [ScriptTypeReference]$type=Get-CilType $draft $scope $node $token
+    [ScriptTypeReference]$type=$scope.MeantType
+    # A class may stand here with parameters that nobody has filled in.
+    if($null -eq $type){try{$type=Get-MirrorToken $scope ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))}catch{$null=Set-DraftFault $draft $node ('it uses '+$_.Exception.Message);return 0}}
     if($draft.Fault.Length -ne 0){return 0}
     [ScriptAssembly]$core=Find-Core $shell
     if($null -eq $core){$null=Set-DraftFault $draft $node 'it takes a type as a value, and the assembly with System.Type is not here';return 0}
@@ -66112,10 +70064,96 @@ function Get-Before{
     for([int]$i=0;$i -lt $text.Length;$i++){if([int]$text[$i] -eq [int]$letter[0]){return Get-Part $text 0 $i}}
     return $text
 }
+function Get-MirrorSays{
+    # The same for a type that only reflection speaks of.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[ScriptMirror]$mirror,[string]$name,[ScriptLoose]$other)
+    [int]$kind=Get-ElementKind $shell $type
+    [int]$flags=Get-MirrorFlags $shell $type
+    [bool]$class=$mirror.Form -ceq 'open' -or $mirror.Form -ceq 'made'
+    [bool]$slot=$mirror.Form -ceq 'slot'
+    [bool]$yes=$false
+    switch($name){
+        'IsValueType' {$yes=$kind -eq 17}
+        'IsInterface' {$yes=($flags -band 32) -ne 0}
+        'IsClass' {$yes=$kind -ne 17 -and ($flags -band 32) -eq 0}
+        'IsGenericType' {$yes=$class}
+        'IsGenericTypeDefinition' {$yes=$mirror.Form -ceq 'open'}
+        'ContainsGenericParameters' {$yes=Test-Unfilled $shell $type}
+        'IsByRef' {$yes=$kind -eq 16}
+        'IsPointer' {$yes=$kind -eq 15}
+        'HasElementType' {$yes=$kind -eq 16 -or $kind -eq 15}
+        'IsAbstract' {$yes=($flags -band 128) -ne 0}
+        'IsSealed' {$yes=($flags -band 256) -ne 0}
+        'GetTypeCode' {return New-Loose ([ScriptTypeReferenceKind]::I32) 1L}
+        'InternalGetCorElementType' {return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$kind)}
+        'BaseType' {
+            if($class){return Get-ParentType $shell $type}
+            if($slot){return New-LooseType $shell (New-ClrType 'object')}
+            return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L
+        }
+        'GetElementType' {
+            if($null -eq $mirror.Of){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+            return New-LooseType $shell $mirror.Of
+        }
+        'IsAssignableFrom' {if([ScriptLoose]::TypesThere.ContainsKey($other.Place)){$yes=Test-MirrorIs $shell (Get-HandledType $shell $other.Place) $type}}
+        'IsAssignableTo' {if([ScriptLoose]::TypesThere.ContainsKey($other.Place)){$yes=Test-MirrorIs $shell $type (Get-HandledType $shell $other.Place)}}
+        'IsSubclassOf' {if([ScriptLoose]::TypesThere.ContainsKey($other.Place)){[ScriptTypeReference]$over=Get-HandledType $shell $other.Place;$yes=-not (Test-SameType $type $over) -and (Test-MirrorIs $shell $type $over)}}
+        'ToString' {
+            if($slot){return New-LooseText (Get-SlotName $mirror.From $mirror.Row $mirror.Method $mirror.Index)}
+            [string]$whole=Get-ClrTitle $shell $type
+            if($mirror.Form -ceq 'open'){
+                [ScriptTypeReference[]]$own=Get-ItsGiven $shell $type
+                $whole=$whole+'['
+                for([int]$i=0;$i -lt $own.Length;$i++){if($i -ne 0){$whole=$whole+','};$whole=$whole+(Get-ClrTitle $shell $own[$i])}
+                $whole=$whole+']'
+            }
+            return New-LooseText $whole
+        }
+        'FullName' {
+            if($slot -or ($mirror.Form -cne 'open' -and (Test-Unfilled $shell $type))){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+            return New-LooseText (Get-ClrTitle $shell $type)
+        }
+        'Name' {
+            if($slot){return New-LooseText (Get-SlotName $mirror.From $mirror.Row $mirror.Method $mirror.Index)}
+            if($null -ne $mirror.Of){return New-LooseText ((Get-TypeSays $shell $mirror.Of 'Name' $null).Text+$mirror.Form)}
+            $book=Get-Metadata $mirror.From
+            return New-LooseText $book.GetString($book.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($mirror.Row)).Name)
+        }
+        'Namespace' {
+            if($null -ne $mirror.Of){return Get-TypeSays $shell $mirror.Of 'Namespace' $null}
+            $home=Get-Metadata $mirror.From
+            [Reflection.Metadata.TypeDefinitionHandle]$outer=[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($mirror.Row)
+            while(-not $home.GetTypeDefinition($outer).GetDeclaringType().IsNil){$outer=$home.GetTypeDefinition($outer).GetDeclaringType()}
+            return New-LooseText $home.GetString($home.GetTypeDefinition($outer).Namespace)
+        }
+    }
+    return New-LooseTruth $yes
+}
+function Test-MirrorIs{
+    # Whether the first type is the second, or has it above itself or among its interfaces.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[ScriptTypeReference]$wanted)
+    if(Test-SameType $type $wanted){return $true}
+    if(Test-Object $wanted){return $true}
+    [ScriptTaken]$class=Get-MirrorClass $shell $type
+    if($null -eq $class){return $false}
+    [Collections.Generic.List[ScriptTypeReference]]$faces=[Collections.Generic.List[ScriptTypeReference]]::new()
+    $null=Add-MirrorFaces $class $faces
+    for([int]$i=0;$i -lt $faces.Count;$i++){if(Test-SameType $faces[$i] $wanted){return $true}}
+    while(-not $class.Type.BaseType.IsNil){
+        $type=Get-MirrorToken $class.Scope $class.Type.BaseType
+        if(Test-SameType $type $wanted){return $true}
+        $class=Get-MirrorClass $shell $type
+    }
+    return $false
+}
 function Get-TypeSays{
     # What a type answers to one of Get-TypeQuestions.
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[ScriptTypeReference]$type,[string]$name,[ScriptLoose]$other)
+    [ScriptMirror]$mirror=Get-Mirror $shell $type
+    if($null -ne $mirror){return Get-MirrorSays $shell $type $mirror $name $other}
     [bool]$list=Test-List $type
     [bool]$spreads=Test-Grid $shell $type
     [bool]$value=-not $list -and ((Test-Struct $type) -or -not (Test-Reference $type))
@@ -66190,6 +70228,7 @@ function Get-TypeSays{
         if($name -ceq 'ToString'){return New-LooseText $whole}
         [string]$front=Get-Before $whole '['
         if($name -ceq 'FullName'){
+            if($null -ne (Find-Core $shell)){return New-LooseText (Get-MirrorName $shell $type 3)}
             if($front.Length -ne $whole.Length -and -not $list -and -not $spreads){return New-LooseFault 'The full name of a type that is made from others is not known here yet.'}
             return New-LooseText $whole
         }
@@ -66254,14 +70293,15 @@ function Add-CilType{
     [ScriptTypeReference]$first=$stack.Types[$rest]
     if((Test-Place $first) -or (Test-Struct $first) -or -not (Test-Reference $first)){$null=Set-DraftFault $draft $node ('it asks '+(Get-TypeWord $first)+' for its type');return 0}
     [bool]$types=$word -ceq 'whosetype' -or $word -ceq 'type.BaseType' -or $word -ceq 'type.GetElementType' -or $word -ceq 'type.InternalGetUnderlyingType'
-    if($word -ceq 'whosetype'){$null=Add-ObjectWork $draft $node 'whose' $base (-1) (-1)}
+    [int]$known=New-Label $draft
+    if($word -ceq 'whosetype'){$null=Add-WhoseQuick $draft $known;$null=Add-ObjectWork $draft $node 'whose' $base (-1) (-1)}
     else{
         [string]$name=Get-Part $word 5 ($word.Length-5)
         [string[]]$names=Get-TypeQuestions
         [int]$number=0
         while($names[$number] -cne $name){$number++}
         [int]$second=-1
-        if($count -ge 2){$second=$base+1}
+        if($count -ge 2){$second=$base+1}else{$null=Add-Remembered $draft (1+$number) $known}
         $null=Add-ObjectWork $draft $node 'type' $base $second (0-$number-1)
         if($name -ceq 'GetTypeCode' -or $name -ceq 'InternalGetCorElementType' -or $name -ceq 'GetCorElementTypeOfElementType'){$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
         if($name -ceq 'ToString' -or $name -ceq 'FullName' -or $name -ceq 'Name' -or $name -ceq 'Namespace'){$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
@@ -66273,6 +70313,7 @@ function Add-CilType{
         $answer=(Find-Taken $core (Find-NamedRow $core 'System.RuntimeType')).Definition.Type
     }
     elseif(-not (Test-Reference $answer)){$null=Add-Memory $draft 'load64-base' 0 0 16}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $known
     $stack.Count=$rest
     return Add-Value $draft $node $stack $answer
 }
@@ -66351,6 +70392,11 @@ function Add-CilStep{
     [string]$family=$name
     [int]$number=0
     if($step.OperandBytes.Length -ne 0){$number=Get-CilNumber $step}
+    if($scope.Resolver -ne 0L -and $step.Opcode.OperandType -cin [Reflection.Emit.OperandType]::InlineMethod,[Reflection.Emit.OperandType]::InlineField,[Reflection.Emit.OperandType]::InlineType,[Reflection.Emit.OperandType]::InlineTok,[Reflection.Emit.OperandType]::InlineString,[Reflection.Emit.OperandType]::InlineSig){
+        $scope=Get-MeantScope $draft.Shell $scope $number
+        $number=Get-MeantToken $scope $number
+        if($null -ne $scope.Meant){if($scope.Meant.Function -ne 0){$stack.Means=$scope.Meant.Function}}
+    }
     # The short forms: a number behind a dot, or an s for a number of one byte.
     if($name.Length -gt 6){
         [int]$last=[int]$name[$name.Length-1]
@@ -66366,7 +70412,8 @@ function Add-CilStep{
         'ldc.r8' {$null=Add-Constant $draft 0 ([BitConverter]::ToInt64($step.OperandBytes,0));return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::F64))}
         'ldnull' {$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::NoReferent))}
         'ldstr' {
-            [string]$text=(Get-Metadata $scope.Class.From).GetUserString([Reflection.Metadata.Ecma335.MetadataTokens]::UserStringHandle($number -band 0xffffff))
+            [string]$text=$scope.MeantText
+            if($scope.Resolver -eq 0L){$text=(Get-Metadata $scope.Class.From).GetUserString([Reflection.Metadata.Ecma335.MetadataTokens]::UserStringHandle($number -band 0xffffff))}
             $null=Add-Literal $draft $node $text
             return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))
         }
@@ -66456,6 +70503,7 @@ function Get-CilType{
     # The type behind a token.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[int]$token)
+    if($null -ne $scope.MeantType){return $scope.MeantType}
     [ScriptAssembly]$from=$scope.Class.From
     $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)
 
@@ -66477,6 +70525,13 @@ function Find-FarMember{
     [OutputType([ScriptFound])]
     param([ScriptScope]$scope,[int]$token)
     [ScriptAssembly]$from=$scope.Class.From
+    if($null -ne $scope.Meant){
+        # Code that .NET wrote while it runs says which member it is.
+        [ScriptFound]$told=[ScriptFound]::new()
+        $told.Class=$scope.Meant.Class;$told.At=$scope.Meant.At
+        $null=Open-Taken $told.Class
+        return $told
+    }
     [int]$row=$token -band 0xffffff
     [int]$owner=0
     [ScriptFound]$found=[ScriptFound]::new()
@@ -67258,6 +71313,7 @@ function Get-CalledTypes{
     # The types that a token gives a method with parameters of its own, or nothing for any other method.
     [OutputType([ScriptTypeReference[]])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[int]$token)
+    if($null -ne $scope.Meant){if($null -eq $scope.Meant.Given){return $null};return ,$scope.Meant.Given}
     if(($token -shr 24) -ne 43){return $null}
     $made=(Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
     $reader=(Get-Metadata $scope.Class.From).GetBlobReader($made.Signature)
@@ -67573,6 +71629,15 @@ function Add-CilCall{
     if($name -ceq 'newobj' -and -not $fresh){$place=$found.Class.Makers[$found.At]}
     if($place -lt 0){$null=Set-DraftFault $draft $node 'it calls a method that stayed out';return 0}
     [ScriptFunction]$callee=$draft.Shell.Functions[$place]
+    # A few methods of the core library ask from which assembly somebody called them.
+    if($found.Class.From.Core -and -not $scope.Class.From.Core -and $found.Class.Definition.Name -cin 'System.Reflection.Assembly','System.Type','System.Activator'){
+        if(([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Name -cin 'GetExecutingAssembly','GetType','Load','CreateInstance'){
+            if([ScriptLoose]::Asks -eq 0L){[ScriptLoose]::Asks=(Get-Place $draft.Shell ([long[]]::new(24)))+16L;$draft.Shell.Stay=1}
+            $null=Add-Constant $draft 0 (Get-AssemblyObject $scope.Class.From)
+            $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+            $null=Add-Memory $draft 'store64-base' 0 11 184
+        }
+    }
 
     [int]$count=$callee.Parameters.Length
     if($callee.Fills){$count=$count-1}
@@ -67685,6 +71750,7 @@ function Get-OwnWord{
         'System.RuntimeTypeHandle::GetActivationInfo' {return 'starter'}
         'System.RuntimeType+ActivatorCache::CreateUninitializedObject' {return 'freshof'}
         'System.Enum::InternalGetUnderlyingType' {return 'type.InternalGetUnderlyingType'}
+        'System.Delegate::get_IsUnmanagedFunctionPtr' {return 'popfalse'}
         'System.RuntimeTypeHandle::GetModule' {return 'moduleof'}
         'System.Reflection.RuntimeModule::get_RuntimeType' {return 'popnull'}
         'System.Enum::GetEnumValuesAndNames' {return 'enumwords'}
@@ -67698,9 +71764,13 @@ function Get-OwnWord{
         'System.Collections.Generic.ComparerHelpers::CreateDefaultComparer' {return 'orderer'}
         'System.Collections.Generic.ArraySortHelper`1::CreateArraySortHelper' {return 'sorter'}
         'System.Collections.Generic.ArraySortHelper`2::CreateArraySortHelper' {return 'sorter'}
-        'System.Runtime.CompilerServices.RuntimeHelpers::RunClassConstructor' {return 'nothing'}
+
         'System.Runtime.CompilerServices.RuntimeHelpers::RunModuleConstructor' {return 'nothing'}
         'System.Runtime.CompilerServices.RuntimeHelpers::PrepareMethod' {return 'nothing'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::CompileMethod' {return 'nothing'}
+        'System.Reflection.Metadata.MetadataUpdater::get_IsSupported' {return 'false'}
+        'System.LocalAppContextSwitches::get_ForceEmitInvoke' {return 'false'}
+        'System.StubHelpers.StubHelpers::NextCallReturnAddress' {return 'popzero'}
         'System.Diagnostics.Tracing.EventSource::get_IsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::InitializeIsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::IsEnabled' {return 'popfalse'}
@@ -67708,7 +71778,7 @@ function Get-OwnWord{
         'System.Delegate::InternalAllocLike' {return 'clone'}
         'System.MulticastDelegate::GetMulticastInvoke' {return 'popzero'}
         'System.Delegate::GetMulticastInvoke' {return 'popzero'}
-        'System.Delegate::GetInvokeMethod' {return 'popzero'}
+
         'System.Delegate::InternalEqualTypes' {return 'sametype'}
         'System.Runtime.CompilerServices.RuntimeHelpers::GetMethodTable' {return 'kind'}
         'System.RuntimeTypeHandle::InternalAllocNoChecks' {return 'blank'}
@@ -69195,8 +73265,13 @@ function Add-CilForeign{
         }
     }
     if($known -ceq 'charcount' -and $texts){
-        $same=New-Node 'Member' 0 $node.Size
-        $same.Name='Length';$same.First=$held[0]
+        # A text that is nothing has no length in .NET. At the prompt it is 0.
+        $null=Get-Value $draft $node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+        $stack.Count=$stack.Count-1
+        return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
     }
     if($known -ceq 'write' -and $texts){
         $same=New-Node 'Call' 0 $node.Size
@@ -69351,8 +73426,16 @@ function Get-SupportText{
  [OutputType([string])]
  param([string]$text,[int]$count)
  [string]$made=New-Text $count
- for([int]$i=0;$i -lt $count;$i++){$null=Write-Unit $made $i (Read-Unit $text $i)}
+ $null=Copy-Units $made 0 $text $count
  return $made
+}
+function Copy-Units{
+ [OutputType([int])]
+ param([string]$made,[int]$at,[string]$text,[int]$count)
+ [int]$i=0
+ for(;$i+4 -le $count;$i=$i+4){$null=Write-Units $made ($at+$i) (Read-Units $text $i)}
+ for(;$i -lt $count;$i++){$null=Write-Unit $made ($at+$i) (Read-Unit $text $i)}
+ return $count
 }
 function Join-Text{
  [OutputType([string])]
@@ -69360,8 +73443,8 @@ function Join-Text{
  [int]$one=$left.Length
  [int]$two=$right.Length
  [string]$made=New-Text ($one+$two)
- for([int]$i=0;$i -lt $one;$i++){$null=Write-Unit $made $i (Read-Unit $left $i)}
- for([int]$i=0;$i -lt $two;$i++){$null=Write-Unit $made ($one+$i) (Read-Unit $right $i)}
+ $null=Copy-Units $made 0 $left $one
+ $null=Copy-Units $made $one $right $two
  return $made
 }
 function Get-NumberText{
@@ -69438,7 +73521,12 @@ function Test-Same{
  [int]$end=$left.Length
  [int]$last=$right.Length
  # The first unit that differs decides, when it is plain on both sides. Anything else may be nothing to a culture.
- for([int]$i=0;$i -lt $end -or $i -lt $last;$i++){
+ [int]$same=0
+ while($same+4 -le $end -and $same+4 -le $last){
+  if((Read-Units $left $same) -ne (Read-Units $right $same)){break}
+  $same=$same+4
+ }
+ for([int]$i=$same;$i -lt $end -or $i -lt $last;$i++){
   [int]$a=32
   [int]$b=32
   if($i -lt $end){$a=Read-Unit $left $i}
@@ -69453,6 +73541,7 @@ function Test-Same{
     if($c -eq $d){continue}
    }
   }
+  if($a -gt 31 -and $a -lt 127 -and $b -gt 31 -and $b -lt 127){return 0}
   if((Test-Plain $a) -and (Test-Plain $b)){return 0}
   return 2
  }
@@ -69495,7 +73584,7 @@ function Join-Texts{
  foreach($text in $texts){
   if($at -ne 0){$null=Write-Unit $made ($at-1) 32}
   [int]$end=$text.Length
-  for([int]$i=0;$i -lt $end;$i++){$null=Write-Unit $made ($at+$i) (Read-Unit $text $i)}
+  $null=Copy-Units $made $at $text $end
   $at=$at+$end+1
  }
  return $made

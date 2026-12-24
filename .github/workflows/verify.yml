@@ -5264,6 +5264,251 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/picks.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 33
 
+          # Reflection, code that is written while the program runs, and expression trees. .NET's own code does all of it: its
+          # reflection asks STS what a type is, its compiler for trees writes CIL into a DynamicMethod, and that is compiled like
+          # the CIL of an assembly. PowerShell runs the same lines.
+          cat > self/net/mirror.cs <<'CS'
+          using System;using System.Linq;using System.Reflection;using System.Reflection.Emit;using System.Linq.Expressions;using System.Collections.Generic;using System.Text;
+          public class Animal{ public int Legs=4; public string Name{get;set;}="x"; public Animal(){} public Animal(string n){Name=n;} public virtual string Say(int n)=>Name+n; public static int Twice(int n)=>n*2; private int hidden=3; public T Same<T>(T t)=>t; }
+          public class Dog:Animal{ public Dog():base("dog"){} public override string Say(int n)=>"woof"+n; }
+          public static class Rf{
+           public static string A(){ var t=typeof(Animal); return string.Join(",",t.GetMethods(BindingFlags.Public|BindingFlags.Instance|BindingFlags.Static|BindingFlags.DeclaredOnly).Select(m=>m.Name)); }
+           public static string B(){ var m=typeof(Animal).GetMethod("Twice"); return m.Name+" "+m.ReturnType.Name+" "+m.GetParameters()[0].Name+" "+m.IsStatic; }
+           public static string C(){ var m=typeof(Animal).GetMethod("Twice"); return m.Invoke(null,new object[]{21}).ToString(); }
+           public static string D(){ var f=typeof(Animal).GetField("Legs"); var a=new Animal(); f.SetValue(a,6); return f.GetValue(a)+" "+f.FieldType+" "+a.Legs; }
+           public static string E(){ var p=typeof(Animal).GetProperty("Name"); var a=new Animal(); p.SetValue(a,"new"); return p.GetValue(a)+" "+p.CanWrite; }
+           public static string F(){ var o=Activator.CreateInstance(typeof(Animal),"made"); return ((Animal)o).Name; }
+           public static string G(){ var m=typeof(Animal).GetMethod("Say"); return (string)m.Invoke(new Dog(),new object[]{3}); }
+           public static string H(){ var c=typeof(Dog).GetConstructor(Type.EmptyTypes); return ((Dog)c.Invoke(null)).Name; }
+          }
+          public static class Et{
+           public static string A(){ var x=Expression.Parameter(typeof(int),"x"); var f=Expression.Lambda<Func<int,int>>(Expression.Add(x,Expression.Constant(1)),x); return f.ToString(); }
+           public static string B(){ var x=Expression.Parameter(typeof(int),"x"); var f=Expression.Lambda<Func<int,int>>(Expression.Add(x,Expression.Constant(1)),x).Compile(); return f(41).ToString(); }
+           public static string C(){ Expression<Func<int,int>> e=x=>x*x+1; return e.Compile()(6)+" "+e; }
+           public static string D(){ Expression<Func<string,int>> e=s=>s.Length; return e.Compile()("four")+" "+e; }
+           public static string E(){ int k=5; Expression<Func<int,int>> e=x=>x+k; var f=e.Compile(); k=7; return f(1).ToString(); }
+           public static string F(){ var x=Expression.Variable(typeof(int),"x"); var end=Expression.Label(typeof(int)); var b=Expression.Block(new[]{x},Expression.Assign(x,Expression.Constant(0)),Expression.Loop(Expression.IfThenElse(Expression.LessThan(x,Expression.Constant(10)),Expression.PreIncrementAssign(x),Expression.Break(end,x)),end)); return Expression.Lambda<Func<int>>(b).Compile()().ToString(); }
+          }
+          public static class Em{
+           public static string A(){ var d=new DynamicMethod("add",typeof(int),new[]{typeof(int),typeof(int)}); var g=d.GetILGenerator(); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldarg_1); g.Emit(OpCodes.Add); g.Emit(OpCodes.Ret); return ((Func<int,int,int>)d.CreateDelegate(typeof(Func<int,int,int>)))(40,2).ToString(); }
+          }
+          [AttributeUsage(AttributeTargets.All)] public class NoteAttribute:Attribute{ public string Text; public int Level{get;set;} public NoteAttribute(string t){Text=t;} }
+          public struct Point{ public int X,Y; public Point(int x,int y){X=x;Y=y;} public int Sum()=>X+Y; public override string ToString()=>X+","+Y; }
+          public interface IShape{ double Area(); }
+          [Note("sq",Level=3)] public class Square:IShape{ public double Side; public static int Made; public Square(double s){Side=s;Made++;} public double Area()=>Side*Side; public event EventHandler Changed; public void Fire(){Changed?.Invoke(this,EventArgs.Empty);} public enum Kind{Big,Small} public class Inner<T>{ public T Value; } [Note("m")] public static string Pick(string a,int b=3)=>a+b; public static string Pick(int a)=>"i"+a; public void Out(int a,out int b,ref string c){b=a+1;c+="!";} }
+          public static class Rg{
+           static string J(System.Collections.IEnumerable e)=>string.Join(",",e.Cast<object>());
+           public static string A()=>J(typeof(Square).GetMembers(BindingFlags.Public|BindingFlags.Instance|BindingFlags.Static|BindingFlags.DeclaredOnly).Select(m=>m.MemberType+":"+m.Name));
+           public static string B()=>J(typeof(Dictionary<string,int>).GetInterfaces().Select(i=>i.Name).OrderBy(x=>x,StringComparer.Ordinal));
+           public static string C(){ var t=typeof(List<>); var u=t.MakeGenericType(typeof(int)); return t.Name+" "+u+" "+u.GetGenericArguments()[0]+" "+(u.GetGenericTypeDefinition()==t)+" "+(u==typeof(List<int>))+" "+t.IsGenericTypeDefinition+" "+t.GetGenericArguments()[0]; }
+           public static string D(){ var l=Activator.CreateInstance(typeof(List<>).MakeGenericType(typeof(string))); l.GetType().GetMethod("Add").Invoke(l,new object[]{"z"}); return ((List<string>)l)[0]; }
+           public static string E(){ var m=typeof(Animal).GetMethod("Same").MakeGenericMethod(typeof(string)); return m.Invoke(new Animal(),new object[]{"same"})+" "+m; }
+           public static string F(){ var a=new object[]{4,null,"c"}; typeof(Square).GetMethod("Out").Invoke(new Square(1),a); return a[1]+" "+a[2]; }
+           public static string G(){ var p=typeof(Square).GetMethod("Pick",new[]{typeof(string),typeof(int)}).GetParameters(); return p[1].HasDefaultValue+" "+p[1].DefaultValue+" "+p[0].ParameterType+" "+p[1].Position; }
+           public static string H(){ try{ typeof(Square).GetMethod("Pick"); return "?"; }catch(AmbiguousMatchException e){ return e.GetType().Name; } }
+           public static string I(){ var n=typeof(Square).GetCustomAttribute<NoteAttribute>(); return n.Text+n.Level+" "+typeof(Square).IsDefined(typeof(NoteAttribute))+typeof(Animal).IsDefined(typeof(NoteAttribute)); }
+           public static string K(){ var f=typeof(Point).GetField("Y"); object b=new Point(1,2); f.SetValue(b,9); return b+" "+f.GetValue(b); }
+           public static string L(){ var m=typeof(Point).GetMethod("Sum"); return m.Invoke(new Point(3,4),null).ToString(); }
+           public static string M(){ new Square(2); int was=(int)typeof(Square).GetField("Made").GetValue(null); typeof(Square).GetField("Made").SetValue(null,40); return (was>0)+" "+Square.Made; }
+           public static string N(){ var s=new Square(2); int hits=0; EventHandler h=(o,e)=>hits++; typeof(Square).GetEvent("Changed").AddEventHandler(s,h); s.Fire(); s.Fire(); return hits.ToString(); }
+           public static string O()=>typeof(Square.Kind).DeclaringType+" "+typeof(Square.Inner<int>)+" "+typeof(Square.Inner<int>).FullName.Substring(0,16)+" "+J(typeof(Square).GetNestedTypes().Select(t=>t.Name));
+           public static string P(){ var d=(Func<int,int>)Delegate.CreateDelegate(typeof(Func<int,int>),typeof(Animal).GetMethod("Twice")); return d(4)+" "+d.Method.Name; }
+           public static string Q(){ try{ typeof(Animal).GetMethod("Twice").Invoke(null,new object[]{"x"}); return "?"; }catch(ArgumentException e){ return e.Message; } }
+           public static string R(){ try{ typeof(Rg).GetMethod("Bad").Invoke(null,null); return "?"; }catch(TargetInvocationException e){ return e.InnerException.Message; } }
+           public static void Bad(){ throw new InvalidOperationException("bad"); }
+           public static string S(){ var t=Type.GetType("Square"); return (t==null)+" "+typeof(int).Assembly.GetType("System.Collections.Generic.List`1").Name+" "+Type.GetType("System.Int32"); }
+           public static string T()=>typeof(int).MakeArrayType()+" "+typeof(int).MakeByRefType()+" "+typeof(int).MakePointerType()+" "+typeof(int[]).GetElementType()+" "+typeof(int?).Name+" "+Nullable.GetUnderlyingType(typeof(int?));
+           public static string U(){ var a=Array.CreateInstance(typeof(int),3); a.SetValue(5,1); return a.GetValue(1)+" "+a.GetType(); }
+          }
+          public static class Rw{
+           static DynamicMethod M(Type r,params Type[] p)=>new DynamicMethod("m",r,p,typeof(Rw).Module,true);
+           public static string A(){ var m=M(typeof(int),typeof(int)); var g=m.GetILGenerator(); var top=g.DefineLabel(); var end=g.DefineLabel(); var s=g.DeclareLocal(typeof(int)); g.MarkLabel(top); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Brfalse,end); g.Emit(OpCodes.Ldloc,s); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Add); g.Emit(OpCodes.Stloc,s); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_1); g.Emit(OpCodes.Sub); g.Emit(OpCodes.Starg_S,(byte)0); g.Emit(OpCodes.Br,top); g.MarkLabel(end); g.Emit(OpCodes.Ldloc,s); g.Emit(OpCodes.Ret); return ((Func<int,int>)m.CreateDelegate(typeof(Func<int,int>)))(100).ToString(); }
+           public static string B(){ var m=M(typeof(string),typeof(string)); var g=m.GetILGenerator(); g.Emit(OpCodes.Ldstr,"hi "); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Call,typeof(string).GetMethod("Concat",new[]{typeof(string),typeof(string)})); g.Emit(OpCodes.Ret); return ((Func<string,string>)m.CreateDelegate(typeof(Func<string,string>)))("there"); }
+           public static string C(){ var m=M(typeof(string),typeof(int)); var g=m.GetILGenerator(); var r=g.DeclareLocal(typeof(string)); g.BeginExceptionBlock(); g.Emit(OpCodes.Ldc_I4,10); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Div); g.Emit(OpCodes.Box,typeof(int)); g.Emit(OpCodes.Callvirt,typeof(object).GetMethod("ToString")); g.Emit(OpCodes.Stloc,r); g.BeginCatchBlock(typeof(DivideByZeroException)); g.Emit(OpCodes.Callvirt,typeof(Exception).GetProperty("Message").GetGetMethod()); g.Emit(OpCodes.Stloc,r); g.EndExceptionBlock(); g.Emit(OpCodes.Ldloc,r); g.Emit(OpCodes.Ret); var f=(Func<int,string>)m.CreateDelegate(typeof(Func<int,string>)); return f(5)+" "+f(0); }
+           public static string D(){ var m=M(typeof(int),typeof(List<int>)); var g=m.GetILGenerator(); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_7); g.Emit(OpCodes.Callvirt,typeof(List<int>).GetMethod("Add")); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Callvirt,typeof(List<int>).GetProperty("Count").GetGetMethod()); g.Emit(OpCodes.Ret); return ((Func<List<int>,int>)m.CreateDelegate(typeof(Func<List<int>,int>)))(new List<int>{1,2}).ToString(); }
+           public static string E(){ var m=M(typeof(int),typeof(int)); var g=m.GetILGenerator(); var n=g.DefineLabel(); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_2); g.Emit(OpCodes.Bge,n); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ret); g.MarkLabel(n); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_1); g.Emit(OpCodes.Sub); g.Emit(OpCodes.Call,m); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_2); g.Emit(OpCodes.Sub); g.Emit(OpCodes.Call,m); g.Emit(OpCodes.Add); g.Emit(OpCodes.Ret); return ((Func<int,int>)m.CreateDelegate(typeof(Func<int,int>)))(15).ToString(); }
+           public static string F(){ var m=M(typeof(int),typeof(int[])); var g=m.GetILGenerator(); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_1); g.Emit(OpCodes.Ldc_I4,50); g.Emit(OpCodes.Stelem_I4); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_1); g.Emit(OpCodes.Ldelem_I4); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldlen); g.Emit(OpCodes.Conv_I4); g.Emit(OpCodes.Add); g.Emit(OpCodes.Ret); return ((Func<int[],int>)m.CreateDelegate(typeof(Func<int[],int>)))(new int[4]).ToString(); }
+           public static string G(){ var f=typeof(Square).GetField("Side"); var m=M(typeof(double),typeof(Square)); var g=m.GetILGenerator(); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Dup); g.Emit(OpCodes.Ldfld,f); g.Emit(OpCodes.Ldc_R8,2.5); g.Emit(OpCodes.Mul); g.Emit(OpCodes.Stfld,f); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldfld,f); g.Emit(OpCodes.Ret); return ((Func<Square,double>)m.CreateDelegate(typeof(Func<Square,double>)))(new Square(3)).ToString(); }
+           public static string H(){ var m=M(typeof(string),typeof(int)); var g=m.GetILGenerator(); var t=new[]{g.DefineLabel(),g.DefineLabel()}; g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Switch,t); g.Emit(OpCodes.Ldstr,"other"); g.Emit(OpCodes.Ret); g.MarkLabel(t[0]); g.Emit(OpCodes.Ldstr,"zero"); g.Emit(OpCodes.Ret); g.MarkLabel(t[1]); g.Emit(OpCodes.Ldstr,"one"); g.Emit(OpCodes.Ret); var f=(Func<int,string>)m.CreateDelegate(typeof(Func<int,string>)); return f(0)+f(1)+f(9); }
+           public static string I(){ var m=M(typeof(int),typeof(int)); var g=m.GetILGenerator(); g.Emit(OpCodes.Ldarg_0); g.Emit(OpCodes.Ldc_I4_3); g.Emit(OpCodes.Mul); g.Emit(OpCodes.Ret); return m.Invoke(null,new object[]{14}).ToString(); }
+           // trees
+           static string R(Func<object> f){ try{ return Convert.ToString(f(),System.Globalization.CultureInfo.InvariantCulture); }catch(Exception e){ return e.GetType().Name+": "+e.Message; } }
+           public static string Ta(){ Expression<Func<int,int,int>> e=(a,b)=>a>b?a-b:b*2; var f=e.Compile(); return f(5,3)+" "+f(3,5); }
+           public static string Tb(){ int k=5; Expression<Func<int,int>> e=x=>x+k; var f=e.Compile(); k=7; return f(1).ToString(); }
+           public static string Tc(){ Expression<Func<Square,bool>> e=s=>s.Side>2&&s.Area()<20||s==null; var f=e.Compile(); return f(new Square(3))+" "+f(new Square(9)); }
+           public static string Td(){ Expression<Func<int,List<int>>> e=n=>new List<int>{n,n+1,n+2}; return string.Join(",",e.Compile()(4)); }
+           public static string Te(){ Expression<Func<string,Square>> e=s=>new Square(s.Length){Side=1.5}; return e.Compile()("abc").Side.ToString(); }
+           public static string Tf(){ Expression<Func<object,string>> e=o=>o as string??"none"; var f=e.Compile(); return f("x")+f(3); }
+           public static string Tg(){ Expression<Func<IEnumerable<int>,int>> e=q=>q.Where(x=>x%2==0).Select(x=>x*x).Sum(); return e.Compile()(new[]{1,2,3,4}).ToString(); }
+           public static string Th(){ var n=Expression.Parameter(typeof(int),"n"); var r=Expression.Variable(typeof(int),"r"); var end=Expression.Label(typeof(int)); var loop=Expression.Block(new[]{r},Expression.Assign(r,Expression.Constant(1)),Expression.Loop(Expression.IfThenElse(Expression.GreaterThan(n,Expression.Constant(1)),Expression.MultiplyAssign(r,Expression.PostDecrementAssign(n)),Expression.Break(end,r)),end)); return Expression.Lambda<Func<int,int>>(loop,n).Compile()(6).ToString(); }
+           public static string Ti(){ var p=Expression.Parameter(typeof(int)); var t=Expression.TryCatch(Expression.Divide(Expression.Constant(10),p),Expression.Catch(typeof(DivideByZeroException),Expression.Constant(-1))); var f=Expression.Lambda<Func<int,int>>(t,p).Compile(); return f(2)+" "+f(0); }
+           public static string Tj(){ Expression<Func<int,Func<int,int>>> e=a=>b=>a*10+b; return e.Compile()(4)(2).ToString(); }
+           public static string Tk(){ Expression<Func<int?,int?>> e=a=>a+1; var f=e.Compile(); return f(4)+"|"+f(null); }
+           public static string Tl(){ Expression<Func<double,decimal,string>> e=(a,b)=>(decimal)a+b+"m"; return e.Compile()(1.5,2.25m); }
+           public static string Tm(){ var p=Expression.Parameter(typeof(string)); var s=Expression.Switch(p,Expression.Constant(0),Expression.SwitchCase(Expression.Constant(1),Expression.Constant("a")),Expression.SwitchCase(Expression.Constant(2),Expression.Constant("b"),Expression.Constant("c"))); var f=Expression.Lambda<Func<string,int>>(s,p).Compile(); return ""+f("a")+f("c")+f("z"); }
+           public static string Tn(){ Expression<Func<int,int>> e=x=>checked(x*2); var f=e.Compile(); return R(()=>f(int.MaxValue)); }
+           public static string To(){ Expression<Func<Point,int>> e=p=>p.X*p.Sum(); return e.Compile()(new Point(3,4)).ToString(); }
+           public static string Tp(){ Expression<Func<int[],int>> e=a=>a[1]+a.Length; return e.Compile()(new[]{5,6,7}).ToString(); }
+           public static string Tq(){ Expression<Func<int,object>> e=x=>new{A=x,B="b"}; return e.Compile()(3).ToString(); }
+           public static string Tr(){ Expression<Func<object,bool>> e=o=>o is Square; var f=e.Compile(); return f(new Square(1))+""+f("s"); }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/mirror.cs) -OutputAssembly self/net/sys/Mirror.dll -OutputType Library"
+          # Trees that become machine code with no CIL in between: every operator with every kind of number, and what else a tree holds.
+          cat > self/net/trees.cs <<'CS'
+          using System;using System.Linq;using System.Reflection;using System.Linq.Expressions;using System.Collections.Generic;using System.Globalization;
+          public enum Hue:byte{Red=1,Blue=200}
+          public static class Rv{
+           static string S(object o)=>o is double d?d.ToString("R",CultureInfo.InvariantCulture):o is float f?f.ToString("R",CultureInfo.InvariantCulture):Convert.ToString(o,CultureInfo.InvariantCulture);
+           static object[] Vals(Type t){ object[] r=new object[4]; long[] v={7,3,-100,1L<<40}; ulong[] u={7,3,250,1UL<<63}; for(int i=0;i<4;i++){ unchecked{ r[i]= t==typeof(byte)?(object)(byte)u[i]:t==typeof(sbyte)?(sbyte)v[i]:t==typeof(short)?(short)v[i]:t==typeof(ushort)?(ushort)u[i]:t==typeof(int)?(int)v[i]:t==typeof(uint)?(uint)(u[i]>uint.MaxValue?uint.MaxValue:u[i]):t==typeof(long)?v[i]:t==typeof(ulong)?u[i]:t==typeof(float)?(object)(float)(v[i]/4f):t==typeof(double)?(object)(v[i]/8.0):(object)(char)(u[i]&0xff); } } return r; }
+           static readonly Type[] All={typeof(byte),typeof(sbyte),typeof(short),typeof(ushort),typeof(int),typeof(uint),typeof(long),typeof(ulong),typeof(float),typeof(double),typeof(char)};
+           static object Call<T>(Expression e,ParameterExpression a,ParameterExpression b,object x,object y)=>null;
+           static string Two(ExpressionType op,Type t){ var a=Expression.Parameter(t,"a"); var b=Expression.Parameter(t,"b"); Expression e; try{ e=Expression.MakeBinary(op,a,b); }catch(InvalidOperationException){ return "-"; } catch(ArgumentException){ return "-"; } var oa=Expression.Parameter(typeof(object)); var ob=Expression.Parameter(typeof(object)); var f=Expression.Lambda<Func<object,object,object>>(Expression.Block(new[]{a,b},Expression.Assign(a,Expression.Convert(oa,t)),Expression.Assign(b,Expression.Convert(ob,t)),Expression.Convert(e,typeof(object))),oa,ob).Compile(); var v=Vals(t); var s=new List<string>(); foreach(var x in v) foreach(var y in v){ string r; try{ r=S(f(x,y)); }catch(Exception z){ r=z.GetType().Name.Substring(0,4); } s.Add(r); } return string.Join(",",s); }
+           public static string Bin(string op){ var o=(ExpressionType)Enum.Parse(typeof(ExpressionType),op); return string.Join("; ",All.Select(t=>t.Name+" "+Two(o,t))); }
+           public static string Shift(string op){ var o=(ExpressionType)Enum.Parse(typeof(ExpressionType),op); var s=new List<string>(); foreach(var t in new[]{typeof(int),typeof(uint),typeof(long),typeof(ulong)}){ var a=Expression.Parameter(typeof(object)); var b=Expression.Parameter(typeof(int)); var f=Expression.Lambda<Func<object,int,object>>(Expression.Convert(Expression.MakeBinary(o,Expression.Convert(a,t),b),typeof(object)),a,b).Compile(); foreach(var x in Vals(t)) foreach(var y in new[]{0,1,31,33,64}) s.Add(S(f(x,y))); } return string.Join(",",s); }
+           public static string Turn(string to){ var t=All.First(x=>x.Name==to); var s=new List<string>(); foreach(var from in All){ var a=Expression.Parameter(typeof(object)); var f=Expression.Lambda<Func<object,object>>(Expression.Convert(Expression.Convert(Expression.Convert(a,from),t),typeof(object)),a).Compile(); foreach(var x in Vals(from)) { if((from==typeof(double)||from==typeof(float))&&Math.Abs(Convert.ToDouble(x))>100) continue; if((from==typeof(double)||from==typeof(float))&&Convert.ToDouble(x)<0&&t!=typeof(int)&&t!=typeof(long)&&t!=typeof(double)&&t!=typeof(float)&&t!=typeof(short)&&t!=typeof(sbyte)) continue; s.Add(S(f(x))); } } return string.Join(",",s); }
+           public static string One(string op){ var o=(ExpressionType)Enum.Parse(typeof(ExpressionType),op); var s=new List<string>(); foreach(var t in All){ var a=Expression.Parameter(typeof(object)); Expression e; try{ e=Expression.MakeUnary(o,Expression.Convert(a,t),null); }catch(InvalidOperationException){ s.Add(t.Name+"-"); continue; } var f=Expression.Lambda<Func<object,object>>(Expression.Convert(e,typeof(object)),a).Compile(); foreach(var x in Vals(t)) s.Add(S(f(x))); } return string.Join(",",s); }
+           public static string Nan(){ var a=Expression.Parameter(typeof(double)); var b=Expression.Parameter(typeof(double)); var s=new List<string>(); foreach(var o in new[]{ExpressionType.Equal,ExpressionType.NotEqual,ExpressionType.LessThan,ExpressionType.LessThanOrEqual,ExpressionType.GreaterThan,ExpressionType.GreaterThanOrEqual}){ var f=Expression.Lambda<Func<double,double,bool>>(Expression.MakeBinary(o,a,b),a,b).Compile(); s.Add(f(double.NaN,1)+""+f(1,double.NaN)+f(double.NaN,double.NaN)+f(-0.0,0.0)); } return string.Join(",",s); }
+           public static string En(){ Expression<Func<Hue,bool>> e=h=>h==Hue.Blue||(int)h<2; var f=e.Compile(); Expression<Func<int,Hue>> g=i=>(Hue)i; Expression<Func<Hue,object>> k=h=>h; return f(Hue.Red)+""+f(Hue.Blue)+f((Hue)5)+g.Compile()(200)+k.Compile()(Hue.Red)+k.Compile()(Hue.Red).GetType(); }
+           public static string Str(){ Expression<Func<string,int,string>> e=(s,n)=>s+n+s.Substring(1).ToUpper()+(s==null?"":s.Trim()); return e.Compile()("ab ",5); }
+           public static string Dec(){ Expression<Func<decimal,decimal,bool>> e=(a,b)=>a*b-1.5m>a/b; var f=e.Compile(); return f(3,4)+""+f(0.1m,2); }
+           public static string Date(){ var d=new DateTime(2020,2,29); Expression<Func<int,DateTime>> e=n=>d.AddDays(n); Expression<Func<DateTime,DateTime,bool>> g=(a,b)=>a<b&&a.Year==2020; return e.Compile()(1).ToString("yyyy-MM-dd")+g.Compile()(d,d.AddDays(1))+g.Compile()(d,d); }
+           public static string Many(){ Expression<Func<int,int,int,int,int,int,long>> e=(a,b,c,d,f,g)=>a+2*b+3*c+4*d+5*f+6*g; return e.Compile()(1,2,3,4,5,6).ToString(); }
+           public static string Null(){ Expression<Func<string,int>> e=s=>s.Length; var f=e.Compile(); try{ return ""+f("abc")+f(null); }catch(NullReferenceException){ return "null"; } }
+           public static string Idx(){ Expression<Func<int[],int,int>> e=(a,i)=>a[i]; var f=e.Compile(); try{ return ""+f(new[]{5},0)+f(new[]{5},3); }catch(IndexOutOfRangeException){ return "out"; } }
+           public static string Rows(){ Expression<Func<string[],long[],bool[],byte[],double[],string>> e=(s,l,b,y,d)=>s[0]+l[1]+b[0]+y[2]+d[0]; return e.Compile()(new[]{"q"},new long[]{1,1L<<40},new[]{true},new byte[]{1,2,255},new[]{0.5}); }
+           public static string NewRow(){ Expression<Func<int,long[]>> e=n=>new long[]{n,n*2L,7}; Expression<Func<int,string[]>> g=n=>new[]{"a",n.ToString()}; Expression<Func<byte,byte[]>> k=n=>new byte[]{n,9}; return string.Join(",",e.Compile()(4))+string.Join(",",g.Compile()(4))+string.Join(",",k.Compile()(255)); }
+           public static string Same(){ var o=new object(); Expression<Func<object>> e=()=>o; var c=Expression.Constant(o); var f=Expression.Lambda<Func<object>>(c).Compile(); return ReferenceEquals(f(),o)+""+ReferenceEquals(e.Compile()(),o); }
+           public static string Void(){ var l=new List<int>(); Expression<Action<int>> e=n=>l.Add(n); var f=e.Compile(); f(3);f(4); return l.Count+""+l[1]; }
+           public static string Deep(){ Expression e=Expression.Constant(1); for(int i=0;i<300;i++) e=Expression.Add(Expression.Constant(i),e); return Expression.Lambda<Func<int>>(e).Compile()().ToString(); }
+           public static string Again(){ int s=0; for(int k=0;k<300;k++){ int j=k; Expression<Func<int,int>> e=x=>x+j; s+=e.Compile()(1); } GC.Collect(); return s.ToString(); }
+           public static string Dyn(){ Expression<Func<int,int>> e=x=>x+1; Delegate d=e.Compile(); return d.DynamicInvoke(4).ToString(); }
+           public static string Two(){ Expression<Func<int,int>> e=x=>x+1; Func<int,int> d=e.Compile(); d+=e.Compile(); return d(4)+" "+d.GetInvocationList().Length+d.Equals(d); }
+           public static string Far(){ Expression<Func<int,Func<int,int>>> g=x=>(y=>y+x); Delegate d=g.Compile(); return d.Method.Name.Substring(0,13)+d.DynamicInvoke(4).GetType().Name; }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/trees.cs) -OutputAssembly self/net/sys/Trees.dll -OutputType Library"
+          cat > self/net/mirror.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Add-Type -Path 'net/sys/Mirror.dll'
+          Add-Type -Path 'net/sys/Trees.dll'
+          [Rf]::A()
+          [Rf]::B()
+          [Rf]::C()
+          [Rf]::D()
+          [Rf]::E()
+          [Rf]::F()
+          [Rf]::G()
+          [Rf]::H()
+          [Et]::A()
+          [Et]::B()
+          [Et]::C()
+          [Et]::D()
+          [Et]::E()
+          [Et]::F()
+          [Em]::A()
+          [Rg]::A()
+          [Rg]::B()
+          [Rg]::C()
+          [Rg]::D()
+          [Rg]::E()
+          [Rg]::F()
+          [Rg]::G()
+          [Rg]::H()
+          [Rg]::I()
+          [Rg]::K()
+          [Rg]::L()
+          [Rg]::M()
+          [Rg]::N()
+          [Rg]::O()
+          [Rg]::P()
+          [Rg]::Q()
+          [Rg]::R()
+          [Rg]::S()
+          [Rg]::T()
+          [Rg]::U()
+          [Rw]::A()
+          [Rw]::B()
+          [Rw]::C()
+          [Rw]::D()
+          [Rw]::E()
+          [Rw]::F()
+          [Rw]::G()
+          [Rw]::H()
+          [Rw]::I()
+          [Rw]::Ta()
+          [Rw]::Tb()
+          [Rw]::Tc()
+          [Rw]::Td()
+          [Rw]::Te()
+          [Rw]::Tf()
+          [Rw]::Tg()
+          [Rw]::Th()
+          [Rw]::Ti()
+          [Rw]::Tj()
+          [Rw]::Tk()
+          [Rw]::Tl()
+          [Rw]::Tm()
+          [Rw]::Tn()
+          [Rw]::To()
+          [Rw]::Tp()
+          [Rw]::Tq()
+          [Rw]::Tr()
+          [Rv]::Bin('Add')
+          [Rv]::Bin('AddChecked')
+          [Rv]::Bin('Subtract')
+          [Rv]::Bin('SubtractChecked')
+          [Rv]::Bin('Multiply')
+          [Rv]::Bin('MultiplyChecked')
+          [Rv]::Bin('Divide')
+          [Rv]::Bin('Modulo')
+          [Rv]::Bin('And')
+          [Rv]::Bin('Or')
+          [Rv]::Bin('ExclusiveOr')
+          [Rv]::Bin('Equal')
+          [Rv]::Bin('NotEqual')
+          [Rv]::Bin('LessThan')
+          [Rv]::Bin('LessThanOrEqual')
+          [Rv]::Bin('GreaterThan')
+          [Rv]::Bin('GreaterThanOrEqual')
+          [Rv]::Shift('LeftShift')
+          [Rv]::Shift('RightShift')
+          [Rv]::Turn('Byte')
+          [Rv]::Turn('SByte')
+          [Rv]::Turn('Int16')
+          [Rv]::Turn('UInt16')
+          [Rv]::Turn('Int32')
+          [Rv]::Turn('UInt32')
+          [Rv]::Turn('Int64')
+          [Rv]::Turn('UInt64')
+          [Rv]::Turn('Single')
+          [Rv]::Turn('Double')
+          [Rv]::Turn('Char')
+          [Rv]::One('Negate')
+          [Rv]::One('Not')
+          [Rv]::One('UnaryPlus')
+          [Rv]::Nan()
+          [Rv]::En()
+          [Rv]::Str()
+          [Rv]::Dec()
+          [Rv]::Date()
+          [Rv]::Many()
+          [Rv]::Null()
+          [Rv]::Idx()
+          [Rv]::Rows()
+          [Rv]::NewRow()
+          [Rv]::Same()
+          [Rv]::Void()
+          [Rv]::Deep()
+          [Rv]::Again()
+          [Rv]::Dyn()
+          [Rv]::Two()
+          [Rv]::Far()
+          PS
+          said="$(cd self; ./runspace < net/mirror.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/mirror.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 112
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
