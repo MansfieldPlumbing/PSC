@@ -14,9 +14,9 @@ foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
 . (Join-Path $PSScriptRoot 'Kernels.ps1')
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
-# Groups 1, 2 and 4: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps.
+# Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps.
 function Get-Code([hashtable[]]$Steps,[switch]$Plain){
-    $list=$step::FromTables($catalog,[object[]]$Steps); if(!$Plain){ $list=$packets::Group($catalog,$list,$option::Create(4,7,$true)) }
+    $list=$step::FromTables($catalog,[object[]]$Steps); if(!$Plain){ $list=$packets::Group($catalog,$list,$option::Create(4,15,$true)) }
     $layout=$layoutOf::Create($catalog,$list); $image=[byte[]]::new($layout.Size); $encoder::Encode($encoding,$list,$layout,0L,[Collections.Generic.Dictionary[string,long]]::new(),$image,0); ,$image
 }
 # A program: calls the kernel with the addresses of its data, writes QEMU's three counters and the data back, and ends.
