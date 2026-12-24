@@ -4202,6 +4202,167 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/pipes.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 245
 
+          # The members of .NET at the prompt: methods, properties, statics and constructors of its core library on values known and
+          # not, tables, going through collections, and the operators for texts.
+          cat > self/net/members.ps1 <<'PS'
+          Add-Type -Path 'net/cor/Core1.dll'
+          'abc'.ToUpper()
+          'abc'.Length
+          'a,b,c'.Split(',')
+          'abc'.Substring(1)
+          'abc'.IndexOf('c')
+          'hello'.Replace('l','L')
+          ' x '.Trim()
+          (5).ToString()
+          (255).ToString('X4')
+          [Math]::Max(3,4)
+          [Math]::Sqrt(2)
+          [string]::Join('-',@('a','b'))
+          [int]::Parse('42')
+          [int]::MaxValue
+          [string]::IsNullOrEmpty('')
+          (5).GetType().Name
+          'abc'.GetType().FullName
+          $d=[DateTime]::new(2020,1,2); $d.Year
+          [Guid]::Empty.ToString()
+          [char]::IsDigit('5')
+          $l=[System.Collections.Generic.List[int]]::new(); $l.Add(3); $l.Count
+          $x='abc'; $x.Contains('b')
+          $x.StartsWith('a')
+          @(3,1,2).GetType().Name
+          [Array]::IndexOf(@(1,2,3),2)
+          $x.ToCharArray()
+          $x.PadLeft(5)
+          [char]65
+          $x[0].GetType().Name
+          function Up($x){ $x.ToUpper() }
+          Up 'abc'
+          function Ty($x){ $x.GetType().Name }
+          Ty 5; Ty 'a'; Ty 2.5; Ty @(1,2); Ty $true; Ty ([char]65); Ty 5L
+          'abc','de' | ForEach-Object ToUpper
+          'abc','de' | % { $_.Substring(1) }
+          $r=1..3|%{$_}; $r.GetType().Name; $r.Count
+          $b=1..3 | ForEach-Object { [long]$_ }; $b[0].GetType().Name
+          'a,b;c'.Split([char[]]@(',',';'))
+          'a1b2'.IndexOfAny([char[]]'12')
+          'Hello World'.ToLower()
+          'abc'.Insert(1,'X')
+          'abcabc'.LastIndexOf('b')
+          'abc'.Remove(1)
+          'abc'.Remove(1,1)
+          '  a '.TrimStart().Length
+          'xxaxx'.Trim('x')
+          'abc'.EndsWith('C')
+          'abc'.EndsWith('c')
+          'abc'.CompareTo('abd')
+          'abc'.Equals('abc')
+          '{0}-{1}' -f 1,2
+          [string]::Format('{0}-{1:X2}',1,255)
+          [string]::Concat('a','b','c')
+          [string]::Join(',',(1..4))
+          [string]::new('x',3)
+          [string]::Empty.Length
+          $out=0; [int]::TryParse('12',[ref]$out); $out
+          [double]::Parse('1.5')
+          [double]::NaN
+          [double]::MaxValue
+          [long]::MinValue
+          [Math]::Round(2.5)
+          [Math]::Round(3.14159,2)
+          [Math]::Floor(-1.5)
+          [Math]::Ceiling(1.2)
+          [Math]::Abs(-5)
+          [Math]::PI
+          [Math]::Min(1.5,2)
+          [Math]::Truncate(1.9)
+          [Math]::Sign(-3)
+          [Convert]::ToInt32('ff',16)
+          [Convert]::ToString(10,2)
+          [Convert]::ToBase64String([byte[]]@(1,2,3))
+          [Convert]::ToInt32(3.7)
+          [BitConverter]::ToString([byte[]]@(1,2,255))
+          [char]::ToUpper('a')
+          [char]::IsLetter('a')
+          (3.7).ToString('F2')
+          (1234.5).ToString('N1')
+          (5).CompareTo(3)
+          (5).Equals(5)
+          $a=3,1,2; [Array]::Sort($a); $a
+          [Array]::Reverse($a); $a
+          [Array]::IndexOf($a,1)
+          [System.Collections.Generic.Dictionary[string,int]]::new().Count
+          $h=[System.Collections.Generic.Dictionary[string,int]]::new(); $h['a']=1; $h['a']; $h.ContainsKey('b')
+          $li=[System.Collections.Generic.List[string]]::new(); $li.Add('x'); $li.Add('y'); $li -join ','
+          $li.Count; $li[1]
+          foreach($ee in $li){ "e$ee" }
+          $li | % { "p$_" }
+          $q=[System.Collections.Generic.Queue[int]]::new(); $q.Enqueue(5); $q.Dequeue()
+          $al=[System.Collections.ArrayList]::new(); $null=$al.Add(5); $al.Count
+          [DateTime]::new(2024,2,29).AddYears(1).ToString('yyyy-MM-dd')
+          [datetime]::DaysInMonth(2024,2)
+          ([datetime]::new(2024,3,1)-[datetime]::new(2024,2,1)).Days
+          [TimeSpan]::FromMinutes(90).ToString()
+          [guid]::Parse('11111111-2222-3333-4444-555555555555').ToString()
+          [version]::new(1,2).ToString()
+          [System.IO.Path]::Combine('a','b','c.txt')
+          [System.IO.Path]::GetExtension('x/y.txt')
+          [System.IO.Path]::GetFileNameWithoutExtension('x/y.txt')
+          [Text.Encoding]::UTF8.GetBytes('hé').Length
+          [Environment]::NewLine.Length
+          [int].Name
+          [string].FullName
+          $h=@{a=1;b='x'}; $h.a; $h['b']; "[$($h.zz)]"; $h.Count
+          $h.c=5; $h.c; $h.Keys.Count; $h.ContainsKey('A')
+          $h | % { 'once' }
+          foreach($q in $h){ 'one' }
+          $h.GetEnumerator() | % { $_.Key } | Sort-Object
+          $h.Keys | Sort-Object
+          @{}.Count; $h.b.Length
+          $h.Remove('a'); $h.Count; $h.Contains('b')
+          $o=@{x=@{y=3}}; $o.x.y; $o.x.y+=2; $o.x.y
+          $h.Keys -contains 'b'
+          @{ 'k 1'=2; 3='z' }[3]
+          $h['new']=1; $h['new']++; $h['new']; $h['new']+=5; $h.new
+          function Cnt($t){ $c=@{}; foreach($w in $t){ $c[$w]++ }; $c }
+          $r=Cnt 'a','b','a'; $r['a']; $r.b
+          function Gh($h,$k){ $h[$k] }
+          Gh $h 'b'
+          "[$(Gh $h 'nope')]"
+          Gh @(5,6) 1
+          Gh 'xyz' 1
+          function Ph($h){ $h.added=1; $h['more']=2 }
+          Ph $h; $h.added; $h.more
+          $h2=@{ one=1; two=2; three=3 }
+          $h2.Count
+          $d=[System.Collections.Generic.Dictionary[string,int]]::new(); $d['a']=1; "[$($d['zz'])]"; $d['a']+=4; $d['a']
+          $li=[System.Collections.Generic.List[int]]::new(); $li.Add(1); $li.Add(9); "[$($li[5])]"; $li[1]; $li[-1]
+          $li | % { $_ + 1 }
+          $li -join '+'
+          @($li).Count
+          $li.ToArray() -join ','
+          'abc' -like 'a*'; 'abc' -like 'B?'; 'abc' -like '[a-c]b*'; 'abc' -notlike '*z'; 'ABC' -clike 'a*'; 'a','ab','b' -like 'a*'
+          'x[1]' -like 'x`[1`]'
+          -join ('a','b'); 1,2,3 -join '-'; 'a' -join ','
+          '{0:N2}' -f 3.14159; '{0,5}|{1,-5}|' -f 1,2; "{0} and {1}" -f 'a',(1+1); '{0:D3}' -f 7; '{0:X}' -f 255
+          '{0:yyyy-MM-dd}' -f [datetime]::new(2024,2,3)
+          $a=[datetime]::new(2024,2,3); $b=$a.AddDays(1); $a -lt $b; $a -eq $a; $b -gt $a; ($b-$a).TotalHours; $a -ne $b
+          [timespan]::FromHours(1)+[timespan]::FromMinutes(5) | % { $_.ToString() }
+          [System.Collections.Generic.HashSet[int]]$s=[System.Collections.Generic.HashSet[int]]::new(); $s.Add(3); $s.Add(3); $s.Count
+          $al=[System.Collections.ArrayList]::new(); $null=$al.Add('q'); $null=$al.Add(2); foreach($e2 in $al){ "$e2" }; $al[0]
+          $h3=@{b=2;a=1}; ($h3.Keys | Sort-Object | % { "$_=$($h3[$_])" }) -join ';'
+          $h3.GetType().Name
+          [char[]]'12'
+          [char[]]'hey' | Sort-Object | % { "$_" }
+          $h.Clear(); $h.Count
+          $sb=[System.Text.StringBuilder]::new(); 1..3 | % { $null=$sb.Append($_) }; $sb.ToString()
+          1..3 | % { @{n=$_} } | ? { $_.n -gt 1 } | % { $_.n }
+          @{a=1},@{a=3} | Sort-Object { $_.a } -Descending | % { $_.a }
+          @{a=1},@{a=3} | Sort-Object a -Descending | Select-Object -First 1 | % { $_.a }
+          PS
+          said="$(cd self; ./runspace < net/members.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/members.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 214
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
