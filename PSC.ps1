@@ -12212,6 +12212,9 @@ class ScriptLoose{
     # The object that stands for the one thread there is.
     static [long]$Thread
     static [ScriptForeign]$Foreign
+    # Where the last error of a library of the system is kept.
+    static [long]$LastError
+    static [long[]]$LastErrors
     # The files that were looked for beside others to find a type.
     static [Collections.Generic.List[string]]$Near
     # The objects that stand for types, by the numbers of the types.
@@ -43123,6 +43126,8 @@ function Convert-Kind{
     if($null -ne $draft.Shell.Boxes){
         if((Test-Object $from) -and (Test-Object $to)){return 0}
         if((Test-List $from) -and (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){return Add-Spelled $draft $node $to}
+        # Nothing as a value of several members is one with nothing in any of them.
+        if((Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)) -and (Test-Struct $to)){return Add-Object $draft $node $to}
         # Behind [object] stands anything, and the thing itself says what it is.
         if((Test-Object $to) -and -not (Test-Reference $from)){return Add-Box $draft $node $from}
         if((Test-Object $from) -and -not (Test-Reference $to)){
@@ -43232,6 +43237,17 @@ function Convert-Kind{
         if(-not (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){$null=Set-DraftFault $draft $node ((Get-TypeWord $from)+' cannot become '+(Get-TypeWord $to)+' here.');return 0}
     }
     if((Test-Definition $to) -and (Get-TypeWord $from) -eq (Get-TypeWord $to)){$null=Set-DraftFault $draft $node ('This '+(Get-TypeWord $from)+' is from an earlier definition of the class.');return 0}
+    if((Test-Definition $from) -or (Test-Definition $to)){
+        [ScriptNode]$turner=Find-Turner $draft.Shell $from $to
+        if($null -ne $turner){
+            [int]$depth=$draft.Depth
+            $turner.From=$node.From;$turner.Size=$node.Size
+            $turner.Second=New-Argument $null (New-Held $draft $node $from)
+            $null=Add-Invoke $draft $node $turner $turner.Type
+            $draft.Depth=$depth
+            return 1
+        }
+    }
     if(Test-Definition $to){$null=Set-DraftFault $draft $node ((Get-TypeWord $from)+' cannot become '+(Get-TypeWord $to)+' here.');return 0}
     if((Test-List $from) -and $null -ne $draft.Shell.Boxes -and (Test-Type $to ([ScriptTypeReferenceKind]::Text))){if((Test-Unsigned $from.Element) -or (Test-Enum $from.Element) -or (Test-Object $from.Element)){return Add-ObjectText $draft $node}}
     if(Test-List $from){
@@ -47933,7 +47949,7 @@ function Get-Fit{
         return 9
     }
     [bool]$number=(Test-Number $to) -or (Test-Type $to ([ScriptTypeReferenceKind]::Bool))
-    if(Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)){if($number){return 5};return 1}
+    if(Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)){if($number){return 5};if(Test-Struct $to){return 9};return 1}
     if((Test-Number $from) -and (Test-Number $to)){
         if(Test-Type $to ([ScriptTypeReferenceKind]::F64)){return 3}
         # What always holds the value comes before what may not.
@@ -47991,6 +48007,49 @@ function Test-Better{
     }
     return $better
 }
+function Find-Turner{
+    # The method that a class of .NET has for turning a value of one type into one of the other, or nothing.
+    [OutputType([ScriptNode])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$from,[ScriptTypeReference]$to)
+    if($null -eq $shell.Boxes -or (Test-Place $from) -or (Test-Place $to)){return $null}
+    for([int]$i=0;$i -lt 4;$i++){
+        [ScriptTypeReference]$owner=$to
+        if(($i -band 1) -ne 0){$owner=$from}
+        if(-not (Test-Definition $owner)){continue}
+        [ScriptDefinition]$definition=Get-Definition $shell $owner
+        if($definition.Taken -eq 0){continue}
+        [string]$name='op_Implicit'
+        if($i -gt 1){$name='op_Explicit'}
+        [ScriptNode]$method=$definition.Methods
+        while($null -ne $method){
+            if($method.Form -ceq 'Shared' -and $method.Name -ceq $name){
+                if((Get-Fit $from $method.First.Type) -le 1 -and (Test-SameType $method.Type $to)){
+                    [ScriptNode]$call=New-Node 'Shared' 0 0
+                    $call.Name=$name;$call.Type=$owner
+                    return $call
+                }
+            }
+            $method=$method.Next
+        }
+    }
+    return $null
+}
+function Get-Turns{
+    # How many of these values the method takes only after a class turned them into something else, or -1.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptNode]$method,[ScriptNode]$first,[ScriptTypeReference[]]$given)
+    if(-not ($method.Form -ceq $first.Form) -or -not ($method.Name -eq $first.Name) -or (Get-Count $method.First) -ne $given.Length){return -1}
+    [int]$turns=0
+    [ScriptNode]$at=$method.First
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        if((Get-Fit $given[$i] $at.Type) -eq 9){
+            if($null -eq (Find-Turner $shell $given[$i] $at.Type)){return -1}
+            $turns++
+        }
+        $at=$at.Next
+    }
+    return $turns
+}
 function Select-Method{
     # Of the methods with one name and as many values, the one for values of these types. STS finds the one that takes exactly
     # them. Otherwise it is the one that is better than every other that takes them. With none there is a fault.
@@ -48019,6 +48078,17 @@ function Select-Method{
             if($best){return $method}
         }
         $method=$method.Next
+    }
+    if(-not $some){
+        [int]$least=1000
+        [ScriptNode]$turned=$null
+        $method=$first
+        while($null -ne $method){
+            [int]$turns=Get-Turns $draft.Shell $method $first $given
+            if($turns -gt 0 -and $turns -lt $least){$least=$turns;$turned=$method}
+            $method=$method.Next
+        }
+        if($null -ne $turned){return $turned}
     }
     [string]$types=''
     for([int]$i=0;$i -lt $given.Length;$i++){if($i -ne 0){$types=$types+', '};$types=$types+(Get-TypeWord $given[$i])}
@@ -57716,6 +57786,7 @@ function Find-Reach{
                     [ScriptTypeReference]$to=$each
                     if($i -lt $one.Fixed){$to=$wants[$i].Type}
                     [int]$fit=Get-ReachFit $reach.Given[$i] $to
+                    if($fit -eq 9){if($null -ne (Find-Turner $shell $reach.Given[$i] $to)){$fit=8}}
                     if($fit -eq 9){$score=1000000}else{$score=$score+8*$fit}
                 }
                 if($score -ge $best){continue}
@@ -58191,6 +58262,8 @@ function Add-Opener{
     [ScriptDefinition[]]$definitions=[ScriptDefinition[]]::new(32768)
     for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){$definitions[$i]=$shell.Definitions[$i]}
     $shell.Functions=$functions;$shell.Definitions=$definitions
+    [ScriptLoose]::LastError=(Get-PscNativeMark)+16L
+    [ScriptLoose]::LastErrors=[long[]]::new(1)
     [ScriptLoose]::Assemblies=[ScriptAssembly[]]::new(64)
     [ScriptLoose]::Taken=[Collections.Generic.List[ScriptTaken]]::new();[ScriptLoose]::Scopes=[Collections.Generic.List[ScriptScope]]::new()
     [ScriptLoose]::Meetings=[Collections.Generic.List[ScriptMeeting]]::new()
@@ -62458,6 +62531,8 @@ function Get-OwnWord{
     # nothing. See Add-CilOwn.
     [OutputType([string])]
     param([string]$whole,[PscCliMemberOperand]$member)
+    # Whether a vector may hold such numbers is not about this machine, and its own CIL says it.
+    if($member.Name -ceq 'get_IsSupported' -and $whole.EndsWith('`1::get_IsSupported',[StringComparison]::Ordinal)){return ''}
     if($member.Name -ceq 'get_IsSupported' -or $member.Name -ceq 'get_IsHardwareAccelerated'){if((Test-Front $whole 'System.Runtime.Intrinsics.') -or (Test-Front $whole 'System.Numerics.')){return 'false'}}
     if(Test-Front $whole 'System.Runtime.CompilerServices.Unsafe::'){return Get-Part $whole 32 ($whole.Length-32)}
     [int]$count=$member.Parameters.Length
@@ -62472,6 +62547,9 @@ function Get-OwnWord{
     }
     switch($whole){
         'System.SR::GetResourceString' {return 'words'}
+        'System.Runtime.InteropServices.Marshal::GetLastPInvokeError' {return 'lasterror'}
+        'System.Runtime.InteropServices.Marshal::SetLastPInvokeError' {return 'keeperror'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::ObjectHasComponentSize' {return 'hasitems'}
         'System.SR::InternalGetResourceString' {return 'words'}
         'System.Object::GetType' {return 'whosetype'}
         'System.Enum::InternalGetCorElementType' {return 'type.InternalGetCorElementType'}
@@ -62651,8 +62729,10 @@ function Add-Carry{
     $null=Add-Step $draft 'add64-imm8' 6 0 (-17L) 0 0
     $null=Add-Step $draft 'add64-imm8' 7 0 (-17L) 0 0
     $null=Add-Step $draft 'xor32' 1 1 0L 0 0
-    $null=Add-Step $draft 'load8-element' 0 6 0L 0 0
-    $null=Add-Step $draft 'store8-element' 7 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 0 6 0L 0 0
+    $null=Add-Step $draft 'load8-element' 2 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 0 7 0L 0 0
+    $null=Add-Step $draft 'store8-element' 0 2 0L 0 0
     $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
     $null=Add-Step $draft 'add64-imm8' 7 0 16L 0 0
     $null=Add-Step $draft 'add64-imm8' 8 0 (-1L) 0 0
@@ -62742,6 +62822,33 @@ function Add-CilOwn{
     }
     switch($word){
         'nothing' {$stack.Count=$rest;return 1}
+        'lasterror' {
+            $null=Add-Constant $draft 1 ([ScriptLoose]::LastError)
+            $null=Add-Memory $draft 'load64-base' 0 1 0
+            return Add-Value $draft $node $stack $whole
+        }
+        'keeperror' {
+            $null=Get-Value $draft $node $stack 0 1
+            $null=Add-Constant $draft 1 ([ScriptLoose]::LastError)
+            $stack.Count=$rest
+            return Add-Memory $draft 'store64-base' 0 1 0
+        }
+        'hasitems' {
+            # Everything but an object of a class.
+            $null=Get-Value $draft $node $stack 0 1
+            $null=Add-Kind $draft
+            $null=Add-Constant $draft 1 255L
+            $null=Add-Step $draft 'and64' 2 1 0L 0 0
+            $null=Add-Constant $draft 1 1L
+            $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+            $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+            $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+            $null=Add-Constant $draft 1 1L
+            $null=Add-Step $draft 'sub64' 1 0 0L 0 0
+            $null=Add-Step $draft 'mov64' 0 1 0L 0 0
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack $truth
+        }
         'false' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack $truth}
         'true' {$stack.Count=$rest;$null=Add-Constant $draft 0 1L;return Add-Value $draft $node $stack $whole}
         'popfalse' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack $truth}
