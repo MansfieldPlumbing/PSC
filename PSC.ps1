@@ -39641,7 +39641,7 @@ function Convert-Enum{
     }
     elseif(Test-Type $from ([ScriptTypeReferenceKind]::Text)){
         [int]$text=Keep-Value $draft
-        [int]$unknown=Add-Exit $draft 17 $node
+        [int]$unknown=Add-Exit $draft 22 $node
         $null=Add-EnumAsk $draft $node $to 5 $text
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 $unknown
@@ -47468,7 +47468,7 @@ function Get-Reason{
     if($reason -eq 12L){return 'There is no object here yet, so it has no members.'}
     if($reason -eq 6L){return 'Only plain ASCII text can be compared for now.'}
     if($reason -eq 15L){return 'This value does not fit its type.'}
-    if($reason -eq 17L){return 'This enum has no such name.'}
+    if($reason -eq 22L){return 'This enum has no such name.'}
     if($reason -eq 19L){return 'This object has no text of its own here yet.'}
     if($reason -eq 21L){return 'An object whose class nobody knows before is shown only by a line of its own here yet.'}
     if($reason -eq 20L){return 'This object is not a number.'}
