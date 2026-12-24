@@ -38700,6 +38700,8 @@ function Open-Part{
         }
         if($c -eq 45 -and (Test-Letter $next)){
             while((Test-Letter (Get-Unit $text $i)) -or (Test-Digit (Get-Unit $text $i))){$i=$i+1}
+            # -name:value gives a parameter its value.
+            if((Get-Unit $text $i) -eq 58 -and (Get-Unit $text ($i+1)) -ne 58){$i=$i+1}
             $null=Add-Token $reader 5 $start ($i-$start)
             continue
         }
@@ -39236,7 +39238,19 @@ function Read-Parameters{
         if($reader.Fault.Length -ne 0){return $null}
         # Without a type it takes anything, and PSC says of each what it is.
         if((Get-Kind $reader) -eq 2 -and $null -ne $reader.Program){return Set-Fault $reader 'A parameter needs a type in front, such as [int].'}
-        if((Get-Kind $reader) -eq 2){$parameter.Type=New-ClrType 'object'}
+        [bool]$flag=$false
+        if($null -eq $reader.Program -and (Get-Kind $reader) -eq 91 -and $reader.Form[$reader.At+1] -eq 4 -and $reader.Form[$reader.At+2] -eq 93){
+            $reader.At=$reader.At+1
+            $flag=Test-Word (Get-Word $reader) 'switch'
+            $reader.At=$reader.At-1
+        }
+        if($flag){
+            # Its name alone says yes.
+            $parameter.Type=New-Type ([ScriptTypeReferenceKind]::Bool);$parameter.Value=2L
+            $reader.At=$reader.At+3
+            $null=Skip-Lines $reader
+        }
+        elseif((Get-Kind $reader) -eq 2){$parameter.Type=New-ClrType 'object'}
         else{
             $parameter.Type=Read-TypeName $reader
             $null=Skip-Lines $reader
@@ -41850,14 +41864,18 @@ function Read-Arguments{
             $argument.Name=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1)
             $reader.At=$at+1
             $kind=Get-Kind $reader
+            if([int]$argument.Name[$argument.Name.Length-1] -eq 58){
+                $argument.Name=Get-Part $argument.Name 0 ($argument.Name.Length-1);$argument.Value=2L
+                if($argument.Name.Length -eq 0){return Set-Fault $reader 'A parameter name belongs here.'}
+            }
             # PowerShell takes -n-4 as one name.
-            if($kind -eq 45 -or $kind -eq 5){if($reader.From[$at+1] -eq $reader.From[$at]+$reader.Size[$at]){return Set-Fault $reader 'Put a space before this value.'}}
+            elseif($kind -eq 45 -or $kind -eq 5){if($reader.From[$at+1] -eq $reader.From[$at]+$reader.Size[$at]){return Set-Fault $reader 'Put a space before this value.'}}
         }
         # A name with nothing behind it says that something is so.
         [int]$after=Get-Kind $reader
-        if($piped -and $argument.Name.Length -ne 0 -and ($after -eq 0 -or $after -eq 1 -or $after -eq 5 -or $after -eq 41 -or $after -eq 124 -or $after -eq 125)){
+        if(($piped -or $null -eq $reader.Program) -and $argument.Value -eq 0L -and $argument.Name.Length -ne 0 -and ($after -eq 0 -or $after -eq 1 -or $after -eq 5 -or $after -eq 41 -or $after -eq 124 -or $after -eq 125)){
             $argument.First=New-Node 'Number' $argument.From $reader.Size[$at]
-            $argument.First.Type=New-Type ([ScriptTypeReferenceKind]::Bool);$argument.First.Value=1L
+            $argument.First.Type=New-Type ([ScriptTypeReferenceKind]::Bool);$argument.First.Value=1L;$argument.Value=1L
         }
         else{$argument.First=Read-Piece $reader}
         if((Get-Kind $reader) -eq 44 -and $null -eq $reader.Program -and $reader.Fault.Length -eq 0){
@@ -46020,10 +46038,11 @@ function Open-Scope{
     [string[]]$names=[string[]]::new($count)
     $parameter=$parameters
     for([int]$i=0;$i -lt $count;$i++){$all[$i]=$parameter;$names[$i]=$parameter.Name;$parameter=$parameter.Next}
+    if((Set-Flags $draft $call.First $parameters) -eq 0){return $scope}
     [ScriptNode]$argument=$call.First
     while($null -ne $argument){
         if($argument.Name.Length -ne 0){
-            [int]$named=Find-Name $names $count $argument.Name
+            [int]$named=Find-Given $names $count $argument.Name
             if($named -lt 0){$null=Set-DraftFault $draft $argument ('There is no parameter '+$argument.Name+' here.');return $scope}
             $given[$named]=$argument.First
         }
@@ -46031,12 +46050,13 @@ function Open-Scope{
     }
     $argument=$call.First
     [int]$free=0
+    [int[]]$flags=Get-Flags $parameters $count
     [ScriptNode]$rest=New-Node 'List' $call.From $call.Size
     [ScriptNode]$end=$null
     $rest.Value=1L
     while($null -ne $argument){
         if($argument.Name.Length -eq 0){
-            while($free -lt $count){if($null -eq $given[$free]){break};$free++}
+            while($free -lt $count){if($null -eq $given[$free] -and $flags[$free] -eq 0){break};$free++}
             if($free -eq $count){
                 if(-not ($call.Form -ceq 'Run')){$null=Set-DraftFault $draft $argument 'This takes no more values.';return $scope}
                 # The rest is in $args.
@@ -48583,6 +48603,22 @@ function Find-Method{
         if($at.Form -ceq $kind -and $at.Name -eq $name -and ($count -lt 0 -or (Get-Count $at.First) -eq $count)){return $at}
         $at=$at.Next
     }
+    if($count -le 0 -and $kind -ceq 'Method' -and ($name -ceq 'GetEnumerator' -or $name -ceq 'MoveNext' -or $name -ceq 'get_Current')){
+        # A class may only say how an interface goes through it. The one that knows the type of its values comes first.
+        [ScriptNode]$plain=$null
+        [string]$behind='.'+$name
+        $at=$definition.Methods
+        while($null -ne $at){
+            # A dot in front says that nobody can write this name.
+            if($at.Form -ceq $kind -and $null -eq $at.First -and $at.Name.EndsWith($behind,[StringComparison]::Ordinal)){
+                if($at.Name.Length -eq $behind.Length){return $at}
+                if($at.Name.StartsWith('.System.Collections.Generic.',[StringComparison]::Ordinal)){return $at}
+                if($at.Name.StartsWith('.System.Collections.',[StringComparison]::Ordinal)){$plain=$at}
+            }
+            $at=$at.Next
+        }
+        return $plain
+    }
     return $null
 }
 
@@ -49183,6 +49219,35 @@ function Add-Widened{
     if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     return $callee.Return
 }
+function Add-Perhaps{
+    # A Nullable of .NET is the value in it here, or nothing.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$type)
+    [int]$level=$draft.Depth
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    $null=Add-Copied $draft $type
+    [ScriptNode]$held=New-Node 'Variable' $node.From $node.Size
+    $held.Name='#p'+(Get-NumberText ([long]$draft.NameCount))
+    $null=Add-Variable $draft 'store64-stack' 0 (Add-Name $draft $held $type 0)
+    [ScriptNode]$has=New-Node 'Invoke' $node.From $node.Size
+    $has.Name='get_HasValue';$has.First=$held
+    [int]$none=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Invoke $draft $node $has $null
+    $null=Add-Step $draft 'test32' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $none
+    [ScriptNode]$value=New-Node 'Invoke' $node.From $node.Size
+    $value.Name='GetValueOrDefault';$value.First=$held
+    [ScriptTypeReference]$is=Add-Invoke $draft $node $value $null
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Convert-Kind $draft $node $is $object ''
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $none
+    $null=Add-Constant $draft 0 $draft.Shell.Nothing
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    $draft.Depth=$level
+    return $object
+}
 function Add-Invoke{
     # Call a method, a static method or a constructor. $call holds the values, and the object in front if there is one.
     [OutputType([ScriptTypeReference])]
@@ -49329,7 +49394,9 @@ function Add-Invoke{
     [int]$count=Get-Count $call.Second
     if($kind -ceq 'Method'){if(Test-Below $draft $call.First $holder $name $count){$null=Set-BelowFault $draft $node $holder $name;return $null}}
     [ScriptNode]$method=Find-Method $definition $kind $name $count
-    if($definition.Taken -ne 0 -and -not $draft.Exact){
+    # What goes through a collection may be there for the interface alone.
+    [bool]$walks=$null -ne $method -and $count -eq 0 -and ((Test-Word $name 'MoveNext') -or (Test-Word $name 'GetEnumerator') -or (Test-Word $name 'get_Current'))
+    if($definition.Taken -ne 0 -and -not $draft.Exact -and -not $walks){
         # A method of .NET may say itself what a value is that nobody gives, or take the last ones as an array.
         [ScriptReach]$reach=Add-Widest $draft $definition $kind $name $call.Second $method
         if($draft.Fault.Length -ne 0){return $null}
@@ -49393,6 +49460,7 @@ function Add-Invoke{
     $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return $callee.ParameterTypes $until
     $draft.Depth=$level
     if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($null -ne $shell.Boxes -and $kind -cne 'Maker' -and -not $name.StartsWith('op_',[StringComparison]::Ordinal) -and (Test-Struct $callee.Return)){if((Get-TypeWord $callee.Return).StartsWith('System.Nullable[',[StringComparison]::Ordinal)){return Add-Perhaps $draft $node $callee.Return}}
     return $callee.Return
 }
 
@@ -49552,6 +49620,62 @@ function Add-Self{
     return Add-Variable $draft 'load64-stack' 0 (Find-Name $draft.Names $draft.NameCount 'this')
 }
 
+function Get-Flags{
+    # For each parameter whether it is a switch, which only its name reaches.
+    [OutputType([int[]])]
+    param([ScriptNode]$parameters,[int]$count)
+    [int[]]$flags=[int[]]::new($count)
+    [ScriptNode]$parameter=$parameters
+    for([int]$i=0;$i -lt $count -and $null -ne $parameter;$i++){if($parameter.Value -eq 2L){$flags[$i]=1};$parameter=$parameter.Next}
+    return $flags
+}
+function Find-Given{
+    # The parameter that a name means: that one, or the only one that begins so.
+    [OutputType([int])]
+    param([string[]]$names,[int]$count,[string]$name)
+    [int]$at=Find-Name $names $count $name
+    if($at -ge 0){return $at}
+    for([int]$i=0;$i -lt $count;$i++){
+        if($names[$i].Length -le $name.Length){continue}
+        if(-not ((Get-Part $names[$i] 0 $name.Length) -eq $name)){continue}
+        if($at -ge 0){return -1}
+        $at=$i
+    }
+    return $at
+}
+function Set-Flags{
+    # A switch takes no value of what stands behind it, and any other name wants one.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$first,[ScriptNode]$parameters)
+    [int]$count=0
+    [ScriptNode]$parameter=$parameters
+    while($null -ne $parameter){$count++;$parameter=$parameter.Next}
+    [string[]]$names=[string[]]::new($count)
+    [long[]]$marks=[long[]]::new($count)
+    $parameter=$parameters
+    for([int]$i=0;$i -lt $count;$i++){$names[$i]=$parameter.Name;$marks[$i]=$parameter.Value;$parameter=$parameter.Next}
+    [ScriptNode]$argument=$first
+    while($null -ne $argument){
+        if($argument.Name.Length -ne 0 -and $argument.Value -lt 2L){
+            [int]$at=Find-Given $names $count $argument.Name
+            if($at -ge 0){
+                if($marks[$at] -ne 2L){if($argument.Value -eq 1L){$null=Set-DraftFault $draft $argument ('The parameter '+$argument.Name+' wants a value.');return 0}}
+                else{
+                    if($argument.Value -eq 0L){
+                        [ScriptNode]$next=New-Node 'Argument' $argument.First.From $argument.First.Size
+                        $next.Name='';$next.First=$argument.First;$next.Next=$argument.Next
+                        $argument.Next=$next
+                        $argument.First=New-Node 'Number' $argument.From $argument.Size
+                        $argument.First.Type=New-Type ([ScriptTypeReferenceKind]::Bool);$argument.First.Value=1L
+                    }
+                    $argument.Value=3L
+                }
+            }
+        }
+        $argument=$argument.Next
+    }
+    return 1
+}
 function Add-Call{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -49594,10 +49718,13 @@ function Add-Call{
     [int]$base=$draft.Depth
     $draft.Depth=$base+$count
     if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
+    [int[]]$flags=[int[]]::new(17)
+    if($null -ne $callee.Body){$flags=Get-Flags $callee.Body.First 17}
+    if($null -ne $callee.Body){if((Set-Flags $draft $node.First $callee.Body.First) -eq 0){return $null}}
     [ScriptNode]$argument=$node.First
     while($null -ne $argument){
         if($argument.Name.Length -ne 0){
-            [int]$named=Find-Name $callee.Parameters $count $argument.Name
+            [int]$named=Find-Given $callee.Parameters $count $argument.Name
             if($named -lt 0){return Set-DraftFault $draft $argument ($callee.Name+' has no parameter '+$argument.Name+'.')}
             if($filled[$named] -ne 0){return Set-DraftFault $draft $argument 'This parameter already has a value.'}
             $filled[$named]=1
@@ -49608,9 +49735,9 @@ function Add-Call{
     [int]$free=0
     while($null -ne $argument){
         [int]$at=0
-        if($argument.Name.Length -ne 0){$at=Find-Name $callee.Parameters $count $argument.Name}
+        if($argument.Name.Length -ne 0){$at=Find-Given $callee.Parameters $count $argument.Name}
         else{
-            while($free -lt $count -and $filled[$free] -ne 0){$free=$free+1}
+            while($free -lt $count -and ($filled[$free] -ne 0 -or $flags[$free] -ne 0)){$free=$free+1}
             if($free -eq $count){return Set-DraftFault $draft $argument ($callee.Name+' takes no more values.')}
             $at=$free
             $filled[$at]=1
@@ -49858,10 +49985,14 @@ function Get-Peek{
     return $draft.Types[$at]
 }
 function Test-Keyed{
-    # Whether objects of this class have values under keys.
+    # Whether objects of this class are dictionaries, with values under keys. Some only say so as an interface.
     [OutputType([bool])]
     param([ScriptDefinition]$definition)
-    return $definition.Taken -ne 0 -and $null -ne (Find-Method $definition 'Method' 'get_Keys' 0) -and $null -ne (Find-Method $definition 'Method' 'get_Item' 1)
+    if($definition.Taken -eq 0 -or $null -eq (Find-Method $definition 'Method' 'get_Keys' 0) -or $null -eq (Find-Method $definition 'Method' 'get_Item' 1)){return $false}
+    if($null -ne (Find-Method $definition 'Method' 'get_IsFixedSize' 0)){return $true}
+    [ScriptNode]$at=$definition.Methods
+    while($null -ne $at){if($at.Name.StartsWith('.System.Collections.IDictionary.',[StringComparison]::Ordinal)){return $true};$at=$at.Next}
+    return $definition.Type.Definition.IsInterface
 }
 function Add-Turned{
     # The index of a list, which counts from its end when it is below zero.
@@ -58761,6 +58892,12 @@ function Import-Near{
                     if($null -ne $there){$sent=Get-Forward $there $name}
                 }
             }
+            # The commands of PowerShell stand in assemblies with longer names than their namespace.
+            if($name.StartsWith('Microsoft.PowerShell.Commands.',[StringComparison]::Ordinal)){
+                if(Import-Once $shell ($folder+'Microsoft.PowerShell.Commands.Utility.dll')){$new=$true}
+                if(Import-Once $shell ($folder+'Microsoft.PowerShell.Commands.Management.dll')){$new=$true}
+                if(Import-Once $shell ($folder+'System.Management.Automation.dll')){$new=$true}
+            }
             for([int]$end=$name.Length-1;$end -gt 0;$end--){
                 if([int]$name[$end] -ne 46){continue}
                 if(Import-Once $shell ($folder+(Get-Part $name 0 $end)+'.dll')){$new=$true}
@@ -58796,6 +58933,7 @@ function Get-Listing{
     param([ScriptShell]$shell,[ScriptDefinition]$definition)
     [string]$name=$definition.Name
     if($name -cin 'System.Decimal','System.Numerics.BigInteger','System.IntPtr','System.UIntPtr','System.Half','System.Int128','System.UInt128'){return 'function Show($x){ $x.ToString() }'}
+    if($name.StartsWith('System.Nullable[',[StringComparison]::Ordinal)){return 'function Show($x){ if($x.HasValue){ $x.Value } }'}
     if($name -ceq 'System.DateTime'){return 'function Show($x){ ""; $x.ToLongDateString()+" "+$x.ToLongTimeString(); "" }'}
     if($name -ceq 'System.Version'){return 'function Show($x){ ""; "Major  Minor  Build  Revision"; "-----  -----  -----  --------"; "{0,-6} {1,-6} {2,-6} {3}" -f $x.Major,$x.Minor,$x.Build,$x.Revision; "" }'}
     if($name -ceq 'System.Guid'){return 'function Show($x){ ""; "Guid"; "----"; $x.ToString(); "" }'}
