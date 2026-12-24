@@ -49112,6 +49112,8 @@ function Convert-Given{
     if((Test-Object $from) -and (Test-Object $to)){return Add-Settle $draft}
     # Whoever is given a value of several members has it for itself.
     if((Test-Struct $to) -and (Test-SameType $from $to)){return Add-Copied $draft $to}
+    # What .NET code stores is what it says, no text included. PowerShell makes an empty one of that.
+    if($node.Form -ceq 'Put' -and $null -ne $node.Second -and $node.Second.Form -ceq 'Held' -and (Test-SameType $from $to)){return 0}
     if((Test-Type $from ([ScriptTypeReferenceKind]::Text)) -and (Test-Type $to ([ScriptTypeReferenceKind]::Text))){if($null -ne $draft.Shell.Sources){return 0};return Add-Plain $draft $node}
     if((Test-Type $to ([ScriptTypeReferenceKind]::Bool)) -and -not (Test-Type $from ([ScriptTypeReferenceKind]::Bool))){return Convert-Kind $draft $node $from (New-Type ([ScriptTypeReferenceKind]::Bool)) ''}
     return Convert-Kind $draft $node $from $to ''
