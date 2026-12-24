@@ -44017,7 +44017,7 @@ function Read-Piece{
         return $word
     }
     if($kind -eq 123){return Read-Script $reader}
-    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064 -and $kind -ne 1036){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or parentheses.'}
+    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064 -and $kind -ne 1036 -and $kind -ne 1065){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or parentheses.'}
     return Read-Primary $reader
 }
 function Get-StageName{
@@ -45708,8 +45708,11 @@ function Add-Of{
     }
     if(Test-Object $type){return 0}
     if(Test-AnyArray $type){
-        # Arrays have the kinds from 5 to 12.
+        # Arrays have the kinds from 5 to 12, and say behind that of what. A text has such a kind too and nothing behind it.
         $null=Add-Kind $draft
+        $null=Add-Constant $draft 1 256L
+        $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+        $null=Add-Step $draft 'jb' 0 0 0L 5 $other
         $null=Add-Constant $draft 1 255L
         $null=Add-Step $draft 'and64' 2 1 0L 0 0
         $null=Add-Step $draft 'add64-imm8' 2 0 (-5L) 0 0
@@ -48964,7 +48967,7 @@ function Add-StageStart{
         return 1
     }
     if($stage.Name -eq 'Sort-Object'){
-        if(-not (Test-Options $draft $stage ([string[]]@('Property','Descending')))){return 0}
+        if(-not (Test-Options $draft $stage ([string[]]@('Property','Descending','Unique')))){return 0}
         $flow.List=Add-Rack $draft $stage
         if($null -ne (Find-Option $stage 'Property' 0)){$flow.Keys=Add-Rack $draft $stage}
         return 1
@@ -48984,6 +48987,62 @@ function New-Asked{
     [ScriptNode]$member=New-Node 'Member' $given.From $given.Size
     $member.Name=$given.Name;$member.First=New-Item $given
     return $member
+}
+function Get-SortKey{
+    # What Sort-Object goes by in this place, as it is written, or nothing.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$stage,[int]$place)
+    [ScriptNode]$by=Find-Option $stage 'Property' 0
+    if($null -eq $by){return $null}
+    if(-not ($by.Form -ceq 'List')){if($place -eq 0){return $by};return $null}
+    [ScriptNode]$at=$by.First
+    for([int]$i=0;$i -lt $place -and $null -ne $at;$i++){$at=$at.Next}
+    if($null -eq $at){return $null}
+    return $at.First
+}
+
+function Get-SortPart{
+    # What a key that is a table has under this name.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$table,[string]$name)
+    [ScriptNode]$pair=$table.First
+    while($null -ne $pair){
+        if($pair.First.Name.Length -ne 0 -and $pair.First.Name.Length -le $name.Length){if($pair.First.Name -eq (Get-Part $name 0 $pair.First.Name.Length)){return $pair.Second}}
+        $pair=$pair.Next
+    }
+    return $null
+}
+
+function Get-SortWays{
+    # 1 when alike values stay once, and from 256 on a bit for each key that goes from the last to the first.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$stage)
+    [int]$ways=0
+    if($null -ne (Find-Option $stage 'Unique' 9)){$ways=1}
+    [bool]$all=$null -ne (Find-Option $stage 'Descending' 9)
+    if($all){$ways=$ways+256}
+    for([int]$i=0;$i -lt 17;$i++){
+        [ScriptNode]$key=Get-SortKey $stage $i
+        if($null -eq $key){break}
+        if($i -eq 16){$null=Set-DraftFault $draft $stage 'Sort-Object takes up to 16 properties here.';return 0}
+        [bool]$down=$all
+        if($key.Form -ceq 'Table'){
+            for([int]$turn=0;$turn -lt 2;$turn++){
+                [string]$word='Descending'
+                if($turn -eq 1){$word='Ascending'}
+                [ScriptNode]$says=Get-SortPart $key $word
+                if($null -eq $says){continue}
+                [bool]$yes=$says.Form -ceq 'Number' -and $says.Value -ne 0L
+                if(-not ($says.Form -ceq 'Number')){$null=Set-DraftFault $draft $says 'Sort-Object takes $true or $false for the direction of a property here.';return 0}
+                $down=$yes
+                if($word -ceq 'Ascending'){$down=-not $yes}
+            }
+        }
+        [int]$bit=256 -shl $i
+        $ways=$ways -band (-1-$bit)
+        if($down){$ways=$ways -bor $bit}
+    }
+    return $ways
 }
 function Add-Stage{
     # What a command does with a value, which $_ is now.
@@ -49022,8 +49081,14 @@ function Add-Stage{
     }
     elseif($stage.Name -eq 'Select-Object'){$null=Add-Selected $draft $stage $flow}
     elseif($stage.Name -eq 'Sort-Object'){
-        [ScriptNode]$by=Find-Option $stage 'Property' 0
-        if($null -ne $by){
+        for([int]$n=0;$n -lt 16 -and $draft.Fault.Length -eq 0;$n++){
+            [ScriptNode]$by=Get-SortKey $stage $n
+            if($null -eq $by){break}
+            if($by.Form -ceq 'Table'){
+                [ScriptNode]$asks=Get-SortPart $by 'Expression'
+                if($null -eq $asks){$null=Set-DraftFault $draft $by 'The table of a property needs an Expression.';break}
+                $by=$asks
+            }
             [ScriptTypeReference]$kind=$null
             if($by.Form -ceq 'Variable'){
                 [ScriptNode]$run=New-Node 'Run' $by.From $by.Size
@@ -49197,9 +49262,7 @@ function Add-StageEnd{
         }
         $null=Add-Gotten $draft $stage $flow.List 'cut'
         [int]$all=Keep-Value $draft
-        [int]$turned=-1
-        if($null -ne (Find-Option $stage 'Descending' 9)){$turned=-2}
-        $null=Add-ObjectWork $draft $stage 'sorted' $all $keys $turned
+        $null=Add-ObjectWork $draft $stage 'sorted' $all $keys (-1-(Get-SortWays $draft $stage))
         $null=Add-Values $draft $stage
     }
     $draft.Flow=$before
@@ -50535,6 +50598,28 @@ function Add-Isa{
     $null=Convert-Kind $draft $node.First (Add-Expression $draft $node.First) $object ''
     if($draft.Fault.Length -ne 0){return $null}
     $null=Add-Settle $draft
+    [ScriptTypeReference]$type=$node.Second.Type
+    if((Get-ClrTitle $draft.Shell $type) -ceq 'System.Array'){$type=New-ClrType 'array'}
+    [bool]$plain=(Test-Type $type ([ScriptTypeReferenceKind]::Text)) -or (Test-AnyArray $type)
+    if(-not $plain -and -not (Test-Reference $type) -and -not (Test-Struct $type)){$plain=$null -ne (Get-Box $draft.Shell $type)}
+    if(-not $plain -and (Test-Definition $type) -and -not (Test-Interface $type) -and (Test-Reference $type)){$plain=-not (Get-ClrTitle $draft.Shell $type).StartsWith('System.',[StringComparison]::Ordinal)}
+    if($plain){
+        # What stands in the object says it.
+        [int]$other=New-Label $draft
+        [int]$done=New-Label $draft
+        [long]$is=1L
+        if($node.Name -ceq 'isnot'){$is=0L}
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+        $null=Add-Of $draft $node $type $other
+        $null=Add-Constant $draft 0 $is
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $other
+        $null=Add-Constant $draft 0 (1L-$is)
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $draft.Depth=$base
+        return $truth
+    }
     [int]$kept=Keep-Value $draft
     $null=Add-ObjectWork $draft $node 'isa' $kept (-1) (-1-(Get-TypeCode $draft.Shell $node.Second.Type))
     $null=Convert-Kind $draft $node $object $truth ''
@@ -58998,16 +59083,50 @@ function New-Cut{
     $null=Write-PscNativeLong $place ([long]$room -bor ([long](Get-ListKind $shell (New-ListType (New-ClrType 'object'))) -shl 32))
     return New-Loose ([ScriptTypeReferenceKind]::Source) $place
 }
+function Compare-Sorted{
+    # Which of two values comes first when they are sorted: -1 the left one, 1 the right one, 0 neither.
+    [OutputType([int])]
+    param([ScriptLoose]$left,[ScriptLoose]$right)
+    if($left.Kind -eq [ScriptTypeReferenceKind]::Text -and $right.Kind -eq [ScriptTypeReferenceKind]::Text){
+        [int]$which=Compare-Words $left.Text $right.Text $false
+        if($which -ne 2){return $which}
+    }
+    if($left.Kind -eq [ScriptTypeReferenceKind]::I32 -and $right.Kind -eq [ScriptTypeReferenceKind]::I32){
+        if($left.Bits -lt $right.Bits){return -1}
+        if($left.Bits -gt $right.Bits){return 1}
+        return 0
+    }
+    if(Test-Lower $left $right){return -1}
+    if(Test-Lower $right $left){return 1}
+    return 0
+}
+
+function Compare-Keys{
+    # The same for two rows of keys: the first ones that are not alike decide, each in its own direction. See Get-SortWays.
+    [OutputType([int])]
+    param([ScriptLoose[]]$by,[int]$width,[int]$left,[int]$right,[int]$ways)
+    for([int]$i=0;$i -lt $width;$i++){
+        [int]$which=Compare-Sorted $by[$left*$width+$i] $by[$right*$width+$i]
+        if($which -eq 0){continue}
+        if(($ways -band (256 -shl $i)) -ne 0){return -$which}
+        return $which
+    }
+    return 0
+}
 function Get-Sorted{
     # The values in order, those that are alike as they came: runs of growing length are joined, each time taking the lower front.
     [OutputType([ScriptLoose])]
-    param([ScriptShell]$shell,[ScriptLoose]$list,[ScriptLoose]$keys,[bool]$down)
+    param([ScriptShell]$shell,[ScriptLoose]$list,[ScriptLoose]$keys,[int]$ways)
     [ScriptLoose[]]$values=Get-LooseItems $shell $list
     [ScriptLoose[]]$by=$values
     if($keys.Kind -ne [ScriptTypeReferenceKind]::NoReferent){$by=Get-LooseItems $shell $keys}
     [int]$count=$values.Length
+    [int]$width=1
+    if($count -ne 0){[int]$rows=$by.Length;while($rows -ge ($width+1)*$count){$width++}}
+    [bool]$down=($ways -band 256) -ne 0
+    [bool]$single=($ways -band 1) -ne 0
     # Whole numbers are compared as they stand.
-    [bool]$whole=$true
+    [bool]$whole=$width -eq 1
     [long[]]$numbers=[long[]]::new($count)
     for([int]$i=0;$i -lt $count -and $whole;$i++){
         [ScriptTypeReferenceKind]$form=$by[$i].Kind
@@ -59030,8 +59149,7 @@ function Get-Sorted{
                 [bool]$first=$right -ge $end
                 if(-not $first -and $left -lt $middle){
                     if($whole){$first=$numbers[$order[$left]] -le $numbers[$order[$right]]}
-                    elseif($down){$first=-not (Test-Lower $by[$order[$left]] $by[$order[$right]])}
-                    else{$first=-not (Test-Lower $by[$order[$right]] $by[$order[$left]])}
+                    else{$first=(Compare-Keys $by $width $order[$left] $order[$right] $ways) -le 0}
                 }
                 if($first){$other[$k]=$order[$left];$left++}else{$other[$k]=$order[$right];$right++}
             }
@@ -59040,8 +59158,15 @@ function Get-Sorted{
     }
     [ScriptLoose[]]$sorted=[ScriptLoose[]]::new($count)
     [int]$kept=0
-    # Nothing is left out.
-    for([int]$i=0;$i -lt $count;$i++){if($values[$order[$i]].Kind -ne [ScriptTypeReferenceKind]::NoReferent){$sorted[$kept]=$values[$order[$i]];$kept++}}
+    [int]$before=-1
+    # Nothing is left out, and with -Unique what is like the one before it.
+    for([int]$i=0;$i -lt $count;$i++){
+        if($values[$order[$i]].Kind -eq [ScriptTypeReferenceKind]::NoReferent){continue}
+        if($single -and $before -ge 0){if((Compare-Keys $by $width $before $order[$i] $ways) -eq 0){continue}}
+        $before=$order[$i]
+        $sorted[$kept]=$values[$order[$i]]
+        $kept++
+    }
     return New-LooseList $shell $sorted $kept
 }
 function Test-Lower{
@@ -62851,7 +62976,7 @@ function Invoke-ObjectWork{
         if($asks -gt $there){$asks=$there}
         return New-Cut $shell $left ($there-$asks) $asks $asks
     }
-    if($name -ceq 'sorted'){return Get-Sorted $shell $left $right ($third -ne 0L)}
+    if($name -ceq 'sorted'){return Get-Sorted $shell $left $right ([int]$third)}
     if($name -ceq 'ofelement'){
         [bool]$suits=Test-SameType (Get-ThingType $shell $right.Place) (Get-TrueType $shell (New-ClrType 'object') $left.Bits).Element
         if($suits){return New-Loose ([ScriptTypeReferenceKind]::Bool) 1L}

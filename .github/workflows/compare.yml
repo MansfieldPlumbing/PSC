@@ -1,0 +1,55 @@
+name: Compare with PowerShell
+
+# How fast PSC's runspace is next to PowerShell, on the same lines and the same machine. Run it by hand from the Actions page; the
+# table is on the page of the run. The cases, and what the columns mean, are in .github/compare. A run fails when an answer differs,
+# never because of a time: these machines are shared.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to measure
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  POWERSHELL: 7.7.1
+  POWERSHELL_TELEMETRY_OPTOUT: 1
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  compare:
+    name: Compare with PowerShell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $archive = Join-Path $env:RUNNER_TEMP 'pwsh.tar.gz'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/powershell-$env:POWERSHELL-linux-x64.tar.gz" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine 'a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb') { throw 'The PowerShell download has the wrong hash.' }
+          $null = New-Item -ItemType Directory $folder; tar -xzf $archive -C $folder; chmod +x "$folder/pwsh"
+          $folder | Out-File $env:GITHUB_PATH -Append
+
+      - name: Build the runspace
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($faculty in 'HandleTable', 'ScriptType', 'NativeEncoding', 'ElfEncoding') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $PWD }
+          $null = & ./PSC.ps1 -Mode NativeCil -AssemblyPath "$PWD/PSC.ps1" -MethodNames Start-NativePrompt -EntryPoint Start-NativePrompt -OutputPath "$env:RUNNER_TEMP/first" -RuntimeDirectory $PWD
+          "Save-Program 'Start-NativePrompt' 'PSC.ps1' 'psc'" | & "$env:RUNNER_TEMP/first"
+          "Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'" | ./psc
+
+      - name: Compare
+        shell: bash
+        run: |
+          { echo '```'; lscpu | grep 'Model name'; bash .github/compare/compare.sh ./runspace "$RUNNER_TEMP/pwsh" "$RUNNER_TEMP/compare"; echo '```'; } | tee "$GITHUB_STEP_SUMMARY"

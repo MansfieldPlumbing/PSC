@@ -5509,6 +5509,50 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/mirror.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 112
 
+          # Objects in order of several properties, each with a direction of its own, and what a value is of. PowerShell runs the
+          # same lines.
+          cat > self/net/sorts.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          class Row{[int]$Id;[string]$Name;Row([int]$i){$this.Id=$i;$this.Name="n$($i % 3)"}}
+          $a=1..7 | ForEach-Object { [Row]::new($_) }
+          function Say($x){($x | ForEach-Object { "$($_.Name)$($_.Id)" }) -join ','}
+          Say ($a | Sort-Object Name)
+          Say ($a | Sort-Object Name,Id)
+          Say ($a | Sort-Object Name,Id -Descending)
+          Say ($a | Sort-Object Name -Descending)
+          Say ($a | Sort-Object Id -Descending)
+          Say ($a | Sort-Object {$_.Name},{-$_.Id})
+          Say ($a | Sort-Object {$_.Id % 2},Name,Id)
+          Say ($a | Sort-Object -Property Name -Unique)
+          Say ($a | Sort-Object -Property Name -Unique -Descending)
+          Say ($a | Sort-Object @{Expression='Name';Descending=$true},Id)
+          Say ($a | Sort-Object @{Expression={$_.Name};Descending=$true},@{Expression='Id'})
+          Say ($a | Sort-Object @{e='Name'},@{e='Id';Descending=$true})
+          Say ($a | Sort-Object Name,@{e='Id';Ascending=$true} -Descending)
+          ('b1','a2','c0' | Sort-Object Length,{$_}) -join ','
+          ('b1','a2','c0' | Sort-Object -Property Length -Descending) -join ','
+          (3,1,2,3,1 | Sort-Object -Unique) -join ','
+          ('b','A','a','B','c' | Sort-Object -Unique) -join ','
+          ('b','A','a','B','c' | Sort-Object -Unique -Descending) -join ','
+          (3,1.5,'2',2L | Sort-Object) -join ','
+          (1..20 | Sort-Object {$_ % 3},{$_ % 2},{-$_}) -join ','
+          class Base{[int]$A=1}
+          class Lone{[int]$C=3}
+          $many=1,2L,'t',2.5,$true,$null,[char]'c',[byte]3,[Base]::new(),[Lone]::new(),[DayOfWeek]::Monday,(1,2),[decimal]2,@{a=1}
+          function Is-All($x){"$($x -is [int]) $($x -is [long]) $($x -is [string]) $($x -is [double]) $($x -is [bool]) $($x -is [char]) $($x -is [byte]) $($x -is [Base]) $($x -is [Lone]) $($x -is [DayOfWeek]) $($x -is [object]) $($x -is [array]) $($x -is [ValueType]) $($x -is [Enum]) $($x -is [hashtable]) $($x -is [decimal]) $($x -is [int[]])"}
+          function Isnt-All($x){"$($x -isnot [int]) $($x -isnot [string]) $($x -isnot [Base]) $($x -isnot [array]) $($x -isnot [DayOfWeek])"}
+          $many | ForEach-Object { Is-All $_ }
+          $many | ForEach-Object { Isnt-All $_ }
+          1 -is [int]
+          'a' -is [int]
+          $null -is [string]
+          $null -isnot [string]
+          if($many[3] -is [double] -and $many[2] -isnot [double]){'yes'}else{'no'}
+          PS
+          said="$(cd self; ./runspace < net/sorts.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/sorts.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 53
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
