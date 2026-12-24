@@ -4363,6 +4363,92 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/members.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 214
 
+          # Script blocks as values: called with & and ., with parameters, $args and the frame of whoever calls, as members of a
+          # table, as closures, as delegates of .NET, and made from text.
+          cat > self/net/blocks.ps1 <<'PS'
+          Add-Type -Path 'net/cor/Core1.dll'
+          $b={ 1+2 }; & $b
+          & { 5 }
+          & { param($x) $x*2 } 4
+          $d={ param($x,$y) "$x-$y" }; & $d 1 2; & $d -y 3 -x 4
+          function Twice($f,$v){ & $f (& $f $v) }
+          Twice { param($n) $n+1 } 5
+          Twice { param($n) "$n$n" } 'a'
+          $k=10; $m={ $k }; & $m; $k=20; & $m
+          $m={ $k=99; $k }; & $m; $k
+          $m={ $k=99 }; . $m; $k
+          function In3($s){ $k=7; & $s }
+          In3 { $k }; In3 { $k+1 }
+          function ReadZ{ $zz }
+          function Wr{ $zz=5; ReadZ }
+          "[$(Wr)]"
+          function RunZ($s){ $q=1; . $s; $q }
+          RunZ { $q=8 }
+          "$b"; $b.ToString()
+          $b.GetType().Name; $b -is [scriptblock]
+          1..3 | ForEach-Object $d
+          $t={ $_*3 }; 1..3 | % $t
+          $w={ $_ -gt 1 }; 1..3 | ? $w; 3,1,2 | Sort-Object { -$_ }
+          $b.Invoke(); $d.Invoke(8,9)
+          $c={ param($a) $a; $args.Count }; & $c 1 2 3
+          & { $args[1] } 5 6
+          $fs=@({1},{2}); $fs | % { & $_ }; & $fs[1]
+          $h=@{go={ param($z) $z+1 }}; & $h.go 4
+          function Mk($n){ { param($x) $x+$n }.GetNewClosure() }
+          $p5=Mk 5; & $p5 1; $p6=Mk 6; & $p6 1; & $p5 1
+          $x1=& { 1; 2 }; $x1.Count
+          & { return 5; 6 }
+          function RetZ{ & { return 5 }; 7 }
+          RetZ
+          $i=0; & { $i++; $i }; $i
+          $i=0; . { $i++ }; $i
+          try { & { throw 'boo' } } catch { $_.Exception.Message }
+          $fact={ param($n) if($n -le 1){1}else{ $n*(& $fact ($n-1)) } }; & $fact 10
+          function Map($f,$l){ foreach($e in $l){ & $f $e } }
+          Map { param($e) $e*$e } (1,2,3)
+          Map { $args[0]+$e } (1,2,3)
+          $sb=[scriptblock]::Create('1+1'); & $sb
+          & 'Twice' { param($n) $n+1 } 1
+          $nm='Twice'; & $nm { param($n) $n+2 } 1
+          [Func[int,int]]$fn={ param($x) $x*3 }; $fn.Invoke(5)
+          $l=[System.Collections.Generic.List[int]]::new(); $l.Add(3); $l.Add(4); $l.ForEach({ $_*2 })
+          (1,2,3).Where({ $_ -gt 1 }); (1,2,3).ForEach({ $_*2 })
+          function Get-Area($shape){ & $shape.Area }
+          $sq=@{ Area={ 3*3 } }; Get-Area $sq
+          $ops=@{ add={ param($a,$b) $a+$b }; mul={ param($a,$b) $a*$b } }; & $ops.add 3 4; & $ops['mul'] 3 4
+          foreach($k in 'add','mul'){ & $ops[$k] 6 7 }
+          $c=0; 1..5 | % { $c+=$_ }; $c
+          $fs=@(1..3 | % { $n2=$_; { $n2*10 }.GetNewClosure() }); $fs | % { & $_ }
+          $map={ param($f,$l) foreach($i in $l){ & $f $i } }; & $map { param($z) $z+1 } (1,2,3)
+          $comp={ param($f,$g) { param($x) & $f (& $g $x) }.GetNewClosure() }; $h2=& $comp { param($x) $x+1 } { param($x) $x*2 }; & $h2 10
+          1..10 | ? { $_ % 2 } | % { $_*$_ }
+          $w={ $_ -gt 3 }; 1..5 | ? $w
+          $m={ $_*2 }; 1..3 | % $m
+          1..3 | % { 'a' } { $_ } { 'z' }
+          'b','a','c' | sort
+          'b','a','c' | Sort-Object
+          3,1,2 | Sort-Object -Descending
+          1..5 | Select-Object -First 2
+          1..5 | Select-Object -Last 2
+          1..5 | Select-Object -Skip 3
+          & { param($a) $args.Count; $a } 1 2 3
+          $sb2={ return 5; 6 }; & $sb2
+          $r1=& { 1,2 }; $r1.Count
+          $e=& { }; $null -eq $e
+          { 1+1 }.ToString()
+          { 1 }.GetType().Name
+          { 1 } -is [scriptblock]
+          $t1={ try { throw 'k' } catch { "c $_" } finally { 'f' } }; & $t1
+          $x3=1; & { $x3=2; $x3 }; $x3
+          $x4=1; . { $x4=2 }; $x4
+          [Func[int,int,int]]$ad={ param($a,$b) $a+$b }; $ad.Invoke(2,3)
+          [Predicate[int]]$pp={ param($a) $a -gt 2 }; $pp.Invoke(3)
+          $s7=[System.Text.StringBuilder]::new(); 1..3 | % { $null=$s7.Append($_) }; $s7.ToString()
+          PS
+          said="$(cd self; ./runspace < net/blocks.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/blocks.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 126
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
