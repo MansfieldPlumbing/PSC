@@ -4061,6 +4061,147 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/more.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 129
 
+          # Pipelines: ForEach-Object, Where-Object, Select-Object and Sort-Object, functions of one's own as steps, which value
+          # goes where and when, early ends, try and finally inside, and where a function finds its variables. PowerShell runs the
+          # same lines and has to say the same.
+          cat > self/net/pipes.ps1 <<'PS'
+          1,2 | ForEach-Object -Begin {'b1'} -Process {"p$_"} -End {'e1'} | ForEach-Object -Begin {'b2'} -Process {"q$_"} -End {'e2'}
+          1..10 | ForEach-Object -Process {"p$_"} -End {'e1'} | Select-Object -First 2 | ForEach-Object -Process {"q$_"} -End {'e2'}
+          foreach($i in 1..3){ 1..3 | ForEach-Object { if($_ -eq 2){break}; "$i $_" } }; 'after'
+          foreach($i in 1..3){ 1..3 | ForEach-Object { if($_ -eq 2){continue}; "$i $_" } }; 'after'
+          1..3 | ForEach-Object { if($_ -eq 2){return 'two'}; $_ }
+          $null | ForEach-Object { 'n' }; @() | ForEach-Object { 'empty' }; @($null,1) | ForEach-Object { "[$_]" }
+          1..2 | ForEach-Object { $a=$_; 1..2 | ForEach-Object { "$a $_" }; "o$_" }
+          1..2 | ForEach-Object { ,@($_,5) } | ForEach-Object { $_.Count }
+          1..2 | ForEach-Object { @($_,5) } | ForEach-Object { $_ }
+          1..3 | ForEach-Object { $z=$_ }; $z
+          1..10 | Where-Object { $_ % 2 }
+          'a',$null,'b' | Where-Object { $_ }
+          $r = 1..3 | Where-Object { $_ -gt 5 }; $null -eq $r
+          1..6 | Select-Object -Skip 2 -First 2
+          1..6 | Select-Object -Last 2
+          1..6 | Select-Object -Last 20
+          1..6 | Select-Object -Index 1,3
+          3,1,2 | Sort-Object -Descending
+          'b','A','c' | Sort-Object
+          5,3,9 | Sort-Object { -$_ }
+          1..2 | % {'b'} {$_} {'e'}
+          'abc' | ForEach-Object { $_.Length }
+          'abc','de' | ForEach-Object Length
+          'abc','de' | Where-Object Length -gt 2
+          1..5 | ForEach-Object { try { $_ } finally { "f" } } | Select-Object -First 2
+          (1..5 | Where-Object { $_ -gt 2 }).Count
+          1,'a',2.5,$null,$true | ForEach-Object { "<$_>" }
+          function P($n){ 1..$n | ForEach-Object { $_ * $_ } }
+          P 4
+          P 3 | ForEach-Object { $_ + 1 }
+          $s = P 3; $s.Count
+          function Q([int]$n){ $t=0; 1..$n | ForEach-Object { $t += $_ }; $t }
+          Q 100
+          function RR { param($n) foreach($i in 1..$n){ if($i % 2){ $i } } }
+          RR 7 | Sort-Object -Descending | Select-Object -First 2
+          function S { param($n) return 1..$n | Where-Object { $_ -ne 2 } }
+          S 4
+          10..7 | ForEach-Object { $_ }
+          'b','a','c','a' | Sort-Object | ForEach-Object { "$_!" }
+          1..3 | ForEach-Object { 1..$_ } 
+          1..3 | ForEach-Object { $_; $_ * 10 } | Where-Object { $_ -gt 2 } | Select-Object -Skip 1
+          try { 1..3 | ForEach-Object { if($_ -eq 2){ throw 'no' }; $_ } } catch { "caught $_" }
+          1..3 | ForEach-Object { try { if($_ -eq 2){ throw 'no' }; "ok" } catch { "c $_" } }
+          @(1..3 | Where-Object { $_ -eq 2 }).Count
+          $k=0; while($k -lt 2){ $k++; 1..2 | ForEach-Object { "$k$_" } }
+          1..3 | Where-Object { $_ -in 2,3 }
+          1..3 | Where-Object { -not ($_ -eq 2) }
+          1..3 | Out-Null
+          1..3
+          function G { process { $_ + 1 } }
+          1..3 | G
+          G
+          function Hh { begin {'hb'} process { "h$_" } end {'he'} }
+          1..2 | Hh
+          1..2 | Hh | Select-Object -First 2
+          filter L { $_ * 3 }
+          1..2 | L
+          1..5 | L | G | L
+          function K { $input | % { "k$_" } }
+          1..2 | K
+          function M($by){ process { $_ * $by } }
+          1..3 | M 5
+          1..3 | M -by 2 | M 10
+          function Sum { begin { $t=0 } process { $t += $_ } end { $t } }
+          1..10 | Sum
+          $t=99; 1..4 | Sum; $t
+          foreach($i in 1..2){ 1..3 | Sum }
+          function Cnt { process { $c++ } end { $c } }
+          1..2 | % { 1..3 | Cnt }
+          function Up { param($n) foreach($i in 1..$n){ "up$i"; $i } }
+          Up 3 | % { "<$_>" }
+          function Two { param($n) Up $n | % { "t$_" } }
+          Two 2 | Select-Object -First 3
+          function Up { param($n) "new$n" }
+          Two 5
+          $g=7; function Rdg { process { $g + $_ } }
+          1..2 | Rdg
+          function N { process { if($_ -eq 2){ return }; $_ } }
+          1..3 | N
+          function Even { process { if($_ % 2 -eq 0){ $_ } } }
+          1..10 | Even | Sort-Object -Descending
+          function T { process { try { if($_ -eq 2){ throw 'two' }; "ok$_" } catch { "bad $_" } } }
+          1..3 | T
+          $nothere
+          "[$nothere]"
+          $nn += 5; $nn
+          function Glz { $zz = 5; $zz; $zy }
+          Glz
+          $zy='out'; Glz
+          $zz
+          $arr=1,2,3; 2 -in $arr; $arr -contains 3; $arr -notcontains 3; 'B' -in 'a','b'; 7 -notin $arr
+          function Loop3 { for($i=0;$i -lt 3;$i++){ $acc += $i }; $acc }
+          Loop3
+          $acc=10; Loop3; $acc
+          1..6 | Select-Object -Index 1,3
+          1..6 | Where-Object { $_ -in $arr }
+          1..6 | ? { $arr -contains $_ }
+          $acc=10
+          function A1{ $acc=$acc+1; $acc }; A1
+          function A2{ $acc+=1; $acc }; A2
+          function A3{ $acc++; $acc }; A3
+          function A5{ if($false){$acc=1}; $acc; $acc++; $acc }; A5
+          function A6{ foreach($i in 1..2){ $acc+=$i }; $acc }; A6
+          function A7{ 1..2 | % { $acc+=$_ }; $acc }; A7
+          function A8{ process{ $acc+=$_ } end { $acc } }; 1..2 | A8
+          $acc
+          function Fr { param($n) if($n -eq 0){ return 'z' }; "r$n"; Fr ($n-1) }
+          Fr 2
+          Fr 3 | Select-Object -First 2
+          function Od([int]$n){ foreach($k in 1..$n){ if($k%2){$k} } }
+          foreach($q in 1..2){ Od 5 | % { "$q$_" } }
+          $res = Od 6 | % { $_*2 }; $res.Count
+          function B1($c){ if($c){ $w=1 }; "[$w]" }
+          B1 $false; B1 $true
+          function B2($c){ if($c){ $w=1 }else{ $w=2 }; "[$w]" }
+          B2 $false; B2 $true
+          function B3($c){ if($c){ $w=1 }elseif($c -eq 0){ $w=2 }else{ $w='x' }; "[$w]" }
+          B3 $false; B3 $true; B3 5
+          function B4($c){ foreach($i in 1..$c){ $l=$i }; "[$l][$i]" }
+          B4 3
+          function B5($c){ try{ if($c){ throw 'x' }; $v=5 }catch{ $v=6 }; $v }
+          B5 $true; B5 $false
+          if($false){ $never=1 }; "[$never]"
+          foreach($i in @()){ $never2=1 }; "[$never2]"
+          function B6($c){ switch($c){ 1 { $s='one' } 2 { $s='two' } }; "[$s]" }
+          B6 1; B6 2; B6 3
+          function B7($c){ while($c -gt 0){ $c--; $k=$c }; "[$k]" }
+          B7 0; B7 2
+          function B8($c){ if($c){ $m=1 }else{ return 'left' }; $m+1 }
+          B8 $true; B8 $false
+          $r=1..3 | % { if($_ -gt 1){ $big=$_ }; "$big" }; $r
+          Up 100000 | Select-Object -First 3
+          PS
+          said="$(cd self; ./runspace < net/pipes.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/pipes.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 245
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
