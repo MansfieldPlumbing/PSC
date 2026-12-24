@@ -1247,6 +1247,7 @@ jobs:
                   public string Greet(string who) { return "Hello " + who + " from " + Name; }
                   public Counter Twin() { return new Counter(Count) { Name = Name, Total = Total }; }
               }
+              public class Later { internal static int Hidden() { return System.Environment.TickCount; } public static int Shown() { return Hidden(); } }
           }
           CS
           pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/acme.cs) -OutputAssembly self/net/Acme.dll -OutputType Library"
@@ -1269,10 +1270,13 @@ jobs:
           $c.Count
           PS
           # The same lines in PowerShell are what is right. The prompt's marks and its line on what the assembly holds are left out.
-          said="$(cd self; ./runspace < net/session.ps1 | sed 's/^\(PSC> \)*//; /^Acme.Counter {/d; /^$/d')"
+          said="$(cd self; ./runspace < net/session.ps1 | sed 's/^\(PSC> \)*//; /^Acme.[A-Za-z]* {/d; /^Acme.Later.Hidden is not ready/d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/session.ps1')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 11
           # What does not fit an int stops, and the object is as it was.
+          # What is not ready says so by its name when it comes in, and again when it is called.
+          said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Acme.dll'" '[Acme.Later]::Shown()' | ./runspace)" || true
+          test "$(printf '%s\n' "$said" | grep -c 'Acme.Later.Hidden is not ready: it calls System.Environment::get_TickCount')" = 2
           said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Acme.dll'" '$c=[Acme.Counter]::new(2147483647)' '$c.Add(1)' '$c.Count' | ./runspace)" || true
           [[ "$said" == *'The result does not fit an int.'* && "$said" == *'PSC> 2147483647'* ]]
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
