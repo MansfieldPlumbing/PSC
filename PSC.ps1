@@ -36803,6 +36803,7 @@ function Read-Class{
     [int]$count=0
     [ScriptNode]$method=$null
     [ScriptNode]$start=$null
+    [ScriptNode]$closing=$null
     while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 125){
         [int]$begin=$reader.From[$reader.At]
         if($null -ne $reader.Program){$null=Skip-Attributes $reader}
@@ -36817,7 +36818,20 @@ function Read-Class{
             $null=Skip-Lines $reader
         }
         elseif((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A member with its type belongs here, such as [int]$X, or a method.'}
-        elseif((Get-Word $reader) -eq $written){if($role -ceq 'Shared'){return Set-Fault $reader 'A static constructor is not ready yet.'};$role='Maker';$type=$definition.Type}
+        elseif((Get-Word $reader) -eq $written){            if($role -ceq 'Shared'){
+                # A static constructor: its statements follow the values that the static members start with.
+                if($null -eq $reader.Program){return Set-Fault $reader 'A static constructor belongs in a program that Save-Program compiles.'}
+                $reader.At=$reader.At+1
+                if(-not (Read-Mark $reader 40 'A ( belongs here.')){return $null}
+                if(-not (Read-Mark $reader 41 'A static constructor takes no values.')){return $null}
+                $null=Skip-Lines $reader
+                $closing=Read-Block $reader
+                if($null -eq $closing){return $null}
+                $null=Skip-Lines $reader
+                continue
+            }
+            $role='Maker';$type=$definition.Type
+        }
         if((Get-Kind $reader) -eq 4){
             [ScriptNode]$made=Read-Method $reader $role $type $begin
             if($null -eq $made){return $null}
@@ -36860,6 +36874,7 @@ function Read-Class{
         $null=Skip-Lines $reader
     }
     if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
+    if($null -ne $closing){$null=Add-Start $reader $definition $closing}
     $definition.Members=[ScriptTypeMember[]]::new($count);$definition.Places=[int[]]::new($count)
     for([int]$i=0;$i -lt $count;$i++){$definition.Members[$i]=$members[$i]}
     $definition.Type.Definition.Members=$definition.Members
@@ -36941,6 +36956,8 @@ function Read-TypeName{
     $reader.At=$start
     [string]$name=Get-Word $reader
     $type=Get-ScalarType $name
+    # [ref] is the object that carries a value to a method and back.
+    if($null -ne $reader.Program -and (Test-Word $name 'ref')){$type=Get-PatternClass $reader.Program 'PscNativeReference' $null $null;$reader.DefinitionCount=$reader.Program.DefinitionCount;$reader.Objects=$true}
     # A type as a value is a reference of STS.
     if($null -ne $reader.Program -and (Test-Word $name 'type')){$type=Find-Definition $reader 'ScriptTypeReference';$reader.Objects=$true}
     if($null -ne $reader.Item -and $name -ceq 'PscNativeItem'){$type=$reader.Item}
@@ -36950,7 +36967,8 @@ function Read-TypeName{
         [int]$ends=$start
         while($ends+2 -lt $end -and $reader.Form[$ends+1] -eq 46){$ends=$ends+2}
         [string]$stands=Get-NetClass (Get-Part $reader.Text $reader.From[$start] ($reader.From[$ends]+$reader.Size[$ends]-$reader.From[$start]))
-        if($stands.Length -ne 0){$type=Get-PatternClass $reader.Program $stands $null $null;$reader.DefinitionCount=$reader.Program.DefinitionCount;$reader.At=$ends;$reader.Objects=$true}
+        if($stands.Length -ne 0){if((Get-EnumText $reader.Program $stands).Length -ne 0){$type=New-EnumType $stands;$reader.At=$ends}}
+        if($stands.Length -ne 0 -and $null -eq $type){$type=Get-PatternClass $reader.Program $stands $null $null;$reader.DefinitionCount=$reader.Program.DefinitionCount;$reader.At=$ends;$reader.Objects=$true}
     }
     if($null -eq $type -and $null -ne $reader.Program -and $end -ge 0){
         # All kinds of [Exception] are one class. It keeps the name of its kind.
@@ -37151,6 +37169,7 @@ function Get-NetName{
     if($pattern -ceq 'PscNativeThread'){return 'Threading.Thread'}
     if($pattern -ceq 'PscNativeStopwatch'){return 'Diagnostics.Stopwatch'}
     if($pattern -ceq 'PscNativeMemory'){return 'Runtime.InteropServices.Marshal'}
+    if($pattern -ceq 'PscNativeReference'){return 'Management.Automation.PSReference'}
     return ''
 }
 function Get-NetClass{
@@ -37259,13 +37278,15 @@ function Read-EnumName{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
     [int]$at=$reader.At
-    if($at+4 -ge $reader.Count){return $null}
-    if($reader.Form[$at] -ne 91 -or $reader.Form[$at+1] -ne 4 -or $reader.Form[$at+2] -ne 93 -or $reader.Form[$at+3] -ne 1058 -or $reader.Form[$at+4] -ne 4){return $null}
-    [string]$name=Get-Part $reader.Text $reader.From[$at+1] $reader.Size[$at+1]
+    [int]$end=Find-TypeEnd $reader $at
+    if($end -lt 0 -or $end+1 -ge $reader.Count){return $null}
+    if($reader.Form[$end] -ne 1058 -or $reader.Form[$end+1] -ne 4){return $null}
+    [string]$name=Get-Part $reader.Text $reader.From[$at+1] ($reader.From[$end-1]-$reader.From[$at+1])
+    if($end -ne $at+3){$name=Get-NetClass $name;if($name.Length -eq 0){return $null}}
     if((Get-EnumText $reader.Program $name).Length -eq 0){return $null}
     [ScriptNode]$node=New-Node 'Number' $reader.From[$at] 0
-    if(-not (Set-EnumNumber $reader.Program $name (Get-Part $reader.Text $reader.From[$at+4] $reader.Size[$at+4]) $node)){return Set-Fault $reader 'This enum has no such name.'}
-    $reader.At=$at+5
+    if(-not (Set-EnumNumber $reader.Program $name (Get-Part $reader.Text $reader.From[$end+1] $reader.Size[$end+1]) $node)){return Set-Fault $reader 'This enum has no such name.'}
+    $reader.At=$end+2
     return Complete-Node $reader $node
 }
 function Set-EnumNumber{
@@ -37273,6 +37294,17 @@ function Set-EnumNumber{
     # still known for what it is.
     [OutputType([bool])]
     param([ScriptShell]$shell,[string]$name,[string]$wanted,[ScriptNode]$node)
+    [int]$comma=0
+    while($comma -lt $wanted.Length){if([int]$wanted[$comma] -eq 44){break};$comma=$comma+1}
+    if($comma -lt $wanted.Length){
+        # Names with commas between them are all their bits together.
+        if(-not (Set-EnumNumber $shell $name (Get-Part $wanted 0 $comma) $node)){return $false}
+        [long]$bits=$node.Value
+        if(-not (Set-EnumNumber $shell $name (Get-Part $wanted ($comma+1) ($wanted.Length-$comma-1)) $node)){return $false}
+        $node.Value=$node.Value -bor $bits
+        return $true
+    }
+    while($wanted.Length -ne 0 -and [int]$wanted[0] -eq 32){$wanted=Get-Part $wanted 1 ($wanted.Length-1)}
     [string]$text=Get-EnumText $shell $name
     [ScriptReader]$part=Open-Part $text 0 $text.Length $true
     while((Get-Kind $part) -ne 123 -and (Get-Kind $part) -ne 0){$part.At=$part.At+1}
@@ -40930,6 +40962,66 @@ function Add-Delegate{
     if($draft.Fault.Length -ne 0){return $null}
     return $want
 }
+class PscNativeReference{
+    # What [ref] makes: the value on its way to a method and back.
+    [object]$Value
+}
+function Add-Reference{
+    # [ref]$x: an object that holds the value of the variable now.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -eq $draft.Shell.Sources){return Set-DraftFault $draft $node 'This belongs in a program that Save-Program compiles.'}
+    if(-not ($node.First.Form -ceq 'Variable')){return Set-DraftFault $draft $node '[ref] takes a variable here.'}
+    [ScriptTypeReference]$type=Get-PatternClass $draft.Shell 'PscNativeReference' $null $null
+    if($null -eq $type){return Set-DraftFault $draft $node '[ref] is not ready here.'}
+    [int]$base=$draft.Depth
+    [ScriptNode]$made=New-Node 'NewObject' $node.From $node.Size
+    $made.Type=$type
+    $null=Add-Expression $draft $made
+    [ScriptNode]$held=New-Held $draft $node $type
+    [ScriptNode]$value=New-Node 'Member' $node.From $node.Size
+    $value.Name='Value';$value.First=$held
+    [ScriptNode]$put=New-Node 'Put' $node.From $node.Size
+    $put.First=$value;$put.Second=$node.First
+    $null=Add-Put $draft $put
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Expression $draft $held
+    $draft.Depth=$base
+    return $type
+}
+function Add-Back{
+    # What a method left in its [ref] parameters goes back into the variables. The values still stand kept from $at on, and
+    # nothing before $free is written to. The answer of the method waits.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$first,[int]$at,[int]$free,[ScriptTypeReference]$answer)
+    [ScriptNode]$argument=$first
+    [bool]$any=$false
+    while($null -ne $argument){if($argument.First.Form -ceq 'Place'){$any=$true};$argument=$argument.Next}
+    if(-not $any -or $draft.Fault.Length -ne 0){return 0}
+    [int]$base=$draft.Depth
+    $draft.Depth=$free
+    [ScriptNode]$result=New-Held $draft $node $answer
+    $argument=$first
+    while($null -ne $argument){
+        if($argument.First.Form -ceq 'Place'){
+            [ScriptNode]$variable=$argument.First.First
+            [ScriptNode]$held=New-Node 'Held' $argument.From $argument.Size
+            $held.Type=Get-PatternClass $draft.Shell 'PscNativeReference' $null $null;$held.Value=[long]$at
+            [ScriptNode]$value=New-Node 'Member' $argument.From $argument.Size
+            $value.Name='Value';$value.First=$held
+            [ScriptNode]$cast=New-Node 'Cast' $argument.From $argument.Size
+            $cast.Type=$draft.Types[(Find-Variable $draft $variable)];$cast.First=$value
+            [ScriptNode]$assign=New-Node 'Assign' $argument.From $argument.Size
+            $assign.Name=$variable.Name;$assign.First=$cast
+            $null=Add-Assignment $draft $assign
+        }
+        $at=$at+1
+        $argument=$argument.Next
+    }
+    $null=Add-Expression $draft $result
+    $draft.Depth=$base
+    return 0
+}
 function Add-Invoke{
     # Call a method, a static method or a constructor. $call holds the values, and the object in front if there is one.
     [OutputType([ScriptTypeReference])]
@@ -41001,6 +41093,7 @@ function Add-Invoke{
         $null=Add-Step $draft 'jz' 0 0 0L 5 $none
     }
     $null=Add-Enter $draft $node $place $base $callee.Parameters.Length
+    $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return
     if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     return $callee.Return
 }
@@ -41260,6 +41353,7 @@ function Add-Expression{
     if($kind -ceq 'None'){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($kind -ceq 'Make'){return Add-Make $draft $node}
     if($kind -ceq 'Foreign'){return Add-Foreign $draft $node}
+    if($kind -ceq 'Place'){return Add-Reference $draft $node}
     if($kind -ceq 'TypeValue'){return Add-TypeValue $draft $node $node.Type}
     if($kind -ceq 'Entry'){
         # Where a function starts.
@@ -41309,6 +41403,9 @@ function Add-Expression{
         return $node.Type
     }
     if($kind -ceq 'Cast'){
+        if($node.First.Form -ceq 'Text' -and (Test-Type $node.Type ([ScriptTypeReferenceKind]::I32))){
+            if($node.Type.ClrIdentity.Length -ne 0){if(-not (Set-EnumNumber $draft.Shell $node.Type.ClrIdentity $node.First.Name $node.First)){return Set-DraftFault $draft $node 'This enum has no such name.'}}
+        }
         [ScriptTypeReference]$from=Add-Wanted $draft $node.First $node.Type
         if(Test-Type $from ([ScriptTypeReferenceKind]::Text)){$null=Convert-Given $draft $node $from $node.Type}else{$null=Convert-Kind $draft $node $from $node.Type ''}
         return $node.Type

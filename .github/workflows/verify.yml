@@ -1119,6 +1119,61 @@ jobs:
           echo "Save-Program 'Start-Sw' 'self/choices.ps1' 'self/choices'" | self/fourth/psc
           code=0; said="$(self/choices)" || code=$?
           test "$said" = $'below\nmany\none\ntwo\nthree\nmany\n11 -1 11\npear\npear again\n613\n7\n3\nout\nin\na pear\ntext'; test "$code" = 0
+          # [ref] carries an object to a method and back, and a static constructor runs before the class is used.
+          cat > self/refs.ps1 <<'PS'
+          class Spool{
+              [int]$At
+              [string]$Text
+              static [Spool] Start([string]$text){$s=[Spool]::new();$s.Text=$text;return $s}
+          }
+          class Reel{
+              static [Collections.Generic.Dictionary[int,string]] $Names
+              static [int] $Count=2
+              static Reel(){
+                  [Reel]::Names=[Collections.Generic.Dictionary[int,string]]::new()
+                  foreach($i in 3,4){[Reel]::Names.Add($i,"number $i")}
+                  [Reel]::Count=[Reel]::Count+[Reel]::Names.Count
+              }
+              static [int] Next([ref]$From,[int]$by){
+                  [Spool]$here=$From.Value
+                  $here.At=$here.At+$by
+                  $From.Value=$here
+                  return $here.At
+              }
+              static [string] Swap([ref]$One,[ref]$Two){
+                  [Spool]$a=$One.Value
+                  [Spool]$b=$Two.Value
+                  $One.Value=$b;$Two.Value=$a
+                  return 'swapped '+[string]$a.At
+              }
+              static [int] Deep([ref]$From,[int]$left){
+                  $here=[Spool]::Start('deep')
+                  if($left -eq 0){$From.Value=$here;return 0}
+                  [Spool]$mine=$From.Value
+                  [int]$below=[Reel]::Deep([ref]$mine,$left-1)
+                  $mine.At=$mine.At+1
+                  $From.Value=$mine
+                  return $below+1
+              }
+          }
+          function Start-Refs{
+              [OutputType([int])]
+              param()
+              $one=[Spool]::Start('one')
+              [Spool]$two=[Spool]::Start('two')
+              [int]$sum=[Reel]::Next([ref]$one,3)+[Reel]::Next([ref]$one,4)*10
+              [Console]::WriteLine("$sum $($one.At) $($two.At)")
+              [string]$said=[Reel]::Swap([ref]$one,[ref]$two)
+              [Console]::WriteLine($said+': '+$one.Text+$one.At+' '+$two.Text+$two.At)
+              [int]$depth=[Reel]::Deep([ref]$two,5)
+              [Console]::WriteLine("$depth $($two.Text) $($two.At)")
+              [Console]::WriteLine("$([Reel]::Count) $([Reel]::Names[4])")
+              return 0
+          }
+          PS
+          echo "Save-Program 'Start-Refs' 'self/refs.ps1' 'self/refs' 'PSC.ps1'" | self/fourth/psc
+          code=0; said="$(self/refs)" || code=$?
+          test "$said" = $'73 7 0\nswapped 7: two0 one7\n5 deep 5\n4 number 4'; test "$code" = 0
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
