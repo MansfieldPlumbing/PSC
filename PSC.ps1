@@ -12694,6 +12694,165 @@ class PscZipArchive {
         }finally{$writer.Dispose();$stream.Dispose()}
     }
 }
+# APK Signature Scheme v2 (Android 7.0 and later; Pwsh New-SignedApk and
+# Test-SignedApk, MIT): one signer, RSA PKCS#1 v1.5 over SHA-256 (algorithm
+# 0x0103). The signing block sits between the last ZIP entry and the central
+# directory, and the end of central directory record moves to point past it.
+class PscApkSignature {
+    [byte[]]$Bytes
+    [byte[]]$Digest
+    [byte[]]$Certificate
+    [int]$BlockSize
+    [int]$SignatureSize
+}
+class PscApkSigner {
+    static [int] EndOfDirectory([byte[]]$Apk){
+        if($null -eq $Apk -or $Apk.Length -lt 22){throw [ArgumentException]::new('An APK needs an end of central directory record.')}
+        for([int]$i=$Apk.Length-22;$i -ge 0;$i--){
+            if([BitConverter]::ToUInt32($Apk,$i) -eq 0x06054B50u){return $i}
+        }
+        throw [ArgumentException]::new('The archive has no end of central directory record.')
+    }
+    static [byte[]] Slice([byte[]]$Bytes,[int]$At,[int]$Length){
+        if($At -lt 0 -or $Length -lt 0 -or $At+$Length -gt $Bytes.Length){throw [ArgumentOutOfRangeException]::new('Length')}
+        [byte[]]$part=[byte[]]::new($Length);[Array]::Copy($Bytes,$At,$part,0,$Length);return $part
+    }
+    static [byte[]] Prefixed([byte[]]$Bytes){
+        [byte[]]$prefixed=[byte[]]::new(4+$Bytes.Length)
+        [Array]::Copy([BitConverter]::GetBytes([uint]$Bytes.Length),0,$prefixed,0,4)
+        [Array]::Copy($Bytes,0,$prefixed,4,$Bytes.Length)
+        return $prefixed
+    }
+    static [byte[]] Join([byte[][]]$Parts){
+        [int]$length=0
+        for([int]$i=0;$i -lt $Parts.Length;$i++){$length+=$Parts[$i].Length}
+        [byte[]]$joined=[byte[]]::new($length);[int]$at=0
+        for([int]$i=0;$i -lt $Parts.Length;$i++){[Array]::Copy($Parts[$i],0,$joined,$at,$Parts[$i].Length);$at+=$Parts[$i].Length}
+        return $joined
+    }
+    # Every section in 1 MiB chunks, each digested behind 0xA5 and its length;
+    # the chunk digests digested again behind 0x5A and their count.
+    static [byte[]] ContentDigest([byte[][]]$Sections){
+        [int]$chunkSize=1048576;[int]$count=0
+        [Collections.Generic.List[byte]]$digests=[Collections.Generic.List[byte]]::new()
+        for([int]$s=0;$s -lt $Sections.Length;$s++){
+            [byte[]]$section=$Sections[$s]
+            for([int]$at=0;$at -lt $section.Length;$at+=$chunkSize){
+                [int]$length=[Math]::Min($chunkSize,$section.Length-$at)
+                [byte[]]$chunk=[byte[]]::new(5+$length);$chunk[0]=0xA5
+                [Array]::Copy([BitConverter]::GetBytes([uint]$length),0,$chunk,1,4)
+                [Array]::Copy($section,$at,$chunk,5,$length)
+                $digests.AddRange([Security.Cryptography.SHA256]::HashData($chunk))
+                $count++
+            }
+        }
+        [byte[]]$top=[byte[]]::new(5+$digests.Count);$top[0]=0x5A
+        [Array]::Copy([BitConverter]::GetBytes([uint]$count),0,$top,1,4)
+        $digests.CopyTo($top,5)
+        return [Security.Cryptography.SHA256]::HashData($top)
+    }
+    # Certificate is the signer's DER X.509 certificate and Key its RSA private
+    # key. The caller owns both; nothing here reads or writes a key store.
+    static [PscApkSignature] Sign([byte[]]$Apk,[byte[]]$Certificate,[Security.Cryptography.RSA]$Key){
+        if($null -eq $Certificate -or $Certificate.Length -eq 0 -or $null -eq $Key){throw [ArgumentException]::new('A certificate and its RSA key are required.')}
+        [int]$eocdAt=[PscApkSigner]::EndOfDirectory($Apk)
+        [int]$directorySize=[int][BitConverter]::ToUInt32($Apk,$eocdAt+12)
+        [int]$directoryAt=[int][BitConverter]::ToUInt32($Apk,$eocdAt+16)
+        if($directoryAt+$directorySize -ne $eocdAt){throw [ArgumentException]::new('The central directory does not end at its end record.')}
+        if($directoryAt -ge 16 -and [Text.Encoding]::ASCII.GetString($Apk,$directoryAt-16,16) -ceq 'APK Sig Block 42'){throw [ArgumentException]::new('The archive is already signed.')}
+        [byte[]]$contents=[PscApkSigner]::Slice($Apk,0,$directoryAt)
+        [byte[]]$directory=[PscApkSigner]::Slice($Apk,$directoryAt,$directorySize)
+        [byte[]]$eocd=[PscApkSigner]::Slice($Apk,$eocdAt,$Apk.Length-$eocdAt)
+        [byte[]]$digest=[PscApkSigner]::ContentDigest([byte[][]]@($contents,$directory,$eocd))
+        [byte[]]$algorithm=[BitConverter]::GetBytes([uint]0x0103)
+        [byte[]]$digestEntry=[PscApkSigner]::Join([byte[][]]@($algorithm,[PscApkSigner]::Prefixed($digest)))
+        [byte[]]$signedData=[PscApkSigner]::Join([byte[][]]@(
+            [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($digestEntry)),
+            [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($Certificate)),
+            [PscApkSigner]::Prefixed([byte[]]::new(0))))
+        [byte[]]$signature=$Key.SignData($signedData,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        [byte[]]$signatureEntry=[PscApkSigner]::Join([byte[][]]@($algorithm,[PscApkSigner]::Prefixed($signature)))
+        [byte[]]$signer=[PscApkSigner]::Join([byte[][]]@(
+            [PscApkSigner]::Prefixed($signedData),
+            [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($signatureEntry)),
+            [PscApkSigner]::Prefixed($Key.ExportSubjectPublicKeyInfo())))
+        [byte[]]$signers=[PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($signer))
+        [byte[]]$pair=[PscApkSigner]::Join([byte[][]]@([BitConverter]::GetBytes([ulong](4+$signers.Length)),[BitConverter]::GetBytes([uint]0x7109871A),$signers))
+        [byte[]]$size=[BitConverter]::GetBytes([ulong]($pair.Length+24))
+        [byte[]]$block=[PscApkSigner]::Join([byte[][]]@($size,$pair,$size,[Text.Encoding]::ASCII.GetBytes('APK Sig Block 42')))
+        [byte[]]$moved=[byte[]]$eocd.Clone()
+        [Array]::Copy([BitConverter]::GetBytes([uint]($directoryAt+$block.Length)),0,$moved,16,4)
+        [PscApkSignature]$result=[PscApkSignature]::new()
+        $result.Bytes=[PscApkSigner]::Join([byte[][]]@($contents,$block,$directory,$moved))
+        $result.Digest=$digest;$result.Certificate=$Certificate;$result.BlockSize=$block.Length;$result.SignatureSize=$signature.Length
+        return $result
+    }
+    # Reads the v2 block back as the platform verifier does: the block is found
+    # by its magic before the central directory, the digest is recomputed with
+    # the end record pointing at the block, and the signature is checked with
+    # the public key the signer carries, which must be its certificate's key.
+    static [PscApkSignature] Verify([byte[]]$Apk){
+        [int]$eocdAt=[PscApkSigner]::EndOfDirectory($Apk)
+        [int]$directorySize=[int][BitConverter]::ToUInt32($Apk,$eocdAt+12)
+        [int]$directoryAt=[int][BitConverter]::ToUInt32($Apk,$eocdAt+16)
+        if($directoryAt -lt 32 -or [Text.Encoding]::ASCII.GetString($Apk,$directoryAt-16,16) -cne 'APK Sig Block 42'){throw [ArgumentException]::new('No APK signing block precedes the central directory.')}
+        [long]$blockSize=[long][BitConverter]::ToUInt64($Apk,$directoryAt-24)
+        [long]$blockAt=$directoryAt-($blockSize+8)
+        if($blockAt -lt 0 -or [long][BitConverter]::ToUInt64($Apk,[int]$blockAt) -ne $blockSize){throw [ArgumentException]::new('The signing block sizes disagree.')}
+        [int]$cursor=[int]$blockAt+8;[int]$pairsEnd=$directoryAt-24
+        [int]$signersAt=-1;[int]$signersLength=0
+        while($cursor -lt $pairsEnd){
+            [long]$pairLength=[long][BitConverter]::ToUInt64($Apk,$cursor)
+            if($pairLength -lt 4 -or $cursor+8+$pairLength -gt $pairsEnd){throw [ArgumentException]::new('A signing block pair runs past the block.')}
+            if([BitConverter]::ToUInt32($Apk,$cursor+8) -eq 0x7109871Au){$signersAt=$cursor+12;$signersLength=[int]$pairLength-4}
+            $cursor+=8+[int]$pairLength
+        }
+        if($signersAt -lt 0){throw [ArgumentException]::new('The signing block carries no v2 signature.')}
+        [byte[]]$signers=[PscApkSigner]::Slice($Apk,$signersAt,$signersLength)
+        [int]$at=4
+        [int]$signerLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [int]$signerEnd=$at+$signerLength
+        if([int][BitConverter]::ToUInt32($signers,0)+4 -ne $signers.Length -or $signerEnd -ne $signers.Length){throw [ArgumentException]::new('Exactly one signer is admitted.')}
+        [int]$signedLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [byte[]]$signedData=[PscApkSigner]::Slice($signers,$at,$signedLength);$at+=$signedLength
+        [int]$signaturesLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [int]$signaturesEnd=$at+$signaturesLength
+        $at+=4
+        if([BitConverter]::ToUInt32($signers,$at) -ne 0x0103u){throw [ArgumentException]::new('Only RSA PKCS#1 v1.5 with SHA-256 is admitted.')}
+        $at+=4
+        [int]$signatureLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [byte[]]$signature=[PscApkSigner]::Slice($signers,$at,$signatureLength)
+        $at=$signaturesEnd
+        [int]$keyLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [byte[]]$publicKey=[PscApkSigner]::Slice($signers,$at,$keyLength)
+        # Signed data: digests, certificates, additional attributes.
+        [int]$d=4
+        [int]$digestsEnd=4+[int][BitConverter]::ToUInt32($signedData,0)
+        $d+=4
+        if([BitConverter]::ToUInt32($signedData,$d) -ne 0x0103u){throw [ArgumentException]::new('The signed digest is not SHA-256.')}
+        $d+=4
+        [int]$digestLength=[int][BitConverter]::ToUInt32($signedData,$d);$d+=4
+        [byte[]]$embedded=[PscApkSigner]::Slice($signedData,$d,$digestLength)
+        $d=$digestsEnd+4
+        [int]$certificateLength=[int][BitConverter]::ToUInt32($signedData,$d);$d+=4
+        [byte[]]$certificate=[PscApkSigner]::Slice($signedData,$d,$certificateLength)
+        [Security.Cryptography.X509Certificates.X509Certificate2]$x509=[Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadCertificate($certificate)
+        try{
+            if([Convert]::ToHexString($x509.PublicKey.ExportSubjectPublicKeyInfo()) -cne [Convert]::ToHexString($publicKey)){throw [ArgumentException]::new('The signer key is not its certificate key.')}
+            [Security.Cryptography.RSA]$rsa=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($x509)
+            if($null -eq $rsa -or !$rsa.VerifyData($signedData,$signature,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)){throw [ArgumentException]::new('The signature does not verify.')}
+        }finally{$x509.Dispose()}
+        [byte[]]$contents=[PscApkSigner]::Slice($Apk,0,[int]$blockAt)
+        [byte[]]$directory=[PscApkSigner]::Slice($Apk,$directoryAt,$directorySize)
+        [byte[]]$eocd=[PscApkSigner]::Slice($Apk,$eocdAt,$Apk.Length-$eocdAt)
+        [Array]::Copy([BitConverter]::GetBytes([uint]$blockAt),0,$eocd,16,4)
+        [byte[]]$digest=[PscApkSigner]::ContentDigest([byte[][]]@($contents,$directory,$eocd))
+        if([Convert]::ToHexString($digest) -cne [Convert]::ToHexString($embedded)){throw [ArgumentException]::new('The archive does not match its signed digest.')}
+        [PscApkSignature]$result=[PscApkSignature]::new()
+        $result.Bytes=$Apk;$result.Digest=$digest;$result.Certificate=$certificate;$result.BlockSize=[int]$blockSize+8;$result.SignatureSize=$signature.Length
+        return $result
+    }
+}
 
 class PscElfExport {
     [string]$Name
@@ -15190,6 +15349,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
     [PscFacultyUnit]::new('PieceTable','PscPieceTable',@('PscDocumentPiece','PscDocumentEdit','PscDocumentGroup','PscPieceTable'),@())
     [PscFacultyUnit]::new('ZipArchive','PscZipArchive',@('PscZipEntry','PscZipRecord','PscZipArchive'),@())
+    [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@())
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
     $adb.Kind=[FacultyKind]::Protocol
     $adb

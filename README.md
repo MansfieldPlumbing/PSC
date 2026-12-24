@@ -172,6 +172,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | AndroidSurface | Surface |
 | PieceTable | — |
 | ZipArchive | — |
+| ApkSigning | — |
 | Adb | — |
 
 <details>
