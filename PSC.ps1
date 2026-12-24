@@ -12141,7 +12141,7 @@ class PscNativeEncoding {
             # Any long, in one instruction of ten bytes.
             $out.AddRange([PscNativeEncoding]::X64Rex($true,0,$s.Dst,$false));$out.Add([byte](0xB8+($s.Dst -band 7)));for([int]$i=0;$i -lt 64;$i=$i+8){$out.Add([byte](($s.Imm -shr $i) -band 255L))}
         }
-        elseif($op -eq 'wide' -or $op -eq 'wide-mask'){
+        elseif($op -ceq 'wide' -or $op -eq 'wide-mask'){
             # Sixteen bytes at once, between two registers that hold as many. The number says the instruction: its byte, the byte in front,
             # whether it is of the second table, and a byte behind. A shift by a number has its kind where others name a register.
             [int]$prefix=($s.Imm -shr 8) -band 255;if($prefix -ne 0){$out.Add([byte]$prefix)}
