@@ -11407,6 +11407,7 @@ class PscNativeEncoding {
         elseif($op -eq 'push' -or $op -eq 'pop'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));[int]$base=0x50;if($op -eq 'pop'){$base=0x58};$out.Add([byte]($base+($s.Reg -band 7)))}
         elseif($op -in 'jz','jnz','jae','jo','jl','jge','jg','jle','jb'){$out.Add(0x0F);[byte]$cc=0x84;if($op -eq 'jnz'){$cc=0x85}elseif($op -eq 'jae'){$cc=0x83}elseif($op -eq 'jo'){$cc=0x80}elseif($op -eq 'jl'){$cc=0x8C}elseif($op -eq 'jge'){$cc=0x8D}elseif($op -eq 'jg'){$cc=0x8F}elseif($op -eq 'jle'){$cc=0x8E}elseif($op -eq 'jb'){$cc=0x82};$out.Add($cc);$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -eq 'jmp' -or $op -eq 'call-rel'){if($op -eq 'jmp'){$out.Add(0xE9)}else{$out.Add(0xE8)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
+        elseif($op -eq 'call-reg' -or $op -eq 'jmp-reg'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Reg,$false));$out.Add(0xFF);[int]$group=2;if($op -eq 'jmp-reg'){$group=4};$out.Add([PscNativeEncoding]::X64ModRm(3,$group,$s.Reg -band 7))}
         elseif($op -eq 'call-import' -or $op -eq 'call-data' -or $op -eq 'tail'){$out.Add(0xFF);if($op -eq 'tail'){$out.Add(0x25)}else{$out.Add(0x15)};$out.AddRange([PscNativeEncoding]::X64Imm32($RipDisplacement))}
         elseif($op -in 'load32-stack','store32-stack','load64-stack','store64-stack','loadsd-stack','storesd-stack','loadss-stack','storess-stack'){
             [int]$reg=$s.Dst;[bool]$store=$op -in 'store32-stack','store64-stack','storesd-stack','storess-stack';if($store){$reg=$s.Src}
@@ -11609,6 +11610,7 @@ class PscNativeEncoding {
             elseif($op -eq 0x85 -and $mod -eq 3 -and ($reg+$r) -eq ($rm+$b)){$s.Op='test32';if($w -ne 0){$s.Op='test64'};$s.Reg=$reg+$r}
             elseif($op -eq 0x83 -and $mod -eq 3 -and $w -ne 0){[PscNativeEncoding]::RequireBytes($Image,$p,3);$s.Imm=[PscNativeEncoding]::Signed($Image[$p+2],8);$end=$p+3;if($rm -eq 4 -and $b -eq 0 -and ($reg -eq 5 -or $reg -eq 0)){$s.Op='add-rsp';if($reg -eq 5){$s.Op='sub-rsp'}}elseif($reg -eq 0){$s.Op='add64-imm8';$s.Dst=$rm+$b}else{throw [NotSupportedException]::new('Unsupported group 83')}}
             elseif($op -eq 0xFF -and $mod -eq 0 -and $rm -eq 5 -and ($reg -eq 2 -or $reg -eq 4)){[PscNativeEncoding]::RequireBytes($Image,$p,6);$s.Op='call-rip';if($reg -eq 4){$s.Op='jmp-rip'};$s.Disp=[BitConverter]::ToInt32($Image,$p+2);$end=$p+6}
+            elseif($op -eq 0xFF -and $mod -eq 3 -and $w -eq 0 -and ($reg -eq 2 -or $reg -eq 4)){$s.Op='call-reg';if($reg -eq 4){$s.Op='jmp-reg'};$s.Reg=$rm+$b}
             else{throw [NotSupportedException]::new('Unrecognized x64 instruction')}
         }
         $s.Length=$end-$At;return $s
@@ -36708,7 +36710,11 @@ function Read-TypeName{
     [int]$start=$reader.At
     [int]$end=Find-TypeEnd $reader ($start-1)
     [ScriptTypeReference]$type=$null
-    if($null -ne $reader.Program -and $end -ge 0){$type=Get-Collection $reader (Get-Part $reader.Text $reader.From[$reader.At] ($reader.From[$end-1]-$reader.From[$reader.At])) $end}
+    if($null -ne $reader.Program -and $end -ge 0){
+        [string]$whole=Get-Part $reader.Text $reader.From[$reader.At] ($reader.From[$end-1]-$reader.From[$reader.At])
+        $type=Get-Collection $reader $whole $end
+        if($null -eq $type -and $reader.Fault.Length -eq 0){$reader.At=$start;$type=Get-Delegate $reader $whole $end}
+    }
     if($null -ne $type){$reader.At=$end;return $type}
     if($reader.Fault.Length -ne 0){return $null}
     $reader.At=$start
@@ -36762,6 +36768,95 @@ function Find-TypeEnd{
         if($kind -ne 4 -and $kind -ne 46 -and $kind -ne 44){return -1}
     }
     return -1
+}
+function Get-DelegateClass{
+    # The class that stands for a delegate of .NET that takes and gives these types, made once. It holds the object it was made
+    # from, or nothing, and where the method starts. Its one method enters that one: see Get-Entering.
+    # Nobody can write the names of its members.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[string]$name,[ScriptTypeReference[]]$given,[int]$count,[ScriptTypeReference]$return)
+    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
+        if($null -eq $shell.Definitions[$i].Pattern){continue}
+        if(-not ($shell.Definitions[$i].Pattern -ceq 'Delegate')){continue}
+        [ScriptNode]$other=$shell.Definitions[$i].Methods
+        if((Get-Count $other.First) -ne $count -or -not (Test-SameType $other.Type $return)){continue}
+        [ScriptNode]$takes=$other.First
+        [int]$same=0
+        while($same -lt $count){if(-not (Test-SameType $takes.Type $given[$same])){break};$takes=$takes.Next;$same=$same+1}
+        if($same -eq $count){return $shell.Definitions[$i].Type}
+    }
+    [ScriptDefinition]$definition=[ScriptDefinition]::new()
+    $definition.Name=$name;$definition.Pattern='Delegate'
+    $definition.Type=New-DefinitionType $name
+    $definition.Members=[ScriptTypeMember[]]::new(2);$definition.Places=[int[]]::new(2)
+    $definition.Members[0]=[ScriptTypeMember]::new();$definition.Members[0].Name='.target';$definition.Members[0].ResultReference=New-ClrType 'object'
+    $definition.Members[1]=[ScriptTypeMember]::new();$definition.Members[1].Name='.entry';$definition.Members[1].ResultReference=New-Type ([ScriptTypeReferenceKind]::I64)
+    $null=Set-Layout $definition
+    [ScriptNode]$enter=New-Node 'Method' 0 0
+    $enter.Name='Invoke';$enter.Type=$return
+    [ScriptNode]$last=$null
+    for([int]$i=0;$i -lt $count;$i++){
+        [ScriptNode]$parameter=New-Node 'Parameter' 0 0
+        $parameter.Name='value'+(Get-NumberText ([long]$i));$parameter.Type=$given[$i]
+        if($null -eq $last){$enter.First=$parameter}else{$last.Next=$parameter}
+        $last=$parameter
+    }
+    $definition.Methods=$enter
+    $shell.Definitions[$shell.DefinitionCount]=$definition
+    $shell.DefinitionCount=$shell.DefinitionCount+1
+    if((Add-Contracts $shell $definition $name $name 0) -lt 0){return $null}
+    return $definition.Type
+}
+function Get-Delegate{
+    # [Action], [Action[int,string]] or [Func[int,bool]] as a class, or nothing. $end is the token behind the type.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptReader]$reader,[string]$name,[int]$end)
+    [int]$start=$reader.At
+    [int]$more=0
+    if($name.Length -gt 7){if((Get-Part $name 0 7) -eq 'System.'){$more=7}}
+    [int]$open=$more
+    while($open -lt $name.Length -and (Get-Unit $name $open) -ne 91){$open=$open+1}
+    [string]$own=Get-Part $name $more ($open-$more)
+    [bool]$gives=Test-Word $own 'Func'
+    if(-not $gives -and -not (Test-Word $own 'Action')){return $null}
+    if($gives -and $open -eq $name.Length){return $null}
+    if(Find-Named $reader $own){return $null}
+    [string]$whole='Action'
+    if($gives){$whole='Func'}
+    [ScriptTypeReference[]]$given=[ScriptTypeReference[]]::new(17)
+    [int]$count=0
+    if($more -ne 0){$reader.At=$reader.At+2}
+    $reader.At=$reader.At+1
+    if($open -lt $name.Length -and $reader.Form[$reader.At+1] -ne 93){
+        $whole=$whole+'['
+        while($count -lt 17){
+            $reader.At=$reader.At+1
+            $given[$count]=Read-Argument $reader
+            if($reader.Fault.Length -ne 0){return $null}
+            if(Test-Unknown $given[$count]){$reader.At=$start;return $null}
+            if($count -gt 0){$whole=$whole+','}
+            $whole=$whole+(Get-TypeWord $given[$count])
+            $count=$count+1
+            if((Get-Kind $reader) -ne 44){break}
+        }
+        if(-not (Read-Mark $reader 93 'A ] belongs here.')){return $null}
+        $whole=$whole+']'
+    }
+    [ScriptTypeReference]$return=New-Type ([ScriptTypeReferenceKind]::NoValue)
+    if($gives){$count=$count-1;$return=$given[$count]}
+    if($count -gt 15){$null=Set-Fault $reader 'A delegate takes 15 values for now.';return $null}
+    [ScriptTypeReference]$type=Get-DelegateClass $reader.Program $whole $given $count $return
+    if($null -eq $type){$null=Set-Fault $reader 'This delegate is not ready here.';return $null}
+    $reader.DefinitionCount=$reader.Program.DefinitionCount
+    $reader.Objects=$true
+    while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -eq 91){
+        $reader.At=$reader.At+1
+        if(-not (Read-Mark $reader 93 'Arrays have one dimension for now, so a ] belongs here.')){return $null}
+        $type=New-ListType $type
+    }
+    if($reader.Fault.Length -eq 0 -and $reader.At+1 -ne $end){$null=Set-Fault $reader 'A ] belongs here.'}
+    if($reader.Fault.Length -ne 0){return $null}
+    return $type
 }
 function Get-Collection{
     # The class that stands for a collection of .NET, or nothing. It keeps the contract of the original. $end is the token
@@ -39676,6 +39771,7 @@ function Add-Wanted{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$want)
     if((Test-List $want) -and $node.Form -ceq 'List'){return Add-List $draft $node $want}
+    if($null -ne $want -and ($node.Form -ceq 'Cell' -or $node.Form -ceq 'Member')){if(Test-Pattern $draft.Shell $want 'Delegate'){return Add-Delegate $draft $node $want}}
     return Add-Expression $draft $node
 }
 
@@ -40412,6 +40508,73 @@ function Add-TypeAnswer{
     $draft.Depth=$base
     return $answer
 }
+function Test-Fits{
+    # Whether a method takes and gives exactly the types that a delegate does, as Convert-PscStaticDelegate asks.
+    [OutputType([bool])]
+    param([ScriptFunction]$method,[int]$from,[ScriptNode]$enter)
+    if($method.Parameters.Length-$from -ne (Get-Count $enter.First)){return $false}
+    if(-not (Test-SameType $method.Return $enter.Type)){return $false}
+    [ScriptNode]$parameter=$enter.First
+    for([int]$i=$from;$i -lt $method.Parameters.Length;$i++){
+        if(-not (Test-SameType $method.ParameterTypes[$i] $parameter.Type)){return $false}
+        $parameter=$parameter.Next
+    }
+    return $true
+}
+function Add-Delegate{
+    # [Class]::Method or $object.Method where a delegate belongs. What is no method here is a value like any other.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$want)
+    [ScriptShell]$shell=$draft.Shell
+    [ScriptTypeReference]$holder=$node.Type
+    [string]$kind='Shared'
+    [int]$from=0
+    [int]$base=$draft.Depth
+    [ScriptNode]$target=New-Node 'None' $node.From $node.Size
+    if($node.Form -ceq 'Member'){
+        $kind='Method'
+        $from=1
+        $holder=Add-Expression $draft $node.First
+        if($draft.Fault.Length -ne 0){return $null}
+        $target=New-Held $draft $node.First $holder
+    }
+    [ScriptNode]$method=$null
+    if(Test-Definition $holder){$method=(Get-Definition $shell $holder).Methods}
+    [bool]$named=$false
+    while($null -ne $method){
+        if($method.Form -ceq $kind -and $method.Name -eq $node.Name){
+            $named=$true
+            if(Test-Fits $shell.Functions[[int]$method.Value] $from (Get-Definition $shell $want).Methods){break}
+        }
+        $method=$method.Next
+    }
+    if($null -eq $method){
+        if($named){return Set-DraftFault $draft $node ('No method '+$node.Name+' of '+(Get-TypeWord $holder)+' takes and gives what '+(Get-TypeWord $want)+' does.')}
+        [ScriptNode]$value=$node
+        if($from -eq 1){$value=New-Node 'Member' $node.From $node.Size;$value.Name=$node.Name;$value.First=$target}
+        [ScriptTypeReference]$type=Add-Expression $draft $value
+        $draft.Depth=$base
+        return $type
+    }
+    if($from -eq 1){
+        [int]$none=Add-Exit $draft 12 $node.First
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $none
+    }
+    [ScriptNode]$make=New-Node 'Make' $node.From $node.Size
+    $make.Type=$want
+    $make.First=New-Node 'Field' $node.From $node.Size
+    $make.First.Name='.target';$make.First.First=$target
+    $make.First.Next=New-Node 'Field' $node.From $node.Size
+    $make.First.Next.Name='.entry'
+    [ScriptNode]$start=New-Node 'Entry' $node.From $node.Size
+    $start.Value=$method.Value
+    $make.First.Next.First=$start
+    $null=Add-Make $draft $make
+    $draft.Depth=$base
+    if($draft.Fault.Length -ne 0){return $null}
+    return $want
+}
 function Add-Invoke{
     # Call a method, a static method or a constructor. $call holds the values, and the object in front if there is one.
     [OutputType([ScriptTypeReference])]
@@ -40487,6 +40650,16 @@ function Add-Invoke{
     return $callee.Return
 }
 
+function Add-Callee{
+    # Note once that this draft uses a function.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$place)
+    for([int]$i=0;$i -lt $draft.CallCount;$i++){if($draft.Calls[$i] -eq $place){return 0}}
+    if($draft.CallCount -eq $draft.Calls.Length){$draft.Calls=Get-Longer $draft.Calls}
+    $draft.Calls[$draft.CallCount]=$place
+    $draft.CallCount=$draft.CallCount+1
+    return 1
+}
 function Add-Enter{
     # The values stand kept in order. Hand them over and call.
     [OutputType([int])]
@@ -40498,11 +40671,7 @@ function Add-Enter{
     if($count -gt $draft.Out){$draft.Out=$count}
     $draft.Depth=$base
     $null=Add-Step $draft 'call-rel' 0 0 0L 6 $place
-    for([int]$i=0;$i -lt $draft.CallCount;$i++){if($draft.Calls[$i] -eq $place){return 0}}
-    if($draft.CallCount -eq $draft.Calls.Length){$draft.Calls=Get-Longer $draft.Calls}
-    $draft.Calls[$draft.CallCount]=$place
-    $draft.CallCount=$draft.CallCount+1
-    return 0
+    return Add-Callee $draft $place
 }
 
 function Add-Method{
@@ -40728,6 +40897,12 @@ function Add-Expression{
     if($kind -ceq 'Make'){return Add-Make $draft $node}
     if($kind -ceq 'Foreign'){return Add-Foreign $draft $node}
     if($kind -ceq 'TypeValue'){return Add-TypeValue $draft $node $node.Type}
+    if($kind -ceq 'Entry'){
+        # Where a function starts.
+        $null=Add-Step $draft 'lea-data' 0 0 0L 6 ([int]$node.Value)
+        $null=Add-Callee $draft ([int]$node.Value)
+        return New-Type ([ScriptTypeReferenceKind]::I64)
+    }
     if($kind -ceq 'Cell'){
         [ScriptNode]$cell=Find-Cell $draft $node
         if($null -eq $cell){return $null}
@@ -42153,7 +42328,7 @@ function Get-Frames{
                 }
                 if($step.Op -ceq 'mov64' -and $step.Dst -eq 5 -and $step.Src -eq 4){$held=1}
                 elseif($step.Op -ceq 'mov64' -and $step.Dst -eq 4 -and $held -eq 0){$height=-1}
-                if($step.Op -ceq 'jmp' -or $step.Op -ceq 'ret' -or $step.Op -ceq 'ud2'){$at=$offset;$height=-1}
+                if($step.Op -ceq 'jmp' -or $step.Op -ceq 'jmp-reg' -or $step.Op -ceq 'ret' -or $step.Op -ceq 'ud2'){$at=$offset;$height=-1}
             }
             if($height -eq $before -and $held -eq $holding){continue}
             if($turn -eq 1 -and $before -gt 0 -and $at -gt $from){$null=Add-Frame $frames $from $at $before $holding}
@@ -43191,6 +43366,10 @@ function Add-Need{
     [ScriptPart]$part=Add-Part $library
     $part.Place=$function;$part.Function=$own
     $part.Steps=Get-Edge $library.Program $own.Name
+    if($null -ne $own.Method){
+        [ScriptDefinition]$holder=Get-Holder $library.Program $own
+        if($null -ne $holder.Pattern){if($holder.Pattern -ceq 'Delegate'){$part.Steps=Get-Entering $library.Program $own}}
+    }
     if($null -ne $part.Steps){$part.Steps.Entries=$library.Places}
     return 1
 }
@@ -43243,6 +43422,33 @@ function Add-Refused{
     $null=Add-Step $draft 'movimm64s' 1 0 (-4095L) 0 0
     $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
     return Add-Step $draft 'jae' 0 0 0L 5 $bad
+}
+function Get-Entering{
+    # The method of a delegate. Its object stands in front of the values. A method of an object finds its own object in that
+    # place and goes back to the caller by itself. A static method gets the values alone.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell,[ScriptFunction]$function)
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$count=$function.Parameters.Length-1
+    [int]$alone=New-Label $draft
+    # Both members take eight bytes and stand in order.
+    $null=Add-Taken $draft 0 0
+    $null=Add-Memory $draft 'load64-base' 1 0 24
+    $null=Add-Memory $draft 'load64-base' 2 0 16
+    $null=Add-Step $draft 'test64' 2 2 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $alone
+    $null=Add-Step $draft 'store64-stack' 2 2 8L 0 0
+    $null=Add-Step $draft 'jmp-reg' 1 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $alone
+    $null=Add-Step $draft 'sub-rsp32' 0 0 ([long](8*$count)) 0 0
+    for([int]$i=0;$i -lt $count;$i++){
+        $null=Add-Step $draft 'load64-stack' 0 0 ([long](8*$count+16+8*$i)) 0 0
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0
+    }
+    $null=Add-Step $draft 'call-reg' 1 0 0L 0 0
+    $null=Add-Step $draft 'add-rsp32' 0 0 ([long](8*$count)) 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
 }
 function Get-Edge{
     # The functions of a program that the system or the processor realizes. Their text only says what they promise. All

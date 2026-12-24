@@ -678,6 +678,64 @@ jobs:
           echo "Save-Program 'Start-Types' 'self/types.ps1' 'self/types'" | self/fourth/psc
           code=0; said="$(self/types)" || code=$?
           test "$said" = $'kept\nThat does not go here.\nThat does not go here.\nThat does not go here.\nTrue\nFalse\nTrue\nFalse\nTrue\nTrue\nFalse\nTrue\nFalse\nFalse\nTrue\nTrue\nFalse\n2\nTrue\nFalse'; test "$code" = 5
+          # Methods as values: of a class, of an object, in a member and in an array.
+          cat > self/calls.ps1 <<'PS'
+          class Counter{
+              [int]$Count
+              [string]$Last
+              [void] Note([object]$what){$this.Count++;if($null -ne $what){$this.Last="noted"}}
+              [void] Tick(){$this.Count=$this.Count+10}
+              [int] Plus([int]$more,[int]$times){return $this.Count+$more*$times}
+          }
+          class Tools{
+              static [int]$Seen
+              static [void] Say(){Write-Host 'said'}
+              static [void] Take([object]$one){[Tools]::Seen=[Tools]::Seen+1}
+              static [int] Add([int]$a,[int]$b){return $a+$b}
+              static [string] Name([long]$n,[string]$t){return "$t $n"}
+              static [void] Fail([string]$why){throw [InvalidOperationException]::new($why)}
+          }
+          class Holder{
+              [Action]$Done
+              [Action[object]]$Clean
+              Holder([Action]$done,[Action[object]]$clean){$this.Done=$done;$this.Clean=$clean}
+          }
+          function Invoke-Twice{
+              [OutputType([int])]
+              param([Func[int,int,int]]$work,[int]$a,[int]$b)
+              return $work.Invoke($work.Invoke($a,$b),$b)
+          }
+          function Start-Calls{
+              [OutputType([int])]
+              param()
+              [Action]$say=[Tools]::Say
+              $say.Invoke()
+              [Counter]$counter=[Counter]::new()
+              [Action]$tick=$counter.Tick
+              $tick.Invoke()
+              $tick.Invoke()
+              Write-Host $counter.Count
+              Write-Host (Invoke-Twice ([Func[int,int,int]][Tools]::Add) 3 4)
+              Write-Host (Invoke-Twice ([Func[int,int,int]]$counter.Plus) 1 2)
+              [Func[long,string,string]]$name=[Tools]::Name
+              Write-Host $name.Invoke(5000000000L,'big')
+              [Holder]$holder=[Holder]::new($null,[Action[object]]$counter.Note)
+              if($null -eq $holder.Done){Write-Host 'nothing to do'}
+              $holder.Clean.Invoke('swept')
+              Write-Host $counter.Last
+              $holder.Clean=[Action[object]][Tools]::Take
+              $holder.Clean.Invoke($counter)
+              Write-Host ([Tools]::Seen)
+              [Action[string]]$fail=[Tools]::Fail
+              try{$fail.Invoke('broken on purpose')}catch{Write-Host 'caught'}
+              [Action[]]$many=[Action[]]@($say,$tick)
+              foreach($one in $many){$one.Invoke()}
+              return $counter.Count
+          }
+          PS
+          echo "Save-Program 'Start-Calls' 'self/calls.ps1' 'self/calls'" | self/fourth/psc
+          code=0; said="$(self/calls)" || code=$?
+          test "$said" = $'said\n20\n11\n64\nbig 5000000000\nnothing to do\nnoted\n1\ncaught\nsaid'; test "$code" = 31
           # When static members get the values they start with: at the first use of a class from outside.
           cat > self/ready.ps1 <<'PS'
           class Log{
