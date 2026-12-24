@@ -47218,7 +47218,12 @@ function Add-Operations{
     }
     if((Add-Contracts $shell $definition $definition.Name $definition.Name 0) -lt 0){return 0}
     [ScriptNode]$at=$definition.Methods
-    while($null -ne $at){$from.Places[$at.From]=[int]$at.Value;$at=$at.Next}
+    while($null -ne $at){
+        $from.Places[$at.From]=[int]$at.Value
+        # A name that nobody can write is shown without its dot.
+        if([int]$at.Name[0] -eq 46){$shell.Functions[[int]$at.Value].Name=$definition.Name+$at.Name}
+        $at=$at.Next
+    }
     return 1
 }
 function Get-MethodFault{
