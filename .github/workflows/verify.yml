@@ -158,6 +158,32 @@ jobs:
           if (!$expected) { throw "Verify stopped somewhere unexpected: $stop" }
           if (!$ran) { throw 'The native program check did not run.' }
 
+  # The Protobuf and Onnx faculties: every byte of a model kept, on models that the test writes itself.
+  onnx:
+    name: ONNX models
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.HEAD }}
+          persist-credentials: false
+
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $archive = Join-Path $env:RUNNER_TEMP 'pwsh.tar.gz'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/powershell-$env:POWERSHELL-linux-x64.tar.gz" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine 'a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb') { throw 'The PowerShell download has the wrong hash.' }
+          $null = New-Item -ItemType Directory $folder; tar -xzf $archive -C $folder; chmod +x "$folder/pwsh"
+          $folder | Out-File $env:GITHUB_PATH -Append
+
+      - name: Build the faculties and read models
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($faculty in 'HandleTable', 'ScriptType', 'Sha256', 'Protobuf', 'Onnx') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory "$env:RUNNER_TEMP/onnx" }
+          ./.github/onnx/Test-Onnx.ps1 -Directory "$env:RUNNER_TEMP/onnx"
+
   guard:
     name: Guard against main
     runs-on: ubuntu-24.04
