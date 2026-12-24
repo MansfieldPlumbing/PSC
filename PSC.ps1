@@ -43142,6 +43142,10 @@ function Convert-Kind{
         if((Test-List $from) -and (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){return Add-Spelled $draft $node $to}
         # Nothing as a value of several members is one with nothing in any of them.
         if((Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)) -and (Test-Struct $to)){return Add-Object $draft $node $to}
+        if((Test-Definition $from) -and ((Test-List $to) -or (Test-Type $to ([ScriptTypeReferenceKind]::Text))) -and $draft.Shell.Core){
+            # The values of a collection of .NET, as an array or as one text.
+            if(Test-Walked (Get-Definition $draft.Shell $from)){return Convert-Kind $draft $node (Add-Members $draft $node $from) $to $what}
+        }
         # Behind [object] stands anything, and the thing itself says what it is.
         if((Test-Object $to) -and -not (Test-Reference $from)){return Add-Box $draft $node $from}
         if((Test-Object $from) -and -not (Test-Reference $to)){
@@ -44427,6 +44431,8 @@ function Add-Output{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$type)
     if($draft.Fault.Length -ne 0 -or (Test-Type $type ([ScriptTypeReferenceKind]::NoReferent))){return 0}
+    # A collection of .NET leaves each of its values.
+    if($null -ne $draft.Shell.Boxes -and -not $draft.Apart -and -not ((Test-Object $type) -and $draft.Plain)){$type=Add-Members $draft $node $type}
     if((Test-List $type) -and $null -eq $draft.Shell.Boxes){if((Test-Unsigned $type.Element) -or (Test-Enum $type.Element) -or (Test-Object $type.Element)){
         # Nobody writes these as an array yet, so each one is a line of its own.
         [int]$base=$draft.Depth
@@ -46699,6 +46705,10 @@ function Add-Left{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$type,[bool]$whole)
     [ScriptTypeReference]$object=New-ClrType 'object'
+    # What goes through a collection hands on each value as it is.
+    [bool]$goes=$false
+    if($null -ne $draft.Own){$goes=$draft.Own.Name -ceq '#each'}
+    if(-not $whole -and -not $goes){$type=Add-Members $draft $node $type}
     $null=Convert-Kind $draft $node $type $object ''
     if($draft.Fault.Length -ne 0){return 0}
     [int]$base=$draft.Depth
@@ -47401,6 +47411,8 @@ function Add-Binary{
             $draft.Depth=$below
             return $gives
         }
+        # Next to an operator a collection of .NET is an array of its values.
+        if(-not ($node.Second.Form -ceq 'None') -and $draft.Shell.Core){$left=Add-Members $draft $node.First $left}
     }
     [bool]$grows=$draft.Wide -and (Test-Number $left) -and ($name -ceq 'add' -or $name -ceq 'sub' -or $name -ceq 'mul')
     if($null -ne $draft.Shell.Boxes){
@@ -49261,6 +49273,14 @@ function Add-Indexed{
     [ScriptTypeReference]$object=New-ClrType 'object'
     if((Test-List $of) -or -not ((Test-Definition $of) -or (Test-Object $of))){return Add-Expression $draft $direct}
     if(Test-Definition $of){
+        if(($node.Second.Form -ceq 'List' -or ($node.Second.Form -ceq 'Binary' -and $node.Second.Name -ceq 'range')) -and (Test-Walked (Get-Definition $draft.Shell $of))){
+            # Several places at once, as in an array.
+            [ScriptNode]$row=New-Held $draft $node.First (Add-Members $draft $node.First (Add-Expression $draft $node.First))
+            $direct.First=$row
+            [ScriptTypeReference]$some=Add-Expression $draft $direct
+            $draft.Depth=$base
+            return $some
+        }
         if($null -eq (Find-Method (Get-Definition $draft.Shell $of) 'Method' 'get_Item' 1)){return Add-Expression $draft $direct}
         # Where there is no such key or place, the answer is nothing.
         [ScriptNode]$ask=New-Node 'Invoke' $node.From $node.Size
@@ -49839,6 +49859,9 @@ function Add-Result{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$type)
     if($draft.Fault.Length -ne 0){return 1}
+    if($draft.Open -and (Test-Definition $type) -and -not ($node.Form -ceq 'GiveBack' -and $node.Name.Length -ne 0)){
+        if(Test-Walked (Get-Definition $draft.Shell $type)){$null=Set-Looser $draft $node '>' 'This leaves values one by one.';return 1}
+    }
     if((Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)) -and $null -eq $draft.Return -and $draft.Open){$null=Set-Looser $draft $node ':' 'This function returns nothing at times.';return 1}
     if((Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)) -and $null -eq $draft.Return){$null=Set-DraftFault $draft $node 'Say what this function returns: [OutputType([string])] in front of param.';return 1}
     if($null -eq $draft.Return -and $draft.Open -and (Test-List $type) -and $node.Name.Length -eq 0){$draft.Return=New-ClrType 'object';if($null -ne $draft.Own){$draft.Own.Return=$draft.Return}}
