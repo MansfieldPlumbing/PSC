@@ -37905,7 +37905,7 @@ function Get-NetNames{
         'Reflection.Metadata.ModuleDefinition','Reflection.Metadata.AssemblyDefinition','Reflection.Metadata.TypeDefinition',
         'Reflection.Metadata.FieldDefinition','Reflection.Metadata.MethodDefinition','Reflection.Metadata.TypeReference',
         'Reflection.Metadata.MemberReference','Reflection.Metadata.InterfaceImplementation','Reflection.Metadata.StandaloneSignature')
-    return $names
+    return ,$names
 }
 function Get-NetClass{
     # The class of this file that stands for a class of .NET, or nothing. All kinds of exception have their own way.
