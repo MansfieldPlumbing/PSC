@@ -12694,6 +12694,562 @@ class PscZipArchive {
         }finally{$writer.Dispose();$stream.Dispose()}
     }
 }
+# APK Signature Scheme v2 (Android 7.0 and later; Pwsh New-SignedApk and
+# Test-SignedApk, MIT): one signer, RSA PKCS#1 v1.5 over SHA-256 (algorithm
+# 0x0103). The signing block sits between the last ZIP entry and the central
+# directory, and the end of central directory record moves to point past it.
+class PscApkSignature {
+    [byte[]]$Bytes
+    [byte[]]$Digest
+    [byte[]]$Certificate
+    [int]$BlockSize
+    [int]$SignatureSize
+}
+class PscApkSigner {
+    static [int] EndOfDirectory([byte[]]$Apk){
+        if($null -eq $Apk -or $Apk.Length -lt 22){throw [ArgumentException]::new('An APK needs an end of central directory record.')}
+        for([int]$i=$Apk.Length-22;$i -ge 0;$i--){
+            if([BitConverter]::ToUInt32($Apk,$i) -eq 0x06054B50u){return $i}
+        }
+        throw [ArgumentException]::new('The archive has no end of central directory record.')
+    }
+    static [byte[]] Slice([byte[]]$Bytes,[int]$At,[int]$Length){
+        if($At -lt 0 -or $Length -lt 0 -or $At+$Length -gt $Bytes.Length){throw [ArgumentOutOfRangeException]::new('Length')}
+        [byte[]]$part=[byte[]]::new($Length);[Array]::Copy($Bytes,$At,$part,0,$Length);return $part
+    }
+    static [byte[]] Prefixed([byte[]]$Bytes){
+        [byte[]]$prefixed=[byte[]]::new(4+$Bytes.Length)
+        [Array]::Copy([BitConverter]::GetBytes([uint]$Bytes.Length),0,$prefixed,0,4)
+        [Array]::Copy($Bytes,0,$prefixed,4,$Bytes.Length)
+        return $prefixed
+    }
+    static [byte[]] Join([byte[][]]$Parts){
+        [int]$length=0
+        for([int]$i=0;$i -lt $Parts.Length;$i++){$length+=$Parts[$i].Length}
+        [byte[]]$joined=[byte[]]::new($length);[int]$at=0
+        for([int]$i=0;$i -lt $Parts.Length;$i++){[Array]::Copy($Parts[$i],0,$joined,$at,$Parts[$i].Length);$at+=$Parts[$i].Length}
+        return $joined
+    }
+    # Every section in 1 MiB chunks, each digested behind 0xA5 and its length;
+    # the chunk digests digested again behind 0x5A and their count.
+    static [byte[]] ContentDigest([byte[][]]$Sections){
+        [int]$chunkSize=1048576;[int]$count=0
+        [Collections.Generic.List[byte]]$digests=[Collections.Generic.List[byte]]::new()
+        for([int]$s=0;$s -lt $Sections.Length;$s++){
+            [byte[]]$section=$Sections[$s]
+            for([int]$at=0;$at -lt $section.Length;$at+=$chunkSize){
+                [int]$length=[Math]::Min($chunkSize,$section.Length-$at)
+                [byte[]]$chunk=[byte[]]::new(5+$length);$chunk[0]=0xA5
+                [Array]::Copy([BitConverter]::GetBytes([uint]$length),0,$chunk,1,4)
+                [Array]::Copy($section,$at,$chunk,5,$length)
+                $digests.AddRange([Security.Cryptography.SHA256]::HashData($chunk))
+                $count++
+            }
+        }
+        [byte[]]$top=[byte[]]::new(5+$digests.Count);$top[0]=0x5A
+        [Array]::Copy([BitConverter]::GetBytes([uint]$count),0,$top,1,4)
+        $digests.CopyTo($top,5)
+        return [Security.Cryptography.SHA256]::HashData($top)
+    }
+    # Certificate is the signer's DER X.509 certificate and Key its RSA private
+    # key. The caller owns both; nothing here reads or writes a key store.
+    static [PscApkSignature] Sign([byte[]]$Apk,[byte[]]$Certificate,[Security.Cryptography.RSA]$Key){
+        if($null -eq $Certificate -or $Certificate.Length -eq 0 -or $null -eq $Key){throw [ArgumentException]::new('A certificate and its RSA key are required.')}
+        [int]$eocdAt=[PscApkSigner]::EndOfDirectory($Apk)
+        [int]$directorySize=[int][BitConverter]::ToUInt32($Apk,$eocdAt+12)
+        [int]$directoryAt=[int][BitConverter]::ToUInt32($Apk,$eocdAt+16)
+        if($directoryAt+$directorySize -ne $eocdAt){throw [ArgumentException]::new('The central directory does not end at its end record.')}
+        if($directoryAt -ge 16 -and [Text.Encoding]::ASCII.GetString($Apk,$directoryAt-16,16) -ceq 'APK Sig Block 42'){throw [ArgumentException]::new('The archive is already signed.')}
+        [byte[]]$contents=[PscApkSigner]::Slice($Apk,0,$directoryAt)
+        [byte[]]$directory=[PscApkSigner]::Slice($Apk,$directoryAt,$directorySize)
+        [byte[]]$eocd=[PscApkSigner]::Slice($Apk,$eocdAt,$Apk.Length-$eocdAt)
+        [byte[]]$digest=[PscApkSigner]::ContentDigest([byte[][]]@($contents,$directory,$eocd))
+        [byte[]]$algorithm=[BitConverter]::GetBytes([uint]0x0103)
+        [byte[]]$digestEntry=[PscApkSigner]::Join([byte[][]]@($algorithm,[PscApkSigner]::Prefixed($digest)))
+        [byte[]]$signedData=[PscApkSigner]::Join([byte[][]]@(
+            [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($digestEntry)),
+            [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($Certificate)),
+            [PscApkSigner]::Prefixed([byte[]]::new(0))))
+        [byte[]]$signature=$Key.SignData($signedData,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        [byte[]]$signatureEntry=[PscApkSigner]::Join([byte[][]]@($algorithm,[PscApkSigner]::Prefixed($signature)))
+        [byte[]]$signer=[PscApkSigner]::Join([byte[][]]@(
+            [PscApkSigner]::Prefixed($signedData),
+            [PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($signatureEntry)),
+            [PscApkSigner]::Prefixed($Key.ExportSubjectPublicKeyInfo())))
+        [byte[]]$signers=[PscApkSigner]::Prefixed([PscApkSigner]::Prefixed($signer))
+        [byte[]]$pair=[PscApkSigner]::Join([byte[][]]@([BitConverter]::GetBytes([ulong](4+$signers.Length)),[BitConverter]::GetBytes([uint]0x7109871A),$signers))
+        [byte[]]$size=[BitConverter]::GetBytes([ulong]($pair.Length+24))
+        [byte[]]$block=[PscApkSigner]::Join([byte[][]]@($size,$pair,$size,[Text.Encoding]::ASCII.GetBytes('APK Sig Block 42')))
+        [byte[]]$moved=[byte[]]$eocd.Clone()
+        [Array]::Copy([BitConverter]::GetBytes([uint]($directoryAt+$block.Length)),0,$moved,16,4)
+        [PscApkSignature]$result=[PscApkSignature]::new()
+        $result.Bytes=[PscApkSigner]::Join([byte[][]]@($contents,$block,$directory,$moved))
+        $result.Digest=$digest;$result.Certificate=$Certificate;$result.BlockSize=$block.Length;$result.SignatureSize=$signature.Length
+        return $result
+    }
+    # Reads the v2 block back as the platform verifier does: the block is found
+    # by its magic before the central directory, the digest is recomputed with
+    # the end record pointing at the block, and the signature is checked with
+    # the public key the signer carries, which must be its certificate's key.
+    static [PscApkSignature] Verify([byte[]]$Apk){
+        [int]$eocdAt=[PscApkSigner]::EndOfDirectory($Apk)
+        [int]$directorySize=[int][BitConverter]::ToUInt32($Apk,$eocdAt+12)
+        [int]$directoryAt=[int][BitConverter]::ToUInt32($Apk,$eocdAt+16)
+        if($directoryAt -lt 32 -or [Text.Encoding]::ASCII.GetString($Apk,$directoryAt-16,16) -cne 'APK Sig Block 42'){throw [ArgumentException]::new('No APK signing block precedes the central directory.')}
+        [long]$blockSize=[long][BitConverter]::ToUInt64($Apk,$directoryAt-24)
+        [long]$blockAt=$directoryAt-($blockSize+8)
+        if($blockAt -lt 0 -or [long][BitConverter]::ToUInt64($Apk,[int]$blockAt) -ne $blockSize){throw [ArgumentException]::new('The signing block sizes disagree.')}
+        [int]$cursor=[int]$blockAt+8;[int]$pairsEnd=$directoryAt-24
+        [int]$signersAt=-1;[int]$signersLength=0
+        while($cursor -lt $pairsEnd){
+            [long]$pairLength=[long][BitConverter]::ToUInt64($Apk,$cursor)
+            if($pairLength -lt 4 -or $cursor+8+$pairLength -gt $pairsEnd){throw [ArgumentException]::new('A signing block pair runs past the block.')}
+            if([BitConverter]::ToUInt32($Apk,$cursor+8) -eq 0x7109871Au){$signersAt=$cursor+12;$signersLength=[int]$pairLength-4}
+            $cursor+=8+[int]$pairLength
+        }
+        if($signersAt -lt 0){throw [ArgumentException]::new('The signing block carries no v2 signature.')}
+        [byte[]]$signers=[PscApkSigner]::Slice($Apk,$signersAt,$signersLength)
+        [int]$at=4
+        [int]$signerLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [int]$signerEnd=$at+$signerLength
+        if([int][BitConverter]::ToUInt32($signers,0)+4 -ne $signers.Length -or $signerEnd -ne $signers.Length){throw [ArgumentException]::new('Exactly one signer is admitted.')}
+        [int]$signedLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [byte[]]$signedData=[PscApkSigner]::Slice($signers,$at,$signedLength);$at+=$signedLength
+        [int]$signaturesLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [int]$signaturesEnd=$at+$signaturesLength
+        $at+=4
+        if([BitConverter]::ToUInt32($signers,$at) -ne 0x0103u){throw [ArgumentException]::new('Only RSA PKCS#1 v1.5 with SHA-256 is admitted.')}
+        $at+=4
+        [int]$signatureLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [byte[]]$signature=[PscApkSigner]::Slice($signers,$at,$signatureLength)
+        $at=$signaturesEnd
+        [int]$keyLength=[int][BitConverter]::ToUInt32($signers,$at);$at+=4
+        [byte[]]$publicKey=[PscApkSigner]::Slice($signers,$at,$keyLength)
+        # Signed data: digests, certificates, additional attributes.
+        [int]$d=4
+        [int]$digestsEnd=4+[int][BitConverter]::ToUInt32($signedData,0)
+        $d+=4
+        if([BitConverter]::ToUInt32($signedData,$d) -ne 0x0103u){throw [ArgumentException]::new('The signed digest is not SHA-256.')}
+        $d+=4
+        [int]$digestLength=[int][BitConverter]::ToUInt32($signedData,$d);$d+=4
+        [byte[]]$embedded=[PscApkSigner]::Slice($signedData,$d,$digestLength)
+        $d=$digestsEnd+4
+        [int]$certificateLength=[int][BitConverter]::ToUInt32($signedData,$d);$d+=4
+        [byte[]]$certificate=[PscApkSigner]::Slice($signedData,$d,$certificateLength)
+        [Security.Cryptography.X509Certificates.X509Certificate2]$x509=[Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadCertificate($certificate)
+        try{
+            if([Convert]::ToHexString($x509.PublicKey.ExportSubjectPublicKeyInfo()) -cne [Convert]::ToHexString($publicKey)){throw [ArgumentException]::new('The signer key is not its certificate key.')}
+            [Security.Cryptography.RSA]$rsa=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($x509)
+            if($null -eq $rsa -or !$rsa.VerifyData($signedData,$signature,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)){throw [ArgumentException]::new('The signature does not verify.')}
+        }finally{$x509.Dispose()}
+        [byte[]]$contents=[PscApkSigner]::Slice($Apk,0,[int]$blockAt)
+        [byte[]]$directory=[PscApkSigner]::Slice($Apk,$directoryAt,$directorySize)
+        [byte[]]$eocd=[PscApkSigner]::Slice($Apk,$eocdAt,$Apk.Length-$eocdAt)
+        [Array]::Copy([BitConverter]::GetBytes([uint]$blockAt),0,$eocd,16,4)
+        [byte[]]$digest=[PscApkSigner]::ContentDigest([byte[][]]@($contents,$directory,$eocd))
+        if([Convert]::ToHexString($digest) -cne [Convert]::ToHexString($embedded)){throw [ArgumentException]::new('The archive does not match its signed digest.')}
+        [PscApkSignature]$result=[PscApkSignature]::new()
+        $result.Bytes=$Apk;$result.Digest=$digest;$result.Certificate=$certificate;$result.BlockSize=[int]$blockSize+8;$result.SignatureSize=$signature.Length
+        return $result
+    }
+}
+# Android binary XML (ResourceTypes.h; Pwsh New-BinaryAxmlManifest and
+# New-LauncherDrawableAxml, MIT): an RES_XML_TYPE document holding a UTF-16
+# string pool, a resource map, then namespace and element chunks. The caller
+# chooses the strings, their order and the resource ids; a name is the index
+# of its last occurrence in the pool.
+class PscAxmlAttribute {
+    [string]$Namespace
+    [string]$Name
+    [string]$Text
+    [byte]$Type
+    [uint]$Data
+    static [PscAxmlAttribute] Typed([string]$Namespace,[string]$Name,[byte]$Type,[uint]$Data){
+        [PscAxmlAttribute]$a=[PscAxmlAttribute]::new();$a.Namespace=$Namespace;$a.Name=$Name;$a.Type=$Type;$a.Data=$Data;return $a
+    }
+    # TYPE_STRING: the raw value and the data both name the string.
+    static [PscAxmlAttribute] String([string]$Namespace,[string]$Name,[string]$Value){
+        if($null -eq $Value){throw [ArgumentNullException]::new('Value')}
+        [PscAxmlAttribute]$a=[PscAxmlAttribute]::new();$a.Namespace=$Namespace;$a.Name=$Name;$a.Text=$Value;$a.Type=3;return $a
+    }
+}
+enum PscAxmlNodeKind { StartNamespace; EndNamespace; StartElement; EndElement }
+class PscAxmlNode {
+    [PscAxmlNodeKind]$Kind
+    [uint]$Line
+    [string]$Prefix
+    [string]$Uri
+    [string]$Name
+    [PscAxmlAttribute[]]$Attributes
+    static [PscAxmlNode] Namespace([PscAxmlNodeKind]$Kind,[string]$Prefix,[string]$Uri,[uint]$Line){
+        if($Kind -ne [PscAxmlNodeKind]::StartNamespace -and $Kind -ne [PscAxmlNodeKind]::EndNamespace){throw [ArgumentException]::new('Kind')}
+        [PscAxmlNode]$n=[PscAxmlNode]::new();$n.Kind=$Kind;$n.Prefix=$Prefix;$n.Uri=$Uri;$n.Line=$Line;return $n
+    }
+    static [PscAxmlNode] Start([string]$Name,[uint]$Line,[PscAxmlAttribute[]]$List){
+        [PscAxmlNode]$n=[PscAxmlNode]::new();$n.Kind=[PscAxmlNodeKind]::StartElement;$n.Name=$Name;$n.Line=$Line
+        if($null -eq $List){$List=[PscAxmlAttribute[]]::new(0)}
+        $n.Attributes=$List;return $n
+    }
+    static [PscAxmlNode] End([string]$Name,[uint]$Line){
+        [PscAxmlNode]$n=[PscAxmlNode]::new();$n.Kind=[PscAxmlNodeKind]::EndElement;$n.Name=$Name;$n.Line=$Line;return $n
+    }
+}
+class PscAxmlDocument {
+    # ResStringPool_header: UTF-16, no styles, padded to 4 bytes.
+    static [byte[]] StringPool([string[]]$Strings){
+        if($null -eq $Strings){throw [ArgumentNullException]::new('Strings')}
+        [Collections.Generic.List[byte]]$data=[Collections.Generic.List[byte]]::new()
+        [uint[]]$offsets=[uint[]]::new($Strings.Length)
+        for([int]$i=0;$i -lt $Strings.Length;$i++){
+            [string]$s=$Strings[$i]
+            if($s.Length -gt 0x7FFF){throw [ArgumentOutOfRangeException]::new('Strings')}
+            $offsets[$i]=[uint]$data.Count
+            $data.AddRange([BitConverter]::GetBytes([ushort]$s.Length))
+            $data.AddRange([Text.Encoding]::Unicode.GetBytes($s))
+            $data.Add(0);$data.Add(0)
+        }
+        while(($data.Count%4) -ne 0){$data.Add(0)}
+        [int]$start=28+4*$Strings.Length
+        [Collections.Generic.List[byte]]$chunk=[Collections.Generic.List[byte]]::new()
+        $chunk.AddRange([BitConverter]::GetBytes([ushort]1));$chunk.AddRange([BitConverter]::GetBytes([ushort]28))
+        $chunk.AddRange([BitConverter]::GetBytes([uint]($start+$data.Count)));$chunk.AddRange([BitConverter]::GetBytes([uint]$Strings.Length))
+        $chunk.AddRange([BitConverter]::GetBytes([uint]0));$chunk.AddRange([BitConverter]::GetBytes([uint]0))
+        $chunk.AddRange([BitConverter]::GetBytes([uint]$start));$chunk.AddRange([BitConverter]::GetBytes([uint]0))
+        for([int]$i=0;$i -lt $offsets.Length;$i++){$chunk.AddRange([BitConverter]::GetBytes($offsets[$i]))}
+        $chunk.AddRange($data)
+        return $chunk.ToArray()
+    }
+    static [int] Index([Collections.Generic.Dictionary[string,int]]$Pool,[string]$Value){
+        # PowerShell passes `$null to a string parameter as ''; both mean none.
+        if([string]::IsNullOrEmpty($Value)){return -1}
+        [int]$at=0
+        if(!$Pool.TryGetValue($Value,[ref]$at)){throw [ArgumentException]::new("'$Value' is not in the string pool.")}
+        return $at
+    }
+    static [byte[]] Write([string[]]$Strings,[uint[]]$ResourceIds,[PscAxmlNode[]]$Nodes){
+        if($null -eq $ResourceIds){$ResourceIds=[uint[]]::new(0)}
+        if($null -eq $Nodes -or $Nodes.Length -eq 0){throw [ArgumentException]::new('A document needs nodes.')}
+        [Collections.Generic.Dictionary[string,int]]$pool=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $Strings.Length;$i++){$pool[$Strings[$i]]=$i}
+        [byte[]]$poolChunk=[PscAxmlDocument]::StringPool($Strings)
+        [Collections.Generic.List[byte]]$b=[Collections.Generic.List[byte]]::new()
+        $b.AddRange([BitConverter]::GetBytes([ushort]0x0180));$b.AddRange([BitConverter]::GetBytes([ushort]8))
+        $b.AddRange([BitConverter]::GetBytes([uint](8+4*$ResourceIds.Length)))
+        for([int]$i=0;$i -lt $ResourceIds.Length;$i++){$b.AddRange([BitConverter]::GetBytes($ResourceIds[$i]))}
+        for([int]$i=0;$i -lt $Nodes.Length;$i++){
+            [PscAxmlNode]$n=$Nodes[$i]
+            if($n.Kind -eq [PscAxmlNodeKind]::StartNamespace -or $n.Kind -eq [PscAxmlNodeKind]::EndNamespace){
+                [ushort]$type=0x0100
+                if($n.Kind -eq [PscAxmlNodeKind]::EndNamespace){$type=0x0101}
+                $b.AddRange([BitConverter]::GetBytes($type));$b.AddRange([BitConverter]::GetBytes([ushort]16));$b.AddRange([BitConverter]::GetBytes([uint]24))
+                $b.AddRange([BitConverter]::GetBytes($n.Line));$b.AddRange([BitConverter]::GetBytes([uint]0xFFFFFFFFu))
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Prefix)))
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Uri)))
+                continue
+            }
+            if($n.Kind -eq [PscAxmlNodeKind]::EndElement){
+                $b.AddRange([BitConverter]::GetBytes([ushort]0x0103));$b.AddRange([BitConverter]::GetBytes([ushort]16));$b.AddRange([BitConverter]::GetBytes([uint]24))
+                $b.AddRange([BitConverter]::GetBytes($n.Line));$b.AddRange([BitConverter]::GetBytes([uint]0xFFFFFFFFu))
+                $b.AddRange([BitConverter]::GetBytes([int]-1));$b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Name)))
+                continue
+            }
+            [int]$count=$n.Attributes.Length
+            $b.AddRange([BitConverter]::GetBytes([ushort]0x0102));$b.AddRange([BitConverter]::GetBytes([ushort]16));$b.AddRange([BitConverter]::GetBytes([uint](36+20*$count)))
+            $b.AddRange([BitConverter]::GetBytes($n.Line));$b.AddRange([BitConverter]::GetBytes([uint]0xFFFFFFFFu))
+            $b.AddRange([BitConverter]::GetBytes([int]-1));$b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$n.Name)))
+            $b.AddRange([BitConverter]::GetBytes([ushort]20));$b.AddRange([BitConverter]::GetBytes([ushort]20));$b.AddRange([BitConverter]::GetBytes([ushort]$count))
+            $b.AddRange([BitConverter]::GetBytes([ushort]0));$b.AddRange([BitConverter]::GetBytes([ushort]0));$b.AddRange([BitConverter]::GetBytes([ushort]0))
+            for([int]$k=0;$k -lt $count;$k++){
+                [PscAxmlAttribute]$a=$n.Attributes[$k]
+                [int]$raw=-1;[uint]$data=$a.Data
+                if($null -ne $a.Text){$raw=[PscAxmlDocument]::Index($pool,$a.Text);$data=[uint]$raw}
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$a.Namespace)))
+                $b.AddRange([BitConverter]::GetBytes([int][PscAxmlDocument]::Index($pool,$a.Name)))
+                $b.AddRange([BitConverter]::GetBytes($raw))
+                $b.AddRange([BitConverter]::GetBytes([ushort]8));$b.Add(0);$b.Add($a.Type)
+                $b.AddRange([BitConverter]::GetBytes($data))
+            }
+        }
+        [Collections.Generic.List[byte]]$document=[Collections.Generic.List[byte]]::new()
+        $document.AddRange([BitConverter]::GetBytes([ushort]0x0003));$document.AddRange([BitConverter]::GetBytes([ushort]8))
+        $document.AddRange([BitConverter]::GetBytes([uint](8+$poolChunk.Length+$b.Count)))
+        $document.AddRange($poolChunk);$document.AddRange($b)
+        return $document.ToArray()
+    }
+}
+# Dalvik executable for one class (dex 039; Pwsh New-JavaPeerDex and
+# ConvertTo-DexImage, MIT). A pool collects strings, types, prototypes and
+# method references and sorts them as the format requires, so the caller can
+# encode instructions against final indices before the image is written.
+class PscDexProto {
+    [string]$Shorty
+    [string]$Return
+    [string[]]$Parameters
+    static [PscDexProto] Create([string]$Shorty,[string]$Return,[string[]]$Types){
+        if($null -eq $Types){$Types=[string[]]::new(0)}
+        [PscDexProto]$p=[PscDexProto]::new();$p.Shorty=$Shorty;$p.Return=$Return;$p.Parameters=$Types;return $p
+    }
+    [string] Key(){return $this.Return+'('+[string]::Join(',',$this.Parameters)+')'}
+    # The same prototype as JNI's RegisterNatives and GetMethodID spell it.
+    [string] Descriptor(){return '('+[string]::Join('',$this.Parameters)+')'+$this.Return}
+}
+class PscDexMethodRef {
+    [string]$Class
+    [string]$Name
+    [PscDexProto]$Proto
+    static [PscDexMethodRef] Create([string]$Class,[string]$Name,[PscDexProto]$Proto){
+        [PscDexMethodRef]$m=[PscDexMethodRef]::new();$m.Class=$Class;$m.Name=$Name;$m.Proto=$Proto;return $m
+    }
+    [string] Key(){return $this.Class+'->'+$this.Name+$this.Proto.Key()}
+}
+class PscDexCode {
+    [ushort]$Registers
+    [ushort]$Ins
+    [ushort]$Outs
+    [byte[]]$Insns
+    static [PscDexCode] Create([ushort]$Registers,[ushort]$Ins,[ushort]$Outs,[byte[]]$Insns){
+        if($null -eq $Insns -or ($Insns.Length%2) -ne 0){throw [ArgumentException]::new('Dalvik code is whole 16-bit units.')}
+        [PscDexCode]$c=[PscDexCode]::new();$c.Registers=$Registers;$c.Ins=$Ins;$c.Outs=$Outs;$c.Insns=$Insns;return $c
+    }
+}
+class PscDexClassMethod {
+    [PscDexMethodRef]$Method
+    [uint]$AccessFlags
+    [bool]$Direct
+    [PscDexCode]$Code
+    static [PscDexClassMethod] Create([PscDexMethodRef]$Method,[uint]$AccessFlags,[bool]$Direct,[PscDexCode]$Code){
+        [PscDexClassMethod]$m=[PscDexClassMethod]::new();$m.Method=$Method;$m.AccessFlags=$AccessFlags;$m.Direct=$Direct;$m.Code=$Code;return $m
+    }
+}
+class PscDexPool {
+    [Collections.Generic.Dictionary[string,int]]$StringSet=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    [Collections.Generic.Dictionary[string,int]]$TypeSet=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    [Collections.Generic.List[PscDexProto]]$Protos=[Collections.Generic.List[PscDexProto]]::new()
+    [Collections.Generic.List[PscDexMethodRef]]$Methods=[Collections.Generic.List[PscDexMethodRef]]::new()
+    [string[]]$SortedStrings
+    [string[]]$SortedTypes
+    [PscDexProto[]]$SortedProtos
+    [PscDexMethodRef[]]$SortedMethods
+    [Collections.Generic.Dictionary[string,int]]$StringAt
+    [Collections.Generic.Dictionary[string,int]]$TypeAt
+    [Collections.Generic.Dictionary[string,int]]$ProtoAt
+    [Collections.Generic.Dictionary[string,int]]$MethodAt
+    [void] Open(){if($null -ne $this.SortedStrings){throw [InvalidOperationException]::new('The pool is sealed.')}}
+    [void] AddString([string]$Value){$this.Open();$null=$this.StringSet.TryAdd($Value,0)}
+    [void] AddType([string]$Descriptor){$this.Open();$null=$this.TypeSet.TryAdd($Descriptor,0);$this.AddString($Descriptor)}
+    [void] AddProto([PscDexProto]$Proto){
+        $this.Open()
+        for([int]$i=0;$i -lt $this.Protos.Count;$i++){if($this.Protos[$i].Key() -ceq $Proto.Key()){return}}
+        $this.Protos.Add($Proto);$this.AddString($Proto.Shorty);$this.AddType($Proto.Return)
+        for([int]$i=0;$i -lt $Proto.Parameters.Length;$i++){$this.AddType($Proto.Parameters[$i])}
+    }
+    [void] AddMethod([PscDexMethodRef]$Method){
+        $this.Open()
+        for([int]$i=0;$i -lt $this.Methods.Count;$i++){if($this.Methods[$i].Key() -ceq $Method.Key()){return}}
+        $this.Methods.Add($Method);$this.AddType($Method.Class);$this.AddString($Method.Name);$this.AddProto($Method.Proto)
+    }
+    # -1, 0 or 1 for two type lists: element by element, a prefix first.
+    [int] CompareTypes([string[]]$A,[string[]]$B){
+        [int]$n=[Math]::Min($A.Length,$B.Length)
+        for([int]$i=0;$i -lt $n;$i++){
+            [int]$c=$this.TypeAt[$A[$i]].CompareTo($this.TypeAt[$B[$i]])
+            if($c -ne 0){return $c}
+        }
+        return $A.Length.CompareTo($B.Length)
+    }
+    [void] Seal(){
+        $this.Open()
+        [string[]]$strings=[string[]]::new($this.StringSet.Count);$this.StringSet.Keys.CopyTo($strings,0)
+        [Array]::Sort($strings,[StringComparer]::Ordinal)
+        $this.StringAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $strings.Length;$i++){$this.StringAt.Add($strings[$i],$i)}
+        # Types follow their descriptors' string order.
+        [string[]]$types=[string[]]::new($this.TypeSet.Count);$this.TypeSet.Keys.CopyTo($types,0)
+        [Array]::Sort($types,[StringComparer]::Ordinal)
+        $this.TypeAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $types.Length;$i++){$this.TypeAt.Add($types[$i],$i)}
+        [PscDexProto[]]$protoOrder=$this.Protos.ToArray()
+        for([int]$i=1;$i -lt $protoOrder.Length;$i++){
+            [PscDexProto]$p=$protoOrder[$i];[int]$j=$i-1
+            while($j -ge 0){
+                [int]$c=$this.TypeAt[$protoOrder[$j].Return].CompareTo($this.TypeAt[$p.Return])
+                if($c -eq 0){$c=$this.CompareTypes($protoOrder[$j].Parameters,$p.Parameters)}
+                if($c -le 0){break}
+                $protoOrder[$j+1]=$protoOrder[$j];$j--
+            }
+            $protoOrder[$j+1]=$p
+        }
+        $this.ProtoAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $protoOrder.Length;$i++){$this.ProtoAt.Add($protoOrder[$i].Key(),$i)}
+        [PscDexMethodRef[]]$methodOrder=$this.Methods.ToArray()
+        for([int]$i=1;$i -lt $methodOrder.Length;$i++){
+            [PscDexMethodRef]$m=$methodOrder[$i];[int]$j=$i-1
+            while($j -ge 0){
+                [PscDexMethodRef]$o=$methodOrder[$j]
+                [int]$c=$this.TypeAt[$o.Class].CompareTo($this.TypeAt[$m.Class])
+                if($c -eq 0){$c=$this.StringAt[$o.Name].CompareTo($this.StringAt[$m.Name])}
+                if($c -eq 0){$c=$this.ProtoAt[$o.Proto.Key()].CompareTo($this.ProtoAt[$m.Proto.Key()])}
+                if($c -le 0){break}
+                $methodOrder[$j+1]=$methodOrder[$j];$j--
+            }
+            $methodOrder[$j+1]=$m
+        }
+        $this.MethodAt=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        for([int]$i=0;$i -lt $methodOrder.Length;$i++){$this.MethodAt.Add($methodOrder[$i].Key(),$i)}
+        $this.SortedTypes=$types;$this.SortedProtos=$protoOrder;$this.SortedMethods=$methodOrder
+        $this.SortedStrings=$strings
+    }
+    [int] StringIndex([string]$Value){return $this.StringAt[$Value]}
+    [int] TypeIndex([string]$Descriptor){return $this.TypeAt[$Descriptor]}
+    [int] MethodIndex([PscDexMethodRef]$Method){return $this.MethodAt[$Method.Key()]}
+}
+class PscDexImage {
+    static [void] U16([Collections.Generic.List[byte]]$B,[int]$Value){$B.Add([byte]($Value -band 0xFF));$B.Add([byte](($Value -shr 8) -band 0xFF))}
+    static [void] U32([Collections.Generic.List[byte]]$B,[long]$Value){for([int]$i=0;$i -lt 4;$i++){$B.Add([byte](($Value -shr (8*$i)) -band 0xFF))}}
+    static [void] Uleb([Collections.Generic.List[byte]]$B,[long]$Value){
+        if($Value -lt 0){throw [ArgumentOutOfRangeException]::new('Value')}
+        do{[byte]$next=[byte]($Value -band 0x7F);$Value=$Value -shr 7;if($Value -ne 0){$next=$next -bor 0x80};$B.Add($next)}while($Value -ne 0)
+    }
+    static [int] Align([Collections.Generic.List[byte]]$B,[int]$Base,[int]$Boundary){
+        while((($Base+$B.Count)%$Boundary) -ne 0){$B.Add(0)}
+        return $Base+$B.Count
+    }
+    static [uint] Adler32([byte[]]$Bytes,[int]$At,[int]$Count){
+        [uint]$a=1;[uint]$s=0
+        for([int]$i=$At;$i -lt $At+$Count;$i++){$a=($a+$Bytes[$i])%65521u;$s=($s+$a)%65521u}
+        return ($s -shl 16) -bor $a
+    }
+    # One class: Self extends Super and implements Interfaces. Methods are the
+    # class's own; code items are written in their order, class data sorts
+    # them by method index, direct methods first.
+    static [byte[]] Write([PscDexPool]$Pool,[string]$Self,[uint]$ClassFlags,[string]$Super,[string[]]$Interfaces,[PscDexClassMethod[]]$Methods){
+        if($null -eq $Pool.SortedStrings){throw [InvalidOperationException]::new('Seal the pool before writing.')}
+        if($null -eq $Interfaces){$Interfaces=[string[]]::new(0)}
+        [int]$stringCount=$Pool.SortedStrings.Length;[int]$typeCount=$Pool.SortedTypes.Length
+        [int]$protoCount=$Pool.SortedProtos.Length;[int]$methodCount=$Pool.SortedMethods.Length
+        [int]$headerSize=112;[int]$stringIds=$headerSize;[int]$typeIds=$stringIds+4*$stringCount
+        [int]$protoIds=$typeIds+4*$typeCount;[int]$methodIds=$protoIds+12*$protoCount
+        [int]$classDefs=$methodIds+8*$methodCount;[int]$dataAt=$classDefs+32
+        [Collections.Generic.List[byte]]$d=[Collections.Generic.List[byte]]::new()
+        [Collections.Generic.Dictionary[string,int]]$lists=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        [int]$listCount=0;[int]$firstList=0
+        for([int]$i=0;$i -lt $protoCount;$i++){
+            [PscDexProto]$p=$Pool.SortedProtos[$i]
+            if($p.Parameters.Length -eq 0){continue}
+            [string]$key=[string]::Join(',',$p.Parameters)
+            if($lists.ContainsKey($key)){continue}
+            [int]$at=[PscDexImage]::Align($d,$dataAt,4)
+            if($listCount -eq 0){$firstList=$at}
+            [PscDexImage]::U32($d,$p.Parameters.Length)
+            for([int]$k=0;$k -lt $p.Parameters.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($p.Parameters[$k]))}
+            $lists.Add($key,$at);$listCount++
+        }
+        [int]$interfacesAt=0
+        if($Interfaces.Length -gt 0){
+            $interfacesAt=[PscDexImage]::Align($d,$dataAt,4)
+            if($listCount -eq 0){$firstList=$interfacesAt}
+            [PscDexImage]::U32($d,$Interfaces.Length)
+            for([int]$k=0;$k -lt $Interfaces.Length;$k++){[PscDexImage]::U16($d,$Pool.TypeIndex($Interfaces[$k]))}
+            $listCount++
+        }
+        [int[]]$stringData=[int[]]::new($stringCount)
+        for([int]$i=0;$i -lt $stringCount;$i++){
+            $stringData[$i]=$dataAt+$d.Count
+            [string]$value=$Pool.SortedStrings[$i]
+            [PscDexImage]::Uleb($d,$value.Length)
+            $d.AddRange([Text.Encoding]::UTF8.GetBytes($value));$d.Add(0)
+        }
+        [int[]]$codeAt=[int[]]::new($Methods.Length);[int]$codeCount=0;[int]$firstCode=0
+        for([int]$i=0;$i -lt $Methods.Length;$i++){
+            [PscDexCode]$c=$Methods[$i].Code
+            if($null -eq $c){continue}
+            [int]$at=[PscDexImage]::Align($d,$dataAt,4)
+            if($codeCount -eq 0){$firstCode=$at}
+            [PscDexImage]::U16($d,$c.Registers);[PscDexImage]::U16($d,$c.Ins);[PscDexImage]::U16($d,$c.Outs)
+            [PscDexImage]::U16($d,0);[PscDexImage]::U32($d,0);[PscDexImage]::U32($d,$c.Insns.Length -shr 1)
+            $d.AddRange($c.Insns)
+            $codeAt[$i]=$at;$codeCount++
+        }
+        [int]$classData=$dataAt+$d.Count
+        [Collections.Generic.List[int]]$direct=[Collections.Generic.List[int]]::new()
+        [Collections.Generic.List[int]]$virtual=[Collections.Generic.List[int]]::new()
+        for([int]$i=0;$i -lt $Methods.Length;$i++){
+            if($Methods[$i].Method.Class -cne $Self){throw [ArgumentException]::new('A class method must belong to the class.')}
+            if($Methods[$i].Direct){$direct.Add($i)}else{$virtual.Add($i)}
+        }
+        [PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,0);[PscDexImage]::Uleb($d,$direct.Count);[PscDexImage]::Uleb($d,$virtual.Count)
+        for([int]$g=0;$g -lt 2;$g++){
+            [Collections.Generic.List[int]]$group=$direct
+            if($g -eq 1){$group=$virtual}
+            [int[]]$order=$group.ToArray()
+            for([int]$i=1;$i -lt $order.Length;$i++){
+                [int]$v=$order[$i];[int]$j=$i-1
+                while($j -ge 0 -and $Pool.MethodIndex($Methods[$order[$j]].Method) -gt $Pool.MethodIndex($Methods[$v].Method)){$order[$j+1]=$order[$j];$j--}
+                $order[$j+1]=$v
+            }
+            [int]$previous=0
+            for([int]$i=0;$i -lt $order.Length;$i++){
+                [PscDexClassMethod]$m=$Methods[$order[$i]]
+                [int]$index=$Pool.MethodIndex($m.Method)
+                [PscDexImage]::Uleb($d,$index-$previous);$previous=$index
+                [PscDexImage]::Uleb($d,$m.AccessFlags)
+                [int]$code=0
+                if($null -ne $m.Code){$code=$codeAt[$order[$i]]}
+                [PscDexImage]::Uleb($d,$code)
+            }
+        }
+        [int]$mapAt=[PscDexImage]::Align($d,$dataAt,4)
+        [Collections.Generic.List[long[]]]$map=[Collections.Generic.List[long[]]]::new()
+        $map.Add([long[]]@(0x0000,1,0));$map.Add([long[]]@(0x0001,$stringCount,$stringIds));$map.Add([long[]]@(0x0002,$typeCount,$typeIds))
+        $map.Add([long[]]@(0x0003,$protoCount,$protoIds));$map.Add([long[]]@(0x0005,$methodCount,$methodIds));$map.Add([long[]]@(0x0006,1,$classDefs))
+        $map.Add([long[]]@(0x2002,$stringCount,$stringData[0]))
+        if($codeCount -gt 0){$map.Add([long[]]@(0x2001,$codeCount,$firstCode))}
+        $map.Add([long[]]@(0x2000,1,$classData));$map.Add([long[]]@(0x1000,1,$mapAt))
+        if($listCount -gt 0){$map.Add([long[]]@(0x1001,$listCount,$firstList))}
+        [long[][]]$entries=$map.ToArray()
+        for([int]$i=1;$i -lt $entries.Length;$i++){
+            [long[]]$e=$entries[$i];[int]$j=$i-1
+            while($j -ge 0 -and $entries[$j][2] -gt $e[2]){$entries[$j+1]=$entries[$j];$j--}
+            $entries[$j+1]=$e
+        }
+        [PscDexImage]::U32($d,$entries.Length)
+        for([int]$i=0;$i -lt $entries.Length;$i++){
+            [PscDexImage]::U16($d,[int]$entries[$i][0]);[PscDexImage]::U16($d,0);[PscDexImage]::U32($d,$entries[$i][1]);[PscDexImage]::U32($d,$entries[$i][2])
+        }
+        [Collections.Generic.List[byte]]$h=[Collections.Generic.List[byte]]::new()
+        $h.AddRange([byte[]]@(0x64,0x65,0x78,0x0A,0x30,0x33,0x39,0x00))
+        [PscDexImage]::U32($h,0);$h.AddRange([byte[]]::new(20))
+        [PscDexImage]::U32($h,$dataAt+$d.Count);[PscDexImage]::U32($h,$headerSize);[PscDexImage]::U32($h,0x12345678)
+        [PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,$mapAt)
+        [PscDexImage]::U32($h,$stringCount);[PscDexImage]::U32($h,$stringIds);[PscDexImage]::U32($h,$typeCount);[PscDexImage]::U32($h,$typeIds)
+        [PscDexImage]::U32($h,$protoCount);[PscDexImage]::U32($h,$protoIds);[PscDexImage]::U32($h,0);[PscDexImage]::U32($h,0)
+        [PscDexImage]::U32($h,$methodCount);[PscDexImage]::U32($h,$methodIds);[PscDexImage]::U32($h,1);[PscDexImage]::U32($h,$classDefs)
+        [PscDexImage]::U32($h,$d.Count);[PscDexImage]::U32($h,$dataAt)
+        for([int]$i=0;$i -lt $stringCount;$i++){[PscDexImage]::U32($h,$stringData[$i])}
+        for([int]$i=0;$i -lt $typeCount;$i++){[PscDexImage]::U32($h,$Pool.StringIndex($Pool.SortedTypes[$i]))}
+        for([int]$i=0;$i -lt $protoCount;$i++){
+            [PscDexProto]$p=$Pool.SortedProtos[$i]
+            [PscDexImage]::U32($h,$Pool.StringIndex($p.Shorty));[PscDexImage]::U32($h,$Pool.TypeIndex($p.Return))
+            [int]$list=0
+            if($p.Parameters.Length -gt 0){$list=$lists[[string]::Join(',',$p.Parameters)]}
+            [PscDexImage]::U32($h,$list)
+        }
+        for([int]$i=0;$i -lt $methodCount;$i++){
+            [PscDexMethodRef]$ref=$Pool.SortedMethods[$i]
+            [PscDexImage]::U16($h,$Pool.TypeIndex($ref.Class));[PscDexImage]::U16($h,$Pool.ProtoAt[$ref.Proto.Key()]);[PscDexImage]::U32($h,$Pool.StringIndex($ref.Name))
+        }
+        [PscDexImage]::U32($h,$Pool.TypeIndex($Self));[PscDexImage]::U32($h,$ClassFlags);[PscDexImage]::U32($h,$Pool.TypeIndex($Super))
+        [PscDexImage]::U32($h,$interfacesAt);[PscDexImage]::U32($h,0xFFFFFFFFL);[PscDexImage]::U32($h,0)
+        [PscDexImage]::U32($h,$classData);[PscDexImage]::U32($h,0)
+        if($h.Count -ne $dataAt){throw [InvalidOperationException]::new('The DEX header and id tables do not end where the data begins.')}
+        $h.AddRange($d)
+        [byte[]]$image=$h.ToArray()
+        [byte[]]$tail=[byte[]]::new($image.Length-32);[Array]::Copy($image,32,$tail,0,$tail.Length)
+        [Array]::Copy([Security.Cryptography.SHA1]::HashData($tail),0,$image,12,20)
+        [Array]::Copy([BitConverter]::GetBytes([PscDexImage]::Adler32($image,12,$image.Length-12)),0,$image,8,4)
+        return $image
+    }
+}
 
 # An imported function or object the dynamic linker resolves at load into a
 # writable slot (GLOB_DAT under BIND_NOW, no PLT). Code reaches the slot
@@ -15415,6 +15971,9 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
     [PscFacultyUnit]::new('PieceTable','PscPieceTable',@('PscDocumentPiece','PscDocumentEdit','PscDocumentGroup','PscPieceTable'),@())
     [PscFacultyUnit]::new('ZipArchive','PscZipArchive',@('PscZipEntry','PscZipRecord','PscZipArchive'),@())
+    [PscFacultyUnit]::new('ApkSigning','PscApkSigner',@('PscApkSignature','PscApkSigner'),@())
+    [PscFacultyUnit]::new('BinaryXml','PscAxmlDocument',@('PscAxmlAttribute','PscAxmlNodeKind','PscAxmlNode','PscAxmlDocument'),@())
+    [PscFacultyUnit]::new('Dex','PscDexImage',@('PscDexProto','PscDexMethodRef','PscDexCode','PscDexClassMethod','PscDexPool','PscDexImage'),@())
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
     $adb.Kind=[FacultyKind]::Protocol
     $adb
