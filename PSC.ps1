@@ -13213,6 +13213,9 @@ class ScriptShell{
     [int]$FullEntry
     # What the last method that was compiled stopped at.
     [string]$Refused
+    # The places of what makes an exception of .NET for a check that failed, and of one for a text, both from 1. Invoke-Opener finds them.
+    [int]$RaisePlace
+    [int]$ErrorPlace
     # How many functions of TypeScript were compiled, which gives each a name of its own.
     [int]$Scripts
     # Whether there are any, and the call of one that Invoke-Opener is asked to compile, with the type of its answer.
@@ -44033,6 +44036,20 @@ function Read-New{
     $reader.At=$reader.At+1
     [bool]$list=Test-List $node.Type
     [bool]$new=(Test-Word (Get-Word $reader) 'new')
+    if($null -eq $reader.Program -and (Test-Object $node.Type) -and (Test-Word (Get-Word $reader) 'ReferenceEquals') -and $reader.Form[$reader.At+1] -eq 40){
+        # Whether both are one object.
+        $reader.At=$reader.At+1
+        [ScriptNode]$both=Read-Given $reader
+        if($reader.Fault.Length -ne 0){return $null}
+        if((Get-Count $both) -ne 2){return Set-Fault $reader 'ReferenceEquals takes two values.'}
+        $node.Form='Same'
+        $node.First=New-Node 'Cast' $both.From $both.Size
+        $node.First.Type=$node.Type;$node.First.First=$both.First
+        $node.Second=New-Node 'Cast' $both.Next.From $both.Next.Size
+        $node.Second.Type=$node.Type;$node.Second.First=$both.Next.First
+        $node.Type=$null
+        return Complete-Node $reader $node
+    }
     if($null -ne $reader.Prompt){if($reader.Prompt.Core -and ($list -or -not (Test-Definition $node.Type)) -and -not (Test-Enum $node.Type) -and (-not $new -or (Test-Type $node.Type ([ScriptTypeReferenceKind]::Text)))){
         # A number, a text or an array has the static methods of its class in .NET.
         [ScriptTypeReference]$behind=Find-Definition $reader (Get-CoreName $node.Type)
@@ -44811,7 +44828,7 @@ function Read-For{
 }
 
 function Read-Try{
-    # try{ } with a catch, a finally, or both.
+    # try{ } with a catch, a finally, or both. A catch with types takes the errors of those types, and what no catch takes goes on.
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
     [ScriptNode]$node=New-Node 'Try' $reader.From[$reader.At] 0
@@ -44820,13 +44837,49 @@ function Read-Try{
     $node.First=Read-Block $reader
     [int]$end=$reader.At
     $null=Skip-Lines $reader
-    if(Test-Word (Get-Word $reader) 'catch'){
+    # The catches with types become one, which asks for each type in turn.
+    [ScriptNode]$last=$null
+    [bool]$open=$true
+    while($open -and $reader.Fault.Length -eq 0){
+        if(-not (Test-Word (Get-Word $reader) 'catch')){break}
+        [int]$from=$reader.From[$reader.At]
         $reader.At=$reader.At+1
         $null=Skip-Lines $reader
-        if((Get-Kind $reader) -eq 91){return Set-Fault $reader 'A catch takes every error for now, so no type belongs here.'}
-        $node.Second=Read-Block $reader
+        [ScriptNode]$asks=$null
+        while((Get-Kind $reader) -eq 91){
+            if($null -ne $reader.Program){return Set-Fault $reader 'A catch takes every error for now, so no type belongs here.'}
+            [ScriptNode]$is=New-Node 'Binary' $reader.From[$reader.At] 0
+            $is.Name='is'
+            $is.Second=New-Node 'TypeValue' $is.From 0
+            $is.Second.Type=Read-TypeName $reader
+            if($reader.Fault.Length -ne 0){return $null}
+            $is=Complete-Node $reader $is
+            $is.First=New-Node 'Member' $is.From $is.Size
+            $is.First.Name='Exception';$is.First.First=New-Mention '_' $is.From $is.Size
+            if($null -eq $asks){$asks=$is}
+            else{
+                [ScriptNode]$either=New-Node 'Binary' $asks.From 0
+                $either.Name='or';$either.First=$asks;$either.Second=$is
+                $asks=Complete-Node $reader $either
+            }
+            $null=Skip-Lines $reader
+            if((Get-Kind $reader) -ne 44){break}
+            $reader.At=$reader.At+1
+            $null=Skip-Lines $reader
+        }
+        [ScriptNode]$block=Read-Block $reader
         $end=$reader.At
         $null=Skip-Lines $reader
+        if($null -eq $asks){$open=$false}
+        else{
+            [ScriptNode]$choice=New-Node 'If' $from 0
+            $choice.First=$asks;$choice.Second=$block
+            $choice.Third=New-Node 'Raise' $from 5
+            $choice.Size=$asks.From+$asks.Size-$from
+            $block=$choice
+        }
+        if($null -eq $last){$node.Second=$block}else{$last.Third=$block}
+        $last=$block
     }
     if(Test-Word (Get-Word $reader) 'finally'){
         $reader.At=$reader.At+1
@@ -48284,6 +48337,20 @@ function Add-Throw{
         $null=Add-Step $draft 'jmp' 0 0 0L 5 $object
         return 1
     }
+    if($draft.Fault.Length -eq 0 -and $null -ne $draft.Shell.Failure -and $null -ne $draft.Shell.Boxes -and ((Test-Object $type) -or (Test-Derived $type $draft.Shell.Failure))){
+        # An exception of .NET, or of a class that builds on one, is thrown as it is.
+        [int]$level=$draft.Depth
+        [int]$other=New-Label $draft
+        [int]$kept=Keep-Value $draft
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+        if(Test-Object $type){$null=Add-Of $draft $node $draft.Shell.Failure $other}
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 17 $node)
+        $null=Add-Step $draft 'label' 0 0 0L 4 $other
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
+        $draft.Depth=$level
+    }
     $null=Convert-Kind $draft $node $type (New-Type ([ScriptTypeReferenceKind]::Text)) 'shown'
     if($draft.Fault.Length -ne 0){return 1}
     [int]$leave=Add-Exit $draft 14 $node
@@ -48330,10 +48397,46 @@ function Add-Message{
     return New-Type ([ScriptTypeReferenceKind]::Text)
 }
 
+function Add-Error{
+    # $_.Exception at the prompt: the exception that was thrown. A text or a check that failed becomes one here, and stays it.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptShell]$shell=$draft.Shell
+    if($shell.ErrorPlace -eq 0){if((Invoke-Opener $shell (-5)) -eq 0){return Set-DraftFault $draft $node 'Exceptions come with the core library of .NET, which is not here.'}}
+    [int]$level=$draft.Depth
+    [int]$text=New-Label $draft
+    [int]$have=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $draft.Caught
+    $null=Add-Step $draft 'movimm32' 1 0 17L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $done
+    $null=Add-Step $draft 'movimm32' 1 0 14L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $text
+    [int]$reason=Keep-Value $draft
+    $null=Add-Enter $draft $node ($shell.RaisePlace-1) $reason 1
+    $draft.Depth=$level
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $have
+    $null=Add-Step $draft 'label' 0 0 0L 4 $text
+    $null=Add-Message $draft $node
+    [int]$says=Keep-Value $draft
+    $null=Add-Enter $draft $node ($shell.ErrorPlace-1) $says 1
+    $draft.Depth=$level
+    $null=Add-Step $draft 'label' 0 0 0L 4 $have
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($draft.Caught+1)
+    $null=Add-Constant $draft 0 17L
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $draft.Caught
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($draft.Caught+1)
+    return New-ClrType 'object'
+}
 function Add-Caught{
     # $_.Exception in a catch: what was thrown. A text or a failed check becomes an exception here, as PowerShell makes one of it.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -ne $draft.Shell.Boxes){return Add-Error $draft $node}
     if($null -eq $draft.Shell.Sources){return Set-DraftFault $draft $node 'An exception belongs in a program that Save-Program compiles.'}
     [int]$base=$draft.Depth
     [int]$other=New-Label $draft
@@ -55630,7 +55733,8 @@ function Add-Statement{
     if($draft.Line -and -not ($kind -ceq 'GiveBack')){
         $draft.Direct=Test-Leaving $draft $node
         [ScriptTypeReference]$left=Add-Expression $draft $node
-        return Add-Output $draft $node $left
+        $null=Add-Output $draft $node $left
+        return 0
     }
     # A method drops what a statement leaves, and a method that returns nothing leaves nothing anywhere.
     if($draft.Open -or $draft.Method -or $kind -ceq 'Invoke' -or $kind -ceq 'Shared' -or $kind -ceq 'Call' -or $kind -ceq 'Foreign' -or $kind -ceq 'Run'){
@@ -67854,6 +67958,20 @@ function Invoke-FarService{
         if($script -lt 0){return 0}
         $shell.AskType=Add-TypeScriptCall $shell.AskDraft $shell.AskNode $script
         $answer[0]=1L
+        return 1
+    }
+    if($ask[0] -eq -5L){
+        $shell.Stay=1
+        if($null -eq $shell.Failure){[ScriptAssembly]$core=Find-Core $shell;if($null -ne $core){$null=Find-Taken $core (Find-NamedRow $core 'System.Exception')}}
+        if($null -eq $shell.Failure){return 0}
+        [ScriptDefinition]$failure=Get-Definition $shell $shell.Failure
+        [ScriptNode]$maker=$failure.Methods
+        while($null -ne $maker){
+            if($maker.Form -ceq 'Maker' -and $null -ne $maker.First){if($null -eq $maker.First.Next -and (Test-Type $maker.First.Type ([ScriptTypeReferenceKind]::Text))){$shell.ErrorPlace=[int]$maker.Value+1}}
+            $maker=$maker.Next
+        }
+        $shell.RaisePlace=(Get-Raiser $shell)+1
+        if($shell.ErrorPlace -ne 0 -and $shell.RaisePlace -ne 0){$answer[0]=1L}
         return 1
     }
     if($ask[0] -eq -2L){
