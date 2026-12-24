@@ -1932,6 +1932,36 @@ jobs:
           said="$(cd self; ./runspace < net/boxes.ps1 | sed 's/^\(PSC> \)*//; /^Boxes\.[A-Za-z+]* [{:] /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/boxes.ps1')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 100
+          # Operators on values that say only while they run what they are: ten operators on every pair of fifteen values, in
+          # PowerShell and in the runspace. What the runspace does not know yet it refuses, and it never gives another answer.
+          cat > self/net/loose.ps1 <<'PS'
+          $texts = '5', '2147483647', '[long]7000000000', '2.5', '$true', '[char]''a''', '[byte]200', '[ushort]60000', '[uint]4000000000', '[Boxes.Bag]::Make(10)', '''abc''', '''12''', '''1.5''', '$null', '-3'
+          $names = @{ Int32 = 'int'; Int64 = 'long'; Double = 'double'; Boolean = 'bool'; Char = 'char'; Byte = 'byte'; UInt16 = 'ushort'; UInt32 = 'uint'; UInt64 = 'ulong'; String = 'string'; Decimal = 'decimal' }
+          Add-Type -Path net/Boxes.dll
+          $values = foreach ($text in $texts) { , (& ([scriptblock]::Create($text))) }
+          $lines = [Collections.Generic.List[string]]::new(); $lines.Add("Add-Type -Path 'net/Boxes.dll'")
+          for ($i = 0; $i -lt $texts.Length; $i++) { $lines.Add("[object]`$v$i=$($texts[$i])") }
+          $lines.Add('[object]$r=0'); $wanted = [Collections.Generic.List[string]]::new()
+          foreach ($operator in '+', '-', '*', '/', '%', '-eq', '-lt', '-gt', '-band', '-shl') {
+              $run = [scriptblock]::Create("param(`$a,`$b) `$a $operator `$b")
+              for ($i = 0; $i -lt $texts.Length; $i++) { for ($k = 0; $k -lt $texts.Length; $k++) {
+                  $answer = try { $r = & $run $values[$i] $values[$k]; if ($null -eq $r) { 'nothing' } else { "$($names[$r.GetType().Name]) $r".TrimEnd() } } catch { 'refused' }
+                  $wanted.Add("$($texts[$i]) $operator $($texts[$k]) is $answer")
+                  $lines.Add("`$r='refused'"); $lines.Add("`$r=`$v$i $operator `$v$k"); $lines.Add('[Boxes.Bag]::What($r)'); $lines.Add('"$r"')
+              } }
+          }
+          $said = ($lines | ./runspace | Out-String) -split 'PSC> '
+          $at = $texts.Length + 3; $same = 0; $refused = 0
+          foreach ($line in $wanted) {
+              $text = "$($said[$at + 2].Trim()) $($said[$at + 3].Trim())".Trim(); $at += 4
+              if ($text -ceq 'string refused') { if ($line.EndsWith(' is refused')) { $same++ } else { $refused++ } }
+              elseif ($line.EndsWith(" is $text")) { $same++ } else { throw "The runspace says $text, and PowerShell: $line" }
+          }
+          "$same the same, $refused not ready"
+          if ($same + $refused -ne 2250 -or $refused -gt 110) { throw 'Fewer operators work than before.' }
+          PS
+          (cd self; pwsh -NoProfile -File net/loose.ps1)
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{

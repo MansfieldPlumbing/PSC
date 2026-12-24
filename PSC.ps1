@@ -12139,7 +12139,16 @@ class ScriptFunction{
     [int]$Slot
 }
 
-class ScriptAssembly{
+class ScriptLoose{
+    # What stands behind [object] while an operator looks at it: a number with its bits, a text, or neither.
+    static [ScriptShell]$Shell
+    # The kind of number, the kind of a text, NoReferent for nothing, or Source for whatever else.
+    [ScriptTypeReferenceKind]$Kind
+    [long]$Bits
+    [string]$Text
+    # Why there is no answer.
+    [string]$Fault
+}class ScriptAssembly{
     # An assembly of .NET that a runspace took in: its image, and what became of each of its types, fields and methods, by their
     # rows in its metadata. A place is that of a function of the shell, -1 for a method that has none.
     [string]$Path
@@ -12217,6 +12226,8 @@ class ScriptShell{
     [long[]]$Above
     # For a class that stands for a number behind [object]: where the parts stand that turn the number into each other kind.
     [long[]]$Boxes
+    # Where the service starts that works with what stands behind [object].
+    [int]$ObjectEntry
     # How deep the stack goes below the front of a library or a program.
     [int]$Room
     [int]$Used
@@ -39734,6 +39745,8 @@ function Add-Boxes{
     $shell.Tables=[long[]]::new($shell.Definitions.Length);$shell.Above=[long[]]::new($shell.Definitions.Length);$shell.Boxes=[long[]]::new($shell.Definitions.Length)
     [ScriptTypeReferenceKind[]]$kinds=Get-BoxKinds
     for([int]$i=0;$i -lt $kinds.Length;$i++){$null=New-Box $shell (New-Type $kinds[$i])}
+    [ScriptLoose]::Shell=$shell
+    $shell.ObjectEntry=Add-Entry $shell (Get-PscNativeEntry 'Invoke-ObjectService')
     return $shell.DefinitionCount
 }
 function Add-Box{
@@ -41790,6 +41803,51 @@ function Add-EnumBinary{
     }
     return $type
 }
+function Add-Loose{
+    # An operator whose sides say only while it runs what they are. Both stand kept, and so does the answer: [object], or a bool
+    # for an operator that asks.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$name,[ScriptNode]$left,[ScriptNode]$right)
+    [int]$base=$draft.Depth
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    [string[]]$names=Get-LooseNames
+    [int]$work=0
+    while($work -lt $names.Length){if($names[$work] -ceq $name){break};$work=$work+1}
+    if($work -eq $names.Length){return Set-DraftFault $draft $node 'This operator does not take an object yet.'}
+    $null=Convert-Kind $draft $node (Add-Expression $draft $left) $object ''
+    [int]$one=Keep-Value $draft
+    $null=Convert-Kind $draft $node (Add-Expression $draft $right) $object ''
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'load64-stack' 6 0 0L 2 $one
+    $null=Add-Step $draft 'movimm32' 7 0 ([long]($work+1)) 0 0
+    $null=Add-Maker $draft $node 8 $draft.Shell.ObjectEntry ($work+1)
+    # Below zero stands a text that says what went wrong.
+    [int]$fine=New-Label $draft
+    [int]$some=New-Label $draft
+    $null=Add-Constant $draft 1 (-9223372036854775807L-1L)
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $fine
+    $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'sub64' 0 1 0L 0 0
+    [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
+    $raise.First=New-Held $draft $node (New-Type ([ScriptTypeReferenceKind]::Text))
+    $null=Add-Throw $draft $raise
+    $null=Add-Step $draft 'label' 0 0 0L 4 $fine
+    $draft.Depth=$base
+    if($work -gt 4 -and $work -lt 13){
+        # A bool, whose number is all that counts.
+        $null=Add-Memory $draft 'load64-base' 0 0 16
+        return New-Type ([ScriptTypeReferenceKind]::Bool)
+    }
+    $null=Add-Constant $draft 1 1L
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $some
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $some
+    return $object
+}
 function Add-Binary{
     # Code for an operator. The answer is the type of what it leaves in rax.
     [OutputType([ScriptTypeReference])]
@@ -41810,6 +41868,12 @@ function Add-Binary{
     }
     [ScriptTypeReference]$left=Add-Expression $draft $node.First
     if($draft.Fault.Length -ne 0){return $null}
+    if((Test-Object $left) -and $null -ne $draft.Shell.Boxes){
+        [int]$level=$draft.Depth
+        [ScriptTypeReference]$answer=Add-Loose $draft $node $name (New-Held $draft $node.First $left) $node.Second
+        $draft.Depth=$level
+        return $answer
+    }
     if(Test-Enum $left){return Add-EnumBinary $draft $node $left}
     if($node.Second.Form -ceq 'Text' -and (Test-Type $left ([ScriptTypeReferenceKind]::I32))){
         # A name beside a number of an enum is the number it has there.
@@ -41840,6 +41904,16 @@ function Add-Binary{
         }
     }
     if($draft.Fault.Length -ne 0){return $null}
+    if((Test-Object $right) -and $null -ne $draft.Shell.Boxes){
+        # The values know what they are, and both are here already.
+        [int]$level=$draft.Depth
+        [ScriptNode]$near=New-Held $draft $node.First $left
+        $null=Add-Step $draft 'mov64' 0 1 0L 0 0
+        [ScriptNode]$far=New-Held $draft $node.Second $right
+        [ScriptTypeReference]$answer=Add-Loose $draft $node $name $near $far
+        $draft.Depth=$level
+        return $answer
+    }
     $right=Get-Under $right
     if(Test-List $right){return Set-DraftFault $draft $node 'No operator takes an array for now.'}
     if(Test-Definition $right){return Set-DraftFault $draft $node 'An object is compared with one of its kind or with $null.'}
@@ -42150,6 +42224,17 @@ function Add-Foreign{
         $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
         $draft.Depth=$base
         return New-Type ([ScriptTypeReferenceKind]::Bool)
+    }
+    # The same 64 bits.
+    if($count -eq 1 -and $name -eq 'BitConverter::DoubleToInt64Bits' -and (Test-Type $type ([ScriptTypeReferenceKind]::F64))){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
+        $draft.Depth=$base
+        return New-Type ([ScriptTypeReferenceKind]::I64)
+    }
+    if($count -eq 1 -and $name -eq 'BitConverter::Int64BitsToDouble' -and (Test-Type $type ([ScriptTypeReferenceKind]::I64))){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
+        $draft.Depth=$base
+        return New-Type ([ScriptTypeReferenceKind]::F64)
     }
     if($helper.Length -eq 0){return Set-DraftFault $draft $node ('['+$name+' with '+(Get-NumberText ([long]$count))+' values has no meaning here yet.')}
     $null=Add-Named $draft $node $helper $first
@@ -47906,6 +47991,526 @@ function Read-Asked{
     if(-not (Test-FileName $path.First.Name)){return Write-Fault 'A file name is plain ASCII for now.' $text $path.From $path.Size}
     $shell.Asked=$path.First.Name
     return 1
+}
+function New-Loose{
+    [OutputType([ScriptLoose])]
+    param([ScriptTypeReferenceKind]$kind,[long]$bits)
+    [ScriptLoose]$made=[ScriptLoose]::new()
+    $made.Kind=$kind;$made.Bits=$bits
+    return $made
+}
+function New-LooseFault{
+    [OutputType([ScriptLoose])]
+    param([string]$fault)
+    [ScriptLoose]$made=New-Loose ([ScriptTypeReferenceKind]::Source) 0L
+    $made.Fault=$fault
+    return $made
+}
+function New-LooseText{
+    [OutputType([ScriptLoose])]
+    param([string]$text)
+    [ScriptLoose]$made=New-Loose ([ScriptTypeReferenceKind]::Text) 0L
+    $made.Text=$text
+    return $made
+}
+function New-LooseTruth{
+    [OutputType([ScriptLoose])]
+    param([bool]$value)
+    if($value){return New-Loose ([ScriptTypeReferenceKind]::Bool) 1L}
+    return New-Loose ([ScriptTypeReferenceKind]::Bool) 0L
+}
+function New-LooseDouble{
+    [OutputType([ScriptLoose])]
+    param([double]$value)
+    return New-Loose ([ScriptTypeReferenceKind]::F64) ([BitConverter]::DoubleToInt64Bits($value))
+}
+function Read-Loose{
+    # What stands at an address.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[long]$address)
+    if($address -eq 0L){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
+    [int]$word=[int]((Read-PscNativeLong $address) -shr 32)
+    [int]$low=$word -band 255
+    if($low -eq 1){
+        [ScriptDefinition]$definition=$shell.Definitions[$word -shr 8]
+        if($shell.Boxes[$word -shr 8] -eq 0L){return New-Loose ([ScriptTypeReferenceKind]::Source) $address}
+        # An enum works as its number, and as its names where a text is wanted.
+        [ScriptLoose]$made=New-Loose (Get-Under $definition.Item).Kind (Read-PscNativeLong ($address+16L))
+        if(Test-Enum $definition.Item){$made.Text=(Get-Definition $shell $definition.Item).Words}
+        return $made
+    }
+    if($word -lt 256){return New-LooseText (Read-Thrown $shell $address)}
+    return New-Loose ([ScriptTypeReferenceKind]::Source) $address
+}
+function Test-LooseNumber{
+    [OutputType([bool])]
+    param([ScriptLoose]$value)
+    return $value.Kind -ne [ScriptTypeReferenceKind]::Text -and $value.Kind -ne [ScriptTypeReferenceKind]::Source -and $value.Kind -ne [ScriptTypeReferenceKind]::NoReferent
+}
+function ConvertTo-LooseText{
+    # A value as PowerShell writes it into a text, or null for what has no text here.
+    [OutputType([string])]
+    param([ScriptLoose]$value)
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Text){return $value.Text}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return ''}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Source){return $null}
+    if($null -ne $value.Text){return Get-EnumTitle $value.Text $value.Bits}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Bool){if($value.Bits -ne 0L){return 'True'};return 'False'}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Char){[char[]]$one=[char[]]::new(1);$one[0]=[char][int]$value.Bits;return [string]::new($one)}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::F64){return Get-DoubleText $value.Bits $false}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::U64){return Get-BareText $value.Bits}
+    return Get-NumberText $value.Bits
+}
+function ConvertTo-LooseNumber{
+    # What an operator that calculates makes of a value: an int from what is smaller, a bool or nothing, and from a text the number
+    # that it spells.
+    [OutputType([ScriptLoose])]
+    param([ScriptLoose]$value)
+    [ScriptTypeReferenceKind]$kind=$value.Kind
+    if($kind -eq [ScriptTypeReferenceKind]::Source){return New-LooseFault 'This object is not a number.'}
+    if($kind -eq [ScriptTypeReferenceKind]::Text){return Read-LooseNumber $value.Text}
+    if($kind -eq [ScriptTypeReferenceKind]::I64 -or $kind -eq [ScriptTypeReferenceKind]::F64 -or $kind -eq [ScriptTypeReferenceKind]::U32 -or $kind -eq [ScriptTypeReferenceKind]::U64){return New-Loose $kind $value.Bits}
+    return New-Loose ([ScriptTypeReferenceKind]::I32) $value.Bits
+}
+function Read-LooseNumber{
+    # The number that a text spells, as PowerShell takes it for an operator: an int, a long or a double, with room around it.
+    [OutputType([ScriptLoose])]
+    param([string]$text)
+    [int]$from=0
+    [int]$end=$text.Length
+    while($from -lt $end -and [int]$text[$from] -eq 32){$from=$from+1}
+    while($end -gt $from -and [int]$text[$end-1] -eq 32){$end=$end-1}
+    # Nothing in it is zero.
+    if($from -eq $end){return New-Loose ([ScriptTypeReferenceKind]::I32) 0L}
+    [bool]$below=[int]$text[$from] -eq 45
+    if($below -or [int]$text[$from] -eq 43){$from=$from+1}
+    [bool]$whole=$from -lt $end -and $end-$from -lt 19
+    for([int]$i=$from;$i -lt $end;$i++){if(-not (Test-Digit ([int]$text[$i]))){$whole=$false}}
+    if($whole){
+        [long]$value=Read-Long $text $from $end
+        if($below){$value=0L-$value}
+        if($value -ge -2147483648L -and $value -le 2147483647L){return New-Loose ([ScriptTypeReferenceKind]::I32) $value}
+        return New-Loose ([ScriptTypeReferenceKind]::I64) $value
+    }
+    if($from -lt $end){if(Test-Decimal $text $from $end){
+        [long]$bits=Read-Decimal $text $from $end
+        if($below){$bits=$bits -bor (-9223372036854775807L-1L)}
+        return New-Loose ([ScriptTypeReferenceKind]::F64) $bits
+    }}
+    return New-LooseFault ('The text "'+$text+'" is not a number here.')
+}
+function Get-LooseDouble{
+    # The number as a double. One without a sign may need its first bit.
+    [OutputType([double])]
+    param([ScriptLoose]$value)
+    if($value.Kind -eq [ScriptTypeReferenceKind]::F64){return [BitConverter]::Int64BitsToDouble($value.Bits)}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::U64 -and $value.Bits -lt 0L){
+        # Halve it, and keep the lost bit so that it rounds as the whole one would.
+        [double]$half=[double]((($value.Bits -shr 1) -band 9223372036854775807L) -bor ($value.Bits -band 1L))
+        return $half*2.0
+    }
+    return [double]$value.Bits
+}
+function Get-LooseKind{
+    # In which kind PowerShell calculates with two of these numbers, or Source where it needs a decimal.
+    [OutputType([ScriptTypeReferenceKind])]
+    param([ScriptLoose]$left,[ScriptLoose]$right)
+    if($left.Kind -eq [ScriptTypeReferenceKind]::F64 -or $right.Kind -eq [ScriptTypeReferenceKind]::F64){return [ScriptTypeReferenceKind]::F64}
+    [bool]$below=($left.Kind -ne [ScriptTypeReferenceKind]::U64 -and $left.Bits -lt 0L) -or ($right.Kind -ne [ScriptTypeReferenceKind]::U64 -and $right.Bits -lt 0L)
+    if($left.Kind -eq [ScriptTypeReferenceKind]::U64 -or $right.Kind -eq [ScriptTypeReferenceKind]::U64){if($below){return [ScriptTypeReferenceKind]::Source};return [ScriptTypeReferenceKind]::U64}
+    if($left.Kind -eq [ScriptTypeReferenceKind]::I64 -or $right.Kind -eq [ScriptTypeReferenceKind]::I64){return [ScriptTypeReferenceKind]::I64}
+    if($left.Kind -eq [ScriptTypeReferenceKind]::U32 -or $right.Kind -eq [ScriptTypeReferenceKind]::U32){if($below){return [ScriptTypeReferenceKind]::I64};return [ScriptTypeReferenceKind]::U32}
+    return [ScriptTypeReferenceKind]::I32
+}
+function Compare-Bits{
+    # -1, 0 or 1 for two whole numbers, with or without a sign.
+    [OutputType([int])]
+    param([long]$left,[long]$right,[bool]$bare)
+    if($bare){$left=$left -bxor (-9223372036854775807L-1L);$right=$right -bxor (-9223372036854775807L-1L)}
+    if($left -lt $right){return -1}
+    if($left -gt $right){return 1}
+    return 0
+}
+function Get-LongRest{
+    # What a division of whole numbers leaves over, for numbers of 64 bits with or without a sign. Bit by bit where the first bit counts.
+    [OutputType([long])]
+    param([long]$left,[long]$right,[bool]$bare)
+    if(-not $bare){if($right -eq -1L){return 0L};return $left%$right}
+    if($left -ge 0L -and $right -gt 0L){return $left%$right}
+    [long]$rest=0L
+    for([int]$i=63;$i -ge 0;$i--){
+        [bool]$over=$rest -lt 0L
+        $rest=($rest -shl 1) -bor (($left -shr $i) -band 1L)
+        if($over -or (Compare-Bits $rest $right $true) -ge 0){$rest=Get-LongLess $rest $right}
+    }
+    return $rest
+}
+function Get-LongLess{
+    # One number less another in 64 bits, whatever runs over.
+    [OutputType([long])]
+    param([long]$left,[long]$right)
+    # Only bits: no sum here may stop at the edge.
+    [long]$with=$left
+    [long]$take=$right
+    while($take -ne 0L){
+        [long]$borrow=($with -bxor -1L) -band $take
+        $with=$with -bxor $take
+        $take=$borrow -shl 1
+    }
+    return $with
+}
+function Get-LongMore{
+    [OutputType([long])]
+    param([long]$left,[long]$right)
+    while($right -ne 0L){
+        [long]$carry=$left -band $right
+        $left=$left -bxor $right
+        $right=$carry -shl 1
+    }
+    return $left
+}
+function Test-LooseFits{
+    # Whether a whole number can be one of this kind.
+    [OutputType([bool])]
+    param([long]$value,[ScriptTypeReferenceKind]$kind)
+    if($kind -eq [ScriptTypeReferenceKind]::I32){return $value -ge -2147483648L -and $value -le 2147483647L}
+    if($kind -eq [ScriptTypeReferenceKind]::U32){return $value -ge 0L -and $value -le 4294967295L}
+    return $true
+}
+function Invoke-LooseSum{
+    # add, sub, mul, div and rem of two numbers of the kinds that calculate. What does not fit goes on as a double.
+    [OutputType([ScriptLoose])]
+    param([string]$name,[ScriptLoose]$left,[ScriptLoose]$right)
+    [ScriptTypeReferenceKind]$kind=Get-LooseKind $left $right
+    if($kind -eq [ScriptTypeReferenceKind]::Source){return New-LooseFault 'This needs a decimal, and those are not ready here.'}
+    [bool]$parts=$name -ceq 'div' -or $name -ceq 'rem'
+    if($kind -ne [ScriptTypeReferenceKind]::F64){
+        [long]$a=$left.Bits
+        [long]$b=$right.Bits
+        if($parts -and $b -eq 0L){return New-LooseFault 'This divides by zero.'}
+        [bool]$bare=$kind -eq [ScriptTypeReferenceKind]::U64
+        if($name -ceq 'rem'){return New-Loose $kind (Get-LongRest $a $b $bare)}
+        if($name -ceq 'div'){
+            if((Get-LongRest $a $b $bare) -eq 0L){
+                [ScriptLoose]$whole=Get-LooseWhole $a $b $bare
+                if($null -ne $whole){if(Test-LooseFits $whole.Bits $kind){return New-Loose $kind $whole.Bits}}
+            }
+        }
+        elseif($kind -eq [ScriptTypeReferenceKind]::I32 -or $kind -eq [ScriptTypeReferenceKind]::U32){
+            # Two of 32 bits always fit 64, but for the product of two without a sign.
+            [bool]$large=$name -ceq 'mul' -and $a -gt 2147483647L -and $b -gt 2147483647L
+            if(-not $large){
+                [long]$sum=0L
+                if($name -ceq 'add'){$sum=$a+$b}
+                if($name -ceq 'sub'){$sum=$a-$b}
+                if($name -ceq 'mul'){$sum=$a*$b}
+                if(Test-LooseFits $sum $kind){return New-Loose $kind $sum}
+            }
+        }
+        else{
+            [ScriptLoose]$wide=Get-LooseWide $name $a $b $bare
+            if($null -ne $wide){return New-Loose $kind $wide.Bits}
+        }
+    }
+    [double]$x=Get-LooseDouble $left
+    [double]$y=Get-LooseDouble $right
+    if($name -ceq 'add'){return New-LooseDouble ($x+$y)}
+    if($name -ceq 'sub'){return New-LooseDouble ($x-$y)}
+    if($name -ceq 'mul'){return New-LooseDouble ($x*$y)}
+    if($name -ceq 'rem'){return New-Loose ([ScriptTypeReferenceKind]::F64) (Get-DoubleRemainder ([BitConverter]::DoubleToInt64Bits($x)) ([BitConverter]::DoubleToInt64Bits($y)))}
+    return New-LooseDouble ($x/$y)
+}
+function Get-LooseWhole{
+    # The whole result of a division that leaves nothing over, or nothing when 64 bits cannot hold it. Counted from bits, because
+    # / answers a double.
+    [OutputType([ScriptLoose])]
+    param([long]$a,[long]$b,[bool]$bare)
+    [long]$lowest=-9223372036854775807L-1L
+    if(-not $bare -and $a -eq $lowest -and $b -eq -1L){return $null}
+    [bool]$below=-not $bare -and (($a -lt 0L) -ne ($b -lt 0L))
+    if(-not $bare){if($a -lt 0L -and $a -ne $lowest){$a=0L-$a};if($b -lt 0L -and $b -ne $lowest){$b=0L-$b}}
+    [long]$rest=0L
+    [long]$answer=0L
+    for([int]$i=63;$i -ge 0;$i--){
+        [bool]$over=$rest -lt 0L
+        $rest=($rest -shl 1) -bor (($a -shr $i) -band 1L)
+        if($over -or (Compare-Bits $rest $b $true) -ge 0){$rest=Get-LongLess $rest $b;$answer=$answer -bor (1L -shl $i)}
+    }
+    if($below){$answer=Get-LongLess 0L $answer}
+    return New-Loose ([ScriptTypeReferenceKind]::I64) $answer
+}
+function Get-LooseWide{
+    # add, sub and mul in 64 bits, or nothing when the result does not fit.
+    [OutputType([ScriptLoose])]
+    param([string]$name,[long]$a,[long]$b,[bool]$bare)
+    [long]$sum=0L
+    if($name -ceq 'add'){
+        $sum=Get-LongMore $a $b
+        if($bare){if((Compare-Bits $sum $a $true) -lt 0){return $null}}
+        elseif((($a -bxor $sum) -band ($b -bxor $sum)) -lt 0L){return $null}
+        return New-Loose ([ScriptTypeReferenceKind]::I64) $sum
+    }
+    if($name -ceq 'sub'){
+        $sum=Get-LongLess $a $b
+        if($bare){if((Compare-Bits $a $b $true) -lt 0){return $null}}
+        elseif((($a -bxor $b) -band ($a -bxor $sum)) -lt 0L){return $null}
+        return New-Loose ([ScriptTypeReferenceKind]::I64) $sum
+    }
+    if($a -eq 0L -or $b -eq 0L){return New-Loose ([ScriptTypeReferenceKind]::I64) 0L}
+    # Double and add, and stop when a bit runs over.
+    [bool]$below=-not $bare -and (($a -lt 0L) -ne ($b -lt 0L))
+    if(-not $bare){if($a -lt 0L){$a=Get-LongLess 0L $a};if($b -lt 0L){$b=Get-LongLess 0L $b}}
+    [bool]$lost=$false
+    while($b -ne 0L){
+        if(($b -band 1L) -ne 0L){
+            if($lost){return $null}
+            [long]$next=Get-LongMore $sum $a
+            if((Compare-Bits $next $sum $true) -lt 0){return $null}
+            $sum=$next
+        }
+        if($a -lt 0L){$lost=$true}
+        $a=$a -shl 1
+        $b=($b -shr 1) -band 9223372036854775807L
+    }
+    if($bare){return New-Loose ([ScriptTypeReferenceKind]::I64) $sum}
+    if($below){$sum=Get-LongLess 0L $sum;if($sum -gt 0L){return $null}}
+    elseif($sum -lt 0L){return $null}
+    return New-Loose ([ScriptTypeReferenceKind]::I64) $sum
+}
+function Test-LooseTrue{
+    # Whether a value counts as true.
+    [OutputType([bool])]
+    param([ScriptLoose]$value)
+    if($value.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $false}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Text){return $value.Text.Length -ne 0}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Source){return $true}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::F64){return ($value.Bits -band 9223372036854775807L) -ne 0L}
+    return $value.Bits -ne 0L
+}
+function ConvertTo-LooseWhole{
+    # A double as the whole number next to it. Halfway goes to the even one.
+    [OutputType([ScriptLoose])]
+    param([ScriptLoose]$value)
+    [double]$number=[BitConverter]::Int64BitsToDouble($value.Bits)
+    if($number -ge 9.2e18 -or $number -le -9.2e18 -or $number -ne $number){return New-LooseFault 'This value does not fit a long.'}
+    return New-Loose ([ScriptTypeReferenceKind]::I64) ([long]$number)
+}
+function Compare-Loose{
+    # -1, 0 or 1 for two numbers, or 2 when one of them is no number at all.
+    [OutputType([int])]
+    param([ScriptLoose]$left,[ScriptLoose]$right)
+    [ScriptTypeReferenceKind]$kind=Get-LooseKind $left $right
+    if($kind -eq [ScriptTypeReferenceKind]::Source){
+        # Without a sign on one side and below zero on the other.
+        if($left.Kind -eq [ScriptTypeReferenceKind]::U64){return 1}
+        return -1
+    }
+    if($kind -ne [ScriptTypeReferenceKind]::F64){return Compare-Bits $left.Bits $right.Bits ($kind -eq [ScriptTypeReferenceKind]::U64)}
+    [double]$x=Get-LooseDouble $left
+    [double]$y=Get-LooseDouble $right
+    if($x -lt $y){return -1}
+    if($x -gt $y){return 1}
+    if($x -eq $y){return 0}
+    return 2
+}
+function Test-LooseSame{
+    # -eq: the left side says what the right one is turned into.
+    [OutputType([ScriptLoose])]
+    param([ScriptLoose]$left,[ScriptLoose]$right,[bool]$exact)
+    [ScriptTypeReferenceKind]$text=[ScriptTypeReferenceKind]::Text
+    if($left.Kind -eq [ScriptTypeReferenceKind]::NoReferent -or $right.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return New-LooseTruth ($left.Kind -eq $right.Kind)}
+    if($left.Kind -eq [ScriptTypeReferenceKind]::Bool){return New-LooseTruth ((Test-LooseTrue $right) -eq ($left.Bits -ne 0L))}
+    if($left.Kind -eq [ScriptTypeReferenceKind]::Source -or $right.Kind -eq [ScriptTypeReferenceKind]::Source){
+        if($left.Kind -eq $text){return New-LooseFault 'This object has no text of its own here yet.'}
+        if($left.Kind -ne $right.Kind){return New-LooseTruth $false}
+        return New-LooseTruth ($left.Bits -eq $right.Bits)
+    }
+    [bool]$letters=$left.Kind -eq [ScriptTypeReferenceKind]::Char -and ($right.Kind -eq [ScriptTypeReferenceKind]::Char -or $right.Kind -eq $text)
+    if($left.Kind -eq $text -or $letters){
+        [int]$work=1
+        if($exact){$work=2}
+        [long]$answer=Invoke-NumberService $work (ConvertTo-LooseText $left) (ConvertTo-LooseText $right) 0L 0L
+        if($answer -eq 2L){return New-LooseFault 'Only plain ASCII text can be compared for now.'}
+        return New-LooseTruth ($answer -eq 1L)
+    }
+    if($null -ne $left.Text -and $right.Kind -eq $text){
+        # A name of the enum on the left.
+        if((Get-EnumNumber $left.Text $right.Text $true) -eq 0L){return New-LooseTruth $false}
+        return New-LooseTruth ((Get-EnumNumber $left.Text $right.Text $false) -eq $left.Bits)
+    }
+    [ScriptLoose]$other=ConvertTo-LooseNumber $right
+    if($null -ne $other.Fault){return New-LooseTruth $false}
+    return New-LooseTruth ((Compare-Loose (ConvertTo-LooseNumber $left) $other) -eq 0)
+}
+function Invoke-LooseBits{
+    # band, bor and bxor.
+    [OutputType([ScriptLoose])]
+    param([string]$name,[ScriptLoose]$left,[ScriptLoose]$right)
+    [ScriptLoose]$a=ConvertTo-LooseNumber $left
+    [ScriptLoose]$b=ConvertTo-LooseNumber $right
+    if($null -ne $a.Fault){return $a}
+    if($null -ne $b.Fault){return $b}
+    # The bits of a double are those of the whole number next to it, of 64 bits.
+    [bool]$parts=$a.Kind -eq [ScriptTypeReferenceKind]::F64 -or $b.Kind -eq [ScriptTypeReferenceKind]::F64
+    if($a.Kind -eq [ScriptTypeReferenceKind]::F64){$a=ConvertTo-LooseWhole $a}
+    if($b.Kind -eq [ScriptTypeReferenceKind]::F64){$b=ConvertTo-LooseWhole $b}
+    if($null -ne $a.Fault){return $a}
+    if($null -ne $b.Fault){return $b}
+    [ScriptTypeReferenceKind]$kind=[ScriptTypeReferenceKind]::I32
+    if($a.Kind -eq [ScriptTypeReferenceKind]::U32 -or $b.Kind -eq [ScriptTypeReferenceKind]::U32){$kind=[ScriptTypeReferenceKind]::U32}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::I64 -or $b.Kind -eq [ScriptTypeReferenceKind]::I64){$kind=[ScriptTypeReferenceKind]::I64}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::U64 -or $b.Kind -eq [ScriptTypeReferenceKind]::U64){$kind=[ScriptTypeReferenceKind]::U64}
+    if($parts){
+        # Without a sign, unless one is below zero.
+        [bool]$below=($a.Kind -ne [ScriptTypeReferenceKind]::U64 -and $a.Bits -lt 0L) -or ($b.Kind -ne [ScriptTypeReferenceKind]::U64 -and $b.Bits -lt 0L)
+        [bool]$high=($a.Kind -eq [ScriptTypeReferenceKind]::U64 -and $a.Bits -lt 0L) -or ($b.Kind -eq [ScriptTypeReferenceKind]::U64 -and $b.Bits -lt 0L)
+        if($high){return New-LooseFault 'This value does not fit a long.'}
+        $kind=[ScriptTypeReferenceKind]::U64
+        if($below){$kind=[ScriptTypeReferenceKind]::I64}
+    }
+    [long]$bits=$a.Bits -band $b.Bits
+    if($name -ceq 'bor'){$bits=$a.Bits -bor $b.Bits}
+    if($name -ceq 'bxor'){$bits=$a.Bits -bxor $b.Bits}
+    if($kind -eq [ScriptTypeReferenceKind]::U32){$bits=$bits -band 4294967295L}
+    return New-Loose $kind $bits
+}
+function Invoke-LooseShift{
+    # shl and shr: the left side keeps its kind.
+    [OutputType([ScriptLoose])]
+    param([string]$name,[ScriptLoose]$left,[ScriptLoose]$right)
+    if($left.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return New-Loose ([ScriptTypeReferenceKind]::I32) 0L}
+    [ScriptLoose]$a=$left
+    if(-not (Test-LooseNumber $left)){$a=ConvertTo-LooseNumber $left}
+    [ScriptLoose]$b=ConvertTo-LooseNumber $right
+    if($null -ne $a.Fault){return $a}
+    if($null -ne $b.Fault){return $b}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::Bool -or $a.Kind -eq [ScriptTypeReferenceKind]::Char){return New-LooseFault 'PowerShell does not shift this.'}
+    if($b.Kind -eq [ScriptTypeReferenceKind]::F64){$b=ConvertTo-LooseWhole $b}
+    if($null -ne $b.Fault){return $b}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::F64){
+        $a=ConvertTo-LooseWhole $a
+        if($null -ne $a.Fault){return $a}
+        if(-not (Test-LooseFits $a.Bits ([ScriptTypeReferenceKind]::I32))){return New-LooseFault 'This value does not fit an int.'}
+        $a=New-Loose ([ScriptTypeReferenceKind]::I32) $a.Bits
+    }
+    if($b.Kind -eq [ScriptTypeReferenceKind]::U64 -or -not (Test-LooseFits $b.Bits ([ScriptTypeReferenceKind]::I32))){return New-LooseFault 'This value does not fit an int.'}
+    [int]$by=[int]$b.Bits
+    if($a.Kind -eq [ScriptTypeReferenceKind]::I64 -or $a.Kind -eq [ScriptTypeReferenceKind]::U64){
+        $by=$by -band 63
+        if($name -ceq 'shl'){return New-Loose $a.Kind ($a.Bits -shl $by)}
+        [long]$value=$a.Bits -shr $by
+        if($a.Kind -eq [ScriptTypeReferenceKind]::U64 -and $by -ne 0){$value=$value -band ((1L -shl (64-$by))-1L)}
+        return New-Loose $a.Kind $value
+    }
+    $by=$by -band 31
+    [long]$bits=$a.Bits -shr $by
+    if($name -ceq 'shl'){$bits=$a.Bits -shl $by}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::I32){$bits=($bits -shl 32) -shr 32}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::U32){$bits=$bits -band 4294967295L}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::U16){$bits=$bits -band 65535L}
+    if($a.Kind -eq [ScriptTypeReferenceKind]::U8){$bits=$bits -band 255L}
+    return New-Loose $a.Kind $bits
+}
+function Invoke-Loose{
+    # An operator of PowerShell on two values that say themselves what they are.
+    [OutputType([ScriptLoose])]
+    param([string]$name,[ScriptLoose]$left,[ScriptLoose]$right)
+    [ScriptTypeReferenceKind]$text=[ScriptTypeReferenceKind]::Text
+    if($name -ceq 'eq' -or $name -ceq 'ceq'){return Test-LooseSame $left $right ($name -ceq 'ceq')}
+    if($name -ceq 'ne' -or $name -ceq 'cne'){
+        [ScriptLoose]$same=Test-LooseSame $left $right ($name -ceq 'cne')
+        if($null -ne $same.Fault){return $same}
+        return New-LooseTruth ($same.Bits -eq 0L)
+    }
+    if($name -ceq 'band' -or $name -ceq 'bor' -or $name -ceq 'bxor'){return Invoke-LooseBits $name $left $right}
+    if($name -ceq 'shl' -or $name -ceq 'shr'){return Invoke-LooseShift $name $left $right}
+    if($name -ceq 'add' -and ($left.Kind -eq $text -or ($left.Kind -eq [ScriptTypeReferenceKind]::Char))){
+        [string]$more=ConvertTo-LooseText $right
+        if($null -eq $more){return New-LooseFault 'This object has no text of its own here yet.'}
+        return New-LooseText ((ConvertTo-LooseText $left)+$more)
+    }
+    if($name -ceq 'add' -and $left.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $right}
+    if($name -ceq 'mul' -and $left.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $left}
+    if($name -ceq 'mul' -and $left.Kind -eq $text){
+        [ScriptLoose]$times=ConvertTo-LooseNumber $right
+        if($null -ne $times.Fault){return $times}
+        if($times.Kind -eq [ScriptTypeReferenceKind]::F64){$times=ConvertTo-LooseWhole $times}
+        if($null -ne $times.Fault){return $times}
+        if($times.Bits -lt 0L -or $times.Bits -gt 100000000L){return New-LooseFault 'A text is repeated from 0 to 100000000 times.'}
+        if($times.Bits*[long]$left.Text.Length -gt 100000000L){return New-LooseFault 'This makes more text and arrays than there is room for.'}
+        [char[]]$units=[char[]]::new([int]$times.Bits*$left.Text.Length)
+        for([int]$i=0;$i -lt $units.Length;$i++){$units[$i]=$left.Text[$i%$left.Text.Length]}
+        return New-LooseText ([string]::new($units))
+    }
+    if($name -ceq 'mul' -and ($left.Kind -eq [ScriptTypeReferenceKind]::Bool -or $left.Kind -eq [ScriptTypeReferenceKind]::Char)){return New-LooseFault 'PowerShell does not multiply this.'}
+    [ScriptLoose]$a=ConvertTo-LooseNumber $left
+    if($name -ceq 'add' -or $name -ceq 'sub' -or $name -ceq 'mul' -or $name -ceq 'div' -or $name -ceq 'rem'){
+        if($null -ne $a.Fault){return $a}
+        [ScriptLoose]$b=ConvertTo-LooseNumber $right
+        if($null -ne $b.Fault){return $b}
+        return Invoke-LooseSum $name $a $b
+    }
+    # What is left asks which of two comes first.
+    if($left.Kind -eq $text -or $left.Kind -eq [ScriptTypeReferenceKind]::Char){return New-LooseFault 'Which of two texts comes first is not ready here.'}
+    if($left.Kind -eq [ScriptTypeReferenceKind]::Bool){$right=New-LooseTruth (Test-LooseTrue $right)}
+    if($left.Kind -eq [ScriptTypeReferenceKind]::NoReferent -and $right.Kind -eq $text){return New-LooseTruth ($name -ceq 'lt' -or $name -ceq 'le')}
+    if($null -ne $a.Fault){return $a}
+    [ScriptLoose]$other=ConvertTo-LooseNumber $right
+    if($null -ne $other.Fault){return $other}
+    [int]$order=Compare-Loose $a $other
+    if($order -eq 2){return New-LooseTruth $false}
+    if($name -ceq 'lt'){return New-LooseTruth ($order -lt 0)}
+    if($name -ceq 'le'){return New-LooseTruth ($order -le 0)}
+    if($name -ceq 'gt'){return New-LooseTruth ($order -gt 0)}
+    return New-LooseTruth ($order -ge 0)
+}
+function Get-LooseNames{
+    # The operators that the service knows, by the number that a line asks for them with.
+    [OutputType([string[]])]
+    param()
+    [string[]]$names=[string[]]@('add','sub','mul','div','rem','eq','ne','ceq','cne','lt','le','gt','ge','band','bor','bxor','shl','shr')
+    return ,$names
+}
+function Get-TextPlace{
+    # The address of a copy of this text: an array of longs whose first word says that it is a text.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$text)
+    [long[]]$words=[long[]]::new(($text.Length -shr 2)+1)
+    for([int]$i=0;$i -lt $text.Length;$i++){$words[$i -shr 2]=$words[$i -shr 2] -bor (([long][int]$text[$i]) -shl (16*($i -band 3)))}
+    [long]$place=Get-Place $shell $words
+    $null=Write-PscNativeLong $place ([long]$text.Length -bor (([long](Read-PscNativeKind $text)) -shl 32))
+    return $place
+}
+function Write-Loose{
+    # The value as something that [object] refers to. The answer is its place.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptLoose]$value)
+    if($value.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return 0L}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Source){return $value.Bits}
+    if($value.Kind -eq [ScriptTypeReferenceKind]::Text){return Get-TextPlace $shell $value.Text}
+    [ScriptTypeReferenceKind[]]$kinds=Get-BoxKinds
+    [int]$number=0
+    while($kinds[$number] -ne $value.Kind){$number=$number+1}
+    # An array of one long stands in memory like a box, but for its first word.
+    [long[]]$made=[long[]]::new(1)
+    $made[0]=$value.Bits
+    [long]$place=Get-Place $shell $made
+    $null=Write-PscNativeLong $place (2L -bor (([long](1 -bor ($number -shl 8))) -shl 32))
+    return $place
+}
+function Invoke-ObjectService{
+    # What compiled code asks for when an operator has [object] on a side. The numbers of the operators count from 1. The answer is
+    # where the result stands, or, below zero, where the text stands that says why there is none. Nothing at all as a result is 1.
+    [OutputType([long])]
+    param([int]$work,[long]$left,[long]$right,[long]$number,[long]$from)
+    if(-not (Test-Room $from 65536L)){return 0L}
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [string[]]$names=Get-LooseNames
+    [ScriptLoose]$answer=Invoke-Loose $names[$work-1] (Read-Loose $shell $left) (Read-Loose $shell $right)
+    if($null -ne $answer.Fault){return 0L-(Get-TextPlace $shell $answer.Fault)}
+    [long]$place=Write-Loose $shell $answer
+    if($place -eq 0L){return 1L}
+    return $place
 }
 function Start-Runspace{
     # PSC> with everything that psc itself can compile: the prompt, and assemblies of .NET that it takes in while it runs.
