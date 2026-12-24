@@ -1221,7 +1221,7 @@ jobs:
           home="$(dirname "$(readlink -f "$(command -v pwsh)")")"; cp "$home/Newtonsoft.Json.dll" self/json.dll; cp "$home/System.Management.Automation.dll" self/automation.dll
           echo "Save-Program 'Start-Assemblies' 'self/assemblies.ps1' 'self/assemblies' 'PSC.ps1'" | self/fourth/psc
           code=0; said="$(self/assemblies)" || code=$?
-          test "$said" = $'types 501 fields 2214 methods 4228 instructions 100104 refused 0 sum 14121483\ntypes 3339 fields 15253 methods 30685 instructions 738903 refused 17 sum 325219695'; test "$code" = 0
+          test "$said" = $'types 501 fields 2214 methods 4228 instructions 100104 refused 0 sum 14121483\ntypes 3342 fields 15307 methods 30876 instructions 750004 refused 0 sum 581426183'; test "$code" = 0
           # A .NET assembly at a native prompt: no PowerShell and no CoreCLR run it. Microsoft's own compiler makes it here, so that it
           # is none of PSC's work. C# stands only in this test.
           mkdir -p self/net; cat > self/net/acme.cs <<'CS'
