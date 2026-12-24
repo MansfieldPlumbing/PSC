@@ -11964,6 +11964,19 @@ class PscNativeEncoding {
             if($op -in 'addsd','addss'){$out.Add(0x58)}elseif($op -eq 'sqrtsd'){$out.Add(0x51)}elseif($op -in 'mulsd','mulss'){$out.Add(0x59)}elseif($op -in 'subsd','subss'){$out.Add(0x5C)}elseif($op -in 'divsd','divss'){$out.Add(0x5E)}elseif($op -in 'cvtss2sd','cvtsd2ss'){$out.Add(0x5A)}else{$out.Add(0x2A)}
             $out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))
         }
+        elseif($op -eq 'wide' -or $op -eq 'wide-mask'){
+            # Sixteen bytes at once, between two registers that hold as many. The number says the instruction: its byte, the byte in front,
+            # whether it is of the second table, and a byte behind. A shift by a number has its kind where others name a register.
+            [int]$prefix=($s.Imm -shr 8) -band 255;if($prefix -ne 0){$out.Add([byte]$prefix)}
+            $out.AddRange([PscNativeEncoding]::X64Rex($false,$s.Dst,$s.Src,$false));$out.Add(0x0F);if(($s.Imm -band 0x10000) -ne 0){$out.Add(0x38)}
+            $out.Add([byte]($s.Imm -band 255));$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7));if(($s.Imm -band 0x20000) -ne 0){$out.Add([byte](($s.Imm -shr 24) -band 255))}
+        }
+        elseif($op -eq 'wide-load' -or $op -eq 'wide-store'){
+            # Sixteen bytes from any place, or to it.
+            [int]$reg=$s.Dst;[byte]$opcode=0x6F;if($op -eq 'wide-store'){$reg=$s.Src;$opcode=0x7F}
+            $out.Add(0xF3);$out.AddRange([PscNativeEncoding]::X64Rex($false,$reg,$s.Base,$false));$out.Add(0x0F);$out.Add($opcode)
+            [PscNativeEncoding]::Range($s.Disp,-2147483648L,2147483647L);$out.AddRange([PscNativeEncoding]::X64Base($reg,$s.Base,[int]$s.Disp))
+        }
         elseif($op -eq 'movsxd'){$out.AddRange([PscNativeEncoding]::X64Rex($true,$s.Dst,$s.Src,$false));$out.Add(0x63);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))}
         elseif($op -eq 'rep-stosb'){$out.Add(0xF3);$out.Add(0xAA)}
         elseif($op -eq 'rep-movsb'){$out.Add(0xF3);$out.Add(0xA4)}
@@ -57092,6 +57105,9 @@ function Get-Reach{
     # Nothing: a label, what moves the stack, and a turn of other threads, which leaves every register as it was. See Add-Round.
     if($op -ceq 'label' -or $op -ceq 'cmp32-low' -or $op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 1}
     if($op -ceq 'lea-data'){return 20}
+    if($op -ceq 'wide-load' -or $op -ceq 'wide-store'){return 21}
+    if($op -ceq 'wide'){return 1}
+    if($op -ceq 'wide-mask'){return 3}
     if($op -ceq 'load64-base'){return 5}
     if($op -ceq 'store64-base'){return 6}
     if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return 7}
@@ -57144,6 +57160,7 @@ function Get-Touched{
     if($form -eq 16){return 195 -bor (194 -shl 16)}
     if($form -eq 17){return 4039 -shl 16}
     if($form -eq 18){return $d -bor $b -bor ($d -shl 16)}
+    if($form -eq 21){return $b}
     return $d -shl 16
 }
 function Set-Later{
@@ -75520,6 +75537,417 @@ function Add-DelegateBody{
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $answer
     return Add-Leaving $draft
 }
+function Get-WideWord{
+    # What a method of .NET's vectors of sixteen bytes does in a few instructions here, or nothing: then its own CIL does it.
+    [OutputType([string])]
+    param([ScriptFound]$found,[ScriptFunction]$callee,[ScriptTypeReference]$item)
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$found.Class.Methods[$found.At]
+    if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -eq 0){return ''}
+    [string]$name=$method.Name
+    # Where it fulfils an interface, the name of that stands in front.
+    [int]$dot=-1
+    for([int]$i=0;$i -lt $name.Length;$i++){if([int]$name[$i] -eq 46){$dot=$i}}
+    if($dot -ge 0){$name=Get-Part $name ($dot+1) ($name.Length-$dot-1)}
+    if(Test-Front $name 'op_'){$name=Get-Part $name 3 ($name.Length-3)}
+    [int]$count=$callee.Parameters.Length
+    if($callee.Fills){$count=$count-1}
+    [int]$width=Get-ItemWidth $item
+    [bool]$real=(Test-Type $item ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::F64))
+    [bool]$both=$false
+    if($count -eq 2){$both=(Test-Struct $callee.ParameterTypes[0]) -and (Test-Struct $callee.ParameterTypes[1])}
+    [bool]$one=$false
+    if($count -ge 1){$one=Test-Struct $callee.ParameterTypes[0]}
+    if($count -eq 0){
+        if($name -ceq 'get_Zero'){return 'zero'}
+        if($name -ceq 'get_AllBitsSet'){return 'ones'}
+        if($name -ceq 'get_Count'){return 'count'}
+        return ''
+    }
+    if($count -eq 1){
+        if($one){
+            if(-not $callee.Fills){
+                if($name -ceq 'ToScalar'){return 'first'}
+                if($name -ceq 'ExtractMostSignificantBits'){return 'signs'}
+                return ''
+            }
+            if($name -ceq 'As' -or ((Test-Front $name 'As') -and $name -cin 'AsByte','AsSByte','AsInt16','AsUInt16','AsInt32','AsUInt32','AsInt64','AsUInt64','AsSingle','AsDouble')){return 'same'}
+            if($name -ceq 'OnesComplement'){return 'not'}
+            if($real -or $width -eq 8){return ''}
+            if($name -ceq 'WidenLower'){return 'low'}
+            if($name -ceq 'WidenUpper'){return 'high'}
+            return ''
+        }
+        if(Test-Place $callee.ParameterTypes[0]){if($name -ceq 'LoadUnsafe'){return 'load'};return ''}
+        if($name -cin 'Load','LoadAligned','LoadAlignedNonTemporal'){return 'load'}
+        if(-not (Test-SameType (Get-Under $callee.ParameterTypes[0]) (Get-Under $item))){return ''}
+        if($name -ceq 'Create'){return 'all'}
+        if($name -ceq 'CreateScalar' -or $name -ceq 'CreateScalarUnsafe'){return 'one'}
+        return ''
+    }
+    if($name -ceq 'LoadUnsafe' -and $count -eq 2 -and (Test-Place $callee.ParameterTypes[0])){return 'load'}
+    if($name -ceq 'StoreUnsafe' -and $one){return 'store'}
+    if($name -cin 'Store','StoreAligned','StoreAlignedNonTemporal' -and $one -and $count -eq 2){return 'store'}
+    if($count -eq 3){if($name -ceq 'ConditionalSelect'){return 'choose'};return ''}
+    if($count -ne 2){return ''}
+    if($one -and -not $both -and -not $real -and $width -ne 1){
+        if($name -ceq 'LeftShift' -or $name -ceq 'ShiftLeft'){return 'left'}
+        if($name -ceq 'UnsignedRightShift' -or $name -ceq 'ShiftRightLogical'){return 'right'}
+        return ''
+    }
+    if(-not $both){return ''}
+    switch($name){
+        'BitwiseAnd' {return 'and'}
+        'BitwiseOr' {return 'or'}
+        'ExclusiveOr' {return 'xor'}
+        'Xor' {return 'xor'}
+        'AndNot' {return 'without'}
+        'Equality' {return 'equal.all'}
+        'Inequality' {return 'equal.not'}
+        'EqualsAll' {return 'equal.all'}
+        'EqualsAny' {return 'equal.any'}
+        'Equals' {return 'equal'}
+        'LessThan' {return 'less'}
+        'LessThanAll' {return 'less.all'}
+        'LessThanAny' {return 'less.any'}
+        'GreaterThan' {return 'greater'}
+        'GreaterThanAll' {return 'greater.all'}
+        'GreaterThanAny' {return 'greater.any'}
+        'LessThanOrEqual' {return 'most'}
+        'LessThanOrEqualAll' {return 'most.all'}
+        'LessThanOrEqualAny' {return 'most.any'}
+        'GreaterThanOrEqual' {return 'least'}
+        'GreaterThanOrEqualAll' {return 'least.all'}
+        'GreaterThanOrEqualAny' {return 'least.any'}
+        'Addition' {return 'add'}
+        'Add' {return 'add'}
+        'Subtraction' {return 'take'}
+        'Subtract' {return 'take'}
+        'Division' {if($real){return 'divide'};return ''}
+        'Divide' {if($real){return 'divide'};return ''}
+        'Multiply' {if($real -or $width -eq 2 -or $width -eq 4){return 'times'};return ''}
+        'Min' {if($real -or $width -eq 8){return ''};return 'min'}
+        'Max' {if($real -or $width -eq 8){return ''};return 'max'}
+        'AddSaturate' {if($real -or $width -gt 2){return ''};return 'addfull'}
+        'SubtractSaturate' {if($real -or $width -gt 2){return ''};return 'takefull'}
+        'Narrow' {if($real -or $width -gt 4){return ''};return 'narrow'}
+        'Shuffle' {if($width -eq 8){return ''};return 'shuffle'}
+        'ShuffleNative' {if($width -eq 8){return ''};return 'shuffle'}
+    }
+    return ''
+}
+function Add-Wide{
+    # One instruction on the registers of sixteen bytes. The number is the instruction, as PscNativeEncoding reads it.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[long]$which,[int]$to,[int]$from)
+    return Add-Step $draft 'wide' $to $from $which 0 0
+}
+function Add-WideConstant{
+    # The same four bytes four times.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$to,[long]$four)
+    $null=Add-Constant $draft 0 $four
+    $null=Add-Step $draft 'movq-to-sd' $to 0 0L 0 0
+    return Add-Wide $draft 0x26670L $to $to
+}
+function Add-WideMask{
+    # Which numbers of register 0 stand so to those of register 1: all bits of them or none, in register 0. Register 2 is used up.
+    # 0 the same, 1 less, 2 at most.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$how,[ScriptTypeReference]$item)
+    [int]$width=Get-ItemWidth $item
+    if(Test-Type $item ([ScriptTypeReferenceKind]::F32)){return Add-Wide $draft (0x200C2L+16777216L*$how) 0 1}
+    if(Test-Type $item ([ScriptTypeReferenceKind]::F64)){return Add-Wide $draft (0x266C2L+16777216L*$how) 0 1}
+    if($how -eq 0){
+        if($width -eq 1){return Add-Wide $draft 0x6674L 0 1}
+        if($width -eq 2){return Add-Wide $draft 0x6675L 0 1}
+        if($width -eq 4){return Add-Wide $draft 0x6676L 0 1}
+        return Add-Wide $draft 0x16629L 0 1
+    }
+    [bool]$signed=(Test-Signed $item) -or (Test-Type $item ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::I64))
+    if(-not $signed -and $width -le 2){
+        # What is left after taking off no more than there is: nothing where it is at most as much. Less is not at least.
+        if($how -eq 1){
+            $null=Add-Wide $draft 0x666FL 2 0
+            if($width -eq 1){$null=Add-Wide $draft 0x66D8L 1 0}else{$null=Add-Wide $draft 0x66D9L 1 0}
+            $null=Add-Wide $draft 0x66EFL 0 0
+            if($width -eq 1){$null=Add-Wide $draft 0x6674L 0 1}else{$null=Add-Wide $draft 0x6675L 0 1}
+            $null=Add-Wide $draft 0x6676L 2 2
+            return Add-Wide $draft 0x66EFL 0 2
+        }
+        if($width -eq 1){$null=Add-Wide $draft 0x66D8L 0 1}else{$null=Add-Wide $draft 0x66D9L 0 1}
+        $null=Add-Wide $draft 0x66EFL 2 2
+        if($width -eq 1){return Add-Wide $draft 0x6674L 0 2}
+        return Add-Wide $draft 0x6675L 0 2
+    }
+    if(-not $signed){
+        # With the first bit turned they stand to one another as numbers with a sign do.
+        $null=Add-Wide $draft 0x6676L 2 2
+        if($width -eq 4){$null=Add-Wide $draft 0x1F026672L 6 2}else{$null=Add-Wide $draft 0x3F026673L 6 2}
+        $null=Add-Wide $draft 0x66EFL 0 2
+        $null=Add-Wide $draft 0x66EFL 1 2
+    }
+    [long]$more=0x6664L
+    if($width -eq 2){$more=0x6665L}
+    if($width -eq 4){$more=0x6666L}
+    if($width -eq 8){$more=0x16637L}
+    if($how -eq 1){
+        $null=Add-Wide $draft $more 1 0
+        return Add-Wide $draft 0x666FL 0 1
+    }
+    $null=Add-Wide $draft $more 0 1
+    $null=Add-Wide $draft 0x6676L 2 2
+    return Add-Wide $draft 0x66EFL 0 2
+}
+function Add-WideCall{
+    # A method of .NET's vectors of sixteen bytes, by the word that Get-WideWord has for it. The values stand on the stack.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[ScriptFunction]$callee,[string]$word,[ScriptTypeReference]$item)
+    [int]$count=$callee.Parameters.Length
+    if($callee.Fills){$count=$count-1}
+    if($stack.Count -lt $count){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    [int]$width=Get-ItemWidth $item
+    [bool]$real=(Test-Type $item ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::F64))
+    [bool]$signed=(Test-Signed $item) -or (Test-Type $item ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::I64))
+    [int]$rest=$stack.Count-$count
+    $draft.Depth=$stack.Base+$stack.Count
+    if($word -ceq 'same'){
+        # The same bytes, called something else.
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[0]
+        $stack.Count=$rest
+        return Add-Value $draft $node $stack $callee.Return
+    }
+    if($word -ceq 'count'){$null=Add-Constant $draft 0 ([long](16 -shr (Get-Shift $width)));return Add-Value $draft $node $stack $callee.Return}
+    if($word -ceq 'first'){
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[0]
+        $null=Add-Memory $draft 'load64-base' 0 0 16
+        $null=Limit-Value $draft 0 $item
+        if($width -eq 4){if(-not $real){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}else{$null=Add-Step $draft 'mov32' 0 0 0L 0 0}}
+        $stack.Count=$rest
+        return Add-Value $draft $node $stack $callee.Return
+    }
+    if($word -ceq 'store'){
+        $null=Use-Value $draft $node $stack 0 $count $callee.ParameterTypes[0]
+        [int]$read=Add-Memory $draft 'wide-load' 0 0 16
+        $null=Use-Value $draft $node $stack 0 ($count-1) $callee.ParameterTypes[1]
+        if($count -eq 3){
+            $null=Use-Value $draft $node $stack 1 1 $callee.ParameterTypes[2]
+            if($width -ne 1){$null=Add-Step $draft 'imul64-imm' 1 0 ([long]$width) 0 0}
+            $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        }
+        [int]$ahead=0
+        if(Test-Place $callee.ParameterTypes[1]){$ahead=16}
+        $read=Add-Memory $draft 'wide-store' 0 0 $ahead
+        $stack.Count=$rest
+        return 1
+    }
+    [string]$what=$word
+    [string]$end=''
+    [int]$dot=-1
+    for([int]$i=0;$i -lt $word.Length;$i++){if([int]$word[$i] -eq 46){$dot=$i}}
+    if($dot -ge 0){$what=Get-Part $word 0 $dot;$end=Get-Part $word ($dot+1) ($word.Length-$dot-1)}
+    if($what -ceq 'load'){
+        $null=Use-Value $draft $node $stack 0 $count $callee.ParameterTypes[0]
+        if($count -eq 2){
+            $null=Use-Value $draft $node $stack 1 1 $callee.ParameterTypes[1]
+            if($width -ne 1){$null=Add-Step $draft 'imul64-imm' 1 0 ([long]$width) 0 0}
+            $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        }
+        # What a reference names begins sixteen bytes behind it, and an address says the place itself.
+        [int]$ahead=0
+        if(Test-Place $callee.ParameterTypes[0]){$ahead=16}
+        $null=Add-Memory $draft 'wide-load' 0 0 $ahead
+    }
+    elseif($what -ceq 'all' -or $what -ceq 'one'){
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[0]
+        $null=Add-Step $draft 'movq-to-sd' 0 0 0L 0 0
+        if($what -ceq 'one'){
+            if($width -ne 8){
+                # Nothing may stand beside it.
+                $null=Add-Wide $draft 0x6676L 1 1
+                $null=Add-Wide $draft (0x26673L+16777216L*(16-$width)) 3 1
+                $null=Add-Wide $draft 0x66DBL 0 1
+            }
+        }
+        elseif($width -eq 8){$null=Add-Wide $draft 0x666CL 0 0}
+        else{
+            if($width -eq 1){$null=Add-Wide $draft 0x6660L 0 0}
+            if($width -le 2){$null=Add-Wide $draft 0x6661L 0 0}
+            $null=Add-Wide $draft 0x26670L 0 0
+        }
+    }
+    elseif($what -ceq 'zero'){$null=Add-Wide $draft 0x66EFL 0 0}
+    elseif($what -ceq 'ones'){$null=Add-Wide $draft 0x6676L 0 0}
+    elseif($what -ceq 'left' -or $what -ceq 'right'){
+        $null=Use-Value $draft $node $stack 0 2 $callee.ParameterTypes[0]
+        $null=Add-Memory $draft 'wide-load' 0 0 16
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[1]
+        # As .NET has it, only so much of the number counts as such a value has bits.
+        $null=Add-Step $draft 'and32-imm' 0 0 ([long](8*$width-1)) 0 0
+        $null=Add-Step $draft 'movq-to-sd' 1 0 0L 0 0
+        [long]$turn=0x66D0L
+        if($what -ceq 'left'){$turn=0x66F0L}
+        if($width -eq 2){$turn=$turn+1L}
+        if($width -eq 4){$turn=$turn+2L}
+        if($width -eq 8){$turn=$turn+3L}
+        $null=Add-Wide $draft $turn 0 1
+    }
+    else{
+        # One, two or three vectors. More than, and at least, are less than, and at most, the other way round.
+        [bool]$turned=$what -cin 'greater','least','without'
+        for([int]$i=0;$i -lt $count;$i++){
+            $null=Use-Value $draft $node $stack 0 ($count-$i) $callee.ParameterTypes[$i]
+            [int]$to=$i
+            if($turned){$to=1-$i}
+            $null=Add-Memory $draft 'wide-load' $to 0 16
+        }
+        $null=Add-WideWork $draft $what $item $width $real $signed
+    }
+    if($draft.Fault.Length -ne 0){return 0}
+    $stack.Count=$rest
+    if($what -ceq 'signs'){return Add-Value $draft $node $stack $callee.Return}
+    if($end.Length -ne 0){
+        # One word for sixteen bytes: a bit for each, the first of it.
+        $null=Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0
+        [long]$whole=65535L
+        if($end -ceq 'any'){$whole=0L}
+        $null=Add-Step $draft 'cmp32-imm' 0 0 $whole 0 0
+        $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+        $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+        if($end -cne 'all'){$null=Add-Step $draft 'eor32-imm' 0 0 1L 0 0}
+        return Add-Value $draft $node $stack $callee.Return
+    }
+    $null=Get-Definition $draft.Shell $callee.Return
+    $null=Add-ShelfRoom $draft (Get-Longs $callee.Return)
+    $null=Add-Memory $draft 'wide-store' 0 0 16
+    return Add-Value $draft $node $stack $callee.Return
+}
+function Add-WideWork{
+    # The work of Add-WideCall between registers: from 0, 1 and 2 into 0, or for the signs into rax.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[string]$what,[ScriptTypeReference]$item,[int]$width,[bool]$real,[bool]$signed)
+    switch($what){
+        'not' {$null=Add-Wide $draft 0x6676L 1 1;return Add-Wide $draft 0x66EFL 0 1}
+        'and' {return Add-Wide $draft 0x66DBL 0 1}
+        'or' {return Add-Wide $draft 0x66EBL 0 1}
+        'xor' {return Add-Wide $draft 0x66EFL 0 1}
+        'without' {return Add-Wide $draft 0x66DFL 0 1}
+        'choose' {
+            $null=Add-Wide $draft 0x66DBL 1 0
+            $null=Add-Wide $draft 0x66DFL 0 2
+            return Add-Wide $draft 0x66EBL 0 1
+        }
+        'equal' {
+            return Add-WideMask $draft 0 $item
+        }
+        'less' {return Add-WideMask $draft 1 $item}
+        'greater' {return Add-WideMask $draft 1 $item}
+        'most' {return Add-WideMask $draft 2 $item}
+        'least' {return Add-WideMask $draft 2 $item}
+        'signs' {
+            if($width -eq 1){return Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0}
+            if($width -eq 4){return Add-Step $draft 'wide-mask' 0 0 0x50L 0 0}
+            if($width -eq 8){return Add-Step $draft 'wide-mask' 0 0 0x6650L 0 0}
+            # Two bytes become one with the same sign.
+            $null=Add-Wide $draft 0x66EFL 1 1
+            $null=Add-Wide $draft 0x6663L 0 1
+            return Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0
+        }
+        'low' {
+            [long]$which=0x16620L
+            if(-not $signed){$which=0x16630L}
+            if($width -eq 2){$which=$which+3L}
+            if($width -eq 4){$which=$which+5L}
+            return Add-Wide $draft $which 0 0
+        }
+        'high' {
+            $null=Add-Wide $draft 0xEE026670L 0 0
+            return Add-WideWork $draft 'low' $item $width $real $signed
+        }
+        'narrow' {
+            # What does not fit goes, so nothing is left to be cut to the most that fits.
+            if($width -eq 2){$null=Add-WideConstant $draft 2 0xFF00FFL}else{$null=Add-WideConstant $draft 2 0xFFFFL}
+            $null=Add-Wide $draft 0x66DBL 0 2
+            $null=Add-Wide $draft 0x66DBL 1 2
+            if($width -eq 2){return Add-Wide $draft 0x6667L 0 1}
+            return Add-Wide $draft 0x1662BL 0 1
+        }
+        'add' {
+            if($real){if($width -eq 4){return Add-Wide $draft 0x58L 0 1};return Add-Wide $draft 0x6658L 0 1}
+            if($width -eq 8){return Add-Wide $draft 0x66D4L 0 1}
+            return Add-Wide $draft (0x66FCL+[long](Get-Shift $width)) 0 1
+        }
+        'take' {
+            if($real){if($width -eq 4){return Add-Wide $draft 0x5CL 0 1};return Add-Wide $draft 0x665CL 0 1}
+            return Add-Wide $draft (0x66F8L+[long](Get-Shift $width)) 0 1
+        }
+        'times' {
+            if($real){if($width -eq 4){return Add-Wide $draft 0x59L 0 1};return Add-Wide $draft 0x6659L 0 1}
+            if($width -eq 2){return Add-Wide $draft 0x66D5L 0 1}
+            return Add-Wide $draft 0x16640L 0 1
+        }
+        'divide' {if($width -eq 4){return Add-Wide $draft 0x5EL 0 1};return Add-Wide $draft 0x665EL 0 1}
+        'addfull' {
+            [long]$which=0x66DCL
+            if($signed){$which=0x66ECL}
+            if($width -eq 2){$which=$which+1L}
+            return Add-Wide $draft $which 0 1
+        }
+        'takefull' {
+            [long]$which=0x66D8L
+            if($signed){$which=0x66E8L}
+            if($width -eq 2){$which=$which+1L}
+            return Add-Wide $draft $which 0 1
+        }
+        'min' {
+            if($width -eq 1){if($signed){return Add-Wide $draft 0x16638L 0 1};return Add-Wide $draft 0x66DAL 0 1}
+            if($width -eq 2){if($signed){return Add-Wide $draft 0x66EAL 0 1};return Add-Wide $draft 0x1663AL 0 1}
+            if($signed){return Add-Wide $draft 0x16639L 0 1}
+            return Add-Wide $draft 0x1663BL 0 1
+        }
+        'max' {
+            if($width -eq 1){if($signed){return Add-Wide $draft 0x1663CL 0 1};return Add-Wide $draft 0x66DEL 0 1}
+            if($width -eq 2){if($signed){return Add-Wide $draft 0x66EEL 0 1};return Add-Wide $draft 0x1663EL 0 1}
+            if($signed){return Add-Wide $draft 0x1663DL 0 1}
+            return Add-Wide $draft 0x1663FL 0 1
+        }
+        'shuffle' {
+            if($width -eq 1){
+                # A number above 15 gets its first bit, which means nothing at all there.
+                $null=Add-WideConstant $draft 2 0x70707070L
+                $null=Add-Wide $draft 0x66DCL 1 2
+                return Add-Wide $draft 0x16600L 0 1
+            }
+            # Register 3 says which numbers name a value that is there. The others leave nothing.
+            if($width -eq 2){
+                $null=Add-WideConstant $draft 3 0x70007L
+                $null=Add-Wide $draft 0x1663AL 3 1
+                $null=Add-Wide $draft 0x6675L 3 1
+                $null=Add-WideConstant $draft 2 0x2020202L
+                $null=Add-Wide $draft 0x66D5L 1 2
+                $null=Add-WideConstant $draft 2 0x1000100L
+            }else{
+                $null=Add-WideConstant $draft 3 3L
+                $null=Add-Wide $draft 0x1663BL 3 1
+                $null=Add-Wide $draft 0x6676L 3 1
+                $null=Add-WideConstant $draft 2 0x4040404L
+                $null=Add-Wide $draft 0x16640L 1 2
+                $null=Add-WideConstant $draft 2 0x3020100L
+            }
+            $null=Add-Wide $draft 0x66FCL 1 2
+            $null=Add-Wide $draft 0x16600L 0 1
+            return Add-Wide $draft 0x66DBL 0 3
+        }
+    }
+    return 0
+}
+function Test-Wide{
+    # Whether a register of sixteen bytes works with such numbers.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U64))){return $true}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I16))){return $true}
+    return (Test-Type $type ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64))
+}
 function Add-CilCall{
     # call, callvirt and newobj.
     [OutputType([int])]
@@ -75599,6 +76027,31 @@ function Add-CilCall{
     if($name -ceq 'newobj' -and -not $fresh){$place=$found.Class.Makers[$found.At]}
     if($place -lt 0){$null=Set-DraftFault $draft $node 'it calls a method that stayed out';return 0}
     [ScriptFunction]$callee=$draft.Shell.Functions[$place]
+    if($found.Class.From.Core -and -not $settled -and -not $fresh -and $found.Class.Type.Namespace -ceq 'System.Runtime.Intrinsics'){
+        if($found.Class.Type.Name -ceq 'Vector128' -or $found.Class.Type.Name -ceq 'Vector128`1'){
+            [ScriptTypeReference]$item=$null
+            if($null -ne $given){$item=$given[0]}
+            elseif($null -ne $found.Class.Given){$item=$found.Class.Given[0]}
+            elseif($callee.Parameters.Length -ne 0){
+                # The type of the first value says of what it is a vector. Letters count as the numbers that they are.
+                [ScriptTypeReference]$plain=Get-Under $callee.ParameterTypes[0]
+                if(Test-Place $plain){$plain=Get-Under $plain.Element}
+                if(Test-Wide $plain){$item=$plain}
+                elseif(Test-Type $plain ([ScriptTypeReferenceKind]::Char)){$item=New-Type ([ScriptTypeReferenceKind]::U16)}
+                elseif(Test-Struct $callee.ParameterTypes[0]){
+                    [ScriptDefinition]$first=Get-Definition $draft.Shell $callee.ParameterTypes[0]
+                    if($null -ne $first){if($first.Taken -ne 0){[ScriptTaken]$vector=[ScriptLoose]::Taken[$first.Taken-1];if($null -ne $vector.Given){$item=$vector.Given[0]}}}
+                }
+            }
+            if($null -ne $item){
+                $item=Get-Under $item
+                if(Test-Wide $item){
+                    [string]$wide=Get-WideWord $found $callee $item
+                    if($wide.Length -ne 0){return Add-WideCall $draft $node $stack $callee $wide $item}
+                }
+            }
+        }
+    }
     # A few methods of the core library ask from which assembly somebody called them.
     if($found.Class.From.Core -and -not $scope.Class.From.Core -and $found.Class.Definition.Name -cin 'System.Reflection.Assembly','System.Type','System.Activator'){
         if(([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Name -cin 'GetExecutingAssembly','GetType','Load','CreateInstance'){
@@ -75690,6 +76143,8 @@ function Get-OwnWord{
     # nothing. See Add-CilOwn.
     [OutputType([string])]
     param([string]$whole,[PscCliMemberOperand]$member)
+    # Sixteen bytes at once: Add-WideCall has the instructions. What it does not have, .NET's own code does one number after the other.
+    if($whole -ceq 'System.Runtime.Intrinsics.Vector128::get_IsHardwareAccelerated'){return 'true'}
     # Whether a vector may hold such numbers is not about this machine, and its own CIL says it.
     if($member.Name -ceq 'get_IsSupported' -and $whole.EndsWith('`1::get_IsSupported',[StringComparison]::Ordinal)){return ''}
     if($member.Name -ceq 'get_IsSupported' -or $member.Name -ceq 'get_IsHardwareAccelerated'){if((Test-Front $whole 'System.Runtime.Intrinsics.') -or (Test-Front $whole 'System.Numerics.')){return 'false'}}
