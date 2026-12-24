@@ -1,4 +1,4 @@
-<# PSC | INDEX 37-711 | GLOSSARY 73291-73351 | LICENSES 73353-73671
+<# PSC | INDEX 37-810 | GLOSSARY 81548-81608 | LICENSES 81610-81928
 PSC | PowerShell Contracts | mansfieldplumbing.dev/psc
 A multi-platform, single-file compiler, runtime and structural development environment for PowerShell.
 Contact: scott@mansfieldplumbing.dev
@@ -36,678 +36,777 @@ QUICK START
 
 <# PSC GENERATED INDEX
 WHAT'S NEW | retained change history (not release qualification)
+  Hexagon as a second target of NativeCil: an ordinary loop over arrays becomes vector code in a library. See NativeTarget.
   Hexagon: instructions, packets, whole libraries, a check that every changed line is put back, and matrix kernels from parameters.
   Native Windows programs: NativeCil with an output named .exe, linked by PSC. PSC> can be one.
-  Native enums, catch by type and inheritance. NativeCil with an output named .dll makes that assembly alone.
 
 SOURCE INDEX | A-Z | absolute line numbers | full canonical names
 ♠ MODULES (declared faculties; coordinates identify primary types)
-013440 ♠ Adb                                012428 ♠ AndroidInterop                     018812 ♠ AndroidSurface
-013597 ♠ ApkSigning                         013813 ♠ BinaryXml                          014022 ♠ Dex
-010341 ♠ DiscoveryMechanisms                013368 ♠ ElfEncoding                        009149 ♠ HandleTable
-016838 ♠ Hexagon                            011679 ♠ NativeEncoding                     011527 ♠ ObjectDispatch
-015475 ♠ PacketIssue                        035521 ♠ PieceTable                         011032 ♠ PrimitiveConversion
-014233 ♠ Rsa                                010719 ♠ ScriptType                         014477 ♠ Settings
-014599 ♠ SettingsReader                     014172 ♠ Sha256                             018674 ♠ Surface
-019269 ♠ Terminal                           013498 ♠ ZipArchive
+013733 ♠ Adb                                012548 ♠ AndroidInterop                     020848 ♠ AndroidSpeech
+014553 ♠ AndroidSpeechPeer                  020550 ♠ AndroidSurface                     013890 ♠ ApkSigning
+014106 ♠ BinaryXml                          014315 ♠ Dex                                010461 ♠ DiscoveryMechanisms
+013661 ♠ ElfEncoding                        009269 ♠ HandleTable                        018576 ♠ Hexagon
+011799 ♠ NativeEncoding                     011647 ♠ ObjectDispatch                     016100 ♠ Onnx
+017210 ♠ PacketIssue                        037614 ♠ PieceTable                         011152 ♠ PrimitiveConversion
+015162 ♠ Protobuf                           014728 ♠ Rsa                                010839 ♠ ScriptType
+016212 ♠ Settings                           016334 ♠ SettingsReader                     014654 ♠ Sha256
+020412 ♠ Surface                            021295 ♠ Terminal                           013791 ♠ ZipArchive
 ♣ FUNCTIONS (public compiler modes; dispatcher coordinates)
-073194 ♣ AnalyzeCilIr                       073099 ♣ Api                                073125 ♣ BuildFaculty
-073133 ♣ BuildRuntime                       073200 ♣ Capability                         073109 ♣ Collate
-073136 ♣ Compile                            073249 ♣ Conform                            073259 ♣ Consolidate
-073120 ♣ Diff                               073100 ♣ Edit                               073190 ♣ Expression
-073201 ♣ Graph                              073221 ♣ Guard                              073198 ♣ ImportCil
-073197 ♣ ImportCilIr                        073199 ♣ Inspect                            073263 ♣ Investigate
-073281 ♣ Link                               073212 ♣ Lint                               073196 ♣ NativeCil
-073135 ♣ PowerShell                         073242 ♣ Profile                            073134 ♣ Query
-073276 ♣ Readme                             073267 ♣ Records                            073243 ♣ Report
-073271 ♣ Run                                073113 ♣ Status                             073104 ♣ UnCollate
-073248 ♣ Verify                             073255 ♣ VerifyConformance                  073195 ♣ VerifyNativeLeaf
+081451 ♣ AnalyzeCilIr                       081356 ♣ Api                                081382 ♣ BuildFaculty
+081390 ♣ BuildRuntime                       081457 ♣ Capability                         081366 ♣ Collate
+081393 ♣ Compile                            081506 ♣ Conform                            081516 ♣ Consolidate
+081377 ♣ Diff                               081357 ♣ Edit                               081447 ♣ Expression
+081458 ♣ Graph                              081478 ♣ Guard                              081455 ♣ ImportCil
+081454 ♣ ImportCilIr                        081456 ♣ Inspect                            081520 ♣ Investigate
+081538 ♣ Link                               081469 ♣ Lint                               081453 ♣ NativeCil
+081392 ♣ PowerShell                         081499 ♣ Profile                            081391 ♣ Query
+081533 ♣ Readme                             081524 ♣ Records                            081500 ♣ Report
+081528 ♣ Run                                081370 ♣ Status                             081361 ♣ UnCollate
+081505 ♣ Verify                             081512 ♣ VerifyConformance                  081452 ♣ VerifyNativeLeaf
 DECLARATIONS | A-Z; methods and fields available through Read and ?
-013440 ♦ AdbHeader                          048351 ♣ Add-Abandon                        047399 ♣ Add-Again
-054644 ♣ Add-Aligned                        050322 ♣ Add-Among                          053575 ♣ Add-Around
-047375 ♣ Add-Arrival                        062172 ♣ Add-AsideBack                      062345 ♣ Add-AsideBody
-062328 ♣ Add-AsideCall                      062186 ♣ Add-AsideThrow                     062503 ♣ Add-AsideWait
-049243 ♣ Add-Asked                          053721 ♣ Add-Asks                           052607 ♣ Add-Assignment
-068706 ♣ Add-At                             051071 ♣ Add-Back                           046118 ♣ Add-Bare
-047610 ♣ Add-Barrier                        047695 ♣ Add-Begin                          050086 ♣ Add-Binary
-065792 ♣ Add-Blank                          049485 ♣ Add-Block                          045456 ♣ Add-BlockClass
-049521 ♣ Add-BlockDelegate                  057289 ♣ Add-Body                           066750 ♣ Add-Bound
-045488 ♣ Add-Box                            046667 ♣ Add-Boxed                          045472 ♣ Add-Boxes
-045425 ♣ Add-BoxPart                        051598 ♣ Add-ByClass                        054055 ♣ Add-Bytes
-051800 ♣ Add-Call                           051588 ♣ Add-Callee                         067766 ♣ Add-Carry
-054210 ♣ Add-CatalogText                    054237 ♣ Add-CatalogType                    047580 ♣ Add-Caught
-047272 ♣ Add-Cell                           047652 ♣ Add-CellPlace                      064585 ♣ Add-Cil
-068544 ♣ Add-CilArray                       066663 ♣ Add-CilBare                        067032 ♣ Add-CilBinary
-067420 ♣ Add-CilCall                        065030 ♣ Add-CilCast                        066221 ♣ Add-CilDefault
-065485 ♣ Add-CilElement                     067197 ♣ Add-CilEntry                       066427 ♣ Add-CilField
-066622 ♣ Add-CilFit                         069005 ♣ Add-CilForeign                     065360 ♣ Add-CilGrid
-067240 ♣ Add-CilHand                        066592 ♣ Add-CilItem                        064959 ♣ Add-CilJump
-065763 ♣ Add-CilKept                        064083 ♣ Add-CilLeave                       067842 ♣ Add-CilOwn
-065198 ♣ Add-CilPlace                       065815 ♣ Add-CilRaw                         066250 ♣ Add-CilSpan
-063759 ♣ Add-CilStart                       066269 ♣ Add-CilStep                        064978 ♣ Add-CilTest
-068911 ♣ Add-CilText                        064104 ♣ Add-CilThrow                       065903 ♣ Add-CilToken
-068496 ♣ Add-CilTrade                       066874 ♣ Add-CilTurn                        066168 ♣ Add-CilType
-068724 ♣ Add-CilUnsafe                      067135 ♣ Add-CilUsual                       057307 ♣ Add-Class
-049575 ♣ Add-Closure                        055021 ♣ Add-Commit                         052557 ♣ Add-Condition
-044963 ♣ Add-Constant                       063419 ♣ Add-Constants                      057375 ♣ Add-Contracts
-046640 ♣ Add-Copied                         054759 ♣ Add-Copy                           068672 ♣ Add-Count
-048405 ♣ Add-Counter                        040962 ♣ Add-Declaration                    050977 ♣ Add-Delegate
-067310 ♣ Add-DelegateBody                   051609 ♣ Add-Dispatch                       046078 ♣ Add-Division
-052670 ♣ Add-Do                             045743 ♣ Add-Double                         046036 ♣ Add-DoubleBinary
-066819 ♣ Add-DoubleTurn                     045138 ♣ Add-Early                          052999 ♣ Add-Ending
-051671 ♣ Add-Enter                          056865 ♣ Add-Entry                          045350 ♣ Add-EnumAsk
-049191 ♣ Add-EnumBinary                     051130 ♣ Add-EnumCall                       063446 ♣ Add-EnumNames
-045338 ♣ Add-EnumText                       050421 ♣ Add-Exception                      044940 ♣ Add-Exit
-052301 ♣ Add-Expression                     053805 ♣ Add-Failure                        049786 ♣ Add-Far
-063887 ♣ Add-FarBody                        049842 ♣ Add-FarPut                         063584 ♣ Add-Fields
-054575 ♣ Add-FileName                       063826 ♣ Add-Filled                         047412 ♣ Add-Finally
-045981 ♣ Add-Fit                            048223 ♣ Add-Flowing                        049051 ♣ Add-ForEach
-050451 ♣ Add-Foreign                        064500 ♣ Add-ForeignBody                    050063 ♣ Add-Format
-054359 ♣ Add-Frame                          056390 ♣ Add-Frames                         053738 ♣ Add-Free
-057188 ♣ Add-Function                       065114 ♣ Add-Further                        048425 ♣ Add-Gathered
-026234 ♣ Add-GenericInference               051183 ♣ Add-GetType                        045175 ♣ Add-Given
-045122 ♣ Add-Global                         048457 ♣ Add-Gotten                         065340 ♣ Add-GridAt
-065451 ♣ Add-GridSays                       047323 ♣ Add-Guard                          045640 ♣ Add-Hand
-054560 ♣ Add-Handed                         059802 ♣ Add-HandleNeed                     047296 ♣ Add-Handler
-064013 ♣ Add-Handlers                       048285 ♣ Add-Handover                       061851 ♣ Add-Hold
-053553 ♣ Add-Holds                          064217 ♣ Add-Hole                           048384 ♣ Add-Homeward
-054530 ♣ Add-Import                         050352 ♣ Add-In                             052142 ♣ Add-Indexed
-063182 ♣ Add-Inherited                      068690 ♣ Add-InReach                        048207 ♣ Add-Inside
-051372 ♣ Add-Invoke                         050301 ♣ Add-Isa                            043684 ♣ Add-Item
-051921 ♣ Add-Items                          052279 ♣ Add-Joined                         054683 ♣ Add-Keeping
-045274 ♣ Add-Kept                           062336 ♣ Add-KeptPlace                      052247 ♣ Add-Keyed
-050637 ♣ Add-KeyPart                        047777 ♣ Add-KeyPut                         045500 ♣ Add-Kind
-049858 ♣ Add-KindOf                         040954 ♣ Add-Known                          062996 ♣ Add-Leads
-053753 ♣ Add-Leave                          047443 ♣ Add-Leaving                        049417 ♣ Add-Left
-046273 ♣ Add-Length                         068949 ♣ Add-LetterSame                     050040 ♣ Add-Likes
-065714 ♣ Add-Limited                        041026 ♣ Add-Lines                          047980 ♣ Add-List
-046299 ♣ Add-Literal                        046677 ♣ Add-Load                           047261 ♣ Add-Lookup
-049989 ♣ Add-Loose                          058136 ♣ Add-LooseItem                      047311 ♣ Add-Lower
-046883 ♣ Add-Make                           046199 ♣ Add-Maker                          063872 ♣ Add-MakerBody
-054487 ♣ Add-Mapping                        060881 ♣ Add-Meeting                        059834 ♣ Add-MemberNeed
-046845 ♣ Add-MemberPlace                    052027 ♣ Add-Members                        044922 ♣ Add-Memory
-047542 ♣ Add-Message                        060850 ♣ Add-Met                            051685 ♣ Add-Method
-059785 ♣ Add-Missing                        046581 ♣ Add-Move                           044991 ♣ Add-Name
-050412 ♣ Add-Named                          045723 ♣ Add-Narrow                         050583 ♣ Add-Native
-023762 ♣ Add-NativeImportMethod             055435 ♣ Add-Need                           047938 ♣ Add-New
-054069 ♣ Add-Number                         046868 ♣ Add-Object                         045605 ♣ Add-ObjectText
-049365 ♣ Add-ObjectWork                     045519 ♣ Add-Of                             049394 ♣ Add-One
-046615 ♣ Add-Onward                         062940 ♣ Add-Opener                         063675 ♣ Add-Operations
-047101 ♣ Add-Output                         064229 ♣ Add-OwnBody                        055570 ♣ Add-Pages
-055237 ♣ Add-Part                           048237 ♣ Add-Passed                         050571 ♣ Add-Pattern
-051343 ♣ Add-Perhaps                        044536 ♣ Add-Phase                          056876 ♣ Add-Piece
-048567 ♣ Add-Pipe                           045059 ♣ Add-Place                          051940 ♣ Add-Plain
-045716 ♣ Add-Port                           046241 ♣ Add-Primitive                      049176 ♣ Add-Print
-047754 ♣ Add-Property                       037501 ♣ Add-PscCilCatchChoice              071178 ♣ Add-PscCoffLibrary
-071191 ♣ Add-PscCoffObject                  071383 ♣ Add-PscCoffReachableTarget         071328 ♣ Add-PscCoffSyntheticContribution
-026878 ♣ Add-PscDefaultArguments            072878 ♣ Add-PscFoldedScript                038915 ♣ Add-PscNativeByte
-038924 ♣ Add-PscNativeBytes                 039821 ♣ Add-PscNativeText                  039919 ♣ Add-PscNativeTextMap
-039896 ♣ Add-PscNativeTextMapNew            039834 ♣ Add-PscNativeTexts                 024255 ♣ Add-PscSemanticsToSession
-001122 ♣ Add-PscTreeDeclarations            001094 ♣ Add-PscTreeUnit                    069933 ♣ Add-PscWindowsX64Call
-069780 ♣ Add-PscX64Arena                    069494 ♣ Add-PscX64IrBase                   038277 ♣ Add-PscX64IrEdge
-038270 ♣ Add-PscX64IrLabel                  038271 ♣ Add-PscX64IrLoad                   038267 ♣ Add-PscX64IrStep
-038274 ♣ Add-PscX64IrStore                  047816 ♣ Add-Put                            049868 ♣ Add-Quick
-049965 ♣ Add-QuickAt                        048416 ♣ Add-Rack                           049278 ♣ Add-Range
-048666 ♣ Add-RangeFlow                      046855 ♣ Add-Reach                          047743 ♣ Add-Reached
-053592 ♣ Add-Record                         051035 ♣ Add-Reference                      055504 ♣ Add-Refused
-063996 ♣ Add-RegionStart                    047337 ♣ Add-Reguard                        053795 ♣ Add-Release
-053039 ♣ Add-Restore                        052759 ♣ Add-Result                         054627 ♣ Add-Return
-055066 ♣ Add-Returner                       054567 ♣ Add-Room                           052658 ♣ Add-Round
-049654 ♣ Add-Run                            061585 ♣ Add-RunCode                        049502 ♣ Add-RunHere
-056069 ♣ Add-Said                           046927 ♣ Add-Same                           068681 ♣ Add-Scaled
-060179 ♣ Add-Scope                          048500 ♣ Add-Script                         057170 ♣ Add-Seat
-057159 ♣ Add-Seats                          056557 ♣ Add-Section                        048911 ♣ Add-Selected
-051738 ♣ Add-Self                           046220 ♣ Add-Service                        045704 ♣ Add-Settle
-053654 ♣ Add-Shape                          047661 ♣ Add-Shared                         065132 ♣ Add-Shelf
-046654 ♣ Add-ShelfRoom                      065180 ♣ Add-Shelved                        064831 ♣ Add-Shifted
-054476 ♣ Add-Shortage                       066614 ♣ Add-Signed                         045734 ♣ Add-Single
-049702 ♣ Add-Site                           061705 ♣ Add-SiteCode                       054674 ♣ Add-Size
-046521 ♣ Add-Slot                           063149 ♣ Add-Slots                          022203 ♣ Add-SmaGraphSource
-021076 ♣ Add-SmaGuardFindings 🔒            049263 ♣ Add-Spelled                        048798 ♣ Add-Stage
-048968 ♣ Add-StageEnd                       048729 ♣ Add-StageStart                     041427 ♣ Add-Start
-052792 ♣ Add-Statement                      052643 ♣ Add-Statements                     044901 ♣ Add-Step
-059857 ♣ Add-StepNeed                       046696 ♣ Add-Store                          046623 ♣ Add-Stride
-057776 ♣ Add-Survivor                       052701 ♣ Add-Switch                         054467 ♣ Add-System
-046971 ♣ Add-Table                          060310 ♣ Add-Tables                         055490 ♣ Add-Taken
-060572 ♣ Add-TakenDefinition                064273 ♣ Add-Taking                         047178 ♣ Add-Target
-049126 ♣ Add-TextBinary                     054732 ♣ Add-TextCopies                     068923 ♣ Add-TextSame
-046212 ♣ Add-TextService                    054704 ♣ Add-TextSizes                      047515 ♣ Add-Throw
-049770 ♣ Add-Thrown                         051632 ♣ Add-Title                          040544 ♣ Add-Token
-052596 ♣ Add-Told                           054613 ♣ Add-Transfer                       046024 ♣ Add-Truth
-047457 ♣ Add-Try                            050610 ♣ Add-TryGet                         046160 ♣ Add-Turn
-052118 ♣ Add-Turned                         050944 ♣ Add-TypeAnswer                     059820 ♣ Add-TypeNeed
-050922 ♣ Add-TypeValue                      045650 ♣ Add-Unbox                          047364 ♣ Add-Unguard
-061861 ♣ Add-Unhold                         055496 ♣ Add-Unknown                        045212 ♣ Add-Unset
-047427 ♣ Add-Unwind                         064943 ♣ Add-Value                          049019 ♣ Add-Values
-045284 ♣ Add-Variable                       049025 ♣ Add-Walk                           048064 ♣ Add-Wanted
-066761 ♣ Add-Whole                          066720 ♣ Add-WholePart                      066998 ♣ Add-WideDivision
-051302 ♣ Add-Widened                        051237 ♣ Add-Widest                         068639 ♣ Add-Width
-055246 ♣ Add-Wish                           052687 ♣ Add-Within                         049155 ♣ Add-Write
-071913 ♦ AddTypeCommands                    071922 ♦ AddTypeSourceText                  018812 ♦ AndroidCanvasBridge
-022734 ♦ ApplicationIcon                    037464 ♣ Assert-PscCilType                  021250 ♣ Assert-PscGitEnvironment
-023283 ♣ Assert-PscInlineOverrides          037767 ♣ Assert-PscIrAssignment             021550 ♣ Assert-PscProcessHostIdentity
-021242 ♣ Assert-PscRunnerIdentity           037930 ♣ Assert-PscScalarIr                 034820 ♣ Assert-PscSelectedTypeReference
-001201 ♣ Assert-PscSourcePlacement          021256 ♣ Assert-PscStandaloneGitContext     019593 ♣ Build-PscFaculty
-019700 ♣ Build-PscRuntime                   039939 ♣ Clear-PscNativeBlock               054553 ♣ Close-Call
-051721 ♣ Close-Method                       040085 ♣ Close-PscNativeFile                048191 ♣ Close-Scope
-065775 ♣ Close-Shelf                        071975 ♦ CommandsNamedByOtherExpression     071967 ♦ CommandsNamedByVariable
-059283 ♣ Compare-Bits                       040285 ♣ Compare-Decimal                    059463 ♣ Compare-Loose
-038954 ♣ Compare-PscNativeText              072668 ♣ Compare-PscOperandBinding          001267 ♣ Compare-PscSourceTree
-022466 ♣ Compare-SmaRuntimeGraph            058042 ♣ Compare-Words                      073004 ♦ CompareInstrument
-053878 ♣ Complete-Draft                     041146 ♣ Complete-Node                      023948 ♣ Complete-PscProjectionType
-034494 ♣ Complete-PscStaticGraph            069566 ♣ Compress-PscIrValues               019259 ♦ ConsoleAction
-019252 ♦ ConsoleActionKind                  019117 ♦ ConsoleCells                       019269 ♦ ConsoleParser
-019457 ♦ ConsoleSgr                         019108 ♦ ConsoleStyle                       019161 ♦ ConsoleWidth
-027594 ♣ Convert-AstExpression              025934 ♣ Convert-AstExpressionAs            028845 ♣ Convert-AstStatement
-045360 ♣ Convert-Enum                       051999 ♣ Convert-Given                      051984 ♣ Convert-Held
-029703 ♣ Convert-InitializersToLambda       045751 ♣ Convert-Kind                       029614 ♣ Convert-MethodAstToLambda
-023845 ♣ Convert-NativeAddressExpression    051151 ♣ Convert-Place                      028547 ♣ Convert-PredicateSwitch
-025903 ♣ Convert-PscStaticDelegate          040394 ♣ Convert-SingleBits                 040008 ♣ ConvertFrom-PscNativeBytes
-040018 ♣ ConvertFrom-PscNativeHalfBytes     039998 ♣ ConvertFrom-PscNativeWideBytes     041066 ♣ ConvertFrom-Utf8
-025522 ♣ ConvertTo-IntegralQuotient         058310 ♣ ConvertTo-LooseArray               059581 ♣ ConvertTo-LooseKind
-059206 ♣ ConvertTo-LooseNumber              059179 ♣ ConvertTo-LooseText                059455 ♣ ConvertTo-LooseWhole
-034202 ♣ ConvertTo-MarkdownCell             034212 ♣ ConvertTo-MarkdownTable            025265 ♣ ConvertTo-PowerShellType
-018175 ♣ ConvertTo-PscBindingReference      037774 ♣ ConvertTo-PscIr
-032319 ♣ ConvertTo-PscLeasedStructuralSource
-027531 ♣ ConvertTo-PscMatchText
-018217 ♣ ConvertTo-PscMaterializedSignatureType
-039949 ♣ ConvertTo-PscNativeAscii           038946 ♣ ConvertTo-PscNativeBytes           069595 ♣ ConvertTo-PscNativeIr
-038835 ♣ ConvertTo-PscNativeText            039990 ♣ ConvertTo-PscNativeWideBytes       025030 ♣ ConvertTo-PscRecordSource
-037999 ♣ ConvertTo-PscScriptTypeReferences  072755 ♣ ConvertTo-PscSingleScript          032124 ♣ ConvertTo-PscStructuralSource
-038690 ♣ ConvertTo-PscX64IrBytes            038296 ♣ ConvertTo-PscX64IrPlan             034225 ♣ ConvertTo-Readme
-034532 ♣ ConvertTo-StaticDataExpression     034433 ♣ ConvertTo-TypedExpression          058600 ♣ Copy-Longs
-058359 ♣ Copy-LooseObject                   048073 ♣ Copy-Node                          037471 ♣ Copy-PscCilHandler
-039926 ♣ Copy-PscNativeBlock                038934 ♣ Copy-PscNativeBytes                039185 ♣ Copy-PscNativeCatalog
-038781 ♣ Copy-PscNativeText                 039840 ♣ Copy-PscNativeTexts                064779 ♣ Copy-Stack
-072487 ♦ DerivedCheckInstrument             020971 ♣ Edit-SmaLintFinding                023456 ♣ Enter-LoweringKeywords
-039397 ♣ Enter-PscNativeObject              027458 ♣ Enter-PscRefinedReads              039405 ♣ Exit-PscNativeObject
-037524 ♣ Expand-PscCilGuards                072033 ♦ ExpandableTexts                    034709 ♣ Export-LoweredAssembly
-035291 ♣ Export-NativeImage                 071091 ♣ Export-PscWin64ImportControl       018561 ♦ FacultyKind
-065691 ♣ Find-Answer                        062280 ♣ Find-AsideBody                     061222 ♣ Find-Beside
-048103 ♣ Find-Body                          057125 ♣ Find-Callers                       047683 ♣ Find-Cell
-040580 ♣ Find-Close                         044270 ♣ Find-Closing                       071069 ♣ Find-CoffLibrary
-046710 ♣ Find-Contract                      065501 ♣ Find-Core                          062310 ♣ Find-CoreMethod
-060456 ♣ Find-DeclaredRow                   041156 ♣ Find-Definition                    062618 ♣ Find-Door
-040823 ♣ Find-End                           044804 ♣ Find-EnumName                      066398 ♣ Find-FarMember
-060910 ♣ Find-FarRow                        046739 ♣ Find-Field                         042912 ♣ Find-Foreign
-050679 ♣ Find-Function                      051753 ♣ Find-Given                         060551 ♣ Find-Half
-063989 ♣ Find-Inner                         053637 ♣ Find-Later                         064459 ♣ Find-Library
-060764 ♣ Find-ListMeeting                   060788 ♣ Find-Lowest                        060403 ♣ Find-Made
-066202 ♣ Find-MadeCore                      065557 ♣ Find-MadeMeeting                   060497 ♣ Find-MadeMethod
-053288 ♣ Find-Making                        060709 ♣ Find-Meeting                       046819 ♣ Find-Member
-050696 ♣ Find-Method                        044984 ♣ Find-Name                          041651 ♣ Find-Named
-060186 ♣ Find-NamedRow                      060698 ♣ Find-Node                          061133 ♣ Find-NodeAt
-067290 ♣ Find-Offset                        048470 ♣ Find-Option                        060212 ♣ Find-Outside
-050030 ♣ Find-OwnOperator                   045020 ♣ Find-Place                         072165 ♣ Find-PscAssignment
-072611 ♣ Find-PscEffect                     038062 ♣ Find-PscNativeDefinition           039856 ♣ Find-PscNativeTextMapPlace
-039983 ♣ Find-PscNativeTextUnit             039078 ♣ Find-PscNativeTypeRow              026369 ♣ Find-PscPersistedDeclarationOwner
-038029 ♣ Find-PscX64Function                069732 ♣ Find-PscX64System                  061049 ♣ Find-Reach
-025212 ♣ Find-ScriptFunction                040675 ♣ Find-Shared                        063127 ♣ Find-Slot
-040926 ♣ Find-Source                        058607 ♣ Find-Starter                       060749 ♣ Find-Stated
-060561 ♣ Find-Taken                         045008 ♣ Find-Target                        067160 ♣ Find-TextMaker
-050809 ♣ Find-Turner                        041783 ♣ Find-TypeEnd                       044740 ♣ Find-UnitAfter
-045229 ♣ Find-Variable                      065537 ♣ Find-Virtual                       058403 ♣ Find-WordData
-023697 ♣ Format-PscNativeImportDiagnostic   063111 ♣ Get-Above                          063103 ♣ Get-AboveRow
-063337 ♣ Get-AcquiredType                   062694 ♣ Get-AgainPiece                     058537 ♣ Get-Alike
-062209 ♣ Get-AsideAgain                     062266 ♣ Get-AsideKind                      062008 ♣ Get-AsidePiece
-062107 ♣ Get-AsideRunner                    069149 ♣ Get-AssemblyImage                  035240 ♣ Get-AssemblyReferenceIdentity
-023677 ♣ Get-AttributeArgumentValue         067562 ♣ Get-Bare                           060374 ♣ Get-BareName
-044702 ♣ Get-BareText                       055306 ♣ Get-BaseName                       066031 ♣ Get-Before
-062830 ♣ Get-BeginPiece                     060041 ♣ Get-BitCount                       063785 ♣ Get-Blob
-061528 ♣ Get-BlockPlace                     040302 ♣ Get-Border                         045446 ♣ Get-Box
-045392 ♣ Get-BoxKinds                       055100 ♣ Get-Bridge                         065807 ♣ Get-Bytes
-067180 ♣ Get-CalledTypes                    054278 ♣ Get-Catalog                        064767 ♣ Get-CilNumber
-066369 ♣ Get-CilParameter                   065122 ♣ Get-CilSlot                        066378 ♣ Get-CilType
-063236 ♣ Get-ClassFault                     023893 ♣ Get-ClassModel                     060350 ♣ Get-ClrTitle
-024236 ♣ Get-ClrTypeProjection              046451 ♣ Get-CodedType                      071059 ♣ Get-CoffArchiveMember
-071302 ♣ Get-CoffSectionDefinitions         041887 ♣ Get-Collection                     064786 ♣ Get-Common
-055266 ♣ Get-Compiled                       063390 ♣ Get-ConstantNode                   057090 ♣ Get-Contract
-051173 ♣ Get-CoreClass                      065508 ♣ Get-CoreName                       041208 ♣ Get-Count
-064481 ♣ Get-Crossing                       062752 ♣ Get-CrossingPiece                  040350 ♣ Get-DecimalText
-024183 ♣ Get-DeclarationScope               061153 ♣ Get-DefaultNodes                   046729 ♣ Get-Definition
-041836 ♣ Get-Delegate                       041798 ♣ Get-DelegateClass                  053621 ♣ Get-Depth
-055462 ♣ Get-Door                           062556 ♣ Get-DoorPiece                      040312 ♣ Get-DoubleBits
-040442 ♣ Get-DoubleRemainder                040412 ♣ Get-DoubleText                     055585 ♣ Get-Edge
-053843 ♣ Get-Encoded                        055512 ♣ Get-Entering                       061893 ♣ Get-EnterPiece
-058473 ♣ Get-EnumLists                      044826 ♣ Get-EnumNumber                     040940 ♣ Get-EnumText
-044758 ♣ Get-EnumTitle                      044721 ♣ Get-EnumWords                      058809 ♣ Get-Environ
-043275 ♣ Get-Escape                         040242 ♣ Get-Expansion                      050730 ♣ Get-Fit
-051744 ♣ Get-Flags                          064855 ♣ Get-FormType                       060272 ♣ Get-Forward
-054376 ♣ Get-Frames                         054787 ♣ Get-Front                          060390 ♣ Get-GivenFault
-060366 ♣ Get-GivenKey                       054933 ♣ Get-Giver                          058699 ♣ Get-Global
-065300 ♣ Get-GridType                       062645 ♣ Get-HeadPiece                      054046 ♣ Get-Held
-057278 ♣ Get-Holder                         030159 ♣ Get-IlMember                       030140 ♣ Get-IlType
-056288 ♣ Get-Image                          040867 ♣ Get-Index                          060972 ♣ Get-Inferred
-025885 ♣ Get-IntIndexer                     046503 ♣ Get-ItemKind                       046311 ♣ Get-ItemType
-065101 ♣ Get-ItemWidth                      065519 ♣ Get-ItsTaken                       025872 ♣ Get-KeyIndexer
-041100 ♣ Get-Kind                           057764 ♣ Get-KindType                       054219 ♣ Get-KindWord
-068877 ♣ Get-KnownCall                      068857 ♣ Get-KnownToken                     051296 ♣ Get-Last
-042824 ♣ Get-LastPart                       061868 ♣ Get-LeavePiece                     058028 ♣ Get-LetterRank
-057079 ♣ Get-LineStub                       057803 ♣ Get-LinkCount                      061989 ♣ Get-ListenPiece
-061239 ♣ Get-Listing                        045329 ♣ Get-ListKind                       046284 ♣ Get-Literal
-062729 ♣ Get-Lock                           044954 ♣ Get-Longer                         059306 ♣ Get-LongLess
-059320 ♣ Get-LongMore                       059292 ♣ Get-LongRest                       046553 ♣ Get-Longs
-058161 ♣ Get-LooseAt                        058071 ♣ Get-LooseCount                     059260 ♣ Get-LooseDouble
-058237 ♣ Get-LooseFlat                      058079 ♣ Get-LooseItems                     059272 ♣ Get-LooseKind
-059704 ♣ Get-LooseNames                     058274 ♣ Get-LooseOutput                    058089 ♣ Get-LoosePart
-051958 ♣ Get-Looser                         059381 ♣ Get-LooseWhole                     059400 ♣ Get-LooseWide
-034409 ♣ Get-LoweringCapability             023439 ♣ Get-LoweringKeywords               060427 ♣ Get-MadeTaken
-061361 ♣ Get-MainThread                     054983 ♣ Get-Maker                          056588 ♣ Get-Mark
-063475 ♣ Get-MarkName                       063484 ♣ Get-Marks                          055539 ♣ Get-MemoryEdge
-069144 ♣ Get-Metadata                       063743 ♣ Get-MethodFault                    057354 ♣ Get-MethodName
-023703 ♣ Get-NativeImport                   023798 ♣ Get-NativeMethodContract           035255 ♣ Get-NativeReferenceClosure
-035181 ♣ Get-NativeToolset                  059926 ♣ Get-NeedText                       042851 ♣ Get-NetClass
-042810 ♣ Get-NetName                        042832 ♣ Get-NetNames                       063264 ♣ Get-NetReference
-060925 ♣ Get-NetShort                       061125 ♣ Get-Nodes                          063121 ♣ Get-Number
-044846 ♣ Get-NumberText                     058353 ♣ Get-ObjectBytes                    058303 ♣ Get-ObjectWorks
-060964 ♣ Get-Openness                       043616 ♣ Get-OperatorName                   057636 ♣ Get-Outline
-067576 ♣ Get-OwnWord                        023932 ♣ Get-ParameterType                  023940 ♣ Get-ParameterTypes
-040528 ♣ Get-Part                           055200 ♣ Get-PartCode                       054122 ♣ Get-Parts
-041932 ♣ Get-PatternClass                   042866 ♣ Get-PatternWord                    052098 ♣ Get-Peek
-061825 ♣ Get-PieceCode                      031235 ♣ Get-PinnedPowerShell               056946 ♣ Get-Place
-040996 ♣ Get-Plain                          040629 ♣ Get-PlainName                      060200 ♣ Get-PlainType
-026043 ♣ Get-PowerShellNoteProperty         034192 ♣ Get-PresentedProperty              054131 ♣ Get-Product
-022843 ♣ Get-ProgramIcon                    061794 ♣ Get-ProgramRoom                    056217 ♣ Get-ProgramText
-020232 ♣ Get-ProjectRemote                  020242 ♣ Get-Projects                       034096 ♣ Get-PscApi
-034164 ♣ Get-PscApiParameter                008620 ♣ Get-PscCallParameters              071324 ♣ Get-PscCoffAlignedSize
-071411 ♣ Get-PscCoffDirectoryRva            071338 ♣ Get-PscCoffOutputAtRva             071326 ♣ Get-PscCoffOutputName
-071397 ♣ Get-PscCoffTargetRva               021610 ♣ Get-PscConformanceResources        040128 ♣ Get-PscDeclarationIndex
-040206 ♣ Get-PscDeclarationText             072276 ♣ Get-PscDerivedCheck                027436 ♣ Get-PscDynamicObjectContext
-027443 ♣ Get-PscDynamicObjectName           001327 ♣ Get-PscEmbeddedSources             008659 ♣ Get-PscFacultyDeclarations
-019541 ♣ Get-PscFacultyInventory            019505 ♣ Get-PscFacultyUnits                072797 ♣ Get-PscFixedPath
-072837 ♣ Get-PscFixedVariable               069526 ♣ Get-PscFreshValues                 025184 ♣ Get-PscFunctionDeclaration
-024688 ♣ Get-PscFunctionOutputType          025172 ♣ Get-PscFunctionSource              024882 ♣ Get-PscInferredType
-025044 ♣ Get-PscInferredTypeName            072148 ♣ Get-PscInnerExpression             037755 ♣ Get-PscIrConstant
-037749 ♣ Get-PscIrIndex                     037742 ♣ Get-PscIrStorageType               020493 ♣ Get-PscLintNumber
-020488 ♣ Get-PscLintNumberType              069833 ♣ Get-PscLinuxX64Edge                028687 ♣ Get-PscLocalRegions
-028640 ♣ Get-PscLocalWriteType              038285 ♣ Get-PscNativeCell                  039361 ♣ Get-PscNativeClock
-039367 ♣ Get-PscNativeClockRate             038041 ♣ Get-PscNativeDefinition            037437 ♣ Get-PscNativeDefinitionFault
-040071 ♣ Get-PscNativeEntry                 039051 ♣ Get-PscNativeExceptionText         039763 ♣ Get-PscNativeFloor
-038848 ♣ Get-PscNativeHelper                040091 ♣ Get-PscNativeMark                  038746 ♣ Get-PscNativeMessage
-069586 ♣ Get-PscNativeOverride              038975 ♣ Get-PscNativePlainLength           039162 ♣ Get-PscNativePlainText
-037412 ♣ Get-PscNativeRealization           040121 ♣ Get-PscNativeSource                039775 ♣ Get-PscNativeTextSum
-039121 ♣ Get-PscNativeType                  039207 ♣ Get-PscNativeTypeOf                022715 ♣ Get-PscNonAttributeClasses
-072183 ♣ Get-PscOperand                     024134 ♣ Get-PscOperationalScope            009079 ♣ Get-PscOtherFacultyDeclarations
-022955 ♣ Get-PscPeResource                  022936 ♣ Get-PscPeResourceBytes             072242 ♣ Get-PscPredicate
-040145 ♣ Get-PscReachableDeclarations       008613 ♣ Get-PscReceiverParameter           024902 ♣ Get-PscRecord
-026299 ♣ Get-PscResidentOwnerMap            001099 ♣ Get-PscResourceUnits 🔒            021431 ♣ Get-PscRuntimeInventory
-024280 ♣ Get-PscScalarFunctionType          072867 ♣ Get-PscScriptDifference            025231 ♣ Get-PscSemanticsClass
-024246 ♣ Get-PscSemanticsMethod             034519 ♣ Get-PscStaticGraphPrologue         034477 ♣ Get-PscStaticInstance
-032081 ♣ Get-PscStructuralMembers           001159 ♣ Get-PscTreeProjection              026262 ♣ Get-PscVisibleDeclarationScopes
-069986 ♣ Get-PscWindowsX64Edge              038286 ♣ Get-PscX64KindWord                 038077 ♣ Get-PscX64StackOperation
-038051 ♣ Get-PscX64StorageOffset            038291 ♣ Get-PscX64Trap                     064205 ♣ Get-RaisedText
-064148 ♣ Get-Raiser                         060950 ♣ Get-ReachFit                       057430 ♣ Get-Reason
-063949 ♣ Get-Regions                        063495 ♣ Get-Repeat                         034617 ♣ Get-RequiredClassMethods
-055058 ♣ Get-Returner                       047288 ♣ Get-Room                           054103 ♣ Get-Root
-065800 ♣ Get-RowBytes                       068717 ♣ Get-RowWidth                       061479 ♣ Get-RunCode
-046464 ♣ Get-ScalarType                     048706 ♣ Get-Script                         025164 ♣ Get-ScriptField
-024302 ♣ Get-ScriptFunctionClass            018138 ♣ Get-ScriptTypeContract             025105 ♣ Get-ScriptVariable
-055118 ♣ Get-Servant                        046228 ♣ Get-Service                        054154 ♣ Get-Sha256
-044869 ♣ Get-Shape                          065190 ♣ Get-Shift                          040381 ♣ Get-SingleText
-021069 ♣ Get-SmaChecker 🔒                  020408 ♣ Get-SmaCheckOnly                   022355 ♣ Get-SmaEncodedSourceOrigins
-022396 ♣ Get-SmaGraph                       021086 ♣ Get-SmaGuardResources 🔒           022182 ♣ Get-SmaLexicalScope
-020510 ♣ Get-SmaLint 🔒                     022193 ♣ Get-SmaOwner                       020431 ♣ Get-SmaReport
-022349 ♣ Get-SmaSourceFiles                 020390 ♣ Get-SmaUnits                       024867 ♣ Get-SmaVariableName
-058637 ♣ Get-Sorted                         055090 ♣ Get-Sources                        064912 ♣ Get-StackType
-043846 ♣ Get-StageName                      056080 ♣ Get-Start                          062793 ♣ Get-StartPiece
-048536 ♣ Get-Step                           044019 ♣ Get-StepName                       054427 ♣ Get-Steps
-069268 ♣ Get-SupportText                    063943 ♣ Get-SwitchWay                      060413 ♣ Get-Taken
-059711 ♣ Get-TextPlace                      066160 ♣ Get-ThingType                      053417 ♣ Get-Top
-053048 ♣ Get-Touched                        060328 ♣ Get-Trial                          057757 ♣ Get-TrueType
-054147 ♣ Get-Turn                           061964 ♣ Get-TurnPiece                      050859 ♣ Get-Turns
-054269 ♣ Get-Twelfth                        046438 ♣ Get-TypeCode                       063284 ♣ Get-TypeFault
-065939 ♣ Get-TypeFlags                      050934 ♣ Get-TypeHelper                     065885 ♣ Get-TypeObject
-065932 ♣ Get-TypeQuestions                  066038 ♣ Get-TypeSays                       052571 ♣ Get-TypeWord
-057744 ♣ Get-Under                          040509 ♣ Get-Unit                           020267 ♣ Get-UnitProfile
-056405 ♣ Get-Unwinding                      065586 ♣ Get-Usual                          054076 ♣ Get-Utf8
-064823 ♣ Get-Value                          024859 ♣ Get-VariableName                   049633 ♣ Get-VariableNames
-053320 ♣ Get-Webs                           056550 ♣ Get-Whole                          057031 ♣ Get-WholeCode
-046833 ♣ Get-Width                          055836 ♣ Get-WindowsEdge                    056434 ♣ Get-WindowsImage
-054514 ♣ Get-WindowsName                    054507 ♣ Get-WindowsNames                   056126 ♣ Get-WindowsStart
-041121 ♣ Get-Word                           058460 ♣ Get-Words                          010170 ♦ HandleCleanupContext
-009827 ♦ HandleCollector                    010208 ♦ HandleOperationAdmission           010042 ♦ HandleProcess
-009994 ♦ HandleProcessWindows               009149 ♦ HandleTable                        009092 ♦ HandleTableCell
-009954 ♦ HandleTableFence                   009121 ♦ HandleTableInfo                    009138 ♦ HandleTableLease
-009144 ♦ HandleTablePairLease               009087 ♦ HandleTableRetention               009084 ♦ HandleTableState
-072000 ♦ HashtableLiterals                  072006 ♦ HashtableRecords                   071953 ♦ HereStrings
-016024 ♦ HexagonCatalog                     012130 ♦ HexagonDecoded                     016896 ♦ HexagonEffect
-016652 ♦ HexagonEncoder                     012116 ♦ HexagonFields                      012096 ♦ HexagonForm
-015991 ♦ HexagonInstruction                 015965 ♦ HexagonIssue                       016905 ♦ HexagonKernelEffects
-016633 ♦ HexagonLayout                      016838 ♦ HexagonLibrary                     017431 ♦ HexagonMatrixBuilder
-017361 ♦ HexagonMatrixKernel                015985 ♦ HexagonOperand                     016500 ♦ HexagonPacketOptions
-016522 ♦ HexagonPackets                     012135 ♦ HexagonPatternEncoder              017391 ♦ HexagonProgram
-016930 ♦ HexagonReplay                      016916 ♦ HexagonReplayThread                015960 ♦ HexagonRule
-017190 ♦ HexagonSeries                      016289 ♦ HexagonStep                        017326 ♦ HexagonStore
-017351 ♦ HexagonSum                         017332 ♦ HexagonTap                         015967 ♦ HexagonTarget
-017329 ♦ HexagonWalk                        063072 ♣ Import-Assembly                    060243 ♣ Import-Beside
-061173 ♣ Import-Near                        061229 ♣ Import-Once                        070344 ♣ Import-PscCilAssembly
-069469 ♣ Import-PscNativeHelpers            060293 ♣ Import-Quiet                       010223 ♦ InquiryAxis
-010328 ♦ InquiryBlock                       010341 ♦ InquiryCase                        010411 ♦ InquiryExecutionTier
-010426 ♦ InquiryJudgment                    010235 ♦ InquiryOrigin                      010230 ♦ InquiryPredictiveScalar
-010334 ♦ InquiryReading                     010413 ♦ InquiryReliance                    010403 ♦ InquirySemanticAttachment
-010214 ♦ InquirySourceCleanReference        010415 ♦ InquiryWhenClause                  072991 ♦ InterpretInstrument
-064263 ♣ Invoke-Asked                       061465 ♣ Invoke-BodyService                 057066 ♣ Invoke-Draft
-061315 ♣ Invoke-FarService                  057525 ♣ Invoke-Line                        059606 ♣ Invoke-Loose
-059510 ♣ Invoke-LooseBits                   059542 ♣ Invoke-LooseShift                  059338 ♣ Invoke-LooseSum
-060815 ♣ Invoke-MeetingService              056640 ♣ Invoke-NumberService               059740 ♣ Invoke-ObjectService
-058856 ♣ Invoke-ObjectWork                  046718 ♣ Invoke-Opener                      069236 ♣ Invoke-Prompt
-035147 ♣ Invoke-PscCompile                  021660 ♣ Invoke-PscConformance              021559 ♣ Invoke-PscConformanceStage
-021298 ♣ Invoke-PscGitRead                  072519 ♣ Invoke-PscInvestigation            040036 ♣ Invoke-PscNativeCode
-024973 ♣ Invoke-PscRun                      061661 ♣ Invoke-SiteService                 022507 ♣ Invoke-SmaObservedOperation
-020333 ♣ Invoke-SmaProfile                  069154 ♣ Invoke-Text                        056600 ♣ Invoke-TextService
-061438 ♣ Invoke-ThreadService               071933 ♦ InvokeExpressionCommands           015417 ♦ IssueForm
-015460 ♦ IssueMember                        015431 ♦ IssueOperation                     015468 ♦ IssueProgram
-015844 ♦ IssueReplay                        015449 ♦ IssueSchedule                      045199 ♣ Join-Branches
-056674 ♣ Join-Items                         058148 ♣ Join-Loose                         053220 ♣ Join-Moves
-059795 ♣ Join-Needs                         043292 ♣ Join-Node                          038757 ♣ Join-PscNativeText
-026276 ♣ Join-PscResidentDeclarationScopes  001283 ♣ Join-PscSourceTree                 064800 ♣ Join-Stack
-053133 ♣ Join-Tests                         057816 ♣ Keep-Line                          045318 ♣ Keep-Value
-058511 ♣ Limit-Bits                         040328 ♣ Limit-Decimal                      057460 ♣ Limit-Names
-064921 ♣ Limit-Value                        072958 ♦ LowerInstrument                    038941 ♣ Measure-PscNativeBytes
-024582 ♣ Measure-PscOutputPaths             024413 ♣ Measure-PscOutputStatement         072479 ♦ MeasureInstrument
-071983 ♦ MemberLookupsByText                072933 ♦ MemberLoweringInstrument           056955 ♣ Move-Bytes
-072040 ♦ NamespaceUsings                    050394 ♣ New-Argument                       062041 ♣ New-Aside
-048789 ♣ New-Asked                          056760 ♣ New-BoolArray                      045399 ♣ New-Box
-054038 ♣ New-Bytes                          023971 ♣ New-ClrDeclarationProjection       046347 ♣ New-ClrType
-058627 ♣ New-Cut                            046336 ♣ New-DefinitionType                 056743 ♣ New-DoubleArray
-044882 ♣ New-Draft                          056998 ♣ New-Entry                          042950 ♣ New-EnumType
-040655 ♣ New-Environment                    063373 ♣ New-FarCell                        060532 ♣ New-FarNode
-048397 ♣ New-Flow                           040984 ♣ New-Function                       050403 ♣ New-Held
-044306 ♣ New-Here                           056709 ♣ New-IntArray                       048522 ♣ New-Item
-044932 ♣ New-Label                          046327 ♣ New-ListType                       056726 ♣ New-LongArray
-057964 ♣ New-Loose                          057991 ♣ New-LooseDouble                    057971 ♣ New-LooseFault
-058126 ♣ New-LooseList                      058253 ♣ New-LooseNone                      058372 ♣ New-LooseObject
-058524 ♣ New-LooseRow                       057978 ♣ New-LooseText                      057985 ♣ New-LooseTruth
-066150 ♣ New-LooseType                      029730 ♣ New-LoweredBody                    026093 ♣ New-MemberAccess
-040645 ♣ New-Named                          040536 ♣ New-Node                           044527 ♣ New-Once
-024367 ♣ New-OutputBlock                    024395 ♣ New-OutputWrite                    063555 ♣ New-OwnCell
-062083 ♣ New-OwnFunction                    030005 ♣ New-PersistedAssemblySession       044519 ♣ New-Phases
-065087 ♣ New-PlaceType                      025442 ♣ New-PowerShellArithmetic           025817 ♣ New-PowerShellArrayIndex
-026016 ♣ New-PowerShellCustomObject         026049 ♣ New-PowerShellNotePropertyRead     025408 ♣ New-PowerShellStringComparison
-025974 ♣ New-PowerShellTableObject          028500 ♣ New-PredicateTruth                 056195 ♣ New-Program
-037213 ♣ New-PscAstPredicateEdit            038110 ♣ New-PscCatalogReference            027526 ♣ New-PscCollectedValue
-038034 ♣ New-PscDefinition                  038036 ♣ New-PscDefinitionReference         027451 ♣ New-PscDynamicObjectCall
-022904 ♣ New-PscEntryFixtureAst             037260 ♣ New-PscInstanceParticipantEdit     069582 ♣ New-PscIrNode
-069746 ♣ New-PscLinuxX64Array               069799 ♣ New-PscLinuxX64Guard               069498 ♣ New-PscLinuxX64Mark
-069811 ♣ New-PscLinuxX64Raise               069506 ♣ New-PscLinuxX64Release             069822 ♣ New-PscLinuxX64Start
-069789 ♣ New-PscLinuxX64Static              038895 ♣ New-PscNativeByteList              039036 ♣ New-PscNativeException
-040097 ♣ New-PscNativeIdentity              039236 ♣ New-PscNativeObject                039331 ♣ New-PscNativePages
-039814 ♣ New-PscNativeTextList              039847 ♣ New-PscNativeTextMap               025429 ♣ New-PscOrderingComparison
-026324 ♣ New-PscPersistedDeclarationScope   037349 ♣ New-PscReceiverStorageEdit         038100 ♣ New-PscScalarReference
-001209 ♣ New-PscSourceTree                  027544 ♣ New-PscStepLocation                027575 ♣ New-PscStepResult
-038035 ♣ New-PscStorageMember               032235 ♣ New-PscStructuralThunkSource       071079 ♣ New-PscWin64CodeImport
-069934 ♣ New-PscWindowsX64Array             070107 ♣ New-PscWindowsX64Object            069973 ♣ New-PscWindowsX64Start
-069488 ♣ New-PscX64SystemEdge               041276 ♣ New-Received                       060172 ♣ New-Scope
-024806 ♣ New-ScriptFunctionCall             056895 ♣ New-Shell                          065850 ♣ New-Standing
-055166 ♣ New-Support                        060619 ♣ New-Taken                          048869 ♣ New-Test
-056778 ♣ New-TextArray                      061817 ♣ New-ThreadRoom                     061800 ♣ New-Threads
-046318 ♣ New-Type                           025793 ♣ New-TypedArrayLiteral              056785 ♣ New-UnitArray
-056353 ♣ New-UnwindInfo                     060161 ♣ Open-Assembly                      045164 ♣ Open-Branch
-054542 ♣ Open-Call                          064286 ♣ Open-Foreign                       051695 ♣ Open-Method
-040701 ♣ Open-Part                          026132 ♣ Open-PscApplicationReferences      040078 ♣ Open-PscNativeFile
-039101 ♣ Open-PscNativeTypes                020197 ♣ Open-PscRuntimeSelection           053582 ♣ Open-Record
-048120 ♣ Open-Scope                         060897 ♣ Open-Taken                         040614 ♣ Open-Text
-062875 ♣ Open-Threads                       058447 ♣ Open-Words                         015475 ♦ PacketIssue
-072475 ♦ ParseErrorInstrument               072465 ♦ ParseInstrument                    037761 ♣ Pop-PscIrValues
-027359 ♦ PowerShellNumericOperands          027019 ♦ PowerShellSemantics                032530 ♦ PscApi
-013590 ♦ PscApkSignature                    013597 ♦ PscApkSigner                       026120 ♦ PscApplicationReference
-026126 ♦ PscApplicationSource               070615 ♦ PscAssemblyInspection              036945 ♦ PscAstPredicate
-037097 ♦ PscAstPredicateBinding             037205 ♦ PscAstPredicateEdit                037115 ♦ PscAstPredicateKind
-037139 ♦ PscAstPredicateShape               031292 ♦ PscAstRebuild                      013777 ♦ PscAxmlAttribute
-013813 ♦ PscAxmlDocument                    013793 ♦ PscAxmlNode                        013792 ♦ PscAxmlNodeKind
-029724 ♦ PscBaseConstructorInvocation       027232 ♦ PscBinding                         072653 ♦ PscBindingEvaluation
-027229 ♦ PscBindingTarget                   072405 ♦ PscBlocked                         027334 ♦ PscBoundOperands
-035925 ♦ PscCatalogIdentity                 036449 ♦ PscCatalogIdentityReader           027240 ♦ PscCharacterLiteral
-035847 ♦ PscCilByteCursor                   036910 ♦ PscCilFinallyRegion                035345 ♦ PscCilInstruction
-036938 ♦ PscCilMethod                       036922 ♦ PscCilMethodShape                  023877 ♦ PscClassModel
-034679 ♦ PscClassPlan                       035990 ♦ PscCliAcquisition                  035957 ♦ PscCliFieldDeclaration
-035980 ♦ PscCliMemberOperand                035939 ♦ PscCliMethodDeclaration            035965 ♦ PscCliTypeDeclaration
-035932 ♦ PscCliTypeSignature                070794 ♦ PscCoffArchive                     070785 ♦ PscCoffArchiveMember
-070838 ♦ PscCoffContribution                070716 ♦ PscCoffDirective                   070911 ♦ PscCoffImage
-070903 ♦ PscCoffImageImport                 070896 ♦ PscCoffImageSection                070732 ♦ PscCoffImport
-070723 ♦ PscCoffInput                       070729 ♦ PscCoffLinkerDefined               070768 ♦ PscCoffObject
-070882 ♦ PscCoffOutputSection               070814 ♦ PscCoffResolution                  070804 ♦ PscCoffResolvedImport
-070745 ♦ PscCoffSection                     070830 ♦ PscCoffSectionDefinition           070779 ♦ PscCoffSpan
-070756 ♦ PscCoffSymbol                      070871 ♦ PscCoffTarget                      070859 ♦ PscCoffTargetKind
-021207 ♦ PscCommittedSource                 072591 ♦ PscComparison                      072131 ♦ PscCondition
-021354 ♦ PscConformanceProvenance           021454 ♦ PscConformanceReport               021359 ♦ PscConformanceRequirement
-021440 ♦ PscConformanceStage                072740 ♦ PscConsolidation                   072785 ♦ PscConsolidationState
-008637 ♦ PscDeclarationScope                008632 ♦ PscDefinitionRevision              072137 ♦ PscDerivedCheck
-032408 ♦ PscDevelopment                     032398 ♦ PscDevelopmentImpact               013931 ♦ PscDexClassMethod
-013921 ♦ PscDexCode                         014022 ♦ PscDexImage                        013912 ♦ PscDexMethodRef
-013940 ♦ PscDexPool                         013900 ♦ PscDexProto                        025548 ♦ PscDifferential
-035628 ♦ PscDocument                        035506 ♦ PscDocumentEdit                    035514 ♦ PscDocumentGroup
-035498 ♦ PscDocumentPiece                   014889 ♦ PscElfCodeLibrary                  013368 ♦ PscElfEncoding
-014850 ♦ PscElfExport                       014813 ♦ PscElfFixup                        014812 ♦ PscElfFixupKind
-015273 ♦ PscElfImageReader                  015263 ♦ PscElfImageRecord                  014800 ♦ PscElfImport
-013332 ♦ PscElfLayout                       014842 ♦ PscElfLinkedImage                  014831 ♦ PscElfPointerSlot
-015234 ♦ PscElfProgramRecord                015243 ♦ PscElfSectionRecord                013351 ♦ PscElfStringTable
-015256 ♦ PscElfSymbolRecord                 022879 ♦ PscEntryFixture                    027260 ♦ PscEnvironment
-019534 ♦ PscFacultyInventory                018566 ♦ PscFacultyUnit                     034450 ♦ PscFieldData
-031716 ♦ PscFixedParameters                 021171 ♦ PscGitExecutable                   021270 ♦ PscGitRead
-072072 ♦ PscGuard                           021050 ♦ PscGuardVerdict                    022749 ♦ PscIcon
-022740 ♦ PscIconImage                       072731 ♦ PscIncludedScript                  022095 ♦ PscIndexedSource
-022724 ♦ PscInline                          023374 ♦ PscInlineLoop                      023382 ♦ PscInlineOverride
-037252 ♦ PscInstanceParticipantEdit         072445 ♦ PscInstrument                      072416 ♦ PscInvestigation
-037725 ♦ PscIrBlock                         037721 ♦ PscIrEdge                          037710 ♦ PscIrInstruction
-037734 ♦ PscIrMethod                        012428 ♦ PscJniFunctionTable                012196 ♦ PscJniSlot
-032297 ♦ PscLeasedStructuralRewrite         028630 ♦ PscLocalRegion                     034694 ♦ PscLoweredAssembly
-034660 ♦ PscLoweringSource                  025898 ♦ PscManagedDelegatePlan             035360 ♦ PscMatch
-009068 ♦ PscMaterializedSignature           071791 ♦ PscMeasure                         071849 ♦ PscMeasurementMethod
-072923 ♦ PscMemberLowering                  034673 ♦ PscMemberPlan                      034600 ♦ PscMethodClosure
-070605 ♦ PscMethodInspection                027252 ♦ PscMutation                        027230 ♦ PscMutationState
-042115 ♦ PscNativeAssemblyDefinition        042136 ♦ PscNativeAssemblyReference         041956 ♦ PscNativeBindingFlags
-042061 ♦ PscNativeBlobReader                038890 ♦ PscNativeByteList                  031539 ♦ PscNativeCalls
-038123 ♦ PscNativeCatalog                   038116 ♦ PscNativeCatalogTypes              042159 ♦ PscNativeConstant
-042757 ♦ PscNativeCorHeader                 042169 ♦ PscNativeCustomAttribute           042753 ♦ PscNativeDirectoryEntry
-011679 ♦ PscNativeEncoding                  031523 ♦ PscNativeEntry                     039028 ♦ PscNativeException
-042647 ♦ PscNativeExceptionRegion           041950 ♦ PscNativeExceptionRegionKind       042139 ♦ PscNativeExportedType
-041955 ♦ PscNativeFieldAttributes           042174 ♦ PscNativeFieldDefinition           042717 ♦ PscNativeFile
-042738 ♦ PscNativeFileStream                039656 ♦ PscNativeFill                      041958 ♦ PscNativeFlowControl
-042208 ♦ PscNativeGenericParameter
-042205 ♦ PscNativeGenericParameterConstraint
-036916 ♦ PscNativeGuard                     042042 ♦ PscNativeGuid                      042020 ♦ PscNativeHandle
-041948 ♦ PscNativeHandleKind                039810 ♦ PscNativeIdentities                023690 ♦ PscNativeImportDefinition
-023872 ♦ PscNativeImportMember              011658 ♦ PscNativeInstruction               042133 ♦ PscNativeInterfaceImplementation
-039413 ♦ PscNativeItem                      039496 ♦ PscNativeKey                       039417 ♦ PscNativeList
-042164 ♦ PscNativeManifestResource          042149 ♦ PscNativeMemberReference           041949 ♦ PscNativeMemberReferenceKind
-039283 ♦ PscNativeMemory                    042278 ♦ PscNativeMetadataReader            042033 ♦ PscNativeMetadataTokens
-041953 ♦ PscNativeMethodAttributes          042656 ♦ PscNativeMethodBodyBlock           042224 ♦ PscNativeMethodDefinition
-041952 ♦ PscNativeMethodImplAttributes      042128 ♦ PscNativeMethodImplementation      042216 ♦ PscNativeMethodImport
-042124 ♦ PscNativeMethodSpecification       042111 ♦ PscNativeModuleDefinition          042221 ♦ PscNativeModuleReference
-039022 ♦ PscNativeObject                    041959 ♦ PscNativeOpCode                    041968 ♦ PscNativeOpCodes
-041957 ♦ PscNativeOperandType               039670 ♦ PscNativeOrder                     042195 ♦ PscNativeParameter
-042194 ♦ PscNativeParameterAttributes       042760 ♦ PscNativePEHeaders                 042745 ♦ PscNativePEMemoryBlock
-042764 ♦ PscNativePEReader                  042806 ♦ PscNativePEReaderExtensions        041951 ♦ PscNativePEStreamOptions
-022986 ♦ PscNativeProgramVerdict            051031 ♦ PscNativeReference                 039632 ♦ PscNativeSet
-042050 ♦ PscNativeSignatureHeader           041947 ♦ PscNativeSignatureKind             041946 ♦ PscNativeSignatureTypeCode
-042118 ♦ PscNativeStandaloneSignature       039247 ♦ PscNativeStopwatch                 031607 ♦ PscNativeStubFill
-039500 ♦ PscNativeTable                     039017 ♦ PscNativeTextList                  039802 ♦ PscNativeTextMap
-039242 ♦ PscNativeThread                    041954 ♦ PscNativeTypeAttributes            042253 ♦ PscNativeTypeDefinition
-042106 ♦ PscNativeTypeLayout                042144 ♦ PscNativeTypeReference             039058 ♦ PscNativeTypes
-042121 ♦ PscNativeTypeSpecification         072602 ♦ PscNotExecuted                     072410 ♦ PscObservation
-072099 ♦ PscOperand                         027340 ♦ PscOperandBinding                  072085 ♦ PscOperandOrigin
-031279 ♦ PscOperation                       027331 ♦ PscOperatorKind                    031670 ♦ PscOperatorRebinding
-072568 ♦ PscOutcome                         024620 ♦ PscOutputOrigin                    024408 ♦ PscOutputPath
-031268 ♦ PscParameter                       022948 ♦ PscPeResource                      035521 ♦ PscPieceTable
-072108 ♦ PscPredicate                       072077 ♦ PscPredicateKind                   023263 ♦ PscProgramMetadataVerdict
-035382 ♦ PscQueryCoverage                   036716 ♦ PscQueryCursor                     035359 ♦ PscQueryKind
-036858 ♦ PscQueryLease                      035403 ♦ PscQuerySpec                       031960 ♦ PscReachability
-008608 ♦ PscReceiver                        017902 ♦ PscReceiverDeclaration             037341 ♦ PscReceiverStorageEdit
-037337 ♦ PscReceiverStorageUse              031700 ♦ PscRecord                          032011 ♦ PscRecordRewrite
-031693 ♦ PscRecordSlot                      072582 ♦ PscRelation                        017562 ♦ PscResidentDeclarationGraph
-022747 ♦ PscResourceType                    032517 ♦ PscRoadmapAssessment               032499 ♦ PscRoadmapObjective
-032493 ♦ PscRoadmapState                    014233 ♦ PscRsa                             021370 ♦ PscRuntimeFile
-021375 ♦ PscRuntimeInventory                019788 ♦ PscRuntimeSelection                017949 ♦ PscScriptTypeAcquisition
-022113 ♦ PscSemanticIndex                   034687 ♦ PscSemanticsPlan                   014431 ♦ PscSetting
-014430 ♦ PscSettingKind                     014477 ♦ PscSettingsContract                014599 ♦ PscSettingsReader
-014172 ♦ PscSha256                          071798 ♦ PscSource                          032356 ♦ PscSourceFormat
-035421 ♦ PscSourceQueryVisitor              001023 ♦ PscSourceResource                  034666 ♦ PscStaticDataField
-034463 ♦ PscStaticGraph                     032057 ♦ PscStructuralRewrite               023313 ♦ PscTableAssignment
-023308 ♦ PscTableElement                    001016 ♦ PscTreeDelta                       001005 ♦ PscTreeSnapshot
-001028 ♦ PscTreeText                        000991 ♦ PscTreeUnit                        023363 ♦ PscTypedArrayVerdict
-020987 ♦ PscVerify                          038084 ♦ PscX64Fixup                        037978 ♦ PscX64Function
-038255 ♦ PscX64IrPlan                       038089 ♦ PscX64IrStep                       038707 ♦ PscX64LeafState
-038727 ♦ PscX64SystemEdge                   013498 ♦ PscZipArchive                      013476 ♦ PscZipEntry
-013488 ♦ PscZipRecord                       072023 ♦ QuotedTextConstants                041227 ♣ Read-Ahead
-042882 ♣ Read-Argument                      043934 ♣ Read-Arguments                     043754 ♣ Read-Array
-057951 ♣ Read-Asked                         044060 ♣ Read-Assignment                    041235 ♣ Read-Attributes
-043790 ♣ Read-Binary                        044118 ♣ Read-Block                         058794 ♣ Read-BlockText
-043922 ♣ Read-Call                          041454 ♣ Read-Cell                          041495 ♣ Read-Class
-071027 ♣ Read-CoffArchive                   070954 ♣ Read-CoffImportObject              070921 ♣ Read-CoffName
-070972 ♣ Read-CoffObject                    070927 ♣ Read-CoffStringAt                  044140 ♣ Read-Condition
-063396 ♣ Read-ConstantNode                  044610 ♣ Read-Contract                      040474 ♣ Read-Decimal
-044228 ♣ Read-Do                            042958 ♣ Read-EnumName                      043217 ♣ Read-Exact
-058834 ♣ Read-Fact                          041050 ♣ Read-File                          044178 ♣ Read-For
-042931 ♣ Read-Foreign                       044571 ♣ Read-Function                      041397 ♣ Read-Given
-044321 ♣ Read-Group                         058728 ♣ Read-Held                          044152 ♣ Read-If
-057910 ♣ Read-Input                         043301 ♣ Read-Inside                        043239 ♣ Read-Kind
-044657 ♣ Read-Line                          043695 ♣ Read-List                          044747 ♣ Read-Long
-057996 ♣ Read-Loose                         058005 ♣ Read-LooseAt                       059218 ♣ Read-LooseNumber
-041659 ♣ Read-Made                          041612 ♣ Read-Make                          041138 ♣ Read-Mark
-041363 ♣ Read-Method                        059937 ♣ Read-Needs                         043454 ♣ Read-New
-043065 ♣ Read-Number                        041218 ♣ Read-Open                          060050 ♣ Read-Openings
-041308 ♣ Read-Parameters                    044544 ♣ Read-Phases                        043821 ♣ Read-Piece
-026193 ♣ Read-PowerShellClass               026162 ♣ Read-PowerShellSource              043415 ♣ Read-Primary
-026155 ♣ Read-PscApplicationSource          037626 ♣ Read-PscCilInstructions            037581 ♣ Read-PscCilMethod
-037680 ♣ Read-PscCliScalarMethod            021308 ♣ Read-PscCommittedSource            020202 ♣ Read-PscContractInputs
-021303 ♣ Read-PscGitBytes                   040043 ♣ Read-PscNativeByte                 039191 ♣ Read-PscNativeCatalog
-040114 ♣ Read-PscNativeFile                 039337 ♣ Read-PscNativeInt                  039201 ♣ Read-PscNativeKind
-039343 ♣ Read-PscNativeLong                 039071 ♣ Read-PscNativeName                 039066 ♣ Read-PscNativeNumber
-039888 ♣ Read-PscNativeTextMap              039880 ♣ Read-PscNativeTextMapOrZero        039084 ♣ Read-PscNativeTypeCode
-040049 ♣ Read-PscNativeUnit                 040194 ♣ Read-PscReachableSource            001231 ♣ Read-PscSourceTree
-001082 ♣ Read-PscTreeAst                    044043 ♣ Read-Put                           041770 ♣ Read-Ranks
-044341 ♣ Read-Rest                          044249 ♣ Read-Right                         043904 ♣ Read-Run
-043855 ♣ Read-Script                        058386 ♣ Read-Seven                         043520 ♣ Read-Single
-044450 ♣ Read-Statement                     044030 ♣ Read-Step                          044376 ♣ Read-Switch
-043721 ♣ Read-Table                         043324 ♣ Read-Text                          056969 ♣ Read-Thrown
-044198 ♣ Read-Try                           041698 ♣ Read-TypeName                      043559 ♣ Read-Unary
-043982 ♣ Read-Value                         056962 ♣ Read-Word                          058421 ♣ Read-Words
-072497 ♦ ReferenceInstrument                072050 ♦ RegexUses                          019578 ♣ Remove-PscUnusedFacultyScopes
-057181 ♣ Remove-Seat                        047081 ♣ Rename-Calls                       044359 ♣ Rename-Item
-038902 ♣ Resize-PscNativeByteList           023474 ♣ Resolve-AstType                    071227 ♣ Resolve-CoffLink
-026816 ♣ Resolve-MatchingConstructor        026984 ♣ Resolve-MatchingMember             026584 ♣ Resolve-MatchingMethod
-071340 ♣ Resolve-PscCoffNameTarget          071365 ♣ Resolve-PscCoffSymbolTarget        024120 ♣ Resolve-PscDeclarationRoot
-026379 ♣ Resolve-PscEnumLiteral             021202 ♣ Resolve-PscGitExecutable           072360 ♣ Resolve-PscPathExpression
-072855 ♣ Resolve-PscScriptInvocation        026920 ♣ Resolve-PscSourceField             026417 ♣ Resolve-PscSourceOperation
-022306 ♣ Resolve-SmaEdges                   055314 ♣ Save-Function                      030027 ♣ Save-PersistedAssemblySession
-056230 ♣ Save-Program                       012750 ♦ ScriptAssembly                     012740 ♦ ScriptBlob
-071942 ♦ ScriptBlockCreateCalls             071963 ♦ ScriptBlockExpressions             071971 ♦ ScriptBlockLiteralsInvoked
-013264 ♦ ScriptBytes                        013283 ♦ ScriptCatalog                      012846 ♦ ScriptClause
-012477 ♦ ScriptDecimal                      012499 ♦ ScriptDefinition                   013105 ♦ ScriptDraft
-013060 ♦ ScriptFlow                         012606 ♦ ScriptForeign                      012841 ♦ ScriptFound
-012570 ♦ ScriptFunction                     013051 ♦ ScriptGuard                        013093 ♦ ScriptInlay
-013293 ♦ ScriptLibrary                      012671 ♦ ScriptLoose                        012786 ♦ ScriptMeeting
-012714 ♦ ScriptNeeds                        012484 ♦ ScriptNode                         012733 ♦ ScriptOutside
-013270 ♦ ScriptPart                         012909 ♦ ScriptReach                        012535 ♦ ScriptReader
-012853 ♦ ScriptRegion                       012832 ♦ ScriptScope                        012922 ♦ ScriptShape
-013044 ♦ ScriptShelf                        012931 ♦ ScriptShell                        012889 ♦ ScriptSite
-013311 ♦ ScriptSource                       012871 ♦ ScriptStack                        012797 ♦ ScriptTaken
-012623 ♦ ScriptThreads                      008814 ♦ ScriptTypeBinding                  010566 ♦ ScriptTypeBindingExtension
-010522 ♦ ScriptTypeCall                     011019 ♦ ScriptTypeCatalog                  008820 ♦ ScriptTypeContract
-008735 ♦ ScriptTypeMember                   011527 ♦ ScriptTypeObjectDispatch           011032 ♦ ScriptTypePrimitiveConversion
-010661 ♦ ScriptTypeRealization              008668 ♦ ScriptTypeReference                008665 ♦ ScriptTypeReferenceKind
-010719 ♦ ScriptTypeReflection               010713 ♦ ScriptTypeRole                     010559 ♦ ScriptTypeSelectionMemo
-010630 ♦ ScriptTypeSmaSelector              013242 ♦ ScriptWebs                         012745 ♦ ScriptWords
-013320 ♦ ScriptWork                         050875 ♣ Select-Method                      026546 ♣ Select-PscCtsNumericOperation
-038731 ♣ Select-PscNativeFailure
-032116 ♣ Select-PscStructuralNumericOverload
-039379 ♣ Send-PscNativeObject               046796 ♣ Set-BelowFault                     049468 ♣ Set-Block
-057482 ♣ Set-Classes                        043405 ♣ Set-Constant                       029922 ♣ Set-DeterministicMvid
-053871 ♣ Set-Distance                       044894 ♣ Set-DraftFault                     063435 ♣ Set-EnumContract
-042975 ♣ Set-EnumNumber                     060677 ♣ Set-Faces                          040561 ♣ Set-Fault
-051767 ♣ Set-Flags                          061786 ♣ Set-FloorMark                      047068 ♣ Set-Hidden
-053081 ♣ Set-Later                          041184 ♣ Set-Layout                         047046 ♣ Set-Lister
-057497 ♣ Set-Loose                          058189 ♣ Set-LooseAt                        051951 ♣ Set-Looser
-056594 ♣ Set-Mark                           023836 ♣ Set-NativeCallbackAttribute        053210 ♣ Set-Number
-057331 ♣ Set-Operations                     053425 ♣ Set-Order                          063508 ♣ Set-Packed
-022861 ♣ Set-ProgramEntryAttributes         040107 ♣ Set-PscNativeMark                  069539 ♣ Set-PscNativeRelease
-046561 ♣ Set-Referring                      053449 ♣ Set-Registers                      040573 ♣ Set-ScanFault
-064843 ♣ Set-Site                           053163 ♣ Set-Source                         065863 ♣ Set-Standing
-048530 ♣ Set-StepFault                      064252 ♣ Set-Text                           048905 ♣ Set-Unasked
-056984 ♣ Set-Value                          052990 ♣ Set-Void                           052086 ♣ Set-Walker
-056769 ♣ Show-BoolArray                     057681 ♣ Show-Classes                       056751 ♣ Show-DoubleArray
-057719 ♣ Show-Function                      057697 ♣ Show-Functions                     056717 ♣ Show-IntArray
-044693 ♣ Show-List                          056734 ♣ Show-LongArray                     058261 ♣ Show-Loose
-060071 ♣ Show-Missing                       044677 ♣ Show-Node                          056808 ♣ Show-ObjectArray
-056818 ♣ Show-Table                         056794 ♣ Show-TextArray                     022729 ♦ SingleThreadedApartment
-043018 ♣ Skip-Attributes                    041107 ♣ Skip-Lines                         053125 ♣ Skip-Step
-021810 ♦ SmaAbsence                         021814 ♦ SmaChange                          021805 ♦ SmaCoverage
-021786 ♦ SmaEdge                            021041 ♦ SmaLintConversion                  020990 ♦ SmaLintEdit
-021013 ♦ SmaLintEditedFile                  021035 ♦ SmaLintEnumFit                     021028 ♦ SmaLintEnumSource
-021000 ♦ SmaLintFinding                     021020 ♦ SmaLintRebinding                   020999 ♦ SmaLintSeverity
-021861 ♦ SmaProject                         021840 ♦ SmaRedundancyFinding               021818 ♦ SmaRedundancyProfile
-021849 ♦ SmaRedundancyReport                021799 ♦ SmaSource                          021748 ♦ SmaUnit
-070933 ♣ Split-CoffDirectives               069209 ♣ Start-NativePrompt                 059771 ♣ Start-Runspace
-061380 ♣ Start-Thread                       040222 ♣ Step-Limbs                         018674 ♦ SurfaceDrawList
-018576 ♦ SurfaceHitNode                     018610 ♦ SurfaceHitTree                     043210 ♣ Test-Above
-046386 ♣ Test-Alike                         064881 ♣ Test-AnyArray                      050724 ♣ Test-ArrayClass
-045508 ♣ Test-ArrayOf                       023586 ♣ Test-AstAdmitted                   022700 ♣ Test-AttributeClass
-044262 ♣ Test-Begins                        046746 ♣ Test-Below                         050791 ♣ Test-Better
-060934 ♣ Test-Block                         057475 ♣ Test-Box                           047603 ♣ Test-Caught
-047675 ♣ Test-Cell                          056573 ♣ Test-Compiled                      064493 ♣ Test-Curve
-043043 ♣ Test-Decimal                       041177 ♣ Test-Definition                    060941 ♣ Test-Delegate
-067303 ♣ Test-DelegateClass                 051657 ♣ Test-Derived                       040516 ♣ Test-Digit
-062635 ♣ Test-Door                          020261 ♣ Test-DriveRooted                   045090 ♣ Test-Early
-057736 ♣ Test-Enum                          044788 ♣ Test-EnumNumber                    041644 ♣ Test-Exception
-056223 ♣ Test-FileName                      063773 ♣ Test-Filled                        050964 ♣ Test-Fits
-050689 ♣ Test-Flat                          069137 ♣ Test-Front                         065990 ♣ Test-Fulfils
-065331 ♣ Test-Grid                          057148 ♣ Test-Held                          063095 ♣ Test-Hidden
-060992 ♣ Test-Inferred                      061041 ♣ Test-InferredParts                 046360 ♣ Test-Interface
-066012 ♣ Test-Is                            052108 ♣ Test-Keyed                         043812 ♣ Test-Keyword
-046781 ♣ Test-Known                         049458 ♣ Test-Leaving                       040522 ♣ Test-Letter
-043505 ♣ Test-List                          046414 ♣ Test-ListType                      051198 ♣ Test-Longer
-059330 ♣ Test-LooseFits                     058064 ♣ Test-LooseList                     058023 ♣ Test-LooseNumber
-059481 ♣ Test-LooseSame                     059438 ♣ Test-LooseTrue                     058683 ♣ Test-Lower
-070626 ♣ Test-LoweredAssembly               041129 ♣ Test-Mark                          046368 ♣ Test-Meets
-063016 ♣ Test-Missing                       048092 ♣ Test-Names                         045113 ♣ Test-Near
-046193 ♣ Test-Number                        046399 ♣ Test-Object                        046802 ♣ Test-Open
-060321 ♣ Test-OpenType                      048487 ♣ Test-Options                       063574 ♣ Test-Own
-053019 ♣ Test-Owner                         050383 ♣ Test-Pattern                       041267 ♣ Test-Phase
-065096 ♣ Test-Place                         056633 ♣ Test-Plain                         046179 ♣ Test-Point
-021343 ♣ Test-PscCandidateGuard             071225 ♣ Test-PscCoffResolvedName           021630 ♣ Test-PscConformanceInputs
-021620 ♣ Test-PscConformanceResources       026566 ♣ Test-PscCtsConversionReachable     026061 ♣ Test-PscDynamicMemberTarget
-024624 ♣ Test-PscExactOutputConstruction    037456 ♣ Test-PscHoldsReferences            023369 ♣ Test-PscInline
-023274 ♣ Test-PscInlineMethod               039222 ♣ Test-PscNativeAssignable           037409 ♣ Test-PscNativeCollection
-040028 ♣ Test-PscNativeEdge                 037410 ♣ Test-PscNativeEnum                 039230 ♣ Test-PscNativeInstance
-037429 ♣ Test-PscNativePlainConstructor     022992 ♣ Test-PscNativeProgram              037411 ♣ Test-PscNativeScalar
-039961 ♣ Test-PscNativeTextBlank            039975 ♣ Test-PscNativeTextEmpty            038998 ♣ Test-PscNativeTextEnd
-038768 ♣ Test-PscNativeTextEqual            039873 ♣ Test-PscNativeTextMap              039788 ♣ Test-PscNativeTextSame
-038986 ♣ Test-PscNativeTextStart            037423 ♣ Test-PscNativeType                 027537 ♣ Test-PscNullableNumber
-025196 ♣ Test-PscProgramEntry               023120 ♣ Test-PscProgramMetadata            069736 ♣ Test-PscReaches
-021649 ♣ Test-PscResourceInventory          027517 ♣ Test-PscSinglePipelineBranches     024632 ♣ Test-PscStaticOutputOrigin
-026066 ♣ Test-PscStrictMode                 001188 ♣ Test-PscTemporaryPath              023338 ♣ Test-PscTypedArrayAssignment
-024389 ♣ Test-PscWrittenWhole               038066 ♣ Test-PscX64Assignable              070175 ♣ Test-PscX64EdgeBytes
-070192 ♣ Test-PscX64LeafAbi                 026036 ♣ Test-PSObjectView                  057516 ♣ Test-Pure
-020549 ♣ Test-QualifiedReceiver             046168 ♣ Test-Quotient                      051210 ♣ Test-Reaching
-057751 ♣ Test-Reference                     067831 ♣ Test-Refers                        061141 ♣ Test-RestOfAll
-050768 ♣ Test-Rival                         056580 ♣ Test-Room                          057138 ♣ Test-SameContract
-041484 ♣ Test-SameGiven                     063138 ♣ Test-SameGivens                    061517 ♣ Test-SameShape
-060441 ♣ Test-SameSign                      046422 ♣ Test-SameType                      040621 ♣ Test-Scope
-025204 ♣ Test-ScriptFunctionMember          053600 ♣ Test-Seen                          066213 ♣ Test-Self
-045102 ♣ Test-Sets                          045187 ♣ Test-Settled                       046485 ♣ Test-Signed
-022521 ♣ Test-SmaGraph                      021096 ♣ Test-SmaGuard 🔒                   046491 ♣ Test-Small
-064889 ♣ Test-Stands                        044282 ♣ Test-Statements                    048377 ♣ Test-Stopping
-046544 ♣ Test-Struct                        053202 ♣ Test-Sum                           046771 ♣ Test-Sure
-050779 ♣ Test-Takes                         069226 ♣ Test-Threads                       065973 ♣ Test-Truly
-046406 ♣ Test-Type                          043512 ♣ Test-TypeAlone                     042906 ♣ Test-Unknown
-046497 ♣ Test-Unsigned                      065949 ♣ Test-Varies                        046430 ♣ Test-Void
-052020 ♣ Test-Walked                        052014 ♣ Test-Walker                        049185 ♣ Test-Whole
-058744 ♣ Test-Wild                          041114 ♣ Test-Word                          024152 ♣ Use-DeclarationScope
-064870 ♣ Use-Value                          069218 ♣ Wait-Input                         039387 ♣ Wait-PscNativeObject
-039373 ♣ Wait-PscNativeTime                 071415 ♣ Write-CoffImage                    057104 ♣ Write-Fault
-030287 ♣ Write-IlArgumentLoad               030301 ♣ Write-IlArgumentStore              030339 ♣ Write-IlArrayLoad
-030353 ♣ Write-IlArrayStore                 030571 ♣ Write-IlAssign                     030367 ♣ Write-IlConstant
-030467 ♣ Write-IlConversion                 030556 ♣ Write-IlDiscarded                  030642 ♣ Write-IlExpression
-031154 ♣ Write-IlFieldDataArray             030276 ♣ Write-IlInstanceCall               030309 ♣ Write-IlLocalLoad
-030324 ♣ Write-IlLocalStore                 031178 ♣ Write-IlMethodBody                 030218 ♣ Write-IlReceiver
-030626 ♣ Write-IlStoredValue                058589 ♣ Write-Item                         056694 ♣ Write-Items
-053826 ♣ Write-Literal                      059721 ♣ Write-Loose                        070306 ♣ Write-PscAcquiredCil
-037939 ♣ Write-PscIrEdge                    038842 ♣ Write-PscNativeBytes               040029 ♣ Write-PscNativeCode
-039011 ♣ Write-PscNativeFailure             039349 ♣ Write-PscNativeInt                 038825 ♣ Write-PscNativeLine
-039355 ♣ Write-PscNativeLong                038830 ♣ Write-PscNativePart                038789 ♣ Write-PscNativeText
-020175 ♣ Write-PscRuntimeSelectionRecord    037944 ♣ Write-PscScalarIr                  001308 ♣ Write-PscSourceTree
-070146 ♣ Write-PscWindowsX64Program         024040 ♣ Write-ThrowBody                    057420 ♣ Write-Value
+013733 ♦ AdbHeader                          050553 ♣ Add-Abandon                        049601 ♣ Add-Again
+058767 ♣ Add-Aligned                        052642 ♣ Add-Among                          051388 ♣ Add-Apart
+057698 ♣ Add-Around                         049577 ♣ Add-Arrival                        069787 ♣ Add-AsideBack
+069960 ♣ Add-AsideBody                      069943 ♣ Add-AsideCall                      069801 ♣ Add-AsideThrow
+070118 ♣ Add-AsideWait                      051541 ♣ Add-Asked                          057844 ♣ Add-Asks
+056604 ♣ Add-Assignment                     076534 ♣ Add-At                             053391 ♣ Add-Back
+048307 ♣ Add-Bare                           049812 ♣ Add-Barrier                        049897 ♣ Add-Begin
+052384 ♣ Add-Binary                         073468 ♣ Add-Blank                          051783 ♣ Add-Block
+047642 ♣ Add-BlockClass                     051819 ♣ Add-BlockDelegate                  061412 ♣ Add-Body
+074563 ♣ Add-Bound                          047674 ♣ Add-Box                            048865 ♣ Add-Boxed
+047658 ♣ Add-Boxes                          047611 ♣ Add-BoxPart                        053930 ♣ Add-ByClass
+058178 ♣ Add-Bytes                          055788 ♣ Add-Call                           053920 ♣ Add-Callee
+075594 ♣ Add-Carry                          058333 ♣ Add-CatalogText                    058360 ♣ Add-CatalogType
+049782 ♣ Add-Caught                         049474 ♣ Add-Cell                           049854 ♣ Add-CellPlace
+055755 ♣ Add-Choice                         072250 ♣ Add-Cil                            076372 ♣ Add-CilArray
+074476 ♣ Add-CilBare                        074845 ♣ Add-CilBinary                      075234 ♣ Add-CilCall
+072706 ♣ Add-CilCast                        074020 ♣ Add-CilDefault                     073161 ♣ Add-CilElement
+075011 ♣ Add-CilEntry                       074240 ♣ Add-CilField                       074435 ♣ Add-CilFit
+076833 ♣ Add-CilForeign                     073036 ♣ Add-CilGrid                        075054 ♣ Add-CilHand
+074405 ♣ Add-CilItem                        072635 ♣ Add-CilJump                        073439 ♣ Add-CilKept
+071748 ♣ Add-CilLeave                       075670 ♣ Add-CilOwn                         072874 ♣ Add-CilPlace
+073491 ♣ Add-CilRaw                         074049 ♣ Add-CilSpan                        071410 ♣ Add-CilStart
+074068 ♣ Add-CilStep                        072654 ♣ Add-CilTest                        076739 ♣ Add-CilText
+071769 ♣ Add-CilThrow                       073606 ♣ Add-CilToken                       076324 ♣ Add-CilTrade
+074687 ♣ Add-CilTurn                        073965 ♣ Add-CilType                        076552 ♣ Add-CilUnsafe
+074948 ♣ Add-CilUsual                       061430 ♣ Add-Class                          051873 ♣ Add-Closure
+065507 ♣ Add-CodeToken                      065498 ♣ Add-CodeValue                      059144 ♣ Add-Commit
+056554 ♣ Add-Condition                      047149 ♣ Add-Constant                       071070 ♣ Add-Constants
+061498 ♣ Add-Contracts                      048838 ♣ Add-Copied                         058882 ♣ Add-Copy
+076500 ♣ Add-Count                          050607 ♣ Add-Counter                        043055 ♣ Add-Declaration
+053297 ♣ Add-Delegate                       075124 ♣ Add-DelegateBody                   053941 ♣ Add-Dispatch
+048267 ♣ Add-Division                       056667 ♣ Add-Do                             047932 ♣ Add-Double
+048225 ♣ Add-DoubleBinary                   074632 ♣ Add-DoubleTurn                     047324 ♣ Add-Early
+056996 ♣ Add-Ending                         054003 ♣ Add-Enter                          060988 ♣ Add-Entry
+047536 ♣ Add-EnumAsk                        051489 ♣ Add-EnumBinary                     053450 ♣ Add-EnumCall
+071097 ♣ Add-EnumNames                      047524 ♣ Add-EnumText                       052741 ♣ Add-Exception
+047126 ♣ Add-Exit                           056296 ♣ Add-Expression                     057928 ♣ Add-Failure
+052084 ♣ Add-Far                            071538 ♣ Add-FarBody                        052140 ♣ Add-FarPut
+071235 ♣ Add-Fields                         058698 ♣ Add-FileName                       071477 ♣ Add-Filled
+049614 ♣ Add-Finally                        048170 ♣ Add-Fit                            050425 ♣ Add-Flowing
+051313 ♣ Add-ForEach                        052771 ♣ Add-Foreign                        072165 ♣ Add-ForeignBody
+052361 ♣ Add-Format                         058482 ♣ Add-Frame                          060513 ♣ Add-Frames
+057861 ♣ Add-Free                           061311 ♣ Add-Function                       072790 ♣ Add-Further
+050627 ♣ Add-Gathered                       028325 ♣ Add-GenericInference               053512 ♣ Add-GetType
+047361 ♣ Add-Given                          047308 ♣ Add-Global                         050659 ♣ Add-Gotten
+073016 ♣ Add-GridAt                         073127 ♣ Add-GridSays                       049525 ♣ Add-Guard
+047829 ♣ Add-Hand                           058683 ♣ Add-Handed                         067409 ♣ Add-HandleNeed
+049498 ♣ Add-Handler                        071678 ♣ Add-Handlers                       050487 ♣ Add-Handover
+069466 ♣ Add-Hold                           057676 ♣ Add-Holds                          071882 ♣ Add-Hole
+050586 ♣ Add-Homeward                       058653 ♣ Add-Import                         052672 ♣ Add-In
+056137 ♣ Add-Indexed                        070830 ♣ Add-Inherited                      076518 ♣ Add-InReach
+050409 ♣ Add-Inside                         053704 ♣ Add-Invoke                         052599 ♣ Add-Isa
+045870 ♣ Add-Item                           055916 ♣ Add-Items                          056274 ♣ Add-Joined
+058806 ♣ Add-Keeping                        047460 ♣ Add-Kept                           069951 ♣ Add-KeptPlace
+056242 ♣ Add-Keyed                          052957 ♣ Add-KeyPart                        049979 ♣ Add-KeyPut
+047686 ♣ Add-Kind                           052156 ♣ Add-KindOf                         043047 ♣ Add-Known
+070611 ♣ Add-Leads                          057876 ♣ Add-Leave                          049645 ♣ Add-Leaving
+051715 ♣ Add-Left                           048471 ♣ Add-Length                         076777 ♣ Add-LetterSame
+052338 ♣ Add-Likes                          073390 ♣ Add-Limited                        043119 ♣ Add-Lines
+050182 ♣ Add-List                           048497 ♣ Add-Literal                        048875 ♣ Add-Load
+049463 ♣ Add-Lookup                         052287 ♣ Add-Loose                          062259 ♣ Add-LooseItem
+049513 ♣ Add-Lower                          049085 ♣ Add-Make                           048388 ♣ Add-Maker
+071523 ♣ Add-MakerBody                      058610 ♣ Add-Mapping                        065514 ♣ Add-MeantType
+068488 ♣ Add-Meeting                        067441 ♣ Add-MemberNeed                     049047 ♣ Add-MemberPlace
+056022 ♣ Add-Members                        073579 ♣ Add-MemberToken                    047108 ♣ Add-Memory
+049744 ♣ Add-Message                        068457 ♣ Add-Met                            054017 ♣ Add-Method
+064200 ♣ Add-Mirror                         064513 ♣ Add-MirrorFaces                    067392 ♣ Add-Missing
+048779 ♣ Add-Move                           047177 ♣ Add-Name                           052732 ♣ Add-Named
+047912 ♣ Add-Narrow                         052903 ♣ Add-Native                         025853 ♣ Add-NativeImportMethod
+059558 ♣ Add-Need                           050140 ♣ Add-New                            058192 ♣ Add-Number
+049070 ♣ Add-Object                         047794 ♣ Add-ObjectText                     051663 ♣ Add-ObjectWork
+047705 ♣ Add-Of                             051692 ♣ Add-One                            048813 ♣ Add-Onward
+070555 ♣ Add-Opener                         071326 ♣ Add-Operations                     049303 ♣ Add-Output
+071894 ♣ Add-OwnBody                        059693 ♣ Add-Pages                          059360 ♣ Add-Part
+050439 ♣ Add-Passed                         052891 ♣ Add-Pattern                        053675 ♣ Add-Perhaps
+046722 ♣ Add-Phase                          060999 ♣ Add-Piece                          050769 ♣ Add-Pipe
+047245 ♣ Add-Place                          055935 ♣ Add-Plain                          047905 ♣ Add-Port
+048430 ♣ Add-Primitive                      051474 ♣ Add-Print                          049956 ♣ Add-Property
+039594 ♣ Add-PscCilCatchChoice              079435 ♣ Add-PscCoffLibrary                 079448 ♣ Add-PscCoffObject
+079640 ♣ Add-PscCoffReachableTarget         079585 ♣ Add-PscCoffSyntheticContribution   028969 ♣ Add-PscDefaultArguments
+081135 ♣ Add-PscFoldedScript                078465 ♣ Add-PscHexagonJump                 078375 ♣ Add-PscHexagonOperation
+078526 ♣ Add-PscHexagonPackets              041008 ♣ Add-PscNativeByte                  041017 ♣ Add-PscNativeBytes
+041914 ♣ Add-PscNativeText                  042012 ♣ Add-PscNativeTextMap               041989 ♣ Add-PscNativeTextMapNew
+041927 ♣ Add-PscNativeTexts                 026346 ♣ Add-PscSemanticsToSession          001226 ♣ Add-PscTreeDeclarations
+001198 ♣ Add-PscTreeUnit                    078539 ♣ Add-PscVectorSource                077780 ♣ Add-PscWindowsX64Call
+077627 ♣ Add-PscX64Arena                    077341 ♣ Add-PscX64IrBase                   040370 ♣ Add-PscX64IrEdge
+040363 ♣ Add-PscX64IrLabel                  040364 ♣ Add-PscX64IrLoad                   040360 ♣ Add-PscX64IrStep
+040367 ♣ Add-PscX64IrStore                  050018 ♣ Add-Put                            052166 ♣ Add-Quick
+052263 ♣ Add-QuickAt                        050618 ♣ Add-Rack                           051576 ♣ Add-Range
+050868 ♣ Add-RangeFlow                      049057 ♣ Add-Reach                          049945 ♣ Add-Reached
+057715 ♣ Add-Record                         053355 ♣ Add-Reference                      059627 ♣ Add-Refused
+071661 ♣ Add-RegionStart                    049539 ♣ Add-Reguard                        057918 ♣ Add-Release
+063090 ♣ Add-Remembered                     057036 ♣ Add-Restore                        056756 ♣ Add-Result
+058750 ♣ Add-Return                         059189 ♣ Add-Returner                       058690 ♣ Add-Room
+056655 ♣ Add-Round                          051952 ♣ Add-Run                            069200 ♣ Add-RunCode
+051800 ♣ Add-RunHere                        064108 ♣ Add-RuntimeBody                    060192 ♣ Add-Said
+049129 ♣ Add-Same                           055772 ♣ Add-SameObject                     076509 ♣ Add-Scaled
+067786 ♣ Add-Scope                          050702 ♣ Add-Script                         061293 ♣ Add-Seat
+061282 ♣ Add-Seats                          060680 ♣ Add-Section                        051175 ♣ Add-Selected
+054070 ♣ Add-Self                           048409 ♣ Add-Service                        047893 ♣ Add-Settle
+057777 ♣ Add-Shape                          049863 ♣ Add-Shared                         072808 ♣ Add-Shelf
+048852 ♣ Add-ShelfRoom                      072856 ♣ Add-Shelved                        072505 ♣ Add-Shifted
+058599 ♣ Add-Shortage                       074427 ♣ Add-Signed                         047923 ♣ Add-Single
+052000 ♣ Add-Site                           069320 ♣ Add-SiteCode                       058797 ♣ Add-Size
+048719 ♣ Add-Slot                           070781 ♣ Add-Slots                          024233 ♣ Add-SmaGraphSource
+023106 ♣ Add-SmaGuardFindings 🔒            051561 ♣ Add-Spelled                        051056 ♣ Add-Stage
+051232 ♣ Add-StageEnd                       050931 ♣ Add-StageStart                     043520 ♣ Add-Start
+056789 ♣ Add-Statement                      056640 ♣ Add-Statements                     047087 ♣ Add-Step
+067464 ♣ Add-StepNeed                       048894 ♣ Add-Store                          048821 ♣ Add-Stride
+061899 ♣ Add-Survivor                       056698 ♣ Add-Switch                         058590 ♣ Add-System
+049173 ♣ Add-Table                          067917 ♣ Add-Tables                         059613 ♣ Add-Taken
+068179 ♣ Add-TakenDefinition                071938 ♣ Add-Taking                         049380 ♣ Add-Target
+051421 ♣ Add-TextBinary                     058855 ♣ Add-TextCopies                     076751 ♣ Add-TextSame
+048401 ♣ Add-TextService                    058827 ♣ Add-TextSizes                      049717 ♣ Add-Throw
+052068 ♣ Add-Thrown                         053964 ♣ Add-Title                          042637 ♣ Add-Token
+065246 ♣ Add-TokenPair                      056593 ♣ Add-Told                           058736 ♣ Add-Transfer
+063395 ♣ Add-Tree                           063867 ♣ Add-TreeAssign                     063517 ♣ Add-TreeBinary
+063881 ♣ Add-TreeBlock                      063995 ♣ Add-TreeCall                       063829 ♣ Add-TreeChoice
+063500 ♣ Add-TreeConstant                   063631 ♣ Add-TreeCut                        063963 ♣ Add-TreeFilled
+063119 ♣ Add-TreeFront                      063923 ♣ Add-TreeHeld                       063948 ♣ Add-TreeJump
+063915 ♣ Add-TreeKept                       064006 ♣ Add-TreeListed                     063930 ♣ Add-TreeLoop
+063677 ♣ Add-TreeMember                     063655 ♣ Add-TreeMethodBinary               063490 ♣ Add-TreeName
+064083 ♣ Add-TreeRow                        064027 ♣ Add-TreeSwitch                     063811 ♣ Add-TreeTurn
+063724 ♣ Add-TreeUnary                      063858 ♣ Add-TreeVariable                   048213 ♣ Add-Truth
+049659 ♣ Add-Try                            052930 ♣ Add-TryGet                         048349 ♣ Add-Turn
+056113 ♣ Add-Turned                         053264 ♣ Add-TypeAnswer                     067427 ♣ Add-TypeNeed
+055608 ♣ Add-TypeScriptCall                 054791 ♣ Add-TypeScriptMath                 054555 ♣ Add-TypeScriptName
+054588 ♣ Add-TypeScriptNeed                 055676 ♣ Add-TypeScriptSite                 053242 ♣ Add-TypeValue
+047839 ♣ Add-Unbox                          049566 ♣ Add-Unguard                        069476 ♣ Add-Unhold
+059619 ♣ Add-Unknown                        047398 ♣ Add-Unset                          049629 ♣ Add-Unwind
+072619 ♣ Add-Value                          051281 ♣ Add-Values                         047470 ♣ Add-Variable
+051287 ♣ Add-Walk                           050266 ♣ Add-Wanted                         074574 ♣ Add-Whole
+074533 ♣ Add-WholePart                      053503 ♣ Add-WhoseQuick                     074811 ♣ Add-WideDivision
+053634 ♣ Add-Widened                        053569 ♣ Add-Widest                         076467 ♣ Add-Width
+059369 ♣ Add-Wish                           056684 ♣ Add-Within                         051453 ♣ Add-Write
+065718 ♣ Add-WrittenFunction                080170 ♦ AddTypeCommands                    080179 ♦ AddTypeSourceText
+020550 ♦ AndroidCanvasBridge                020848 ♦ AndroidSpeechBridge                014553 ♦ AndroidSpeechPeer
+024765 ♦ ApplicationIcon                    039557 ♣ Assert-PscCilType                  023280 ♣ Assert-PscGitEnvironment
+025374 ♣ Assert-PscInlineOverrides          039860 ♣ Assert-PscIrAssignment             023580 ♣ Assert-PscProcessHostIdentity
+023272 ♣ Assert-PscRunnerIdentity           040023 ♣ Assert-PscScalarIr                 036913 ♣ Assert-PscSelectedTypeReference
+001305 ♣ Assert-PscSourcePlacement          023286 ♣ Assert-PscStandaloneGitContext     021623 ♣ Build-PscFaculty
+021730 ♣ Build-PscRuntime                   042032 ♣ Clear-PscNativeBlock               058676 ♣ Close-Call
+054053 ♣ Close-Method                       042178 ♣ Close-PscNativeFile                050393 ♣ Close-Scope
+073451 ♣ Close-Shelf                        054577 ♣ Close-TypeScriptNames              080232 ♦ CommandsNamedByOtherExpression
+080224 ♦ CommandsNamedByVariable            066890 ♣ Compare-Bits                       042378 ♣ Compare-Decimal
+062778 ♣ Compare-Keys                       067070 ♣ Compare-Loose                      041047 ♣ Compare-PscNativeText
+080925 ♣ Compare-PscOperandBinding          001371 ♣ Compare-PscSourceTree              024496 ♣ Compare-SmaRuntimeGraph
+062760 ♣ Compare-Sorted                     062165 ♣ Compare-Words                      081261 ♦ CompareInstrument
+058001 ♣ Complete-Draft                     043239 ♣ Complete-Node                      026039 ♣ Complete-PscProjectionType
+036587 ♣ Complete-PscStaticGraph            077413 ♣ Compress-PscIrValues               021285 ♦ ConsoleAction
+021278 ♦ ConsoleActionKind                  021143 ♦ ConsoleCells                       021295 ♦ ConsoleParser
+021483 ♦ ConsoleSgr                         021134 ♦ ConsoleStyle                       021187 ♦ ConsoleWidth
+029685 ♣ Convert-AstExpression              028025 ♣ Convert-AstExpressionAs            030936 ♣ Convert-AstStatement
+047546 ♣ Convert-Enum                       055994 ♣ Convert-Given                      055979 ♣ Convert-Held
+031794 ♣ Convert-InitializersToLambda       047940 ♣ Convert-Kind                       031705 ♣ Convert-MethodAstToLambda
+025936 ♣ Convert-NativeAddressExpression    053471 ♣ Convert-Place                      030638 ♣ Convert-PredicateSwitch
+027994 ♣ Convert-PscStaticDelegate          042487 ♣ Convert-SingleBits                 065793 ♣ ConvertFrom-Mirror
+042101 ♣ ConvertFrom-PscNativeBytes         042111 ♣ ConvertFrom-PscNativeHalfBytes     042091 ♣ ConvertFrom-PscNativeWideBytes
+043159 ♣ ConvertFrom-Utf8                   027613 ♣ ConvertTo-IntegralQuotient         062433 ♣ ConvertTo-LooseArray
+067188 ♣ ConvertTo-LooseKind                066813 ♣ ConvertTo-LooseNumber              066786 ♣ ConvertTo-LooseText
+067062 ♣ ConvertTo-LooseWhole               036295 ♣ ConvertTo-MarkdownCell             036305 ♣ ConvertTo-MarkdownTable
+027356 ♣ ConvertTo-PowerShellType           019913 ♣ ConvertTo-PscBindingReference      078469 ♣ ConvertTo-PscHexagonIrPlan
+039867 ♣ ConvertTo-PscIr
+034410 ♣ ConvertTo-PscLeasedStructuralSource
+029622 ♣ ConvertTo-PscMatchText
+019955 ♣ ConvertTo-PscMaterializedSignatureType
+042042 ♣ ConvertTo-PscNativeAscii           041039 ♣ ConvertTo-PscNativeBytes           077442 ♣ ConvertTo-PscNativeIr
+040928 ♣ ConvertTo-PscNativeText            042083 ♣ ConvertTo-PscNativeWideBytes       027121 ♣ ConvertTo-PscRecordSource
+040092 ♣ ConvertTo-PscScriptTypeReferences  081012 ♣ ConvertTo-PscSingleScript          034215 ♣ ConvertTo-PscStructuralSource
+040783 ♣ ConvertTo-PscX64IrBytes            040389 ♣ ConvertTo-PscX64IrPlan             036318 ♣ ConvertTo-Readme
+036625 ♣ ConvertTo-StaticDataExpression     036526 ♣ ConvertTo-TypedExpression          064993 ♣ Copy-FieldBits
+062723 ♣ Copy-Longs                         062482 ♣ Copy-LooseObject                   050275 ♣ Copy-Node
+039564 ♣ Copy-PscCilHandler                 042019 ♣ Copy-PscNativeBlock                041027 ♣ Copy-PscNativeBytes
+041278 ♣ Copy-PscNativeCatalog              040874 ♣ Copy-PscNativeText                 041933 ♣ Copy-PscNativeTexts
+072453 ♣ Copy-Stack                         080744 ♦ DerivedCheckInstrument             023001 ♣ Edit-SmaLintFinding
+025547 ♣ Enter-LoweringKeywords             041490 ♣ Enter-PscNativeObject              029549 ♣ Enter-PscRefinedReads
+041498 ♣ Exit-PscNativeObject               039617 ♣ Expand-PscCilGuards                080290 ♦ ExpandableTexts
+036802 ♣ Export-LoweredAssembly             037384 ♣ Export-NativeImage                 078585 ♣ Export-PscHexagonLibrary
+079348 ♣ Export-PscWin64ImportControl       020299 ♦ FacultyKind                        073367 ♣ Find-Answer
+069895 ♣ Find-AsideBody                     066151 ♣ Find-AssemblyNamed                 066135 ♣ Find-AssemblyType
+054236 ♣ Find-Behind                        068829 ♣ Find-Beside                        050305 ♣ Find-Body
+061248 ♣ Find-Callers                       049885 ♣ Find-Cell                          042673 ♣ Find-Close
+046456 ♣ Find-Closing                       079326 ♣ Find-CoffLibrary                   048908 ♣ Find-Contract
+073177 ♣ Find-Core                          069925 ♣ Find-CoreMethod                    068063 ♣ Find-DeclaredRow
+043249 ♣ Find-Definition                    070233 ♣ Find-Door                          042916 ♣ Find-End
+046990 ♣ Find-EnumName                      074204 ♣ Find-FarMember                     068517 ♣ Find-FarRow
+048941 ♣ Find-Field                         057141 ♣ Find-Flip                          045098 ♣ Find-Foreign
+052999 ♣ Find-Function                      054085 ♣ Find-Given                         068158 ♣ Find-Half
+066115 ♣ Find-HandledAssembly               071654 ♣ Find-Inner                         057760 ♣ Find-Later
+072124 ♣ Find-Library                       068371 ♣ Find-ListMeeting                   057504 ♣ Find-Live
+068395 ♣ Find-Lowest                        068010 ♣ Find-Made                          074001 ♣ Find-MadeCore
+073233 ♣ Find-MadeMeeting                   068104 ♣ Find-MadeMethod                    057331 ♣ Find-Making
+065532 ♣ Find-MarkType                      068316 ♣ Find-Meeting                       049021 ♣ Find-Member
+053016 ♣ Find-Method                        066393 ♣ Find-MirrorSlot                    064387 ♣ Find-Module
+047170 ♣ Find-Name                          043744 ♣ Find-Named                         067793 ♣ Find-NamedRow
+068305 ♣ Find-Node                          068740 ♣ Find-NodeAt                        075104 ♣ Find-Offset
+050672 ♣ Find-Option                        067819 ♣ Find-Outside                       052328 ♣ Find-OwnOperator
+047206 ♣ Find-Place                         080422 ♣ Find-PscAssignment                 080868 ♣ Find-PscEffect
+040155 ♣ Find-PscNativeDefinition           041949 ♣ Find-PscNativeTextMapPlace         042076 ♣ Find-PscNativeTextUnit
+041171 ♣ Find-PscNativeTypeRow              028460 ♣ Find-PscPersistedDeclarationOwner  040122 ♣ Find-PscX64Function
+077579 ♣ Find-PscX64System                  068656 ♣ Find-Reach                         063033 ♣ Find-RuntimeAsk
+027303 ♣ Find-ScriptFunction                054655 ♣ Find-ShapeMember                   042768 ♣ Find-Shared
+070742 ♣ Find-Slot                          043019 ♣ Find-Source                        062730 ♣ Find-Starter
+068356 ♣ Find-Stated                        068168 ♣ Find-Taken                         047194 ♣ Find-Target
+074973 ♣ Find-TextMaker                     053129 ♣ Find-Turner                        043876 ♣ Find-TypeEnd
+055596 ♣ Find-TypeScript                    054565 ♣ Find-TypeScriptName                055437 ♣ Find-TypeScriptNeeds
+054250 ♣ Find-TypeScriptShape               046926 ♣ Find-UnitAfter                     047415 ♣ Find-Variable
+073213 ♣ Find-Virtual                       062526 ♣ Find-WordData                      025788 ♣ Format-PscNativeImportDiagnostic
+070726 ♣ Get-Above                          070718 ♣ Get-AboveRow                       070986 ♣ Get-AcquiredType
+070309 ♣ Get-AgainPiece                     062660 ♣ Get-Alike                          069824 ♣ Get-AsideAgain
+069881 ♣ Get-AsideKind                      069623 ♣ Get-AsidePiece                     069722 ♣ Get-AsideRunner
+066192 ♣ Get-AssemblyAnswer                 076982 ♣ Get-AssemblyImage                  066103 ♣ Get-AssemblyObject
+037333 ♣ Get-AssemblyReferenceIdentity      066086 ♣ Get-AssemblyTitle                  025768 ♣ Get-AttributeArgumentValue
+075385 ♣ Get-Bare                           067981 ♣ Get-BareName                       046888 ♣ Get-BareText
+059429 ♣ Get-BaseName                       073741 ♣ Get-Before                         064963 ♣ Get-Beginning
+070445 ♣ Get-BeginPiece                     067648 ♣ Get-BitCount                       071436 ♣ Get-Blob
+069143 ♣ Get-BlockPlace                     042395 ♣ Get-Border                         047632 ♣ Get-Box
+047578 ♣ Get-BoxKinds                       059223 ♣ Get-Bridge                         064465 ♣ Get-ByteCopy
+073483 ♣ Get-Bytes                          065343 ♣ Get-ByteText                       065622 ♣ Get-CallAnswer
+074993 ♣ Get-CalledTypes                    065431 ♣ Get-CallingCode                    058401 ♣ Get-Catalog
+066121 ♣ Get-CharText                       072441 ♣ Get-CilNumber                      074174 ♣ Get-CilParameter
+072798 ♣ Get-CilSlot                        074183 ♣ Get-CilType                        070884 ♣ Get-ClassFault
+025984 ♣ Get-ClassModel                     067957 ♣ Get-ClrTitle                       026327 ♣ Get-ClrTypeProjection
+048649 ♣ Get-CodedType                      079316 ♣ Get-CoffArchiveMember              079559 ♣ Get-CoffSectionDefinitions
+043980 ♣ Get-Collection                     072460 ♣ Get-Common                         059389 ♣ Get-Compiled
+071041 ♣ Get-ConstantNode                   061213 ♣ Get-Contract                       053493 ♣ Get-CoreClass
+073184 ♣ Get-CoreName                       043301 ♣ Get-Count                          072146 ♣ Get-Crossing
+070367 ♣ Get-CrossingPiece                  042443 ♣ Get-DecimalText                    026274 ♣ Get-DeclarationScope
+068760 ♣ Get-DefaultNodes                   048931 ♣ Get-Definition                     043929 ♣ Get-Delegate
+043891 ♣ Get-DelegateClass                  066183 ♣ Get-DelegateCode                   066169 ♣ Get-DelegateMember
+057744 ♣ Get-Depth                          059585 ♣ Get-Door                           070171 ♣ Get-DoorPiece
+042405 ♣ Get-DoubleBits                     042535 ♣ Get-DoubleRemainder                042505 ♣ Get-DoubleText
+059708 ♣ Get-Edge                           064581 ♣ Get-ElementKind                    057966 ♣ Get-Encoded
+059635 ♣ Get-Entering                       069508 ♣ Get-EnterPiece                     062596 ♣ Get-EnumLists
+047012 ♣ Get-EnumNumber                     043033 ♣ Get-EnumText                       046944 ♣ Get-EnumTitle
+046907 ♣ Get-EnumWords                      062972 ♣ Get-Environ                        045461 ♣ Get-Escape
+042335 ♣ Get-Expansion                      065030 ♣ Get-FieldAnswer                    064947 ♣ Get-FieldOffset
+064984 ♣ Get-FieldPlace                     064439 ♣ Get-FieldToken                     064268 ♣ Get-FilledType
+064444 ♣ Get-FirstField                     053050 ♣ Get-Fit                            054076 ♣ Get-Flags
+072529 ♣ Get-FormType                       067879 ♣ Get-Forward                        058499 ♣ Get-Frames
+058910 ♣ Get-Front                          067997 ♣ Get-GivenFault                     067973 ♣ Get-GivenKey
+059056 ♣ Get-Giver                          062862 ♣ Get-Global                         072976 ♣ Get-GridType
+064417 ♣ Get-HandledMember                  063290 ♣ Get-HandledResult                  064184 ♣ Get-HandledType
+070260 ♣ Get-HeadPiece                      058169 ♣ Get-Held                           061401 ♣ Get-Holder
+032250 ♣ Get-IlMember                       032231 ♣ Get-IlType                         060411 ♣ Get-Image
+042960 ♣ Get-Index                          068579 ♣ Get-Inferred                       027976 ♣ Get-IntIndexer
+048701 ♣ Get-ItemKind                       048509 ♣ Get-ItemType                       072777 ♣ Get-ItemWidth
+063638 ♣ Get-ItemWord                       064500 ♣ Get-ItsGiven                       073195 ♣ Get-ItsTaken
+027963 ♣ Get-KeyIndexer                     043193 ♣ Get-Kind                           061887 ♣ Get-KindType
+058342 ♣ Get-KindWord                       076705 ♣ Get-KnownCall                      076685 ♣ Get-KnownToken
+053628 ♣ Get-Last                           045010 ♣ Get-LastPart                       069483 ♣ Get-LeavePiece
+062151 ♣ Get-LetterRank                     055455 ♣ Get-LineNumber                     061202 ♣ Get-LineStub
+061926 ♣ Get-LinkCount                      069604 ♣ Get-ListenPiece                    068846 ♣ Get-Listing
+047515 ♣ Get-ListKind                       048482 ♣ Get-Literal                        070344 ♣ Get-Lock
+047140 ♣ Get-Longer                         066913 ♣ Get-LongLess                       066927 ♣ Get-LongMore
+066899 ♣ Get-LongRest                       048751 ♣ Get-Longs                          062284 ♣ Get-LooseAt
+062194 ♣ Get-LooseCount                     066867 ♣ Get-LooseDouble                    062360 ♣ Get-LooseFlat
+062202 ♣ Get-LooseItems                     066879 ♣ Get-LooseKind                      067311 ♣ Get-LooseNames
+062397 ♣ Get-LooseOutput                    062212 ♣ Get-LoosePart                      055953 ♣ Get-Looser
+066988 ♣ Get-LooseWhole                     067007 ♣ Get-LooseWide                      036502 ♣ Get-LoweringCapability
+025530 ♣ Get-LoweringKeywords               068034 ♣ Get-MadeTaken                      068976 ♣ Get-MainThread
+059106 ♣ Get-Maker                          060711 ♣ Get-Mark                           071126 ♣ Get-MarkName
+071135 ♣ Get-Marks                          054148 ♣ Get-MarkSize                       065746 ♣ Get-MeantScope
+065784 ♣ Get-MeantToken                     064394 ♣ Get-MemberHandle                   063070 ♣ Get-Memory
+059662 ♣ Get-MemoryEdge                     076977 ♣ Get-Metadata                       065099 ♣ Get-MetadataAnswer
+064864 ♣ Get-MethodAnswer                   064821 ♣ Get-MethodCode                     071394 ♣ Get-MethodFault
+061477 ♣ Get-MethodName                     064434 ♣ Get-MethodToken                    064191 ♣ Get-Mirror
+064347 ♣ Get-MirrorClass                    066024 ♣ Get-MirrorFlags                    066435 ♣ Get-MirrorMethod
+066321 ♣ Get-MirrorName                     064324 ♣ Get-MirrorNamed                    064333 ♣ Get-MirrorRow
+073748 ♣ Get-MirrorSays                     066420 ♣ Get-MirrorSign                     066364 ♣ Get-MirrorSlots
+064532 ♣ Get-MirrorToken                    064294 ♣ Get-MirrorType                     064374 ♣ Get-ModuleObject
+064788 ♣ Get-MovedMember                    025794 ♣ Get-NativeImport                   025889 ♣ Get-NativeMethodContract
+037348 ♣ Get-NativeReferenceClosure         037274 ♣ Get-NativeToolset                  067533 ♣ Get-NeedText
+045037 ♣ Get-NetClass                       044996 ♣ Get-NetName                        045018 ♣ Get-NetNames
+070912 ♣ Get-NetReference                   068532 ♣ Get-NetShort                       068732 ♣ Get-Nodes
+070736 ♣ Get-Number                         047032 ♣ Get-NumberText                     062476 ♣ Get-ObjectBytes
+062426 ♣ Get-ObjectWorks                    068571 ♣ Get-Openness                       064250 ♣ Get-OpenType
+045802 ♣ Get-OperatorName                   061759 ♣ Get-Outline                        064424 ♣ Get-OwnersType
+075399 ♣ Get-OwnWord                        026023 ♣ Get-ParameterType                  026031 ♣ Get-ParameterTypes
+064606 ♣ Get-ParentType                     042621 ♣ Get-Part                           059323 ♣ Get-PartCode
+058245 ♣ Get-Parts                          044025 ♣ Get-PatternClass                   045052 ♣ Get-PatternWord
+056093 ♣ Get-Peek                           069440 ♣ Get-PieceCode                      033326 ♣ Get-PinnedPowerShell
+061069 ♣ Get-Place                          043089 ♣ Get-Plain                          042722 ♣ Get-PlainName
+067807 ♣ Get-PlainType                      028134 ♣ Get-PowerShellNoteProperty         036285 ♣ Get-PresentedProperty
+058254 ♣ Get-Product                        024874 ♣ Get-ProgramIcon                    069409 ♣ Get-ProgramRoom
+060340 ♣ Get-ProgramText                    022262 ♣ Get-ProjectRemote                  022272 ♣ Get-Projects
+036189 ♣ Get-PscApi                         036257 ♣ Get-PscApiParameter                008738 ♣ Get-PscCallParameters
+079581 ♣ Get-PscCoffAlignedSize             079668 ♣ Get-PscCoffDirectoryRva            079595 ♣ Get-PscCoffOutputAtRva
+079583 ♣ Get-PscCoffOutputName              079654 ♣ Get-PscCoffTargetRva               023640 ♣ Get-PscConformanceResources
+042221 ♣ Get-PscDeclarationIndex            042299 ♣ Get-PscDeclarationText             080533 ♣ Get-PscDerivedCheck
+029527 ♣ Get-PscDynamicObjectContext        029534 ♣ Get-PscDynamicObjectName           001431 ♣ Get-PscEmbeddedSources
+008777 ♣ Get-PscFacultyDeclarations         021571 ♣ Get-PscFacultyInventory            021531 ♣ Get-PscFacultyUnits
+081054 ♣ Get-PscFixedPath                   081094 ♣ Get-PscFixedVariable               077373 ♣ Get-PscFreshValues
+027275 ♣ Get-PscFunctionDeclaration         026779 ♣ Get-PscFunctionOutputType          027263 ♣ Get-PscFunctionSource
+078395 ♣ Get-PscHexagonClamped              078417 ♣ Get-PscHexagonHalf                 078414 ♣ Get-PscHexagonLoad
+078380 ♣ Get-PscHexagonNumber               078387 ♣ Get-PscHexagonRounding             078384 ♣ Get-PscHexagonShift
+078443 ♣ Get-PscHexagonWords                026973 ♣ Get-PscInferredType                027135 ♣ Get-PscInferredTypeName
+080405 ♣ Get-PscInnerExpression             039848 ♣ Get-PscIrConstant                  039842 ♣ Get-PscIrIndex
+039835 ♣ Get-PscIrStorageType               022523 ♣ Get-PscLintNumber                  022518 ♣ Get-PscLintNumberType
+077680 ♣ Get-PscLinuxX64Edge                030778 ♣ Get-PscLocalRegions                030731 ♣ Get-PscLocalWriteType
+040378 ♣ Get-PscNativeCell                  041454 ♣ Get-PscNativeClock                 041460 ♣ Get-PscNativeClockRate
+040134 ♣ Get-PscNativeDefinition            039530 ♣ Get-PscNativeDefinitionFault       042164 ♣ Get-PscNativeEntry
+041144 ♣ Get-PscNativeExceptionText         041856 ♣ Get-PscNativeFloor                 040941 ♣ Get-PscNativeHelper
+042184 ♣ Get-PscNativeMark                  040839 ♣ Get-PscNativeMessage               077433 ♣ Get-PscNativeOverride
+041068 ♣ Get-PscNativePlainLength           041255 ♣ Get-PscNativePlainText             039505 ♣ Get-PscNativeRealization
+042214 ♣ Get-PscNativeSource                041868 ♣ Get-PscNativeTextSum               041214 ♣ Get-PscNativeType
+041300 ♣ Get-PscNativeTypeOf                024746 ♣ Get-PscNonAttributeClasses         080440 ♣ Get-PscOperand
+026225 ♣ Get-PscOperationalScope            009199 ♣ Get-PscOtherFacultyDeclarations    024986 ♣ Get-PscPeResource
+024967 ♣ Get-PscPeResourceBytes             080499 ♣ Get-PscPredicate                   042238 ♣ Get-PscReachableDeclarations
+008731 ♣ Get-PscReceiverParameter           026993 ♣ Get-PscRecord                      028390 ♣ Get-PscResidentOwnerMap
+001203 ♣ Get-PscResourceUnits 🔒            023461 ♣ Get-PscRuntimeInventory            026371 ♣ Get-PscScalarFunctionType
+081124 ♣ Get-PscScriptDifference            027322 ♣ Get-PscSemanticsClass              026337 ♣ Get-PscSemanticsMethod
+036612 ♣ Get-PscStaticGraphPrologue         036570 ♣ Get-PscStaticInstance              034172 ♣ Get-PscStructuralMembers
+001263 ♣ Get-PscTreeProjection              078261 ♣ Get-PscVectorElement               028353 ♣ Get-PscVisibleDeclarationScopes
+077833 ♣ Get-PscWindowsX64Edge              040379 ♣ Get-PscX64KindWord                 040170 ♣ Get-PscX64StackOperation
+040144 ♣ Get-PscX64StorageOffset            040384 ♣ Get-PscX64Trap                     071870 ♣ Get-RaisedText
+071813 ♣ Get-Raiser                         068557 ♣ Get-ReachFit                       061553 ♣ Get-Reason
+071600 ♣ Get-Regions                        071146 ♣ Get-Repeat                         036710 ♣ Get-RequiredClassMethods
+059181 ♣ Get-Returner                       049490 ♣ Get-Room                           058226 ♣ Get-Root
+073476 ♣ Get-RowBytes                       064812 ♣ Get-RowTypes                       076545 ♣ Get-RowWidth
+069094 ♣ Get-RunCode                        063019 ♣ Get-RuntimeAsks                    048662 ♣ Get-ScalarType
+050908 ♣ Get-Script                         027255 ♣ Get-ScriptField                    026393 ♣ Get-ScriptFunctionClass
+019876 ♣ Get-ScriptTypeContract             027196 ♣ Get-ScriptVariable                 059241 ♣ Get-Servant
+048417 ♣ Get-Service                        066037 ♣ Get-Sha1                           058277 ♣ Get-Sha256
+047055 ♣ Get-Shape                          065997 ♣ Get-SharedPlace                    072866 ♣ Get-Shift
+065828 ♣ Get-SignatureAnswer                042474 ♣ Get-SingleText                     064237 ♣ Get-SlotHandle
+064244 ♣ Get-SlotName                       066005 ♣ Get-SlotScope                      064228 ♣ Get-SlotType
+023099 ♣ Get-SmaChecker 🔒                  022438 ♣ Get-SmaCheckOnly                   024385 ♣ Get-SmaEncodedSourceOrigins
+024426 ♣ Get-SmaGraph                       023116 ♣ Get-SmaGuardResources 🔒           024212 ♣ Get-SmaLexicalScope
+022540 ♣ Get-SmaLint 🔒                     024223 ♣ Get-SmaOwner                       022461 ♣ Get-SmaReport
+024379 ♣ Get-SmaSourceFiles                 022420 ♣ Get-SmaUnits                       026958 ♣ Get-SmaVariableName
+062790 ♣ Get-Sorted                         051000 ♣ Get-SortKey                        051013 ♣ Get-SortPart
+051025 ♣ Get-SortWays                       059213 ♣ Get-Sources                        072588 ♣ Get-StackType
+046032 ♣ Get-StageName                      060203 ♣ Get-Start                          070408 ♣ Get-StartPiece
+050738 ♣ Get-Step                           046205 ♣ Get-StepName                       058550 ♣ Get-Steps
+064838 ♣ Get-StubHandle                     077101 ♣ Get-SupportText                    071594 ♣ Get-SwitchWay
+068020 ♣ Get-Taken                          067318 ♣ Get-TextPlace                      073957 ♣ Get-ThingType
+065954 ♣ Get-TokenMember                    065208 ♣ Get-TokenRows                      065083 ♣ Get-TokenSign
+057463 ♣ Get-Top                            057045 ♣ Get-Touched                        063311 ♣ Get-TreeAnswer
+063143 ♣ Get-TreeForm                       063903 ♣ Get-TreeGoal                       063188 ♣ Get-TreeItems
+063281 ♣ Get-TreeSteps                      063223 ♣ Get-TreeType                       067935 ♣ Get-Trial
+061880 ♣ Get-TrueType                       058270 ♣ Get-Turn                           069579 ♣ Get-TurnPiece
+053179 ♣ Get-Turns                          058392 ♣ Get-Twelfth                        064617 ♣ Get-TypeAnswer
+048636 ♣ Get-TypeCode                       070932 ♣ Get-TypeFault                      073649 ♣ Get-TypeFlags
+053254 ♣ Get-TypeHelper                     073561 ♣ Get-TypeObject                     073642 ♣ Get-TypeQuestions
+073832 ♣ Get-TypeSays                       065321 ♣ Get-TypeScope                      055713 ♣ Get-TypeScriptAnswer
+054419 ♣ Get-TypeScriptInner                055073 ♣ Get-TypeScriptOperator             055464 ♣ Get-TypeScriptOutline
+055552 ♣ Get-TypeScriptPlace                054396 ♣ Get-TypeScriptReference            054372 ♣ Get-TypeScriptWord
+055089 ♣ Get-TypeScriptWork                 056568 ♣ Get-TypeWord                       061867 ♣ Get-Under
+042602 ♣ Get-Unit                           022297 ♣ Get-UnitProfile                    060528 ♣ Get-Unwinding
+073262 ♣ Get-Usual                          058199 ♣ Get-Utf8                           064453 ♣ Get-Utf8Copy
+072497 ♣ Get-Value                          026950 ♣ Get-VariableName                   051931 ♣ Get-VariableNames
+057363 ♣ Get-Webs                           060673 ♣ Get-Whole                          061154 ♣ Get-WholeCode
+049035 ♣ Get-Width                          059959 ♣ Get-WindowsEdge                    060557 ♣ Get-WindowsImage
+058637 ♣ Get-WindowsName                    058630 ♣ Get-WindowsNames                   060249 ♣ Get-WindowsStart
+043214 ♣ Get-Word                           062583 ♣ Get-Words                          064220 ♣ Get-WrappedType
+065381 ♣ Get-WrittenGuards                  065419 ♣ Get-WrittenTypes                   010290 ♦ HandleCleanupContext
+009947 ♦ HandleCollector                    010328 ♦ HandleOperationAdmission           010162 ♦ HandleProcess
+010114 ♦ HandleProcessWindows               009269 ♦ HandleTable                        009212 ♦ HandleTableCell
+010074 ♦ HandleTableFence                   009241 ♦ HandleTableInfo                    009258 ♦ HandleTableLease
+009264 ♦ HandleTablePairLease               009207 ♦ HandleTableRetention               009204 ♦ HandleTableState
+080257 ♦ HashtableLiterals                  080263 ♦ HashtableRecords                   080210 ♦ HereStrings
+017759 ♦ HexagonCatalog                     012250 ♦ HexagonDecoded                     018634 ♦ HexagonEffect
+018390 ♦ HexagonEncoder                     012236 ♦ HexagonFields                      012216 ♦ HexagonForm
+017726 ♦ HexagonInstruction                 017700 ♦ HexagonIssue                       018643 ♦ HexagonKernelEffects
+018371 ♦ HexagonLayout                      018576 ♦ HexagonLibrary                     019169 ♦ HexagonMatrixBuilder
+019099 ♦ HexagonMatrixKernel                017720 ♦ HexagonOperand                     018238 ♦ HexagonPacketOptions
+018260 ♦ HexagonPackets                     012255 ♦ HexagonPatternEncoder              019129 ♦ HexagonProgram
+018668 ♦ HexagonReplay                      018654 ♦ HexagonReplayThread                017695 ♦ HexagonRule
+018928 ♦ HexagonSeries                      018027 ♦ HexagonStep                        019064 ♦ HexagonStore
+019089 ♦ HexagonSum                         019070 ♦ HexagonTap                         017702 ♦ HexagonTarget
+019067 ♦ HexagonWalk                        070687 ♣ Import-Assembly                    067850 ♣ Import-Beside
+068780 ♣ Import-Near                        068836 ♣ Import-Once                        078593 ♣ Import-PscCilAssembly
+077316 ♣ Import-PscNativeHelpers            067900 ♣ Import-Quiet                       055489 ♣ Import-TypeScript
+010343 ♦ InquiryAxis                        010448 ♦ InquiryBlock                       010461 ♦ InquiryCase
+010531 ♦ InquiryExecutionTier               010546 ♦ InquiryJudgment                    010355 ♦ InquiryOrigin
+010350 ♦ InquiryPredictiveScalar            010454 ♦ InquiryReading                     010533 ♦ InquiryReliance
+010523 ♦ InquirySemanticAttachment          010334 ♦ InquirySourceCleanReference        010535 ♦ InquiryWhenClause
+081248 ♦ InterpretInstrument                071928 ♣ Invoke-Asked                       069080 ♣ Invoke-BodyService
+061189 ♣ Invoke-Draft                       068922 ♣ Invoke-FarService                  061648 ♣ Invoke-Line
+067213 ♣ Invoke-Loose                       067117 ♣ Invoke-LooseBits                   067149 ♣ Invoke-LooseShift
+066945 ♣ Invoke-LooseSum                    068422 ♣ Invoke-MeetingService              060763 ♣ Invoke-NumberService
+067347 ♣ Invoke-ObjectService               066449 ♣ Invoke-ObjectWork                  048920 ♣ Invoke-Opener
+077069 ♣ Invoke-Prompt                      037240 ♣ Invoke-PscCompile                  023690 ♣ Invoke-PscConformance
+023589 ♣ Invoke-PscConformanceStage         023328 ♣ Invoke-PscGitRead                  080776 ♣ Invoke-PscInvestigation
+042129 ♣ Invoke-PscNativeCode               027064 ♣ Invoke-PscRun                      064539 ♣ Invoke-RuntimeAsk
+069276 ♣ Invoke-SiteService                 024537 ♣ Invoke-SmaObservedOperation        022363 ♣ Invoke-SmaProfile
+076987 ♣ Invoke-Text                        060723 ♣ Invoke-TextService                 069053 ♣ Invoke-ThreadService
+080190 ♦ InvokeExpressionCommands           017152 ♦ IssueForm                          017195 ♦ IssueMember
+017166 ♦ IssueOperation                     017203 ♦ IssueProgram                       017579 ♦ IssueReplay
+017184 ♦ IssueSchedule                      047385 ♣ Join-Branches                      060797 ♣ Join-Items
+057512 ♣ Join-Jumps                         062271 ♣ Join-Loose                         057263 ♣ Join-Moves
+067402 ♣ Join-Needs                         045478 ♣ Join-Node                          054544 ♣ Join-Pieces
+040850 ♣ Join-PscNativeText                 028367 ♣ Join-PscResidentDeclarationScopes  001387 ♣ Join-PscSourceTree
+078222 ♣ Join-PscVectorValue                072474 ♣ Join-Stack                         057152 ♣ Join-Tests
+054408 ♣ Join-TypeScriptClass               054604 ♣ Join-TypeScriptNeeds               061939 ♣ Keep-Line
+047504 ♣ Keep-Value                         062634 ♣ Limit-Bits                         042421 ♣ Limit-Decimal
+061583 ♣ Limit-Names                        072597 ♣ Limit-Value                        081215 ♦ LowerInstrument
+041034 ♣ Measure-PscNativeBytes             026673 ♣ Measure-PscOutputPaths             026504 ♣ Measure-PscOutputStatement
+080736 ♦ MeasureInstrument                  080240 ♦ MemberLookupsByText                081190 ♦ MemberLoweringInstrument
+061078 ♣ Move-Bytes                         080297 ♦ NamespaceUsings                    054534 ♣ New-Answer
+052714 ♣ New-Argument                       069656 ♣ New-Aside                          050991 ♣ New-Asked
+054683 ♣ New-Asking                         060883 ♣ New-BoolArray                      054472 ♣ New-Both
+047585 ♣ New-Box                            065016 ♣ New-BoxAt                          058161 ♣ New-Bytes
+026062 ♣ New-ClrDeclarationProjection       048545 ♣ New-ClrType                        065362 ♣ New-CodedSign
+062750 ♣ New-Cut                            048534 ♣ New-DefinitionType                 060866 ♣ New-DoubleArray
+047068 ♣ New-Draft                          061121 ♣ New-Entry                          045136 ♣ New-EnumType
+042748 ♣ New-Environment                    071024 ♣ New-FarCell                        068139 ♣ New-FarNode
+054909 ♣ New-FilterBody                     050599 ♣ New-Flow                           043077 ♣ New-Function
+052723 ♣ New-Held                           046492 ♣ New-Here                           060832 ♣ New-IntArray
+050724 ♣ New-Item                           047118 ♣ New-Label                          048525 ♣ New-ListType
+060849 ♣ New-LongArray                      054515 ♣ New-Loop                           062087 ♣ New-Loose
+062114 ♣ New-LooseDouble                    062094 ♣ New-LooseFault                     062249 ♣ New-LooseList
+062376 ♣ New-LooseNone                      062495 ♣ New-LooseObject                    062647 ♣ New-LooseRow
+062101 ♣ New-LooseText                      062108 ♣ New-LooseTruth                     073947 ♣ New-LooseType
+031821 ♣ New-LoweredBody                    028184 ♣ New-MemberAccess                   066014 ♣ New-MethodStub
+054900 ♣ New-Move                           042738 ♣ New-Named                          042629 ♣ New-Node
+046713 ♣ New-Once                           026458 ♣ New-OutputBlock                    026486 ♣ New-OutputWrite
+071206 ♣ New-OwnCell                        069698 ♣ New-OwnFunction                    054497 ♣ New-Part
+032096 ♣ New-PersistedAssemblySession       046705 ♣ New-Phases                         054427 ♣ New-Piece
+072763 ♣ New-PlaceType                      027533 ♣ New-PowerShellArithmetic           027908 ♣ New-PowerShellArrayIndex
+028107 ♣ New-PowerShellCustomObject         028140 ♣ New-PowerShellNotePropertyRead     027499 ♣ New-PowerShellStringComparison
+028065 ♣ New-PowerShellTableObject          030591 ♣ New-PredicateTruth                 060318 ♣ New-Program
+039306 ♣ New-PscAstPredicateEdit            040203 ♣ New-PscCatalogReference            029617 ♣ New-PscCollectedValue
+040127 ♣ New-PscDefinition                  040129 ♣ New-PscDefinitionReference         029542 ♣ New-PscDynamicObjectCall
+024935 ♣ New-PscEntryFixtureAst             078545 ♣ New-PscHexagonEntry                039353 ♣ New-PscInstanceParticipantEdit
+077429 ♣ New-PscIrNode                      077593 ♣ New-PscLinuxX64Array               077646 ♣ New-PscLinuxX64Guard
+077345 ♣ New-PscLinuxX64Mark                077658 ♣ New-PscLinuxX64Raise               077353 ♣ New-PscLinuxX64Release
+077669 ♣ New-PscLinuxX64Start               077636 ♣ New-PscLinuxX64Static              040988 ♣ New-PscNativeByteList
+041129 ♣ New-PscNativeException             042190 ♣ New-PscNativeIdentity              041329 ♣ New-PscNativeObject
+041424 ♣ New-PscNativePages                 041907 ♣ New-PscNativeTextList              041940 ♣ New-PscNativeTextMap
+027520 ♣ New-PscOrderingComparison          028415 ♣ New-PscPersistedDeclarationScope   039442 ♣ New-PscReceiverStorageEdit
+040193 ♣ New-PscScalarReference             001313 ♣ New-PscSourceTree                  029635 ♣ New-PscStepLocation
+029666 ♣ New-PscStepResult                  040128 ♣ New-PscStorageMember               034326 ♣ New-PscStructuralThunkSource
+078220 ♣ New-PscVectorNumber                078214 ♣ New-PscVectorValue                 079336 ♣ New-PscWin64CodeImport
+077781 ♣ New-PscWindowsX64Array             077954 ♣ New-PscWindowsX64Object            077820 ♣ New-PscWindowsX64Start
+077335 ♣ New-PscX64SystemEdge               054445 ♣ New-Real                           043369 ♣ New-Received
+054891 ♣ New-Room                           067779 ♣ New-Scope                          026897 ♣ New-ScriptFunctionCall
+061018 ♣ New-Shell                          054506 ♣ New-Size                           054929 ♣ New-SortBody
+073526 ♣ New-Standing                       054490 ♣ New-Step                           054481 ♣ New-Store
+059289 ♣ New-Support                        068226 ♣ New-Taken                          054781 ♣ New-Taking
+051133 ♣ New-Test                           060901 ♣ New-TextArray                      069432 ♣ New-ThreadRoom
+069415 ♣ New-Threads                        054454 ♣ New-Truth                          048516 ♣ New-Type
+027884 ♣ New-TypedArrayLiteral              054132 ♣ New-TypeScriptType                 060908 ♣ New-UnitArray
+060476 ♣ New-UnwindInfo                     054463 ♣ New-Use                            054524 ♣ New-When
+054437 ♣ New-Whole                          015340 ♦ OnnxElement                        015922 ♦ OnnxGraph
+016100 ♦ OnnxModel                          015862 ♦ OnnxNode                           015348 ♦ OnnxSchema
+015752 ♦ OnnxTensor                         015686 ♦ OnnxType                           015849 ♦ OnnxValue
+067768 ♣ Open-Assembly                      047350 ♣ Open-Branch                        058665 ♣ Open-Call
+071951 ♣ Open-Foreign                       054027 ♣ Open-Method                        042794 ♣ Open-Part
+028223 ♣ Open-PscApplicationReferences      042171 ♣ Open-PscNativeFile                 041194 ♣ Open-PscNativeTypes
+022227 ♣ Open-PscRuntimeSelection           057705 ♣ Open-Record                        050322 ♣ Open-Scope
+065314 ♣ Open-Sign                          068504 ♣ Open-Taken                         042707 ♣ Open-Text
+070490 ♣ Open-Threads                       054168 ♣ Open-TypeScript                    055382 ♣ Open-TypeScriptPass
+062570 ♣ Open-Words                         017210 ♦ PacketIssue                        080732 ♦ ParseErrorInstrument
+080722 ♦ ParseInstrument                    039854 ♣ Pop-PscIrValues                    029450 ♦ PowerShellNumericOperands
+029110 ♦ PowerShellSemantics                014945 ♦ ProtobufContract                   015095 ♦ ProtobufCursor
+014919 ♦ ProtobufField                      015162 ♦ ProtobufObject                     015079 ♦ ProtobufPart
+015006 ♦ ProtobufSource                     034621 ♦ PscApi                             013883 ♦ PscApkSignature
+013890 ♦ PscApkSigner                       028211 ♦ PscApplicationReference            028217 ♦ PscApplicationSource
+078872 ♦ PscAssemblyInspection              039038 ♦ PscAstPredicate                    039190 ♦ PscAstPredicateBinding
+039298 ♦ PscAstPredicateEdit                039208 ♦ PscAstPredicateKind                039232 ♦ PscAstPredicateShape
+033383 ♦ PscAstRebuild                      014070 ♦ PscAxmlAttribute                   014106 ♦ PscAxmlDocument
+014086 ♦ PscAxmlNode                        014085 ♦ PscAxmlNodeKind                    031815 ♦ PscBaseConstructorInvocation
+029323 ♦ PscBinding                         080910 ♦ PscBindingEvaluation               029320 ♦ PscBindingTarget
+080662 ♦ PscBlocked                         029425 ♦ PscBoundOperands                   038018 ♦ PscCatalogIdentity
+038542 ♦ PscCatalogIdentityReader           029331 ♦ PscCharacterLiteral                037940 ♦ PscCilByteCursor
+039003 ♦ PscCilFinallyRegion                037438 ♦ PscCilInstruction                  039031 ♦ PscCilMethod
+039015 ♦ PscCilMethodShape                  025968 ♦ PscClassModel                      036772 ♦ PscClassPlan
+038083 ♦ PscCliAcquisition                  038050 ♦ PscCliFieldDeclaration             038073 ♦ PscCliMemberOperand
+038032 ♦ PscCliMethodDeclaration            038058 ♦ PscCliTypeDeclaration              038025 ♦ PscCliTypeSignature
+079051 ♦ PscCoffArchive                     079042 ♦ PscCoffArchiveMember               079095 ♦ PscCoffContribution
+078973 ♦ PscCoffDirective                   079168 ♦ PscCoffImage                       079160 ♦ PscCoffImageImport
+079153 ♦ PscCoffImageSection                078989 ♦ PscCoffImport                      078980 ♦ PscCoffInput
+078986 ♦ PscCoffLinkerDefined               079025 ♦ PscCoffObject                      079139 ♦ PscCoffOutputSection
+079071 ♦ PscCoffResolution                  079061 ♦ PscCoffResolvedImport              079002 ♦ PscCoffSection
+079087 ♦ PscCoffSectionDefinition           079036 ♦ PscCoffSpan                        079013 ♦ PscCoffSymbol
+079128 ♦ PscCoffTarget                      079116 ♦ PscCoffTargetKind                  023237 ♦ PscCommittedSource
+080848 ♦ PscComparison                      080388 ♦ PscCondition                       023384 ♦ PscConformanceProvenance
+023484 ♦ PscConformanceReport               023389 ♦ PscConformanceRequirement          023470 ♦ PscConformanceStage
+080997 ♦ PscConsolidation                   081042 ♦ PscConsolidationState              008755 ♦ PscDeclarationScope
+008750 ♦ PscDefinitionRevision              080394 ♦ PscDerivedCheck                    034499 ♦ PscDevelopment
+034489 ♦ PscDevelopmentImpact               014491 ♦ PscDexClass                        014224 ♦ PscDexClassMethod
+014214 ♦ PscDexCode                         014315 ♦ PscDexImage                        014506 ♦ PscDexInstructions
+014205 ♦ PscDexMethodRef                    014233 ♦ PscDexPool                         014193 ♦ PscDexProto
+027639 ♦ PscDifferential                    037721 ♦ PscDocument                        037599 ♦ PscDocumentEdit
+037607 ♦ PscDocumentGroup                   037591 ♦ PscDocumentPiece                   016624 ♦ PscElfCodeLibrary
+013661 ♦ PscElfEncoding                     016585 ♦ PscElfExport                       016548 ♦ PscElfFixup
+016547 ♦ PscElfFixupKind                    017008 ♦ PscElfImageReader                  016998 ♦ PscElfImageRecord
+016535 ♦ PscElfImport                       013625 ♦ PscElfLayout                       016577 ♦ PscElfLinkedImage
+016566 ♦ PscElfPointerSlot                  016969 ♦ PscElfProgramRecord                016978 ♦ PscElfSectionRecord
+013644 ♦ PscElfStringTable                  016991 ♦ PscElfSymbolRecord                 024910 ♦ PscEntryFixture
+029351 ♦ PscEnvironment                     021564 ♦ PscFacultyInventory                020304 ♦ PscFacultyUnit
+036543 ♦ PscFieldData                       033807 ♦ PscFixedParameters                 023201 ♦ PscGitExecutable
+023300 ♦ PscGitRead                         080329 ♦ PscGuard                           023080 ♦ PscGuardVerdict
+078360 ♦ PscHexagonPlan                     024780 ♦ PscIcon                            024771 ♦ PscIconImage
+080988 ♦ PscIncludedScript                  024125 ♦ PscIndexedSource                   024755 ♦ PscInline
+025465 ♦ PscInlineLoop                      025473 ♦ PscInlineOverride                  039345 ♦ PscInstanceParticipantEdit
+080702 ♦ PscInstrument                      080673 ♦ PscInvestigation                   039818 ♦ PscIrBlock
+039814 ♦ PscIrEdge                          039803 ♦ PscIrInstruction                   039827 ♦ PscIrMethod
+012548 ♦ PscJniFunctionTable                012316 ♦ PscJniSlot                         034388 ♦ PscLeasedStructuralRewrite
+030721 ♦ PscLocalRegion                     036787 ♦ PscLoweredAssembly                 036753 ♦ PscLoweringSource
+027989 ♦ PscManagedDelegatePlan             037453 ♦ PscMatch                           009188 ♦ PscMaterializedSignature
+080048 ♦ PscMeasure                         080106 ♦ PscMeasurementMethod               081180 ♦ PscMemberLowering
+036766 ♦ PscMemberPlan                      036693 ♦ PscMethodClosure                   078862 ♦ PscMethodInspection
+029343 ♦ PscMutation                        029321 ♦ PscMutationState                   044214 ♦ PscNativeAssemblyDefinition
+044274 ♦ PscNativeAssemblyReference         044049 ♦ PscNativeBindingFlags              044154 ♦ PscNativeBlobReader
+040983 ♦ PscNativeByteList                  033630 ♦ PscNativeCalls                     040216 ♦ PscNativeCatalog
+040209 ♦ PscNativeCatalogTypes              044297 ♦ PscNativeConstant                  044943 ♦ PscNativeCorHeader
+044307 ♦ PscNativeCustomAttribute           044939 ♦ PscNativeDirectoryEntry            011799 ♦ PscNativeEncoding
+033614 ♦ PscNativeEntry                     044266 ♦ PscNativeEventAccessors            044254 ♦ PscNativeEventDefinition
+041121 ♦ PscNativeException                 044833 ♦ PscNativeExceptionRegion           044043 ♦ PscNativeExceptionRegionKind
+044277 ♦ PscNativeExportedType              044048 ♦ PscNativeFieldAttributes           044312 ♦ PscNativeFieldDefinition
+044903 ♦ PscNativeFile                      044924 ♦ PscNativeFileStream                041749 ♦ PscNativeFill
+044051 ♦ PscNativeFlowControl               044346 ♦ PscNativeGenericParameter
+044343 ♦ PscNativeGenericParameterConstraint
+039009 ♦ PscNativeGuard                     044135 ♦ PscNativeGuid                      044113 ♦ PscNativeHandle
+044041 ♦ PscNativeHandleKind                041903 ♦ PscNativeIdentities                025781 ♦ PscNativeImportDefinition
+025963 ♦ PscNativeImportMember              011778 ♦ PscNativeInstruction               044271 ♦ PscNativeInterfaceImplementation
+041506 ♦ PscNativeItem                      041589 ♦ PscNativeKey                       041510 ♦ PscNativeList
+044302 ♦ PscNativeManifestResource          044287 ♦ PscNativeMemberReference           044042 ♦ PscNativeMemberReferenceKind
+041376 ♦ PscNativeMemory                    044423 ♦ PscNativeMetadataReader            044126 ♦ PscNativeMetadataTokens
+044046 ♦ PscNativeMethodAttributes          044842 ♦ PscNativeMethodBodyBlock           044362 ♦ PscNativeMethodDefinition
+044045 ♦ PscNativeMethodImplAttributes      044232 ♦ PscNativeMethodImplementation      044354 ♦ PscNativeMethodImport
+044228 ♦ PscNativeMethodSpecification       044204 ♦ PscNativeModuleDefinition          044359 ♦ PscNativeModuleReference
+041115 ♦ PscNativeObject                    044052 ♦ PscNativeOpCode                    044061 ♦ PscNativeOpCodes
+044050 ♦ PscNativeOperandType               041763 ♦ PscNativeOrder                     044333 ♦ PscNativeParameter
+044332 ♦ PscNativeParameterAttributes       044946 ♦ PscNativePEHeaders                 044931 ♦ PscNativePEMemoryBlock
+044950 ♦ PscNativePEReader                  044992 ♦ PscNativePEReaderExtensions        044044 ♦ PscNativePEStreamOptions
+025017 ♦ PscNativeProgramVerdict            044250 ♦ PscNativePropertyAccessors         044237 ♦ PscNativePropertyDefinition
+053351 ♦ PscNativeReference                 041725 ♦ PscNativeSet                       044143 ♦ PscNativeSignatureHeader
+044040 ♦ PscNativeSignatureKind             044039 ♦ PscNativeSignatureTypeCode         044222 ♦ PscNativeStandaloneSignature
+041340 ♦ PscNativeStopwatch                 033698 ♦ PscNativeStubFill                  041593 ♦ PscNativeTable
+041110 ♦ PscNativeTextList                  041895 ♦ PscNativeTextMap                   041335 ♦ PscNativeThread
+044047 ♦ PscNativeTypeAttributes            044391 ♦ PscNativeTypeDefinition            044199 ♦ PscNativeTypeLayout
+044282 ♦ PscNativeTypeReference             041151 ♦ PscNativeTypes                     044225 ♦ PscNativeTypeSpecification
+044208 ♦ PscNativeVersion                   080859 ♦ PscNotExecuted                     080667 ♦ PscObservation
+080356 ♦ PscOperand                         029431 ♦ PscOperandBinding                  080342 ♦ PscOperandOrigin
+033370 ♦ PscOperation                       029422 ♦ PscOperatorKind                    033761 ♦ PscOperatorRebinding
+080825 ♦ PscOutcome                         026711 ♦ PscOutputOrigin                    026499 ♦ PscOutputPath
+033359 ♦ PscParameter                       024979 ♦ PscPeResource                      037614 ♦ PscPieceTable
+080365 ♦ PscPredicate                       080334 ♦ PscPredicateKind                   025354 ♦ PscProgramMetadataVerdict
+037475 ♦ PscQueryCoverage                   038809 ♦ PscQueryCursor                     037452 ♦ PscQueryKind
+038951 ♦ PscQueryLease                      037496 ♦ PscQuerySpec                       034051 ♦ PscReachability
+008726 ♦ PscReceiver                        019640 ♦ PscReceiverDeclaration             039434 ♦ PscReceiverStorageEdit
+039430 ♦ PscReceiverStorageUse              033791 ♦ PscRecord                          034102 ♦ PscRecordRewrite
+033784 ♦ PscRecordSlot                      080839 ♦ PscRelation                        019300 ♦ PscResidentDeclarationGraph
+024778 ♦ PscResourceType                    034608 ♦ PscRoadmapAssessment               034590 ♦ PscRoadmapObjective
+034584 ♦ PscRoadmapState                    014728 ♦ PscRsa                             023400 ♦ PscRuntimeFile
+023405 ♦ PscRuntimeInventory                021818 ♦ PscRuntimeSelection                019687 ♦ PscScriptTypeAcquisition
+024143 ♦ PscSemanticIndex                   036780 ♦ PscSemanticsPlan                   016166 ♦ PscSetting
+016165 ♦ PscSettingKind                     016212 ♦ PscSettingsContract                016334 ♦ PscSettingsReader
+014654 ♦ PscSha256                          080055 ♦ PscSource                          034447 ♦ PscSourceFormat
+037514 ♦ PscSourceQueryVisitor              001127 ♦ PscSourceResource                  036759 ♦ PscStaticDataField
+036556 ♦ PscStaticGraph                     034148 ♦ PscStructuralRewrite               025404 ♦ PscTableAssignment
+025399 ♦ PscTableElement                    001120 ♦ PscTreeDelta                       001109 ♦ PscTreeSnapshot
+001132 ♦ PscTreeText                        001095 ♦ PscTreeUnit                        025454 ♦ PscTypedArrayVerdict
+078193 ♦ PscVectorKind                      078204 ♦ PscVectorLoop                      078194 ♦ PscVectorValue
+023017 ♦ PscVerify                          040177 ♦ PscX64Fixup                        040071 ♦ PscX64Function
+040348 ♦ PscX64IrPlan                       040182 ♦ PscX64IrStep                       040800 ♦ PscX64LeafState
+040820 ♦ PscX64SystemEdge                   013791 ♦ PscZipArchive                      013769 ♦ PscZipEntry
+013781 ♦ PscZipRecord                       080280 ♦ QuotedTextConstants                043320 ♣ Read-Ahead
+045068 ♣ Read-Argument                      046120 ♣ Read-Arguments                     045940 ♣ Read-Array
+062074 ♣ Read-Asked                         046246 ♣ Read-Assignment                    043328 ♣ Read-Attributes
+045976 ♣ Read-Binary                        046304 ♣ Read-Block                         062957 ♣ Read-BlockText
+065353 ♣ Read-ByteRow                       046108 ♣ Read-Call                          043547 ♣ Read-Cell
+043588 ♣ Read-Class                         079284 ♣ Read-CoffArchive                   079211 ♣ Read-CoffImportObject
+079178 ♣ Read-CoffName                      079229 ♣ Read-CoffObject                    079184 ♣ Read-CoffStringAt
+046326 ♣ Read-Condition                     071047 ♣ Read-ConstantNode                  046796 ♣ Read-Contract
+042567 ♣ Read-Decimal                       046414 ♣ Read-Do                            055161 ♣ Read-Ending
+045144 ♣ Read-EnumName                      045403 ♣ Read-Exact                         062997 ♣ Read-Fact
+043143 ♣ Read-File                          046364 ♣ Read-For                           045117 ♣ Read-Foreign
+046757 ♣ Read-Function                      043490 ♣ Read-Given                         046507 ♣ Read-Group
+065946 ♣ Read-HandleRow                     062891 ♣ Read-Held                          054226 ♣ Read-Here
+046338 ♣ Read-If                            062033 ♣ Read-Input                         045487 ♣ Read-Inside
+065411 ♣ Read-IntAt                         045425 ♣ Read-Kind                          046843 ♣ Read-Line
+045881 ♣ Read-List                          046933 ♣ Read-Long                          062119 ♣ Read-Loose
+062128 ♣ Read-LooseAt                       066825 ♣ Read-LooseNumber                   043752 ♣ Read-Made
+043705 ♣ Read-Make                          043231 ♣ Read-Mark                          065614 ♣ Read-MarkBits
+065523 ♣ Read-MarkText                      065562 ♣ Read-MarkType                      065577 ♣ Read-MarkValue
+043456 ♣ Read-Method                        067544 ♣ Read-Needs                         045640 ♣ Read-New
+045251 ♣ Read-Number                        043311 ♣ Read-Open                          067657 ♣ Read-Openings
+043401 ♣ Read-Parameters                    046730 ♣ Read-Phases                        046007 ♣ Read-Piece
+028284 ♣ Read-PowerShellClass               028253 ♣ Read-PowerShellSource              045601 ♣ Read-Primary
+028246 ♣ Read-PscApplicationSource          039719 ♣ Read-PscCilInstructions            039674 ♣ Read-PscCilMethod
+039773 ♣ Read-PscCliScalarMethod            023338 ♣ Read-PscCommittedSource            022232 ♣ Read-PscContractInputs
+023333 ♣ Read-PscGitBytes                   042136 ♣ Read-PscNativeByte                 041284 ♣ Read-PscNativeCatalog
+042207 ♣ Read-PscNativeFile                 041430 ♣ Read-PscNativeInt                  041294 ♣ Read-PscNativeKind
+041436 ♣ Read-PscNativeLong                 041164 ♣ Read-PscNativeName                 041159 ♣ Read-PscNativeNumber
+041981 ♣ Read-PscNativeTextMap              041973 ♣ Read-PscNativeTextMapOrZero        041177 ♣ Read-PscNativeTypeCode
+042142 ♣ Read-PscNativeUnit                 042287 ♣ Read-PscReachableSource            001335 ♣ Read-PscSourceTree
+001186 ♣ Read-PscTreeAst                    078271 ♣ Read-PscVectorLoop                 046229 ♣ Read-Put
+043863 ♣ Read-Ranks                         046527 ♣ Read-Rest                          046435 ♣ Read-Right
+046090 ♣ Read-Run                           046041 ♣ Read-Script                        062509 ♣ Read-Seven
+065254 ♣ Read-SignByte                      065262 ♣ Read-SignNumber                    065329 ♣ Read-SignRow
+065273 ♣ Read-SignType                      045706 ♣ Read-Single                        064850 ♣ Read-Standing
+046636 ♣ Read-Statement                     046216 ♣ Read-Step                          046562 ♣ Read-Switch
+045907 ♣ Read-Table                         045510 ♣ Read-Text                          065738 ♣ Read-TextAt
+061092 ♣ Read-Thrown                        063170 ♣ Read-TreePart                      046384 ♣ Read-Try
+043791 ♣ Read-TypeName                      055173 ♣ Read-TypeScriptBlock               054698 ♣ Read-TypeScriptCall
+055318 ♣ Read-TypeScriptChange              054738 ♣ Read-TypeScriptDefault             055223 ♣ Read-TypeScriptFor
+054666 ♣ Read-TypeScriptGiven               055400 ♣ Read-TypeScriptHead                055193 ♣ Read-TypeScriptLet
+054756 ♣ Read-TypeScriptMath                054612 ♣ Read-TypeScriptMember              054817 ♣ Read-TypeScriptMethod
+054966 ♣ Read-TypeScriptPrimary             054267 ♣ Read-TypeScriptShape               055255 ♣ Read-TypeScriptStatement
+054314 ♣ Read-TypeScriptType                055049 ♣ Read-TypeScriptUnary               055106 ♣ Read-TypeScriptValue
+045745 ♣ Read-Unary                         046168 ♣ Read-Value                         061085 ♣ Read-Word
+062544 ♣ Read-Words                         080754 ♦ ReferenceInstrument                080307 ♦ RegexUses
+021608 ♣ Remove-PscUnusedFacultyScopes      061304 ♣ Remove-Seat                        049283 ♣ Rename-Calls
+046545 ♣ Rename-Item                        040995 ♣ Resize-PscNativeByteList           025565 ♣ Resolve-AstType
+079484 ♣ Resolve-CoffLink                   028907 ♣ Resolve-MatchingConstructor        029075 ♣ Resolve-MatchingMember
+028675 ♣ Resolve-MatchingMethod             079597 ♣ Resolve-PscCoffNameTarget          079622 ♣ Resolve-PscCoffSymbolTarget
+026211 ♣ Resolve-PscDeclarationRoot         028470 ♣ Resolve-PscEnumLiteral             023232 ♣ Resolve-PscGitExecutable
+080617 ♣ Resolve-PscPathExpression          081112 ♣ Resolve-PscScriptInvocation        029011 ♣ Resolve-PscSourceField
+028508 ♣ Resolve-PscSourceOperation         024336 ♣ Resolve-SmaEdges                   059437 ♣ Save-Function
+032118 ♣ Save-PersistedAssemblySession      060353 ♣ Save-Program                       013022 ♦ ScriptAssembly
+013012 ♦ ScriptBlob                         080199 ♦ ScriptBlockCreateCalls             080220 ♦ ScriptBlockExpressions
+080228 ♦ ScriptBlockLiteralsInvoked         013557 ♦ ScriptBytes                        013576 ♦ ScriptCatalog
+013130 ♦ ScriptClause                       012597 ♦ ScriptDecimal                      012619 ♦ ScriptDefinition
+013398 ♦ ScriptDraft                        013353 ♦ ScriptFlow                         012726 ♦ ScriptForeign
+013125 ♦ ScriptFound                        012690 ♦ ScriptFunction                     013344 ♦ ScriptGuard
+013386 ♦ ScriptInlay                        013586 ♦ ScriptLibrary                      012922 ♦ ScriptLoose
+013060 ♦ ScriptMeeting                      012791 ♦ ScriptMemberHandle                 012811 ♦ ScriptMirror
+012986 ♦ ScriptNeeds                        012604 ♦ ScriptNode                         013005 ♦ ScriptOutside
+013563 ♦ ScriptPart                         013195 ♦ ScriptReach                        012655 ♦ ScriptReader
+013137 ♦ ScriptRegion                       013106 ♦ ScriptScope                        013208 ♦ ScriptShape
+013337 ♦ ScriptShelf                        013217 ♦ ScriptShell                        012806 ♦ ScriptSignCursor
+013175 ♦ ScriptSite                         013604 ♦ ScriptSource                       013155 ♦ ScriptStack
+013071 ♦ ScriptTaken                        012743 ♦ ScriptThreads                      012827 ♦ ScriptTree
+012822 ♦ ScriptTreeGoal                     008932 ♦ ScriptTypeBinding                  010686 ♦ ScriptTypeBindingExtension
+010642 ♦ ScriptTypeCall                     011139 ♦ ScriptTypeCatalog                  008938 ♦ ScriptTypeContract
+008853 ♦ ScriptTypeMember                   011647 ♦ ScriptTypeObjectDispatch           011152 ♦ ScriptTypePrimitiveConversion
+010781 ♦ ScriptTypeRealization              008786 ♦ ScriptTypeReference                008783 ♦ ScriptTypeReferenceKind
+010839 ♦ ScriptTypeReflection               010833 ♦ ScriptTypeRole                     010679 ♦ ScriptTypeSelectionMemo
+010750 ♦ ScriptTypeSmaSelector              013535 ♦ ScriptWebs                         013017 ♦ ScriptWords
+013613 ♦ ScriptWork                         053195 ♣ Select-Method                      028637 ♣ Select-PscCtsNumericOperation
+040824 ♣ Select-PscNativeFailure
+034207 ♣ Select-PscStructuralNumericOverload
+041472 ♣ Send-PscNativeObject               057105 ♣ Set-After                          048998 ♣ Set-BelowFault
+064474 ♣ Set-BlobAnswer                     051766 ♣ Set-Block                          061605 ♣ Set-Classes
+045591 ♣ Set-Constant                       065803 ♣ Set-DelegateMethod                 032013 ♣ Set-DeterministicMvid
+057994 ♣ Set-Distance                       047080 ♣ Set-DraftFault                     071086 ♣ Set-EnumContract
+045161 ♣ Set-EnumNumber                     068284 ♣ Set-Faces                          042654 ♣ Set-Fault
+054099 ♣ Set-Flags                          069401 ♣ Set-FloorMark                      049270 ♣ Set-Hidden
+057078 ♣ Set-Later                          043277 ♣ Set-Layout                         049248 ♣ Set-Lister
+061620 ♣ Set-Loose                          062312 ♣ Set-LooseAt                        055946 ♣ Set-Looser
+060717 ♣ Set-Mark                           025927 ♣ Set-NativeCallbackAttribute        057253 ♣ Set-Number
+061454 ♣ Set-Operations                     057471 ♣ Set-Order                          071159 ♣ Set-Packed
+024892 ♣ Set-ProgramEntryAttributes         042200 ♣ Set-PscNativeMark                  077386 ♣ Set-PscNativeRelease
+048759 ♣ Set-Referring                      057571 ♣ Set-Registers                      063081 ♣ Set-Remembered
+064489 ♣ Set-RowAnswer                      042666 ♣ Set-ScanFault                      065936 ♣ Set-SignPlace
+072517 ♣ Set-Site                           057206 ♣ Set-Source                         073539 ♣ Set-Standing
+050732 ♣ Set-StepFault                      063389 ♣ Set-Strange                        071917 ♣ Set-Text
+054140 ♣ Set-TypeScriptFault                051169 ♣ Set-Unasked                        061107 ♣ Set-Value
+056987 ♣ Set-Void                           056081 ♣ Set-Walker                         065686 ♣ Set-WrittenMethod
+060892 ♣ Show-BoolArray                     061804 ♣ Show-Classes                       060874 ♣ Show-DoubleArray
+061842 ♣ Show-Function                      061820 ♣ Show-Functions                     060840 ♣ Show-IntArray
+046879 ♣ Show-List                          060857 ♣ Show-LongArray                     062384 ♣ Show-Loose
+067678 ♣ Show-Missing                       046863 ♣ Show-Node                          060931 ♣ Show-ObjectArray
+060941 ♣ Show-Table                         060917 ♣ Show-TextArray                     024760 ♦ SingleThreadedApartment
+045204 ♣ Skip-Attributes                    043200 ♣ Skip-Lines                         057133 ♣ Skip-Step
+023840 ♦ SmaAbsence                         023844 ♦ SmaChange                          023835 ♦ SmaCoverage
+023816 ♦ SmaEdge                            023071 ♦ SmaLintConversion                  023020 ♦ SmaLintEdit
+023043 ♦ SmaLintEditedFile                  023065 ♦ SmaLintEnumFit                     023058 ♦ SmaLintEnumSource
+023030 ♦ SmaLintFinding                     023050 ♦ SmaLintRebinding                   023029 ♦ SmaLintSeverity
+023891 ♦ SmaProject                         023870 ♦ SmaRedundancyFinding               023848 ♦ SmaRedundancyProfile
+023879 ♦ SmaRedundancyReport                023829 ♦ SmaSource                          023778 ♦ SmaUnit
+079190 ♣ Split-CoffDirectives               077042 ♣ Start-NativePrompt                 067378 ♣ Start-Runspace
+068995 ♣ Start-Thread                       042315 ♣ Step-Limbs                         020412 ♦ SurfaceDrawList
+020314 ♦ SurfaceHitNode                     020348 ♦ SurfaceHitTree                     045396 ♣ Test-Above
+048584 ♣ Test-Alike                         072557 ♣ Test-AnyArray                      053044 ♣ Test-ArrayClass
+047694 ♣ Test-ArrayOf                       057495 ♣ Test-Asked                         025677 ♣ Test-AstAdmitted
+024731 ♣ Test-AttributeClass                046448 ♣ Test-Begins                        048948 ♣ Test-Below
+053111 ♣ Test-Better                        068541 ♣ Test-Block                         061598 ♣ Test-Box
+049805 ♣ Test-Caught                        049877 ♣ Test-Cell                          060696 ♣ Test-Compiled
+072158 ♣ Test-Curve                         045229 ♣ Test-Decimal                       043270 ♣ Test-Definition
+068548 ♣ Test-Delegate                      075117 ♣ Test-DelegateClass                 053989 ♣ Test-Derived
+042609 ♣ Test-Digit                         070250 ♣ Test-Door                          022291 ♣ Test-DriveRooted
+047276 ♣ Test-Early                         061859 ♣ Test-Enum                          046974 ♣ Test-EnumNumber
+043737 ♣ Test-Exception                     070764 ♣ Test-FaceMember                    060346 ♣ Test-FileName
+071424 ♣ Test-Filled                        053284 ♣ Test-Fits                          053009 ♣ Test-Flat
+076970 ♣ Test-Front                         073700 ♣ Test-Fulfils                       073007 ♣ Test-Grid
+061271 ♣ Test-Held                          054219 ♣ Test-Here                          070710 ♣ Test-Hidden
+068599 ♣ Test-Inferred                      068648 ♣ Test-InferredParts                 048558 ♣ Test-Interface
+073722 ♣ Test-Is                            056103 ♣ Test-Keyed                         045998 ♣ Test-Keyword
+048983 ♣ Test-Known                         063112 ♣ Test-Lasting                       051756 ♣ Test-Leaving
+042615 ♣ Test-Letter                        045691 ♣ Test-List                          048612 ♣ Test-ListType
+053530 ♣ Test-Longer                        066937 ♣ Test-LooseFits                     062187 ♣ Test-LooseList
+062146 ♣ Test-LooseNumber                   067088 ♣ Test-LooseSame                     067045 ♣ Test-LooseTrue
+062846 ♣ Test-Lower                         078883 ♣ Test-LoweredAssembly               043222 ♣ Test-Mark
+048566 ♣ Test-Meets                         073814 ♣ Test-MirrorIs                      070631 ♣ Test-Missing
+050294 ♣ Test-Names                         047299 ♣ Test-Near                          048382 ♣ Test-Number
+048597 ♣ Test-Object                        049004 ♣ Test-Open                          067928 ♣ Test-OpenType
+050689 ♣ Test-Options                       071225 ♣ Test-Own                           057016 ♣ Test-Owner
+052703 ♣ Test-Pattern                       043360 ♣ Test-Phase                         072772 ♣ Test-Place
+060756 ♣ Test-Plain                         048368 ♣ Test-Point                         023373 ♣ Test-PscCandidateGuard
+079482 ♣ Test-PscCoffResolvedName           023660 ♣ Test-PscConformanceInputs          023650 ♣ Test-PscConformanceResources
+028657 ♣ Test-PscCtsConversionReachable     028152 ♣ Test-PscDynamicMemberTarget        026715 ♣ Test-PscExactOutputConstruction
+078400 ♣ Test-PscHexagonHalf                025151 ♣ Test-PscHexagonLoop                078385 ♣ Test-PscHexagonShort
+039549 ♣ Test-PscHoldsReferences            025460 ♣ Test-PscInline                     025365 ♣ Test-PscInlineMethod
+041315 ♣ Test-PscNativeAssignable           039502 ♣ Test-PscNativeCollection           042121 ♣ Test-PscNativeEdge
+039503 ♣ Test-PscNativeEnum                 041323 ♣ Test-PscNativeInstance             039522 ♣ Test-PscNativePlainConstructor
+025023 ♣ Test-PscNativeProgram              039504 ♣ Test-PscNativeScalar               042054 ♣ Test-PscNativeTextBlank
+042068 ♣ Test-PscNativeTextEmpty            041091 ♣ Test-PscNativeTextEnd              040861 ♣ Test-PscNativeTextEqual
+041966 ♣ Test-PscNativeTextMap              041881 ♣ Test-PscNativeTextSame             041079 ♣ Test-PscNativeTextStart
+039516 ♣ Test-PscNativeType                 029628 ♣ Test-PscNullableNumber             027287 ♣ Test-PscProgramEntry
+025211 ♣ Test-PscProgramMetadata            077583 ♣ Test-PscReaches                    023679 ♣ Test-PscResourceInventory
+029608 ♣ Test-PscSinglePipelineBranches     026723 ♣ Test-PscStaticOutputOrigin         028157 ♣ Test-PscStrictMode
+001292 ♣ Test-PscTemporaryPath              025429 ♣ Test-PscTypedArrayAssignment       026480 ♣ Test-PscWrittenWhole
+040159 ♣ Test-PscX64Assignable              078022 ♣ Test-PscX64EdgeBytes               078039 ♣ Test-PscX64LeafAbi
+028127 ♣ Test-PSObjectView                  061639 ♣ Test-Pure                          022579 ♣ Test-QualifiedReceiver
+048357 ♣ Test-Quotient                      053542 ♣ Test-Reaching                      061874 ♣ Test-Reference
+075659 ♣ Test-Refers                        068748 ♣ Test-RestOfAll                     053088 ♣ Test-Rival
+060703 ♣ Test-Room                          061261 ♣ Test-SameContract                  043577 ♣ Test-SameGiven
+070753 ♣ Test-SameGivens                    069132 ♣ Test-SameShape                     068048 ♣ Test-SameSign
+048620 ♣ Test-SameType                      054384 ♣ Test-SameTypeScript                042714 ♣ Test-Scope
+027295 ♣ Test-ScriptFunctionMember          057723 ♣ Test-Seen                          074012 ♣ Test-Self
+047288 ♣ Test-Sets                          047373 ♣ Test-Settled                       055520 ♣ Test-ShapeKept
+048683 ♣ Test-Signed                        024551 ♣ Test-SmaGraph                      023126 ♣ Test-SmaGuard 🔒
+048689 ♣ Test-Small                         072565 ♣ Test-Stands                        046468 ♣ Test-Statements
+050579 ♣ Test-Stopping                      048742 ♣ Test-Struct                        057245 ♣ Test-Sum
+048973 ♣ Test-Sure                          053099 ♣ Test-Takes                         077059 ♣ Test-Threads
+063303 ♣ Test-TreePlain                     073683 ♣ Test-Truly                         048604 ♣ Test-Type
+045698 ♣ Test-TypeAlone                     055039 ♣ Test-TypeScriptForm                064258 ♣ Test-Unfilled
+045092 ♣ Test-Unknown                       048695 ♣ Test-Unsigned                      073659 ♣ Test-Varies
+048628 ♣ Test-Void                          056015 ♣ Test-Walked                        056009 ♣ Test-Walker
+051483 ♣ Test-Whole                         062907 ♣ Test-Wild                          043207 ♣ Test-Word
+054159 ♣ Test-WordUnit                      012860 ♦ TypeScriptFunction                 012899 ♦ TypeScriptPass
+012851 ♦ TypeScriptShape                    012882 ♦ TypeScriptText                     012840 ♦ TypeScriptType
+026243 ♣ Use-DeclarationScope               072544 ♣ Use-Value                          077051 ♣ Wait-Input
+041480 ♣ Wait-PscNativeObject               041466 ♣ Wait-PscNativeTime                 079672 ♣ Write-CoffImage
+061227 ♣ Write-Fault                        032378 ♣ Write-IlArgumentLoad               032392 ♣ Write-IlArgumentStore
+032430 ♣ Write-IlArrayLoad                  032444 ♣ Write-IlArrayStore                 032662 ♣ Write-IlAssign
+032458 ♣ Write-IlConstant                   032558 ♣ Write-IlConversion                 032647 ♣ Write-IlDiscarded
+032733 ♣ Write-IlExpression                 033245 ♣ Write-IlFieldDataArray             032367 ♣ Write-IlInstanceCall
+032400 ♣ Write-IlLocalLoad                  032415 ♣ Write-IlLocalStore                 033269 ♣ Write-IlMethodBody
+032309 ♣ Write-IlReceiver                   032717 ♣ Write-IlStoredValue                062712 ♣ Write-Item
+060817 ♣ Write-Items                        057949 ♣ Write-Literal                      067328 ♣ Write-Loose
+078153 ♣ Write-PscAcquiredCil               040032 ♣ Write-PscIrEdge                    040935 ♣ Write-PscNativeBytes
+042122 ♣ Write-PscNativeCode                041104 ♣ Write-PscNativeFailure             041442 ♣ Write-PscNativeInt
+040918 ♣ Write-PscNativeLine                041448 ♣ Write-PscNativeLong                040923 ♣ Write-PscNativePart
+040882 ♣ Write-PscNativeText                022205 ♣ Write-PscRuntimeSelectionRecord    040037 ♣ Write-PscScalarIr
+001412 ♣ Write-PscSourceTree                077993 ♣ Write-PscWindowsX64Program         026131 ♣ Write-ThrowBody
+061543 ♣ Write-Value
 #>
 
 <#
@@ -863,6 +962,9 @@ DECLARATIONS | A-Z; methods and fields available through Read and ?
     AnalyzeCilIr and NativeCil acquire the admitted scalar method profile from the PE file without loading the input assembly.
 .PARAMETER NativeBorrowedCell
     Admit the explicit caller-pinned floating-point cell contract for a native leaf.
+.PARAMETER NativeTarget
+    NativeCil: X64 (default) or HexagonV73. HexagonV73 compiles one method, a loop over [short[]], [ushort[]] or [int[]] arrays,
+    to vector code in a library that FastRPC calls. Its buffers are 128-byte aligned.
 .PARAMETER NativeReturnKind
     Declared leaf return kind: I32, F32, F64 or Void.
 .PARAMETER TreeDirectory
@@ -962,6 +1064,8 @@ param(
     # Explicit SysV leaf ABI: first parameter is a caller-pinned, nonnull float cell.
     [switch] $NativeBorrowedCell,
     [switch] $MetadataOnly,
+    # NativeCil: the processor to compile for.
+    [ValidateSet('X64','HexagonV73')][string] $NativeTarget = 'X64',
     [ValidateSet('I32','F32','F64','Void')][string] $NativeReturnKind = 'I32',
     [string[]] $LinkInput,
     [string[]] $LibraryDirectory,
@@ -11673,6 +11777,8 @@ class ScriptTypeObjectDispatch {
 # Record fields have the same meanings as the donor instruction step records.
 class PscNativeInstruction {
     [string] $Op
+    # Which registers it reads and writes, as a number that Get-Reach gives, or 0 before somebody asked. Who changes Op sets it to 0.
+    [int] $Reach
     [int] $Dst
     [int] $Src
     [int] $Reg
@@ -12524,6 +12630,8 @@ class ScriptDefinition{
     # What it stores, in order: the members of its contract, not copies of them.
     [ScriptTypeMember[]]$Members
     [int[]]$Places
+    # The class of the prompt or of an assembly that one of the prompt builds on.
+    [ScriptTypeReference]$Above
     # In units of four bytes.
     [int]$Extent
     # How many values of its one member stand there in a row, where that is more than one. .NET calls that an inline array.
@@ -12534,6 +12642,8 @@ class ScriptDefinition{
     [ScriptNode]$Starts
     # What all its objects share: a node for each such member, with its type and where it stands behind the base of memory.
     [ScriptNode]$Cells
+    # The words where those of a class of the prompt stand.
+    [long[]]$Shared
     # They begin when one of them is used, and not when a method is. .NET calls that BeforeFieldInit.
     [bool]$Lazy
     # What an enum calls its numbers, as Get-EnumWords writes it.
@@ -12615,6 +12725,9 @@ class ScriptFunction{
     [int]$Base
     # One that a class below may replace has its place in the table of its class, which counts from 1.
     [int]$Slot
+    # Once a class below the prompt's own replaced this method, its code leads to the one that the object has. This is the place, from 1,
+    # of the method that does what it did before. See Open-Replaced.
+    [int]$Straight
     # What the body of a method from an assembly is compiled with, until that is done: a number, or 0. See Add-FarBody.
     [int]$Scope
 }
@@ -13218,6 +13331,9 @@ class ScriptShell{
     [int]$FullEntry
     # What the last method that was compiled stopped at.
     [string]$Refused
+    # The places of what makes an exception of .NET for a check that failed, and of one for a text, both from 1. Invoke-Opener finds them.
+    [int]$RaisePlace
+    [int]$ErrorPlace
     # How many functions of TypeScript were compiled, which gives each a name of its own.
     [int]$Scripts
     # Whether there are any, and the call of one that Invoke-Opener is asked to compile, with the type of its answer.
@@ -17912,6 +18028,9 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'mxmpy-w4a8 ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-ub';$i.Wt='wt-n'
         $i=[HexagonCatalog]::Add($c,'mxmpy-w8a8-cm ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-ub-cm';$i.Wt='wt-b'
         $i=[HexagonCatalog]::Add($c,'mxmpy-w4a8-cm ',[HexagonRule]::HmxMultiply,8,'','');$i.Act='act-ub-cm';$i.Wt='wt-n'
+        $i=[HexagonCatalog]::Add($c,'vsetq 00011001101sssssPP0-----010-01dd',[HexagonRule]::Plain,4,'q{d} = vsetq(r{s})','V73 HVX PRM p.209')
+        $i=[HexagonCatalog]::Add($c,'vstore-q 00101000100sssssPP0uu000000ttttt',[HexagonRule]::Plain,4,'if (q{u}) vmem(r{s}+#0) = v{t}','V73 HVX PRM p.276')
+        $i=[HexagonCatalog]::Add($c,'vshuffo-h 00011111010tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.h = vshuffo(v{s}.h,v{t}.h)','V73 HVX PRM p.91');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         [HexagonCatalog]::Finish($c)
         return $c
     }
@@ -24575,6 +24694,7 @@ Entry
         [object]::ReferenceEquals($site.Callee(),$leaves.Where({ $_.File -ceq 'B.ps1' })[0])
     Test-PscTypedArrayAssignment -Directory $directory
     Test-PscNativeProgram -Directory $directory
+    Test-PscHexagonLoop -Directory $directory
     Test-PscProgramMetadata -Directory $directory
     foreach ($key in $checks.Keys) {
         [pscustomobject]@{ Test = $key; Passed = [bool]$checks[$key]; Evidence = $project }
@@ -25039,6 +25159,66 @@ function Test-PscNativeProgram {
         $verdict
     }
     if ($checks.Values -contains $false) { throw "Native program fixture failed.`n$evidence" }
+}
+function Test-PscHexagonLoop {
+    [OutputType([PscNativeProgramVerdict])]
+    param([string] $Directory)
+    # Ordinary loops become Hexagon libraries. The hashes are those of libraries that Qualcomm's simulator ran at lengths from 1 to
+    # 1,000 with the results .NET gives; its assembler makes the same words from their disassembly. When code generation changes,
+    # check the new libraries there before you change a hash.
+    $work = [IO.Directory]::CreateDirectory([IO.Path]::Join($Directory, 'HexagonLoop')).FullName; $source = [IO.Path]::Join($work, 'Loops.ps1')
+    [IO.File]::WriteAllText($source, @'
+class Loops {
+    static [void] Branches([ushort[]]$a,[ushort[]]$b,[ushort[]]$c,[ushort[]]$to) {
+        for([int]$i=0;$i -lt $to.Length;$i++){
+            [int]$x=(($a[$i]-32768)*10923+16384) -shr 15; [int]$y=(($b[$i]-32768)*10923+16384) -shr 15; [int]$z=(($c[$i]-32768)*10923+16384) -shr 15
+            $to[$i]=[ushort]([Math]::Clamp($x+$y+$z,-32768,32767)+32768)
+        }
+    }
+    static [void] Wide([short[]]$a,[ushort[]]$b,[short[]]$to) {
+        for([int]$i=0;$i -lt $to.Length;$i++){ $to[$i]=[short][Math]::Clamp(($a[$i]*-300+$b[$i]*7) -shr 9,-32768,32767) }
+    }
+    static [void] Over([ushort[]]$a,[ushort[]]$to) { for([int]$i=0;$i -lt $to.Length;$i++){ $to[$i]=[ushort]($a[$i]+1) } }
+    static [void] Carry([short[]]$a,[short[]]$to) { [int]$s=0; for([int]$i=0;$i -lt $to.Length;$i++){ $s=($s+$a[$i]) -band 255; $to[$i]=[short]$s } }
+    static [void] Swap([short[]]$a,[short[]]$b) { for([int]$i=0;$i -lt $a.Length;$i++){ [int]$x=$a[$i]; [int]$y=$b[$i]; $a[$i]=[short]$y; $b[$i]=[short]$x } }
+}
+'@)
+    $requests = [Collections.Generic.List[string[]]]::new(); $names = 'Branches', 'Wide', 'Over', 'Carry', 'Swap'
+    foreach ($faculty in 'NativeEncoding', 'ElfEncoding', 'PacketIssue', 'Hexagon') { $requests.Add([string[]]@('-Mode', 'BuildFaculty', '-Faculty', $faculty, '-RuntimeDirectory', $work)) }
+    foreach ($name in $names) { $requests.Add([string[]]@('-Mode', 'NativeCil', '-NativeTarget', 'HexagonV73', '-AssemblyPath', $source, '-ClassName', 'Loops', '-MethodNames', $name, '-OutputPath', [IO.Path]::Join($work, "lib$name.so"), '-RuntimeDirectory', $work)) }
+    $reports = [string[]]::new($requests.Count); $codes = [int[]]::new($requests.Count)
+    foreach ($stage in [int[]]@(0, 1, 2), [int[]]@(3), [int[]]@(4, 5, 6, 7, 8)) {
+        $children = [Collections.Generic.List[Diagnostics.Process]]::new(); $outputs = [Collections.Generic.List[Threading.Tasks.Task[string]]]::new()
+        try {
+            foreach ($index in $stage) {
+                $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+                foreach ($argument in '-NoProfile', '-NonInteractive', '-File', $PSCommandPath) { $start.ArgumentList.Add($argument) }
+                foreach ($argument in $requests[$index]) { $start.ArgumentList.Add($argument) }
+                $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true; $start.UseShellExecute = $false
+                $child = [Diagnostics.Process]::Start($start); $children.Add($child)
+                $outputs.Add($child.StandardOutput.ReadToEndAsync()); $outputs.Add($child.StandardError.ReadToEndAsync())
+            }
+            for ($at = 0; $at -lt $stage.Length; $at++) {
+                $children[$at].WaitForExit()
+                $reports[$stage[$at]] = $outputs[2 * $at].GetAwaiter().GetResult() + $outputs[2 * $at + 1].GetAwaiter().GetResult(); $codes[$stage[$at]] = $children[$at].ExitCode
+            }
+        } finally { foreach ($child in $children) { $child.Dispose() } }
+    }
+    $checks = [ordered]@{}; $hashes = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($name in $names) {
+        $made = [IO.Path]::Join($work, "lib$name.so"); $hashes[$name] = ''
+        if ([IO.File]::Exists($made)) { $hashes[$name] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($made))) }
+    }
+    $checks.HexagonLoopOfHalfwords = $hashes['Branches'] -ceq '0F8ABBD964C32B6FAA607E6D1C531FFE3A949FC85CD6EFF4E59B9DE3E92A2946'
+    $checks.HexagonLoopThroughWords = $hashes['Wide'] -ceq '88AD4C368452E5195D459C353E21470D52424B722FA56812CEE233AB183C0BBD'
+    # What the language checks while it runs has to hold for every input, or the loop is refused.
+    $checks.HexagonLoopOverflowRefused = !$hashes['Over'] -and $codes[6] -ne 0 -and $reports[6].Contains('from 1 to 65536')
+    $checks.HexagonLoopCarriedValueRefused = !$hashes['Carry'] -and $codes[7] -ne 0 -and $reports[7].Contains('hands to the next')
+    $checks.HexagonLoopLostValueRefused = !$hashes['Swap'] -and $codes[8] -ne 0 -and $reports[8].Contains('another result is made from')
+    foreach ($name in $checks.Keys) {
+        $verdict = [PscNativeProgramVerdict]::new(); $verdict.Test = $name; $verdict.Passed = $checks[$name]; $verdict.ImageHash = $hashes['Branches']; $verdict.Evidence = $reports[4] + $reports[5]; $verdict
+    }
+    if ($checks.Values -contains $false) { throw "Hexagon loop fixture failed.`n$([string]::Join("`n", $reports))" }
 }
 function Test-PscProgramMetadata {
     param([string] $Directory)
@@ -39555,7 +39735,7 @@ function Read-PscCilInstructions {
     # Admit the concrete projection instruction family; extend only with tests.
     $allowed=[Collections.Generic.HashSet[string]]::new([string[]]('add add.ovf br br.s brfalse brfalse.s brtrue brtrue.s call callvirt castclass ceq cgt cgt.un clt conv.i4 conv.r4 conv.r8 div dup endfinally isinst ldarg.0 ldarg.1 ldarg.2 ldarg.3 ldarg ldarg.s ldc.i4 ldc.i4.m1 ldc.i4.0 ldc.i4.1 ldc.i4.2 ldc.i4.3 ldc.i4.4 ldc.i4.5 ldc.i4.6 ldc.i4.7 ldc.i4.8 ldc.i4.s ldc.r8 ldc.r4 ldc.i8 ldelem.r4 ldelem.ref ldfld ldlen ldloc.0 ldloc.1 ldloc.2 ldloc.3 ldloc.s ldloc ldnull leave leave.s mul mul.ovf neg newarr nop pop ret stelem.r4 stloc.0 stloc.1 stloc.2 stloc.3 stloc.s stloc sub sub.ovf'.Split(' ')),[StringComparer]::Ordinal)
     if($BorrowedCell){[void]$allowed.Add('ldind.r4');[void]$allowed.Add('stind.r4')}
-    if($AcquireModule){foreach($name in 'conv.i8','conv.u2','conv.ovf.i4','conv.ovf.i8','conv.ovf.u2','conv.ovf.u1','ldelem.i4','ldelem.i8','ldelem.r8','stelem.i4','stelem.i8','stelem.r8','ldelem.u1','ldelem.u2','stelem.i1','stelem.i2','and','or','xor','shl','shr','rem','ldstr','newobj','stelem','ldelem','stfld','stelem.ref','throw','conv.u1','conv.u8','conv.ovf.u4','conv.ovf.u8','conv.ovf.i4.un','conv.ovf.i8.un','conv.ovf.u1.un','conv.ovf.u2.un','conv.ovf.u4.un','conv.ovf.u8.un','not','shr.un','clt.un','sub.ovf.un','ldloca.s','ldsfld','stsfld','rethrow','starg.s','starg'){[void]$allowed.Add($name)}}
+    if($AcquireModule){foreach($name in 'conv.i8','conv.u2','conv.ovf.i4','conv.ovf.i8','conv.ovf.u2','conv.ovf.u1','ldelem.i4','ldelem.i8','ldelem.r8','stelem.i4','stelem.i8','stelem.r8','ldelem.u1','ldelem.u2','stelem.i1','stelem.i2','ldelem.i2','conv.i2','conv.ovf.i2','and','or','xor','shl','shr','rem','ldstr','newobj','stelem','ldelem','stfld','stelem.ref','throw','conv.u1','conv.u8','conv.ovf.u4','conv.ovf.u8','conv.ovf.i4.un','conv.ovf.i8.un','conv.ovf.u1.un','conv.ovf.u2.un','conv.ovf.u4.un','conv.ovf.u8.un','not','shr.un','clt.un','sub.ovf.un','ldloca.s','ldsfld','stsfld','rethrow','starg.s','starg'){[void]$allowed.Add($name)}}
     $list=[Collections.Generic.List[PscCilInstruction]]::new(); $i=0; $decoder=[PscCilByteCursor]::Create($Bytes)
     while ($i -lt $Bytes.Length) {
         $r=[PscCilByteCursor]::Next($decoder);$i=$r.Offset+$r.Opcode.Size; if (!$allowed.Contains($r.Opcode.Name)) { throw "Unsupported CIL opcode $($r.Opcode.Name) at $($r.Offset)." }
@@ -39766,7 +39946,7 @@ function ConvertTo-PscIr([PscCilMethod]$Body,[switch]$Native) {
                 foreach($paramInfo in $p){Assert-PscIrAssignment $ir.Types[$node.Inputs[$at]] $paramInfo.ParameterType $c.Offset;$at++};$type=$constructor.DeclaringType
             }
             elseif($n -eq 'neg'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;$type=$ir.Types[$node.Inputs[0]];if($type -notin [int],[long],[float],[double]){throw 'Invalid neg operand'}}
-            elseif($n -in 'conv.i4','conv.i8','conv.u2','conv.ovf.i4','conv.ovf.i8','conv.ovf.u2','conv.ovf.u1','conv.r4','conv.r8'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;if($ir.Types[$node.Inputs[0]] -notin [int],[long],[float],[double],[IntPtr],[UIntPtr]){throw 'Invalid numeric conversion'};$type=[int];if($n -eq 'conv.r4'){$type=[float]}elseif($n -in 'conv.i8','conv.ovf.i8'){$type=[long]}elseif($n -eq 'conv.r8'){$type=[double]}}
+            elseif($n -in 'conv.i4','conv.i8','conv.i2','conv.ovf.i2','conv.u2','conv.ovf.i4','conv.ovf.i8','conv.ovf.u2','conv.ovf.u1','conv.r4','conv.r8'){$node.Inputs=Pop-PscIrValues $stack 1 $c.Offset;if($ir.Types[$node.Inputs[0]] -notin [int],[long],[float],[double],[IntPtr],[UIntPtr]){throw 'Invalid numeric conversion'};$type=[int];if($n -eq 'conv.r4'){$type=[float]}elseif($n -in 'conv.i8','conv.ovf.i8'){$type=[long]}elseif($n -eq 'conv.r8'){$type=[double]}}
             elseif($n -ceq 'call' -and $c.Operand -is [Reflection.ConstructorInfo]){
                 # The constructor of the plain object does nothing. That of a base is a function over the same object.
                 if($Native -and $c.Operand.Module.ModuleVersionId -eq $Body.Shape.ModuleVersionId -and ($null -ne $c.Operand.DeclaringType.TypeInitializer -or !(Test-PscNativePlainConstructor $c.Operand))){
@@ -39801,9 +39981,9 @@ function ConvertTo-PscIr([PscCilMethod]$Body,[switch]$Native) {
                 $count=2;if($n -eq 'stelem.r4'){$count=3};$node.Inputs=Pop-PscIrValues $stack $count $c.Offset;$arr=$ir.Types[$node.Inputs[0]];if(!$arr.IsArray){throw 'Array operation requires array'};Assert-PscIrAssignment $ir.Types[$node.Inputs[1]] ([int]) $c.Offset
                 if($n -eq 'ldelem.ref'){$type=$arr.GetElementType();if($type.IsValueType){throw 'ldelem.ref requires reference elements'}}else{if($arr -ne [float[]]){throw 'Expected float array'};if($n -eq 'ldelem.r4'){$type=[float]}else{Assert-PscIrAssignment $ir.Types[$node.Inputs[2]] ([float]) $c.Offset}}
             }
-            elseif($n -in 'ldelem.i4','ldelem.i8','ldelem.r8','stelem.i4','stelem.i8','stelem.r8','ldelem.u1','ldelem.u2','stelem.i1','stelem.i2'){
+            elseif($n -in 'ldelem.i4','ldelem.i8','ldelem.r8','stelem.i4','stelem.i8','stelem.r8','ldelem.u1','ldelem.i2','ldelem.u2','stelem.i1','stelem.i2'){
                 $store=$n.StartsWith('stelem',[StringComparison]::Ordinal);$count=2;if($store){$count=3};$node.Inputs=Pop-PscIrValues $stack $count $c.Offset
-                $element=[int];if($n -in 'ldelem.i4','stelem.i4' -and $ir.Types[$node.Inputs[0]] -eq [uint[]]){$element=[uint]}elseif($n -in 'ldelem.u1','stelem.i1'){$element=[byte]}elseif($n -in 'ldelem.u2','stelem.i2'){$element=[char]}elseif($n.EndsWith('.i8',[StringComparison]::Ordinal)){$element=[long]}elseif($n.EndsWith('.r8',[StringComparison]::Ordinal)){$element=[double]}
+                $element=[int];if($n -in 'ldelem.i4','stelem.i4' -and $ir.Types[$node.Inputs[0]] -eq [uint[]]){$element=[uint]}elseif($n -in 'ldelem.u1','stelem.i1'){$element=[byte]}elseif($n -in 'ldelem.u2','stelem.i2' -and $ir.Types[$node.Inputs[0]] -eq [ushort[]]){$element=[ushort]}elseif($n -eq 'ldelem.i2' -or ($n -eq 'stelem.i2' -and $ir.Types[$node.Inputs[0]] -eq [short[]])){$element=[short]}elseif($n -in 'ldelem.u2','stelem.i2'){$element=[char]}elseif($n.EndsWith('.i8',[StringComparison]::Ordinal)){$element=[long]}elseif($n.EndsWith('.r8',[StringComparison]::Ordinal)){$element=[double]}
                 if($ir.Types[$node.Inputs[0]] -ne $element.MakeArrayType()){throw "Expected $element array at $($c.Offset)"};Assert-PscIrAssignment $ir.Types[$node.Inputs[1]] ([int]) $c.Offset
                 if($store){Assert-PscIrAssignment $ir.Types[$node.Inputs[2]] $element $c.Offset}else{$type=Get-PscIrStorageType $element}
             }
@@ -42716,7 +42896,7 @@ function Open-Part{
         # Marks of two characters: 1000 and the character when it is doubled, 2000 and the character before an equals sign.
         if(($c -eq 43 -or $c -eq 45 -or $c -eq 38 -or $c -eq 124) -and $next -eq $c){$i=$i+1;$null=Add-Token $reader (1000+$c) $start 2;continue}
         if(($c -eq 43 -or $c -eq 45 -or $c -eq 42 -or $c -eq 37 -or $c -eq 47) -and $next -eq 61){$i=$i+1;$null=Add-Token $reader (2000+$c) $start 2;continue}
-        if($c -eq 33 -or $c -eq 37 -or $c -eq 38 -or $c -eq 124 -or ($c -ge 40 -and $c -le 47) -or $c -eq 61 -or $c -eq 63 -or $c -eq 91 -or $c -eq 93 -or $c -eq 123 -or $c -eq 125){$null=Add-Token $reader $c $start 1;continue}
+        if($c -eq 33 -or $c -eq 37 -or $c -eq 38 -or $c -eq 124 -or ($c -ge 40 -and $c -le 47) -or $c -eq 58 -or $c -eq 61 -or $c -eq 63 -or $c -eq 92 -or $c -eq 126 -or $c -eq 91 -or $c -eq 93 -or $c -eq 123 -or $c -eq 125){$null=Add-Token $reader $c $start 1;continue}
         if($c -eq 34 -or $c -eq 39){
             # A doubled quote stands for itself. A backtick keeps the next character out of this, in double quotes only.
             [bool]$closed=$false
@@ -43267,9 +43447,11 @@ function Read-Parameters{
             # What it is when the call leaves it out.
             $reader.At=$reader.At+1
             $null=Skip-Lines $reader
-            $parameter.First=Read-Unary $reader
+            [bool]$apart=$reader.Apart
+            $reader.Apart=$true
+            $parameter.First=Read-Binary $reader 1
+            $reader.Apart=$apart
             if($reader.Fault.Length -ne 0){return $null}
-            if(-not ($parameter.First.Form -ceq 'Number' -or $parameter.First.Form -ceq 'Text' -or $parameter.First.Form -ceq 'None')){return Set-Fault $reader 'This value is a number or a text that stands here as it is, for now.'}
         }
         $parameter=Complete-Node $reader $parameter
         if($null -eq $last){$first=$parameter}else{$last.Next=$parameter}
@@ -43285,6 +43467,68 @@ function Read-Parameters{
     return $first
 }
 
+function Read-Bases{
+    # class Name : Above, System.IDisposable{ }: what a class builds on, from the colon on. The first may be a class, the others are interfaces.
+    [OutputType([bool])]
+    param([ScriptReader]$reader,[ScriptDefinition]$definition)
+    if((Get-Kind $reader) -ne 58){return $true}
+    [ScriptTypeReference[]]$faces=[ScriptTypeReference[]]::new(16)
+    [int]$count=0
+    for([int]$i=0;$i -lt 16;$i++){
+        $reader.At=$reader.At+1
+        $null=Skip-Lines $reader
+        [int]$start=$reader.From[$reader.At]
+        [int]$end=$start
+        [int]$first=$reader.At
+        [int]$depth=0
+        while((Get-Kind $reader) -gt 1 -and (Get-Kind $reader) -ne 123 -and ($depth -gt 0 -or (Get-Kind $reader) -ne 44)){
+            if((Get-Kind $reader) -eq 91){$depth=$depth+1}
+            if((Get-Kind $reader) -eq 93){$depth=$depth-1}
+            $end=$reader.From[$reader.At]+$reader.Size[$reader.At]
+            $reader.At=$reader.At+1
+        }
+        [int]$behind=$reader.At
+        [string]$text='['+(Get-Part $reader.Text $start ($end-$start))+']'
+        [ScriptReader]$part=Open-Part $text 0 $text.Length $true
+        $part.Prompt=$reader.Prompt;$part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount
+        [ScriptTypeReference]$type=Read-TypeName $part
+        $reader.DefinitionCount=$part.DefinitionCount
+        $reader.At=$first
+        if($part.Fault.Length -ne 0){$null=Set-Fault $reader $part.Fault;return $false}
+        if(-not (Test-Definition $type)){$null=Set-Fault $reader 'A class builds on another class.';return $false}
+        [int]$at=Find-Contract $reader.Definitions $reader.DefinitionCount $type.Definition
+        if($reader.Definitions[$at].Closed){
+            if($reader.Prompt.DefinitionCount -lt $reader.DefinitionCount){$reader.Prompt.DefinitionCount=$reader.DefinitionCount}
+            $null=Invoke-Opener $reader.Prompt $at
+            $reader.DefinitionCount=$reader.Prompt.DefinitionCount
+        }
+        if($type.Definition.IsInterface){$faces[$count]=$type;$count=$count+1}
+        elseif($i -ne 0 -or $type.Definition.IsValue){$null=Set-Fault $reader 'Only one class belongs here, and it comes first.';return $false}
+        else{
+            [ScriptTypeContract[]]$bases=[ScriptTypeContract[]]::new(1)
+            $bases[0]=$type.Definition
+            $definition.Type.Definition.BaseContracts=$bases
+            $definition.Members=$reader.Definitions[$at].Members
+            $definition.Above=$type
+        }
+        $reader.At=$behind
+        if((Get-Kind $reader) -ne 44){break}
+    }
+    if($count -ne 0){
+        [ScriptTypeReference[]]$all=[ScriptTypeReference[]]::new($count)
+        for([int]$i=0;$i -lt $count;$i++){$all[$i]=$faces[$i]}
+        $definition.Type.Definition.InterfaceReferences=$all
+    }
+    return $true
+}
+function New-AboveCall{
+    # What a constructor does before its own statements: the constructor of the class above.
+    [OutputType([ScriptNode])]
+    param([ScriptDefinition]$definition,[int]$from,[int]$size)
+    [ScriptNode]$node=New-Node 'Above' $from $size
+    $node.Type=$definition.Above
+    return $node
+}
 function Read-Method{
     # Name([int]$a){ statements } in a class, from its name on.
     [OutputType([ScriptNode])]
@@ -43315,7 +43559,22 @@ function Read-Method{
         $node.Third=Complete-Node $reader $node.Third
         return Complete-Node $reader $node
     }
+    [ScriptNode]$above=$null
+    if((Get-Kind $reader) -eq 58 -and $role -ceq 'Maker'){
+        # : base(1,2) says what the constructor of the class above takes.
+        $reader.At=$reader.At+1
+        $null=Skip-Lines $reader
+        if(-not (Test-Word (Get-Word $reader) 'base')){return Set-Fault $reader 'The word base belongs here.'}
+        $above=New-Node 'Above' $reader.From[$reader.At] 0
+        $reader.At=$reader.At+1
+        if((Get-Kind $reader) -ne 40){return Set-Fault $reader 'A ( belongs here.'}
+        $above.Second=Read-Given $reader
+        $above=Complete-Node $reader $above
+        if($null -eq $above){return $null}
+        $null=Skip-Lines $reader
+    }
     $node.Second=Read-Block $reader
+    if($null -ne $above){$above.Next=$node.Second;$node.Second=$above}
     return Complete-Node $reader $node
 }
 
@@ -43357,11 +43616,13 @@ function Add-Start{
     param([ScriptReader]$reader,[ScriptDefinition]$definition,[ScriptNode]$put)
     [ScriptNode]$start=Find-Method $definition 'Shared' '.cctor' 0
     if($null -eq $start){
-        if($reader.Program.CellCount -eq 4096){$null=Set-Fault $reader 'A program holds 4096 static members for now.';return 0}
+        if($null -ne $reader.Program){if($reader.Program.CellCount -eq 4096){$null=Set-Fault $reader 'A program holds 4096 static members for now.';return 0}}
         [ScriptNode]$done=New-Node 'Cell' $put.From $put.Size
         $done.Name='.cctor';$done.Type=New-Type ([ScriptTypeReferenceKind]::Bool)
-        $done.Value=[long](32+8*$reader.Program.CellCount)
-        $reader.Program.CellCount=$reader.Program.CellCount+1
+        if($null -ne $reader.Program){
+            $done.Value=[long](32+8*$reader.Program.CellCount)
+            $reader.Program.CellCount=$reader.Program.CellCount+1
+        }
         $done.Next=$definition.Cells
         $definition.Cells=$done
         $start=New-Node 'Shared' $put.From $put.Size
@@ -43381,16 +43642,16 @@ function Read-Cell{
     [OutputType([bool])]
     param([ScriptReader]$reader,[ScriptDefinition]$definition,[ScriptTypeReference]$type)
     [string]$fault=''
-    if($null -eq $reader.Program){$fault='A static member belongs in a program that Save-Program compiles.'}
-
-    elseif((Get-Kind $reader) -ne 2){$fault='A member name belongs here, such as $X.'}
-    elseif($reader.Program.CellCount -eq 4096){$fault='A program holds 4096 static members for now.'}
+    if((Get-Kind $reader) -ne 2){$fault='A member name belongs here, such as $X.'}
+    if($null -ne $reader.Program){if($reader.Program.CellCount -eq 4096){$fault='A program holds 4096 static members for now.'}}
     if($fault.Length -ne 0){$null=Set-Fault $reader $fault;return $false}
     [ScriptNode]$cell=New-Node 'Cell' $reader.From[$reader.At] $reader.Size[$reader.At]
     $cell.Name=Get-Part $reader.Text ($reader.From[$reader.At]+1) ($reader.Size[$reader.At]-1)
     $cell.Type=$type
-    $cell.Value=[long](32+8*$reader.Program.CellCount)
-    $reader.Program.CellCount=$reader.Program.CellCount+1
+    if($null -ne $reader.Program){
+        $cell.Value=[long](32+8*$reader.Program.CellCount)
+        $reader.Program.CellCount=$reader.Program.CellCount+1
+    }
     $cell.Next=$definition.Cells
     $definition.Cells=$cell
     $reader.At=$reader.At+1
@@ -43417,6 +43678,194 @@ function Test-SameGiven{
     return $null -eq $one -and $null -eq $other
 }
 
+function Get-Folded{
+    # What numbers and operators that stand in a definition come to, for one that has to be known as it is read. Known says whether it is.
+    [OutputType([long])]
+    param([ScriptDefinition]$definition,[ScriptNode]$node,[long[]]$known)
+    if($node.Form -ceq 'Number'){
+        if($null -ne $node.Type){if((Test-Type $node.Type ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $node.Type ([ScriptTypeReferenceKind]::F32))){$known[0]=0L}}
+        return $node.Value
+    }
+    if($node.Form -ceq 'Text'){
+        # As everywhere in PowerShell, a text that is a number counts as one.
+        [ScriptReader]$inner=Open-Part $node.Name 0 $node.Name.Length $true
+        if($inner.Count -gt 0){
+            [int]$kind=Get-Kind $inner
+            if($kind -eq 3 -or $kind -eq 45){
+                [ScriptNode]$number=Read-Unary $inner
+                if($inner.Fault.Length -eq 0 -and $null -ne $number){if($number.Form -ceq 'Number' -and (Get-Kind $inner) -eq 0){return Get-Folded $definition $number $known}}
+            }
+        }
+    }
+    if($node.Form -ceq 'Cell'){
+        # A name that stands further up.
+        if([object]::ReferenceEquals($node.Type,$definition.Type)){
+            [ScriptNode]$cell=$definition.Cells
+            while($null -ne $cell){if($cell.Name -eq $node.Name){return $cell.Second.Value};$cell=$cell.Next}
+        }
+    }
+    if($node.Form -ceq 'Unary'){
+        [long]$one=Get-Folded $definition $node.First $known
+        if($node.Name -ceq 'negate'){return 0L-$one}
+        if($node.Name -ceq 'bnot'){return $one -bxor -1L}
+    }
+    if($node.Form -ceq 'Binary'){
+        [long]$left=Get-Folded $definition $node.First $known
+        [long]$right=Get-Folded $definition $node.Second $known
+        if($node.Name -ceq 'bor'){return $left -bor $right}
+        if($node.Name -ceq 'band'){return $left -band $right}
+        if($node.Name -ceq 'bxor'){return $left -bxor $right}
+        if($node.Name -ceq 'add'){return $left+$right}
+        if($node.Name -ceq 'sub'){return $left-$right}
+        if($node.Name -ceq 'mul'){return $left*$right}
+        if($node.Name -ceq 'shl'){return $left -shl [int]($right -band 31L)}
+        if($node.Name -ceq 'shr'){return $left -shr [int]($right -band 31L)}
+    }
+    $known[0]=0L
+    return 0L
+}
+function Test-Holds{
+    # Whether a number fits the type behind an enum.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type,[long]$number)
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U64))){return $true}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I32)){return $number -ge -2147483648L -and $number -le 2147483647L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){return $number -ge 0L -and $number -le 4294967295L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I16)){return $number -ge -32768L -and $number -le 32767L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U16)){return $number -ge 0L -and $number -le 65535L}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::I8)){return $number -ge -128L -and $number -le 127L}
+    return $number -ge 0L -and $number -le 255L
+}
+function Find-FlagsMark{
+    # Attributes may stand in front of an enum or a class at the prompt. This passes them, and says 1 when [Flags()] is one of them, 0
+    # when it is not, and -1 when no enum or class follows, with the reader where it was.
+    [OutputType([int])]
+    param([ScriptReader]$reader)
+    [int]$from=$reader.At
+    if((Get-Kind $reader) -ne 91){return -1}
+    $null=Skip-Attributes $reader
+    [int]$until=$reader.At
+    if($until -eq $from -or -not ((Test-Word (Get-Word $reader) 'enum') -or (Test-Word (Get-Word $reader) 'class'))){$reader.At=$from;return -1}
+    for([int]$i=$from+1;$i -lt $until;$i++){
+        if($reader.Form[$i] -ne 4 -or $reader.Form[$i+1] -ne 40){continue}
+        [string]$word=Get-Part $reader.Text $reader.From[$i] $reader.Size[$i]
+        if((Test-Word $word 'Flags') -or (Test-Word $word 'FlagsAttribute')){return 1}
+    }
+    return 0
+}
+function Read-Enum{
+    # enum Color{ Red; Green=4; Blue }. Each name counts one on from the one before it, unless it says its number. An enum of an
+    # assembly has the same definition, so whatever knows those knows these.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[bool]$flags)
+    [ScriptNode]$node=New-Node 'Enum' $reader.From[$reader.At] 0
+    $reader.At=$reader.At+1
+    if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'The name of the enum belongs here.'}
+    $node.Name=Get-Word $reader
+    if($null -eq $reader.Definitions){return Set-Fault $reader 'No enum can be defined here.'}
+    for([int]$i=0;$i -lt $node.Name.Length;$i++){if([int]$node.Name[$i] -eq 45){return Set-Fault $reader 'The name of an enum has no dash.'}}
+    if($null -ne (Get-ScalarType $node.Name)){return Set-Fault $reader 'This name is a type already.'}
+    if($null -ne $reader.Prompt){if($reader.Prompt.DefinitionCount -gt $reader.DefinitionCount){$reader.DefinitionCount=$reader.Prompt.DefinitionCount}}
+    if($reader.DefinitionCount+2 -gt $reader.Definitions.Length){return Set-Fault $reader 'The prompt holds no more classes for now.'}
+    $reader.At=$reader.At+1
+    [ScriptTypeReference]$under=New-Type ([ScriptTypeReferenceKind]::I32)
+    if((Get-Kind $reader) -eq 58){
+        $reader.At=$reader.At+1
+        if((Get-Kind $reader) -eq 4){$under=Get-ScalarType (Get-Word $reader)}
+        [bool]$whole=$null -ne $under
+        if($whole){$whole=(Test-Number $under) -and -not (Test-Type $under ([ScriptTypeReferenceKind]::F64)) -and -not (Test-Type $under ([ScriptTypeReferenceKind]::F32)) -and -not (Test-Type $under ([ScriptTypeReferenceKind]::Char))}
+        if(-not $whole){return Set-Fault $reader 'A type of whole numbers belongs here.'}
+        $reader.At=$reader.At+1
+    }
+    [ScriptDefinition]$definition=[ScriptDefinition]::new()
+    $definition.Name=$node.Name;$definition.Type=New-DefinitionType $node.Name
+    $definition.Type.Kind=[ScriptTypeReferenceKind]::Clr
+    # An enum is known by its name. One that takes the place of another has to be told from it, and nobody sees this.
+    $definition.Type.ClrIdentity=$node.Name+'#'+(Get-NumberText ([long]$reader.DefinitionCount))
+    $definition.Type.Definition.IsEnum=$true;$definition.Type.Definition.EnumUnderlying=$under
+    $definition.Members=[ScriptTypeMember[]]::new(0);$definition.Places=[int[]]::new(0)
+    $reader.Definitions[$reader.DefinitionCount]=$definition
+    $node.Value=[long]$reader.DefinitionCount
+    $reader.DefinitionCount=$reader.DefinitionCount+1
+    if(-not (Read-Ahead $reader 123 'A { belongs here.')){return $null}
+    [string[]]$names=[string[]]::new(1024)
+    [long[]]$numbers=[long[]]::new(1024)
+    [int]$count=0
+    [long]$following=0L
+    while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 125){
+        if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A name belongs here.'}
+        if($count -eq 1024){return Set-Fault $reader 'An enum holds 1024 names for now.'}
+        [ScriptNode]$cell=New-Node 'Constant' $reader.From[$reader.At] $reader.Size[$reader.At]
+        $cell.Name=Get-Word $reader;$cell.Type=$definition.Type
+        for([int]$i=0;$i -lt $count;$i++){if($names[$i] -eq $cell.Name){return Set-Fault $reader 'This name is there twice.'}}
+        $reader.At=$reader.At+1
+        [long]$number=$following
+        [int]$stands=$reader.At-1
+        if((Get-Kind $reader) -eq 61){
+            $reader.At=$reader.At+1
+            $null=Skip-Lines $reader
+            $stands=$reader.At
+            [ScriptNode]$says=Read-Binary $reader 1
+            if($reader.Fault.Length -ne 0 -or $null -eq $says){return $null}
+            [long[]]$known=[long[]]::new(1)
+            $known[0]=1L
+            $number=Get-Folded $definition $says $known
+            if($known[0] -eq 0L){$reader.At=$stands;return Set-Fault $reader 'The number of a name has to be known here.'}
+        }
+        if(-not (Test-Holds $under $number)){$reader.At=$stands;return Set-Fault $reader ('This number does not fit '+(Get-TypeWord $under)+'.')}
+        $cell.Second=New-Node 'Number' $cell.From $cell.Size
+        $cell.Second.Type=$definition.Type;$cell.Second.Value=$number
+        $cell.Next=$definition.Cells
+        $definition.Cells=$cell
+        $names[$count]=$cell.Name;$numbers[$count]=$number
+        $count=$count+1
+        $following=$number+1L
+        if((Get-Kind $reader) -ne 1 -and (Get-Kind $reader) -ne 125){return Set-Fault $reader 'A new line or ; belongs here.'}
+        $null=Skip-Lines $reader
+    }
+    if(-not (Read-Mark $reader 125 'A } belongs here.')){return $null}
+    [string[]]$all=[string[]]::new($count)
+    [long[]]$values=[long[]]::new($count)
+    [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){
+        $all[$i]=$names[$i];$values[$i]=$numbers[$i]
+        $members[$i]=[ScriptTypeMember]::new()
+        $members[$i].Name=$names[$i];$members[$i].Static=$true;$members[$i].ResultReference=$definition.Type
+    }
+    $definition.Type.Definition.Members=$members
+    $definition.Words=Get-EnumWords $all $values $flags (Test-Type $under ([ScriptTypeReferenceKind]::U64))
+    return Complete-Node $reader $node
+}
+function Add-Enum{
+    # What an enum of the prompt needs beside its names: a class for its numbers as objects, where there are objects.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptNode]$node)
+    [ScriptDefinition]$definition=$shell.Definitions[[int]$node.Value]
+    if($null -ne $shell.Boxes){$null=New-Box $shell $definition.Type}
+    if($shell.Quiet){return 1}
+    # The numbers are shown where they are not the usual ones.
+    [string]$text=$definition.Name+' { '
+    [long]$following=0L
+    [ScriptNode[]]$cells=Get-Turned $definition.Cells
+    for([int]$i=0;$i -lt $cells.Length;$i++){
+        if($i -ne 0){$text=$text+'; '}
+        $text=$text+$cells[$i].Name
+        if($cells[$i].Second.Value -ne $following){$text=$text+'='+(Get-NumberText $cells[$i].Second.Value)}
+        $following=$cells[$i].Second.Value+1L
+    }
+    [Console]::WriteLine(($text+' }'))
+    return 1
+}
+function Get-Turned{
+    # A chain in which the last one stands first, in its order.
+    [OutputType([ScriptNode[]])]
+    param([ScriptNode]$last)
+    [int]$count=Get-Count $last
+    [ScriptNode[]]$all=[ScriptNode[]]::new($count)
+    [ScriptNode]$at=$last
+    for([int]$i=$count-1;$i -ge 0;$i--){$all[$i]=$at;$at=$at.Next}
+    return ,$all
+}
 function Read-Class{
     # class Name{ [type]$Member ... }. The name is known from its own members on.
     [OutputType([ScriptNode])]
@@ -43442,15 +43891,23 @@ function Read-Class{
     if($null -ne $reader.Program){$reader.Program.DefinitionCount=$at+1}
     $node.Name=$name;$node.Value=[long]$at
     $reader.At=$reader.At+1
+    if($null -eq $reader.Program){if(-not (Read-Bases $reader $definition)){return $null}}
     if(-not (Read-Ahead $reader 123 'A { belongs here.')){return $null}
     [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new(256)
     [int]$count=0
+    if($null -ne $definition.Above){
+        # What the class above holds comes first, in the same places.
+        $count=$definition.Members.Length
+        if($count -gt 200){return Set-Fault $reader 'The class above holds too many members for now.'}
+        for([int]$i=0;$i -lt $count;$i++){$members[$i]=$definition.Members[$i]}
+    }
     [ScriptNode]$method=$null
     [ScriptNode]$start=$null
     [ScriptNode]$closing=$null
     while($reader.Fault.Length -eq 0 -and (Get-Kind $reader) -ne 125){
         [int]$begin=$reader.From[$reader.At]
         if($null -ne $reader.Program){$null=Skip-Attributes $reader}
+        elseif(Test-Word (Get-Word $reader) 'hidden'){$reader.At=$reader.At+1;$null=Skip-Lines $reader}
         [string]$role='Method'
         if(Test-Word (Get-Word $reader) 'static'){$role='Shared';$reader.At=$reader.At+1;$null=Skip-Lines $reader}
         if($null -ne $reader.Program){$null=Skip-Attributes $reader}
@@ -43461,10 +43918,11 @@ function Read-Class{
             if($reader.Fault.Length -ne 0){return $null}
             $null=Skip-Lines $reader
         }
+        elseif((Get-Kind $reader) -eq 2 -and $null -eq $reader.Program){$type=New-ClrType 'object'}
         elseif((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A member with its type belongs here, such as [int]$X, or a method.'}
         elseif((Get-Word $reader) -eq $written){            if($role -ceq 'Shared'){
                 # A static constructor: its statements follow the values that the static members start with.
-                if($null -eq $reader.Program){return Set-Fault $reader 'A static constructor belongs in a program that Save-Program compiles.'}
+
                 $reader.At=$reader.At+1
                 if(-not (Read-Mark $reader 40 'A ( belongs here.')){return $null}
                 if(-not (Read-Mark $reader 41 'A static constructor takes no values.')){return $null}
@@ -43479,6 +43937,11 @@ function Read-Class{
         if((Get-Kind $reader) -eq 4){
             [ScriptNode]$made=Read-Method $reader $role $type $begin
             if($null -eq $made){return $null}
+            if($null -ne $definition.Above -and $role -ceq 'Maker'){
+                if($null -eq $made.Second){$made.Second=New-AboveCall $definition $made.From $made.Size}
+                elseif(-not ($made.Second.Form -ceq 'Above')){[ScriptNode]$calls=New-AboveCall $definition $made.From $made.Size;$calls.Next=$made.Second;$made.Second=$calls}
+                $made.Second.Type=$definition.Above
+            }
             [ScriptNode]$other=$definition.Methods
             while($null -ne $other){
                 if($other.Name -eq $made.Name -and (Test-SameGiven $other.First $made.First)){
@@ -43524,12 +43987,13 @@ function Read-Class{
     $definition.Type.Definition.Members=$definition.Members
     $null=Set-Layout $definition
     $node=Complete-Node $reader $node
-    if($null -eq $node -or $null -eq $definition.Starts){return $node}
+    if($null -eq $node -or ($null -eq $definition.Starts -and $null -eq $definition.Above)){return $node}
     # Values to start with are given by a constructor, so a class without one gets one.
     $method=$definition.Methods
     while($null -ne $method){if($method.Form -ceq 'Maker'){return $node};$method=$method.Next}
     [ScriptNode]$maker=New-Node 'Maker' $node.From $node.Size
     $maker.Name='new';$maker.Type=$definition.Type;$maker.Next=$definition.Methods
+    if($null -ne $definition.Above){$maker.Second=New-AboveCall $definition $node.From $node.Size}
     $definition.Methods=$maker
     return $node
 }
@@ -45490,6 +45954,20 @@ function Read-New{
     $reader.At=$reader.At+1
     [bool]$list=Test-List $node.Type
     [bool]$new=(Test-Word (Get-Word $reader) 'new')
+    if($null -eq $reader.Program -and (Test-Object $node.Type) -and (Test-Word (Get-Word $reader) 'ReferenceEquals') -and $reader.Form[$reader.At+1] -eq 40){
+        # Whether both are one object.
+        $reader.At=$reader.At+1
+        [ScriptNode]$both=Read-Given $reader
+        if($reader.Fault.Length -ne 0){return $null}
+        if((Get-Count $both) -ne 2){return Set-Fault $reader 'ReferenceEquals takes two values.'}
+        $node.Form='Same'
+        $node.First=New-Node 'Cast' $both.From $both.Size
+        $node.First.Type=$node.Type;$node.First.First=$both.First
+        $node.Second=New-Node 'Cast' $both.Next.From $both.Next.Size
+        $node.Second.Type=$node.Type;$node.Second.First=$both.Next.First
+        $node.Type=$null
+        return Complete-Node $reader $node
+    }
     if($null -ne $reader.Prompt){if($reader.Prompt.Core -and ($list -or -not (Test-Definition $node.Type)) -and -not (Test-Enum $node.Type) -and (-not $new -or (Test-Type $node.Type ([ScriptTypeReferenceKind]::Text)))){
         # A number, a text or an array has the static methods of its class in .NET.
         [ScriptTypeReference]$behind=Find-Definition $reader (Get-CoreName $node.Type)
@@ -45684,6 +46162,7 @@ function Get-OperatorName{
         if($word -eq '-cnotlike'){return 'cnotlike'}
         if($word -eq '-is'){return 'is'}
         if($word -eq '-isnot'){return 'isnot'}
+        if($word -eq '-as' -and $null -eq $reader.Program){return 'as'}
         if($word -eq '-shl'){return 'shl'}
         if($word -eq '-shr'){return 'shr'}
         return ''
@@ -45824,7 +46303,31 @@ function Read-Binary{
         $left=Complete-Node $reader $node
     }
     if($reader.Fault.Length -ne 0){return $null}
-    return $left
+    if($null -ne $reader.Program -or (Get-Kind $reader) -ne 63){return $left}
+    if($level -eq 4){
+        # a ?? b: the second where the first is nothing.
+        if($reader.Form[$reader.At+1] -ne 63 -or $reader.From[$reader.At+1] -ne $reader.From[$reader.At]+1){return $left}
+        [ScriptNode]$either=New-Node 'Coalesce' $left.From 0
+        $either.First=$left
+        $reader.At=$reader.At+2
+        $null=Skip-Lines $reader
+        $either.Second=Read-Binary $reader 4
+        return Complete-Node $reader $either
+    }
+    if($level -ne 1){return $left}
+    # a ? b : c
+    [ScriptNode]$choice=New-Node 'Choose' $left.From 0
+    $choice.First=$left
+    $reader.At=$reader.At+1
+    $null=Skip-Lines $reader
+    $choice.Second=Read-Binary $reader 1
+    if($reader.Fault.Length -ne 0){return $null}
+    $null=Skip-Lines $reader
+    if((Get-Kind $reader) -ne 58){return Set-Fault $reader 'A : belongs here.'}
+    $reader.At=$reader.At+1
+    $null=Skip-Lines $reader
+    $choice.Third=Read-Binary $reader 1
+    return Complete-Node $reader $choice
 }
 
 function Test-Keyword{
@@ -45842,24 +46345,38 @@ function Read-Piece{
     param([ScriptReader]$reader)
     [int]$at=$reader.At
     [int]$kind=Get-Kind $reader
-    if($kind -eq 45){
-        if($reader.Form[$at+1] -ne 3 -or $reader.From[$at+1] -ne $reader.From[$at]+1){return Set-Fault $reader 'An argument is one value. Put a longer one in parentheses.'}
-        $reader.At=$at+1
-        return Read-Number $reader $true
-    }
-    if($kind -eq 4){
-        # One word is a text here.
-        [int]$next=$at+1
-        [int]$then=$reader.Form[$next]
-        if($null -ne $reader.Program -or ($then -gt 1 -and $then -ne 41 -and $then -ne 44 -and $then -ne 125 -and $reader.From[$next] -eq $reader.From[$at]+$reader.Size[$at])){return Set-Fault $reader 'Put text in quotes.'}
-        [ScriptNode]$word=New-Node 'Text' $reader.From[$at] $reader.Size[$at]
-        $word.Name=Get-Word $reader
-        $reader.At=$next
-        return $word
-    }
+    if($kind -eq 45 -and $reader.Form[$at+1] -eq 3 -and $reader.From[$at+1] -eq $reader.From[$at]+1){$reader.At=$at+1;return Read-Number $reader $true}
     if($kind -eq 123){return Read-Script $reader}
-    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064 -and $kind -ne 1036 -and $kind -ne 1065){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or parentheses.'}
+    [bool]$bare=$kind -eq 4 -or $kind -eq 42 -or $kind -eq 45 -or $kind -eq 46 -or $kind -eq 47 -or $kind -eq 58 -or $kind -eq 63 -or $kind -eq 92 -or $kind -eq 126
+    if($bare -and $null -eq $reader.Program){return Read-Bare $reader}
+    if($kind -ne 2 -and $kind -ne 3 -and $kind -ne 6 -and $kind -ne 40 -and $kind -ne 1064 -and $kind -ne 1036 -and $kind -ne 1065){return Set-Fault $reader 'An argument belongs here: a variable, a number, text in quotes or something in parentheses.'}
     return Read-Primary $reader
+}
+function Read-Bare{
+    # A word without quotes is a text, up to the next space, comma or closing mark: src/a*.ps1. With a $ in it, it is what "src/$x" is.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    [int]$from=$reader.From[$reader.At]
+    [int]$end=$from
+    [bool]$plain=$true
+    while($true){
+        [int]$kind=Get-Kind $reader
+        if($reader.From[$reader.At] -ne $end -or $kind -lt 2 -or $kind -eq 41 -or $kind -eq 44 -or $kind -eq 124 -or $kind -eq 123 -or $kind -eq 125){break}
+        if($kind -eq 6 -or $kind -eq 40){return Set-Fault $reader 'Put the whole text in quotes.'}
+        if($kind -eq 2 -or $kind -eq 1036){$plain=$false}
+        $end=$reader.From[$reader.At]+$reader.Size[$reader.At]
+        $reader.At=$reader.At+1
+    }
+    [ScriptNode]$word=New-Node 'Text' $from ($end-$from)
+    $word.Name=Get-Part $reader.Text $from ($end-$from)
+    if($plain){return $word}
+    [string]$quoted='"'+$word.Name+'"'
+    [ScriptReader]$inner=Open-Part $quoted 0 $quoted.Length $false
+    $inner.Prompt=$reader.Prompt;$inner.Definitions=$reader.Definitions;$inner.DefinitionCount=$reader.DefinitionCount
+    [ScriptNode]$made=Read-Primary $inner
+    if($inner.Fault.Length -ne 0){return Set-Fault $reader $inner.Fault}
+    $made.From=$from;$made.Size=$end-$from
+    return $made
 }
 function Get-StageName{
     # The whole name of a command behind a |, for its short ones.
@@ -46105,6 +46622,20 @@ function Read-Assignment{
         $reader.At=$at
         return Read-Value $reader
     }
+    if($mark -eq 63 -and $null -eq $reader.Program){
+        if($reader.Form[$at+2] -eq 63 -and $reader.Form[$at+3] -eq 61 -and $reader.From[$at+3] -eq $reader.From[$at+1]+2){
+            # $x??=value gives it one only when it has none.
+            [ScriptNode]$filled=New-Node 'Assign' $from 0
+            $filled.Name=Get-PlainName (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
+            [ScriptNode]$either=New-Node 'Coalesce' $from 0
+            $either.First=Read-Primary $reader
+            $reader.At=$at+4
+            $null=Skip-Lines $reader
+            $either.Second=Read-Right $reader
+            $filled.First=Complete-Node $reader $either
+            return Complete-Node $reader $filled
+        }
+    }
     if($mark -ne 61 -and $mark -ne 1043 -and $mark -ne 1045 -and $mark -lt 2000){return Read-Value $reader}
     [ScriptNode]$node=New-Node 'Assign' $from 0
     $node.Type=$type
@@ -46151,6 +46682,7 @@ function Read-Block{
         if($kind -ne 1 -and $kind -ne 125 -and $ended -ne 125){return Set-Fault $reader 'A new line or ; belongs here.'}
         if($null -eq $last){$first=$statement}else{$last.Next=$statement}
         $last=$statement
+        while($null -ne $last.Next){$last=$last.Next}
     }
     return $null
 }
@@ -46214,7 +46746,7 @@ function Read-For{
 }
 
 function Read-Try{
-    # try{ } with a catch, a finally, or both.
+    # try{ } with a catch, a finally, or both. A catch with types takes the errors of those types, and what no catch takes goes on.
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
     [ScriptNode]$node=New-Node 'Try' $reader.From[$reader.At] 0
@@ -46223,13 +46755,49 @@ function Read-Try{
     $node.First=Read-Block $reader
     [int]$end=$reader.At
     $null=Skip-Lines $reader
-    if(Test-Word (Get-Word $reader) 'catch'){
+    # The catches with types become one, which asks for each type in turn.
+    [ScriptNode]$last=$null
+    [bool]$open=$true
+    while($open -and $reader.Fault.Length -eq 0){
+        if(-not (Test-Word (Get-Word $reader) 'catch')){break}
+        [int]$from=$reader.From[$reader.At]
         $reader.At=$reader.At+1
         $null=Skip-Lines $reader
-        if((Get-Kind $reader) -eq 91){return Set-Fault $reader 'A catch takes every error for now, so no type belongs here.'}
-        $node.Second=Read-Block $reader
+        [ScriptNode]$asks=$null
+        while((Get-Kind $reader) -eq 91){
+            if($null -ne $reader.Program){return Set-Fault $reader 'A catch takes every error for now, so no type belongs here.'}
+            [ScriptNode]$is=New-Node 'Binary' $reader.From[$reader.At] 0
+            $is.Name='is'
+            $is.Second=New-Node 'TypeValue' $is.From 0
+            $is.Second.Type=Read-TypeName $reader
+            if($reader.Fault.Length -ne 0){return $null}
+            $is=Complete-Node $reader $is
+            $is.First=New-Node 'Member' $is.From $is.Size
+            $is.First.Name='Exception';$is.First.First=New-Mention '_' $is.From $is.Size
+            if($null -eq $asks){$asks=$is}
+            else{
+                [ScriptNode]$either=New-Node 'Binary' $asks.From 0
+                $either.Name='or';$either.First=$asks;$either.Second=$is
+                $asks=Complete-Node $reader $either
+            }
+            $null=Skip-Lines $reader
+            if((Get-Kind $reader) -ne 44){break}
+            $reader.At=$reader.At+1
+            $null=Skip-Lines $reader
+        }
+        [ScriptNode]$block=Read-Block $reader
         $end=$reader.At
         $null=Skip-Lines $reader
+        if($null -eq $asks){$open=$false}
+        else{
+            [ScriptNode]$choice=New-Node 'If' $from 0
+            $choice.First=$asks;$choice.Second=$block
+            $choice.Third=New-Node 'Raise' $from 5
+            $choice.Size=$asks.From+$asks.Size-$from
+            $block=$choice
+        }
+        if($null -eq $last){$node.Second=$block}else{$last.Third=$block}
+        $last=$block
     }
     if(Test-Word (Get-Word $reader) 'finally'){
         $reader.At=$reader.At+1
@@ -46263,6 +46831,110 @@ function Read-Do{
     # The line ends here, so what a condition takes behind it stays.
     while($reader.Form[$reader.At-1] -eq 1){$reader.At=$reader.At-1}
     return Complete-Node $reader $node
+}
+function Read-Several{
+    # $a,$b=value: an assignment for each variable, joined by Next, or nothing when something else stands here. What is left over goes
+    # to the last one. All values are worked out before the first variable gets one.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    if((Get-Kind $reader) -ne 2 -or $null -ne $reader.Program){return $null}
+    [int]$count=1
+    [int]$end=$reader.At+1
+    while($reader.Form[$end] -eq 44){
+        if($reader.Form[$end+1] -ne 2){return $null}
+        $count=$count+1
+        $end=$end+2
+    }
+    if($count -eq 1 -or $reader.Form[$end] -ne 61){return $null}
+    [int]$start=$reader.At
+    [int]$from=$reader.From[$start]
+    $reader.At=$end+1
+    $null=Skip-Lines $reader
+    [ScriptNode]$value=Read-Right $reader
+    if($reader.Fault.Length -ne 0 -or $null -eq $value){return $null}
+    [int]$size=$reader.From[$reader.At-1]+$reader.Size[$reader.At-1]-$from
+    [ScriptNode]$first=New-Node 'Nothing' $from $size
+    [ScriptNode]$last=$first
+    [ScriptNode[]]$items=[ScriptNode[]]::new($count)
+    [ScriptNode]$rest=New-Node 'List' $from $size
+    [ScriptNode]$behind=$null
+    if($value.Form -ceq 'List' -and -not ($value.Name -ceq 'at')){
+        [ScriptNode]$item=$value.First
+        for([int]$i=0;$null -ne $item;$i++){
+            if($i -lt $count-1){$items[$i]=$item.First}else{$behind=Add-Item $rest $behind $item.First}
+            $item=$item.Next
+        }
+        if($null -ne $rest.First){$items[$count-1]=$rest;if($null -eq $rest.First.Next){$items[$count-1]=$rest.First.First}}
+    }
+    else{
+        # What the value holds is known only as it runs.
+        [ScriptNode]$all=New-Node 'List' $from $size
+        $all.Name='at'
+        $null=Add-Item $all $null $value
+        $last.Next=New-Setting $all '.0' $from $size
+        $last=$last.Next
+        for([int]$i=0;$i -lt $count;$i++){
+            $items[$i]=New-Node 'Index' $from $size
+            $items[$i].First=New-Mention '.0' $from $size;$items[$i].Second=New-Count $i $from $size
+        }
+        [ScriptNode]$choice=New-Node 'Choose' $from $size
+        [ScriptNode]$many=New-Node 'Member' $from $size
+        $many.Name='Count';$many.First=New-Mention '.0' $from $size
+        $choice.First=New-Node 'Binary' $from $size
+        $choice.First.Name='gt';$choice.First.First=$many;$choice.First.Second=New-Count $count $from $size
+        $choice.Third=$items[$count-1]
+        $choice.Second=New-Node 'Index' $from $size
+        $choice.Second.First=New-Mention '.0' $from $size
+        [ScriptNode]$range=New-Node 'Binary' $from $size
+        $range.Name='range';$range.First=New-Count ($count-1) $from $size
+        $range.Second=New-Node 'Binary' $from $size
+        $range.Second.Name='sub';$range.Second.First=$many;$range.Second.Second=New-Count 1 $from $size
+        $choice.Second.Second=$range
+        $items[$count-1]=$choice
+    }
+    [bool]$straight=$true
+    for([int]$i=0;$i -lt $count;$i++){
+        if($null -eq $items[$i]){$items[$i]=New-Node 'None' $from $size}
+        elseif(-not ($items[$i].Form -ceq 'Number' -or $items[$i].Form -ceq 'Text')){$straight=$false}
+    }
+    if(-not $straight){
+        for([int]$i=0;$i -lt $count;$i++){
+            [string]$kept='.'+(Get-NumberText ([long]($i+1)))
+            $last.Next=New-Setting $items[$i] $kept $from $size
+            $last=$last.Next
+            $items[$i]=New-Mention $kept $from $size
+        }
+    }
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$at=$start+2*$i
+        [string]$name=Get-PlainName (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
+        if((Test-Word $name 'true') -or (Test-Word $name 'false')){return Set-Fault $reader 'This name is a constant.'}
+        $last.Next=New-Setting $items[$i] $name $reader.From[$at] $reader.Size[$at]
+        $last=$last.Next
+    }
+    return $first.Next
+}
+function New-Setting{
+    # $name=value.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$value,[string]$name,[int]$from,[int]$size)
+    [ScriptNode]$node=New-Node 'Assign' $from $size
+    $node.Name=$name;$node.First=$value
+    return $node
+}
+function New-Mention{
+    [OutputType([ScriptNode])]
+    param([string]$name,[int]$from,[int]$size)
+    [ScriptNode]$node=New-Node 'Variable' $from $size
+    $node.Name=$name
+    return $node
+}
+function New-Count{
+    [OutputType([ScriptNode])]
+    param([int]$count,[int]$from,[int]$size)
+    [ScriptNode]$node=New-Node 'Number' $from $size
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::I32);$node.Value=[long]$count
+    return $node
 }
 function Read-Right{
     # What stands behind = : a value, or a statement and what it leaves.
@@ -46468,7 +47140,11 @@ function Read-Switch{
 function Read-Statement{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
-    if((Get-Kind $reader) -ne 4){return Read-Assignment $reader}
+    if((Get-Kind $reader) -ne 4){
+        [ScriptNode]$several=Read-Several $reader
+        if($null -ne $several -or $reader.Fault.Length -ne 0){return $several}
+        return Read-Assignment $reader
+    }
     [int]$from=$reader.From[$reader.At]
     [string]$word=Get-Word $reader
     if(Test-Word $word 'if'){return Read-If $reader}
@@ -46681,11 +47357,16 @@ function Read-Line{
     if((Get-Kind $reader) -eq 0){return New-Node 'Nothing' 0 0}
     [ScriptNode]$node=$null
     [string]$word=''
+    [int]$marks=Find-FlagsMark $reader
     if((Get-Kind $reader) -eq 4){$word=Get-Word $reader}
     if((Test-Word $word 'function') -or (Test-Word $word 'filter')){$node=Read-Function $reader}
     elseif(Test-Word $word 'class'){$node=Read-Class $reader}
+    elseif(Test-Word $word 'enum'){$node=Read-Enum $reader ($marks -gt 0)}
     elseif((Test-Word $word 'if') -or (Test-Word $word 'for') -or (Test-Word $word 'while') -or (Test-Word $word 'foreach') -or (Test-Word $word 'switch') -or (Test-Word $word 'do') -or (Test-Word $word 'try') -or (Test-Word $word 'throw')){$node=Read-Statement $reader}
-    else{$node=Read-Assignment $reader}
+    else{
+        $node=Read-Several $reader
+        if($null -eq $node -and $reader.Fault.Length -eq 0){$node=Read-Assignment $reader}
+    }
     if($reader.Fault.Length -ne 0){return $null}
     [int]$kind=Get-Kind $reader
     if($kind -ne 0 -and $kind -ne 1){return Set-Fault $reader 'A new line or ; belongs here.'}
@@ -47411,7 +48092,10 @@ function Get-BoxKinds{
     # The kinds of number that [object] can hold, in the order in which the parts of a box stand.
     [OutputType([ScriptTypeReferenceKind[]])]
     param()
-    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I8,[ScriptTypeReferenceKind]::I16,[ScriptTypeReferenceKind]::F32)
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]::new(12)
+    $kinds[0]=[ScriptTypeReferenceKind]::I32;$kinds[1]=[ScriptTypeReferenceKind]::I64;$kinds[2]=[ScriptTypeReferenceKind]::F64;$kinds[3]=[ScriptTypeReferenceKind]::Bool
+    $kinds[4]=[ScriptTypeReferenceKind]::Char;$kinds[5]=[ScriptTypeReferenceKind]::U8;$kinds[6]=[ScriptTypeReferenceKind]::U16;$kinds[7]=[ScriptTypeReferenceKind]::U32
+    $kinds[8]=[ScriptTypeReferenceKind]::U64;$kinds[9]=[ScriptTypeReferenceKind]::I8;$kinds[10]=[ScriptTypeReferenceKind]::I16;$kinds[11]=[ScriptTypeReferenceKind]::F32
     return ,$kinds
 }
 function New-Box{
@@ -47425,7 +48109,7 @@ function New-Box{
     $box.Type.Spelling=Get-TypeWord $type
     [ScriptTypeMember]$value=[ScriptTypeMember]::new()
     $value.Name='Value';$value.ResultReference=New-Type ([ScriptTypeReferenceKind]::I64)
-    $box.Members=[ScriptTypeMember[]]@($value);$box.Places=[int[]]::new(1)
+    $box.Members=[ScriptTypeMember[]]::new(1);$box.Members[0]=$value;$box.Places=[int[]]::new(1)
     $box.Type.Definition.Members=$box.Members
     $null=Set-Layout $box
     [int]$number=$shell.DefinitionCount
@@ -48825,6 +49509,15 @@ function Test-Known{
         }
         $at=$at.Next
     }
+    # A class of the prompt says it in its table alone.
+    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
+        [ScriptNode[]]$slots=$shell.Definitions[$i].Slots
+        if($null -eq $slots -or $null -eq $definition.Slots){continue}
+        for([int]$k=0;$k -lt $slots.Length -and $k -lt $definition.Slots.Length;$k++){
+            if($null -eq $slots[$k] -or $null -eq $definition.Slots[$k]){continue}
+            if($slots[$k].Value -eq $method.Value){return $true}
+        }
+    }
     return $false
 }
 function Set-BelowFault{
@@ -49565,6 +50258,20 @@ function Add-Throw{
         $null=Add-Step $draft 'jmp' 0 0 0L 5 $object
         return 1
     }
+    if($draft.Fault.Length -eq 0 -and $null -ne $draft.Shell.Failure -and $null -ne $draft.Shell.Boxes -and ((Test-Object $type) -or (Test-Derived $type $draft.Shell.Failure))){
+        # An exception of .NET, or of a class that builds on one, is thrown as it is.
+        [int]$level=$draft.Depth
+        [int]$other=New-Label $draft
+        [int]$kept=Keep-Value $draft
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $other
+        if(Test-Object $type){$null=Add-Of $draft $node $draft.Shell.Failure $other}
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 17 $node)
+        $null=Add-Step $draft 'label' 0 0 0L 4 $other
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
+        $draft.Depth=$level
+    }
     $null=Convert-Kind $draft $node $type (New-Type ([ScriptTypeReferenceKind]::Text)) 'shown'
     if($draft.Fault.Length -ne 0){return 1}
     [int]$leave=Add-Exit $draft 14 $node
@@ -49611,10 +50318,46 @@ function Add-Message{
     return New-Type ([ScriptTypeReferenceKind]::Text)
 }
 
+function Add-Error{
+    # $_.Exception at the prompt: the exception that was thrown. A text or a check that failed becomes one here, and stays it.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptShell]$shell=$draft.Shell
+    if($shell.ErrorPlace -eq 0){if((Invoke-Opener $shell (-5)) -eq 0){return Set-DraftFault $draft $node 'Exceptions come with the core library of .NET, which is not here.'}}
+    [int]$level=$draft.Depth
+    [int]$text=New-Label $draft
+    [int]$have=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $draft.Caught
+    $null=Add-Step $draft 'movimm32' 1 0 17L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $done
+    $null=Add-Step $draft 'movimm32' 1 0 14L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $text
+    [int]$reason=Keep-Value $draft
+    $null=Add-Enter $draft $node ($shell.RaisePlace-1) $reason 1
+    $draft.Depth=$level
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $have
+    $null=Add-Step $draft 'label' 0 0 0L 4 $text
+    $null=Add-Message $draft $node
+    [int]$says=Keep-Value $draft
+    $null=Add-Enter $draft $node ($shell.ErrorPlace-1) $says 1
+    $draft.Depth=$level
+    $null=Add-Step $draft 'label' 0 0 0L 4 $have
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($draft.Caught+1)
+    $null=Add-Constant $draft 0 17L
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $draft.Caught
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($draft.Caught+1)
+    return New-ClrType 'object'
+}
 function Add-Caught{
     # $_.Exception in a catch: what was thrown. A text or a failed check becomes an exception here, as PowerShell makes one of it.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -ne $draft.Shell.Boxes){return Add-Error $draft $node}
     if($null -eq $draft.Shell.Sources){return Set-DraftFault $draft $node 'An exception belongs in a program that Save-Program compiles.'}
     [int]$base=$draft.Depth
     [int]$other=New-Label $draft
@@ -49718,10 +50461,21 @@ function Find-Cell{
     # The member of a class that belongs to no object, or nothing with a fault.
     [OutputType([ScriptNode])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
-    [ScriptNode]$cell=(Get-Definition $draft.Shell $node.Type).Cells
-    while($null -ne $cell){
-        if($cell.Name -eq $node.Name){return $cell}
-        $cell=$cell.Next
+    [ScriptDefinition]$holds=Get-Definition $draft.Shell $node.Type
+    [bool]$own=$true
+    while($null -ne $holds){
+        [ScriptNode]$cell=$holds.Cells
+        while($null -ne $cell){
+            if($cell.Name -eq $node.Name){
+                # The class above that has it is the one that begins.
+                if(-not $own){$node.Type=$holds.Type}
+                return $cell
+            }
+            $cell=$cell.Next
+        }
+        $own=$false
+        if($null -eq $holds.Above){break}
+        $holds=Get-Definition $draft.Shell $holds.Above
     }
     $null=Set-DraftFault $draft $node ((Get-TypeWord $node.Type)+' has no static member '+$node.Name+' here.')
     return $null
@@ -52225,6 +52979,7 @@ function Add-Binary{
         if($name -ceq 'format'){return Add-Format $draft $node}
     }
     if($name -ceq 'is' -or $name -ceq 'isnot'){return Add-Isa $draft $node}
+    if($name -ceq 'as'){return Add-As $draft $node}
     if($name -ceq 'contains' -or $name -ceq 'notcontains' -or $name -ceq 'ccontains' -or $name -ceq 'cnotcontains'){
         if($null -eq $draft.Shell.Boxes){return Set-DraftFault $draft $node 'This operator belongs at the prompt for now.'}
         return Add-Among $draft $node $false
@@ -53288,7 +54043,7 @@ function Add-EnumCall{
     if((Test-Word $call.Name 'HasFlag') -and $count -eq 1){
         [int]$kept=Keep-Value $draft
         [ScriptTypeReference]$asked=Add-Expression $draft $call.Second.First
-        if($draft.Fault.Length -eq 0 -and -not (Test-SameType $asked $type)){$null=Set-DraftFault $draft $node ('HasFlag asks about a value of '+(Get-TypeWord $type)+'.')}
+        if($draft.Fault.Length -eq 0){$null=Convert-Given $draft $node $asked $type}
         $draft.Depth=$kept
         if($draft.Fault.Length -ne 0){return $null}
         $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $kept
@@ -53677,7 +54432,9 @@ function Add-Invoke{
     }
     if($null -ne $definition.Key -and $call.Form -ceq 'Invoke' -and ((Test-Word $name 'TryGetValue') -or ((Test-Word $name 'Remove') -and (Get-Count $call.Second) -eq 2))){return Add-TryGet $draft $node $call $holder ($draft.Depth-1)}
     [int]$count=Get-Count $call.Second
-    if($kind -ceq 'Method'){if(Test-Below $draft $call.First $holder $name $count){$null=Set-BelowFault $draft $node $holder $name;return $null}}
+    [bool]$straight=Test-FromAbove $draft $call
+    if($straight){$plain=$true}
+    if($kind -ceq 'Method' -and -not $straight){if(Test-Below $draft $call.First $holder $name $count){$null=Set-BelowFault $draft $node $holder $name;return $null}}
     [ScriptNode]$method=Find-Method $definition $kind $name $count
     # What goes through a collection may be there for the interface alone.
     [bool]$walks=$null -ne $method -and $count -eq 0 -and ((Test-Word $name 'MoveNext') -or (Test-Word $name 'GetEnumerator') -or (Test-Word $name 'get_Current'))
@@ -53740,6 +54497,7 @@ function Add-Invoke{
         $null=Add-Object $draft $node $callee.Return
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$until)
     }
+    if($straight -and $callee.Straight -ne 0){$place=$callee.Straight-1}
     if($callee.Slot -ne 0 -and -not $plain){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
     $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return $callee.ParameterTypes $until
@@ -53870,6 +54628,7 @@ function Open-Method{
         $null=Add-Name $draft $name $function.ParameterTypes[$i] ($i+1)
     }
     if(-not ($method.Form -ceq 'Method') -and -not $definition.Lazy){$null=Add-Begin $draft $definition}
+    if($null -ne $method.Third){if($method.Third.Form -ceq 'Starts'){$null=Add-Statements $draft $definition.Starts}}
     if($method.Form -ceq 'Maker'){
         $draft.Maker=$true
         [ScriptNode]$self=New-Node 'Variable' $method.From $method.Size
@@ -55585,20 +56344,92 @@ function Get-TypeScriptAnswer{
 }
 
 function Add-Choice{
-    # One value or the other, both of one type. Only the one that is chosen is worked out.
+    # One value or the other. Only the one that is chosen is worked out. Two of different types are an object from here on.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [int]$other=New-Label $draft
-    [int]$done=New-Label $draft
+    [int]$first=New-Label $draft
     $null=Add-Condition $draft $node.First $other
+    [int]$level=$draft.Depth
     [ScriptTypeReference]$type=Add-Expression $draft $node.Second
-    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $first
+    $draft.Depth=$level
     $null=Add-Step $draft 'label' 0 0 0L 4 $other
     [ScriptTypeReference]$second=Add-Expression $draft $node.Third
+    $draft.Depth=$level
     if($draft.Fault.Length -ne 0){return $null}
-    if(-not (Test-SameType $type $second)){return Set-DraftFault $draft $node 'Both values are of one type here.'}
+    return Join-Values $draft $node $type $second $first
+}
+function Join-Values{
+    # Two ways meet here, each with its value in rax: the one that just ended, and one that jumps to a label. The answer is the type of both.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$jumps,[ScriptTypeReference]$here,[int]$label)
+    if(Test-SameType $jumps $here){$null=Add-Step $draft 'label' 0 0 0L 4 $label;return $here}
+    if($null -eq $draft.Shell.Boxes){return Set-DraftFault $draft $node 'Both values are of one type here.'}
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    [int]$done=New-Label $draft
+    $null=Convert-Kind $draft $node $here $object ''
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $label
+    $null=Convert-Kind $draft $node $jumps $object ''
     $null=Add-Step $draft 'label' 0 0 0L 4 $done
-    return $type
+    return $object
+}
+function Add-Coalesce{
+    # a ?? b
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$level=$draft.Depth
+    [ScriptTypeReference]$type=$null
+    if($node.First.Form -ceq 'Variable' -and $null -ne $draft.Shell.Boxes){
+        # A variable that has no value is nothing.
+        [ScriptNode]$object=New-Node 'Cast' $node.First.From $node.First.Size
+        $object.Type=New-ClrType 'object';$object.First=$node.First
+        if($null -eq (Get-Peek $draft $node.First)){return $null}
+        if(Test-Object (Get-Peek $draft $node.First)){$type=Add-Expression $draft $object}
+    }
+    if($null -eq $type){$type=Add-Expression $draft $node.First}
+    if($draft.Fault.Length -ne 0){return $null}
+    if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){return Add-Expression $draft $node.Second}
+    if(-not (Test-Reference $type) -and -not (Test-Object $type)){return $type}
+    if(Test-Object $type){$null=Add-Settle $draft}
+    [int]$there=New-Label $draft
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $there
+    $draft.Depth=$level
+    [ScriptTypeReference]$second=Add-Expression $draft $node.Second
+    $draft.Depth=$level
+    if($draft.Fault.Length -ne 0){return $null}
+    return Join-Values $draft $node $type $second $there
+}
+function Add-As{
+    # a -as [type]: what it becomes, or nothing where it cannot.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -eq $draft.Shell.Boxes -or -not ($node.Second.Form -ceq 'TypeValue')){return Set-DraftFault $draft $node.Second 'A type in brackets belongs behind -as.'}
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    [int]$level=$draft.Depth
+    [ScriptNode]$cast=New-Node 'Cast' $node.From $node.Size
+    $cast.Type=$node.Second.Type
+    $cast.First=New-Held $draft $node.First (Add-Expression $draft $node.First)
+    if($draft.Fault.Length -ne 0){return $null}
+    [int]$kept=Keep-Value $draft
+    [int]$label=New-Label $draft
+    [int]$past=New-Label $draft
+    [ScriptGuard]$guard=Add-Guard $draft $label $null
+    $null=Convert-Kind $draft $node (Add-Expression $draft $cast) $object ''
+    $draft.Guard=$guard.Outer
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $kept
+    $null=Add-Unguard $draft $guard
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $past
+    $null=Add-Arrival $draft $guard $label
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $kept
+    $null=Add-Step $draft 'label' 0 0 0L 4 $past
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
+    $draft.Depth=$level
+    return $object
 }
 
 function Add-SameObject{
@@ -55702,7 +56533,16 @@ function Add-Call{
             if($filled[$i] -ne 0 -or ($null -eq $callee.Defaults[$i] -and $null -eq $shell.Boxes)){continue}
             # What is left out is what the function says, or nothing, as the type of its place has it.
             [ScriptNode]$left=New-Node 'None' $node.From $node.Size
-            if($null -ne $callee.Defaults[$i]){$left.Form=$callee.Defaults[$i].Form;$left.Name=$callee.Defaults[$i].Name;$left.Type=$callee.Defaults[$i].Type;$left.Value=$callee.Defaults[$i].Value}
+            if($null -ne $callee.Defaults[$i]){if($callee.Defaults[$i].Form -ceq 'Worked out'){
+                $left.Form='Call';$left.Name=$callee.Defaults[$i].Name
+                [ScriptNode]$giving=$null
+                for([int]$k=0;$k -lt $i;$k++){
+                    [ScriptNode]$earlier=New-Node 'Held' $node.From $node.Size
+                    $earlier.Type=$callee.ParameterTypes[$k];$earlier.Value=[long]($base+$k)
+                    $giving=New-Argument $giving $earlier
+                    if($k -eq 0){$left.First=$giving}
+                }
+            }else{$left.Form=$callee.Defaults[$i].Form;$left.Name=$callee.Defaults[$i].Name;$left.Type=$callee.Defaults[$i].Type;$left.Value=$callee.Defaults[$i].Value}}
             $null=Convert-Given $draft $node (Add-Expression $draft $left) $callee.ParameterTypes[$i]
             $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)
             $filled[$i]=1
@@ -55842,13 +56682,13 @@ function Test-Walker{
     # Whether objects of this class are what goes through a collection.
     [OutputType([bool])]
     param([ScriptDefinition]$definition)
-    return $definition.Taken -ne 0 -and $null -ne (Find-Method $definition 'Method' 'MoveNext' 0) -and $null -ne (Find-Method $definition 'Method' 'get_Current' 0) -and $null -eq (Find-Method $definition 'Method' 'GetEnumerator' 0)
+    return ($definition.Taken -ne 0 -or $null -ne $definition.Above) -and $null -ne (Find-Method $definition 'Method' 'MoveNext' 0) -and $null -ne (Find-Method $definition 'Method' 'get_Current' 0) -and $null -eq (Find-Method $definition 'Method' 'GetEnumerator' 0)
 }
 function Test-Walked{
     # Whether foreach and a pipeline go through the values of an object of this class. One with keys stays whole.
     [OutputType([bool])]
     param([ScriptDefinition]$definition)
-    if($definition.Taken -eq 0){return $false}
+    if($definition.Taken -eq 0 -and $null -eq $definition.Above){return $false}
     return ($null -ne (Find-Method $definition 'Method' 'GetEnumerator' 0) -and -not (Test-Keyed $definition)) -or (Test-Walker $definition)
 }
 function Add-Members{
@@ -55936,7 +56776,7 @@ function Test-Keyed{
     # Whether objects of this class are dictionaries, with values under keys. Some only say so as an interface.
     [OutputType([bool])]
     param([ScriptDefinition]$definition)
-    if($definition.Taken -eq 0 -or $null -eq (Find-Method $definition 'Method' 'get_Keys' 0) -or $null -eq (Find-Method $definition 'Method' 'get_Item' 1)){return $false}
+    if(($definition.Taken -eq 0 -and $null -eq $definition.Above) -or $null -eq (Find-Method $definition 'Method' 'get_Keys' 0) -or $null -eq (Find-Method $definition 'Method' 'get_Item' 1)){return $false}
     if($null -ne (Find-Method $definition 'Method' 'get_IsFixedSize' 0)){return $true}
     [ScriptNode]$at=$definition.Methods
     while($null -ne $at){if($at.Name.StartsWith('.System.Collections.IDictionary.',[StringComparison]::Ordinal)){return $true};$at=$at.Next}
@@ -56145,6 +56985,7 @@ function Add-Expression{
     }
     if($kind -ceq 'Binary'){return Add-Binary $draft $node}
     if($kind -ceq 'Choose'){return Add-Choice $draft $node}
+    if($kind -ceq 'Coalesce'){return Add-Coalesce $draft $node}
     if($kind -ceq 'Same'){return Add-SameObject $draft $node}
     if($kind -ceq 'Call'){return Add-Call $draft $node}
     if($kind -ceq 'Table'){return Add-Keyed $draft $node}
@@ -56618,6 +57459,34 @@ function Add-Result{
     $null=Add-Leaving $draft
     return 1
 }
+function Add-Above{
+    # The constructor of the class above, on the object that is being made.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptDefinition]$above=Get-Definition $draft.Shell $node.Type
+    if($null -eq (Find-Method $above 'Method' '..ctor' (-1))){
+        if($null -ne $node.Second){$null=Set-DraftFault $draft $node ($above.Name+' has no constructor that takes values.')}
+        return 0
+    }
+    [ScriptNode]$call=New-Node 'Invoke' $node.From $node.Size
+    $call.Name='..ctor';$call.Second=$node.Second
+    $call.First=New-Node 'Cast' $node.From $node.Size
+    $call.First.Type=$node.Type;$call.First.First=New-Mention 'this' $node.From $node.Size
+    [int]$level=$draft.Depth
+    $null=Add-Invoke $draft $call $call $null
+    $draft.Depth=$level
+    return 0
+}
+function Test-FromAbove{
+    # Whether ([Above]$this).Name() stands here: in a method of a class it means what the class above does, whatever replaced that.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[ScriptNode]$call)
+    if($null -eq $draft.Holder -or -not ($call.Form -ceq 'Invoke') -or $null -eq $call.First){return $false}
+    [ScriptNode]$cast=$call.First
+    if(-not ($cast.Form -ceq 'Cast') -or $null -eq $cast.First -or $null -eq $draft.Holder.Above){return $false}
+    if(-not ($cast.First.Form -ceq 'Variable') -or -not (Test-Word $cast.First.Name 'this')){return $false}
+    return -not (Test-SameType $cast.Type $draft.Holder.Type) -and (Test-Derived $draft.Holder.Type $cast.Type)
+}
 function Add-Statement{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -56630,6 +57499,7 @@ function Add-Statement{
     if($kind -ceq 'Cast' -and (Test-Void $node.Type)){$null=Add-Expression $draft $node.First;return 0}
     if($kind -ceq 'Assign'){$null=Add-Assignment $draft $node;return 0}
     if($kind -ceq 'Put'){return Add-Put $draft $node}
+    if($kind -ceq 'Above'){return Add-Above $draft $node}
     if($kind -ceq 'ForEach'){$null=Add-ForEach $draft $node;return 0}
     if($kind -ceq 'Try'){return Add-Try $draft $node}
     if($kind -ceq 'Raise'){return Add-Throw $draft $node}
@@ -56784,7 +57654,8 @@ function Add-Statement{
     if($draft.Line -and -not ($kind -ceq 'GiveBack')){
         $draft.Direct=Test-Leaving $draft $node
         [ScriptTypeReference]$left=Add-Expression $draft $node
-        return Add-Output $draft $node $left
+        $null=Add-Output $draft $node $left
+        return 0
     }
     # A method drops what a statement leaves, and a method that returns nothing leaves nothing anywhere.
     if($draft.Open -or $draft.Method -or $kind -ceq 'Invoke' -or $kind -ceq 'Shared' -or $kind -ceq 'Call' -or $kind -ceq 'Foreign' -or $kind -ceq 'Run'){
@@ -56874,38 +57745,69 @@ function Add-Restore{
     return Add-Step $draft 'pop' 3 0 0L 0 0
 }
 
+function Get-Reach{
+    # How a step uses its registers, by its name: one number for all steps that do it alike. See Get-Touched.
+    [OutputType([int])]
+    param([string]$op)
+    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return 3}
+    if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return 4}
+    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return 2}
+    # Nothing: a label, what moves the stack, and a turn of other threads, which leaves every register as it was. See Add-Round.
+    if($op -ceq 'label' -or $op -ceq 'cmp32-low' -or $op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 1}
+    if($op -ceq 'lea-data'){return 20}
+    if($op -ceq 'load64-base'){return 5}
+    if($op -ceq 'store64-base'){return 6}
+    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return 7}
+    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return 8}
+    if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return 9}
+    if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 10}
+    if($op.EndsWith('-cl',[StringComparison]::Ordinal)){return 11}
+    if($op.EndsWith('sd',[StringComparison]::Ordinal)){return 1}
+    if($op.EndsWith('-element',[StringComparison]::Ordinal)){if($op.StartsWith('store',[StringComparison]::Ordinal)){return 12};return 13}
+    if($op.StartsWith('load32-',[StringComparison]::Ordinal)){return 14}
+    if($op.StartsWith('idiv',[StringComparison]::Ordinal)){return 15}
+    if($op.StartsWith('rep-',[StringComparison]::Ordinal)){return 16}
+    if($op.StartsWith('call',[StringComparison]::Ordinal) -or $op -ceq 'syscall'){return 17}
+    if($op -ceq 'add64-base'){return 18}
+    # What is left works on two registers and leaves the result in the first.
+    return 19
+}
 function Get-Touched{
     # The registers that a step reads, and those it writes sixteen bits higher. The registers that others may change
     # during a call are written by it.
     [OutputType([int])]
     param([PscNativeInstruction]$step,[int]$place)
-    [string]$op=$step.Op
+    [int]$form=$step.Reach
+    if($form -eq 0){$form=Get-Reach $step.Op;$step.Reach=$form}
+    # A jump touches none, and only an address of data stands in the same kind of place.
+    if($place -eq 13 -or ($place -eq 5 -and $form -ne 20)){return 0}
     [int]$d=1 -shl $step.Dst
     [int]$s=1 -shl $step.Src
+    if($form -lt 5){
+        if($form -eq 2){return $s -bor ($d -shl 16)}
+        if($form -eq 3){return $d -shl 16}
+        if($form -eq 4){return $s}
+        return 0
+    }
+    if($form -eq 19){return $d -bor $s -bor ($d -shl 16)}
     [int]$b=1 -shl $step.Base
-    if($op -ceq 'label' -or ($place -eq 5) -and -not ($op -ceq 'lea-data')){return 0}
-    if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return $s -bor ($d -shl 16)}
-    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'lea-data' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return $d -shl 16}
-    if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return $s}
-    if($op -ceq 'load64-base'){return $b -bor ($d -shl 16)}
-    if($op -ceq 'store64-base'){return $b -bor $s}
-    if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return $d -bor $s}
-    if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return $d}
-    # A turn of other threads leaves every register as it was. See Add-Round.
-    if($op -ceq 'cmp32-low' -or $place -eq 13){return 0}
-    if($op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 0}
-    if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return $d -bor ($d -shl 16)}
-    if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 65537}
-    if($op.EndsWith('-cl',[StringComparison]::Ordinal)){return $d -bor 2 -bor ($d -shl 16)}
-    if($op.EndsWith('sd',[StringComparison]::Ordinal)){return 0}
-    if($op.EndsWith('-element',[StringComparison]::Ordinal)){if($op.StartsWith('store',[StringComparison]::Ordinal)){return 3 -bor $s};return 3 -bor ($d -shl 16)}
-    if($op.StartsWith('load32-',[StringComparison]::Ordinal)){return 1 -bor ($d -shl 16)}
-    if($op.StartsWith('idiv',[StringComparison]::Ordinal)){return 7 -bor (5 -shl 16)}
-    if($op.StartsWith('rep-',[StringComparison]::Ordinal)){return 195 -bor (194 -shl 16)}
-    if($op.StartsWith('call',[StringComparison]::Ordinal) -or $op -ceq 'syscall'){return 4039 -shl 16}
-    # What is left works on two registers and leaves the result in the first.
-    if($op -ceq 'add64-base'){return $d -bor $b -bor ($d -shl 16)}
-    return $d -bor $s -bor ($d -shl 16)
+    if($form -lt 11){
+        if($form -eq 5){return $b -bor ($d -shl 16)}
+        if($form -eq 6){return $b -bor $s}
+        if($form -eq 7){return $d -bor $s}
+        if($form -eq 8){return $d}
+        if($form -eq 9){return $d -bor ($d -shl 16)}
+        return 65537
+    }
+    if($form -eq 11){return $d -bor 2 -bor ($d -shl 16)}
+    if($form -eq 12){return 3 -bor $s}
+    if($form -eq 13){return 3 -bor ($d -shl 16)}
+    if($form -eq 14){return 1 -bor ($d -shl 16)}
+    if($form -eq 15){return 7 -bor (5 -shl 16)}
+    if($form -eq 16){return 195 -bor (194 -shl 16)}
+    if($form -eq 17){return 4039 -shl 16}
+    if($form -eq 18){return $d -bor $b -bor ($d -shl 16)}
+    return $d -shl 16
 }
 function Set-Later{
     # The registers that each step reads and writes, and those that a later one still needs.
@@ -56966,7 +57868,7 @@ function Skip-Step{
     # A step that is not needed any more.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$at)
-    $draft.Steps[$at].Op='label';$draft.Place[$at]=0;$draft.Target[$at]=0
+    $draft.Steps[$at].Op='label';$draft.Steps[$at].Reach=1;$draft.Place[$at]=0;$draft.Target[$at]=0
     return 0
 }
 
@@ -57029,7 +57931,7 @@ function Join-Tests{
         if($op.Length -eq 0){continue}
         # After a bare turn: jumping on nothing is jumping on not 1.
         if($bare){$op='jnz';if($zero){$op='jz'}}
-        $jump.Op=$op
+        $jump.Op=$op;$jump.Reach=0
         for([int]$n=$i;$n -lt $last;$n++){if($n -ne $test -or -not $bare){$null=Skip-Step $draft $n;$webs.Touched[$k+$n-$i]=0}}
     }
     return 0
@@ -57088,7 +57990,7 @@ function Set-Number{
     param([PscNativeInstruction]$step,[int]$from,[long]$number,[bool]$do)
     if($step.Src -ne $from -or $step.Dst -eq $from){return $false}
     if(-not (Test-Sum $step.Op) -and -not ($step.Op -ceq 'cmp64') -and -not ($step.Op -ceq 'cmp32')){return $false}
-    if($do){$step.Op=$step.Op+'-imm';$step.Imm=$number;$step.Src=0}
+    if($do){$step.Op=$step.Op+'-imm';$step.Reach=0;$step.Imm=$number;$step.Src=0}
     return $true
 }
 
@@ -57491,7 +58393,7 @@ function Set-Registers{
         if($i -ge $count){$i=$i-$count}
         [PscNativeInstruction]$step=$draft.Steps[$i]
         if($step.Op -ceq 'load64-stack'){$step.Src=$r}else{$step.Dst=$r;$step.Reg=$r}
-        $step.Op='mov64';$draft.Place[$i]=0;$draft.Target[$i]=0
+        $step.Op='mov64';$step.Reach=2;$draft.Place[$i]=0;$draft.Target[$i]=0
     }
     $null=Set-Later $draft $first $webs
     $null=Join-Tests $draft $first $webs
@@ -57517,7 +58419,7 @@ function Add-Holds{
             [int]$at=$holds+$n
             if($turn -eq 1){$at=$leaves-3+$n}
             [PscNativeInstruction]$step=$draft.Steps[$at]
-            $step.Op='store64-stack'
+            $step.Op='store64-stack';$step.Reach=0
             if($turn -eq 1){$step.Op='load64-stack'}
             $step.Dst=$pool[$n];$step.Src=$pool[$n];$step.Reg=$pool[$n]
             $draft.Place[$at]=2;$draft.Target[$at]=$draft.Kept
@@ -61140,12 +62042,51 @@ function Remove-Seat{
     if($shell.FunctionCount -eq $place+1){$shell.FunctionCount=$place}
     return 1
 }
+function Test-Constant{
+    # Whether whoever calls a function can give this in place of a value that is left out.
+    [OutputType([bool])]
+    param([ScriptNode]$node)
+    return $node.Form -ceq 'Number' -or $node.Form -ceq 'Text' -or $node.Form -ceq 'None' -or $node.Form -ceq 'Worked out'
+}
+function Add-Defaults{
+    # A value that a parameter has when it is left out may be anything. Then a function of its own works it out, from the parameters that
+    # stand before it and from what whoever calls sees, as in PowerShell. Nobody can write its name.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
+    [ScriptNode]$parameter=$node.First
+    for([int]$at=0;$null -ne $parameter;$at++){
+        if($null -ne $parameter.First){if(-not (Test-Constant $parameter.First)){
+            if($null -eq $shell.Boxes){$null=Write-Fault 'This value is a number or a text that stands here as it is, for now.' $text $parameter.First.From $parameter.First.Size;return 0}
+            [ScriptNode]$works=New-Node 'Function' $parameter.First.From $parameter.First.Size
+            $works.Name='#'+$node.Name+'.'+$parameter.Name+'.'+(Get-NumberText ([long]$shell.FunctionCount));$works.Value=1L
+            [ScriptNode]$last=$null
+            [ScriptNode]$before=$node.First
+            for([int]$i=0;$i -lt $at;$i++){
+                [ScriptNode]$copy=New-Node 'Parameter' $before.From $before.Size
+                $copy.Name=$before.Name;$copy.Type=$before.Type
+                if($null -eq $last){$works.First=$copy}else{$last.Next=$copy}
+                $last=$copy
+                $before=$before.Next
+            }
+            $works.Second=New-Node 'GiveBack' $parameter.First.From $parameter.First.Size
+            # An array comes back whole.
+            $works.Second.Name='whole';$works.Second.First=$parameter.First
+            if((Add-Function $shell $text $works) -eq 0){return 0}
+            [ScriptNode]$known=New-Node 'Worked out' $parameter.First.From $parameter.First.Size
+            $known.Name=$works.Name;$known.Value=[long]$at
+            $parameter.First=$known
+        }}
+        $parameter=$parameter.Next
+    }
+    return 1
+}
 function Add-Function{
     # Compile a definition and give it a place. A later definition of the same name takes over from the earlier one:
     # its callers keep their code and are led on.
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
     if($node.Name -eq 'Save-Program' -or $node.Name -eq 'Write-Host' -or $node.Name -eq 'Save-Function'){[Console]::WriteLine($node.Name+' is built in.');return 0}
+    if((Add-Defaults $shell $text $node) -eq 0){return 0}
     [ScriptDraft]$draft=New-Draft $shell $false
     # What else is compiled on the way stands somewhere else.
     $draft.Outer=$shell.Outer;$draft.Way=$shell.Way
@@ -61259,26 +62200,188 @@ function Add-Body{
     $function.At=$at;$function.Bytes=$code.Length
     return 1
 }
+function Set-Cells{
+    # The static members of a class of the prompt get their places. They stay there for as long as the prompt.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    [int]$count=Get-Count $definition.Cells
+    if($count -eq 0){return 0}
+    $definition.Shared=[long[]]::new($count)
+    [long]$start=(Get-Place $shell $definition.Shared)+16L
+    [ScriptNode[]]$cells=Get-Turned $definition.Cells
+    for([int]$i=0;$i -lt $count;$i++){
+        $cells[$i].Form='Far'
+        $cells[$i].Value=$start+8L*$i
+        # A value of several members has room of its own.
+        if(Test-Struct $cells[$i].Type){$cells[$i].Value=(Get-Place $shell ([long[]]::new((Get-Longs $cells[$i].Type))))+16L}
+    }
+    return $count
+}
+function Get-Straight{
+    # Where the code of a method stands that no class below changes.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptNode]$method)
+    [ScriptFunction]$function=$shell.Functions[[int]$method.Value]
+    if($function.Straight -ne 0){$function=$shell.Functions[$function.Straight-1]}
+    return $shell.Space+[long]$function.At
+}
+function Add-Makings{
+    # A class that another one builds on: each of its constructors once more, as a method that works on an object that is there already.
+    # In a class of an assembly each has such a method from the start, and its name is the same.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    if($definition.Taken -ne 0 -or $null -ne (Find-Method $definition 'Method' '..ctor' (-1))){return $true}
+    [ScriptNode]$own=$definition.Methods
+    [ScriptNode]$first=$null
+    [ScriptNode]$last=$null
+    [string]$source=''
+    [int]$base=0
+    [ScriptNode]$method=$own
+    while($null -ne $method){
+        if($method.Form -ceq 'Maker'){
+            $source=$shell.Functions[[int]$method.Value].Source;$base=$shell.Functions[[int]$method.Value].Base
+            [ScriptNode]$making=New-Node 'Method' $method.From $method.Size
+            $making.Name='..ctor';$making.Type=New-Type ([ScriptTypeReferenceKind]::NoValue);$making.First=$method.First
+            # The values that members start with come first, then what the constructor says.
+            $making.Second=$method.Second;$making.Third=New-Node 'Starts' $method.From $method.Size
+            if($null -eq $first){$first=$making}else{$last.Next=$making}
+            $last=$making
+        }
+        $method=$method.Next
+    }
+    if($null -eq $first){return $true}
+    $definition.Methods=$first
+    [int]$from=$shell.FunctionCount
+    [int]$count=Add-Contracts $shell $definition $source '' $base
+    if($count -lt 0){return $false}
+    # Each statement may use what the class has.
+    $method=$own
+    if($null -ne $method){while($null -ne $method.Next){$method=$method.Next};$method.Next=$first;$definition.Methods=$own}
+    $null=Set-Operations $definition
+    for([int]$place=$from;$place -lt $from+$count;$place++){if(-not (Add-Compiled $shell $definition $place)){return $false}}
+    return $true
+}
+function Add-Compiled{
+    # The code of one method of a class of the prompt, which has its place already.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition,[int]$place)
+    [ScriptFunction]$one=$shell.Functions[$place]
+    [ScriptDraft]$draft=New-Draft $shell $false
+    while($true){
+        $draft.OwnPlace=$place
+        $null=Add-Method $draft $definition $one
+        # As in a function, each round lets one more variable hold anything.
+        if($draft.Loosen.Length -eq 0){break}
+        $draft=Get-Looser $shell $draft
+    }
+    if($draft.Fault.Length -ne 0){$null=Write-Fault $draft.Fault $one.Source $draft.FaultAt $draft.FaultSize;return $false}
+    if((Add-Body $shell $draft $one) -eq 0){[Console]::WriteLine('There is no room for more code.');return $false}
+    return $true
+}
+function Open-Replaced{
+    # A class below replaces a method of the prompt for the first time. Whoever called it before has its code by its place, so that code
+    # becomes a jump to the method that the object has. What it did gets a place of its own, for the classes that keep it and for
+    # ([Above]$this).Name(). Until then a call costs no more than one of a function.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptNode]$method,[int]$slot)
+    [int]$place=[int]$method.Value
+    [ScriptFunction]$function=$shell.Functions[$place]
+    if($function.Slot -ne 0){return $true}
+    [ScriptDefinition]$holder=$null
+    for([int]$i=0;$i -lt $shell.DefinitionCount -and $null -eq $holder;$i++){
+        [ScriptNode]$one=$shell.Definitions[$i].Methods
+        if($null -eq $shell.Definitions[$i].Slots){continue}
+        while($null -ne $one){if([object]::ReferenceEquals($one,$method)){$holder=$shell.Definitions[$i]};$one=$one.Next}
+    }
+    if($null -eq $holder -or $shell.FunctionCount+1 -gt $shell.Functions.Length){[Console]::WriteLine('There is no room for more code.');return $false}
+    $function.Slot=$slot+1
+    [ScriptFunction]$straight=[ScriptFunction]::new()
+    $straight.Name=$function.Name;$straight.Return=$function.Return;$straight.Text=$function.Text;$straight.Objects=$true;$straight.Method=$method
+    $straight.Source=$function.Source;$straight.Base=$function.Base;$straight.Fills=$function.Fills
+    $straight.Parameters=$function.Parameters;$straight.ParameterTypes=$function.ParameterTypes;$straight.Calls=[int[]]::new(0)
+    $straight.At=$shell.Used
+    $shell.Used=$shell.Used+16
+    [int]$at=$shell.FunctionCount
+    $shell.Functions[$at]=$straight
+    $shell.FunctionCount=$at+1
+    if(-not (Add-Compiled $shell $holder $at)){return $false}
+    $function.Straight=$at+1
+    [long]$address=Get-Straight $shell $method
+    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
+        [ScriptNode[]]$slots=$shell.Definitions[$i].Slots
+        if($null -eq $slots -or $shell.Tables[$i] -eq 0L){continue}
+        if($slot -lt $slots.Length){if([object]::ReferenceEquals($slots[$slot],$method)){$null=Write-PscNativeLong ($shell.Tables[$i]+16L+8L*$slot) $address}}
+    }
+    # The object stands behind the address that this returns to.
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $null=Add-Step $draft 'load64-stack' 0 0 8L 0 0
+    $null=Add-ByClass $draft (Get-Place $shell $shell.Tables)
+    $null=Add-Constant $draft 1 (16L+8L*$slot)
+    $null=Add-Step $draft 'add64' 0 1 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 0 0 0
+    $null=Add-Step $draft 'jmp-reg' 0 0 0L 0 0
+    [int]$way=Add-Piece $shell $draft
+    [PscNativeInstruction]$lead=[PscNativeInstruction]::new()
+    $lead.Op='jmp'
+    $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $function.At ([PscNativeEncoding]::X64($lead,[long]($way-$function.At-5)))
+    return $true
+}
+function Add-Replacing{
+    # A place in the table for each method of a class of the prompt. One that replaces another takes the place that has. A class that
+    # nothing builds on and that builds on nothing has no table.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition,[ScriptDefinition]$above)
+    [int]$count=1
+    if($null -ne $above){$count=$above.Slots.Length}
+    [ScriptNode[]]$slots=[ScriptNode[]]::new($count+(Get-Count $definition.Methods))
+    if($null -ne $above){for([int]$i=0;$i -lt $count;$i++){$slots[$i]=$above.Slots[$i]}}
+    [ScriptNode]$method=$definition.Methods
+    while($null -ne $method){
+        if($method.Form -ceq 'Method' -and [int]$method.Name[0] -ne 46){
+            [int]$at=-1
+            if($null -ne $above){$at=Find-Slot $above $method}
+            if($at -lt 0 -and $method.Name -eq 'ToString' -and $null -eq $method.First -and (Test-Type $method.Type ([ScriptTypeReferenceKind]::Text))){$at=0}
+            if($at -lt 0){$at=$count;$count=$count+1}
+            elseif($null -ne $slots[$at]){if(-not (Open-Replaced $shell $slots[$at] $at)){return $false}}
+            $slots[$at]=$method
+        }
+        $method=$method.Next
+    }
+    $definition.Slots=[ScriptNode[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$definition.Slots[$i]=$slots[$i]}
+    return $true
+}
+function Open-Above{
+    # The class that a new class of the prompt builds on, ready for that, or nothing when it cannot be.
+    [OutputType([ScriptDefinition])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    [ScriptDefinition]$above=Get-Definition $shell $definition.Above
+    if($null -eq $above.Slots){
+        if(-not (Add-Replacing $shell $above $null)){return $null}
+        if((Add-Inherited $shell $above) -eq 0){return $null}
+    }
+    if(-not (Add-Makings $shell $above)){return $null}
+    return $above
+}
 function Add-Class{
     # Compile the methods of a class. They may call each other, so each has a place, and a jump there, before any has code.
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
     [ScriptDefinition]$definition=$shell.Definitions[[int]$node.Value]
+    $null=Set-Cells $shell $definition
+    if($null -ne $definition.Above){
+        # What it builds on gets ready first, since that takes places of its own.
+        [ScriptDefinition]$above=Open-Above $shell $definition
+        if($null -eq $above){$definition.Name='';return 0}
+        if(-not (Add-Replacing $shell $definition $above)){$definition.Name='';return 0}
+    }
     [int]$first=$shell.FunctionCount
     [int]$used=$shell.Used
     [int]$count=Add-Contracts $shell $definition $text (Get-Part $text $node.From $node.Size) $node.From
     if($count -lt 0){return 0}
+    if($null -ne $definition.Above){if((Add-Inherited $shell $definition) -eq 0){$definition.Name='';return 0}}
     for([int]$place=$first;$place -lt $first+$count;$place++){
-        [ScriptFunction]$one=$shell.Functions[$place]
-        [ScriptDraft]$draft=New-Draft $shell $false
-        $draft.OwnPlace=$place
-        $null=Add-Method $draft $definition $one
-        if($draft.Fault.Length -ne 0){
-            $null=Write-Fault $draft.Fault $text $draft.FaultAt $draft.FaultSize
-            $definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used
-            return 0
-        }
-        if((Add-Body $shell $draft $one) -eq 0){[Console]::WriteLine('There is no room for more code.');$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
+        if(-not (Add-Compiled $shell $definition $place)){$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
     }
     if(-not $shell.Quiet){[Console]::WriteLine((Get-Outline $shell $definition))}
     return 1
@@ -61617,6 +62720,8 @@ function Get-Outline{
     [ScriptNode]$method=$definition.Methods
     while($null -ne $method){
         if([int]$method.Name[0] -eq 46){$method=$method.Next;continue}
+        # What comes from the class above is shown there.
+        if($null -ne $definition.Above){if(-not (Test-Front $shell.Functions[[int]$method.Value].Name ($definition.Name+'.'))){break}}
         if([int]$text[$text.Length-2] -ne 123){$text=$text+'; '}
         if($method.Form -ceq 'Shared'){$text=$text+'static '}
         if($method.Form -ceq 'Maker'){$text=$text+$definition.Name}else{$text=$text+'['+(Get-TypeWord $method.Type)+'] '+$method.Name}
@@ -68776,6 +69881,20 @@ function Invoke-FarService{
         $answer[0]=1L
         return 1
     }
+    if($ask[0] -eq -5L){
+        $shell.Stay=1
+        if($null -eq $shell.Failure){[ScriptAssembly]$core=Find-Core $shell;if($null -ne $core){$null=Find-Taken $core (Find-NamedRow $core 'System.Exception')}}
+        if($null -eq $shell.Failure){return 0}
+        [ScriptDefinition]$failure=Get-Definition $shell $shell.Failure
+        [ScriptNode]$maker=$failure.Methods
+        while($null -ne $maker){
+            if($maker.Form -ceq 'Maker' -and $null -ne $maker.First){if($null -eq $maker.First.Next -and (Test-Type $maker.First.Type ([ScriptTypeReferenceKind]::Text))){$shell.ErrorPlace=[int]$maker.Value+1}}
+            $maker=$maker.Next
+        }
+        $shell.RaisePlace=(Get-Raiser $shell)+1
+        if($shell.ErrorPlace -ne 0 -and $shell.RaisePlace -ne 0){$answer[0]=1L}
+        return 1
+    }
     if($ask[0] -eq -2L){
         if(Find-Reach $shell $shell.Reach){$answer[0]=1L}
         $shell.Stay=1
@@ -70666,7 +71785,7 @@ function Add-Inherited{
     [int]$number=Get-Number $shell $definition
     [long[]]$table=[long[]]::new($definition.Slots.Length)
     for([int]$i=0;$i -lt $table.Length;$i++){
-        if($null -ne $definition.Slots[$i]){$table[$i]=$shell.Space+[long]$shell.Functions[[int]$definition.Slots[$i].Value].At}
+        if($null -ne $definition.Slots[$i]){$table[$i]=Get-Straight $shell $definition.Slots[$i]}
     }
     if($table[0] -eq 0L){
         # No class above has a ToString of its own. Then an object says the name of its class.
@@ -70697,7 +71816,7 @@ function Add-Inherited{
     while($null -ne $method){
         [ScriptNode]$here=$method
         $method=$method.Next
-        if($here.Form -ceq 'Maker' -or $here.Name -ceq '.cctor'){continue}
+        if($here.Form -ceq 'Maker' -or $here.Name -ceq '.cctor' -or ($definition.Taken -eq 0 -and $here.Name -ceq '..ctor')){continue}
         [bool]$own=$false
         [ScriptNode]$at=$definition.Methods
         while($null -ne $at -and $null -ne $end){
@@ -73292,7 +74411,7 @@ function Close-Shelf{
     while(-not $ends){
         # The array ends where it goes into its variable.
         $ends=$draft.Place[$at] -eq 1
-        $draft.Steps[$at].Op='label';$draft.Place[$at]=0;$draft.Target[$at]=0
+        $draft.Steps[$at].Op='label';$draft.Steps[$at].Reach=1;$draft.Place[$at]=0;$draft.Target[$at]=0
         $at++
     }
     return 0
@@ -73724,6 +74843,7 @@ function Get-TypeSays{
                 if($value){$above='System.ValueType'}
                 if(Test-Enum $type){$above='System.Enum'}
                 if(-not $value){$class=Get-ItsTaken $shell $type;if($null -ne $class){$class=$class.Above}}
+                if($null -eq $class -and (Test-Definition $type)){[ScriptDefinition]$typed=Get-Definition $shell $type;if($null -ne $typed.Above){return New-LooseType $shell $typed.Above}}
             }
             if($above.Length -ne 0){[ScriptAssembly]$core=Find-Core $shell;$class=Find-Taken $core (Find-NamedRow $core $above)}
             if($null -ne $class){$over=$class.Definition.Type}
@@ -76843,6 +77963,7 @@ function Invoke-Text{
         [ScriptNode]$node=Read-Line $reader
         if($reader.Fault.Length -ne 0){break}
         $last.Next=$node;$last=$node
+        while($null -ne $last.Next){$last=$last.Next}
     }
     if($reader.Fault.Length -ne 0){
         if($reader.Open -eq 1){return 0}
@@ -76856,9 +77977,10 @@ function Invoke-Text{
     if($shell.DefinitionCount -ne $defined){$shell.Stay=1}
     [ScriptNode]$at=$first.Next
     while($null -ne $at){
-        if($at.Form -ceq 'Class' -or $at.Form -ceq 'Function'){$shell.Stay=1}
+        if($at.Form -ceq 'Class' -or $at.Form -ceq 'Function' -or $at.Form -ceq 'Enum'){$shell.Stay=1}
         if($at.Form -ceq 'Class'){if((Add-Class $shell $text $at) -eq 0){return 1}}
         elseif($at.Form -ceq 'Function'){$null=Add-Function $shell $text $at}
+        elseif($at.Form -ceq 'Enum'){$null=Add-Enum $shell $at}
         else{
             if($at.Form -ceq 'Ask'){if($at.Name.Length -eq 0){$null=Show-Functions $shell}else{$null=Show-Function $shell $at.Name}}
             elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Save-Program'){$null=Save-Program $text $at}
@@ -78020,7 +79142,410 @@ function Write-PscAcquiredCil([PscCilMethod] $Body,[Reflection.Emit.MethodBuilde
     }
 }
 
-function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[string[]] $MethodNames,[string] $OutputPath,[bool] $Deterministic,[switch]$Ir,[switch]$Analyze,[switch]$NativeLeaf,[switch]$BorrowedCell,[switch]$MetadataOnly,[string]$EntryPoint) {
+# A loop over arrays, read out of a method's IR: what each pass stores, as values that are the same calculation for every index.
+# What a value is, or the operation that makes it. Goes is the test at the head of the loop; Carried is what an earlier pass left.
+enum PscVectorKind { Number; Array; Length; Scalar; Index; Element; Carried; Goes; Add; Sub; Mul; And; Or; Xor; Shl; Shr; Min; Max; Clt; Cgt; Ceq }
+class PscVectorValue {
+    [PscVectorKind]$Kind
+    # Every value it can take lies between these.
+    [long]$Low
+    [long]$High
+    # The parameter behind an array, length, scalar or element; the local behind a carried value.
+    [int]$Place
+    [PscVectorValue[]]$Inputs=[PscVectorValue[]]::new(0)
+    [int]$Id
+}
+class PscVectorLoop {
+    [string]$Name
+    [type[]]$Parameters
+    [Collections.Generic.List[PscVectorValue]]$Values=[Collections.Generic.List[PscVectorValue]]::new()
+    [Collections.Generic.Dictionary[string,PscVectorValue]]$Known=[Collections.Generic.Dictionary[string,PscVectorValue]]::new([StringComparer]::Ordinal)
+    # How often the loop runs: a length, a scalar parameter or a number.
+    [PscVectorValue]$Count
+    [Collections.Generic.List[int]]$StoreTo=[Collections.Generic.List[int]]::new()
+    [Collections.Generic.List[PscVectorValue]]$Stored=[Collections.Generic.List[PscVectorValue]]::new()
+}
+function New-PscVectorValue([PscVectorLoop]$Loop,[PscVectorKind]$Kind,[long]$Low,[long]$High,[int]$Place=-1,[AllowEmptyCollection()][PscVectorValue[]]$Inputs=@()) {
+    $key="$Kind $Low $High $Place";foreach($one in $Inputs){$key+=" $($one.Id)"}
+    if($Loop.Known.ContainsKey($key)){return $Loop.Known[$key]}
+    $value=[PscVectorValue]::new();$value.Kind=$Kind;$value.Low=$Low;$value.High=$High;$value.Place=$Place;$value.Inputs=$Inputs;$value.Id=$Loop.Values.Count
+    $Loop.Values.Add($value);$Loop.Known.Add($key,$value);return $value
+}
+function New-PscVectorNumber([PscVectorLoop]$Loop,[long]$Number) { return New-PscVectorValue $Loop ([PscVectorKind]::Number) $Number $Number }
+# The value of one operation and the range it can have. What the language checks when it runs is proved here, or refused.
+function Join-PscVectorValue([PscVectorLoop]$Loop,[PscVectorKind]$Kind,[PscVectorValue]$Left,[PscVectorValue]$Right) {
+    foreach($one in $Left,$Right){
+        if($one.Kind -eq [PscVectorKind]::Carried){throw "$($Loop.Name) uses a value that one pass hands to the next: not yet admitted for Hexagon"}
+        if($one.Kind -in [PscVectorKind]::Array,[PscVectorKind]::Index,[PscVectorKind]::Length,[PscVectorKind]::Scalar){if($one.Kind -ne [PscVectorKind]::Index -or $Kind -notin [PscVectorKind]::Add,[PscVectorKind]::Clt){throw "$($Loop.Name) calculates with its $($one.Kind): not yet admitted for Hexagon"}}
+    }
+    # A number stands second where the order does not matter.
+    if($Kind -in [PscVectorKind]::Add,[PscVectorKind]::Mul,[PscVectorKind]::And,[PscVectorKind]::Or,[PscVectorKind]::Xor,[PscVectorKind]::Min,[PscVectorKind]::Max -and $Left.Kind -eq [PscVectorKind]::Number){$Left,$Right=$Right,$Left}
+    [long]$a=$Left.Low;[long]$b=$Left.High;[long]$c=$Right.Low;[long]$d=$Right.High;[long]$low=0;[long]$high=0;$fixed=$Right.Kind -eq [PscVectorKind]::Number
+    if($Kind -in [PscVectorKind]::Clt,[PscVectorKind]::Cgt,[PscVectorKind]::Ceq){
+        $high=1
+        if($Kind -eq [PscVectorKind]::Clt){if($b -lt $c){$low=1}elseif($a -ge $d){$high=0}}
+        elseif($Kind -eq [PscVectorKind]::Cgt){if($a -gt $d){$low=1}elseif($b -le $c){$high=0}}
+        elseif($a -eq $b -and $c -eq $d -and $a -eq $c){$low=1}elseif($b -lt $c -or $d -lt $a){$high=0}
+        if($low -eq $high){return New-PscVectorNumber $Loop $low}
+    }
+    elseif($Kind -eq [PscVectorKind]::Add){if($fixed -and $c -eq 0){return $Left};$low=$a+$c;$high=$b+$d}
+    elseif($Kind -eq [PscVectorKind]::Sub){if($fixed -and $c -eq 0){return $Left};$low=$a-$d;$high=$b-$c}
+    elseif($Kind -eq [PscVectorKind]::Mul){
+        if($fixed -and $c -eq 1){return $Left}
+        $low=[Math]::Min([Math]::Min($a*$c,$a*$d),[Math]::Min($b*$c,$b*$d));$high=[Math]::Max([Math]::Max($a*$c,$a*$d),[Math]::Max($b*$c,$b*$d))
+    }
+    elseif($Kind -eq [PscVectorKind]::Min){if($b -le $c){return $Left};if($d -le $a){return $Right};$low=[Math]::Min($a,$c);$high=[Math]::Min($b,$d)}
+    elseif($Kind -eq [PscVectorKind]::Max){if($a -ge $d){return $Left};if($c -ge $b){return $Right};$low=[Math]::Max($a,$c);$high=[Math]::Max($b,$d)}
+    elseif($Kind -in [PscVectorKind]::Shl,[PscVectorKind]::Shr){
+        if(!$fixed -or $c -lt 0 -or $c -gt 31){throw "$($Loop.Name) shifts by something other than a number from 0 to 31"}
+        if($c -eq 0){return $Left};if($Kind -eq [PscVectorKind]::Shr){$low=$a -shr [int]$c;$high=$b -shr [int]$c}else{$low=$a*(1L -shl [int]$c);$high=$b*(1L -shl [int]$c)}
+    }
+    elseif($Kind -in [PscVectorKind]::And,[PscVectorKind]::Or,[PscVectorKind]::Xor){
+        # A field of bits that holds both.
+        [int]$bits=0;while((1L -shl $bits) -le [Math]::Max($b,$d)){$bits++}
+        if($a -ge 0 -and $c -ge 0){$high=(1L -shl $bits)-1;if($Kind -eq [PscVectorKind]::And){$high=[Math]::Min($b,$d)}}
+        elseif($Kind -eq [PscVectorKind]::And -and $c -ge 0){$high=$d}
+        else{while(-(1L -shl $bits) -gt [Math]::Min($a,$c)){$bits++};$low=-(1L -shl $bits);$high=(1L -shl $bits)-1}
+    }
+    else{throw "Hexagon lowering does not admit $Kind"}
+    if($low -lt [int]::MinValue -or $high -gt [int]::MaxValue){throw "$($Loop.Name): the result of $Kind can be anything from $low to $high, more than an int holds. Narrow what goes in."}
+    if($low -eq $high){return New-PscVectorNumber $Loop $low}
+    return New-PscVectorValue $Loop $Kind $low $high -Inputs @($Left,$Right)
+}
+function Get-PscVectorElement([type]$Array) {
+    if($null -eq $Array -or !$Array.IsSZArray){return $null}
+    $element=$Array.GetElementType()
+    if($element -eq [short]){return [long[]]@(2,-32768,32767)}
+    if($element -in [ushort],[char]){return [long[]]@(2,0,65535)}
+    if($element -eq [int]){return [long[]]@(4,[int]::MinValue,[int]::MaxValue)}
+    return $null
+}
+# Follows the method from its start: the way to the loop, one pass of it, and the way out. Branches whose answer the ranges give,
+# such as the test for an index below zero, are followed; one that differs between elements is refused.
+function Read-PscVectorLoop([PscIrMethod]$Ir) {
+    $loop=[PscVectorLoop]::new();$loop.Name=$Ir.Source.Name;$loop.Parameters=$Ir.Source.ParameterTypes
+    if($Ir.Source.ReturnType -ne [void]){throw "$($loop.Name) returns a value: a Hexagon loop leaves its results in its arrays"}
+    $blocks=[Collections.Generic.Dictionary[int,PscIrBlock]]::new();foreach($b in $Ir.Blocks){$blocks.Add($b.Offset,$b)}
+    $header=-1;$from=-1
+    foreach($b in $Ir.Blocks){foreach($e in $b.Edges){if($e.Target -le $b.Offset){if($header -ge 0){throw "$($loop.Name) has more than one loop"};$header=$e.Target;$from=$b.Offset}}}
+    if($header -lt 0){throw "$($loop.Name) has no loop"}
+    $changed=[Collections.Generic.HashSet[int]]::new()
+    foreach($b in $Ir.Blocks){if($b.Offset -ge $header -and $b.Offset -le $from){foreach($n in $b.Instructions){if($n.Operation -ceq 'local.write'){[void]$changed.Add([int]$n.Operand)}}}}
+    $locals=[PscVectorValue[]]::new($Ir.Source.LocalTypes.Length);for($i=0;$i -lt $locals.Length;$i++){$locals[$i]=New-PscVectorNumber $loop 0}
+    $at=0;$values=[Collections.Generic.Dictionary[int,PscVectorValue]]::new();$phase='before';$index=-1;$steps=0
+    while($true){
+        if($at -eq $header){
+            if($phase -ceq 'before'){$phase='test';$entry=[PscVectorValue[]]$locals.Clone();foreach($i in $changed){$locals[$i]=New-PscVectorValue $loop ([PscVectorKind]::Carried) ([int]::MinValue) ([int]::MaxValue) $i}}
+            else{
+                $next=$locals[$index]
+                if($next.Kind -ne [PscVectorKind]::Add -or $next.Inputs[0].Kind -ne [PscVectorKind]::Index -or $next.Inputs[1].Low -ne 1){throw "$($loop.Name) does not go up by one each pass"}
+                if(!$loop.Stored.Count){throw "$($loop.Name) stores nothing"}
+                $phase='after';$at=$leave;$values.Clear();continue
+            }
+        }
+        if(++$steps -gt 4096){throw "$($loop.Name) has a way through that does not end"}
+        $b=$blocks[$at];$goes=-1
+        foreach($n in $b.Instructions){
+            $op=$n.Operation;$in=[PscVectorValue[]]@(foreach($id in $n.Inputs){$values[$id]});$made=$null
+            if($op -cin 'nop','pop'){continue}
+            if($phase -ceq 'after' -and $op -cnotin 'jump','return'){throw "$($loop.Name) goes on after its loop"}
+            if($op -ceq 'arg'){
+                $type=$loop.Parameters[[int]$n.Operand]
+                if($type.IsSZArray){if($null -eq (Get-PscVectorElement $type)){throw "$($loop.Name): Hexagon lowering does not admit $type"};$made=New-PscVectorValue $loop ([PscVectorKind]::Array) 0 0 ([int]$n.Operand)}
+                elseif($type -eq [int]){$made=New-PscVectorValue $loop ([PscVectorKind]::Scalar) ([int]::MinValue) ([int]::MaxValue) ([int]$n.Operand)}
+                else{throw "$($loop.Name): Hexagon lowering does not admit $type"}
+            }
+            elseif($op -ceq 'constant'){if($n.Operand -isnot [int]){throw "$($loop.Name): only int arithmetic is admitted for Hexagon"};$made=New-PscVectorNumber $loop ([long]$n.Operand)}
+            elseif($op -ceq 'local.read'){$made=$locals[[int]$n.Operand]}
+            elseif($op -ceq 'local.write'){$locals[[int]$n.Operand]=$in[0]}
+            elseif($op -ceq 'ldlen'){$made=New-PscVectorValue $loop ([PscVectorKind]::Length) 0 ([int]::MaxValue) $in[0].Place}
+            elseif($op -cin 'add','sub','mul','add.ovf','sub.ovf','mul.ovf','and','or','xor','shl','shr','clt','cgt','ceq'){
+                if($phase -ceq 'test' -and $op -cin 'clt','cgt'){
+                    $left=$in[0];$right=$in[1];if($op -ceq 'cgt'){$left,$right=$right,$left}
+                    if($left.Kind -ne [PscVectorKind]::Carried -or $right.Kind -notin [PscVectorKind]::Length,[PscVectorKind]::Scalar,[PscVectorKind]::Number){throw "$($loop.Name): the loop must run while its index is less than a length, a parameter or a number"}
+                    $index=$left.Place;$loop.Count=$right;if($entry[$index].Kind -ne [PscVectorKind]::Number -or $entry[$index].Low -ne 0){throw "$($loop.Name) does not start at zero"}
+                    $made=New-PscVectorValue $loop ([PscVectorKind]::Goes) 0 1
+                }else{$made=Join-PscVectorValue $loop ([Enum]::Parse[PscVectorKind]($op.Split('.')[0],$true)) $in[0] $in[1]}
+            }
+            elseif($op -ceq 'neg'){$made=Join-PscVectorValue $loop ([PscVectorKind]::Sub) (New-PscVectorNumber $loop 0) $in[0]}
+            elseif($op.StartsWith('conv.',[StringComparison]::Ordinal)){
+                $made=$in[0];[long]$least=[int]::MinValue;[long]$most=[int]::MaxValue
+                if($op -cin 'conv.i2','conv.ovf.i2'){$least=-32768;$most=32767}elseif($op -cin 'conv.u2','conv.ovf.u2'){$least=0;$most=65535}elseif($op -cnotin 'conv.i4','conv.ovf.i4'){throw "$($loop.Name): Hexagon lowering does not admit $op"}
+                if($made.Kind -ne [PscVectorKind]::Carried -and ($made.Low -lt $least -or $made.High -gt $most)){throw "$($loop.Name): a value that can be anything from $($made.Low) to $($made.High) is stored as one from $least to $most. Clamp it first."}
+            }
+            elseif($op -ceq 'call' -and $n.Operand.DeclaringType -eq [Math] -and $n.Operand.Name -cin 'Min','Max','Clamp' -and $n.Operand.ReturnType -in [int],[short],[ushort]){
+                if($n.Operand.Name -ceq 'Clamp'){
+                    if($in[1].High -gt $in[2].Low){throw "$($loop.Name) clamps between limits that can cross"}
+                    $made=Join-PscVectorValue $loop ([PscVectorKind]::Max) (Join-PscVectorValue $loop ([PscVectorKind]::Min) $in[0] $in[2]) $in[1]
+                }else{$made=Join-PscVectorValue $loop ([Enum]::Parse[PscVectorKind]($n.Operand.Name)) $in[0] $in[1]}
+            }
+            elseif($op.StartsWith('ldelem.',[StringComparison]::Ordinal)){
+                if($in[0].Kind -ne [PscVectorKind]::Array -or $in[1].Kind -ne [PscVectorKind]::Index){throw "$($loop.Name) reads an element other than the one its index names: not yet admitted for Hexagon"}
+                # Two parameters can be one array, so nothing but what was just stored is read once a store is made.
+                $before=$loop.StoreTo.IndexOf($in[0].Place);if($before -lt 0 -and $loop.StoreTo.Count){throw "$($loop.Name) reads an array after it stores: read everything first"}
+                if($before -ge 0){$made=$loop.Stored[$before]}else{$range=Get-PscVectorElement $loop.Parameters[$in[0].Place];$made=New-PscVectorValue $loop ([PscVectorKind]::Element) $range[1] $range[2] $in[0].Place}
+            }
+            elseif($op.StartsWith('stelem.',[StringComparison]::Ordinal)){
+                if($in[0].Kind -ne [PscVectorKind]::Array -or $in[1].Kind -ne [PscVectorKind]::Index){throw "$($loop.Name) writes an element other than the one its index names: not yet admitted for Hexagon"}
+                if($in[2].Kind -in [PscVectorKind]::Carried,[PscVectorKind]::Index,[PscVectorKind]::Length,[PscVectorKind]::Scalar -or $loop.StoreTo.Contains($in[0].Place)){throw "$($loop.Name) stores twice into one array, or stores something other than what it calculates from elements"}
+                $range=Get-PscVectorElement $loop.Parameters[$in[0].Place];if($in[2].Low -lt $range[1] -or $in[2].High -gt $range[2]){throw "$($loop.Name) stores a value from $($in[2].Low) to $($in[2].High) into elements that hold $($range[1]) to $($range[2])"}
+                $loop.StoreTo.Add($in[0].Place);$loop.Stored.Add($in[2])
+            }
+            elseif($op -ceq 'jump'){$goes=0}
+            elseif($op -ceq 'branch'){
+                # The first edge is the one a branch takes.
+                $yes=0;if($n.Opcode.Name.StartsWith('brfalse',[StringComparison]::Ordinal)){$yes=1}
+                if($in[0].Kind -eq [PscVectorKind]::Goes){$goes=$yes;$leave=$b.Edges[1-$yes].Target;$phase='pass';$locals[$index]=New-PscVectorValue $loop ([PscVectorKind]::Index) 0 ([int]::MaxValue-1)}
+                elseif($in[0].Low -gt 0 -or $in[0].High -lt 0){$goes=$yes}
+                elseif($in[0].Low -eq 0 -and $in[0].High -eq 0){$goes=1-$yes}
+                else{throw "$($loop.Name) takes a different way for different elements: use [Math]::Min, Max or Clamp"}
+            }
+            elseif($op -ceq 'return'){return $loop}
+            else{throw "$($loop.Name): Hexagon lowering does not admit $op"}
+            if($n.Result -ge 0){$values[$n.Result]=$made}
+        }
+        if($goes -lt 0){$goes=0}
+        $edge=$b.Edges[$goes];$target=$blocks[$edge.Target];$handed=[PscVectorValue[]]@(foreach($id in $edge.Arguments){$values[$id]})
+        for($i=0;$i -lt $handed.Length;$i++){$values[$target.Parameters[$i]]=$handed[$i]};$at=$edge.Target
+    }
+}
+# The same loop as vector operations: 64 halfwords or 32 words a pass. A calculation stays in halfwords wherever its low 16 bits
+# are enough; otherwise it runs as two vectors of words, the even elements and the odd ones.
+class PscHexagonPlan {
+    [PscVectorLoop]$Loop
+    [int]$ElementBytes
+    # One line for each operation: name, form, results, inputs, then what the form needs (a stream, or a register that holds a shift).
+    [Collections.Generic.List[string[]]]$Operations=[Collections.Generic.List[string[]]]::new()
+    [Collections.Generic.List[long]]$VectorNumbers=[Collections.Generic.List[long]]::new()
+    [Collections.Generic.List[int]]$Shifts=[Collections.Generic.List[int]]::new()
+    [Collections.Generic.Dictionary[string,string]]$Made=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    [Collections.Generic.List[int]]$LoadFrom=[Collections.Generic.List[int]]::new()
+    [int]$Interval
+    [int]$Unroll
+    [int]$Stages
+    # HexagonStep values of the Hexagon faculty.
+    [object[]]$Steps
+}
+function Add-PscHexagonOperation([PscHexagonPlan]$Plan,[string]$Name,[string]$Form,[string]$Inputs,[string]$Extra='') {
+    $key="$Name $Inputs $Extra";if($Plan.Made.ContainsKey($key)){return $Plan.Made[$key]}
+    $result="v$($Plan.Operations.Count)";if($Extra -ceq 'pair'){$result="${result}e ${result}o"}
+    $Plan.Operations.Add([string[]]@($Name,$Form,$result,$Inputs,$Extra));$Plan.Made.Add($key,$result);return $result
+}
+function Get-PscHexagonNumber([PscHexagonPlan]$Plan,[long]$Number,[switch]$Half) {
+    $bits=$Number -band 0xffffffffL;if($Half){$bits=($Number -band 0xffffL)*0x10001L}
+    if(!$Plan.VectorNumbers.Contains($bits)){$Plan.VectorNumbers.Add($bits)};return "n$($Plan.VectorNumbers.IndexOf($bits))"
+}
+function Get-PscHexagonShift([PscHexagonPlan]$Plan,[int]$Count) { if(!$Plan.Shifts.Contains($Count)){$Plan.Shifts.Add($Count)};return "shift $($Plan.Shifts.IndexOf($Count))" }
+function Test-PscHexagonShort([PscVectorValue]$Value) { return $Value.Low -ge -32768 -and $Value.High -le 32767 }
+# (x*y + half) >> k, which one multiply makes: both sides and the number the second is scaled by. Null when it is something else.
+function Get-PscHexagonRounding([PscVectorValue]$Value) {
+    if($Value.Kind -ne [PscVectorKind]::Shr -or !(Test-PscHexagonShort $Value)){return $null}
+    $sum=$Value.Inputs[0];[int]$by=$Value.Inputs[1].Low;if($sum.Kind -ne [PscVectorKind]::Add -or $by -gt 15 -or $sum.Inputs[1].Kind -ne [PscVectorKind]::Number -or $sum.Inputs[1].Low -ne (1L -shl ($by-1))){return $null}
+    $product=$sum.Inputs[0];if($product.Kind -ne [PscVectorKind]::Mul -or !(Test-PscHexagonShort $product.Inputs[0]) -or !(Test-PscHexagonHalf $product.Inputs[0])){return $null}
+    $second=$product.Inputs[1];if($second.Kind -eq [PscVectorKind]::Number){[long]$scaled=$second.Low*(1L -shl (15-$by));if($scaled -ge -32768 -and $scaled -le 32767){return @($product.Inputs[0],$second,$scaled)};return $null}
+    if($by -eq 15 -and (Test-PscHexagonShort $second) -and (Test-PscHexagonHalf $second)){return @($product.Inputs[0],$second,0L)};return $null
+}
+# What lies under a clamp to the range of a halfword, or null.
+function Get-PscHexagonClamped([PscVectorValue]$Value) {
+    $inner=$Value;for($i=0;$i -lt 2;$i++){if(($inner.Kind -eq [PscVectorKind]::Min -and $inner.Inputs[1].Kind -eq [PscVectorKind]::Number -and $inner.Inputs[1].Low -eq 32767) -or ($inner.Kind -eq [PscVectorKind]::Max -and $inner.Inputs[1].Kind -eq [PscVectorKind]::Number -and $inner.Inputs[1].Low -eq -32768)){$inner=$inner.Inputs[0]}}
+    if($inner -eq $Value -or !(Test-PscHexagonShort $Value)){return $null};return $inner
+}
+# Whether halfword operations alone make the low 16 bits.
+function Test-PscHexagonHalf([PscVectorValue]$Value) {
+    $kind=$Value.Kind;$in=$Value.Inputs
+    if($kind -eq [PscVectorKind]::Number){return $true};if($kind -eq [PscVectorKind]::Element){return $Value.High -le 65535}
+    if($kind -in [PscVectorKind]::Add,[PscVectorKind]::Sub,[PscVectorKind]::And,[PscVectorKind]::Or,[PscVectorKind]::Xor){return (Test-PscHexagonHalf $in[0]) -and (Test-PscHexagonHalf $in[1])}
+    if($kind -eq [PscVectorKind]::Shl){return $in[1].Low -lt 16 -and (Test-PscHexagonHalf $in[0])}
+    if($null -ne (Get-PscHexagonRounding $Value)){return $true}
+    if($kind -eq [PscVectorKind]::Shr){return $in[1].Low -lt 16 -and (Test-PscHexagonShort $in[0]) -and (Test-PscHexagonHalf $in[0])}
+    if($kind -in [PscVectorKind]::Min,[PscVectorKind]::Max){
+        $clamped=Get-PscHexagonClamped $Value
+        if($null -ne $clamped -and $clamped.Kind -eq [PscVectorKind]::Add -and (Test-PscHexagonShort $clamped.Inputs[0]) -and (Test-PscHexagonShort $clamped.Inputs[1]) -and (Test-PscHexagonHalf $clamped.Inputs[0]) -and (Test-PscHexagonHalf $clamped.Inputs[1])){return $true}
+        return (Test-PscHexagonShort $in[0]) -and (Test-PscHexagonShort $in[1]) -and (Test-PscHexagonHalf $in[0]) -and (Test-PscHexagonHalf $in[1])
+    }
+    return $false
+}
+function Get-PscHexagonLoad([PscHexagonPlan]$Plan,[int]$Place) {
+    if(!$Plan.LoadFrom.Contains($Place)){$Plan.LoadFrom.Add($Place)};return Add-PscHexagonOperation $Plan 'vload-post' 'fetch' '' "$($Plan.LoadFrom.IndexOf($Place))"
+}
+function Get-PscHexagonHalf([PscHexagonPlan]$Plan,[PscVectorValue]$Value) {
+    $kind=$Value.Kind;$operator=$kind.ToString().ToLowerInvariant();$in=$Value.Inputs
+    if($kind -eq [PscVectorKind]::Number){return Get-PscHexagonNumber $Plan $Value.Low -Half}
+    if(Test-PscHexagonHalf $Value){
+        if($kind -eq [PscVectorKind]::Element){return Get-PscHexagonLoad $Plan $Value.Place}
+        $rounded=Get-PscHexagonRounding $Value
+        if($null -ne $rounded){
+            $x=Get-PscHexagonHalf $Plan $rounded[0];if($rounded[1].Kind -eq [PscVectorKind]::Number){$y=Get-PscHexagonNumber $Plan $rounded[2] -Half}else{$y=Get-PscHexagonHalf $Plan $rounded[1]}
+            return Add-PscHexagonOperation $Plan 'vmpy-h-rnd-sat' 'multiply.one' "$x $y"
+        }
+        if($kind -in [PscVectorKind]::Min,[PscVectorKind]::Max){
+            $clamped=Get-PscHexagonClamped $Value
+            if($null -ne $clamped -and $clamped.Kind -eq [PscVectorKind]::Add -and (Test-PscHexagonShort $clamped.Inputs[0]) -and (Test-PscHexagonShort $clamped.Inputs[1])){return Add-PscHexagonOperation $Plan 'vadd-h-sat' 'alu' "$(Get-PscHexagonHalf $Plan $clamped.Inputs[0]) $(Get-PscHexagonHalf $Plan $clamped.Inputs[1])"}
+        }
+        $x=Get-PscHexagonHalf $Plan $in[0]
+        if($kind -in [PscVectorKind]::Shl,[PscVectorKind]::Shr){return Add-PscHexagonOperation $Plan $(if($kind -eq [PscVectorKind]::Shl){'vasl-h'}else{'vasr-h'}) 'shift' $x (Get-PscHexagonShift $Plan $in[1].Low)}
+        $name=$(if($kind -in [PscVectorKind]::And,[PscVectorKind]::Or,[PscVectorKind]::Xor){"v$operator"}else{"v$operator-h"});return Add-PscHexagonOperation $Plan $name 'alu' "$x $(Get-PscHexagonHalf $Plan $in[1])"
+    }
+    if($kind -eq [PscVectorKind]::Shr -and $in[1].Low -ge 16){
+        $e,$o=Get-PscHexagonWords $Plan $in[0];$top=Add-PscHexagonOperation $Plan 'vshuffo-h' 'alu' "$o $e";if($in[1].Low -eq 16){return $top}
+        return Add-PscHexagonOperation $Plan 'vasr-h' 'shift' $top (Get-PscHexagonShift $Plan ($in[1].Low-16))
+    }
+    $clamped=Get-PscHexagonClamped $Value;if($null -ne $clamped){$e,$o=Get-PscHexagonWords $Plan $clamped;return Add-PscHexagonOperation $Plan 'vsat-h-w' 'alu' "$o $e"}
+    $e,$o=Get-PscHexagonWords $Plan $Value;return Add-PscHexagonOperation $Plan 'vshuffe-h' 'alu' "$o $e"
+}
+# The value in words: one vector in a loop over words, two in a loop over halfwords.
+function Get-PscHexagonWords([PscHexagonPlan]$Plan,[PscVectorValue]$Value) {
+    $kind=$Value.Kind;$operator=$kind.ToString().ToLowerInvariant();$in=$Value.Inputs;$whole=$Plan.ElementBytes -eq 4;$sides=2;if($whole){$sides=1}
+    if($kind -eq [PscVectorKind]::Number){$n=Get-PscHexagonNumber $Plan $Value.Low;return @($n)*$sides}
+    if($kind -eq [PscVectorKind]::Element -and $whole){return @(Get-PscHexagonLoad $Plan $Value.Place)}
+    if(!$whole -and $Value.High -le 65535 -and ((Test-PscHexagonShort $Value) -or $Value.Low -ge 0) -and (Test-PscHexagonHalf $Value)){
+        $x=Get-PscHexagonHalf $Plan $Value
+        if(Test-PscHexagonShort $Value){return (Add-PscHexagonOperation $Plan 'vmpy-ww-h-h' 'multiply' "$x $(Get-PscHexagonNumber $Plan 1 -Half)" 'pair').Split(' ')}
+        return @((Add-PscHexagonOperation $Plan 'vand' 'alu' "$x $(Get-PscHexagonNumber $Plan 65535)"),(Add-PscHexagonOperation $Plan 'vlsr-uw' 'shift' $x (Get-PscHexagonShift $Plan 16)))
+    }
+    if($kind -in [PscVectorKind]::Clt,[PscVectorKind]::Cgt,[PscVectorKind]::Ceq){throw "$($Plan.Loop.Name) keeps the answer of a comparison: not yet admitted for Hexagon"}
+    if($kind -eq [PscVectorKind]::Mul){
+        if(!$whole -and (Test-PscHexagonShort $in[0]) -and (Test-PscHexagonShort $in[1]) -and (Test-PscHexagonHalf $in[0]) -and (Test-PscHexagonHalf $in[1])){return (Add-PscHexagonOperation $Plan 'vmpy-ww-h-h' 'multiply' "$(Get-PscHexagonHalf $Plan $in[0]) $(Get-PscHexagonHalf $Plan $in[1])" 'pair').Split(' ')}
+        if($in[1].Kind -ne [PscVectorKind]::Number -or [Math]::Abs($in[1].Low) -gt 65535){throw "$($Plan.Loop.Name) multiplies two values that do not both fit 16 bits: not yet admitted for Hexagon"}
+        $factor=Get-PscHexagonNumber $Plan ([Math]::Abs($in[1].Low))
+        return @(foreach($x in @(Get-PscHexagonWords $Plan $in[0])){$y=Add-PscHexagonOperation $Plan 'vmpyie-w-uh' 'multiply' "$x $factor";if($in[1].Low -lt 0){$y=Add-PscHexagonOperation $Plan 'vsub-w' 'alu' "$(Get-PscHexagonNumber $Plan 0) $y"};$y})
+    }
+    $left=@(Get-PscHexagonWords $Plan $in[0])
+    if($kind -in [PscVectorKind]::Shl,[PscVectorKind]::Shr){$name=$(if($kind -eq [PscVectorKind]::Shl){'vasl-w'}else{'vasr-w'});return @(foreach($x in $left){Add-PscHexagonOperation $Plan $name 'shift' $x (Get-PscHexagonShift $Plan $in[1].Low)})}
+    $right=@(Get-PscHexagonWords $Plan $in[1]);$name=$(if($kind -in [PscVectorKind]::And,[PscVectorKind]::Or,[PscVectorKind]::Xor){"v$operator"}else{"v$operator-w"})
+    return @(for($i=0;$i -lt $sides;$i++){Add-PscHexagonOperation $Plan $name 'alu' "$($left[$i]) $($right[$i])"})
+}
+# Goes to a name if the last comparison holds.
+function Add-PscHexagonJump([Collections.Generic.List[hashtable]]$To,[string]$Name) { $step=@{Op='jump-p';u=0};$step.Label=$Name;$To.Add($step) }
+# The whole kernel as steps. Array parameters arrive in r0 on, 128-byte aligned, then the number of elements. PacketIssue makes
+# the pipeline, chooses the vector registers and checks the result against the plain program. Around it: single passes for what
+# the pipeline cannot take, and a last pass whose store covers only the elements that are left.
+function ConvertTo-PscHexagonIrPlan([PscIrMethod]$Ir,[HexagonCatalog]$Catalog) {
+    $loop=Read-PscVectorLoop $Ir;$plan=[PscHexagonPlan]::new();$plan.Loop=$loop
+    $arrays=[Collections.Generic.List[int]]::new();foreach($v in $loop.Values){if($v.Kind -eq [PscVectorKind]::Element -or $v.Kind -eq [PscVectorKind]::Array){if(!$arrays.Contains($v.Place)){$arrays.Add($v.Place)}}};$arrays.Sort()
+    foreach($place in $arrays){[int]$bytes=(Get-PscVectorElement $loop.Parameters[$place])[0];if($plan.ElementBytes -and $plan.ElementBytes -ne $bytes){throw "$($loop.Name) mixes arrays of 16-bit and 32-bit elements: not yet admitted for Hexagon"};$plan.ElementBytes=$bytes}
+    # The pipeline does not know that a store ends an array's old value, so a result that still needs that value is refused.
+    for($i=0;$i -lt $loop.StoreTo.Count;$i++){
+        $own=[Collections.Generic.HashSet[int]]::new();Add-PscVectorSource $loop.Stored[$i] $own;if($own.Contains($loop.StoreTo[$i])){continue}
+        foreach($other in $loop.Stored){$needs=[Collections.Generic.HashSet[int]]::new();Add-PscVectorSource $other $needs;if($needs.Contains($loop.StoreTo[$i])){throw "$($loop.Name) overwrites an array that another result is made from: give one of them its own array"}}
+    }
+    if($arrays.Count -gt 5){throw "$($loop.Name) has more arrays than registers pass"}
+    for($i=0;$i -lt $loop.Stored.Count;$i++){
+        if($plan.ElementBytes -eq 2){$x=Get-PscHexagonHalf $plan $loop.Stored[$i]}else{$x=@(Get-PscHexagonWords $plan $loop.Stored[$i])[0]}
+        [void](Add-PscHexagonOperation $plan 'vstore-post' 'store' $x "$(16+$i)")
+    }
+    # V73 HVX manual, tables 5-1 and 5-2. Units: 1 and 2 multiply, 4 shift, 8 permute, 16 load, 32 store.
+    $forms=[Collections.Generic.Dictionary[string,IssueForm]]::new([StringComparer]::Ordinal)
+    $forms.Add('fetch',[IssueForm]::Create('fetch',3,[int[]]@(17,18,20,24)));$forms.Add('fetch.tmp',[IssueForm]::Create('fetch.tmp',3,[int[]]@(16)));$forms.Add('store',[IssueForm]::Create('store',1,[int[]]@(33,34,36,40)))
+    foreach($name in 'fetch','fetch.tmp','store'){$forms[$name].Memory=$true}
+    $forms.Add('multiply',[IssueForm]::Create('multiply',12,[int[]]@(3)));$forms.Add('multiply.one',[IssueForm]::Create('multiply.one',12,[int[]]@(1,2)));$forms.Add('shift',[IssueForm]::Create('shift',15,[int[]]@(4)));$forms.Add('alu',[IssueForm]::Create('alu',15,[int[]]@(1,2,4,8)))
+    $ids=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal);for($i=0;$i -lt $plan.VectorNumbers.Count;$i++){$ids.Add("n$i",$i)}
+    $operations=[IssueOperation[]]::new($plan.Operations.Count)
+    for($i=0;$i -lt $operations.Length;$i++){
+        $line=$plan.Operations[$i];$one=[IssueOperation]::new();$one.Name="$($line[0]) $($line[4])";$one.Form=$forms[$line[1]];$operations[$i]=$one
+        $one.Reads=[int[]]@(foreach($name in $line[3].Split(' ',[StringSplitOptions]::RemoveEmptyEntries)){$ids[$name]});$one.Gaps=[int[]]::new($one.Reads.Length);if($line[1] -cin 'multiply','multiply.one','shift'){[Array]::Fill($one.Gaps,1)}
+        if($line[1] -ceq 'store'){$one.Store=$true;$one.Stream=[int]$line[4];continue}
+        $one.Writes=[int[]]@(foreach($name in $line[2].Split(' ')){$ids.Add($name,$ids.Count);$ids[$name]});$one.Pair=$line[4] -ceq 'pair'
+        if($line[1] -ceq 'fetch'){$one.Stream=[int]$line[4];$one.Joined=$forms['fetch.tmp']}
+    }
+    $fixed=[int[]]::new($ids.Count);[Array]::Fill($fixed,-1);for($i=0;$i -lt $plan.VectorNumbers.Count;$i++){$fixed[$i]=$i}
+    $schedule=[PacketIssue]::Pipeline($operations,$ids.Count,4,32,$fixed,1500,20);if($null -eq $schedule){throw "$($loop.Name) needs more vector registers than there are"}
+    $plan.Interval=$schedule.Interval;$plan.Unroll=$schedule.Unroll;$plan.Stages=$schedule.Stages;$warm=$schedule.Stages-1
+    $many=[PacketIssue]::Expand($operations,$schedule,$warm+2*$schedule.Unroll,4);$single=[PacketIssue]::Expand($operations,$schedule,1,4)
+    if([IssueReplay]::Check($operations,$ids.Count,$fixed,$many,$warm+2*$schedule.Unroll,4,32).ShortGaps+[IssueReplay]::Check($operations,$ids.Count,$fixed,$single,1,4,32).ShortGaps){throw "$($loop.Name): a result is read before it is ready"}
+    # Registers: arrays from r0, the count after them; r6 on for what follows.
+    $s=[Collections.Generic.List[hashtable]]::new();$n=$arrays.Count;$free=6;$streams=@{}
+    foreach($place in $plan.LoadFrom){$streams["$($plan.LoadFrom.IndexOf($place))"]=$arrays.IndexOf($place)}
+    for($i=0;$i -lt $loop.StoreTo.Count;$i++){$r=$arrays.IndexOf($loop.StoreTo[$i]);if($plan.LoadFrom.Contains($loop.StoreTo[$i])){$s.Add(@{Op='addi';d=$free;s=$r;i=0});$r=$free;$free++};$streams["$(16+$i)"]=$r}
+    $left=$free;$rest=$free+1;$one=$free+2;$limit=$free+3;$work=$free+4;$free+=5;$shiftAt=$free;if($free+$plan.Shifts.Count -gt 16){throw "$($loop.Name) needs more registers than there are"}
+    for($i=0;$i -lt $plan.VectorNumbers.Count;$i++){$bits=$plan.VectorNumbers[$i];$s.Add(@{Op='lo';x=$work;i=($bits -band 65535)});$s.Add(@{Op='hi';x=$work;i=($bits -shr 16)});$s.Add(@{Op='vsplat';d=$i;s=$work})}
+    for($i=0;$i -lt $plan.Shifts.Count;$i++){$s.Add(@{Op='imm';d=$shiftAt+$i;i=$plan.Shifts[$i]})}
+    [int]$lanes=128/$plan.ElementBytes;[int]$laneBits=[Numerics.BitOperations]::Log2([uint]$lanes);$label="$($loop.Name)_"
+    $s.Add(@{Op='lsr-i';d=$left;s=$n;i=$laneBits});$s.Add(@{Op='imm';d=$work;i=$lanes-1});$s.Add(@{Op='and';d=$rest;s=$n;t=$work});$s.Add(@{Op='imm';d=$one;i=1})
+    $s.Add(@{Op='imm';d=$limit;i=$warm+$plan.Unroll});$s.Add(@{Op='gtu';d=0;s=$limit;t=$left});Add-PscHexagonJump $s "${label}singles"
+    Add-PscHexagonPackets $s $plan $many.Lead $streams $shiftAt
+    $s.Add(@{Op='addi';d=$left;s=$left;i=-$warm});$s.Add(@{Op='imm';d=$limit;i=2*$plan.Unroll-1});$s.Add(@{Op='label';Name="${label}body"})
+    Add-PscHexagonPackets $s $plan $many.Body $streams $shiftAt
+    $s.Add(@{Op='gtu';d=0;s=$left;t=$limit;Pack=1});$s.Add(@{Op='addi';d=$left;s=$left;i=-$plan.Unroll});Add-PscHexagonJump $s "${label}body"
+    Add-PscHexagonPackets $s $plan $many.Tail $streams $shiftAt
+    $s.Add(@{Op='label';Name="${label}singles"});$s.Add(@{Op='gtu';d=0;s=$one;t=$left});Add-PscHexagonJump $s "${label}rest";$s.Add(@{Op='label';Name="${label}single"})
+    Add-PscHexagonPackets $s $plan $single.Lead $streams $shiftAt
+    $s.Add(@{Op='gtu';d=0;s=$left;t=$one;Pack=1});$s.Add(@{Op='addi';d=$left;s=$left;i=-1});Add-PscHexagonJump $s "${label}single"
+    $s.Add(@{Op='label';Name="${label}rest"});$s.Add(@{Op='gtu';d=0;s=$one;t=$rest});Add-PscHexagonJump $s "${label}done"
+    $s.Add(@{Op='asl-i';d=$work;s=$rest;i=[Numerics.BitOperations]::Log2([uint]$plan.ElementBytes)});$s.Add(@{Op='vsetq';d=0;s=$work})
+    Add-PscHexagonPackets $s $plan $single.Lead $streams $shiftAt -Masked
+    $s.Add(@{Op='label';Name="${label}done"})
+    $plan.Steps=[HexagonStep]::FromTables($Catalog,$s.ToArray());return $plan
+}
+function Add-PscHexagonPackets([Collections.Generic.List[hashtable]]$To,[PscHexagonPlan]$Plan,[AllowEmptyCollection()][IssueMember[][]]$Packets,[hashtable]$Streams,[int]$ShiftAt,[switch]$Masked) {
+    foreach($packet in $Packets){
+        for($m=0;$m -lt $packet.Length;$m++){
+            $x=$packet[$m];$line=$Plan.Operations[$x.Operation]
+            if($line[1] -ceq 'fetch'){$step=@{Op=$(if($x.Joined){'vload-tmp-post'}else{'vload-post'});d=$x.Writes[0];s=$Streams[$line[4]];i=1}}
+            elseif($line[1] -ceq 'store'){if($Masked){$step=@{Op='vstore-q';u=0;s=$Streams[$line[4]];t=$x.Reads[0]}}else{$step=@{Op='vstore-post';s=$Streams[$line[4]];t=$x.Reads[0];i=1}}}
+            elseif($line[1] -ceq 'shift'){$step=@{Op=$line[0];d=$x.Writes[0];s=$x.Reads[0];t=$ShiftAt+[int]$line[4].Split(' ')[1]}}
+            else{$step=@{Op=$line[0];d=$x.Writes[0];s=$x.Reads[0];t=$x.Reads[1]}}
+            if($m -lt $packet.Length-1){$step.Pack=1};$To.Add($step)
+        }
+    }
+}
+# The arrays a value is made from.
+function Add-PscVectorSource([PscVectorValue]$Value,[Collections.Generic.HashSet[int]]$Places) {
+    if($Value.Kind -eq [PscVectorKind]::Element){[void]$Places.Add($Value.Place)};foreach($one in $Value.Inputs){Add-PscVectorSource $one $Places}
+}
+# The library's one function speaks FastRPC's handle protocol: open, close, and method 2, the loop. FastRPC hands over what is only
+# read first and what is written after it, each in the order of the parameters. The loop returns 14 (bad parameter) before it
+# writes anything if a buffer is too short or not 128-byte aligned.
+function New-PscHexagonEntry([PscHexagonPlan]$Plan,[HexagonCatalog]$Catalog) {
+    $loop=$Plan.Loop;if($loop.Count.Kind -ne [PscVectorKind]::Length){throw "$($loop.Name) counts to something other than an array's length: only its kernel can be made"}
+    $arrays=[Collections.Generic.List[int]]::new();foreach($v in $loop.Values){if($v.Kind -eq [PscVectorKind]::Element -or $v.Kind -eq [PscVectorKind]::Array){if(!$arrays.Contains($v.Place)){$arrays.Add($v.Place)}}};$arrays.Sort()
+    $buffers=[Collections.Generic.List[int]]::new()
+    for($i=0;$i -lt $loop.Parameters.Length;$i++){if(!$loop.Parameters[$i].IsSZArray){throw "$($loop.Name): a library takes arrays only"};if(!$loop.StoreTo.Contains($i)){$buffers.Add($i)}}
+    [int]$scalars=0x02000000 -bor ($buffers.Count -shl 16) -bor ($loop.StoreTo.Count -shl 8)
+    for($i=0;$i -lt $loop.Parameters.Length;$i++){if($loop.StoreTo.Contains($i)){if($Plan.LoadFrom.Contains($i)){throw "$($loop.Name) changes an array in place, and FastRPC hands over a buffer to read or one to write: give the result its own parameter"};$buffers.Add($i)}}
+    $s=[Collections.Generic.List[hashtable]]::new();$label="$($loop.Name)_"
+    $s.Add(@{Op='lo';x=4;i=1});$s.Add(@{Op='hi';x=4;i=2});$s.Add(@{Op='eq';d=0;s=2;t=4});Add-PscHexagonJump $s "${label}open"
+    $s.Add(@{Op='lo';x=4;i=16});$s.Add(@{Op='hi';x=4;i=256});$s.Add(@{Op='eq';d=0;s=2;t=4});Add-PscHexagonJump $s "${label}close"
+    $s.Add(@{Op='lo';x=4;i=($scalars -band 65535)});$s.Add(@{Op='hi';x=4;i=($scalars -shr 16)});$s.Add(@{Op='eq';d=0;s=2;t=4});Add-PscHexagonJump $s "${label}run"
+    $s.Add(@{Op='imm';d=0;i=20});$s.Add(@{Op='return'})
+    # Open gives a handle that is never looked at: this library keeps nothing between calls.
+    $s.Add(@{Op='label';Name="${label}open"});$s.Add(@{Op='imm';d=4;i=1});$s.Add(@{Op='store';s=3;t=4;Offset=16});$s.Add(@{Op='imm';d=4;i=0});$s.Add(@{Op='store';s=3;t=4;Offset=20})
+    $s.Add(@{Op='label';Name="${label}close"});$s.Add(@{Op='imm';d=0;i=0});$s.Add(@{Op='return'})
+    $s.Add(@{Op='label';Name="${label}run"});$s.Add(@{Op='allocframe';Bytes=16});$s.Add(@{Op='store-d';s=29;t=16;Offset=0});$s.Add(@{Op='addi';d=16;s=3;i=0})
+    $s.Add(@{Op='imm';d=0;i=1});$s.Add(@{Op='got-call';Import='qurt_hvx_lock';d=14});$s.Add(@{Op='imm';d=17;i=14})
+    $s.Add(@{Op='load-d';d=6;s=16;Offset=8*$buffers.IndexOf($loop.Count.Place)});$s.Add(@{Op='addi';d=8;s=7;i=0});$s.Add(@{Op='imm';d=9;i=127});$s.Add(@{Op='imm';d=10;i=0})
+    for($i=0;$i -lt $arrays.Count;$i++){
+        $s.Add(@{Op='load-d';d=6;s=16;Offset=8*$buffers.IndexOf($arrays[$i])});$s.Add(@{Op='addi';d=$i;s=6;i=0})
+        $s.Add(@{Op='gtu';d=0;s=8;t=7});Add-PscHexagonJump $s "${label}leave"
+        $s.Add(@{Op='and';d=12;s=$i;t=9});$s.Add(@{Op='gtu';d=0;s=12;t=10});Add-PscHexagonJump $s "${label}leave"
+    }
+    # A result may take the place of an array it is made from. It may not take the place of one that only another result reads, or
+    # of another result: the kernel does not keep the order between them.
+    for($i=0;$i -lt $loop.StoreTo.Count;$i++){
+        $own=[Collections.Generic.HashSet[int]]::new();Add-PscVectorSource $loop.Stored[$i] $own
+        foreach($place in $arrays){
+            if($place -eq $loop.StoreTo[$i] -or $own.Contains($place) -or $loop.StoreTo.IndexOf($place) -gt $i){continue}
+            $s.Add(@{Op='eq';d=0;s=$arrays.IndexOf($loop.StoreTo[$i]);t=$arrays.IndexOf($place)});Add-PscHexagonJump $s "${label}leave"
+        }
+    }
+    $s.Add(@{Op='lsr-i';d=$arrays.Count;s=8;i=[Numerics.BitOperations]::Log2([uint]$Plan.ElementBytes)})
+    $all=[Collections.Generic.List[HexagonStep]]::new([HexagonStep]::FromTables($Catalog,$s.ToArray()));$all.AddRange($Plan.Steps);$s.Clear()
+    $s.Add(@{Op='imm';d=17;i=0});$s.Add(@{Op='label';Name="${label}leave"});$s.Add(@{Op='got-call';Import='qurt_hvx_unlock';d=14})
+    $s.Add(@{Op='addi';d=0;s=17;i=0});$s.Add(@{Op='load-d';d=16;s=29;Offset=0});$s.Add(@{Op='dealloc-return'})
+    $all.AddRange([HexagonStep]::FromTables($Catalog,$s.ToArray()));return $all.ToArray()
+}
+
+# One method as a Hexagon library. The app names its entry in the FastRPC address: <method>_skel_handle_invoke.
+function Export-PscHexagonLibrary([Reflection.MethodInfo]$Method,[string]$OutputPath) {
+    foreach($name in 'NativeEncoding','ElfEncoding','PacketIssue','Hexagon'){[void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory ($name+'.dll')))}
+    $catalog=[HexagonCatalog]::V73();$plan=ConvertTo-PscHexagonIrPlan (ConvertTo-PscIr (Read-PscCilMethod $Method -AcquireModule)) $catalog
+    $library=[HexagonLibrary]::Create($catalog,[HexagonTarget]::V73(),[IO.Path]::GetFileName($OutputPath),"$($Method.Name.Replace('-','_'))_skel_handle_invoke",(New-PscHexagonEntry $plan $catalog))
+    [PscTreeText]::PublishBytes($OutputPath,$library.Bytes)
+    [Console]::WriteLine("Hexagon $($Method.Name): $(128/$plan.ElementBytes*$plan.Unroll) elements in $($plan.Interval) packets, $($plan.Operations.Count) vector operations, code=$($library.CodeBytes)")
+    return [IO.FileInfo]::new($OutputPath)
+}
+function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[string[]] $MethodNames,[string] $OutputPath,[bool] $Deterministic,[switch]$Ir,[switch]$Analyze,[switch]$NativeLeaf,[switch]$BorrowedCell,[switch]$MetadataOnly,[string]$EntryPoint,[string]$NativeTarget='X64') {
+    $hexagon=$NativeTarget -ceq 'HexagonV73';if($hexagon -and (!$NativeLeaf -or $EntryPoint -or $BorrowedCell -or $MetadataOnly -or $MethodNames.Length -ne 1)){throw 'A Hexagon library needs NativeCil and one method, without an entry point'}
     if($MetadataOnly -and !$Analyze -and !$NativeLeaf){throw [NotSupportedException]::new('Metadata-only acquisition requires AnalyzeCilIr or NativeCil.')}
     if($BorrowedCell -and !$NativeLeaf){throw 'Borrowed cell ABI requires NativeCil'}
     if (!$AssemblyPath -or (!$ClassName -and !($NativeLeaf -and [IO.Path]::GetExtension($AssemblyPath) -eq '.ps1')) -or !$MethodNames.Length -or (!$OutputPath -and !$Analyze)) { throw 'ImportCil requires AssemblyPath, ClassName, MethodNames and OutputPath.' }
@@ -78028,7 +79553,13 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
     # An output named .exe asks for a Windows program; anything else is a Linux image.
     $windows=[IO.Path]::GetExtension($output) -eq '.exe';if($windows -and (!$NativeLeaf -or !$EntryPoint -or $BorrowedCell -or $MetadataOnly)){throw 'A native .exe needs an entry point'}
     $declarations=$null;$sourceName='';$sourceDigest=[byte[]]::new(32)
-    if($NativeLeaf -and [IO.Path]::GetExtension($inputPath) -eq '.ps1'){
+    if($hexagon -and [IO.Path]::GetExtension($inputPath) -eq '.ps1'){
+        # A static method of a class: a function always returns its output, and a loop over arrays has none.
+        if(!$ClassName){throw 'A Hexagon loop is a static method: name its class'}
+        $managed=Export-LoweredAssembly -SourceAst (Read-PowerShellSource -Source ([IO.File]::ReadAllText($inputPath)) -SourceFile $inputPath) -ClassName $ClassName -DeclarationsOnly -OutputPath ($output+'.managed.dll')
+        $inputPath=$output+'.managed.dll'
+    }
+    elseif($NativeLeaf -and [IO.Path]::GetExtension($inputPath) -eq '.ps1'){
         $sourceName=[IO.Path]::GetFileName($inputPath);$sourceDigest=[Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($inputPath))
         $wholeRoot=Read-PowerShellSource -Source ([IO.File]::ReadAllText($inputPath)) -SourceFile $inputPath
         $sourceRoot=Read-PscReachableSource $wholeRoot $MethodNames
@@ -78087,6 +79618,7 @@ function Import-PscCilAssembly([string] $AssemblyPath,[string] $ClassName,[strin
             if ($NativeLeaf -and $members[0].ReturnType -eq [object[]]) { throw "$name returns an output array. Declare one [OutputType] of int, long, float or double." }
             $selected.Add($members[0])
         }
+        if($hexagon){return Export-PscHexagonLibrary $selected[0] $output}
         # A native image is closed over its calls: acquire each callee of this module once, in discovery order.
         $kinds=[Collections.Generic.List[type]]::new();$virtual=[Collections.Generic.List[Reflection.MethodInfo]]::new();$failures=[Collections.Generic.List[type]]::new()
         foreach($failure in [NullReferenceException],[IndexOutOfRangeException],[DivideByZeroException],[OverflowException],[InvalidCastException]){$failures.Add($failure)}
@@ -80872,7 +82404,7 @@ Full command help and live mode inventory follow.
         }
         'AnalyzeCilIr' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -Analyze -MetadataOnly:$MetadataOnly }
         'VerifyNativeLeaf' { [void][Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory 'NativeEncoding.dll')); Test-PscX64LeafAbi ([IO.File]::ReadAllBytes([PscTreeText]::FullPath($AssemblyPath))) $NativeFrameBytes $NativeIntegerArguments $NativeFloatArguments $NativeReturnKind -BorrowedCell:$NativeBorrowedCell }
-        'NativeCil' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic -NativeLeaf -BorrowedCell:$NativeBorrowedCell -MetadataOnly:$MetadataOnly -EntryPoint $EntryPoint }
+        'NativeCil' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic -NativeLeaf -BorrowedCell:$NativeBorrowedCell -MetadataOnly:$MetadataOnly -EntryPoint $EntryPoint -NativeTarget $NativeTarget }
         'ImportCilIr' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic -Ir }
         'ImportCil' { Import-PscCilAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames -OutputPath $OutputPath -Deterministic $Deterministic }
         'Inspect' { Test-LoweredAssembly -AssemblyPath $AssemblyPath -ClassName $ClassName -MethodNames $MethodNames }
