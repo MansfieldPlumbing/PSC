@@ -2812,6 +2812,49 @@ jobs:
           printf '%s\n' "$said"
           test "$(printf '%s\n' "$said" | sed -n 's/.* wrong about //p')" -le 12
 
+          # Untyped calls that meet several classes, one after the other and in turn, members given a value, and a class that comes
+          # after the function that asks it.
+          cat > self/net/sites.ps1 <<'PS'
+          Add-Type -Path 'net/Many.dll'
+          $many=@([Many.C71]::new(),[Many.C72]::new(),[Many.C1]::new(),[Many.C90]::new())
+          $many[1].Me()
+          $many[0].Up71(3)
+          foreach($each in $many){$each.Me()}
+          foreach($each in $many){$each.K()}
+          $sum=0
+          foreach($i in 0..399){$sum+=$many[$i%4].Me()}
+          $sum
+          $many[1].V72=5
+          $many[1].V72
+          $many[1].V71='17'
+          $many[1].V71+$many[1].V72
+          $many[2].Nothing
+          $many[3].Next().Me()
+          function Ask($x,$n){$x.Up1($n)}
+          Ask $many[2] 2
+          Ask $many[2] '3'
+          Ask $many[2] 2.6
+          class Cat{[string]$Name;[int]$Age;[string]Me(){return 'cat '+$this.Name}}
+          $cat=[Cat]::new()
+          $cat.Name='mia'
+          $mix=@($cat,$many[2],$cat,$many[3])
+          foreach($each in $mix){$each.Me()}
+          foreach($each in $mix){"$($each.Name)."}
+          function Set-Age($x,$n){$x.Age=$n;$x.Age}
+          Set-Age $cat 7
+          Set-Age $cat '8'
+          $cat.Age
+          function Old($x){$x.Late()}
+          class New{[int]Late(){return 42}}
+          Old ([New]::new())
+          @(1,2,3).Count
+          $mix.Count
+          $mix.Length
+          PS
+          said="$(cd self; ./runspace < net/sites.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/sites.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 32
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
