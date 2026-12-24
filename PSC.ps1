@@ -34513,6 +34513,36 @@ class PscNativeObject{
     [int]$Entered
 }
 
+class PscNativeException{
+    # What [Exception] and each kind of it are in a program of the prompt's compiler: what it says, which kind it is and what
+    # caused it. What it says stands first, where the end of a program finds it.
+    [string]$Message
+    [string]$Kind
+    [PscNativeException]$InnerException
+    PscNativeException([string]$kind,[string]$message,[PscNativeException]$inner){$this.Kind=$kind;$this.Message=$message;$this.InnerException=$inner}
+}
+function New-PscNativeException{
+    # The constructors of .NET's exceptions. Two kinds take the name of a parameter first, the others what they say.
+    [OutputType([PscNativeException])]
+    param([string]$kind,[string]$first,[string]$second,[PscNativeException]$inner)
+    [string]$say=$first
+    [string]$name=$second
+    [bool]$none=[string]::Equals($kind,'System.ArgumentNullException')
+    if($none -or [string]::Equals($kind,'System.ArgumentOutOfRangeException')){
+        $say=$second;$name=$first
+        if($null -eq $say){$say='Specified argument was out of the range of valid values.';if($none){$say='Value cannot be null.'}}
+    }
+    if($null -eq $say){$say="Exception of type '$kind' was thrown."}
+    if(-not [string]::IsNullOrEmpty($name)){$say="$say (Parameter '$name')"}
+    return [PscNativeException]::new($kind,$say,$inner)
+}
+function Get-PscNativeExceptionText{
+    # An exception as text: its kind and what it says.
+    [OutputType([string])]
+    param([PscNativeException]$failure)
+    if($null -eq $failure){return ''}
+    return $failure.Kind+': '+$failure.Message
+}
 function New-PscNativeObject{
     [OutputType([PscNativeObject])]
     param()
@@ -34522,7 +34552,7 @@ function New-PscNativeObject{
 function Enter-PscNativeObject{
     [OutputType([int])]
     param([PscNativeObject]$gate)
-    if($null -eq $gate){throw [ArgumentNullException]::new('Value cannot be null.')}
+    if($null -eq $gate){throw [ArgumentNullException]::new('obj')}
     $gate.Entered=$gate.Entered+1
     return $gate.Entered
 }
@@ -34530,7 +34560,7 @@ function Enter-PscNativeObject{
 function Exit-PscNativeObject{
     [OutputType([int])]
     param([PscNativeObject]$gate)
-    if($null -eq $gate){throw [ArgumentNullException]::new('Value cannot be null.')}
+    if($null -eq $gate){throw [ArgumentNullException]::new('obj')}
     if($gate.Entered -eq 0){throw [InvalidOperationException]::new('Object synchronization method was called from an unsynchronized block of code.')}
     $gate.Entered=$gate.Entered-1
     return $gate.Entered
@@ -34566,18 +34596,18 @@ class PscNativeList{
     [int] Find([int]$index){
         [int]$at=$index
         if($at -lt 0){$at=$at+$this.Count}
-        if($at -lt 0 -or $at -ge $this.Count){throw [ArgumentOutOfRangeException]::new('Index was out of range. Must be non-negative and less than the size of the collection.')}
+        if($at -lt 0 -or $at -ge $this.Count){throw [ArgumentOutOfRangeException]::new('index','Index was out of range. Must be non-negative and less than the size of the collection.')}
         return $at
     }
     [void] Insert([int]$index,[PscNativeItem]$item){
-        if($index -lt 0 -or $index -gt $this.Count){throw [ArgumentOutOfRangeException]::new('Index must be within the bounds of the List.')}
+        if($index -lt 0 -or $index -gt $this.Count){throw [ArgumentOutOfRangeException]::new('index','Index must be within the bounds of the List.')}
         $this.Reserve(1)
         for([int]$i=$this.Count;$i -gt $index;$i--){$this.Items[$i]=$this.Items[$i-1]}
         $this.Items[$index]=$item
         $this.Count=$this.Count+1
     }
     [void] RemoveAt([int]$index){
-        if($index -lt 0 -or $index -ge $this.Count){throw [ArgumentOutOfRangeException]::new('Index was out of range. Must be non-negative and less than the size of the collection.')}
+        if($index -lt 0 -or $index -ge $this.Count){throw [ArgumentOutOfRangeException]::new('index','Index was out of range. Must be non-negative and less than the size of the collection.')}
         $this.Count=$this.Count-1
         for([int]$i=$index;$i -lt $this.Count;$i++){$this.Items[$i]=$this.Items[$i+1]}
         # What left the list is not kept alive by it.
@@ -34631,7 +34661,7 @@ class PscNativeTable{
         return $sum -band ($this.Places.Length-1)
     }
     [int] Find([PscNativeKey]$key){
-        if($null -eq $key){throw [ArgumentNullException]::new('Value cannot be null. (Parameter ''key'')')}
+        if($null -eq $key){throw [ArgumentNullException]::new('key')}
         [int]$at=$this.Places[$this.Place($key)]
         while($at -ne 0){
             [PscNativeKey]$other=$this.Names[$at-1]
@@ -36348,7 +36378,7 @@ function Read-Class{
     if($null -eq $reader.Definitions){return Set-Fault $reader 'No class can be defined here.'}
     [int]$at=$reader.DefinitionCount
     [string]$written=$name
-    if($null -ne $reader.Key -or $null -ne $reader.Item){$name=Get-PatternWord $written $reader.Key $reader.Item}
+    if($null -ne $reader.Key -or $null -ne $reader.Item -or $written -ceq 'PscNativeException'){$name=Get-PatternWord $written $reader.Key $reader.Item}
     [ScriptDefinition]$definition=[ScriptDefinition]::new()
     $definition.Name=$name;$definition.Item=$reader.Item;$definition.Key=$reader.Key
     if(-not ($name -ceq $written)){$definition.Pattern=$written}
@@ -36467,6 +36497,21 @@ function Read-Make{
     return Complete-Node $reader $node
 }
 
+function Test-Exception{
+    # Whether this names an exception.
+    [OutputType([bool])]
+    param([string]$name)
+    if($name.Length -lt 9){return $false}
+    return (Get-Part $name ($name.Length-9) 9) -eq 'Exception'
+}
+function Find-Named{
+    # Whether the texts of the program declare a class of this name.
+    [OutputType([bool])]
+    param([ScriptReader]$reader,[string]$name)
+    [ScriptShell]$shell=$reader.Program
+    for([int]$i=0;$i -lt $shell.Sources.Length;$i++){if((Find-Source $shell.Sources[$i] $name $true) -ge 0){return $true}}
+    return $false
+}
 function Read-TypeName{
     # [int], [string] or another scalar, or a class, from the opening bracket,
     # or an array of them, as in [int[]].
@@ -36485,6 +36530,16 @@ function Read-TypeName{
     if($null -ne $reader.Item -and $name -ceq 'PscNativeItem'){$type=$reader.Item}
     if($null -ne $reader.Key -and $name -ceq 'PscNativeKey'){$type=$reader.Key}
     if($null -eq $type -and $null -ne $reader.Pattern){if($name -ceq $reader.Pattern){$type=Get-PatternClass $reader.Program $name $reader.Key $reader.Item}}
+    if($null -eq $type -and $null -ne $reader.Program -and $end -ge 0){
+        # All kinds of [Exception] are one class. It keeps the name of its kind.
+        [int]$last=$end-2
+        while($last -gt $start -and ($reader.Form[$last] -eq 91 -or $reader.Form[$last] -eq 93)){$last=$last-1}
+        if(Test-Exception (Get-Part $reader.Text $reader.From[$last] $reader.Size[$last])){
+            if($last -eq $start -and -not ($name -ceq 'PscNativeException')){if((Find-Named $reader $name)){$type=Find-Definition $reader $name}}
+            if($null -eq $type){$type=Get-PatternClass $reader.Program 'PscNativeException' $null $null;$reader.At=$last}
+            $reader.Objects=$true
+        }
+    }
     if($null -eq $type){$type=Find-Definition $reader $name;if($null -ne $type){$reader.Objects=$true}}
     # A name of an enum is its number.
     if($null -eq $type -and $null -ne $reader.Program){if((Get-EnumText $reader.Program $name).Length -ne 0){$type=New-Type ([ScriptTypeReferenceKind]::I32)}}
@@ -36582,6 +36637,7 @@ function Get-PatternWord{
     # What a class made from a pattern is called: a collection as in .NET.
     [OutputType([string])]
     param([string]$pattern,[ScriptTypeReference]$key,[ScriptTypeReference]$item)
+    if($pattern -ceq 'PscNativeException'){return 'Exception'}
     [string]$name=$pattern
     if($pattern -ceq 'PscNativeList'){$name='Collections.Generic.List'}
     if($pattern -ceq 'PscNativeSet'){$name='Collections.Generic.HashSet'}
@@ -36637,7 +36693,7 @@ function Find-Foreign{
     if((Test-Word $type 'Math') -or (Test-Word $type 'Convert') -or (Test-Word $type 'Console') -or (Test-Word $type 'Array') -or (Test-Word $type 'BitConverter') -or (Test-Word $type 'Text.Encoding')){return $end+1}
     if($type -eq 'Threading.Monitor' -or $type -eq 'System.Threading.Monitor'){return $end+1}
     if((Test-Word $type 'StringComparison') -or (Test-Word $type 'StringComparer')){return $end+1}
-    if($type.Length -gt 8){if((Get-Part $type ($type.Length-9) 9) -eq 'Exception'){return $end+1}}
+    if(Test-Exception $type){if(-not (Find-Named $reader $type)){return $end+1}}
     return -1
 }
 function Read-Foreign{
@@ -37948,6 +38004,12 @@ function Convert-Kind{
     }
     if((Test-Object $from) -and -not (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){$null=Set-DraftFault $draft $node ('object cannot become '+(Get-TypeWord $to)+' here yet.');return 0}
     if(Test-Definition $from){
+        if((Test-Type $to ([ScriptTypeReferenceKind]::Text)) -and (Test-Pattern $draft.Shell $from 'PscNativeException')){
+            [int]$depth=$draft.Depth
+            $null=Add-Named $draft $node 'Get-PscNativeExceptionText' (New-Argument $null (New-Held $draft $node $from))
+            $draft.Depth=$depth
+            return 0
+        }
         if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){
             [int]$none=New-Label $draft
             [int]$done=New-Label $draft
@@ -39077,6 +39139,16 @@ function Add-Throw{
         return 1
     }
     [ScriptTypeReference]$type=Add-Expression $draft $node.First
+    if($draft.Fault.Length -eq 0 -and (Test-Pattern $draft.Shell $type 'PscNativeException')){
+        # The object itself goes to whoever catches it.
+        [int]$nothing=Add-Exit $draft 12 $node.First
+        [int]$object=Add-Exit $draft 17 $node
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $nothing
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $object
+        return 1
+    }
     $null=Convert-Kind $draft $node $type (New-Type ([ScriptTypeReferenceKind]::Text)) 'shown'
     if($draft.Fault.Length -ne 0){return 1}
     [int]$leave=Add-Exit $draft 14 $node
@@ -39086,15 +39158,23 @@ function Add-Throw{
 }
 
 function Add-Message{
-    # $_ in a catch: the thrown text, or what the failed check says.
+    # $_ in a catch: the thrown text, what the thrown exception says, or what the failed check says.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [int]$check=New-Label $draft
     [int]$done=New-Label $draft
+    [int]$text=New-Label $draft
     $null=Add-Step $draft 'load64-stack' 1 1 0L 2 $draft.Caught
     $null=Add-Step $draft 'movimm32' 0 0 14L 0 0
     $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $text
+    $null=Add-Step $draft 'movimm32' 0 0 17L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
     $null=Add-Step $draft 'jnz' 0 0 0L 5 $check
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($draft.Caught+1)
+    $null=Add-Memory $draft 'load64-base' 0 0 16
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $text
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($draft.Caught+1)
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
     $null=Add-Step $draft 'label' 0 0 0L 4 $check
@@ -39105,6 +39185,29 @@ function Add-Message{
     return New-Type ([ScriptTypeReferenceKind]::Text)
 }
 
+function Add-Caught{
+    # $_.Exception in a catch: what was thrown. A text or a failed check becomes an exception here, as PowerShell makes one of it.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -eq $draft.Shell.Sources){return Set-DraftFault $draft $node 'An exception belongs in a program that Save-Program compiles.'}
+    [int]$base=$draft.Depth
+    [int]$other=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Step $draft 'load64-stack' 1 1 0L 2 $draft.Caught
+    $null=Add-Step $draft 'movimm32' 0 0 17L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($draft.Caught+1)
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    [ScriptTypeReference]$text=Add-Message $draft $node
+    [ScriptNode]$new=New-Node 'Foreign' $node.From $node.Size
+    $new.Second=New-Argument $null (New-Held $draft $node $text)
+    [ScriptTypeReference]$made=Add-Exception $draft $new 'System.Management.Automation.RuntimeException'
+    $draft.Depth=$base
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    return $made
+}
 function Test-Caught{
     # Whether this is $_ in a catch.
     [OutputType([bool])]
@@ -39681,6 +39784,36 @@ function Add-Named{
     $call.Name=$name;$call.First=$first
     return Add-Call $draft $call
 }
+function Add-Exception{
+    # A new exception of a kind of .NET, from texts and what caused it.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$kind)
+    [int]$base=$draft.Depth
+    [ScriptNode]$name=New-Node 'Text' $node.From $node.Size
+    $name.Name=$kind
+    [ScriptNode[]]$given=[ScriptNode[]]::new(3)
+    for([int]$i=0;$i -lt 3;$i++){$given[$i]=New-Node 'None' $node.From $node.Size}
+    [int]$count=0
+    [ScriptNode]$argument=$node.Second
+    while($null -ne $argument){
+        [ScriptTypeReference]$type=Add-Expression $draft $argument.First
+        if($draft.Fault.Length -ne 0){return $null}
+        [int]$place=$count
+        if((Test-Pattern $draft.Shell $type 'PscNativeException') -or ($count -gt 0 -and (Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)))){$place=2}
+        else{$null=Convert-Kind $draft $argument $type (New-Type ([ScriptTypeReferenceKind]::Text)) '';$type=New-Type ([ScriptTypeReferenceKind]::Text)}
+        if($count -gt 1 -and $place -lt 2){$null=Set-DraftFault $draft $argument 'An exception takes two texts at most and what caused it.'}
+        if($draft.Fault.Length -ne 0){return $null}
+        $given[$place]=New-Held $draft $argument $type
+        $count=$count+1
+        $argument=$argument.Next
+    }
+    [ScriptNode]$first=New-Argument $null $name
+    [ScriptNode]$last=$first
+    for([int]$i=0;$i -lt 3;$i++){$last=New-Argument $last $given[$i]}
+    [ScriptTypeReference]$made=Add-Named $draft $node 'New-PscNativeException' $first
+    $draft.Depth=$base
+    return $made
+}
 function Add-Foreign{
     # A static member of .NET that has a meaning here. Its values are ready first, since their types choose the function.
     [OutputType([ScriptTypeReference])]
@@ -39695,11 +39828,10 @@ function Add-Foreign{
     if($name -eq 'int::MaxValue'){$null=Add-Constant $draft 0 2147483647L;return New-Type ([ScriptTypeReferenceKind]::I32)}
     [int]$at=0
     while([int]$name[$at] -ne 58){$at=$at+1}
-    if($at -gt 8){if((Get-Part $name ($at-9) 9) -eq 'Exception'){
-        # What is thrown is the text of it.
-        if($null -eq $node.Second){return Set-DraftFault $draft $node 'Say why.'}
-        return Add-Expression $draft $node.Second.First
-    }}
+    if(Test-Exception (Get-Part $name 0 $at)){
+        if(-not ((Get-Part $name $at ($name.Length-$at)) -eq '::new')){return Set-DraftFault $draft $node 'An exception has no static members here.'}
+        return Add-Exception $draft $node ('System.'+(Get-Part $name 0 $at))
+    }
     [int]$base=$draft.Depth
     [int]$count=0
     [ScriptTypeReference]$type=$null
@@ -40273,6 +40405,7 @@ function Add-Expression{
     if($kind -ceq 'Member' -and $node.Name -eq 'Message'){
         if($node.First.Form -ceq 'Member' -and $node.First.Name -eq 'Exception'){if(Test-Caught $draft $node.First.First){return Add-Message $draft $node}}
     }
+    if($kind -ceq 'Member' -and $node.Name -eq 'Exception'){if(Test-Caught $draft $node.First){return Add-Caught $draft $node}}
     if($kind -ceq 'Variable'){
         [int]$at=Find-Variable $draft $node
         if($at -lt 0){return $null}
@@ -41214,8 +41347,8 @@ function Add-Failure{
     # The support speaks for the function that called it and has no place there.
     [string]$who=''
     if($draft.Shell.Support){$from=0L;$size=0L}elseif($draft.Library){$who=$draft.Own.Name+': '}
-    # The prompt finds the words itself. A thrown text is in rcx already.
-    if($draft.Library -and $reason -ne 14){
+    # The prompt finds the words itself. What was thrown is in rcx already.
+    if($draft.Library -and $reason -ne 14 -and $reason -ne 17){
         if($messages[$reason] -eq 0){$messages[$reason]=1+(Get-Literal $draft ($who+(Get-Reason ([long]$reason))))}
         $null=Add-Step $draft 'lea-data' 1 0 0L 9 ($messages[$reason]-1)
     }
@@ -41253,7 +41386,7 @@ function Complete-Draft{
     if($draft.Raise -lt 0){$draft.Raise=New-Label $draft}
     [int]$leave=New-Label $draft
     [int]$deep=Add-Exit $draft 5 $node
-    [int[]]$messages=[int[]]::new(17)
+    [int[]]$messages=[int[]]::new(18)
     for([int]$i=0;$i -lt $draft.ExitCount;$i++){
         $null=Add-Step $draft 'label' 0 0 0L 4 $draft.Exits[$i]
         $null=Add-Failure $draft $i $messages $leave
@@ -43212,6 +43345,17 @@ function Get-WindowsEdge{
     }
     return $null
 }
+function Add-Said{
+    # What the end of a program writes stands in rcx. A thrown exception is there itself: take what it says.
+    [OutputType([int])]
+    param([ScriptDraft]$start)
+    [int]$text=New-Label $start
+    $null=Add-Step $start 'movimm32' 2 0 17L 0 0
+    $null=Add-Step $start 'cmp64' 0 2 0L 0 0
+    $null=Add-Step $start 'jnz' 0 0 0L 5 $text
+    $null=Add-Memory $start 'load64-base' 1 1 16
+    return Add-Step $start 'label' 0 0 0L 4 $text
+}
 function Get-Start{
     # Where Linux enters a program. It sets up what a front does for a library: the way back from a failed check, the
     # end of the stack and 16 GiB of addresses. Pages are taken when they are touched. The result is the exit code.
@@ -43249,6 +43393,7 @@ function Get-Start{
     $null=Add-Step $start 'label' 0 0 0L 4 $failed
     $null=Add-Step $start 'test64' 15 15 0L 0 0
     $null=Add-Step $start 'jz' 0 0 0L 5 $bare
+    $null=Add-Said $start
     $null=Add-Step $start 'sub-rsp32' 0 0 16L 0 0
     $null=Add-Step $start 'store64-stack' 1 1 0L 0 0
     $null=Add-Step $start 'call-rel' 0 0 0L 6 $tells
@@ -43310,6 +43455,7 @@ function Get-WindowsStart{
     $null=Add-Step $start 'jmp' 0 0 0L 5 $ends
     # A failed check arrives here with its text in rcx and the way back gone from the stack.
     $null=Add-Step $start 'label' 0 0 0L 4 $failed
+    $null=Add-Said $start
     $null=Add-Step $start 'sub-rsp32' 0 0 24L 0 0
     $null=Add-Step $start 'store64-stack' 1 1 0L 0 0
     $null=Add-Step $start 'call-rel' 0 0 0L 6 $tells
@@ -43351,7 +43497,7 @@ function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet PscNativeFill PscNativeOrder Get-PscNativeFloor Get-PscNativeTextSum Test-PscNativeTextSame PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet PscNativeFill PscNativeOrder Get-PscNativeFloor Get-PscNativeTextSum Test-PscNativeTextSame PscNativeException New-PscNativeException Get-PscNativeExceptionText PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.

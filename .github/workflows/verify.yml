@@ -404,7 +404,7 @@ jobs:
           PS
           echo "Save-Program 'Start-L' 'self/lists.ps1' 'self/lists'" | self/fourth/psc
           code=0; said="$(self/lists)" || code=$?
-          test "$said" = $'1329 49 50\nxx15\nIndex was out of range. Must be non-negative and less than the size of the collection.'; test "$code" = 9
+          test "$said" = $'1329 49 50\nxx15\nIndex was out of range. Must be non-negative and less than the size of the collection. (Parameter \'index\')'; test "$code" = 9
           # An object keeps its class behind [object], and Monitor sees to it that each Exit has its Enter.
           cat > self/objects.ps1 <<'PS'
           class One{ [int]$V }
@@ -573,6 +573,57 @@ jobs:
           echo "Save-Program 'Start-Statics' 'self/statics.ps1' 'self/statics'" | self/fourth/psc
           code=0; said="$(self/statics)" || code=$?
           test "$said" = $'start\nfirst use\nname 0, name 2, 3, 43\n2 and more 7 10 0.5 False\nnothing\nnewer'; test "$code" = 5
+          # What is thrown is an exception with its kind, its words as .NET puts them and what caused it. A text or a failed check becomes one in a catch.
+          cat > self/failures.ps1 <<'PS'
+          class Work{
+              [Exception]$Failure
+              [int]$Tries
+              static [void] Fail([int]$how){
+                  if($how -eq 0){throw [InvalidOperationException]::new('not now')}
+                  if($how -eq 1){throw [ArgumentOutOfRangeException]::new('slot')}
+                  if($how -eq 2){throw [ArgumentNullException]::new('gate')}
+                  if($how -eq 3){throw [ArgumentException]::new('Bad value','size')}
+                  if($how -eq 4){throw [ArgumentOutOfRangeException]::new('at','Too far.')}
+                  if($how -eq 5){throw 'only text'}
+                  [int[]]$none=[int[]]::new(1);$none[$how]=1
+              }
+              static [Exception] Try([Work]$work,[int]$how){
+                  [Exception]$caught=$null
+                  try{[Work]::Fail($how)}catch{$caught=$_.Exception}
+                  $work.Tries++
+                  if($null -ne $caught){$work.Failure=$caught}
+                  return $caught
+              }
+              static [string] Twice([int]$how){
+                  try{
+                      try{[Work]::Fail($how)}catch{throw [InvalidOperationException]::new("outer $how",$_.Exception)}
+                  }catch{return $_.Exception.Message+' < '+$_.Exception.InnerException.Message}
+                  return 'nothing'
+              }
+          }
+          function Get-Again{
+              [OutputType([string])]
+              param([Exception]$failure)
+              try{throw $failure}catch{if([object]::ReferenceEquals($_.Exception,$failure)){return "same: $($_.Exception.Message)"};return 'another'}
+          }
+          function Start-Failures{
+              [OutputType([int])]
+              param()
+              [Work]$work=[Work]::new()
+              for([int]$i=0;$i -lt 6;$i++){[Console]::WriteLine([Work]::Try($work,$i).Message)}
+              [Console]::WriteLine([Work]::Twice(1))
+              [string[]]$junk=[string[]]::new(50)
+              for([int]$i=0;$i -lt 50;$i++){$junk[$i]="junk $i"}
+              [Console]::WriteLine((Get-Again $work.Failure))
+              [Exception]$plain=[NotSupportedException]::new('why')
+              if($null -eq $plain.InnerException){[Console]::WriteLine("$plain")}
+              return $work.Tries
+          }
+          function Start-Loud{ [OutputType([int])] param() throw [InvalidOperationException]::new('the end') }
+          PS
+          echo "Save-Program 'Start-Failures' 'self/failures.ps1' 'self/failures'" | self/fourth/psc
+          code=0; said="$(self/failures)" || code=$?
+          test "$said" = $'not now\nSpecified argument was out of the range of valid values. (Parameter \'slot\')\nValue cannot be null. (Parameter \'gate\')\nBad value (Parameter \'size\')\nToo far. (Parameter \'at\')\nonly text\nouter 1 < Specified argument was out of the range of valid values. (Parameter \'slot\')\nsame: only text\nSystem.NotSupportedException: why'; test "$code" = 6
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
