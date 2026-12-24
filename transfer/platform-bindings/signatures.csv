@@ -1,0 +1,237 @@
+Call,Library,Entry,Slot,Return,Parameters,LastError,Descriptor,Static,From
+kernel32!GetUserDefaultLocaleName,kernel32.dll,GetUserDefaultLocaleName,,int,"IntPtr Buffer, int Length",,,,PowerPad.ps1
+kernel32!GetACP,kernel32.dll,GetACP,,uint,,,,,PowerPad.ps1
+kernel32!MultiByteToWideChar,kernel32.dll,MultiByteToWideChar,,int,"uint CodePage, uint Flags, IntPtr Bytes, int ByteCount, IntPtr Text, int CharCount",,,,PowerPad.ps1
+kernel32!WideCharToMultiByte,kernel32.dll,WideCharToMultiByte,,int,"uint CodePage, uint Flags, IntPtr Text, int CharCount, IntPtr Bytes, int ByteCount, IntPtr DefaultChar, IntPtr UsedDefaultChar",,,,PowerPad.ps1
+user32!GetPointerType,user32.dll,GetPointerType,,int,"uint Pointer, IntPtr Type",,,,PowerPad.ps1
+user32!GetMessageExtraInfo,user32.dll,GetMessageExtraInfo,,IntPtr,,,,,PowerPad.ps1
+user32!SetGestureConfig,user32.dll,SetGestureConfig,,int,"IntPtr Window, uint Reserved, uint Count, IntPtr Config, uint Size",,,,PowerPad.ps1
+user32!GetGestureInfo,user32.dll,GetGestureInfo,,int,"IntPtr Gesture, IntPtr Info",,,,PowerPad.ps1
+user32!CloseGestureInfoHandle,user32.dll,CloseGestureInfoHandle,,int,IntPtr Gesture,,,,PowerPad.ps1
+user32!DefWindowProcW,user32.dll,DefWindowProcW,,IntPtr,"IntPtr hwnd, uint message, IntPtr w, IntPtr l",,,,PowerPad.ps1
+user32!GetKeyState,user32.dll,GetKeyState,,short,int key,,,,PowerPad.ps1
+user32!ValidateRect,user32.dll,ValidateRect,,int,"IntPtr hwnd, IntPtr rect",,,,PowerPad.ps1
+user32!GetClientRect,user32.dll,GetClientRect,,int,"IntPtr hwnd, IntPtr rect",,,,PowerPad.ps1
+user32!GetDpiForWindow,user32.dll,GetDpiForWindow,,uint,IntPtr hwnd,,,,PowerPad.ps1
+user32!GetWindowRect,user32.dll,GetWindowRect,,int,"IntPtr hwnd, IntPtr rect",,,,PowerPad.ps1
+user32!UpdateWindow,user32.dll,UpdateWindow,,int,IntPtr hwnd,,,,PowerPad.ps1
+user32!ClientToScreen,user32.dll,ClientToScreen,,int,"IntPtr hwnd, IntPtr point",,,,PowerPad.ps1
+user32!ScreenToClient,user32.dll,ScreenToClient,,int,"IntPtr hwnd, IntPtr point",,,,PowerPad.ps1
+user32!WindowFromPoint,user32.dll,WindowFromPoint,,IntPtr,long point,,,,PowerPad.ps1
+user32!GetAncestor,user32.dll,GetAncestor,,IntPtr,"IntPtr hwnd, uint flags",,,,PowerPad.ps1
+user32!GetClassNameW,user32.dll,GetClassNameW,,int,"IntPtr hwnd, IntPtr name, int length",,,,PowerPad.ps1
+user32!MonitorFromPoint,user32.dll,MonitorFromPoint,,IntPtr,"long point, uint flags",,,,PowerPad.ps1
+user32!MonitorFromRect,user32.dll,MonitorFromRect,,IntPtr,"IntPtr rect, uint flags",,,,PowerPad.ps1
+user32!GetMonitorInfoW,user32.dll,GetMonitorInfoW,,int,"IntPtr monitor, IntPtr info",,,,PowerPad.ps1
+user32!ShowWindow,user32.dll,ShowWindow,,int,"IntPtr hwnd, int command",,,,PowerPad.ps1
+user32!SetWindowPos,user32.dll,SetWindowPos,,int,"IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags",,,,PowerPad.ps1
+user32!SendMessageW,user32.dll,SendMessageW,,IntPtr,"IntPtr hwnd, uint message, IntPtr w, IntPtr l",,,,PowerPad.ps1
+user32!SetCapture,user32.dll,SetCapture,,IntPtr,IntPtr hwnd,,,,PowerPad.ps1
+user32!ReleaseCapture,user32.dll,ReleaseCapture,,int,,,,,PowerPad.ps1
+user32!LoadCursorW,user32.dll,LoadCursorW,,IntPtr,"IntPtr instance, IntPtr name",,,,PowerPad.ps1
+user32!SetCursor,user32.dll,SetCursor,,IntPtr,IntPtr cursor,,,,PowerPad.ps1
+user32!SetThreadDpiAwarenessContext,user32.dll,SetThreadDpiAwarenessContext,,IntPtr,IntPtr context,,,,PowerPad.ps1
+shell32!SetCurrentProcessExplicitAppUserModelID,shell32.dll,SetCurrentProcessExplicitAppUserModelID,,int,IntPtr id,,,,PowerPad.ps1
+kernel32!GetModuleHandleW,kernel32.dll,GetModuleHandleW,,IntPtr,IntPtr name,,,,PowerPad.ps1
+user32!RegisterClassExW,user32.dll,RegisterClassExW,,ushort,IntPtr class,,,,PowerPad.ps1
+user32!CreateWindowExW,user32.dll,CreateWindowExW,,IntPtr,"uint exStyle, IntPtr class, IntPtr title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter",,,,PowerPad.ps1
+dwmapi!DwmSetWindowAttribute,dwmapi.dll,DwmSetWindowAttribute,,int,"IntPtr hwnd, uint attribute, IntPtr value, uint size",,,,PowerPad.ps1
+dwmapi!DwmGetWindowAttribute,dwmapi.dll,DwmGetWindowAttribute,,int,"IntPtr hwnd, uint attribute, IntPtr value, uint size",,,,PowerPad.ps1
+dwmapi!DwmExtendFrameIntoClientArea,dwmapi.dll,DwmExtendFrameIntoClientArea,,int,"IntPtr hwnd, IntPtr margins",,,,PowerPad.ps1
+dwmapi!DwmEnableBlurBehindWindow,dwmapi.dll,DwmEnableBlurBehindWindow,,int,"IntPtr hwnd, IntPtr properties",,,,PowerPad.ps1
+gdi32!CreateRectRgn,gdi32.dll,CreateRectRgn,,IntPtr,"int left, int top, int right, int bottom",,,,PowerPad.ps1
+user32!GetWindowLongPtrW,user32.dll,GetWindowLongPtrW,,IntPtr,"IntPtr hwnd, int index",,,,PowerPad.ps1
+user32!SetWindowLongPtrW,user32.dll,SetWindowLongPtrW,,IntPtr,"IntPtr hwnd, int index, IntPtr value",,,,PowerPad.ps1
+user32!SetLayeredWindowAttributes,user32.dll,SetLayeredWindowAttributes,,int,"IntPtr hwnd, uint key, byte alpha, uint flags",,,,PowerPad.ps1
+user32!GetLayeredWindowAttributes,user32.dll,GetLayeredWindowAttributes,,int,"IntPtr hwnd, IntPtr key, IntPtr alpha, IntPtr flags",,,,PowerPad.ps1
+user32!GetSystemMetrics,user32.dll,GetSystemMetrics,,int,int index,,,,PowerPad.ps1
+user32!GetDoubleClickTime,user32.dll,GetDoubleClickTime,,uint,,,,,PowerPad.ps1
+user32!SetForegroundWindow,user32.dll,SetForegroundWindow,,int,IntPtr hwnd,,,,PowerPad.ps1
+shell32!SHGetStockIconInfo,shell32.dll,SHGetStockIconInfo,,int,"int id, uint flags, IntPtr info",,,,PowerPad.ps1
+user32!LoadIconW,user32.dll,LoadIconW,,IntPtr,"IntPtr instance, IntPtr name",,,,PowerPad.ps1
+user32!LoadImageW,user32.dll,LoadImageW,,IntPtr,"IntPtr instance, IntPtr name, uint type, int width, int height, uint load",,,,PowerPad.ps1
+user32!DestroyIcon,user32.dll,DestroyIcon,,int,IntPtr icon,,,,PowerPad.ps1
+shell32!SHChangeNotify,shell32.dll,SHChangeNotify,,void,"int eventId, uint flags, IntPtr item, IntPtr other",,,,PowerPad.ps1
+user32!PeekMessageW,user32.dll,PeekMessageW,,int,"IntPtr message, IntPtr hwnd, uint first, uint last, uint remove",,,,PowerPad.ps1
+user32!MsgWaitForMultipleObjectsEx,user32.dll,MsgWaitForMultipleObjectsEx,,uint,"uint count, IntPtr handles, uint timeout, uint wakeMask, uint flags",,,,PowerPad.ps1
+user32!GetMessageW,user32.dll,GetMessageW,,int,"IntPtr message, IntPtr hwnd, uint first, uint last",,,,PowerPad.ps1
+user32!PostMessageW,user32.dll,PostMessageW,,int,"IntPtr hwnd, uint message, IntPtr w, IntPtr l",,,,PowerPad.ps1
+user32!PostQuitMessage,user32.dll,PostQuitMessage,,void,int exitCode,,,,PowerPad.ps1
+kernel32!CreateThread,kernel32.dll,CreateThread,,IntPtr,"IntPtr attributes, IntPtr stackSize, IntPtr start, IntPtr parameter, uint flags, IntPtr threadId",,,,PowerPad.ps1
+user32!TranslateMessage,user32.dll,TranslateMessage,,int,IntPtr message,,,,PowerPad.ps1
+user32!DispatchMessageW,user32.dll,DispatchMessageW,,IntPtr,IntPtr message,,,,PowerPad.ps1
+user32!IsZoomed,user32.dll,IsZoomed,,int,IntPtr hwnd,,,,PowerPad.ps1
+shell32!DragAcceptFiles,shell32.dll,DragAcceptFiles,,void,"IntPtr hwnd, int accept",,,,PowerPad.ps1
+shell32!DragQueryFileW,shell32.dll,DragQueryFileW,,uint,"IntPtr drop, uint index, IntPtr path, uint capacity",,,,PowerPad.ps1
+shell32!DragFinish,shell32.dll,DragFinish,,void,IntPtr drop,,,,PowerPad.ps1
+user32!DestroyWindow,user32.dll,DestroyWindow,,int,IntPtr hwnd,,,,PowerPad.ps1
+user32!UnregisterClassW,user32.dll,UnregisterClassW,,int,"IntPtr class, IntPtr instance",,,,PowerPad.ps1
+user32!GetWindowPlacement,user32.dll,GetWindowPlacement,,int,"IntPtr hwnd, IntPtr placement",,,,PowerPad.ps1
+user32!SetWindowPlacement,user32.dll,SetWindowPlacement,,int,"IntPtr hwnd, IntPtr placement",,,,PowerPad.ps1
+advapi32!RegGetValueW,advapi32.dll,RegGetValueW,,int,"IntPtr key, IntPtr subKey, IntPtr value, uint flags, IntPtr type, IntPtr data, IntPtr size",,,,PowerPad.ps1
+kernel32!CreateProcessW,kernel32.dll,CreateProcessW,,int,"IntPtr application, IntPtr commandLine, IntPtr processAttributes, IntPtr threadAttributes, int inheritHandles, uint flags, IntPtr environment, IntPtr directory, IntPtr startupInfo, IntPtr processInformation",,,,PowerPad.ps1
+kernel32!CloseHandle,kernel32.dll,CloseHandle,,int,IntPtr handle,,,,PowerPad.ps1
+kernel32!WaitForSingleObject,kernel32.dll,WaitForSingleObject,,uint,"IntPtr handle, uint milliseconds",,,,PowerPad.ps1
+shell32!ShellExecuteW,shell32.dll,ShellExecuteW,,IntPtr,"IntPtr hwnd, IntPtr operation, IntPtr file, IntPtr fileArguments, IntPtr directory, int show",,,,PowerPad.ps1
+user32!GetDC,user32.dll,GetDC,,IntPtr,IntPtr Window,,,,PowerPad.ps1
+user32!ReleaseDC,user32.dll,ReleaseDC,,int,"IntPtr Window, IntPtr Dc",,,,PowerPad.ps1
+gdi32!CreateCompatibleDC,gdi32.dll,CreateCompatibleDC,,IntPtr,IntPtr Dc,,,,PowerPad.ps1
+gdi32!DeleteDC,gdi32.dll,DeleteDC,,int,IntPtr Dc,,,,PowerPad.ps1
+gdi32!CreateCompatibleBitmap,gdi32.dll,CreateCompatibleBitmap,,IntPtr,"IntPtr Dc, int Width, int Height",,,,PowerPad.ps1
+gdi32!SelectObject,gdi32.dll,SelectObject,,IntPtr,"IntPtr Dc, IntPtr Object",,,,PowerPad.ps1
+gdi32!DeleteObject,gdi32.dll,DeleteObject,,int,IntPtr Object,,,,PowerPad.ps1
+gdi32!CreateSolidBrush,gdi32.dll,CreateSolidBrush,,IntPtr,uint Color,,,,PowerPad.ps1
+gdi32!SetBkMode,gdi32.dll,SetBkMode,,int,"IntPtr Dc, int Mode",,,,PowerPad.ps1
+gdi32!SetTextColor,gdi32.dll,SetTextColor,,uint,"IntPtr Dc, uint Color",,,,PowerPad.ps1
+user32!FillRect,user32.dll,FillRect,,int,"IntPtr Dc, IntPtr Rect, IntPtr Brush",,,,PowerPad.ps1
+user32!DrawTextW,user32.dll,DrawTextW,,int,"IntPtr Dc, IntPtr Text, int Length, IntPtr Rect, uint Format",,,,PowerPad.ps1
+user32!UpdateLayeredWindow,user32.dll,UpdateLayeredWindow,,int,"IntPtr Window, IntPtr Screen, IntPtr Destination, IntPtr Size, IntPtr Source, IntPtr SourcePoint, uint Key, IntPtr Blend, uint Flags",,,,PowerPad.ps1
+user32!IsClipboardFormatAvailable,user32.dll,IsClipboardFormatAvailable,,int,uint format,,,,PowerPad.ps1
+user32!OpenClipboard,user32.dll,OpenClipboard,,int,IntPtr owner,,,,PowerPad.ps1
+user32!CloseClipboard,user32.dll,CloseClipboard,,int,,,,,PowerPad.ps1
+user32!EmptyClipboard,user32.dll,EmptyClipboard,,int,,,,,PowerPad.ps1
+user32!GetClipboardData,user32.dll,GetClipboardData,,IntPtr,uint format,,,,PowerPad.ps1
+user32!SetClipboardData,user32.dll,SetClipboardData,,IntPtr,"uint format, IntPtr memory",,,,PowerPad.ps1
+kernel32!GlobalAlloc,kernel32.dll,GlobalAlloc,,IntPtr,"uint flags, UIntPtr bytes",,,,PowerPad.ps1
+kernel32!GlobalLock,kernel32.dll,GlobalLock,,IntPtr,IntPtr memory,,,,PowerPad.ps1
+kernel32!GlobalUnlock,kernel32.dll,GlobalUnlock,,int,IntPtr memory,,,,PowerPad.ps1
+kernel32!GlobalFree,kernel32.dll,GlobalFree,,IntPtr,IntPtr memory,,,,PowerPad.ps1
+comdlg32!GetOpenFileNameW,comdlg32.dll,GetOpenFileNameW,,int,IntPtr dialog,,,,PowerPad.ps1
+comdlg32!GetSaveFileNameW,comdlg32.dll,GetSaveFileNameW,,int,IntPtr dialog,,,,PowerPad.ps1
+comdlg32!CommDlgExtendedError,comdlg32.dll,CommDlgExtendedError,,uint,,,,,PowerPad.ps1
+user32!MessageBoxW,user32.dll,MessageBoxW,,int,"IntPtr owner, IntPtr text, IntPtr caption, uint type",,,,PowerPad.ps1
+comdlg32!PrintDlgW,comdlg32.dll,PrintDlgW,,int,IntPtr dialog,,,,PowerPad.ps1
+gdi32!GetDeviceCaps,gdi32.dll,GetDeviceCaps,,int,"IntPtr dc, int index",,,,PowerPad.ps1
+gdi32!StartDocW,gdi32.dll,StartDocW,,int,"IntPtr dc, IntPtr info",,,,PowerPad.ps1
+gdi32!StartPage,gdi32.dll,StartPage,,int,IntPtr dc,,,,PowerPad.ps1
+gdi32!EndPage,gdi32.dll,EndPage,,int,IntPtr dc,,,,PowerPad.ps1
+gdi32!EndDoc,gdi32.dll,EndDoc,,int,IntPtr dc,,,,PowerPad.ps1
+gdi32!AbortDoc,gdi32.dll,AbortDoc,,int,IntPtr dc,,,,PowerPad.ps1
+gdi32!CreateFontW,gdi32.dll,CreateFontW,,IntPtr,"int height, int width, int escape, int orientation, int weight, uint italic, uint underline, uint strike, uint charset, uint outPrecision, uint clipPrecision, uint quality, uint pitch, IntPtr face",,,,PowerPad.ps1
+d2d1!D2D1CreateFactory,d2d1.dll,D2D1CreateFactory,,int,"int type, IntPtr iid, IntPtr options, IntPtr factory",,,,PowerPad.ps1
+dwrite!DWriteCreateFactory,dwrite.dll,DWriteCreateFactory,,int,"int type, IntPtr iid, IntPtr factory",,,,PowerPad.ps1
+ole32!CoCreateInstance,ole32.dll,CoCreateInstance,,int,"IntPtr clsid, IntPtr outer, uint context, IntPtr iid, IntPtr instance",,,,PowerPad.ps1
+dxgi!IDXGIFactory1::EnumAdapters1,,,12,int,"uint Index, IntPtr Adapter",,,,dxgi.h of MinGW-w64
+dxgi!IDXGIAdapter1::GetDesc1,,,10,int,IntPtr Description,,,,dxgi.h of MinGW-w64
+d3d12!ID3D12Device::CheckFeatureSupport,,,13,int,"int Feature, IntPtr Data, uint Bytes",,,,Microsoft's d3d12.h
+d3d12!ID3D12Device5::EnumerateMetaCommands,,,59,int,"IntPtr Count, IntPtr Descriptions",,,,Microsoft's d3d12.h
+d3d12!ID3D12Device5::EnumerateMetaCommandParameters,,,60,int,"IntPtr Command, int Stage, IntPtr Bytes, IntPtr Count, IntPtr Descriptions",,,,Microsoft's d3d12.h
+d3d12!ID3D12Device::CreateCommittedResource,,,27,int,"IntPtr Heap, int HeapFlags, IntPtr Description, int State, IntPtr Clear, IntPtr Id, IntPtr Resource",,,,Microsoft's d3d12.h
+d3d12!ID3D12Resource::Map,,,8,int,"uint Part, IntPtr ReadRange, IntPtr Address",,,,Microsoft's d3d12.h
+d3d12!ID3D12Resource::Unmap,,,9,void,"uint Part, IntPtr WrittenRange",,,,Microsoft's d3d12.h
+d3d12!ID3D12Device::CreateComputePipelineState,,,11,int,"IntPtr Description, IntPtr Id, IntPtr Pipeline",,,,Microsoft's d3d12.h
+d3d12!ID3D12GraphicsCommandList::Dispatch,,,14,void,"uint X, uint Y, uint Z",,,,Microsoft's d3d12.h
+d3d12!ID3D12CommandQueue::ExecuteCommandLists,,,10,void,"uint Count, IntPtr Lists",,,,Microsoft's d3d12.h
+d3d12!ID3D12CommandQueue::Signal,,,14,int,"IntPtr Fence, ulong Value",,,,Microsoft's d3d12.h
+d3d12!ID3D12Fence::SetEventOnCompletion,,,9,int,"ulong Value, IntPtr Event",,,,Microsoft's d3d12.h
+directml!IDMLDevice1::CompileGraph,,,17,int,"IntPtr Graph, uint Flags, IntPtr Id, IntPtr Compiled",,,,StableDiffusion.ps1
+directml!IDMLCommandRecorder::RecordDispatch,,,8,void,"IntPtr List, IntPtr Dispatchable, IntPtr Bindings",,,,StableDiffusion.ps1
+dxgi!CreateDXGIFactory1,dxgi.dll,CreateDXGIFactory1,,int,"IntPtr Id, IntPtr Factory",,,,StableDiffusion.ps1
+d3d12!D3D12CreateDevice,d3d12.dll,D3D12CreateDevice,,int,"IntPtr Adapter, int Level, IntPtr Id, IntPtr Device",,,,StableDiffusion.ps1
+directml!DMLCreateDevice,DirectML.dll,DMLCreateDevice,,int,"IntPtr Device, uint Flags, IntPtr Id, IntPtr DirectML",,,,StableDiffusion.ps1
+ndk:__android_log_write,liblog.so,__android_log_write,,int,"int A, IntPtr B, IntPtr C",,,,Subsystem AndroidCanvas.psm1
+ndk:ANativeWindow_toSurface,libandroid.so,ANativeWindow_toSurface,,IntPtr,"IntPtr A, IntPtr B",,,,Subsystem AndroidCanvas.psm1
+ndk:AInputQueue_getEvent,libandroid.so,AInputQueue_getEvent,,int,"IntPtr A, IntPtr B",,,,Subsystem AndroidCanvas.psm1
+ndk:AInputQueue_finishEvent,libandroid.so,AInputQueue_finishEvent,,void,"IntPtr A, IntPtr B, int C",,,,Subsystem AndroidCanvas.psm1
+ndk:AMotionEvent_getAction,libandroid.so,AMotionEvent_getAction,,int,IntPtr A,,,,Subsystem AndroidCanvas.psm1
+ndk:AMotionEvent_getX,libandroid.so,AMotionEvent_getX,,float,"IntPtr A, IntPtr B",,,,Subsystem AndroidCanvas.psm1
+ndk:AMotionEvent_getY,libandroid.so,AMotionEvent_getY,,float,"IntPtr A, IntPtr B",,,,Subsystem AndroidCanvas.psm1
+ndk:AKeyEvent_getMetaState,libandroid.so,AKeyEvent_getMetaState,,int,IntPtr A,,,,Subsystem AndroidCanvas.psm1
+ndk:AKeyEvent_getAction,libandroid.so,AKeyEvent_getAction,,int,IntPtr A,,,,Subsystem AndroidCanvas.psm1
+ndk:AKeyEvent_getKeyCode,libandroid.so,AKeyEvent_getKeyCode,,int,IntPtr A,,,,Subsystem AndroidCanvas.psm1
+posix:posix_spawn,libc,posix_spawn,,int,"IntPtr A, IntPtr B, IntPtr C, IntPtr D, IntPtr E, IntPtr F",,,,Subsystem AndroidCanvas.psm1
+posix:waitpid,libc,waitpid,,int,"int A, IntPtr B, int C",yes,,,Subsystem AndroidCanvas.psm1
+ndk:AAudioStreamBuilder_openStream,libaaudio.so,AAudioStreamBuilder_openStream,,int,"IntPtr A, IntPtr B",,,,Subsystem AndroidCanvas.psm1
+ndk:AAudioStream_write,libaaudio.so,AAudioStream_write,,int,"IntPtr A, IntPtr B, int C, long D",,,,Subsystem AndroidCanvas.psm1
+cdsp:remote_session_control,libcdsprpc.so,remote_session_control,,int,"uint Request, IntPtr Data, uint Bytes",,,,Kokoroku KokoroGeneratorTailProbe.ps1
+cdsp:remote_handle64_open,libcdsprpc.so,remote_handle64_open,,int,"IntPtr Name, IntPtr Handle",,,,Kokoroku KokoroGeneratorTailProbe.ps1
+cdsp:remote_handle64_invoke,libcdsprpc.so,remote_handle64_invoke,,int,"ulong Handle, uint Method, IntPtr Arguments",,,,Kokoroku KokoroGeneratorTailProbe.ps1
+cdsp:remote_handle64_close,libcdsprpc.so,remote_handle64_close,,int,ulong Handle,,,,Kokoroku KokoroGeneratorTailProbe.ps1
+java:android.view.Surface.unlockCanvasAndPost,,,,,,,(Landroid/graphics/Canvas;)V,,Subsystem AndroidCanvas.psm1
+java:android.graphics.Canvas.getWidth,,,,,,,()I,,Subsystem AndroidCanvas.psm1
+java:android.graphics.Canvas.getHeight,,,,,,,()I,,Subsystem AndroidCanvas.psm1
+java:android.graphics.Canvas.drawRect,,,,,,,(FFFFLandroid/graphics/Paint;)V,,Subsystem AndroidCanvas.psm1
+java:android.graphics.Canvas.drawText,,,,,,,(Ljava/lang/String;FFLandroid/graphics/Paint;)V,,Subsystem AndroidCanvas.psm1
+java:android.graphics.Paint.setTypeface,,,,,,,(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;,,Subsystem AndroidCanvas.psm1
+java:android.graphics.Canvas.drawRoundRect,,,,,,,(FFFFFFLandroid/graphics/Paint;)V,,Subsystem AndroidCanvas.psm1
+java:android.view.Surface.lockHardwareCanvas,,,,,,,()Landroid/graphics/Canvas;,,Subsystem AndroidCanvas.psm1
+java:android.graphics.Bitmap.createBitmap,,,,,,,(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;,yes,Subsystem AndroidCanvas.psm1
+java:android.graphics.Bitmap.setPixels,,,,,,,([IIIIIII)V,,Subsystem AndroidCanvas.psm1
+java:android.content.ClipboardManager.setPrimaryClip,,,,,,,(Landroid/content/ClipData;)V,,Subsystem AndroidCanvas.psm1
+java:android.content.ClipboardManager.getPrimaryClip,,,,,,,()Landroid/content/ClipData;,,Subsystem AndroidCanvas.psm1
+java:android.content.ClipData.newPlainText,,,,,,,(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;,yes,Subsystem AndroidCanvas.psm1
+java:android.view.inputmethod.InputMethodManager.showSoftInput,,,,,,,(Landroid/view/View;I)Z,,Subsystem AndroidCanvas.psm1
+posix:eventfd,libc,eventfd,,int,"uint Start, int Flags",yes,,,"headers of glibc 2.39, 64-bit"
+posix:write,libc,write,,long,"int File, IntPtr From, UIntPtr Count",yes,,,"headers of glibc 2.39, 64-bit"
+posix:poll,libc,poll,,int,"IntPtr Files, ulong Count, int Milliseconds",yes,,,"headers of glibc 2.39, 64-bit"
+ndk:AChoreographer_postFrameCallback64,libandroid.so,AChoreographer_postFrameCallback64,,void,"IntPtr Choreographer, IntPtr Callback, IntPtr Data",,,,the NDK's choreographer.h
+ndk:AConfiguration_getCountry,libandroid.so,AConfiguration_getCountry,,void,"IntPtr Config, IntPtr OutCountry",,,,the NDK's configuration.h
+ndk:AConfiguration_getDensity,libandroid.so,AConfiguration_getDensity,,int,IntPtr Config,,,,the NDK's configuration.h
+ndk:AConfiguration_getLanguage,libandroid.so,AConfiguration_getLanguage,,void,"IntPtr Config, IntPtr OutLanguage",,,,the NDK's configuration.h
+ndk:AHardwareBuffer_allocate,libnativewindow.so,AHardwareBuffer_allocate,,int,"IntPtr Desc, IntPtr OutBuffer",,,,the NDK's hardware_buffer.h
+ndk:AHardwareBuffer_lock,libnativewindow.so,AHardwareBuffer_lock,,int,"IntPtr Buffer, ulong Usage, int Fence, IntPtr Rect, IntPtr OutVirtualAddress",,,,the NDK's hardware_buffer.h
+ndk:ALooper_pollOnce,libandroid.so,ALooper_pollOnce,,int,"int TimeoutMillis, IntPtr OutFd, IntPtr OutEvents, IntPtr OutData",,,,the NDK's looper.h
+ndk:ALooper_wake,libandroid.so,ALooper_wake,,void,IntPtr Looper,,,,the NDK's looper.h
+ndk:AMotionEvent_getPointerId,libandroid.so,AMotionEvent_getPointerId,,int,"IntPtr MotionEvent, UIntPtr PointerIndex",,,,the NDK's input.h
+ndk:AMotionEvent_getToolType,libandroid.so,AMotionEvent_getToolType,,int,"IntPtr MotionEvent, UIntPtr PointerIndex",,,,the NDK's input.h
+ndk:ANativeActivity_finish,libandroid.so,ANativeActivity_finish,,void,IntPtr Activity,,,,the NDK's native_activity.h
+ndk:ANativeWindow_acquire,libandroid.so,ANativeWindow_acquire,,void,IntPtr Window,,,,the NDK's native_window.h
+ndk:ANativeWindow_getHeight,libandroid.so,ANativeWindow_getHeight,,int,IntPtr Window,,,,the NDK's native_window.h
+ndk:ANativeWindow_getWidth,libandroid.so,ANativeWindow_getWidth,,int,IntPtr Window,,,,the NDK's native_window.h
+ndk:ANativeWindow_release,libandroid.so,ANativeWindow_release,,void,IntPtr Window,,,,the NDK's native_window.h
+ndk:ASensorEventQueue_getEvents,libandroid.so,ASensorEventQueue_getEvents,,IntPtr,"IntPtr Queue, IntPtr Events, UIntPtr Count",,,,the NDK's sensor.h
+ndk:ASensorManager_getDefaultSensor,libandroid.so,ASensorManager_getDefaultSensor,,IntPtr,"IntPtr Manager, int Type",,,,the NDK's sensor.h
+ndk:ASensorManager_getInstanceForPackage,libandroid.so,ASensorManager_getInstanceForPackage,,IntPtr,IntPtr PackageName,,,,the NDK's sensor.h
+vulkan:vkAllocateMemory,vulkan,vkAllocateMemory,,int,"IntPtr Device, IntPtr AllocateInfo, IntPtr Allocator, IntPtr Memory",,,,Khronos' vulkan_core.h
+vulkan:vkCreateComputePipelines,vulkan,vkCreateComputePipelines,,int,"IntPtr Device, ulong PipelineCache, uint CreateInfoCount, IntPtr CreateInfos, IntPtr Allocator, IntPtr Pipelines",,,,Khronos' vulkan_core.h
+vulkan:vkCreateDevice,vulkan,vkCreateDevice,,int,"IntPtr PhysicalDevice, IntPtr CreateInfo, IntPtr Allocator, IntPtr Device",,,,Khronos' vulkan_core.h
+vulkan:vkGetPhysicalDeviceFeatures2,vulkan,vkGetPhysicalDeviceFeatures2,,void,"IntPtr PhysicalDevice, IntPtr Features",,,,Khronos' vulkan_core.h
+vulkan:vkMapMemory,vulkan,vkMapMemory,,int,"IntPtr Device, ulong Memory, ulong Offset, ulong Size, uint Flags, IntPtr PpData",,,,Khronos' vulkan_core.h
+vulkan:vkQueueSubmit,vulkan,vkQueueSubmit,,int,"IntPtr Queue, uint SubmitCount, IntPtr Submits, ulong Fence",,,,Khronos' vulkan_core.h
+vulkan:vkWaitForFences,vulkan,vkWaitForFences,,int,"IntPtr Device, uint FenceCount, IntPtr Fences, uint WaitAll, ulong Timeout",,,,Khronos' vulkan_core.h
+java:android.app.Activity.runOnUiThread,,,,,,,(Ljava/lang/Runnable;)V,,Android's public API list
+java:android.app.AlertDialog.Builder.show,,,,,,,()Landroid/app/AlertDialog;,,Android's public API list
+java:android.app.NotificationManager.notify,,,,,,,(ILandroid/app/Notification;)V,,Android's public API list
+java:android.content.Context.getPackageName,,,,,,,()Ljava/lang/String;,,Android's public API list
+java:android.content.SharedPreferences.getString,,,,,,,(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;,,Android's public API list
+java:android.content.res.Resources.getDrawable,,,,,,,(ILandroid/content/res/Resources$Theme;)Landroid/graphics/drawable/Drawable;,,Android's public API list
+java:android.hardware.camera2.CameraManager.setTorchMode,,,,,,,(Ljava/lang/String;Z)V,,Android's public API list
+java:android.media.ImageReader.acquireLatestImage,,,,,,,()Landroid/media/Image;,,Android's public API list
+java:android.media.projection.MediaProjectionManager.createScreenCaptureIntent,,,,,,,()Landroid/content/Intent;,,Android's public API list
+java:android.os.BatteryManager.getIntProperty,,,,,,,(I)I,,Android's public API list
+java:android.os.Vibrator.vibrate,,,,,,,(Landroid/os/VibrationEffect;)V,,Android's public API list
+java:android.print.PrintManager.print,,,,,,,(Ljava/lang/String;Landroid/print/PrintDocumentAdapter;Landroid/print/PrintAttributes;)Landroid/print/PrintJob;,,Android's public API list
+java:android.provider.Settings.System.getInt,,,,,,,(Landroid/content/ContentResolver;Ljava/lang/String;I)I,yes,Android's public API list
+java:android.view.DragEvent.getClipData,,,,,,,()Landroid/content/ClipData;,,Android's public API list
+java:android.view.ScaleGestureDetector.onTouchEvent,,,,,,,(Landroid/view/MotionEvent;)Z,,Android's public API list
+java:android.view.View.getLocationOnScreen,,,,,,,([I)V,,Android's public API list
+java:android.view.View.releasePointerCapture,,,,,,,()V,,Android's public API list
+java:android.view.View.requestPointerCapture,,,,,,,()V,,Android's public API list
+java:android.view.View.setOnDragListener,,,,,,,(Landroid/view/View$OnDragListener;)V,,Android's public API list
+java:android.view.View.setPointerIcon,,,,,,,(Landroid/view/PointerIcon;)V,,Android's public API list
+java:android.view.ViewConfiguration.getDoubleTapTimeout,,,,,,,()I,yes,Android's public API list
+java:android.view.Window.setBackgroundBlurRadius,,,,,,,(I)V,,Android's public API list
+java:android.view.Window.setFlags,,,,,,,(II)V,,Android's public API list
+java:android.view.WindowManager.getCurrentWindowMetrics,,,,,,,()Landroid/view/WindowMetrics;,,Android's public API list
+dwmapi!DwmFlush,dwmapi.dll,DwmFlush,,int,,,,,dwmapi.h of MinGW-w64
+user32!ToUnicode,user32.dll,ToUnicode,,int,"uint Key, uint Scan, IntPtr State, IntPtr Text, int Length, uint Flags",,,,winuser.h of MinGW-w64
+imm32!ImmGetCompositionStringW,imm32.dll,ImmGetCompositionStringW,,int,"IntPtr Context, uint Index, IntPtr Text, uint Bytes",,,,imm.h of MinGW-w64
+kernel32!OutputDebugStringW,kernel32.dll,OutputDebugStringW,,void,IntPtr Text,,,,debugapi.h of MinGW-w64
+kernel32!GetSystemPowerStatus,kernel32.dll,GetSystemPowerStatus,,int,IntPtr Status,,,,winbase.h of MinGW-w64
+d2d1!ID2D1RenderTarget::EndDraw,,,49,int,"IntPtr Tag1, IntPtr Tag2",,,,PowerPad.ps1
+posix:pthread_create,libc,pthread_create,,int,"IntPtr Thread, IntPtr Attributes, IntPtr Start, IntPtr Argument",,,,"headers of glibc 2.39, 64-bit"
+posix:setlocale,libc,setlocale,,IntPtr,"int Category, IntPtr Locale",yes,,,"headers of glibc 2.39, 64-bit"
+posix:mbstowcs,libc,mbstowcs,,UIntPtr,"IntPtr Wide, IntPtr Narrow, UIntPtr Count",yes,,,"headers of glibc 2.39, 64-bit"
+posix:iconv,libc,iconv,,UIntPtr,"IntPtr Converter, IntPtr In, IntPtr InLeft, IntPtr Out, IntPtr OutLeft",yes,,,"headers of glibc 2.39, 64-bit"
+posix:inotify_add_watch,libc,inotify_add_watch,,int,"int File, IntPtr Path, uint Mask",yes,,,"headers of glibc 2.39, 64-bit"
+java:android.app.Activity.startActivity,,,,,,,(Landroid/content/Intent;)V,,Android's public API list
+java:android.net.ConnectivityManager.getNetworkCapabilities,,,,,,,(Landroid/net/Network;)Landroid/net/NetworkCapabilities;,,Android's public API list
+java:android.media.MediaScannerConnection.scanFile,,,,,,,(Landroid/content/Context;[Ljava/lang/String;[Ljava/lang/String;Landroid/media/MediaScannerConnection$OnScanCompletedListener;)V,yes,Android's public API list
+java:android.view.inputmethod.InputConnection.commitText,,,,,,,(Ljava/lang/CharSequence;I)Z,,Android's public API list
+java:android.content.Intent.ACTION_OPEN_DOCUMENT,,,,,,,Ljava/lang/String;,yes,"Android's public API list: a constant, not a call"
+java:android.content.Intent.ACTION_CREATE_DOCUMENT,,,,,,,Ljava/lang/String;,yes,"Android's public API list: a constant, not a call"
+java:android.content.Intent.ACTION_VIEW,,,,,,,Ljava/lang/String;,yes,"Android's public API list: a constant, not a call"
+cdsp:rpcmem_alloc,libcdsprpc.so,rpcmem_alloc,,IntPtr,"int Heap, uint Flags, int Bytes",,,,"Kokoroku, Native.Binding.psm1"
+cdsp:rpcmem_free,libcdsprpc.so,rpcmem_free,,void,IntPtr Memory,,,,"Kokoroku, Native.Binding.psm1"
+cdsp:rpcmem_to_fd,libcdsprpc.so,rpcmem_to_fd,,int,IntPtr Memory,,,,"Kokoroku, Native.Binding.psm1"
+cdsp:remote_mem_map,libcdsprpc.so,remote_mem_map,,int,"int Domain, int File, int Flags, ulong Address, UIntPtr Bytes, IntPtr Mapped",,,,"Kokoroku, Native.Binding.psm1"
