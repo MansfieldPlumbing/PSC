@@ -1,8 +1,8 @@
 # Hexagon V73 vector kernels, and how others do it
 
-Nine HVX kernels for models that are not speech, written for PSC's Hexagon faculty and checked against the exact answer. With them, recipes for attention and for a convolution too large for VTCM, and a report on what other open source projects do on Hexagon.
+HVX kernels for models that are not speech, written for PSC's Hexagon faculty and checked against the exact answer: transforms, activations, norms, attention, the 16-bit matrix step with everything around it, and the ways from sound and spectra to the matrix unit's tiles and back. With them, recipes for attention and for a convolution too large for VTCM, and a report on what other open source projects do on Hexagon.
 
-**None of this has run on a phone.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. Packet counts say where work is wasted. They don't say how fast a kernel is.
+**None of this has run on a phone.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. The matrix steps ran on a stand-in, [MatrixUnit.ps1](MatrixUnit.ps1). Packet counts say where work is wasted. They don't say how fast a kernel is.
 
 ## Which piece answers which question
 
@@ -10,18 +10,23 @@ Nine HVX kernels for models that are not speech, written for PSC's Hexagon facul
 |---|---|
 | How do I compute a real FFT, or its inverse, without floating point? | `[VectorKernels]::RealFft` in [Kernels.ps1](Kernels.ps1) |
 | How do I do softmax on 16-bit scores? | `SoftmaxDown` if you can choose the layout, `SoftmaxRows` if you can't |
-| How do I multiply two live tensors for attention? | [Attention](#attention-with-two-live-inputs) below, then techniques.md section 1 |
-| How do I do GELU without floating point? | `Gelu`, with `GeluTable` |
+| My scores pass 64. Now what? | `SoftmaxDown` with `Doubles`: scores in larger steps |
+| How do I multiply two live tensors for attention? | [Attention](#attention-with-two-live-inputs) below, then `LiveWeights`, `LiveTables` and `ShareNumbers` in [Matrix.ps1](Matrix.ps1), then techniques.md section 1 |
+| How do I do GELU without floating point? | `Gelu`, with `GeluTable`; `GeluScaled` when the values are far larger or smaller than 1 |
 | LayerNorm of 16-bit rows? | `LayerNorm` |
 | Group norm, GLU, layer scale and the residual in one pass? | `NormGlu`, with `SigmoidTable` |
+| Where do a norm's gains and offsets come from? | `Moments`, then `NormNumbers`, in [Norms.ps1](Norms.ps1); `BackNumbers` undoes a norm |
 | Rows into channels? | `Transpose` |
 | `y = a x + b z + c` for each channel, saturated? | `ScaleAdd` |
 | A convolution doesn't fit in VTCM. What now? | [A dilated convolution in tiles](#a-dilated-convolution-in-tiles) below, then techniques.md sections 6 and 7 |
-| Dilation, stride, transposed convolution on the matrix unit? | techniques.md section 6 |
-| 16-bit results from a matrix unit that writes bytes? | techniques.md section 8 |
+| Dilation, 3 by 3 images, any other taps? | [16 bits by 16 bits](#16-bits-by-16-bits-on-the-matrix-unit) below: the taps are data |
+| Stride 4, or a transposed convolution? | `SplitPhases` or `JoinPhases` in [Layouts.ps1](Layouts.ps1), around a plain convolution |
+| 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`; others' ways in techniques.md section 8 |
+| Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
+| A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
-| How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1) |
+| How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1); a matrix step with `[MatrixUnit]::Call` |
 
 ## The kernels
 
@@ -38,11 +43,33 @@ A kernel is a static method that returns step tables. `[HexagonStep]::FromTables
 | `Gelu` | none, size in the record | 85.2 dB over all 65,536 inputs | 68.3 dB | 12.5 a vector |
 | `Transpose` | none, sizes in the record | exact | exact | 6.4 a vector |
 | `ScaleAdd` | none, sizes in the record | 110.6 dB | not measured alone | 12.7 a vector |
+| `GeluScaled` | none, sizes and scale in the record | within 3 steps of 65,536, for steps from 2^-13 to 2^-8 | not measured alone | 14.5 a vector |
+| `SoftmaxDown`, doubled | how many times | 68.4 dB, scores in steps twice as large | not measured alone | 0.3 a vector more |
+
+And around the matrix unit, on made-up data. "Whole model" at the end of this page says what they did together on real ones.
+
+| Kernel | Parameters | Exactness | Packets |
+|---|---|---:|---:|
+| `JoinPlanes`: a matrix step's bytes to 16 bits | with a scale for each lane, or not | exact sum of the three windows | 9.5 a vector, 10.2 with scales |
+| `LiveWeights`: a live tensor as weights, and its sums | none | exact, up to 32,639 | 5.8 a vector |
+| `LiveTables`: the column tables of live weights | none | as the matrix step | 34 for 32 outputs |
+| `ShareNumbers`: `gain / sum` of a softmax as a scale | none | 6 in 100,000 | 630 for 32 outputs |
+| `Moments`: sums for a mean and a variance | blocks | exact | 6.3 a vector |
+| `NormNumbers`: sums to gains and offsets | mean known, or not | gains 6 in 100,000, offsets 1 in 1,000,000 of the largest | 250 for 96 channels |
+| `BackNumbers`: the way back from a norm | none | 4 in 100,000 | 57 |
+| `SplitPhases`, `JoinPhases`: every fourth row, and back | none | exact | 3.4 a vector |
+| `StereoIn`: sound to a convolution of kernel 8, stride 4 | none | exact | 40.9 for 64 samples |
+| `PhasesOut`: a transposed one's result to sound | signals | exact | 5.9 to 7.9 a vector |
+| `FramesIn`: 32 windowed frames for `RealFft` | points, hop | exact | 13.1 for 64 samples |
+| `FramesOut`: window, overlap and add | points, hop | within 2 steps | 14.3 for 64 samples |
+| `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | none; signals | within half a step | 10.6 and 6.0 a vector |
+| `Pcm`: two branches added, to 16-bit stereo | none | within half a step | 16.3 for 64 numbers |
+| `Fill`, `Zeros`, `BlankLines`, `BlankOdd`, `MoveHalves` | none | exact | 2 to 10 a vector |
 
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
-- LLVM 18's V73 assembler accepts every packet of all nine.
+- LLVM 18's V73 assembler accepts every packet, 3,602 in 34 kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
 - Packets are from PSC with all three groups of its planner (`HexagonPacketOptions.Groups` = 7) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
 
 ### Tensor order
@@ -55,7 +82,7 @@ Tiles of 32 rows, each made of blocks of 32 channels: 2,048 bytes a block, unsig
 pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 ```
 
-It needs PowerShell 7.4 and `qemu-hexagon` 8.2 or later (`qemu-user` on Debian and Ubuntu), and no SDK, compiler or phone. PSC builds its Hexagon faculty the first time, which takes a minute or two; after that the test takes a few seconds. Without QEMU it only checks that every kernel makes legal words, says so, and ends with 2.
+It needs PowerShell 7.4 and `qemu-hexagon` 8.2 or later (`qemu-user` on Debian and Ubuntu), and no SDK, compiler or phone. PSC builds its Hexagon faculty the first time, which takes a minute or two; after that the test takes about ten seconds. Without QEMU it only checks that every kernel makes legal words, says so, and ends with 2.
 
 ## Attention with two live inputs
 
@@ -81,7 +108,27 @@ One group of 32 queries needs 42 blocks (86 KB) for its scores with 1,344 keys.
 
 **Keep keys, values and weights at 16 bits.** With 8-bit weights the layer drops to about 50 dB, and 8-bit keys or values cost 5 to 20 dB inside the attention.
 
-**Not checked:** the real matrix instructions for a product with live weights, and what it costs to lay live weights out.
+Laying the live weights out costs little: 5.8 packets a vector with `LiveWeights`, 34 for the tables of 32 outputs with `LiveTables`. `ShareNumbers` turns step 4's `gain / sum` into the matrix step's shift and a scale for `JoinPlanes`. Put together, a product of two live tensors is 67 to 69 dB from exact.
+
+**Mind the largest score.** Some heads of Demucs reach 126 as base-2 logarithms. With 512 for 1 they are cut at 64, and those heads came out 23 dB worse. Give such heads 256 or 128 for 1 and let `SoftmaxDown` double them once the largest is taken off, where nothing can overflow.
+
+**Not checked:** the real matrix instructions for a product with live weights.
+
+## 16 bits by 16 bits on the matrix unit
+
+The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a channel's 32 rows at once. So one multiply by the weights' high bytes gives two of the four products and one by their low bytes the other two: **two multiplies, not four.** The three products that count leave as windows of 16 bits, six byte planes in all, and `JoinPlanes` adds them.
+
+1. `[MatrixNumbers]::Tables` splits weights and sets each output's scale. It does it ahead of time; `LiveWeights` and `LiveTables` do it as the model runs.
+2. `[MatrixNumbers]::Kernel` is a `HexagonMatrixKernel`. Its taps are data, so kernel 1, a dilated kernel 3 and a 3 by 3 image are the same code: `[HexagonTap]::Line`, `[HexagonTap]::Image`.
+3. `JoinPlanes` makes the 16-bit tiles.
+
+**73 to 75 dB** for the three shapes in the test.
+
+- **Scales go by output.** An output's step has to be at least 1/32 of its largest weight times the step of the input.
+- **Leave room above.** The first window is cut at 16 bits before the other two are added, so a result past the end of the range can land a few hundred steps short of it.
+- **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
+
+`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. **It was not compared with Qualcomm's simulator or a phone**, and scales outside the ones that Kokoroku uses are an untested reading.
 
 ## A dilated convolution in tiles
 
@@ -89,10 +136,20 @@ A residual layer of 48 channels by 85,995 rows: convolution with kernel 3 and di
 
 - **Tiles of 64 blocks of 32 rows** (2,048 rows). The convolution reads one block more on either side, which covers any dilation up to 32 for kernel 3.
 - **A norm over all rows is two passes.** The first makes the convolution and each tile's sums and puts the result back in ordinary memory. When every tile is done, the sums become one gain and offset for each channel. The second pass applies them.
-- **Rows past the end must be blank** after every convolution, or the sums are wrong and the next convolution reads rubbish.
+- **Rows past the end must be blank** after every convolution, or the sums are wrong and the next convolution reads rubbish. That is `BlankLines`, and `BlankOdd` where the data end on an odd row.
 - The second norm's sums need the first norm's result, so there are three passes over the tiles in all.
 
 Result: 72.7 dB after the dilated convolution, 64.8 dB at the end of the layer. The convolutions and the numbers between the passes were stood in for by C, as above, and so were the copies that DMA would do.
+
+## A whole model
+
+All of these ran in one chain, Demucs v4 with six stems: 7.8 seconds of stereo sound in, six stereo stems out, two branches of convolutions, a transformer of five layers in each, and both FFTs. Every step was one of these kernels, in QEMU, with a C copy of the stand-in for the matrix unit.
+
+**31 dB from the floating-point model, over all six stems together**: 36 to 37 dB for drums, bass and vocals, 22 dB for "other", and 13 and 5 dB for guitar and piano, which hardly play in that song. 434 million packets and 5.6 million multiplies of the matrix unit. The code of the chain is the model's own and isn't here. What it taught:
+
+- **A spectrum needs a step for each line.** The loudest and the quietest lines of that song differ by 18,000 times. One step for the whole tensor gave 16 dB after the first layer; one for each line gave 32.
+- **Most tensors do well with one fixed step**, twice the largest value seen on other music.
+- **A tensor's edge has to be blank and its inside written.** Zero bytes are -32,768, not zero.
 
 ## What PSC could still gain
 
@@ -108,6 +165,10 @@ Seen while packing these kernels. Nothing here has been changed.
 | File | |
 |---|---|
 | [Kernels.ps1](Kernels.ps1) | `StepList`, which writes steps, and `VectorKernels` |
+| [Matrix.ps1](Matrix.ps1) | `MatrixNumbers` and `MatrixKernels`: 16 by 16 bits, weights made ahead or live |
+| [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
+| [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
+| [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
 
