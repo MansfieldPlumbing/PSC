@@ -12279,6 +12279,8 @@ class ScriptLoose{
     # The object that stands for the one thread there is.
     static [long]$Thread
     static [ScriptForeign]$Foreign
+    # How many classes stand for arrays in several directions. See Get-GridType.
+    static [int]$Grids
     static [ScriptThreads]$Threads
     # The variables of the environment by name.
     static [Collections.Generic.Dictionary[string,string]]$Environ
@@ -61261,6 +61263,7 @@ function Get-TypeFault{
         ([Reflection.Metadata.SignatureTypeCode]::String) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Object) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::SZArray) {return Get-TypeFault $scope $type.Parts[0]}
+        ([Reflection.Metadata.SignatureTypeCode]::Array) {return Get-TypeFault $scope $type.Parts[0]}
         ([Reflection.Metadata.SignatureTypeCode]::ByReference) {return Get-TypeFault $scope $type.Parts[0]}
         ([Reflection.Metadata.SignatureTypeCode]::SByte) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Int16) {return ''}
@@ -61322,6 +61325,7 @@ function Get-AcquiredType{
     if($kind -eq 30){return $scope.Given[$type.ParameterIndex]}
     if($kind -eq 21){return (Get-MadeTaken $scope $type).Definition.Type}
     if($kind -eq 29){return New-ListType (Get-AcquiredType $scope $type.Parts[0])}
+    if($kind -eq 20){return Get-GridType $scope.Class.From.Shell (Get-AcquiredType $scope $type.Parts[0]) $type.ParameterIndex}
     if($kind -eq 64){
         [ScriptOutside]$means=Find-Outside $scope.Class.From $type.Referent
         if($null -ne $means.Plain){return $means.Plain}
@@ -61790,6 +61794,9 @@ function Add-Filled{
     [ScriptTypeReference]$list=$stack.Types[$stack.Count-1]
     [PscCliTypeSignature]$type=$null
     try{$type=[PscCliAcquisition]::Field((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($row)).Type}catch{$null=Set-DraftFault $draft $node $_.Exception.Message;return 0}
+    # One of several directions keeps all of it in an array behind it.
+    [bool]$spread=Test-Grid $draft.Shell $list
+    if($spread){$list=(Get-Definition $draft.Shell $list).Members[0].ResultReference}
     if(-not (Test-List $list) -or $null -eq $type){$null=Set-DraftFault $draft $node 'it fills something that is no array';return 0}
     [int]$width=0
     [ScriptTypeReference]$item=Get-Under (Get-ItemType $list)
@@ -61808,6 +61815,7 @@ function Add-Filled{
     $null=Get-Value $draft $node $stack 7 1
     $null=Add-Step $draft 'test64' 7 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 9 $node)
+    if($spread){$null=Add-Memory $draft 'load64-base' 7 7 16}
     $null=Add-Step $draft 'load32-length' 0 7 0L 0 0
     $null=Add-Constant $draft 1 ([long]$width)
     $null=Add-Step $draft 'imul64' 0 1 0L 0 0
@@ -63251,6 +63259,191 @@ function Add-CilPlace{
     else{$null=Add-Store $draft $held}
     return 1
 }
+function Get-GridType{
+    # The class that stands for an array of these in so many directions, made once. Its objects hold all elements in one array, the
+    # last direction first, and how many there are in each direction. Nobody can write the names of its members.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$item,[int]$ways)
+    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
+        if($null -eq $shell.Definitions[$i].Pattern){continue}
+        if($shell.Definitions[$i].Pattern -cne 'Grid' -or $shell.Definitions[$i].Members.Length -ne $ways+1){continue}
+        if(Test-SameType $shell.Definitions[$i].Members[0].ResultReference.Element $item){return $shell.Definitions[$i].Type}
+    }
+    [string]$marks='['
+    for([int]$i=1;$i -lt $ways;$i++){$marks=$marks+','}
+    [ScriptDefinition]$grid=[ScriptDefinition]::new()
+    $grid.Name=(Get-ClrTitle $shell $item)+$marks+']';$grid.Pattern='Grid'
+    $grid.Type=New-DefinitionType $grid.Name
+    $grid.Type.Spelling=(Get-TypeWord $item)+$marks+']'
+    $grid.Members=[ScriptTypeMember[]]::new($ways+1);$grid.Places=[int[]]::new($ways+1);$grid.Slots=[ScriptNode[]]::new(1)
+    for([int]$i=0;$i -le $ways;$i++){
+        $grid.Members[$i]=[ScriptTypeMember]::new()
+        $grid.Members[$i].Name='.'+(Get-NumberText ([long]$i))
+        $grid.Members[$i].ResultReference=New-Type ([ScriptTypeReferenceKind]::I64)
+    }
+    $grid.Members[0].ResultReference=New-ListType $item
+    $grid.Type.Definition.Members=$grid.Members
+    $null=Set-Layout $grid
+    $shell.Definitions[$shell.DefinitionCount]=$grid
+    $shell.DefinitionCount=$shell.DefinitionCount+1
+    $null=Add-Inherited $shell $grid
+    [ScriptLoose]::Grids=[ScriptLoose]::Grids+1
+    return $grid.Type
+}
+function Test-Grid{
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    if($null -eq $type){return $false}
+    if(-not (Test-Definition $type)){return $false}
+    [int]$at=Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition
+    if($at -lt 0){return $false}
+    return $shell.Definitions[$at].Pattern -ceq 'Grid'
+}
+function Add-GridAt{
+    # The array of all elements into rax and the number of the one into rcx that the values kept from $base on name: the grid and one
+    # number for each direction.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$base,[int]$ways)
+    [int]$outside=Add-Exit $draft 10 $node
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+    for([int]$i=1;$i -le $ways;$i++){
+        $null=Add-Memory $draft 'load64-base' 6 0 (16+8*$i)
+        $null=Add-Step $draft 'imul64' 1 6 0L 0 0
+        $null=Add-Step $draft 'load64-stack' 7 0 0L 2 ($base+$i)
+        $null=Add-Step $draft 'cmp64' 7 6 0L 0 0
+        $null=Add-Step $draft 'jae' 0 0 0L 5 $outside
+        $null=Add-Step $draft 'add64' 1 7 0L 0 0
+    }
+    return Add-Memory $draft 'load64-base' 0 0 16
+}
+function Add-CilGrid{
+    # The methods that .NET gives every array of several directions, and no assembly has: the constructor, Get, Set and Address.
+    # The answer is 0 for any other.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
+    if(($token -shr 24) -ne 10){return 0}
+    $reader=Get-Metadata $scope.Class.From
+    $member=$reader.GetMemberReference([Reflection.Metadata.MemberReferenceHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+    [Reflection.Metadata.EntityHandle]$owner=$member.Parent
+    if($owner.Kind -ne [Reflection.Metadata.HandleKind]::TypeSpecification){return 0}
+    [PscCliTypeSignature]$whole=[PscCliAcquisition]::Specification($reader,[Reflection.Metadata.TypeSpecificationHandle]$owner)
+    if([int]$whole.Kind -ne 20){return 0}
+    [string]$reason=Get-TypeFault $scope $whole
+    if($reason.Length -ne 0){$null=Set-DraftFault $draft $node ('it works with '+$reason);return 1}
+    [ScriptTypeReference]$grid=Get-AcquiredType $scope $whole
+    [ScriptTypeReference]$item=Get-AcquiredType $scope $whole.Parts[0]
+    [int]$ways=$whole.ParameterIndex
+    [string]$asks=$reader.GetString($member.Name)
+    [int]$above=0
+    [int]$own=1
+    if($asks -ceq 'Set'){$above=1}
+    if($name -ceq 'newobj'){$own=0}
+    if($stack.Count -lt $ways+$above+$own){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 1}
+    [int]$base=$stack.Base+$stack.Count-$ways-$above-$own
+    for([int]$i=0;$i -lt $ways;$i++){
+        $null=Use-Value $draft $node $stack 0 ($ways+$above-$i) (New-Type ([ScriptTypeReferenceKind]::I32))
+        if($draft.Fault.Length -ne 0){return 1}
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$own+$i)
+    }
+    $draft.Depth=$stack.Base+$stack.Count
+    if($name -ceq 'newobj'){
+        if([PscCliAcquisition]::Member($reader,[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Parameters.Length -ne $ways){$null=Set-DraftFault $draft $node 'it makes an array whose first element is not number 0';return 1}
+        [int]$less=Add-Exit $draft 11 $node
+        $null=Add-Constant $draft 2 1L
+        for([int]$i=0;$i -lt $ways;$i++){
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)
+            $null=Add-Constant $draft 1 2147483648L
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'jae' 0 0 0L 5 $less
+            $null=Add-Step $draft 'imul64' 2 0 0L 0 0
+            $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+            $null=Add-Step $draft 'jae' 0 0 0L 5 $less
+        }
+        $null=Add-Step $draft 'mov64' 0 2 0L 0 0
+        $null=Add-New $draft $node (New-ListType $item)
+        $draft.Depth=$stack.Base+$stack.Count
+        [int]$all=Keep-Value $draft
+        $null=Add-Object $draft $node $grid
+        $null=Add-Step $draft 'load64-stack' 2 0 0L 2 $all
+        $null=Add-Memory $draft 'store64-base' 2 0 16
+        for([int]$i=0;$i -lt $ways;$i++){
+            $null=Add-Step $draft 'load64-stack' 2 0 0L 2 ($base+$i)
+            $null=Add-Memory $draft 'store64-base' 2 0 (24+8*$i)
+        }
+        $stack.Count=$stack.Count-$ways
+        $null=Add-Value $draft $node $stack $grid
+        return 1
+    }
+    if($asks -ceq 'Get'){
+        $null=Add-GridAt $draft $node $base $ways
+        $stack.Count=$stack.Count-$ways-1
+        $null=Add-Stride $draft $item
+        $null=Add-Load $draft $item
+        $null=Add-Value $draft $node $stack $item
+        return 1
+    }
+    if($asks -ceq 'Address'){
+        $null=Add-GridAt $draft $node $base $ways
+        $stack.Count=$stack.Count-$ways-1
+        $null=Add-Stride $draft $item
+        if($draft.Odd){$draft.Odd=$false}
+        else{for([int]$i=Get-Shift (Get-ItemWidth $item);$i -gt 0;$i--){$null=Add-Step $draft 'add64' 1 1 0L 0 0}}
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $null=Add-Value $draft $node $stack (New-PlaceType $item)
+        return 1
+    }
+    if($asks -ceq 'Set'){
+        $null=Use-Value $draft $node $stack 0 1 $item
+        if($draft.Fault.Length -ne 0){return 1}
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$ways+1)
+        $null=Add-GridAt $draft $node $base $ways
+        $null=Add-Step $draft 'load64-stack' 2 0 0L 2 ($base+$ways+1)
+        $stack.Count=$stack.Count-$ways-2
+        $null=Add-Stride $draft $item
+        if((Test-Reference $item) -and -not (Test-Struct $item)){$null=Add-Barrier $draft}
+        $null=Add-Store $draft $item
+        return 1
+    }
+    $null=Set-DraftFault $draft $node ('it calls '+$asks+' of an array in several directions')
+    return 1
+}
+function Add-GridSays{
+    # What System.Array says of itself, asked of an array in several directions. The answer is 0 where it is something else.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$asks,[int]$count)
+    if($stack.Count -le $count){return 0}
+    [ScriptTypeReference]$grid=$stack.Types[$stack.Count-1-$count]
+    if(-not (Test-Grid $draft.Shell $grid)){return 0}
+    [int]$ways=(Get-Definition $draft.Shell $grid).Members.Length-1
+    if($asks -cnotin 'get_Length','get_LongLength','get_Rank','GetLength','GetUpperBound','GetLowerBound'){return 0}
+    $null=Get-Value $draft $node $stack 0 ($count+1)
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    if($count -eq 1){
+        $null=Get-Value $draft $node $stack 1 1
+        $null=Add-Constant $draft 2 ([long]$ways)
+        $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+        $null=Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 10 $node)
+        $null=Add-Step $draft 'add64-imm8' 1 0 1L 0 0
+        # Sizes stand one behind the other behind the array of all.
+        $null=Add-Step $draft 'load64-element' 0 0 0L 0 0
+        if($asks -ceq 'GetUpperBound'){$null=Add-Constant $draft 1 (-1L);$null=Add-Step $draft 'add64' 0 1 0L 0 0}
+        if($asks -ceq 'GetLowerBound'){$null=Add-Constant $draft 0 0L}
+    }
+    elseif($asks -ceq 'get_Rank'){$null=Add-Constant $draft 0 ([long]$ways)}
+    else{
+        $null=Add-Memory $draft 'load64-base' 0 0 16
+        $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+    }
+    $stack.Count=$stack.Count-1-$count
+    [ScriptTypeReferenceKind]$kind=[ScriptTypeReferenceKind]::I32
+    if($asks -ceq 'get_LongLength'){$kind=[ScriptTypeReferenceKind]::I64}
+    $null=Add-Value $draft $node $stack (New-Type $kind)
+    return 1
+}
 function Add-CilElement{
     # Bring the array that stands so many from the top into rax and the index above it into rcx, and see that the element exists.
     [OutputType([int])]
@@ -63809,14 +64002,15 @@ function Get-TypeSays{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[ScriptTypeReference]$type,[string]$name,[ScriptLoose]$other)
     [bool]$list=Test-List $type
+    [bool]$spreads=Test-Grid $shell $type
     [bool]$value=-not $list -and ((Test-Struct $type) -or -not (Test-Reference $type))
     [bool]$answer=$false
     switch($name){
         'IsValueType' {$answer=$value}
         'IsEnum' {$answer=-not $list -and (Test-Enum $type)}
         'IsPrimitive' {$answer=$value -and -not (Test-Enum $type) -and -not (Test-Struct $type) -and -not (Test-Type $type ([ScriptTypeReferenceKind]::NoValue))}
-        'IsArray' {$answer=$list}
-        'HasElementType' {$answer=$list}
+        'IsArray' {$answer=$list -or $spreads}
+        'HasElementType' {$answer=$list -or $spreads}
         'IsInterface' {$answer=-not $list -and (Test-Interface $type)}
         'IsClass' {$answer=-not $value -and ($list -or -not (Test-Interface $type))}
         'IsGenericType' {if(-not $list -and $null -ne $type.Arguments){$answer=$type.Arguments.Length -ne 0}}
@@ -63859,7 +64053,7 @@ function Get-TypeSays{
             [ScriptTaken]$class=$null
             if((Test-Object $type) -or (-not $list -and (Test-Interface $type))){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
             [string]$above='System.Array'
-            if(-not $list){
+            if(-not $list -and -not $spreads){
                 $above=''
                 if($value){$above='System.ValueType'}
                 if(Test-Enum $type){$above='System.Enum'}
@@ -63871,6 +64065,7 @@ function Get-TypeSays{
         }
         'InternalGetUnderlyingType' {return New-LooseType $shell (Get-Under $type)}
         'GetElementType' {
+            if($spreads){return New-LooseType $shell (Get-Definition $shell $type).Members[0].ResultReference.Element}
             if(-not $list){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
             return New-LooseType $shell $type.Element
         }
@@ -63880,13 +64075,14 @@ function Get-TypeSays{
         if($name -ceq 'ToString'){return New-LooseText $whole}
         [string]$front=Get-Before $whole '['
         if($name -ceq 'FullName'){
-            if($front.Length -ne $whole.Length -and -not $list){return New-LooseFault 'The full name of a type that is made from others is not known here yet.'}
+            if($front.Length -ne $whole.Length -and -not $list -and -not $spreads){return New-LooseFault 'The full name of a type that is made from others is not known here yet.'}
             return New-LooseText $whole
         }
         [int]$dot=-1
         for([int]$i=0;$i -lt $front.Length;$i++){if([int]$front[$i] -eq 46){$dot=$i};if([int]$front[$i] -eq 43){if($name -ceq 'Namespace'){break};$dot=$i}}
         if($name -ceq 'Namespace'){if($dot -lt 0){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L};return New-LooseText (Get-Part $front 0 $dot)}
         [string]$short=Get-Part $front ($dot+1) ($front.Length-$dot-1)
+        if($spreads){$short=$short+(Get-Part $whole $front.Length ($whole.Length-$front.Length))}
         while($list){$short=$short+'[]';$type=$type.Element;$list=Test-List $type}
         return New-LooseText $short
     }
@@ -65186,6 +65382,14 @@ function Add-CilCall{
     [ScriptTypeReference[]]$given=Get-CalledTypes $draft $scope $node $token
     if($draft.Fault.Length -ne 0){return 0}
     if(($token -shr 24) -eq 43){$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken((Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Method)}
+    if([ScriptLoose]::Grids -ne 0 -and $stack.Count -ne 0){
+        [bool]$near=Test-Grid $draft.Shell $stack.Types[$stack.Count-1]
+        if(-not $near -and $stack.Count -gt 1){$near=Test-Grid $draft.Shell $stack.Types[$stack.Count-2]}
+        if($near){
+            [PscCliMemberOperand]$asked=[PscCliAcquisition]::Member((Get-Metadata $scope.Class.From),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+            if($asked.Parameters.Length -le 1){if((Add-GridSays $draft $node $stack $asked.Name $asked.Parameters.Length) -ne 0){return 1}}
+        }
+    }
     if($null -ne $stack.Limit){$null=Add-Limited $draft $scope $node $stack $token $given;if($draft.Fault.Length -ne 0){return 0}}
     if($stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($token -shr 24) -eq 6)){
         [string]$known=Get-KnownToken $scope.Class.From $token
@@ -65201,6 +65405,7 @@ function Add-CilCall{
     [ScriptFound]$found=Find-FarMember $scope $token
     if($null -eq $found -and $stack.Means -ne 0){$found=[ScriptFound]::new();$found.Class=$scope.Class}
     if($null -eq $found){
+        if((Add-CilGrid $draft $scope $node $stack $name $token) -ne 0){return 1}
         if(($token -shr 24) -eq 6){$null=Set-DraftFault $draft $node 'it calls a method of a class that stayed out';return 0}
         return Add-CilForeign $draft $scope $node $stack $name $token
     }
