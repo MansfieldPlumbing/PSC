@@ -56830,6 +56830,7 @@ function Invoke-ObjectWork{
     if($name -ceq 'putenviron'){
         # Nothing, or a text with nothing in it, takes the variable away.
         $null=Get-Environ $left.Text
+        $shell.Stay=1
         if([ScriptLoose]::Environ.ContainsKey($left.Text)){$null=[ScriptLoose]::Environ.Remove($left.Text)}
         if($null -ne $right.Text){if($right.Text.Length -ne 0){[ScriptLoose]::Environ.Add((Get-Part $left.Text 0 $left.Text.Length),(Get-Part $right.Text 0 $right.Text.Length))}}
         [ScriptLoose]::Floor=Get-PscNativeMark
@@ -64039,6 +64040,13 @@ function Add-CilOwn{
         }
         'environ' {
             $null=Add-ObjectWork $draft $node 'environ' $base (-1) (-1)
+            # A text that is not there is no object for nothing.
+            [int]$there=New-Label $draft
+            $null=Add-Constant $draft 1 $draft.Shell.Nothing
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $there
+            $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+            $null=Add-Step $draft 'label' 0 0 0L 4 $there
             $stack.Count=$rest
             return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))
         }
