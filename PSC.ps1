@@ -12187,6 +12187,8 @@ class ScriptDraft{
     [int]$End
     # In a method a value alone is dropped. A constructor answers with $this.
     [bool]$Method
+    # The class that the method belongs to.
+    [ScriptDefinition]$Holder
     [bool]$Maker
     # A typed line may read the variables of the shell. Each one it reads becomes a parameter.
     [bool]$Line
@@ -38636,7 +38638,7 @@ function Add-Make{
         $null=Keep-Value $draft
         $field=$field.Next
     }
-    if($null -eq (Find-Method $definition 'Maker' 'new' (-1))){$null=Add-Object $draft $node $node.Type}
+    if($null -eq (Find-Method $definition 'Maker' 'new' (-1))){$null=Add-Reached $draft $node.Type;$null=Add-Object $draft $node $node.Type}
     else{$null=Add-Invoke $draft $node (New-Node 'NewObject' $node.From $node.Size) $node.Type}
     if($draft.Fault.Length -ne 0){return $null}
     [int]$object=Keep-Value $draft
@@ -39176,10 +39178,9 @@ function Find-Cell{
     return $null
 }
 function Add-Begin{
-    # Before a static member is used: give those of its class the values they start with, once.
+    # Give the static members of a class the values they start with, once.
     [OutputType([int])]
-    param([ScriptDraft]$draft,[ScriptNode]$node)
-    [ScriptDefinition]$definition=Get-Definition $draft.Shell $node.Type
+    param([ScriptDraft]$draft,[ScriptDefinition]$definition)
     [ScriptNode]$start=Find-Method $definition 'Shared' '.cctor' 0
     if($null -eq $start -or $draft.Fault.Length -ne 0){return 0}
     [int]$place=[int]$start.Value
@@ -39193,8 +39194,18 @@ function Add-Begin{
     $null=Add-Step $draft 'jnz' 0 0 0L 5 $past
     $null=Add-Constant $draft 0 1L
     $null=Add-Shared $draft 'store64-base' 0 $done
-    $null=Add-Enter $draft $node $place $draft.Depth 0
+    $null=Add-Enter $draft $start $place $draft.Depth 0
     return Add-Step $draft 'label' 0 0 0L 4 $past
+}
+function Add-Reached{
+    # The first use of a class from outside, its static methods and its constructors find its static members ready, as
+    # ConvertTo-PscNativeIr has it. Its own methods run later than one of these.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptTypeReference]$type)
+    if($draft.Fault.Length -ne 0){return 0}
+    [ScriptDefinition]$definition=Get-Definition $draft.Shell $type
+    if([object]::ReferenceEquals($definition,$draft.Holder)){return 0}
+    return Add-Begin $draft $definition
 }
 function Add-Put{
     # Give an element or a member a value. For an element the value comes first, then the array and the index, each once.
@@ -39209,7 +39220,7 @@ function Add-Put{
     if($node.First.Form -ceq 'Cell'){
         [ScriptNode]$cell=Find-Cell $draft $node.First
         if($null -eq $cell){return 0}
-        $null=Add-Begin $draft $node.First
+        $null=Add-Reached $draft $node.First.Type
         [ScriptNode]$value=$node.Second
         if($node.Name.Length -ne 0){
             $value=New-Node 'Binary' $node.From $node.Size
@@ -40099,7 +40110,7 @@ function Add-Method{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptDefinition]$definition,[ScriptFunction]$function)
     [ScriptNode]$method=$function.Method
-    $draft.Source=$function.Source;$draft.Own=$function;$draft.Return=$function.Return;$draft.Method=$true
+    $draft.Source=$function.Source;$draft.Own=$function;$draft.Return=$function.Return;$draft.Method=$true;$draft.Holder=$definition
     $draft.ParameterCount=$function.Parameters.Length
     for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
         [ScriptNode]$name=New-Node 'Parameter' $method.From $method.Size
@@ -40107,6 +40118,7 @@ function Add-Method{
         if((Find-Name $draft.Names $draft.NameCount $name.Name) -ge 0){$null=Set-DraftFault $draft $method 'This parameter is named twice.'}
         $null=Add-Name $draft $name $function.ParameterTypes[$i] ($i+1)
     }
+    if(-not ($method.Form -ceq 'Method')){$null=Add-Begin $draft $definition}
     if($method.Form -ceq 'Maker'){
         $draft.Maker=$true
         [ScriptNode]$self=New-Node 'Variable' $method.From $method.Size
@@ -40317,7 +40329,7 @@ function Add-Expression{
     if($kind -ceq 'Cell'){
         [ScriptNode]$cell=Find-Cell $draft $node
         if($null -eq $cell){return $null}
-        $null=Add-Begin $draft $node
+        $null=Add-Reached $draft $node.Type
         $null=Add-Shared $draft 'load64-base' 0 $cell
         return $cell.Type
     }
@@ -40325,6 +40337,7 @@ function Add-Expression{
     if($kind -ceq 'NewObject'){
         if(Test-Definition $node.Type){
             if($null -ne $node.Second -or $null -ne (Find-Method (Get-Definition $draft.Shell $node.Type) 'Maker' 'new' (-1))){return Add-Invoke $draft $node $node $node.Type}
+            $null=Add-Reached $draft $node.Type
             $null=Add-Object $draft $node $node.Type
             return $node.Type
         }
