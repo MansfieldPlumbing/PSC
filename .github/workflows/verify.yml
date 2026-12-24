@@ -1174,6 +1174,52 @@ jobs:
           echo "Save-Program 'Start-Refs' 'self/refs.ps1' 'self/refs' 'PSC.ps1'" | self/fourth/psc
           code=0; said="$(self/refs)" || code=$?
           test "$said" = $'73 7 0\nswapped 7: two0 one7\n5 deep 5\n4 number 4'; test "$code" = 0
+          # PSC's own assembly reader, compiled from PSC.ps1, reads every type and instruction of two assemblies that come with PowerShell.
+          cat > self/assemblies.ps1 <<'PS'
+          function Measure-Assembly{
+              [OutputType([int])]
+              param([string]$path)
+              $stream=[IO.File]::OpenRead($path)
+              $pe=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+              $metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+              [int]$types=0;[int]$fields=0;[int]$methods=0;[int]$steps=0;[int]$refused=0;[long]$sum=0L
+              foreach($handle in $metadata.TypeDefinitions){
+                  try{
+                      $type=[PscCliAcquisition]::Declaration($metadata,$handle)
+                      $types++
+                      $fields+=$type.Fields.Length
+                      foreach($field in $type.Fields){$sum=($sum*31L+[long]$field.Name.Length+[long][int]$field.Type.Kind)%1000000007L}
+                  }catch{$refused++;continue}
+                  foreach($one in $type.Methods){
+                      try{
+                          $method=[PscCliAcquisition]::Method($pe,$metadata,$one)
+                          $methods++
+                          $sum=($sum*31L+[long]$method.Name.Length+[long]$method.Parameters.Length)%1000000007L
+                          if($null -eq $method.Cil){continue}
+                          $cursor=[PscCilByteCursor]::Create($method.Cil)
+                          [PscCilInstruction]$step=[PscCilByteCursor]::Next($cursor)
+                          while($null -ne $step){
+                              $steps++
+                              $sum=($sum*31L+[long]([int]$step.Opcode.Value -band 65535)+[long]$step.EndOffset)%1000000007L
+                              $step=[PscCilByteCursor]::Next($cursor)
+                          }
+                      }catch{$refused++}
+                  }
+              }
+              [Console]::WriteLine("types $types fields $fields methods $methods instructions $steps refused $refused sum $sum")
+              return 0
+          }
+          function Start-Assemblies{
+              [OutputType([int])]
+              param()
+              $null=Measure-Assembly 'self/json.dll'
+              return Measure-Assembly 'self/automation.dll'
+          }
+          PS
+          home="$(dirname "$(readlink -f "$(command -v pwsh)")")"; cp "$home/Newtonsoft.Json.dll" self/json.dll; cp "$home/System.Management.Automation.dll" self/automation.dll
+          echo "Save-Program 'Start-Assemblies' 'self/assemblies.ps1' 'self/assemblies' 'PSC.ps1'" | self/fourth/psc
+          code=0; said="$(self/assemblies)" || code=$?
+          test "$said" = $'types 501 fields 2214 methods 4228 instructions 100104 refused 0 sum 14121483\ntypes 3334 fields 15176 methods 30435 instructions 730335 refused 38 sum 208872581'; test "$code" = 0
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
