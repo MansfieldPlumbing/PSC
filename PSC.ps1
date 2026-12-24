@@ -12258,6 +12258,8 @@ class ScriptMeeting{
     # A call through an interface. It keeps the class it met last and where the code for that one starts, as a ScriptSite does.
     [ScriptTaken]$Face
     [int]$At
+    # What a method with parameters of its own is made from.
+    [ScriptTypeReference[]]$Given
     # Or a method that every object has, by its name.
     [string]$Word
     [long[]]$Last
@@ -31909,6 +31911,21 @@ class PscCliAcquisition {
                 $type.Parts=[PscCliTypeSignature[]]::new(1)
                 $type.Parts[0]=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)
             }
+            ([Reflection.Metadata.SignatureTypeCode]::Array) {
+                # Elements in several directions: the type, how many directions, and what is known of their sizes and first places.
+                $type.Parts=[PscCliTypeSignature[]]::new(1)
+                $type.Parts[0]=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)
+                $type.ParameterIndex=$reader.ReadCompressedInteger()
+                for($k=0;$k -lt 2;$k++){$count=$reader.ReadCompressedInteger();for($i=0;$i -lt $count;$i++){$null=$reader.ReadCompressedInteger()}}
+            }
+            ([Reflection.Metadata.SignatureTypeCode]::FunctionPointer) {
+                # The signature of a method: how it is called, how many values it takes, what it gives and what those are.
+                $type.ParameterIndex=[int]$reader.ReadByte()
+                $count=$reader.ReadCompressedInteger()
+                if($count -ge $reader.RemainingBytes){throw [IO.InvalidDataException]::new('Invalid CLI method parameter count.')}
+                $type.Parts=[PscCliTypeSignature[]]::new($count+1)
+                for($i=0;$i -le $count;$i++){$type.Parts[$i]=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)}
+            }
             ([Reflection.Metadata.SignatureTypeCode]::GenericTypeInstance) {
                 $definition=[PscCliAcquisition]::Type([ref]$reader,$Depth+1)
                 if($definition.Kind -ne [Reflection.Metadata.SignatureTypeCode]::TypeHandle){throw [IO.InvalidDataException]::new('Generic instance has no CLI type definition.')}
@@ -50022,7 +50039,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','fresh')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -50081,6 +50098,20 @@ function Copy-LooseObject{
     $answer.Place=$at
     return $answer
 }
+function New-LooseObject{
+    # An object of a class with nothing in it, which no constructor has seen.
+    [OutputType([ScriptLoose])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptDefinition]$definition=Get-Definition $shell $type
+    [int]$longs=($definition.Extent+1) -shr 1
+    if($longs -eq 0){$longs=1}
+    [long[]]$made=[long[]]::new($longs)
+    [long]$at=Get-Place $shell $made
+    $null=Write-PscNativeLong $at ([long]$definition.Extent -bor (([long](1 -bor ((Get-Number $shell $definition) -shl 8))) -shl 32))
+    [ScriptLoose]$answer=New-Loose ([ScriptTypeReferenceKind]::Source) $at
+    $answer.Place=$at
+    return $answer
+}
 function Invoke-ObjectWork{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$name,[ScriptLoose]$left,[ScriptLoose]$right,[long]$third)
@@ -50094,6 +50125,16 @@ function Invoke-ObjectWork{
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [string[]]$asked=Get-TypeQuestions
         return Get-TypeSays $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) $asked[[int]$third] $right
+    }
+    if($name -ceq 'blank'){
+        if(($third -band 255L) -ne 1L){return New-LooseFault 'This kind of object is not made without its size.'}
+        return New-LooseObject $shell $shell.Definitions[[int]($third -shr 8)].Type
+    }
+    if($name -ceq 'fresh'){
+        if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
+        [ScriptTypeReference]$wanted=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
+        if(-not (Test-Definition $wanted) -and -not (Test-Struct $wanted)){return New-LooseFault ('No '+(Get-ClrTitle $shell $wanted)+' is made without its constructor here yet.')}
+        return New-LooseObject $shell $wanted
     }
     if($name -ceq 'clone'){return Copy-LooseObject $shell $left.Place}
     if($name -ceq 'join'){
@@ -51700,6 +51741,33 @@ function Find-ListMeeting{
     }
     return -1
 }
+function Find-Lowest{
+    # The method that a class has in place of one of a class above it, or that one itself.
+    [OutputType([int])]
+    param([ScriptTaken]$class,[ScriptTaken]$face,[int]$at,[ScriptTypeReference[]]$given)
+    $null=Open-Taken $face
+    [PscCliMethodDeclaration]$wanted=[PscCliMethodDeclaration]$face.Methods[$at]
+    if($null -eq $class -or $null -eq $wanted){return -1}
+    $null=Open-Taken $class
+    if($null -eq $given){
+        [int]$slot=$face.From.Shell.Functions[$face.Places[$at]].Slot
+        if($slot -ne 0){if($null -ne $class.Definition.Slots[$slot-1]){return [int]$class.Definition.Slots[$slot-1].Value}}
+        return $face.Places[$at]
+    }
+    [ScriptTaken]$level=$class
+    while($null -ne $level){
+        if([object]::ReferenceEquals($level,$face)){break}
+        for([int]$i=0;$i -lt $level.Methods.Length;$i++){
+            if($null -eq $level.Methods[$i]){continue}
+            [PscCliMethodDeclaration]$one=[PscCliMethodDeclaration]$level.Methods[$i]
+            if($one.Name -cne $wanted.Name -or $one.GenericArity -ne $wanted.GenericArity -or $one.Parameters.Length -ne $wanted.Parameters.Length){continue}
+            if(($one.Attributes -band [Reflection.MethodAttributes]::Virtual) -eq 0 -or ($one.Attributes -band [Reflection.MethodAttributes]::NewSlot) -ne 0){continue}
+            return Find-MadeMethod $level $i $given
+        }
+        $level=$level.Above
+    }
+    return Find-MadeMethod $face $at $given
+}
 function Invoke-MeetingService{
     # Where the code starts that this object has for a call through an interface. Below zero stands a text that says what is wrong.
     [OutputType([long])]
@@ -51717,10 +51785,11 @@ function Invoke-MeetingService{
             [ScriptTypeReference]$type=Get-TrueType $shell (New-ClrType 'object') $object
             if(Test-Box $shell $type){$type=(Get-Definition $shell $type).Item}
             $name=Get-TypeWord $type
-            if(Test-List $type){$place=Find-ListMeeting $shell $type $meeting.Face $meeting.At}
+            if(-not (Test-Interface $meeting.Face.Definition.Type)){$place=Find-Lowest (Get-ItsTaken $shell $type) $meeting.Face $meeting.At $meeting.Given}
+            elseif(Test-List $type){$place=Find-ListMeeting $shell $type $meeting.Face $meeting.At}
             else{
                 [ScriptTaken]$class=Get-ItsTaken $shell $type
-                if($null -ne $class){$place=Find-Meeting $class $meeting.Face $meeting.At}
+                if($null -ne $class){if($null -ne $meeting.Given){$place=Find-MadeMeeting $class $meeting.Face $meeting.At $meeting.Given}else{$place=Find-Meeting $class $meeting.Face $meeting.At}}
             }
         }
         if($place -ge 0){
@@ -51734,9 +51803,10 @@ function Invoke-MeetingService{
     $meeting.Last[0]=$word;$meeting.Last[1]=$code
     return $code
 }
-function Add-Meeting{
-    # Call a method of an interface on the object that stands first among the kept values.
-    [OutputType([int])]
+function Add-Met{
+    # Bring the code into rax that the object in this place has for a method: of an interface, or of a class that one below may
+    # have replaced.
+    [OutputType([ScriptMeeting])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptFound]$found,[int]$base,[int]$count)
     [ScriptShell]$shell=$draft.Shell
     [ScriptMeeting]$meeting=[ScriptMeeting]::new()
@@ -51762,6 +51832,13 @@ function Add-Meeting{
     $null=Add-Maker $draft $node 8 ([ScriptLoose]::MeetingEntry) 0
     $null=Add-Thrown $draft $node
     $null=Add-Step $draft 'label' 0 0 0L 4 $ready
+    return $meeting
+}
+function Add-Meeting{
+    # Call such a method on the object that stands first among the kept values.
+    [OutputType([ScriptMeeting])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptFound]$found,[int]$base,[int]$count)
+    [ScriptMeeting]$meeting=Add-Met $draft $node $found $base $count
     [int]$code=Keep-Value $draft
     for([int]$i=0;$i -lt $count;$i++){
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)
@@ -51770,7 +51847,8 @@ function Add-Meeting{
     if($count -gt $draft.Out){$draft.Out=$count}
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $code
     $draft.Depth=$base
-    return Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    return $meeting
 }
 function Open-Taken{
     # Read the members of a class and give its methods their places. The class above it comes first.
@@ -52287,6 +52365,7 @@ function Get-TypeFault{
         ([Reflection.Metadata.SignatureTypeCode]::Int16) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::Pointer) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::IntPtr) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::FunctionPointer) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::UIntPtr) {return ''}
         ([Reflection.Metadata.SignatureTypeCode]::GenericTypeInstance) {
             if($null -eq (Find-Outside $scope.Class.From $type.Parts[0].Referent).From){return (Get-NetReference $scope.Class.From $type.Parts[0].Referent)+' made from other types'}
@@ -52329,6 +52408,7 @@ function Get-AcquiredType{
     if($kind -eq 8){return New-Type ([ScriptTypeReferenceKind]::I32)}
     if($kind -eq 9){return New-Type ([ScriptTypeReferenceKind]::U32)}
     if($kind -eq 10){return New-Type ([ScriptTypeReferenceKind]::I64)}
+    if($kind -eq 27){return New-Type ([ScriptTypeReferenceKind]::I64)}
     if($kind -eq 11){return New-Type ([ScriptTypeReferenceKind]::U64)}
     if($kind -eq 13){return New-Type ([ScriptTypeReferenceKind]::F64)}
     # An address is a number as wide as one. What stands there is what the instruction says that reads it.
@@ -53127,6 +53207,7 @@ function Add-Cil{
         if($known.Length -ne 0){if([int]$known[0] -eq 33 -and $known -cne '!likeness' -and $known -cne '!hash'){return Add-OwnBody $draft $scope $method $node $known}}
     }
     if($null -eq $method.Cil){
+        if(Test-DelegateClass $scope.Class){return Add-DelegateBody $draft $scope $method $node}
         [string]$bare='it has no CIL'
         if(($method.Attributes -band [Reflection.MethodAttributes]::Abstract) -ne 0){$bare='it is abstract'}
         $null=Set-DraftFault $draft $node $bare
@@ -54563,6 +54644,8 @@ function Add-CilStep{
     if((Add-CilPlace $draft $scope $node $stack $step $number $locals) -ne 0){return 1}
     if($number -ne 0 -and $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineField){return Add-CilField $draft $scope $node $stack $name $number}
     if($name -ceq 'call' -or $name -ceq 'callvirt' -or $name -ceq 'newobj'){return Add-CilCall $draft $scope $node $stack $name $number}
+    if($name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){return Add-CilEntry $draft $scope $node $stack $name $number}
+    if($name -ceq 'calli'){return Add-CilHand $draft $scope $node $stack $number}
     if($name -ceq 'ldtoken'){return Add-CilToken $draft $scope $node $stack $number}
     if($name -ceq 'box' -or $name -ceq 'unbox.any' -or $name -ceq 'castclass' -or $name -ceq 'isinst'){return Add-CilCast $draft $scope $node $stack $name $number}
     if($name.Length -ge 6){
@@ -54656,6 +54739,7 @@ function Add-CilField{
         return 0
     }
     [ScriptTaken]$taken=$found.Class
+    if($taken.Definition.Name -ceq 'System.Runtime.CompilerServices.MethodTable' -and $taken.From.Core){$null=Set-DraftFault $draft $node 'it reads what .NET keeps about its classes';return 0}
     [int]$row=$found.At
     [ScriptTypeReference]$type=$taken.FieldTypes[$row]
     if($name -ceq 'ldsflda' -or $name -ceq 'ldsfld'){
@@ -55066,8 +55150,8 @@ function Add-CilUsual{
     $draft.Depth=$base+$count
     if($asks){
         [ScriptFound]$found=[ScriptFound]::new()
-        $null=Add-Meeting $draft $node $found $base $count
-        [ScriptLoose]::Meetings[[ScriptLoose]::Meetings.Count-1].Word=$name
+        [ScriptMeeting]$met=Add-Meeting $draft $node $found $base $count
+        $met.Word=$name
     }
     else{$null=Add-Enter $draft $node (Get-Usual $draft.Shell $name $false) $base $count}
     return Add-Value $draft $node $stack $answer
@@ -55092,26 +55176,241 @@ function Find-TextMaker{
     }
     return -1
 }
+function Get-CalledTypes{
+    # The types that a token gives a method with parameters of its own, or nothing for any other method.
+    [OutputType([ScriptTypeReference[]])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[int]$token)
+    if(($token -shr 24) -ne 43){return $null}
+    $made=(Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+    $reader=(Get-Metadata $scope.Class.From).GetBlobReader($made.Signature)
+    if([int]$reader.ReadByte() -ne 10){$null=Set-DraftFault $draft $node 'it calls a method made from types that it does not name';return $null}
+    [ScriptTypeReference[]]$given=[ScriptTypeReference[]]::new($reader.ReadCompressedInteger())
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        [PscCliTypeSignature]$part=[PscCliAcquisition]::Type([ref]$reader,0)
+        [string]$reason=Get-TypeFault $scope $part
+        if($reason.Length -ne 0){$null=Set-DraftFault $draft $node ('it calls a method made from '+$reason);return $null}
+        $given[$i]=Get-AcquiredType $scope $part
+    }
+    return ,$given
+}
+function Add-CilEntry{
+    # ldftn and ldvirtftn: where the code of a method starts. The lowest bit says that the method asks no object, which a delegate
+    # made from it has to know. Code never starts at such a place.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
+    [ScriptShell]$shell=$draft.Shell
+    [ScriptTypeReference]$address=New-Type ([ScriptTypeReferenceKind]::I64)
+    [ScriptTypeReference[]]$given=Get-CalledTypes $draft $scope $node $token
+    if($draft.Fault.Length -ne 0){return 0}
+    if(($token -shr 24) -eq 43){$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken((Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Method)}
+    [ScriptFound]$found=Find-FarMember $scope $token
+    if($null -eq $found){$null=Set-DraftFault $draft $node 'it takes a method of a class that stayed out as a value';return 0}
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$found.Class.Methods[$found.At]
+    if($null -eq $method){$null=Set-DraftFault $draft $node 'it takes a method that stayed out as a value';return 0}
+    [bool]$virtual=($method.Attributes -band [Reflection.MethodAttributes]::Virtual) -ne 0
+    if($name -ceq 'ldvirtftn'){
+        $null=Get-Value $draft $node $stack 0 1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        if($virtual){
+            $draft.Depth=$stack.Base+$stack.Count
+            [ScriptMeeting]$meeting=Add-Met $draft $node $found ($stack.Base+$stack.Count-1) 1
+            $meeting.Given=$given
+            $stack.Count=$stack.Count-1
+            return Add-Value $draft $node $stack $address
+        }
+        $stack.Count=$stack.Count-1
+    }
+    [int]$place=$found.Class.Places[$found.At]
+    if($null -ne $given){$place=Find-MadeMethod $found.Class $found.At $given}
+    if($place -lt 0){$null=Set-DraftFault $draft $node 'it takes a method that stayed out as a value';return 0}
+    [long]$code=$shell.Space+[long]$shell.Functions[$place].At
+    if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0){$code=$code+1L}
+    $null=Add-Callee $draft $place
+    $null=Add-Constant $draft 0 $code
+    return Add-Value $draft $node $stack $address
+}
+function Add-CilHand{
+    # calli: call the code whose address stands behind the values. The token says what they are.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[int]$token)
+    [PscCliMemberOperand]$shape=$null
+    try{$shape=[PscCliAcquisition]::MemberSignature((Get-Metadata $scope.Class.From),(Get-Metadata $scope.Class.From).GetStandaloneSignature([Reflection.Metadata.StandaloneSignatureHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Signature)}catch{$null=Set-DraftFault $draft $node $_.Exception.Message;return 0}
+    if([int]$shape.CallingConvention.Kind -ne 0){$null=Set-DraftFault $draft $node 'it calls code of another language';return 0}
+    [string]$reason=Get-TypeFault $scope $shape.Type
+    foreach($type in $shape.Parameters){if($reason.Length -eq 0){$reason=Get-TypeFault $scope $type}}
+    if($reason.Length -ne 0){$null=Set-DraftFault $draft $node ('it calls code that works with '+$reason);return 0}
+    [ScriptTypeReference]$return=Get-AcquiredType $scope $shape.Type
+    [int]$count=$shape.Parameters.Length
+    [int]$own=0
+    if($shape.CallingConvention.IsInstance){$own=1}
+    if($stack.Count -lt $count+$own+1){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    [int]$base=$stack.Base+$stack.Count-1-$count-$own
+    for([int]$i=0;$i -lt $count;$i++){
+        $null=Use-Value $draft $node $stack 0 ($count-$i+1) (Get-AcquiredType $scope $shape.Parameters[$i])
+        if($draft.Fault.Length -ne 0){return 0}
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$own+$i)
+    }
+    $draft.Depth=$stack.Base+$stack.Count
+    [bool]$fills=Test-Struct $return
+    [int]$many=$count+$own
+    [int]$code=$base+$many
+    if($fills){
+        $null=Get-Definition $draft.Shell $return
+        $null=Add-ShelfRoom $draft (Get-Longs $return)
+        [int]$room=Keep-Value $draft
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $room
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$many)) 0 0
+    }
+    for([int]$i=0;$i -lt $many;$i++){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0
+    }
+    if($fills){$many++}
+    if($many -gt $draft.Out){$draft.Out=$many}
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $code
+    # Without the bit of Add-CilEntry.
+    $null=Add-Step $draft 'movimm64s' 1 0 (-2L) 0 0
+    $null=Add-Step $draft 'and64' 0 1 0L 0 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    if($fills){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 $room}
+    $stack.Count=$base-$stack.Base
+    if(Test-Type $return ([ScriptTypeReferenceKind]::NoValue)){return 1}
+    return Add-Value $draft $node $stack $return
+}
+function Find-Offset{
+    # How far behind its first byte an object of this class keeps a member, by the name that .NET gives it, or 0.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type,[string]$name)
+    [ScriptDefinition]$definition=Get-Definition $shell $type
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){
+        if($definition.Members[$i].Name -cne $name -and $definition.Members[$i].Name -cne '.'+$name){continue}
+        [ScriptNode]$member=New-Node 'Member' 0 0
+        $member.Form='Member'
+        return 16+$definition.Places[$i]*(Get-ItemWidth (Get-Width $member $definition.Members[$i].ResultReference))
+    }
+    return 0
+}
+function Test-DelegateClass{
+    # Whether the methods of this class are those that every delegate has.
+    [OutputType([bool])]
+    param([ScriptTaken]$class)
+    if($null -eq $class.Above){return $false}
+    return $class.Above.From.Core -and $class.Above.Definition.Name -ceq 'System.MulticastDelegate'
+}
+function Add-DelegateBody{
+    # The constructor and Invoke of a delegate, which have no CIL. An object of it keeps the object that the method works on, and
+    # where the method starts. For one that works on none, that stands in _methodPtrAux and the delegate itself in the place of the
+    # object, as .NET has it. One made from several keeps them in a list.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
+    [ScriptShell]$shell=$draft.Shell
+    [ScriptTypeReference]$type=$scope.Class.Definition.Type
+    [int]$target=Find-Offset $shell $type '_target'
+    [int]$code=Find-Offset $shell $type '_methodPtr'
+    [int]$bare=Find-Offset $shell $type '_methodPtrAux'
+    [int]$list=Find-Offset $shell $type '_invocationList'
+    [int]$many=Find-Offset $shell $type '_invocationCount'
+    # Newer ones have other names for these two.
+    if($list -eq 0){$list=Find-Offset $shell $type '_helperObject'}
+    if($many -eq 0){$many=Find-Offset $shell $type '_extraData'}
+    if($target -eq 0 -or $code -eq 0 -or $bare -eq 0 -or $list -eq 0 -or $many -eq 0){$null=Set-DraftFault $draft $node 'a delegate has other members here';return 0}
+    if($method.Name -ceq '.ctor'){
+        [int]$alone=New-Label $draft
+        [int]$free=New-Label $draft
+        [int]$done=New-Label $draft
+        # rdx is the object, rcx the code. The bit is what is left of it without all the others.
+        $null=Add-Variable $draft 'load64-stack' 1 2
+        $null=Add-Constant $draft 0 1L
+        $null=Add-Step $draft 'and64' 0 1 0L 0 0
+        $null=Add-Step $draft 'mov64' 8 1 0L 0 0
+        $null=Add-Step $draft 'sub64' 8 0 0L 0 0
+        $null=Add-Step $draft 'mov64' 9 0 0L 0 0
+        $null=Add-Variable $draft 'load64-stack' 2 1
+        $null=Add-Variable $draft 'load64-stack' 0 0
+        $null=Add-Step $draft 'test64' 2 2 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $free
+        $null=Add-Step $draft 'test64' 9 9 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $alone
+        # A method of an object needs one.
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-Step $draft 'label' 0 0 0L 4 $free
+        $null=Add-Memory $draft 'store64-base' 8 0 $code
+        $null=Add-Barrier $draft
+        $null=Add-Memory $draft 'store64-base' 2 0 $target
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $alone
+        $null=Add-Memory $draft 'store64-base' 8 0 $bare
+        $null=Add-Memory $draft 'store64-base' 0 0 $target
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        return Add-Leaving $draft
+    }
+    if($method.Name -cne 'Invoke'){$null=Set-DraftFault $draft $node 'it has no CIL';return 0}
+    # The room for a value of several members stands behind the parameters.
+    [int]$count=$draft.ParameterCount
+    if($count -gt $draft.Out){$draft.Out=$count}
+    [int]$one=New-Label $draft
+    [int]$next=New-Label $draft
+    [int]$end=New-Label $draft
+    $null=Add-Variable $draft 'load64-stack' 0 0
+    $null=Add-Memory $draft 'load64-base' 2 0 $many
+    [int]$held=Keep-Value $draft
+    $null=Add-Step $draft 'mov64' 0 2 0L 0 0
+    [int]$left=Keep-Value $draft
+    $null=Add-Constant $draft 0 0L
+    [int]$at=Keep-Value $draft
+    [int]$answer=Keep-Value $draft
+    $null=Add-Step $draft 'test64' 2 2 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $one
+    $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    $null=Add-Step $draft 'load64-stack' 2 0 0L 2 $left
+    $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $at
+    $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $end
+    $null=Add-Variable $draft 'load64-stack' 0 0
+    $null=Add-Memory $draft 'load64-base' 0 0 $list
+    $null=Add-Step $draft 'load64-element' 0 0 0L 0 0
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $held
+    $null=Add-Step $draft 'label' 0 0 0L 4 $one
+    [int]$plain=New-Label $draft
+    [int]$back=New-Label $draft
+    for([int]$i=1;$i -lt $count;$i++){$null=Add-Variable $draft 'load64-stack' 0 $i;$null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0}
+    $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $held
+    $null=Add-Memory $draft 'load64-base' 0 1 $bare
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $plain
+    # Without an object everything stands one place further in front.
+    for([int]$i=1;$i -lt $count;$i++){$null=Add-Variable $draft 'load64-stack' 2 $i;$null=Add-Step $draft 'store64-stack' 2 2 ([long](8*($i-1))) 0 0}
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $back
+    $null=Add-Step $draft 'label' 0 0 0L 4 $plain
+    $null=Add-Memory $draft 'load64-base' 2 1 $target
+    $null=Add-Step $draft 'store64-stack' 2 2 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 0 1 $code
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $back
+    $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $answer
+    $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $at
+    $null=Add-Step $draft 'add64-imm8' 1 0 1L 0 0
+    $null=Add-Step $draft 'store64-stack' 1 1 0L 2 $at
+    $null=Add-Step $draft 'load64-stack' 2 0 0L 2 $left
+    $null=Add-Step $draft 'test64' 2 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $next
+    $null=Add-Step $draft 'label' 0 0 0L 4 $end
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $answer
+    return Add-Leaving $draft
+}
 function Add-CilCall{
     # call, callvirt and newobj.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptScope]$scope,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
 
-    [ScriptTypeReference[]]$given=$null
-    if(($token -shr 24) -eq 43){
-        # A method with parameters of its own, and the types for them.
-        $made=(Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
-        $token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($made.Method)
-        $reader=(Get-Metadata $scope.Class.From).GetBlobReader($made.Signature)
-        if([int]$reader.ReadByte() -ne 10){$null=Set-DraftFault $draft $node 'it calls a method made from types that it does not name';return 0}
-        $given=[ScriptTypeReference[]]::new($reader.ReadCompressedInteger())
-        for([int]$i=0;$i -lt $given.Length;$i++){
-            [PscCliTypeSignature]$part=[PscCliAcquisition]::Type([ref]$reader,0)
-            [string]$reason=Get-TypeFault $scope $part
-            if($reason.Length -ne 0){$null=Set-DraftFault $draft $node ('it calls a method made from '+$reason);return 0}
-            $given[$i]=Get-AcquiredType $scope $part
-        }
-    }
+    [ScriptTypeReference[]]$given=Get-CalledTypes $draft $scope $node $token
+    if($draft.Fault.Length -ne 0){return 0}
+    if(($token -shr 24) -eq 43){$token=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken((Get-Metadata $scope.Class.From).GetMethodSpecification([Reflection.Metadata.MethodSpecificationHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Method)}
     if($null -ne $stack.Limit){$null=Add-Limited $draft $scope $node $stack $token $given;if($draft.Fault.Length -ne 0){return 0}}
     if($stack.Means -eq 0 -and (($token -shr 24) -eq 10 -or ($scope.Class.From.Core -and ($token -shr 24) -eq 6))){
         [string]$known=Get-KnownToken $scope.Class.From $token
@@ -55148,10 +55447,13 @@ function Add-CilCall{
         $faces=$name -ceq 'callvirt' -and (Test-Interface $found.Class.Definition.Type)
     }
     [bool]$settled=$false
+    [bool]$lowest=$false
     if($stack.Means -ne 0){$place=$stack.Means-1;$stack.Means=0;$faces=$false;$name='call';$settled=$true}
     if($null -ne $given -and -not $settled){
+        $faces=$false
+        if($name -ceq 'callvirt' -and (Test-Interface $found.Class.Definition.Type)){$lowest=$true}
         [Reflection.MethodAttributes]$open=([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Attributes
-        if($name -ceq 'callvirt' -and ($open -band [Reflection.MethodAttributes]::Virtual) -ne 0 -and ($open -band [Reflection.MethodAttributes]::Final) -eq 0){$null=Set-DraftFault $draft $node 'a class below may replace the method that it calls, which is made from types';return 0}
+        if($name -ceq 'callvirt' -and ($open -band [Reflection.MethodAttributes]::Virtual) -ne 0 -and ($open -band [Reflection.MethodAttributes]::Final) -eq 0){$lowest=$true}
         $place=Find-MadeMethod $found.Class $found.At $given
         if($place -lt 0){$null=Set-DraftFault $draft $node ('it calls a method that stayed out: '+$draft.Shell.Refused);return 0}
     }
@@ -55206,7 +55508,8 @@ function Add-CilCall{
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
     }
-    if($faces){$null=Add-Meeting $draft $node $found $base $callee.Parameters.Length}
+    if($lowest){[ScriptMeeting]$met=Add-Meeting $draft $node $found $base $callee.Parameters.Length;$met.Given=$given}
+    elseif($faces){$null=Add-Meeting $draft $node $found $base $callee.Parameters.Length}
     elseif($name -ceq 'callvirt' -and $callee.Slot -ne 0){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
     $stack.Count=$stack.Count-$count
@@ -55261,6 +55564,16 @@ function Get-OwnWord{
         'System.Diagnostics.Tracing.EventSource::get_IsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::InitializeIsSupported' {return 'false'}
         'System.Diagnostics.Tracing.EventSource::IsEnabled' {return 'popfalse'}
+        'System.MulticastDelegate::InternalAllocLike' {return 'clone'}
+        'System.Delegate::InternalAllocLike' {return 'clone'}
+        'System.MulticastDelegate::GetMulticastInvoke' {return 'popzero'}
+        'System.Delegate::GetMulticastInvoke' {return 'popzero'}
+        'System.Delegate::GetInvokeMethod' {return 'popzero'}
+        'System.Delegate::InternalEqualTypes' {return 'sametype'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::GetMethodTable' {return 'kind'}
+        'System.RuntimeTypeHandle::InternalAllocNoChecks' {return 'blank'}
+        'System.Delegate::GetMethodDesc' {if($member.CallingConvention.IsInstance){return 'methodof'};return ''}
+        'System.Runtime.CompilerServices.RuntimeHelpers::GetUninitializedObject' {return 'fresh'}
         'System.Marvin::GenerateSeed' {return 'seed'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsReferenceOrContainsReferences' {return 'refers'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsBitwiseEquatable' {return 'plainbits'}
@@ -55416,6 +55729,57 @@ function Add-CilOwn{
         'popfalse' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack $truth}
         'popfalse2' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack $whole}
         'poptrue' {$stack.Count=$rest;$null=Add-Constant $draft 0 1L;return Add-Value $draft $node $stack $whole}
+        'popzero' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack $address}
+        'kind' {
+            # Which class an object is of, as a number. .NET has an address there, and what it finds behind that is not here:
+            # see Add-CilField.
+            $null=Get-Value $draft $node $stack 0 1
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+            $null=Add-Kind $draft
+            $null=Add-Step $draft 'mov64' 0 2 0L 0 0
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack $address
+        }
+        'blank' {
+            $null=Add-ObjectWork $draft $node 'blank' (-1) (-1) $base
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack (New-ClrType 'object')
+        }
+        'fresh' {
+            $null=Add-ObjectWork $draft $node 'fresh' $base (-1) (-1)
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack (New-ClrType 'object')
+        }
+        'methodof' {
+            # Two delegates have the same method when the same code runs for them.
+            [ScriptTypeReference]$holder=$stack.Types[$rest]
+            [int]$plain=Find-Offset $draft.Shell $holder '_methodPtr'
+            [int]$bare=Find-Offset $draft.Shell $holder '_methodPtrAux'
+            if($plain -eq 0 -or $bare -eq 0){$null=Set-DraftFault $draft $node 'a delegate has other members here';return 0}
+            [int]$found=New-Label $draft
+            $null=Get-Value $draft $node $stack 1 1
+            $null=Add-Memory $draft 'load64-base' 0 1 $bare
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $found
+            $null=Add-Memory $draft 'load64-base' 0 1 $plain
+            $null=Add-Step $draft 'label' 0 0 0L 4 $found
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack $address
+        }
+        'sametype' {
+            # The first words of both say it, but for how long an array is.
+            $null=Get-Value $draft $node $stack 0 1
+            $null=Add-Kind $draft
+            $null=Add-Step $draft 'mov64' 8 2 0L 0 0
+            $null=Get-Value $draft $node $stack 0 2
+            $null=Add-Kind $draft
+            $null=Add-Step $draft 'cmp64' 8 2 0L 0 0
+            $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+            $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack $truth
+        }
         'popnone' {$stack.Count=$rest;$null=Add-Constant $draft 0 0L;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))}
         'noswitch' {
             $null=Use-Value $draft $node $stack 0 1 (New-PlaceType $truth)
