@@ -8313,7 +8313,7 @@ class ScriptTypeReference {
     static [bool] Same([ScriptTypeReference]$Reference,[ScriptTypeReference]$Other){
         if($null -eq $Reference -or $null -eq $Other -or $Reference.Kind -ne $Other.Kind){return $false}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::I32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::I64 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::F32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::F64){return $true}
-        if($Reference.Kind -eq [ScriptTypeReferenceKind]::U8 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U16 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Text -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Bool -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U64 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Char -or $Reference.Kind -eq [ScriptTypeReferenceKind]::NoValue -or $Reference.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $true}
+        if($Reference.Kind -eq [ScriptTypeReferenceKind]::U8 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::I8 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::I16 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U16 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Text -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Bool -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U32 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::U64 -or $Reference.Kind -eq [ScriptTypeReferenceKind]::Char -or $Reference.Kind -eq [ScriptTypeReferenceKind]::NoValue -or $Reference.Kind -eq [ScriptTypeReferenceKind]::NoReferent){return $true}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Source){return [ScriptTypeContract]::SameRevision($Reference.Definition,$Other.Definition)}
         if($Reference.Kind -eq [ScriptTypeReferenceKind]::Clr){return ![string]::IsNullOrEmpty($Reference.ClrIdentity) -and [string]::Equals($Reference.ClrIdentity,$Other.ClrIdentity,[StringComparison]::Ordinal)}
         # A place that holds a value of one type is no place for another.
@@ -12080,6 +12080,8 @@ class ScriptDefinition{
     [int[]]$Places
     # In units of four bytes.
     [int]$Extent
+    # How many values of its one member stand there in a row, where that is more than one. .NET calls that an inline array.
+    [int]$Repeat
     # What it can do: Method, Static and Maker constructs joined by Next. Value is the place of the function behind one.
     [ScriptNode]$Methods
     # The values that members start with, as assignments to $this.
@@ -41205,6 +41207,14 @@ function Set-Referring{
         if(Test-Struct $held){$null=Set-Referring $shell $held $marks ($from+$definition.Places[$i]);continue}
         if(Test-Reference $held){$marks[$from+$definition.Places[$i]]=1}
     }
+    if($definition.Repeat -gt 1){
+        # The same for each one behind the first.
+        [int]$each=1
+        if(Test-Struct $definition.Members[0].ResultReference){$each=Get-Longs $definition.Members[0].ResultReference}
+        if((Test-Struct $definition.Members[0].ResultReference) -or (Test-Reference $definition.Members[0].ResultReference)){
+            for([int]$i=$each;$i -lt $each*$definition.Repeat;$i++){$marks[$from+$i]=$marks[$from+$i-$each]}
+        }
+    }
     return $definition.Members.Length
 }
 function Add-Move{
@@ -52436,6 +52446,22 @@ function Add-EnumNames{
     $null=New-Box $from.Shell $definition.Type
     return $count
 }
+function Get-Repeat{
+    # How many of its one member a structure holds in a row, as InlineArrayAttribute says, or 1.
+    [OutputType([int])]
+    param([ScriptTaken]$taken)
+    $reader=Get-Metadata $taken.From
+    foreach($handle in $reader.GetTypeDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($taken.Row)).GetCustomAttributes()){
+        $attribute=$reader.GetCustomAttribute($handle)
+        [string]$name=''
+        if($attribute.Constructor.Kind -eq [Reflection.Metadata.HandleKind]::MemberReference){$name=Get-NetReference $taken.From $reader.GetMemberReference([Reflection.Metadata.MemberReferenceHandle]$attribute.Constructor).Parent}
+        elseif($attribute.Constructor.Kind -eq [Reflection.Metadata.HandleKind]::MethodDefinition){$name=Get-NetReference $taken.From ([Reflection.Metadata.EntityHandle]$reader.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle]$attribute.Constructor).GetDeclaringType())}
+        if($name -cne 'System.Runtime.CompilerServices.InlineArrayAttribute'){continue}
+        [byte[]]$data=$reader.GetBlobReader($attribute.Value).ReadBytes(6)
+        return [BitConverter]::ToInt32($data,2)
+    }
+    return 1
+}
 function Add-Fields{
     # The members that an object holds, and a cell for each static one. What is not public gets a name that
     # nobody can write. A member whose type has no meaning here has no place and no type, and whatever uses it is not ready.
@@ -52497,6 +52523,17 @@ function Add-Fields{
     }
     $definition.Type.Definition.Members=$definition.Members
     $null=Set-Layout $definition
+    if($definition.Type.Definition.IsValue -and $definition.Members.Length -eq 1){
+        [int]$repeat=Get-Repeat $taken
+        if($repeat -gt 1){
+            [ScriptTypeReference]$one=$definition.Members[0].ResultReference
+            [int]$bytes=8
+            if(Test-Struct $one){$bytes=8*(Get-Longs $one)}else{$bytes=Get-ItemWidth $one}
+            $definition.Repeat=$repeat
+            $definition.Type.Definition.StorageExtent=($bytes*$repeat+3) -shr 2
+            $definition.Extent=2*(Get-Longs $definition.Type)
+        }
+    }
     for([int]$i=0;$i -lt $many;$i++){
         if($null -eq $taken.FieldTypes[$i]){continue}
         [PscCliFieldDeclaration]$shared=$type.Fields[$i]
@@ -54234,6 +54271,10 @@ function Test-Is{
     if(Test-AnyArray $to){return (Test-List $from) -or (Test-AnyArray $from)}
     if(Test-SameType $from $to){return $true}
     if(Test-Object $to){return $true}
+    if(-not (Test-List $from) -and ((Test-Struct $from) -or -not (Test-Reference $from))){
+        [string]$above=Get-ClrTitle $shell $to
+        return $above -ceq 'System.ValueType' -or ($above -ceq 'System.Enum' -and (Test-Enum $from))
+    }
     return Test-Derived $from $to
 }
 function Get-Before{
@@ -55213,6 +55254,12 @@ function Get-OwnWord{
         'System.Collections.Generic.ComparerHelpers::CreateDefaultComparer' {return 'orderer'}
         'System.Collections.Generic.ArraySortHelper`1::CreateArraySortHelper' {return 'sorter'}
         'System.Collections.Generic.ArraySortHelper`2::CreateArraySortHelper' {return 'sorter'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::RunClassConstructor' {return 'nothing'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::RunModuleConstructor' {return 'nothing'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::PrepareMethod' {return 'nothing'}
+        'System.Diagnostics.Tracing.EventSource::get_IsSupported' {return 'false'}
+        'System.Diagnostics.Tracing.EventSource::InitializeIsSupported' {return 'false'}
+        'System.Diagnostics.Tracing.EventSource::IsEnabled' {return 'popfalse'}
         'System.Marvin::GenerateSeed' {return 'seed'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsReferenceOrContainsReferences' {return 'refers'}
         'System.Runtime.CompilerServices.RuntimeHelpers::IsBitwiseEquatable' {return 'plainbits'}
@@ -55792,6 +55839,11 @@ function Add-CilUnsafe{
     if(Test-Front $word 'InitBlock'){return Add-CilRaw $draft $scope $node $stack 'initblk' 0}
     if($word -ceq 'BitCast'){
         [ScriptTypeReference]$old=$given[0]
+        if((Test-Struct $old) -and (Test-Struct $item)){
+            # The same longs, seen as another structure.
+            $null=Get-Definition $draft.Shell $old
+            if((Get-Longs $old) -eq (Get-Longs $item)){$stack.Types[$rest]=$item;return 1}
+        }
         if((Test-Struct $old) -or (Test-Struct $item) -or (Test-Reference $old) -or (Test-Reference $item) -or (Get-ItemWidth $old) -ne (Get-ItemWidth $item)){$null=Set-DraftFault $draft $node ('it sees '+(Get-TypeWord $old)+' as '+(Get-TypeWord $item));return 0}
         $null=Get-Value $draft $node $stack 0 1
         $null=Limit-Value $draft 0 $item
