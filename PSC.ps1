@@ -50079,7 +50079,7 @@ function Set-LooseAt{
     }
     if($form -eq 7){
         [int]$longs=Get-Longs $type.Element
-        for([int]$k=0;$k -lt $longs;$k++){$null=Write-PscNativeLong ($list.Bits+16L+8L*($longs*$at+[long]$k)) (Read-PscNativeLong ($value.Place+16L+8L*[long]$k))}
+        $null=Copy-Longs ($value.Place+16L) ($list.Bits+16L+8L*$longs*$at) $longs
         return $value
     }
     [ScriptLoose]$made=ConvertTo-LooseKind $value (Get-Under $type.Element).Kind
@@ -50258,13 +50258,10 @@ function Read-Seven{
     $both[0]=$value;$both[1]=$at
     return ,$both
 }
-function Open-Words{
-    # The file of resources in an assembly whose name ends so, as System.Resources writes them, or nothing.
-    [OutputType([ScriptWords])]
+function Find-WordData{
+    # What the image holds as the file of resources whose name ends so, or nothing.
+    [OutputType([byte[]])]
     param([ScriptAssembly]$from,[string]$name)
-    if($null -eq $from.Words){$from.Words=[Collections.Generic.Dictionary[string,ScriptWords]]::new()}
-    if($from.Words.ContainsKey($name)){return $from.Words[$name]}
-    [ScriptWords]$words=$null
     $reader=Get-Metadata $from
     [string]$ending=$name+'.resources'
     foreach($handle in $reader.ManifestResources){
@@ -50275,29 +50272,45 @@ function Open-Words{
         [int]$place=(Get-AssemblyImage $from).PEHeaders.CorHeader.ResourcesDirectory.RelativeVirtualAddress+$resource.Offset
         # How long it is stands in front.
         [int]$size=[BitConverter]::ToInt32((Get-AssemblyImage $from).GetSectionData($place).GetReader().ReadBytes(4),0)
-        [byte[]]$data=(Get-AssemblyImage $from).GetSectionData($place+4).GetReader().ReadBytes($size)
-        if([BitConverter]::ToInt32($data,0) -ne -1091581234){break}
-        [int]$at=12+[BitConverter]::ToInt32($data,8)
-        [int]$count=[BitConverter]::ToInt32($data,$at+4)
-        [int]$kinds=[BitConverter]::ToInt32($data,$at+8)
-        $at=$at+12
-        for([int]$i=0;$i -lt $kinds;$i++){[int[]]$kind=Read-Seven $data $at;$at=$kind[1]+$kind[0]}
-        while(($at -band 7) -ne 0){$at++}
-        # The sums of the names are for searching. Then comes where each name stands, and where the values begin.
-        [int]$names=$at+4*$count
-        [int]$values=[BitConverter]::ToInt32($data,$names+4*$count)
-        [int]$first=$names+4*$count+4
-        $words=[ScriptWords]::new()
-        $words.Data=$data;$words.Places=[Collections.Generic.Dictionary[string,int]]::new()
-        for([int]$i=0;$i -lt $count;$i++){
-            [int[]]$long=Read-Seven $data ($first+[BitConverter]::ToInt32($data,$names+4*$i))
-            [char[]]$units=[char[]]::new($long[0] -shr 1)
-            for([int]$k=0;$k -lt $units.Length;$k++){$units[$k]=[char]([int]$data[$long[1]+2*$k] -bor ([int]$data[$long[1]+2*$k+1] -shl 8))}
-            [string]$key=[string]::new($units)
-            if(-not $words.Places.ContainsKey($key)){$words.Places.Add($key,$values+[BitConverter]::ToInt32($data,$long[1]+$long[0]))}
-        }
-        break
+        return ,(Get-AssemblyImage $from).GetSectionData($place+4).GetReader().ReadBytes($size)
     }
+    return $null
+}
+function Read-Words{
+    # The names in such a file and where the text of each stands, as System.Resources writes them.
+    [OutputType([ScriptWords])]
+    param([byte[]]$data)
+    if([BitConverter]::ToInt32($data,0) -ne -1091581234){return $null}
+    [int]$at=12+[BitConverter]::ToInt32($data,8)
+    [int]$count=[BitConverter]::ToInt32($data,$at+4)
+    [int]$kinds=[BitConverter]::ToInt32($data,$at+8)
+    $at=$at+12
+    for([int]$i=0;$i -lt $kinds;$i++){[int[]]$kind=Read-Seven $data $at;$at=$kind[1]+$kind[0]}
+    while(($at -band 7) -ne 0){$at++}
+    # The sums of the names are for searching. Then comes where each name stands, and where the values begin.
+    [int]$names=$at+4*$count
+    [int]$values=[BitConverter]::ToInt32($data,$names+4*$count)
+    [int]$first=$names+4*$count+4
+    [ScriptWords]$words=[ScriptWords]::new()
+    $words.Data=$data;$words.Places=[Collections.Generic.Dictionary[string,int]]::new()
+    for([int]$i=0;$i -lt $count;$i++){
+        [int[]]$long=Read-Seven $data ($first+[BitConverter]::ToInt32($data,$names+4*$i))
+        [char[]]$units=[char[]]::new($long[0] -shr 1)
+        for([int]$k=0;$k -lt $units.Length;$k++){$units[$k]=[char]([int]$data[$long[1]+2*$k] -bor ([int]$data[$long[1]+2*$k+1] -shl 8))}
+        [string]$key=[string]::new($units)
+        if(-not $words.Places.ContainsKey($key)){$words.Places.Add($key,$values+[BitConverter]::ToInt32($data,$long[1]+$long[0]))}
+    }
+    return $words
+}
+function Open-Words{
+    # The file of resources in an assembly whose name ends so, as System.Resources writes them, or nothing.
+    [OutputType([ScriptWords])]
+    param([ScriptAssembly]$from,[string]$name)
+    if($null -eq $from.Words){$from.Words=[Collections.Generic.Dictionary[string,ScriptWords]]::new()}
+    if($from.Words.ContainsKey($name)){return $from.Words[$name]}
+    [ScriptWords]$words=$null
+    [byte[]]$data=Find-WordData $from $name
+    if($null -ne $data){$words=Read-Words $data}
     $from.Shell.Stay=1
     $from.Words.Add((Get-Part $name 0 $name.Length),$words)
     return $words
@@ -50421,7 +50434,7 @@ function Get-Alike{
         }
         if(-not $number){
             [int]$longs=Get-Longs $new
-            for([int]$k=0;$k -lt $longs;$k++){$null=Write-PscNativeLong ($made.Bits+16L+8L*[long]($longs*$i+$k)) (Read-PscNativeLong ($items[$i].Place+16L+8L*[long]$k))}
+            $null=Copy-Longs ($items[$i].Place+16L) ($made.Bits+16L+8L*[long]($longs*$i)) $longs
             continue
         }
         [ScriptLoose]$turned=$items[$i]
@@ -50440,6 +50453,33 @@ function Write-Item{
     [long]$mask=((1L -shl (8*$width))-1L) -shl $shift
     $place=$place-($place -band 7L)
     return Write-PscNativeLong $place (((Read-PscNativeLong $place) -band (-1L -bxor $mask)) -bor (($bits -shl $shift) -band $mask))
+}
+function Copy-Longs{
+    # So many longs from one address to another.
+    [OutputType([int])]
+    param([long]$from,[long]$to,[int]$count)
+    for([int]$i=0;$i -lt $count;$i++){$null=Write-PscNativeLong ($to+8L*[long]$i) (Read-PscNativeLong ($from+8L*[long]$i))}
+    return $count
+}
+function Find-Starter{
+    # Where the constructor without parameters of a type starts, and 1 more when all may call it. A value needs none. 0 is for a class
+    # that has none.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptTaken]$class=Get-ItsTaken $shell $type
+    if($null -ne $class){
+        $null=Open-Taken $class
+        for([int]$i=0;$i -lt $class.Methods.Length;$i++){
+            if($null -eq $class.Methods[$i] -or $class.Places[$i] -lt 0){continue}
+            [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$class.Methods[$i]
+            if($method.Name -cne '.ctor' -or $method.Parameters.Length -ne 0){continue}
+            [long]$code=$shell.Space+[long]$shell.Functions[$class.Places[$i]].At
+            if(($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -eq [Reflection.MethodAttributes]::Public){return $code+1L}
+            return $code
+        }
+    }
+    if((Test-Struct $type) -or -not (Test-Reference $type)){return 1L}
+    return 0L
 }
 function Invoke-ObjectWork{
     [OutputType([ScriptLoose])]
@@ -50486,19 +50526,7 @@ function Invoke-ObjectWork{
         # Where the constructor without parameters starts, and 1 more when all may call it.
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [ScriptTypeReference]$begun=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
-        [ScriptTaken]$maker=Get-ItsTaken $shell $begun
-        [long]$start=0L
-        if($null -ne $maker){
-            $null=Open-Taken $maker
-            for([int]$i=0;$i -lt $maker.Methods.Length;$i++){
-                if($null -eq $maker.Methods[$i] -or $maker.Places[$i] -lt 0){continue}
-                [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$maker.Methods[$i]
-                if($method.Name -cne '.ctor' -or $method.Parameters.Length -ne 0){continue}
-                $start=$shell.Space+[long]$shell.Functions[$maker.Places[$i]].At
-                if(($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -eq [Reflection.MethodAttributes]::Public){$start=$start+1L}
-            }
-        }
-        if($start -eq 0L -and ((Test-Struct $begun) -or -not (Test-Reference $begun))){$start=1L}
+        [long]$start=Find-Starter $shell $begun
         $shell.Stay=1
         [ScriptLoose]::Floor=Get-PscNativeMark
         if($start -eq 0L){return New-LooseFault ('Cannot dynamically create an instance of type '''+(Get-ClrTitle $shell $begun)+'''. Reason: No parameterless constructor defined.')}
@@ -55195,7 +55223,7 @@ function Add-CilStep{
     if($number -ne 0 -and $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineField){return Add-CilField $draft $scope $node $stack $name $number}
     if($name -ceq 'call' -or $name -ceq 'callvirt' -or $name -ceq 'newobj'){return Add-CilCall $draft $scope $node $stack $name $number}
     if($name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){return Add-CilEntry $draft $scope $node $stack $name $number}
-    if($name -ceq 'calli'){return Add-CilHand $draft $scope $node $stack $number}
+    if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return Add-CilHand $draft $scope $node $stack $number}
     if($name -ceq 'ldtoken'){return Add-CilToken $draft $scope $node $stack $number}
     if($name -ceq 'box' -or $name -ceq 'unbox.any' -or $name -ceq 'castclass' -or $name -ceq 'isinst'){return Add-CilCast $draft $scope $node $stack $name $number}
     if($name.Length -ge 6){
@@ -56428,10 +56456,10 @@ function Get-OwnWord{
         'System.MathF::Floor' {return 'singlefloor'}
         'System.MathF::Ceiling' {return 'singleceiling'}
         'System.MathF::ModF' {if($count -eq 2){return 'singleparts'};return ''}
-        'System.Math::Floor' {if([int]$member.Type.Kind -eq 13){return 'mathfloor'};return ''}
-        'System.Math::Ceiling' {if([int]$member.Type.Kind -eq 13){return 'mathceiling'};return ''}
-        'System.Math::Sqrt' {return 'mathroot'}
-        'System.Math::ModF' {if($count -eq 2){return 'mathparts'};return ''}
+        'System.Math::Floor' {if([int]$member.Type.Kind -eq 13){return 'doublefloor'};return ''}
+        'System.Math::Ceiling' {if([int]$member.Type.Kind -eq 13){return 'doubleceiling'};return ''}
+        'System.Math::Sqrt' {return 'doubleroot'}
+        'System.Math::ModF' {if($count -eq 2){return 'doubleparts'};return ''}
         'System.Threading.Thread::get_CurrentThread' {return 'thread'}
         'System.Runtime.DependentHandle::InternalAlloc' {return 'hold'}
         'System.Runtime.DependentHandle::InternalFree' {return 'poptrue'}
@@ -56648,7 +56676,7 @@ function Add-CilOwn{
         }
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $first
         $stack.Types[$rest]=New-Type ([ScriptTypeReferenceKind]::F64)
-        $null=Add-CilOwn $draft $scope $node $stack ('math'+(Get-Part $word 6 ($word.Length-6))) $member $given
+        $null=Add-CilOwn $draft $scope $node $stack ('double'+(Get-Part $word 6 ($word.Length-6))) $member $given
         if($draft.Fault.Length -ne 0){return 0}
         $null=Get-Value $draft $node $stack 0 1
         $null=Add-Single $draft
@@ -56776,7 +56804,7 @@ function Add-CilOwn{
             $stack.Count=$rest
             return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))
         }
-        'mathroot' {
+        'doubleroot' {
             $null=Get-Value $draft $node $stack 0 1
             $null=Add-Step $draft 'movq-to-sd' 1 0 0L 0 0
             $null=Add-Step $draft 'sqrtsd' 0 1 0L 0 0
@@ -56784,7 +56812,7 @@ function Add-CilOwn{
             $stack.Count=$rest
             return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::F64))
         }
-        'mathparts' {
+        'doubleparts' {
             # What stands in front of the point goes into the place, and the rest is the answer, with the sign of the number.
             $null=Use-Value $draft $node $stack 9 1 $address
             $null=Get-Value $draft $node $stack 0 2
@@ -56989,9 +57017,9 @@ function Add-CilOwn{
             return Add-Value $draft $node $stack $whole
         }
     }
-    if($word -ceq 'mathfloor' -or $word -ceq 'mathceiling'){
+    if($word -ceq 'doublefloor' -or $word -ceq 'doubleceiling'){
         # Where the point cuts something off, one further down or up.
-        [bool]$up=$word -ceq 'mathceiling'
+        [bool]$up=$word -ceq 'doubleceiling'
         $null=Get-Value $draft $node $stack 0 1
         $null=Add-Step $draft 'mov64' 8 0 0L 0 0
         $null=Add-WholePart $draft
