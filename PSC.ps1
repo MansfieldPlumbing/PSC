@@ -37772,7 +37772,9 @@ function Get-OperatorName{
         if($word -eq '-gt'){return 'gt'}
         if($word -eq '-ge'){return 'ge'}
         if($word -eq '-in'){return 'in'}
-        if($word -eq '-notin'){return 'notin'}
+        if($word -eq '-notin' -or $word -eq '-inotin'){return 'notin'}
+        if($word -eq '-cin'){return 'cin'}
+        if($word -eq '-cnotin'){return 'cnotin'}
         if($word -eq '-shl'){return 'shl'}
         if($word -eq '-shr'){return 'shr'}
         return ''
@@ -40228,7 +40230,7 @@ function Add-Binary{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [string]$name=$node.Name
-    if($name -ceq 'in' -or $name -ceq 'notin'){return Add-In $draft $node}
+    if($name -ceq 'in' -or $name -ceq 'notin' -or $name -ceq 'cin' -or $name -ceq 'cnotin'){return Add-In $draft $node}
     if($name -ceq 'and' -or $name -ceq 'or'){
         # The right side runs only when the left one did not decide.
         [int]$done=New-Label $draft
@@ -40395,7 +40397,9 @@ function Add-In{
     [ScriptNode]$item=$node.Second.First
     while($null -ne $item){
         [ScriptNode]$same=New-Node 'Binary' $node.From $node.Size
-        $same.Name='eq';$same.First=$one;$same.Second=$item.First
+        $same.Name='eq'
+        if([int]$node.Name[0] -eq 99){$same.Name='ceq'}
+        $same.First=$one;$same.Second=$item.First
         $null=Add-Expression $draft $same
         if($draft.Fault.Length -ne 0){return $null}
         $null=Add-Step $draft 'test32' 0 0 0L 0 0
@@ -40403,7 +40407,7 @@ function Add-In{
         $item=$item.Next
     }
     $null=Add-Step $draft 'label' 0 0 0L 4 $done
-    if($node.Name -ceq 'notin'){
+    if($node.Name -ceq 'notin' -or $node.Name -ceq 'cnotin'){
         $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
         $null=Add-Step $draft 'eor32' 0 1 0L 0 0
     }

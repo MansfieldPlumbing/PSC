@@ -1113,12 +1113,14 @@ jobs:
               if('b' -in 'A','B'){[Console]::WriteLine('in')}
               if($basket.Kind -notin [Fruit]::Apple,[Fruit]::Plum){[Console]::WriteLine('a pear')}
               switch($basket.Word){'TWO'{[Console]::WriteLine('text')}}
+              if('b' -cin 'A','B'){[Console]::WriteLine('wrong')}
+              if('b' -cnotin 'A','B'){[Console]::WriteLine('not with that letter')}
               return 0
           }
           PS
           echo "Save-Program 'Start-Sw' 'self/choices.ps1' 'self/choices'" | self/fourth/psc
           code=0; said="$(self/choices)" || code=$?
-          test "$said" = $'below\nmany\none\ntwo\nthree\nmany\n11 -1 11\npear\npear again\n613\n7\n3\nout\nin\na pear\ntext'; test "$code" = 0
+          test "$said" = $'below\nmany\none\ntwo\nthree\nmany\n11 -1 11\npear\npear again\n613\n7\n3\nout\nin\na pear\ntext\nnot with that letter'; test "$code" = 0
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
