@@ -12130,6 +12130,27 @@ class ScriptFunction{
     [int]$Base
 }
 
+class ScriptAssembly{
+    # An assembly of .NET that a runspace took in: its image, and what became of each of its types, fields and methods, by their
+    # rows in its metadata. A place is that of a function of the shell, -1 for a method that has none.
+    [string]$Path
+    # The reader and its metadata, which the type system does not need to know.
+    [object]$Image
+    [object]$Metadata
+    [ScriptDefinition[]]$Classes
+    # The name that a field of an object has here, and for a static one the number of the variable that holds it.
+    [string[]]$Fields
+    [int[]]$Cells
+    [ScriptTypeReference[]]$FieldTypes
+    [object[]]$Methods
+    [int[]]$Places
+}
+class ScriptStack{
+    # The values that CIL works on. The first stands kept at Base.
+    [int]$Base
+    [int]$Count
+    [ScriptTypeReference[]]$Types
+}
 class ScriptShell{
     [ScriptFunction[]]$Functions
     [int]$FunctionCount
@@ -12164,6 +12185,8 @@ class ScriptShell{
     [long]$BoxAt
     [int]$WhereEntry
     [int]$MoveEntry
+    # The file that Add-Type names, until the program around the prompt has seen to it.
+    [string]$Asked
     # Whether this holds the functions that a library brings along.
     [bool]$Support
     # The texts that a program is made of. A name that is not known yet is looked up in them, in this order.
@@ -29804,6 +29827,22 @@ function ConvertTo-Readme {
 
 Open a PowerShell file, follow calls between declarations and inspect the selected operations. PSC can compile supported source into managed assemblies and has separate native compilation paths.
 
+## Run a .NET assembly without .NET
+
+This is a native program on Linux x64. Neither PowerShell nor CoreCLR runs in it. Microsoft's C# compiler made the assembly, PSC's own reader reads it, STS holds its types and PSC compiles its methods.
+
+~~~text
+PSC> Add-Type -Path 'net/Acme.dll'
+PSC> $c=[Acme.Counter]::new(5)
+PSC> $c.Add(10)
+15
+PSC> $c.Name='Scott'
+PSC> $c.Greet('psc')
+Hello psc from Scott
+~~~
+
+Native `psc` builds it with `Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'`. It takes in classes with members, properties, constructors, static members and several methods of one name. Base classes, interfaces, generics, enums and `try` are not ready. Whatever stays out is named with its reason, and a method that is not ready says so when it is called.
+
 ## Start in PowerShell
 
 Use PowerShell 7.7 on .NET 11 and Git. From the repository root, keep one API object in your runspace.
@@ -36960,6 +36999,15 @@ function Read-TypeName{
         $type=Get-Collection $reader $whole $end
         if($null -eq $type -and $reader.Fault.Length -eq 0){$reader.At=$start;$type=Get-Delegate $reader $whole $end}
     }
+    if($null -eq $reader.Program -and $end -gt $start+2){
+        # A class that came from an assembly has its namespace in its name.
+        [int]$ends=$start
+        while($ends+2 -lt $end -and $reader.Form[$ends+1] -eq 46){$ends=$ends+2}
+        if($ends -gt $start){
+            $type=Find-Definition $reader (Get-Part $reader.Text $reader.From[$start] ($reader.From[$ends]+$reader.Size[$ends]-$reader.From[$start]))
+            if($null -ne $type){$reader.Objects=$true;$reader.At=$ends+1;return Read-Ranks $reader $type}
+        }
+    }
     if($null -ne $type){$reader.At=$end;return $type}
     if($reader.Fault.Length -ne 0){return $null}
     $reader.At=$start
@@ -37000,6 +37048,12 @@ function Read-TypeName{
     }
     if($null -eq $type){$null=Set-Fault $reader 'This type is not known here. Use int, long, double, bool, string, char, byte, ushort, uint, ulong or a class of your own.';return $null}
     $reader.At=$reader.At+1
+    return Read-Ranks $reader $type
+}
+function Read-Ranks{
+    # What follows the name of a type: [] for each array, and the closing bracket.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptReader]$reader,[ScriptTypeReference]$type)
     while((Get-Kind $reader) -eq 91){
         if(Test-List $type){if($null -eq $reader.Program){$null=Set-Fault $reader 'An array of arrays is not ready yet.';return $null}}
         $reader.At=$reader.At+1
@@ -40676,6 +40730,29 @@ function Add-Reached{
     if([object]::ReferenceEquals($definition,$draft.Holder)){return 0}
     return Add-Begin $draft $definition
 }
+function Add-Property{
+    # A property of .NET takes its value through a method named set_. The answer is 0 when this is something else.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($node.First.First.Form -cne 'Variable' -or $draft.Fault.Length -ne 0){return 0}
+    [int]$at=Find-Place $draft $node.First.First
+    if($at -lt 0){return 0}
+    if(-not (Test-Definition $draft.Types[$at])){return 0}
+    [ScriptDefinition]$definition=Get-Definition $draft.Shell $draft.Types[$at]
+    if((Find-Field $definition.Members $definition.Members.Length $node.First.Name) -ge 0){return 0}
+    if($null -eq (Find-Method $definition 'Method' ('set_'+$node.First.Name) 1)){return 0}
+    [ScriptNode]$value=$node.Second
+    if($node.Name.Length -ne 0){
+        $value=New-Node 'Binary' $node.From $node.Size
+        $value.Name=$node.Name;$value.First=$node.First;$value.Second=$node.Second
+    }
+    [ScriptNode]$give=New-Node 'Invoke' $node.From $node.Size
+    $give.Name='set_'+$node.First.Name;$give.First=$node.First.First;$give.Second=New-Argument $null $value
+    [int]$base=$draft.Depth
+    $null=Add-Invoke $draft $node $give $null
+    $draft.Depth=$base
+    return 1
+}
 function Add-Put{
     # Give an element or a member a value. For an element the value comes first, then the array and the index, each once.
     # For a member its object comes first.
@@ -40711,6 +40788,7 @@ function Add-Put{
         return 0
     }
     if($node.First.Form -ceq 'Index'){$node.First.Value=1L}
+    if($node.First.Form -ceq 'Member'){if((Add-Property $draft $node) -ne 0){return 0}}
     if($node.Name.Length -eq 0 -and $node.First.Form -ceq 'Member'){
         $type=Add-Target $draft $node.First
         if($draft.Fault.Length -ne 0){return 0}
@@ -41835,7 +41913,17 @@ function Add-Enter{
 }
 
 function Add-Method{
-    # The whole of a method. The places of its checks count from the start of its class.
+    # The whole of a method.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptDefinition]$definition,[ScriptFunction]$function)
+    [ScriptNode]$method=$function.Method
+    $null=Open-Method $draft $definition $function
+    [int]$ended=0
+    if($null -ne $method.Second){$ended=Add-Statements $draft $method.Second}
+    return Close-Method $draft $function $ended
+}
+function Open-Method{
+    # What stands before the statements of a method: its parameters, and in a constructor the new object.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptDefinition]$definition,[ScriptFunction]$function)
     [ScriptNode]$method=$function.Method
@@ -41858,8 +41946,13 @@ function Add-Method{
         $null=Add-Variable $draft 'store64-stack' 0 $at
         $null=Add-Statements $draft $definition.Starts
     }
-    [int]$ended=0
-    if($null -ne $method.Second){$ended=Add-Statements $draft $method.Second}
+    return 0
+}
+function Close-Method{
+    # What follows them. The places of its checks count from the start of its class.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptFunction]$function,[int]$ended)
+    [ScriptNode]$method=$function.Method
     if($ended -eq 0){
         if($draft.Maker){$null=Add-Self $draft}
         elseif(Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
@@ -46341,6 +46434,24 @@ function Get-Holder{
     return $null
 }
 
+function Add-Body{
+    # The code of a method behind the jump that has kept its place so far. The answer is 0 when there is no room.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptDraft]$draft,[ScriptFunction]$function)
+    $function.Calls=[int[]]::new($draft.CallCount)
+    for([int]$i=0;$i -lt $draft.CallCount;$i++){$function.Calls[$i]=$draft.Calls[$i]}
+    [int]$at=$shell.Used
+    [byte[]]$code=Complete-Draft $draft $draft.Whole $at
+    if($at+$code.Length+16 -gt $shell.SpaceBytes){return 0}
+    $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $at $code
+    $shell.Used=(($at+$code.Length+15) -shr 4) -shl 4
+    [PscNativeInstruction]$lead=[PscNativeInstruction]::new()
+    $lead.Op='jmp'
+    [byte[]]$jump=[PscNativeEncoding]::X64($lead,[long]($at-$function.At-5))
+    $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $function.At $jump
+    $function.At=$at;$function.Bytes=$code.Length
+    return 1
+}
 function Add-Class{
     # Compile the methods of a class. They may call each other, so each has a place, and a jump there, before any has code.
     [OutputType([int])]
@@ -46360,18 +46471,7 @@ function Add-Class{
             $definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used
             return 0
         }
-        $one.Calls=[int[]]::new($draft.CallCount)
-        for([int]$i=0;$i -lt $draft.CallCount;$i++){$one.Calls[$i]=$draft.Calls[$i]}
-        [int]$at=$shell.Used
-        [byte[]]$code=Complete-Draft $draft $draft.Whole $at
-        if($at+$code.Length+16 -gt $shell.SpaceBytes){[Console]::WriteLine('There is no room for more code.');$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
-        $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $at $code
-        $shell.Used=(($at+$code.Length+15) -shr 4) -shl 4
-        [PscNativeInstruction]$lead=[PscNativeInstruction]::new()
-        $lead.Op='jmp'
-        [byte[]]$jump=[PscNativeEncoding]::X64($lead,[long]($at-$one.At-5))
-        $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $one.At $jump
-        $one.At=$at;$one.Bytes=$code.Length
+        if((Add-Body $shell $draft $one) -eq 0){[Console]::WriteLine('There is no room for more code.');$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
     }
     [Console]::WriteLine((Get-Outline $shell $definition))
     return 1
@@ -46559,11 +46659,14 @@ function Get-Outline{
     param([ScriptShell]$shell,[ScriptDefinition]$definition)
     [string]$text=$definition.Name+' { '
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
-        if($i -ne 0){$text=$text+'; '}
+        # What a class keeps to itself has a name that nobody can write.
+        if([int]$definition.Members[$i].Name[0] -eq 46){continue}
+        if([int]$text[$text.Length-2] -ne 123){$text=$text+'; '}
         $text=$text+'['+(Get-TypeWord $definition.Members[$i].ResultReference)+']$'+$definition.Members[$i].Name
     }
     [ScriptNode]$method=$definition.Methods
     while($null -ne $method){
+        if([int]$method.Name[0] -eq 46){$method=$method.Next;continue}
         if([int]$text[$text.Length-2] -ne 123){$text=$text+'; '}
         if($method.Form -ceq 'Shared'){$text=$text+'static '}
         if($method.Form -ceq 'Maker'){$text=$text+$definition.Name}else{$text=$text+'['+(Get-TypeWord $method.Type)+'] '+$method.Name}
@@ -46814,6 +46917,913 @@ function Read-Input{
     return Get-Part ([string]::new($units)) 0 $count
 }
 
+function Read-Asked{
+    # Add-Type -Path 'file': which file. It stands alone, because what follows is read before the file is.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
+    [ScriptNode]$path=$node.First
+    [bool]$right=$null -eq $node.Next -and $null -ne $path
+    if($right){$right=$path.Name -eq 'Path' -and $path.First.Form -ceq 'Text' -and $null -eq $path.Next}
+    if(-not $right){return Write-Fault 'Alone on its line, this takes a file in quotes: Add-Type -Path ''Thing.dll''' $text $node.From $node.Size}
+    if(-not (Test-FileName $path.First.Name)){return Write-Fault 'A file name is plain ASCII for now.' $text $path.From $path.Size}
+    $shell.Asked=$path.First.Name
+    return 1
+}
+function Start-Runspace{
+    # PSC> with everything that psc itself can compile: the prompt, and assemblies of .NET that it takes in while it runs.
+    [OutputType([int])]
+    param()
+    [ScriptShell]$shell=New-Shell
+    while((Invoke-Prompt $shell) -ne 0){
+        $null=Import-Assembly $shell $shell.Asked
+        # What an assembly brings stays.
+        $shell.Stay=0
+    }
+    [Console]::WriteLine('')
+    return 0
+}
+function Import-Assembly{
+    # Take the classes of an assembly in. What cannot be taken in is named, with the reason.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$path)
+    [ScriptAssembly]$from=[ScriptAssembly]::new()
+    $from.Path=$path
+    try{
+        $stream=[IO.File]::OpenRead($path)
+        $from.Image=[Reflection.PortableExecutable.PEReader]::new($stream,[Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+        $from.Metadata=[Reflection.Metadata.PEReaderExtensions]::GetMetadataReader((Get-AssemblyImage $from))
+    }catch{[Console]::WriteLine($_.Exception.Message);return 0}
+    [int]$types=(Get-Metadata $from).TypeDefinitions.Count
+    [int]$fields=(Get-Metadata $from).FieldDefinitions.Count
+    [int]$methods=(Get-Metadata $from).MethodDefinitions.Count
+    $from.Classes=[ScriptDefinition[]]::new($types+1)
+    $from.Fields=[string[]]::new($fields+1);$from.Cells=[int[]]::new($fields+1);$from.FieldTypes=[ScriptTypeReference[]]::new($fields+1)
+    $from.Methods=[object[]]::new($methods+1);$from.Places=[int[]]::new($methods+1)
+    for([int]$i=0;$i -le $fields;$i++){$from.Cells[$i]=-1}
+    for([int]$i=0;$i -le $methods;$i++){$from.Places[$i]=-1}
+    [PscCliTypeDeclaration[]]$declared=[PscCliTypeDeclaration[]]::new($types+1)
+    # Every class is known by name before the members of any are read. The first type is the module itself.
+    for([int]$row=2;$row -le $types;$row++){
+        [string]$name='A type'
+        [string]$reason=''
+        try{
+            $declared[$row]=[PscCliAcquisition]::Declaration((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::TypeDefinitionHandle($row))
+            $name=$declared[$row].Name
+            if($declared[$row].Namespace.Length -ne 0){$name=$declared[$row].Namespace+'.'+$name}
+            $reason=Get-ClassFault $from $declared[$row]
+        }catch{$reason=$_.Exception.Message}
+        if($reason.Length -eq 0 -and $shell.DefinitionCount -eq $shell.Definitions.Length){$reason='the prompt holds 256 classes for now'}
+        if($reason.Length -ne 0){[Console]::WriteLine($name+' stays out: '+$reason+'.');continue}
+        [ScriptDefinition]$definition=[ScriptDefinition]::new()
+        $definition.Name=$name;$definition.Type=New-DefinitionType $name
+        $definition.Type.Definition.Source=$path
+        $from.Classes[$row]=$definition
+        $shell.Definitions[$shell.DefinitionCount]=$definition
+        $shell.DefinitionCount=$shell.DefinitionCount+1
+    }
+    for([int]$row=2;$row -le $types;$row++){if($null -ne $from.Classes[$row]){$null=Add-Fields $shell $from $from.Classes[$row] $declared[$row]}}
+    for([int]$row=2;$row -le $types;$row++){if($null -ne $from.Classes[$row]){$null=Add-Operations $shell $from $from.Classes[$row] $declared[$row]}}
+    for([int]$row=2;$row -le $types;$row++){if($null -ne $from.Classes[$row]){$null=Add-Bodies $shell $from $from.Classes[$row]}}
+    return 1
+}
+function Get-ClassFault{
+    # Why a type cannot be a class here, or nothing.
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[PscCliTypeDeclaration]$type)
+    if(($type.Attributes -band [Reflection.TypeAttributes]::Interface) -ne 0){return 'interfaces are not ready yet'}
+    if($type.GenericParameters.Length -ne 0){return 'types with parameters are not ready yet'}
+    if(-not $type.EnclosingType.IsNil){return 'types inside types are not ready yet'}
+    if($type.BaseType.IsNil){return 'it has no base class'}
+    [string]$base=Get-NetReference $from $type.BaseType
+    if($base -ceq 'System.ValueType'){return 'values made of several members are not ready yet'}
+    if($base -ceq 'System.Enum'){return 'enums are not ready yet'}
+    if($base -cne 'System.Object'){return 'its base class is '+$base+', and base classes are not ready yet'}
+    foreach($one in $type.Methods){
+        if((Get-Metadata $from).GetString((Get-Metadata $from).GetMethodDefinition($one).Name) -ceq '.cctor'){return 'static constructors are not ready yet'}
+    }
+    return ''
+}
+function Get-NetReference{
+    # The full name of a type that metadata refers to.
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[Reflection.Metadata.EntityHandle]$handle)
+    [string]$space=''
+    [string]$name='a type made from others'
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference){
+        $reference=(Get-Metadata $from).GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$handle)
+        $space=(Get-Metadata $from).GetString($reference.Namespace);$name=(Get-Metadata $from).GetString($reference.Name)
+    }
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){
+        $definition=(Get-Metadata $from).GetTypeDefinition([Reflection.Metadata.TypeDefinitionHandle]$handle)
+        $space=(Get-Metadata $from).GetString($definition.Namespace);$name=(Get-Metadata $from).GetString($definition.Name)
+    }
+    if($space.Length -eq 0){return $name}
+    return $space+'.'+$name
+}
+function Get-TypeFault{
+    # What a type of a signature is, when it has no meaning here, or nothing.
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[PscCliTypeSignature]$type)
+    switch($type.Kind){
+        ([Reflection.Metadata.SignatureTypeCode]::Void) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Boolean) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Char) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Byte) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::UInt16) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Int32) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::UInt32) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Int64) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Double) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::String) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::Object) {return ''}
+        ([Reflection.Metadata.SignatureTypeCode]::SZArray) {return Get-TypeFault $from $type.Parts[0]}
+        ([Reflection.Metadata.SignatureTypeCode]::ByReference) {return 'a reference to a place'}
+        ([Reflection.Metadata.SignatureTypeCode]::Pointer) {return 'a pointer'}
+        ([Reflection.Metadata.SignatureTypeCode]::GenericTypeInstance) {return (Get-NetReference $from $type.Parts[0].Referent)+' made from other types'}
+        ([Reflection.Metadata.SignatureTypeCode]::GenericTypeParameter) {return 'a parameter of its type'}
+        ([Reflection.Metadata.SignatureTypeCode]::GenericMethodParameter) {return 'a parameter of its method'}
+        ([Reflection.Metadata.SignatureTypeCode]::TypeHandle) {
+            if($type.Referent.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){if($null -ne $from.Classes[[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($type.Referent) -band 0xffffff]){return ''}}
+            return Get-NetReference $from $type.Referent
+        }
+    }
+    [string[]]$names=[string[]]@('sbyte','short','ulong','float')
+    [int[]]$codes=[int[]]@(4,6,11,12)
+    for([int]$i=0;$i -lt 4;$i++){if([int]$type.Kind -eq $codes[$i]){return $names[$i]}}
+    return 'a type that is not ready yet'
+}
+function Get-AcquiredType{
+    # The type of STS behind one of a signature that has no fault.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptAssembly]$from,[PscCliTypeSignature]$type)
+    [int]$kind=[int]$type.Kind
+    if($kind -eq 1){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
+    if($kind -eq 2){return New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($kind -eq 3){return New-Type ([ScriptTypeReferenceKind]::Char)}
+    if($kind -eq 5){return New-Type ([ScriptTypeReferenceKind]::U8)}
+    if($kind -eq 7){return New-Type ([ScriptTypeReferenceKind]::U16)}
+    if($kind -eq 8){return New-Type ([ScriptTypeReferenceKind]::I32)}
+    if($kind -eq 9){return New-Type ([ScriptTypeReferenceKind]::U32)}
+    if($kind -eq 10){return New-Type ([ScriptTypeReferenceKind]::I64)}
+    if($kind -eq 13){return New-Type ([ScriptTypeReferenceKind]::F64)}
+    if($kind -eq 14){return New-Type ([ScriptTypeReferenceKind]::Text)}
+    if($kind -eq 29){return New-ListType (Get-AcquiredType $from $type.Parts[0])}
+    if($kind -eq 64){return $from.Classes[[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken($type.Referent) -band 0xffffff].Type}
+    return New-ClrType 'object'
+}
+function Add-Fields{
+    # The members that an object holds, and a variable of the shell for each static one. What is not public gets a name that
+    # nobody can write. A member whose type has no meaning here has no place and no type, and whatever uses it is not ready.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptAssembly]$from,[ScriptDefinition]$definition,[PscCliTypeDeclaration]$type)
+    [int]$count=0
+    foreach($field in $type.Fields){if(($field.Attributes -band [Reflection.FieldAttributes]::Static) -eq 0 -and (Get-TypeFault $from $field.Type).Length -eq 0){$count++}}
+    $definition.Members=[ScriptTypeMember[]]::new($count);$definition.Places=[int[]]::new($count)
+    $count=0
+    foreach($field in $type.Fields){
+        [int]$row=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$field.Handle) -band 0xffffff
+        [string]$name=$field.Name
+        if(($field.Attributes -band [Reflection.FieldAttributes]::FieldAccessMask) -ne [Reflection.FieldAttributes]::Public){$name='.'+$name}
+        if(($field.Attributes -band [Reflection.FieldAttributes]::Literal) -ne 0){continue}
+        [string]$reason=Get-TypeFault $from $field.Type
+        if($reason.Length -ne 0){[Console]::WriteLine($definition.Name+'.'+$field.Name+' stays out: it is '+$reason+'.');continue}
+        $from.FieldTypes[$row]=Get-AcquiredType $from $field.Type
+        if(($field.Attributes -band [Reflection.FieldAttributes]::Static) -ne 0){
+            if($shell.NameCount -eq 256){[Console]::WriteLine('The prompt holds 256 variables for now.');return 0}
+            [int]$at=$shell.NameCount
+            $shell.Names[$at]='.'+$definition.Name+'.'+$field.Name;$shell.Types[$at]=$from.FieldTypes[$row];$shell.Fixed[$at]=1
+            $shell.Values[$at]=0L;$shell.Values[256+$at]=1L
+            $shell.NameCount=$at+1
+            $from.Cells[$row]=$at
+            continue
+        }
+        $from.Fields[$row]=$name
+        [ScriptTypeMember]$member=[ScriptTypeMember]::new()
+        $member.Name=$name;$member.ResultReference=$from.FieldTypes[$row]
+        $definition.Members[$count]=$member
+        $count++
+    }
+    $definition.Type.Definition.Members=$definition.Members
+    $null=Set-Layout $definition
+    return $count
+}
+function Add-Operations{
+    # A construct for each method, and its place among the functions of the shell.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptAssembly]$from,[ScriptDefinition]$definition,[PscCliTypeDeclaration]$type)
+    [ScriptNode]$last=$null
+    foreach($handle in $type.Methods){
+        [int]$row=[Reflection.Metadata.Ecma335.MetadataTokens]::GetToken([Reflection.Metadata.EntityHandle]$handle) -band 0xffffff
+        [string]$name=(Get-Metadata $from).GetString((Get-Metadata $from).GetMethodDefinition($handle).Name)
+        [string]$reason=''
+        [PscCliMethodDeclaration]$method=$null
+        try{$method=[PscCliAcquisition]::Method((Get-AssemblyImage $from),(Get-Metadata $from),$handle)}catch{$reason=$_.Exception.Message}
+        if($null -ne $method){$reason=Get-MethodFault $from $method}
+        if($reason.Length -ne 0){[Console]::WriteLine($definition.Name+'.'+$name+' stays out: '+$reason+'.');continue}
+        [ScriptNode]$node=New-Node 'Method' 0 $definition.Name.Length
+        $node.Name=$name;$node.Type=Get-AcquiredType $from $method.Return;$node.Value=-1L
+        if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0){$node.Form='Shared'}
+        if($name -ceq '.ctor'){$node.Form='Maker';$node.Name='new';$node.Type=$definition.Type}
+        if(($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -ne [Reflection.MethodAttributes]::Public){$node.Name='.'+$name}
+        [ScriptNode]$before=$null
+        for([int]$i=0;$i -lt $method.Parameters.Length;$i++){
+            [ScriptNode]$parameter=New-Node 'Parameter' 0 0
+            $parameter.Name='value'+(Get-NumberText ([long]($i+1)));$parameter.Type=Get-AcquiredType $from $method.Parameters[$i]
+            if($null -eq $before){$node.First=$parameter}else{$before.Next=$parameter}
+            $before=$parameter
+        }
+        $from.Methods[$row]=$method
+        # Until the construct has its place, it says which method it is.
+        $node.From=$row
+        if($null -eq $last){$definition.Methods=$node}else{$last.Next=$node}
+        $last=$node
+    }
+    if((Add-Contracts $shell $definition $definition.Name $definition.Name 0) -lt 0){return 0}
+    [ScriptNode]$at=$definition.Methods
+    while($null -ne $at){
+        $from.Places[$at.From]=[int]$at.Value
+        # A name that nobody can write is shown without its dot.
+        if([int]$at.Name[0] -eq 46){$shell.Functions[[int]$at.Value].Name=$definition.Name+$at.Name}
+        $at=$at.Next
+    }
+    return 1
+}
+function Get-MethodFault{
+    # Why the shell cannot have a method, or nothing.
+    [OutputType([string])]
+    param([ScriptAssembly]$from,[PscCliMethodDeclaration]$method)
+    if($method.GenericArity -ne 0){return 'methods with types as parameters are not ready yet'}
+    if($null -eq $method.Cil){return 'it has no CIL'}
+    if($method.ExceptionRegions.Length -ne 0){return 'try is not ready yet'}
+    if($method.Parameters.Length -gt 15){return 'a method takes 15 values for now'}
+    [string]$reason=Get-TypeFault $from $method.Return
+    if($reason.Length -ne 0){return 'it gives '+$reason}
+    foreach($type in $method.Parameters){
+        $reason=Get-TypeFault $from $type
+        if($reason.Length -ne 0){return 'it takes '+$reason}
+    }
+    if($null -ne $method.Locals){
+        foreach($type in $method.Locals){
+            $reason=Get-TypeFault $from $type
+            if($reason.Length -ne 0){return 'it works with '+$reason}
+        }
+    }
+    return ''
+}
+function Add-Bodies{
+    # Compile the methods of a class. One that holds something that is not ready says so when it is called.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptAssembly]$from,[ScriptDefinition]$definition)
+    [ScriptNode]$at=$definition.Methods
+    while($null -ne $at){
+        [ScriptFunction]$function=$shell.Functions[[int]$at.Value]
+        [int]$row=$at.From
+        $at.From=0
+        [ScriptDraft]$draft=New-Draft $shell $false
+        $draft.OwnPlace=[int]$at.Value
+        $null=Open-Method $draft $definition $function
+        $null=Add-Cil $draft $from ([PscCliMethodDeclaration]$from.Methods[$row]) $at
+        $null=Close-Method $draft $function 1
+        if($draft.Fault.Length -ne 0){
+            [string]$reason=$function.Name+' is not ready: '+$draft.Fault
+            [Console]::WriteLine($reason)
+            $draft=New-Draft $shell $false
+            $draft.OwnPlace=[int]$at.Value
+            $null=Open-Method $draft $definition $function
+            [ScriptNode]$raise=New-Node 'Raise' 0 $at.Size
+            $raise.First=New-Node 'Text' 0 $at.Size
+            $raise.First.Name=$reason
+            $null=Add-Throw $draft $raise
+            $null=Close-Method $draft $function 1
+        }
+        if((Add-Body $shell $draft $function) -eq 0){[Console]::WriteLine('There is no room for more code.');return 0}
+        $at=$at.Next
+    }
+    [Console]::WriteLine((Get-Outline $shell $definition))
+    return 1
+}
+function Add-Cil{
+    # The instructions of a method, one after the other. What they leave for the next one stands kept, so that two ways that
+    # meet find everything in the same places.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptAssembly]$from,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
+    [Collections.Generic.List[PscCilInstruction]]$steps=[Collections.Generic.List[PscCilInstruction]]::new()
+    $cursor=[PscCilByteCursor]::Create($method.Cil)
+    try{
+        [PscCilInstruction]$step=[PscCilByteCursor]::Next($cursor)
+        while($null -ne $step){$steps.Add($step);$step=[PscCilByteCursor]::Next($cursor)}
+    }catch{$null=Set-DraftFault $draft $node $_.Exception.Message;return 0}
+    # Its own variables follow the parameters.
+    [int]$locals=$draft.NameCount
+    [int]$given=0
+    if($draft.Maker){$given=1}
+    if($null -ne $method.Locals){
+        foreach($type in $method.Locals){
+            [ScriptNode]$hidden=New-Node 'Variable' 0 $node.Size
+            $hidden.Name='#'
+            $null=Add-Name $draft $hidden (Get-AcquiredType $from $type) 0
+        }
+    }
+    # A label for each place that something jumps to, and what is kept there.
+    [int[]]$labels=[int[]]::new($method.Cil.Length+1)
+    [ScriptStack[]]$there=[ScriptStack[]]::new($method.Cil.Length+1)
+    for([int]$i=0;$i -lt $labels.Length;$i++){$labels[$i]=-1}
+    for([int]$i=0;$i -lt $steps.Count;$i++){
+        if($steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::InlineBrTarget -and $steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::ShortInlineBrTarget){continue}
+        [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
+        if($goal -lt 0 -or $goal -ge $method.Cil.Length){$null=Set-DraftFault $draft $node 'it jumps out of itself';return 0}
+        if($labels[$goal] -lt 0){$labels[$goal]=New-Label $draft}
+    }
+    [ScriptStack]$stack=[ScriptStack]::new()
+    $stack.Base=$draft.Depth;$stack.Types=[ScriptTypeReference[]]::new($method.MaxStack+1)
+    [bool]$reached=$true
+    for([int]$i=0;$i -lt $steps.Count -and $draft.Fault.Length -eq 0;$i++){
+        [PscCilInstruction]$one=$steps[$i]
+        if($labels[$one.Offset] -ge 0){
+            if($reached){$null=Join-Stack $draft $node $stack $there $one.Offset}
+            elseif($null -ne $there[$one.Offset]){$null=Copy-Stack $there[$one.Offset] $stack}
+            else{$stack.Count=0}
+            $null=Add-Step $draft 'label' 0 0 0L 4 $labels[$one.Offset]
+            $reached=$true
+        }
+        elseif(-not $reached){continue}
+        $draft.Depth=$stack.Base+$stack.Count
+        [string]$name=$one.Opcode.Name
+        if($one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineBrTarget -or $one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::ShortInlineBrTarget){
+            [int]$goal=$one.EndOffset+(Get-CilNumber $one)
+            $null=Add-CilJump $draft $node $stack $name $labels[$goal]
+            if($draft.Fault.Length -ne 0){break}
+            $null=Join-Stack $draft $node $stack $there $goal
+            if($name -ceq 'br' -or $name -ceq 'br.s'){$reached=$false}
+            continue
+        }
+        if($name -ceq 'ret'){
+            if($draft.Maker){$null=Add-Self $draft}
+            elseif(Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
+            else{
+                if($stack.Count -eq 0){$null=Set-DraftFault $draft $node 'it gives nothing back';break}
+                $null=Use-Value $draft $node $stack 0 1 $draft.Return
+            }
+            $null=Add-Leaving $draft
+            $reached=$false
+            continue
+        }
+        $null=Add-CilStep $draft $from $node $stack $one $given $locals
+    }
+    if($draft.Fault.Length -eq 0 -and $reached){$null=Set-DraftFault $draft $node 'it runs past its end'}
+    return 1
+}
+function Get-CilNumber{
+    # The number that follows an instruction. One byte, four or eight have a sign.
+    [OutputType([int])]
+    param([PscCilInstruction]$step)
+    if($step.OperandBytes.Length -eq 1){
+        [int]$small=[int]$step.OperandBytes[0]
+        if($small -gt 127){return $small-256}
+        return $small
+    }
+    if($step.OperandBytes.Length -eq 2){return [int][BitConverter]::ToUInt16($step.OperandBytes,0)}
+    return [BitConverter]::ToInt32($step.OperandBytes,0)
+}
+function Copy-Stack{
+    [OutputType([int])]
+    param([ScriptStack]$from,[ScriptStack]$to)
+    $to.Base=$from.Base;$to.Count=$from.Count
+    for([int]$i=0;$i -lt $from.Count;$i++){$to.Types[$i]=$from.Types[$i]}
+    return $from.Count
+}
+function Join-Stack{
+    # What is kept on this way has to be what is kept on every other way to the same place.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[ScriptStack[]]$there,[int]$at)
+    if($null -eq $there[$at]){
+        $there[$at]=[ScriptStack]::new()
+        $there[$at].Types=[ScriptTypeReference[]]::new($stack.Types.Length)
+        return Copy-Stack $stack $there[$at]
+    }
+    if($there[$at].Count -ne $stack.Count){$null=Set-DraftFault $draft $node 'two ways meet with different values';return 0}
+    for([int]$i=0;$i -lt $stack.Count;$i++){
+        if(Test-SameType $there[$at].Types[$i] $stack.Types[$i]){continue}
+        if((Test-Type $there[$at].Types[$i] ([ScriptTypeReferenceKind]::NoReferent)) -and (Test-Reference $stack.Types[$i])){$there[$at].Types[$i]=$stack.Types[$i];continue}
+        if((Test-Type $stack.Types[$i] ([ScriptTypeReferenceKind]::NoReferent)) -and (Test-Reference $there[$at].Types[$i])){$stack.Types[$i]=$there[$at].Types[$i];continue}
+        $null=Set-DraftFault $draft $node 'two ways meet with values of different types'
+    }
+    return 1
+}
+function Get-Value{
+    # The value that stands so many from the top, 1 for the last, into a register.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$register,[int]$down)
+    if($down -gt $stack.Count){return Set-DraftFault $draft $node 'it takes more values than it has'}
+    $null=Add-Step $draft 'load64-stack' $register 0 0L 2 ($stack.Base+$stack.Count-$down)
+    return $stack.Types[$stack.Count-$down]
+}
+function Use-Value{
+    # The same for a place of this type. CIL counts with int, long and double, so what is smaller loses its other bits here.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$register,[int]$down,[ScriptTypeReference]$type)
+    [ScriptTypeReference]$from=Get-Value $draft $node $stack $register $down
+    if($draft.Fault.Length -ne 0){return 0}
+    if(-not (Test-Stands $from $type)){$null=Set-DraftFault $draft $node ('it uses '+(Get-TypeWord $from)+' as '+(Get-TypeWord $type));return 0}
+    return Limit-Value $draft $register $type
+}
+function Test-Stands{
+    # Whether a value on the stack of CIL can stand where this type belongs.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$from,[ScriptTypeReference]$type)
+    [ScriptTypeReference]$wide=Get-StackType $type
+    if(Test-SameType $from $wide){return $true}
+    if(-not (Test-Reference $wide) -or -not (Test-Reference $from)){return $false}
+    return (Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)) -or (Test-Object $wide)
+}
+function Get-StackType{
+    # What a value of this type is while CIL works on it.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptTypeReference]$type)
+    if((Test-Small $type) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))){return New-Type ([ScriptTypeReferenceKind]::I32)}
+    return $type
+}
+function Limit-Value{
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$register,[ScriptTypeReference]$type)
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){return Add-Step $draft 'mov32' $register $register 0L 0 0}
+    [int]$bits=0
+    if((Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Bool))){$bits=255}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::Char))){$bits=65535}
+    if($bits -eq 0){return 0}
+    $null=Add-Constant $draft 11 ([long]$bits)
+    return Add-Step $draft 'and64' $register 11 0L 0 0
+}
+function Add-Value{
+    # rax becomes the last value.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[ScriptTypeReference]$type)
+    if($draft.Fault.Length -ne 0){return 0}
+    if($stack.Count -eq $stack.Types.Length){$null=Set-DraftFault $draft $node 'it keeps more values than it says';return 0}
+    # A uint is an int with the same bits.
+    if(Test-Type $type ([ScriptTypeReferenceKind]::U32)){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+    $draft.Depth=$stack.Base+$stack.Count
+    $null=Keep-Value $draft
+    $stack.Types[$stack.Count]=Get-StackType $type
+    $stack.Count=$stack.Count+1
+    return 1
+}
+function Add-CilJump{
+    # br, brtrue, brfalse and the jumps that compare. Those take their values away first.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$label)
+    if($name -ceq 'br' -or $name -ceq 'br.s'){return Add-Step $draft 'jmp' 0 0 0L 5 $label}
+    if($name -ceq 'brtrue' -or $name -ceq 'brtrue.s' -or $name -ceq 'brfalse' -or $name -ceq 'brfalse.s'){
+        $null=Get-Value $draft $node $stack 0 1
+        $stack.Count=$stack.Count-1
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        if([int]$name[2] -eq 116){return Add-Step $draft 'jnz' 0 0 0L 5 $label}
+        return Add-Step $draft 'jz' 0 0 0L 5 $label
+    }
+    [string]$test=Get-Part $name 1 2
+    [bool]$bare=$false
+    if($name.Length -gt 5){$bare=(Get-Part $name 3 3) -ceq '.un'}
+    $null=Add-CilTest $draft $node $stack $test $bare
+    $null=Add-Step $draft 'test32' 0 0 0L 0 0
+    return Add-Step $draft 'jnz' 0 0 0L 5 $label
+}
+function Add-CilTest{
+    # Compare the last two values. rax says whether it holds.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$test,[bool]$bare)
+    [ScriptTypeReference]$left=Get-Value $draft $node $stack 0 2
+    [ScriptTypeReference]$right=Get-Value $draft $node $stack 1 1
+    if($draft.Fault.Length -ne 0){return 0}
+    $stack.Count=$stack.Count-2
+    [bool]$number=(Test-Number $left) -and (Test-Number $right)
+    if($number -ne ((Test-Number $left) -or (Test-Number $right)) -or ($number -and -not (Test-SameType $left $right))){$null=Set-DraftFault $draft $node ('it compares '+(Get-TypeWord $left)+' with '+(Get-TypeWord $right));return 0}
+    if(Test-Type $left ([ScriptTypeReferenceKind]::F64)){
+        if($bare){$null=Set-DraftFault $draft $node 'comparing doubles that may be no numbers is not ready yet';return 0}
+        $null=Add-DoubleBinary $draft $node $test $left $right
+        return 1
+    }
+    [string]$set='sete-al'
+    [bool]$turn=$test -ceq 'ne' -or $test -ceq 'ge' -or $test -ceq 'le'
+    if($bare -and $test -cne 'ne'){
+        # Without a sign the first bit is an ordinary one. Turned in both, the order with a sign is the one without.
+        $null=Add-Constant $draft 11 (-9223372036854775807L-1L)
+        $null=Add-Step $draft 'eor64' 0 11 0L 0 0
+        $null=Add-Step $draft 'eor64' 1 11 0L 0 0
+    }
+    if($test -ceq 'lt' -or $test -ceq 'ge'){$set='setl-al'}
+    if($test -ceq 'gt' -or $test -ceq 'le'){$set='setg-al'}
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft $set 0 0 0L 0 0
+    $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+    if($turn){
+        $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+        $null=Add-Step $draft 'eor32' 0 1 0L 0 0
+    }
+    return 1
+}
+function Add-CilStep{
+    # One instruction that goes on to the next.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptAssembly]$from,[ScriptNode]$node,[ScriptStack]$stack,[PscCilInstruction]$step,[int]$given,[int]$locals)
+    [string]$name=$step.Opcode.Name
+    [string]$family=$name
+    [int]$number=0
+    if($step.OperandBytes.Length -ne 0){$number=Get-CilNumber $step}
+    # The short forms: a number behind a dot, or an s for a number of one byte.
+    if($name.Length -gt 6){
+        [int]$last=[int]$name[$name.Length-1]
+        [string]$front=Get-Part $name 0 6
+        if($front -ceq 'ldloc.' -or $front -ceq 'stloc.' -or $front -ceq 'ldarg.' -or $front -ceq 'starg.'){$family=Get-Part $name 0 5;if($last -ne 115){$number=$last-48}elseif($number -lt 0){$number=$number+256}}
+        if($front -ceq 'ldc.i4'){$family=$front;if($name.Length -eq 8 -and $last -ne 115){$number=$last-48};if($name -ceq 'ldc.i4.m1'){$number=-1}}
+    }
+    switch($family){
+        'nop' {return 1}
+        'ldc.i4' {$null=Add-Constant $draft 0 ([long]$number);return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I32))}
+        'ldc.i8' {$null=Add-Constant $draft 0 ([BitConverter]::ToInt64($step.OperandBytes,0));return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I64))}
+        'ldc.r8' {$null=Add-Constant $draft 0 ([BitConverter]::ToInt64($step.OperandBytes,0));return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::F64))}
+        'ldnull' {$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::NoReferent))}
+        'ldstr' {
+            [string]$text=(Get-Metadata $from).GetUserString([Reflection.Metadata.Ecma335.MetadataTokens]::UserStringHandle($number -band 0xffffff))
+            $null=Add-Literal $draft $node $text
+            return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::Text))
+        }
+        'dup' {
+            [ScriptTypeReference]$same=Get-Value $draft $node $stack 0 1
+            return Add-Value $draft $node $stack $same
+        }
+        'pop' {
+            if($stack.Count -eq 0){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+            $stack.Count=$stack.Count-1
+            return 1
+        }
+        'ldarg' {
+            [int]$at=Get-CilParameter $draft $node $number $given
+            if($draft.Fault.Length -ne 0){return 0}
+            $null=Add-Variable $draft 'load64-stack' 0 $at
+            return Add-Value $draft $node $stack $draft.Types[$at]
+        }
+        'starg' {
+            [int]$at=Get-CilParameter $draft $node $number $given
+            if($draft.Fault.Length -ne 0){return 0}
+            $null=Use-Value $draft $node $stack 0 1 $draft.Types[$at]
+            $stack.Count=$stack.Count-1
+            return Add-Variable $draft 'store64-stack' 0 $at
+        }
+        'ldloc' {
+            if($locals+$number -ge $draft.NameCount){$null=Set-DraftFault $draft $node 'it names a variable that it does not have';return 0}
+            $null=Add-Variable $draft 'load64-stack' 0 ($locals+$number)
+            return Add-Value $draft $node $stack $draft.Types[$locals+$number]
+        }
+        'stloc' {
+            if($locals+$number -ge $draft.NameCount){$null=Set-DraftFault $draft $node 'it names a variable that it does not have';return 0}
+            $null=Use-Value $draft $node $stack 0 1 $draft.Types[$locals+$number]
+            $stack.Count=$stack.Count-1
+            return Add-Variable $draft 'store64-stack' 0 ($locals+$number)
+        }
+        'ldlen' {
+            [ScriptTypeReference]$list=Get-Value $draft $node $stack 0 1
+            if($draft.Fault.Length -ne 0){return 0}
+            if(-not (Test-List $list)){$null=Set-DraftFault $draft $node ('it asks '+(Get-TypeWord $list)+' for its length');return 0}
+            $stack.Count=$stack.Count-1
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 9 $node)
+            $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
+            return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
+        }
+        'newarr' {
+            [ScriptTypeReference]$item=Get-CilType $draft $from $node $number
+            $null=Use-Value $draft $node $stack 0 1 (New-Type ([ScriptTypeReferenceKind]::I32))
+            if($draft.Fault.Length -ne 0){return 0}
+            $stack.Count=$stack.Count-1
+            [ScriptTypeReference]$whole=New-ListType $item
+            $null=Add-New $draft $node $whole
+            return Add-Value $draft $node $stack $whole
+        }
+    }
+    if($number -ne 0 -and $step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineField){return Add-CilField $draft $from $node $stack $name $number}
+    if($name -ceq 'call' -or $name -ceq 'callvirt' -or $name -ceq 'newobj'){return Add-CilCall $draft $from $node $stack $name $number}
+    if($name.Length -gt 6){
+        [string]$first=Get-Part $name 0 6
+        if($first -ceq 'ldelem' -or $first -ceq 'stelem'){return Add-CilItem $draft $node $stack $name}
+    }
+    if((Test-Front $name 'cg') -or (Test-Front $name 'cl') -or $name -ceq 'ceq'){
+        # ceq, cgt, clt, and the last two without a sign.
+        $null=Add-CilTest $draft $node $stack (Get-Part $name 1 2) ($name.Length -gt 3)
+        return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::I32))
+    }
+    if($name -ceq 'neg' -or $name -ceq 'not' -or (Test-Front $name 'conv')){return Add-CilTurn $draft $node $stack $name}
+    return Add-CilBinary $draft $node $stack $name
+}
+function Get-CilParameter{
+    # Which variable holds a parameter. In a constructor the new object is one of its own variables, behind the parameters.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$number,[int]$given)
+    [int]$at=$number-$given
+    if($at -lt 0){return $draft.ParameterCount}
+    if($at -ge $draft.ParameterCount){$null=Set-DraftFault $draft $node 'it names a parameter that it does not have'}
+    return $at
+}
+function Get-CilType{
+    # The type behind a token.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptAssembly]$from,[ScriptNode]$node,[int]$token)
+    $handle=[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)
+    if($handle.Kind -eq [Reflection.Metadata.HandleKind]::TypeDefinition){if($null -ne $from.Classes[$token -band 0xffffff]){return $from.Classes[$token -band 0xffffff].Type}}
+    [string]$name=Get-NetReference $from $handle
+    [string[]]$names=[string[]]@('System.Boolean','System.Char','System.Byte','System.UInt16','System.Int32','System.UInt32','System.Int64','System.Double','System.String')
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Text)
+    for([int]$i=0;$i -lt $names.Length;$i++){if($name -ceq $names[$i]){return New-Type $kinds[$i]}}
+    if($name -ceq 'System.Object'){return New-ClrType 'object'}
+    return Set-DraftFault $draft $node ('it uses '+$name)
+}
+function Add-CilField{
+    # ldfld, stfld, ldsfld and stsfld.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptAssembly]$from,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
+    if(($token -shr 24) -ne 4){$null=Set-DraftFault $draft $node 'it uses a member of another assembly';return 0}
+    [int]$row=$token -band 0xffffff
+    [ScriptTypeReference]$type=$from.FieldTypes[$row]
+    if($null -eq $type){$null=Set-DraftFault $draft $node 'it uses a member that stayed out';return 0}
+    if($name -ceq 'ldsfld'){
+        $null=Add-Step $draft 'movimm64s' 11 0 ([long](16+8*$from.Cells[$row])) 0 0
+        $null=Add-Memory $draft 'add64-base' 11 15 8
+        $null=Add-Memory $draft 'load64-base' 0 11 0
+        return Add-Value $draft $node $stack $type
+    }
+    if($name -ceq 'stsfld'){
+        $null=Use-Value $draft $node $stack 0 1 $type
+        if($draft.Fault.Length -ne 0){return 0}
+        $stack.Count=$stack.Count-1
+        if(Test-Reference $type){
+            # Older than everything, and so what holds this one longest.
+            $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+            $null=Add-Constant $draft 0 1L
+            $null=Add-Barrier $draft
+            $null=Add-Step $draft 'mov64' 0 2 0L 0 0
+        }
+        $null=Add-Step $draft 'movimm64s' 11 0 ([long](16+8*$from.Cells[$row])) 0 0
+        $null=Add-Memory $draft 'add64-base' 11 15 8
+        return Add-Memory $draft 'store64-base' 0 11 0
+    }
+    [int]$down=1
+    if($name -ceq 'stfld'){
+        $down=2
+        $null=Use-Value $draft $node $stack 0 1 $type
+        if($draft.Fault.Length -ne 0){return 0}
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$stack.Count-1)
+    }
+    elseif($name -cne 'ldfld'){$null=Set-DraftFault $draft $node ($name+' is not ready yet');return 0}
+    if($stack.Count -lt $down){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    [ScriptTypeReference]$holder=$stack.Types[$stack.Count-$down]
+    [bool]$right=Test-Definition $holder
+    if($right){$right=(Find-Field (Get-Definition $draft.Shell $holder).Members (Get-Definition $draft.Shell $holder).Members.Length $from.Fields[$row]) -ge 0}
+    if(-not $right){$null=Set-DraftFault $draft $node ('it asks '+(Get-TypeWord $holder)+' for '+$from.Fields[$row]);return 0}
+    # From here on it is a member like any other.
+    [ScriptNode]$member=New-Node 'Member' 0 $node.Size
+    $member.Name=$from.Fields[$row];$member.First=New-Node 'Held' 0 $node.Size
+    $member.First.Type=$holder;$member.First.Value=[long]($stack.Base+$stack.Count-$down)
+    if($down -eq 1){
+        [ScriptTypeReference]$answer=Add-Expression $draft $member
+        $stack.Count=$stack.Count-1
+        return Add-Value $draft $node $stack $answer
+    }
+    [ScriptNode]$put=New-Node 'Put' 0 $node.Size
+    $put.First=$member;$put.Second=New-Node 'Held' 0 $node.Size
+    $put.Second.Type=$type;$put.Second.Value=[long]($stack.Base+$stack.Count-1)
+    $null=Add-Put $draft $put
+    $stack.Count=$stack.Count-2
+    return 1
+}
+function Add-CilItem{
+    # ldelem and stelem. An index below zero is outside, unlike in PowerShell.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$name)
+    [int]$down=2
+    if([int]$name[0] -eq 115){$down=3}
+    if($stack.Count -lt $down){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    [ScriptTypeReference]$list=$stack.Types[$stack.Count-$down]
+    if(-not (Test-List $list)){$null=Set-DraftFault $draft $node ('it takes an element of '+(Get-TypeWord $list));return 0}
+    [ScriptTypeReference]$item=Get-ItemType $list
+    if($down -eq 3){$null=Use-Value $draft $node $stack 2 1 $item}
+    $null=Get-Value $draft $node $stack 0 $down
+    $null=Get-Value $draft $node $stack 1 ($down-1)
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 9 $node)
+    $null=Add-Step $draft 'load32-length' 6 0 0L 0 0
+    $null=Add-Step $draft 'cmp64' 1 6 0L 0 0
+    $null=Add-Step $draft 'jae' 0 0 0L 5 (Add-Exit $draft 10 $node)
+    $stack.Count=$stack.Count-$down
+    if($down -eq 2){
+        $null=Add-Load $draft $item
+        return Add-Value $draft $node $stack $item
+    }
+    if(Test-Reference $item){$null=Add-Barrier $draft}
+    return Add-Store $draft $item
+}
+function Add-CilTurn{
+    # An operator with one side, and the conversions.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$name)
+    [ScriptTypeReference]$type=Get-Value $draft $node $stack 0 1
+    if($draft.Fault.Length -ne 0){return 0}
+    [bool]$double=Test-Type $type ([ScriptTypeReferenceKind]::F64)
+    [bool]$wide=Test-Type $type ([ScriptTypeReferenceKind]::I64)
+    if(-not (Test-Number $type) -or ($double -and $name -cne 'conv.r8')){$null=Set-DraftFault $draft $node ($name+' of '+(Get-TypeWord $type)+' is not ready yet');return 0}
+    [ScriptTypeReference]$to=$type
+    switch($name){
+        'neg' {
+            $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+            $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+            $null=Add-Step $draft 'sub64' 0 1 0L 0 0
+            if(-not $wide){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+        }
+        'not' {
+            $null=Add-Step $draft 'movimm64s' 1 0 (-1L) 0 0
+            $null=Add-Step $draft 'eor64' 0 1 0L 0 0
+        }
+        'conv.i4' {$null=Add-Step $draft 'movsxd' 0 0 0L 0 0;$to=New-Type ([ScriptTypeReferenceKind]::I32)}
+        'conv.u4' {$null=Add-Step $draft 'movsxd' 0 0 0L 0 0;$to=New-Type ([ScriptTypeReferenceKind]::I32)}
+        'conv.i8' {$to=New-Type ([ScriptTypeReferenceKind]::I64)}
+        'conv.u8' {if(-not $wide){$null=Add-Step $draft 'mov32' 0 0 0L 0 0};$to=New-Type ([ScriptTypeReferenceKind]::I64)}
+        'conv.u1' {$null=Limit-Value $draft 0 (New-Type ([ScriptTypeReferenceKind]::U8));$to=New-Type ([ScriptTypeReferenceKind]::I32)}
+        'conv.u2' {$null=Limit-Value $draft 0 (New-Type ([ScriptTypeReferenceKind]::U16));$to=New-Type ([ScriptTypeReferenceKind]::I32)}
+        'conv.r8' {
+            if(-not $double){
+                $null=Add-Step $draft 'cvtsi2sd64' 0 0 0L 0 0
+                $null=Add-Step $draft 'movq-from-sd' 0 0 0L 0 0
+                $to=New-Type ([ScriptTypeReferenceKind]::F64)
+            }
+        }
+        default {$null=Set-DraftFault $draft $node ($name+' is not ready yet')}
+    }
+    $stack.Count=$stack.Count-1
+    return Add-Value $draft $node $stack $to
+}
+function Add-CilBinary{
+    # An operator with two sides. A result that is too large loses its front, unless the name says .ovf.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$name)
+    if($name -cnotin 'add','sub','mul','div','rem','and','or','xor','shl','shr','shr.un','add.ovf','sub.ovf','mul.ovf','div.un','rem.un'){$null=Set-DraftFault $draft $node ($name+' is not ready yet');return 0}
+    [ScriptTypeReference]$left=Get-Value $draft $node $stack 0 2
+    [ScriptTypeReference]$right=Get-Value $draft $node $stack 1 1
+    if($draft.Fault.Length -ne 0){return 0}
+    [bool]$shifts=Test-Front $name 'sh'
+    if(-not (Test-Number $left) -or -not (Test-Number $right) -or (-not $shifts -and -not (Test-SameType $left $right))){$null=Set-DraftFault $draft $node ($name+' of '+(Get-TypeWord $left)+' and '+(Get-TypeWord $right)+' is not ready yet');return 0}
+    [bool]$wide=Test-Type $left ([ScriptTypeReferenceKind]::I64)
+    $stack.Count=$stack.Count-2
+    if(Test-Type $left ([ScriptTypeReferenceKind]::F64)){
+        if($name -cnotin 'add','sub','mul','div'){$null=Set-DraftFault $draft $node ($name+' of double is not ready yet');return 0}
+        $null=Add-DoubleBinary $draft $node $name $left $right
+        return Add-Value $draft $node $stack $left
+    }
+    [bool]$divides=(Test-Front $name 'div') -or (Test-Front $name 'rem')
+    if($divides){
+        [bool]$bare=$name.Length -gt 3
+        if($bare -and $wide){$null=Set-DraftFault $draft $node ($name+' of long is not ready yet');return 0}
+        if($bare){$null=Add-Step $draft 'mov32' 0 0 0L 0 0;$null=Add-Step $draft 'mov32' 1 1 0L 0 0}
+        $null=Add-Step $draft 'test64' 1 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 2 $node)
+        # By -1 the lowest value has no answer. The processor would stop there.
+        [int]$usual=New-Label $draft
+        [int]$done=New-Label $draft
+        $null=Add-Step $draft 'movimm64s' 2 0 (-1L) 0 0
+        $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $usual
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        if($wide){$null=Add-Step $draft 'sub64' 0 1 0L 0 0;$null=Add-Step $draft 'jo' 0 0 0L 5 (Add-Exit $draft 4 $node)}
+        else{$null=Add-Step $draft 'sub32' 0 1 0L 0 0;$null=Add-Step $draft 'jo' 0 0 0L 5 (Add-Exit $draft 1 $node)}
+        if([int]$name[0] -eq 114){$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $usual
+        $null=Add-Step $draft 'idiv64-rcx' 0 0 0L 0 0
+        if([int]$name[0] -eq 114){$null=Add-Step $draft 'mov64' 0 2 0L 0 0}
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+        if(-not $wide){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+        return Add-Value $draft $node $stack $left
+    }
+    [string]$op=''
+    [string]$front=Get-Part $name 0 2
+    [string]$width='32'
+    if($wide){$width='64'}
+    if($front -ceq 'ad'){$op='add'+$width}
+    if($front -ceq 'su'){$op='sub'+$width}
+    if($front -ceq 'mu'){$op='imul'+$width}
+    if($front -ceq 'an'){$op='and64'}
+    if($front -ceq 'or'){$op='or64'}
+    if($front -ceq 'xo'){$op='eor64'}
+    if($name -ceq 'shl'){$op='shl'+$width+'-cl'}
+    if($name -ceq 'shr'){$op='sar'+$width+'-cl'}
+    if($name -ceq 'shr.un'){$op='shr'+$width+'-cl'}
+    $null=Add-Step $draft $op 0 1 0L 0 0
+    if($name.Length -eq 7){
+        [int]$reason=1
+        if($wide){$reason=4}
+        $null=Add-Step $draft 'jo' 0 0 0L 5 (Add-Exit $draft $reason $node)
+    }
+    if(-not $wide){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+    return Add-Value $draft $node $stack $left
+}
+function Add-CilCall{
+    # call, callvirt and newobj.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptAssembly]$from,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
+    if(($token -shr 24) -ne 6){return Add-CilForeign $draft $from $node $stack $name $token}
+    [int]$place=$from.Places[$token -band 0xffffff]
+    if($place -lt 0){$null=Set-DraftFault $draft $node 'it calls a method that stayed out';return 0}
+    [ScriptFunction]$callee=$draft.Shell.Functions[$place]
+    if($callee.Method.Form -ceq 'Maker' -and $name -cne 'newobj'){$null=Set-DraftFault $draft $node 'one constructor that calls another is not ready yet';return 0}
+    [int]$count=$callee.Parameters.Length
+    if($stack.Count -lt $count){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    # The values stand together already. Each becomes what its parameter is.
+    [int]$base=$stack.Base+$stack.Count-$count
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$before=$draft.Count
+        $null=Use-Value $draft $node $stack 0 ($count-$i) $callee.ParameterTypes[$i]
+        if($draft.Fault.Length -ne 0){return 0}
+        # Most need nothing.
+        if($draft.Count -eq $before+1){$draft.Count=$before}else{$null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)}
+    }
+    if($callee.Method.Form -ceq 'Method'){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    }
+    $null=Add-Enter $draft $node $place $base $count
+    $stack.Count=$stack.Count-$count
+    if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){return 1}
+    return Add-Value $draft $node $stack $callee.Return
+}
+function Add-CilForeign{
+    # A call into another assembly. The few that have a meaning here become what the prompt has for the same thing.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptAssembly]$from,[ScriptNode]$node,[ScriptStack]$stack,[string]$name,[int]$token)
+    [string]$whole='a method made from types'
+    [PscCliMemberOperand]$member=$null
+    if(($token -shr 24) -eq 10){
+        try{
+            $member=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
+            $whole=(Get-NetReference $from $member.Owner)+'::'+$member.Name
+        }catch{$whole=$_.Exception.Message}
+    }
+    if($null -eq $member){$null=Set-DraftFault $draft $node ('it calls '+$whole);return 0}
+    [int]$count=$member.Parameters.Length
+    if($member.CallingConvention.IsInstance -and $name -cne 'newobj'){$count++}
+    if($stack.Count -lt $count){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    if($whole -ceq 'System.Object::.ctor' -and $name -ceq 'call'){$stack.Count=$stack.Count-1;return 1}
+    # The values as constructs.
+    [ScriptNode[]]$held=[ScriptNode[]]::new($count)
+    [bool]$texts=$true
+    for([int]$i=0;$i -lt $count;$i++){
+        $held[$i]=New-Node 'Held' 0 $node.Size
+        $held[$i].Type=$stack.Types[$stack.Count-$count+$i];$held[$i].Value=[long]($stack.Base+$stack.Count-$count+$i)
+        if(Test-Type $held[$i].Type ([ScriptTypeReferenceKind]::NoReferent)){$held[$i].Type=New-Type ([ScriptTypeReferenceKind]::Text)}
+        if(-not (Test-Type $held[$i].Type ([ScriptTypeReferenceKind]::Text))){$texts=$false}
+    }
+    [ScriptNode]$same=$null
+    if($whole -ceq 'System.String::Concat' -and $texts -and $count -gt 1){
+        $same=$held[0]
+        for([int]$i=1;$i -lt $count;$i++){
+            [ScriptNode]$join=New-Node 'Binary' 0 $node.Size
+            $join.Name='add';$join.First=$same;$join.Second=$held[$i]
+            $same=$join
+        }
+    }
+    if($whole -ceq 'System.String::get_Length' -and $texts){
+        $same=New-Node 'Member' 0 $node.Size
+        $same.Name='Length';$same.First=$held[0]
+    }
+    if($whole -ceq 'System.Console::WriteLine' -and $count -eq 1 -and $texts){
+        $same=New-Node 'Call' 0 $node.Size
+        $same.Name='Write-Host';$same.First=New-Argument $null $held[0]
+        $null=Add-Write $draft $same
+        $stack.Count=$stack.Count-$count
+        return 1
+    }
+    if($null -eq $same){$null=Set-DraftFault $draft $node ('it calls '+$whole);return 0}
+    [ScriptTypeReference]$answer=Add-Expression $draft $same
+    if($draft.Fault.Length -ne 0){return 0}
+    $stack.Count=$stack.Count-$count
+    return Add-Value $draft $node $stack $answer
+}
+function Test-Front{
+    # Whether a text begins with these letters.
+    [OutputType([bool])]
+    param([string]$text,[string]$front)
+    if($text.Length -lt $front.Length){return $false}
+    return (Get-Part $text 0 $front.Length) -ceq $front
+}
+function Get-Metadata{
+    [OutputType([Reflection.Metadata.MetadataReader])]
+    param([ScriptAssembly]$from)
+    return [Reflection.Metadata.MetadataReader]$from.Metadata
+}
+function Get-AssemblyImage{
+    [OutputType([Reflection.PortableExecutable.PEReader])]
+    param([ScriptAssembly]$from)
+    return [Reflection.PortableExecutable.PEReader]$from.Image
+}
 function Invoke-Text{
     # Everything in a complete text, in order. The answer is 0 when the text wants more lines.
     [OutputType([int])]
@@ -46856,6 +47866,7 @@ function Invoke-Text{
             if($at.Form -ceq 'Ask'){if($at.Name.Length -eq 0){$null=Show-Functions $shell}else{$null=Show-Function $shell $at.Name}}
             elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Save-Program'){$null=Save-Program $text $at}
             elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Save-Function'){$null=Save-Function $shell $text $at}
+            elseif($at.Form -ceq 'Call' -and $at.Name -eq 'Add-Type'){$null=Read-Asked $shell $text $first.Next}
             else{$null=Invoke-Line $shell $text $at}
         }
         $at=$at.Next
@@ -46868,7 +47879,18 @@ function Start-NativePrompt{
     [OutputType([int])]
     param()
     [ScriptShell]$shell=New-Shell
+    while((Invoke-Prompt $shell) -ne 0){[Console]::WriteLine('This prompt takes no assemblies. The one that Start-Runspace makes does.')}
+    [Console]::WriteLine('')
+    return 0
+}
+function Invoke-Prompt{
+    # Line after line until there are no more, or until one asks for something that the program around the prompt sees to.
+    # Then the answer is 1.
+    [OutputType([int])]
+    param([ScriptShell]$shell)
     $shell.Mark=Get-PscNativeMark
+    $shell.Asked=''
+    for([int]$i=0;$i -lt 256;$i++){$shell.Touched[$i]=0}
     [string]$text=''
     [bool]$more=$false
     while($true){
@@ -46885,9 +47907,9 @@ function Start-NativePrompt{
             else{for([int]$i=0;$i -lt 256;$i++){$shell.Touched[$i]=0}}
             $shell.Stay=0
             $shell.Mark=Get-PscNativeMark
+            if($shell.Asked.Length -ne 0){return 1}
         }
     }
-    [Console]::WriteLine('')
     return 0
 }
 

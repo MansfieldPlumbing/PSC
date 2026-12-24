@@ -6,6 +6,22 @@ A single-file compiler and semantic development environment for typed PowerShell
 
 Open a PowerShell file, follow calls between declarations and inspect the selected operations. PSC can compile supported source into managed assemblies and has separate native compilation paths.
 
+## Run a .NET assembly without .NET
+
+This is a native program on Linux x64. Neither PowerShell nor CoreCLR runs in it. Microsoft's C# compiler made the assembly, PSC's own reader reads it, STS holds its types and PSC compiles its methods.
+
+~~~text
+PSC> Add-Type -Path 'net/Acme.dll'
+PSC> $c=[Acme.Counter]::new(5)
+PSC> $c.Add(10)
+15
+PSC> $c.Name='Scott'
+PSC> $c.Greet('psc')
+Hello psc from Scott
+~~~
+
+Native `psc` builds it with `Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'`. It takes in classes with members, properties, constructors, static members and several methods of one name. Base classes, interfaces, generics, enums and `try` are not ready. Whatever stays out is named with its reason, and a method that is not ready says so when it is called.
+
 ## Start in PowerShell
 
 Use PowerShell 7.7 on .NET 11 and Git. From the repository root, keep one API object in your runspace.
