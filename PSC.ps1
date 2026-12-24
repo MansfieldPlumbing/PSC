@@ -13212,6 +13212,8 @@ class ScriptShell{
     [long[]]$Box
     [long]$BoxAt
     [int]$WhereEntry
+    # Where the program itself keeps its next free place, which it has in r15. One that PowerShell compiled keeps it elsewhere: 0.
+    [long]$Arena
     [int]$MoveEntry
     # The file that Add-Type names, until the program around the prompt has seen to it.
     [string]$Asked
@@ -41995,7 +41997,7 @@ function ConvertFrom-PscNativeHalfBytes {
     [int]$high=[int]$bytes[$from+1]
     return $low -bor ($high -shl 8)
 }
-function Test-PscNativeEdge([string]$Name){return $Name -cin 'ConvertTo-PscNativeText','Write-PscNativeBytes','Get-PscNativeEntry','Open-PscNativeFile','Close-PscNativeFile','Get-PscNativeMark','Set-PscNativeMark','Read-PscNativeByte','Read-PscNativeFile','Write-PscNativeCode','Invoke-PscNativeCode'}
+function Test-PscNativeEdge([string]$Name){return $Name -cin 'ConvertTo-PscNativeText','Write-PscNativeBytes','Get-PscNativeEntry','Open-PscNativeFile','Close-PscNativeFile','Get-PscNativeMark','Set-PscNativeMark','Read-PscNativeByte','Read-PscNativeFile','Write-PscNativeCode','Invoke-PscNativeCode','Read-PscNativeLong','Write-PscNativeLong','Read-PscNativeInt','Write-PscNativeInt'}
 function Write-PscNativeCode {
     # Realized by the target: put code at a place in a range of memory and make the range executable. The first call
     # reserves the range, and every call returns where it stands. It is never writable and executable at once.
@@ -58798,7 +58800,7 @@ function Complete-Draft{
     for([int]$i=0;$i -lt 3;$i++){$null=Add-Step $draft 'label' 0 0 0L 0 0}
     if($mark -ge 0){
         # What the program has behind r15 stands kept behind ours, and starts with the next free place. See New-Entry.
-        if($draft.Library){$null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)}
+        if($draft.Library -or $draft.Shell.Arena -eq 0L){$null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)}
         else{$null=Add-Memory $draft 'load64-base' 0 15 40;$null=Add-Memory $draft 'load64-base' 0 0 0}
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $mark
         $null=Add-Memory $draft 'load64-base' 0 15 16
@@ -61821,6 +61823,11 @@ function New-Shell{
     $null=Add-Step $move 'rep-movsb' 0 0 0L 0 0
     $null=Add-Step $move 'ret' 0 0 0L 0 0
     $shell.MoveEntry=Add-Piece $shell $move
+    [ScriptDraft]$own=New-Draft $shell $false
+    $null=Add-Memory $own 'store64-base' 15 6 16
+    $null=Add-Step $own 'ret' 0 0 0L 0 0
+    $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $own)) $shell.Box $shell.Answer
+    $shell.Arena=$shell.Answer[0]
     $shell.BoxAt=Get-Place $shell $shell.Box
     return $shell
 }
@@ -79478,6 +79485,14 @@ function Get-PscLinuxX64Edge([Reflection.MethodInfo]$Member){
         if($Member.Name -ceq 'Invoke-PscNativeCode'){
             # The entered code returns to the caller, with the two arrays as its arguments.
             Add-PscX64IrStep $plan 'mov64' 0 7;Add-PscX64IrStep $plan 'mov64' 7 6;Add-PscX64IrStep $plan 'mov64' 6 2;Add-PscX64IrStep $plan 'push' 0;Add-PscX64IrStep $plan 'ret';return $edge
+        }
+        if($Member.Name -ceq 'Read-PscNativeLong'){Add-PscX64IrBase $plan 'load64-base' 0 7 0;Add-PscX64IrStep $plan 'ret';return $edge}
+        if($Member.Name -ceq 'Write-PscNativeLong'){Add-PscX64IrBase $plan 'store64-base' 6 7 0;Add-PscX64IrStep $plan 'xor32' 0;Add-PscX64IrStep $plan 'ret';return $edge}
+        if($Member.Name -ceq 'Read-PscNativeInt' -or $Member.Name -ceq 'Write-PscNativeInt'){
+            # Four bytes: element 0 of an array that would start 16 bytes before.
+            Add-PscX64IrStep $plan 'mov64' 0 7;Add-PscX64IrStep $plan 'add64-imm8' 0 -Immediate -16;Add-PscX64IrStep $plan 'xor32' 1
+            if($Member.Name -ceq 'Read-PscNativeInt'){Add-PscX64IrStep $plan 'load32-element' 0;Add-PscX64IrStep $plan 'ret';return $edge}
+            Add-PscX64IrStep $plan 'mov32' 2 6;Add-PscX64IrStep $plan 'store32-element' 0 2;Add-PscX64IrStep $plan 'xor32' 0;Add-PscX64IrStep $plan 'ret';return $edge
         }
         if($Member.Name -ceq 'Get-PscNativeMark'){$edge.Plan=(New-PscLinuxX64Mark).Plan;return $edge}
         if($Member.Name -ceq 'Set-PscNativeMark'){$edge.Plan=(New-PscLinuxX64Release).Plan;return $edge}
