@@ -12135,6 +12135,8 @@ class ScriptShell{
     [ScriptSource[]]$Sources
     # Whether the program is for Windows.
     [bool]$Windows
+    # How far psc.sts stands behind the start of the code of a program.
+    [int]$Described
     # How deep the stack goes below the front of a library or a program.
     [int]$Room
     [int]$Used
@@ -34545,6 +34547,184 @@ function Get-PscNativeExceptionText{
     if($null -eq $failure){return ''}
     return $failure.Kind+': '+$failure.Message
 }
+class PscNativeTypes{
+    # The types of this program as STS has them, each one once, so two of them are the same type when they are the same object.
+    # They are found by the number that the compiler gives a type: its kind, 256 for each array around it, and 65536 times the
+    # place of its class. What a class holds is read from psc.sts in the image of the program, whose layout PscNativeCatalog
+    # describes.
+    static [Collections.Generic.Dictionary[int,object]] $Known=[Collections.Generic.Dictionary[int,object]]::new()
+    static [byte[]] $Image=(Read-PscNativeCatalog)
+}
+function Read-PscNativeNumber{
+    [OutputType([int])]
+    param([int]$at)
+    return [BitConverter]::ToInt32([PscNativeTypes]::Image,$at)
+}
+function Read-PscNativeName{
+    # The text whose place and length stand here. All texts are at the end.
+    [OutputType([string])]
+    param([int]$at)
+    [int]$from=[PscNativeTypes]::Image.Length-(Read-PscNativeNumber 20)+(Read-PscNativeNumber $at)
+    return Get-PscNativePlainText ([PscNativeTypes]::Image) $from (Read-PscNativeNumber ($at+4))
+}
+function Find-PscNativeTypeRow{
+    # Where the row of a type stands. The first is 1.
+    [OutputType([int])]
+    param([int]$row)
+    return [PscNativeTypes]::Image.Length-(Read-PscNativeNumber 20)-16*((Read-PscNativeNumber 36)-$row+1)
+}
+function Read-PscNativeTypeCode{
+    # The number of the type in a row. It is below zero for a type of .NET that the program names and has no meaning for, and
+    # then it is the row.
+    [OutputType([int])]
+    param([int]$row)
+    [int]$at=Find-PscNativeTypeRow $row
+    [int]$kind=Read-PscNativeNumber $at
+    [int]$target=Read-PscNativeNumber ($at+4)
+    if($kind -eq [int][ScriptTypeReferenceKind]::Array){
+        [int]$inner=Read-PscNativeTypeCode $target
+        if($inner -ge 0){return $inner+256}
+        return -$row
+    }
+    if($kind -eq [int][ScriptTypeReferenceKind]::Source){return $kind+65536*$target}
+    if($kind -eq [int][ScriptTypeReferenceKind]::Clr){if(-not [string]::Equals((Read-PscNativeName ($at+8)),'object')){return -$row}}
+    return $kind
+}
+function Open-PscNativeTypes{
+    # All classes with what they hold. They know each other before any of their members is read.
+    [OutputType([void])]
+    param()
+    [int]$count=Read-PscNativeNumber 28
+    [int]$first=40+136*(Read-PscNativeNumber 8)+12*(Read-PscNativeNumber 12)+4*(Read-PscNativeNumber 16)
+    [ScriptTypeContract[]]$all=[ScriptTypeContract[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$all[$i]=[ScriptTypeContract]::new();$all[$i].Name=Read-PscNativeName ($first+16*$i)}
+    [ScriptTypeCatalog]::Contracts=$all
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$at=$first+16*$count+12*(Read-PscNativeNumber ($first+16*$i+8))
+        [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new((Read-PscNativeNumber ($first+16*$i+12)))
+        for([int]$k=0;$k -lt $members.Length;$k++){
+            $members[$k]=[ScriptTypeMember]::new()
+            $members[$k].Name=Read-PscNativeName ($at+12*$k)
+            $members[$k].ResultReference=Get-PscNativeType (Read-PscNativeTypeCode (Read-PscNativeNumber ($at+12*$k+8)))
+        }
+        $all[$i].Members=$members
+    }
+}
+function Get-PscNativeType{
+    # The type with this number.
+    [OutputType([ScriptTypeReference])]
+    param([int]$code)
+    if([PscNativeTypes]::Known.ContainsKey($code)){return [ScriptTypeReference][PscNativeTypes]::Known[$code]}
+    [ScriptTypeReference]$type=[ScriptTypeReference]::new()
+    $type.Arguments=[ScriptTypeReference[]]::new(0)
+    [PscNativeTypes]::Known.Add($code,$type)
+    [int]$inner=0
+    if($code -lt 0){
+        [int]$at=Find-PscNativeTypeRow (-$code)
+        if((Read-PscNativeNumber $at) -eq [int][ScriptTypeReferenceKind]::Clr){
+            $type.Kind=[ScriptTypeReferenceKind]::Clr
+            $type.Spelling=Read-PscNativeName ($at+8)
+            $type.ClrIdentity=$type.Spelling
+            return $type
+        }
+        $inner=Read-PscNativeTypeCode (Read-PscNativeNumber ($at+4))
+    }
+    elseif((($code -shr 8) -band 255) -gt 0){$inner=$code-256}
+    [int]$kind=$code -band 255
+    if($inner -ne 0){
+        $type.Kind=[ScriptTypeReferenceKind]::Array
+        $type.Rank=1
+        $type.Element=Get-PscNativeType $inner
+        $type.Spelling=$type.Element.Spelling+'[]'
+        return $type
+    }
+    $type.Kind=[ScriptTypeReferenceKind]$kind
+    if($kind -eq [int][ScriptTypeReferenceKind]::Source){
+        if($null -eq [ScriptTypeCatalog]::Contracts){$null=Open-PscNativeTypes}
+        $type.Definition=[ScriptTypeCatalog]::Contracts[$code -shr 16]
+        $type.Spelling=$type.Definition.Name
+    }
+    elseif($kind -eq [int][ScriptTypeReferenceKind]::Clr){$type.Spelling='object';$type.ClrIdentity='object'}
+    else{
+        [string[]]$words=[string[]]@('I32','I64','F32','F64','U8','U16','Text','Bool','U32','U64','Char')
+        $type.Spelling=$words[$kind-[int][ScriptTypeReferenceKind]::I32]
+    }
+    return $type
+}
+function Get-PscNativePlainText{
+    # A part of these bytes as text. They are UTF-8.
+    [OutputType([string])]
+    param([byte[]]$from,[int]$at,[int]$size)
+    [char[]]$units=[char[]]::new($size)
+    [int]$count=0
+    [int]$i=$at
+    while($i -lt $at+$size){
+        [int]$point=[int]$from[$i]
+        [int]$rest=0
+        if($point -ge 224){$point=$point -band 15;$rest=2}elseif($point -ge 192){$point=$point -band 31;$rest=1}
+        for([int]$k=0;$k -lt $rest;$k++){$i=$i+1;$point=($point -shl 6) -bor ([int]$from[$i] -band 63)}
+        $units[$count]=[char]$point
+        $count=$count+1
+        $i=$i+1
+    }
+    if($count -lt $size){
+        [char[]]$less=[char[]]::new($count)
+        for([int]$k=0;$k -lt $count;$k++){$less[$k]=$units[$k]}
+        return [string]::new($less)
+    }
+    return [string]::new($units)
+}
+function Copy-PscNativeCatalog{
+    # Realized by the compiler: psc.sts of this program into these bytes, as much as fits. The answer is how long it is.
+    [OutputType([int])]
+    param([byte[]]$to)
+    return 0
+}
+function Read-PscNativeCatalog{
+    [OutputType([byte[]])]
+    param()
+    [byte[]]$none=[byte[]]::new(0)
+    [byte[]]$image=[byte[]]::new((Copy-PscNativeCatalog $none))
+    $null=Copy-PscNativeCatalog $image
+    # The letters PSTS and the second version.
+    if([BitConverter]::ToInt32($image,0) -ne 1398035280 -or [BitConverter]::ToInt32($image,4) -ne 2){throw [InvalidOperationException]::new('This program does not hold its types.')}
+    return ,$image
+}
+function Read-PscNativeKind{
+    # Realized by the compiler: the word of an object that says what it is.
+    [OutputType([int])]
+    param([object]$value)
+    return 0
+}
+function Get-PscNativeTypeOf{
+    # What an object behind [object] is. Its word holds 1 and the place of its class. That of an array holds how its elements
+    # stand, then its type, from when it became an object. A text has nothing there.
+    [OutputType([ScriptTypeReference])]
+    param([object]$value)
+    [int]$word=Read-PscNativeKind $value
+    [int]$more=$word -shr 8
+    if(($word -band 255) -eq 1){
+        [ScriptTypeReference]$type=Get-PscNativeType (1+($more -shl 16))
+        if([string]::Equals($type.Spelling,'PscNativeObject')){return Get-PscNativeType ([int][ScriptTypeReferenceKind]::Clr)}
+        return $type
+    }
+    if($more -eq 0){return Get-PscNativeType ([int][ScriptTypeReferenceKind]::Text)}
+    return Get-PscNativeType (($more -band 31)+((($more -shr 5) -band 15) -shl 8)+(($more -shr 9) -shl 16))
+}
+function Test-PscNativeAssignable{
+    # Whether a place of one type takes what is of another. No class has a base here, and object takes everything.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type,[ScriptTypeReference]$other)
+    if($null -eq $other){return $false}
+    if($type.Kind -eq [ScriptTypeReferenceKind]::Clr){if([string]::Equals($type.Spelling,'object')){return $true}}
+    return [ScriptTypeReference]::Same($type,$other)
+}
+function Test-PscNativeInstance{
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type,[object]$value)
+    if($null -eq $value){return $false}
+    return Test-PscNativeAssignable $type (Get-PscNativeTypeOf $value)
+}
 function New-PscNativeObject{
     [OutputType([PscNativeObject])]
     param()
@@ -36009,7 +36189,12 @@ function Get-Plain{
             $at=Find-Source $source $name $false
             if($at -lt 0){$at=Find-Source $source $name $true}
         }
-        if($at -lt 0){return $null}
+        if($at -lt 0){
+            [string]$enum=Get-EnumText $shell $name
+            if($enum.Length -eq 0){return $null}
+            if((Add-Lines $bytes $enum 0 $enum.Length) -eq 0){return $null}
+            continue
+        }
         if((Add-Lines $bytes $source.Text $source.From[$at] ($source.From[$at]+$source.Size[$at])) -eq 0){return $null}
     }
     [char[]]$units=[char[]]::new($bytes.Count)
@@ -36529,6 +36714,8 @@ function Read-TypeName{
     $reader.At=$start
     [string]$name=Get-Word $reader
     $type=Get-ScalarType $name
+    # A type as a value is a reference of STS.
+    if($null -ne $reader.Program -and (Test-Word $name 'type')){$type=Find-Definition $reader 'ScriptTypeReference';$reader.Objects=$true}
     if($null -ne $reader.Item -and $name -ceq 'PscNativeItem'){$type=$reader.Item}
     if($null -ne $reader.Key -and $name -ceq 'PscNativeKey'){$type=$reader.Key}
     if($null -eq $type -and $null -ne $reader.Pattern){if($name -ceq $reader.Pattern){$type=Get-PatternClass $reader.Program $name $reader.Key $reader.Item}}
@@ -37102,6 +37289,14 @@ function Test-List{
     return Test-Type $type ([ScriptTypeReferenceKind]::Array)
 }
 
+function Test-TypeAlone{
+    # Whether nothing that a type could convert stands here, so that the type in front of it is itself the value.
+    [OutputType([bool])]
+    param([ScriptReader]$reader)
+    [int]$kind=Get-Kind $reader
+    if($kind -eq 5){return (Get-OperatorName $reader 1).Length+(Get-OperatorName $reader 2).Length+(Get-OperatorName $reader 3).Length -ne 0}
+    return $kind -eq 0 -or $kind -eq 1 -or $kind -eq 41 -or $kind -eq 44 -or $kind -eq 46 -or $kind -eq 93 -or $kind -eq 125
+}
 function Read-Single{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
@@ -37117,6 +37312,14 @@ function Read-Single{
     if($kind -eq 3){return Read-Number $reader $false}
     if($kind -eq 6){return Read-Text $reader}
     if($kind -eq 1064){return Read-Array $reader}
+    if($kind -eq 91 -and $null -ne $reader.Program){
+        [int]$end=Find-TypeEnd $reader $reader.At
+        if($end -ge 0){if($reader.Form[$end] -ne 1058){
+            [ScriptNode]$itself=New-Node 'TypeValue' $from 0
+            $itself.Type=Read-TypeName $reader
+            return Complete-Node $reader $itself
+        }}
+    }
     if($kind -eq 91){return Read-New $reader}
     if($kind -eq 40){
         $reader.At=$reader.At+1
@@ -37172,7 +37375,7 @@ function Read-Unary{
         }}
         [ScriptTypeReference]$type=Read-TypeName $reader
         if($null -eq $type){return $null}
-        if((Get-Kind $reader) -eq 1058){$reader.At=$at;return Read-Primary $reader}
+        if((Get-Kind $reader) -eq 1058 -or ($null -ne $reader.Program -and (Test-TypeAlone $reader))){$reader.At=$at;return Read-Primary $reader}
         [ScriptNode]$cast=New-Node 'Cast' $from 0
         $cast.Type=$type
         if((Get-Kind $reader) -eq 1065 -and (Test-Definition $type)){return Read-Make $reader $cast}
@@ -37970,6 +38173,15 @@ function Keep-Value{
     return $at
 }
 
+function Get-ListKind{
+    # The second word of an array: how its elements stand, and its type for when only the array itself can say it.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [int[]]$kinds=[int[]]@(5,6,8,9,11,11,10)
+    [int]$code=Get-TypeCode $shell $type
+    [int]$own=($code -band 31)+((($code -shr 8) -band 15) -shl 5)+(($code -shr 16) -shl 9)
+    return $kinds[(Get-ItemKind $type)]+($own -shl 8)
+}
 function Convert-Kind{
     # Turn the value in rax from one type into another. A long that an int cannot hold leaves.
     [OutputType([int])]
@@ -37980,6 +38192,16 @@ function Convert-Kind{
         if((Test-Type $to ([ScriptTypeReferenceKind]::Text)) -and $null -ne $draft.Shell.Sources){return 0}
         if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){return Add-Literal $draft $node ''}
         return 0
+    }
+    if((Test-Object $to) -and (Test-List $from) -and $null -ne $draft.Shell.Sources){
+        # From here on nobody else knows what this array is.
+        [int]$nothing=New-Label $draft
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $nothing
+        $null=Add-Constant $draft 1 (-3L)
+        $null=Add-Constant $draft 2 ([long](Get-ListKind $draft.Shell $from))
+        $null=Add-Step $draft 'store32-element' 0 2 0L 0 0
+        return Add-Step $draft 'label' 0 0 0L 4 $nothing
     }
     if(Test-Object $to){
         if((Test-Definition $from) -or (Test-List $from) -or (Test-Type $from ([ScriptTypeReferenceKind]::Text))){return 0}
@@ -40148,6 +40370,48 @@ function Select-Method{
     $null=Set-DraftFault $draft $node ('No '+$definition.Name+$say+$types+'.')
     return $null
 }
+function Add-TypeValue{
+    # A type as a value.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$type)
+    [ScriptTypeReference]$inner=$type
+    while(Test-List $inner){$inner=$inner.Element}
+    if(Test-Unknown $inner){return Set-DraftFault $draft $node ('['+(Get-TypeWord $inner)+'] has no meaning here.')}
+    [ScriptNode]$code=New-Node 'Number' $node.From $node.Size
+    $code.Type=New-Type ([ScriptTypeReferenceKind]::I32)
+    $code.Value=[long](Get-TypeCode $draft.Shell $type)
+    return Add-Named $draft $node 'Get-PscNativeType' (New-Argument $null $code)
+}
+function Get-TypeHelper{
+    # What answers a question about types that is asked like a method of .NET, or nothing.
+    [OutputType([string])]
+    param([ScriptTypeReference]$holder,[string]$name)
+    if(Test-Word $name 'GetType'){return 'Get-PscNativeTypeOf'}
+    if(-not ((Get-TypeWord $holder) -ceq 'ScriptTypeReference')){return ''}
+    if(Test-Word $name 'IsInstanceOfType'){return 'Test-PscNativeInstance'}
+    if(Test-Word $name 'IsAssignableFrom'){return 'Test-PscNativeAssignable'}
+    return ''
+}
+function Add-TypeAnswer{
+    # Ask that of what stands in rax.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptNode]$call,[ScriptTypeReference]$holder,[string]$helper)
+    [int]$base=$draft.Depth
+    if(-not (Test-Flat $holder)){
+        [int]$none=Add-Exit $draft 12 $call.First
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $none
+    }
+    # Only [object] can hold something else than it says.
+    if($helper -ceq 'Get-PscNativeTypeOf' -and -not (Test-Object $holder)){return Add-TypeValue $draft $node $holder}
+    [ScriptNode]$first=New-Argument $null (New-Held $draft $node $holder)
+    [ScriptNode]$last=$first
+    [ScriptNode]$argument=$call.Second
+    while($null -ne $argument){$last=New-Argument $last $argument.First;$argument=$argument.Next}
+    [ScriptTypeReference]$answer=Add-Named $draft $node $helper $first
+    $draft.Depth=$base
+    return $answer
+}
 function Add-Invoke{
     # Call a method, a static method or a constructor. $call holds the values, and the object in front if there is one.
     [OutputType([ScriptTypeReference])]
@@ -40162,6 +40426,10 @@ function Add-Invoke{
         $kind='Method'
         $holder=Add-Expression $draft $call.First
         if($draft.Fault.Length -ne 0){return $null}
+        if($null -ne $shell.Sources){
+            [string]$asks=Get-TypeHelper $holder $name
+            if($asks.Length -ne 0){return Add-TypeAnswer $draft $node $call $holder $asks}
+        }
         if($null -ne $shell.Sources -and ((Test-Type $holder ([ScriptTypeReferenceKind]::Text)) -or (Test-ListType $holder ([ScriptTypeReferenceKind]::U8)))){return Add-Native $draft $node $call $holder}
         if(-not (Test-Definition $holder)){return Set-DraftFault $draft $node ((Get-TypeWord $holder)+' has no methods here yet.')}
         $null=Keep-Value $draft
@@ -40459,6 +40727,7 @@ function Add-Expression{
     if($kind -ceq 'None'){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
     if($kind -ceq 'Make'){return Add-Make $draft $node}
     if($kind -ceq 'Foreign'){return Add-Foreign $draft $node}
+    if($kind -ceq 'TypeValue'){return Add-TypeValue $draft $node $node.Type}
     if($kind -ceq 'Cell'){
         [ScriptNode]$cell=Find-Cell $draft $node
         if($null -eq $cell){return $null}
@@ -41926,6 +42195,7 @@ function Get-Steps{
         if($place -eq 6){$distance=$draft.Entries[$draft.Target[$i]]-$at-$ends[$i]}
         # Windows puts the addresses of its functions one page in front of the code: see Get-WindowsImage.
         if($place -eq 12){$distance=8*$draft.Target[$i]-4096-$at-$ends[$i]}
+        if($place -eq 13){$distance=$draft.Shell.Described-$at-$ends[$i]}
         if($place -eq 9){$distance=$texts[$draft.Target[$i]]-$ends[$i]}
         [byte[]]$bytes=[PscNativeEncoding]::X64($draft.Steps[$i],[long]$distance)
         [Array]::Copy($bytes,0,$code,$ends[$i]-$bytes.Length,$bytes.Length)
@@ -42987,6 +43257,32 @@ function Get-Edge{
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
         return $draft
     }
+    if($name -eq 'Read-PscNativeKind'){
+        $null=Add-Taken $draft 0 0
+        $null=Add-Memory $draft 'load64-base' 0 0 0
+        $null=Add-Step $draft 'movimm32' 1 0 32L 0 0
+        $null=Add-Step $draft 'shr64-cl' 0 0 0L 0 0
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Copy-PscNativeCatalog'){
+        # The seventh word of psc.sts says how long it is.
+        [int]$fits=New-Label $draft
+        $null=Add-Taken $draft 7 0
+        $null=Add-Memory $draft 'load64-base' 1 7 0
+        $null=Add-Step $draft 'mov32' 1 1 0L 0 0
+        $null=Add-Step $draft 'lea-data' 6 6 0L 13 0
+        $null=Add-Memory $draft 'load64-base' 0 6 24
+        $null=Add-Step $draft 'mov32' 0 0 0L 0 0
+        $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+        $null=Add-Step $draft 'jae' 0 0 0L 5 $fits
+        $null=Add-Step $draft 'mov64' 1 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $fits
+        $null=Add-Step $draft 'add64-imm8' 7 0 16L 0 0
+        $null=Add-Step $draft 'rep-movsb' 0 0 0L 0 0
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
     if($name -eq 'Get-PscNativeMark'){
         $null=Add-Memory $draft 'load64-base' 0 15 0
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
@@ -43510,7 +43806,7 @@ function Get-ProgramText{
     # What a program may need beside its own text.
     [OutputType([string])]
     param()
-    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet PscNativeFill PscNativeOrder Get-PscNativeFloor Get-PscNativeTextSum Test-PscNativeTextSame PscNativeException New-PscNativeException Get-PscNativeExceptionText PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
+    return Get-PscNativeSource 'PscNativeList PscNativeTable PscNativeSet PscNativeFill PscNativeOrder Get-PscNativeFloor Get-PscNativeTextSum Test-PscNativeTextSame PscNativeException New-PscNativeException Get-PscNativeExceptionText ScriptTypeReferenceKind ScriptTypeReference ScriptTypeMember ScriptTypeBinding ScriptTypeContract ScriptTypeCatalog PscNativeTypes Read-PscNativeNumber Read-PscNativeName Find-PscNativeTypeRow Read-PscNativeTypeCode Open-PscNativeTypes Get-PscNativePlainText Copy-PscNativeCatalog Read-PscNativeCatalog Read-PscNativeKind Get-PscNativeType Get-PscNativeTypeOf Test-PscNativeAssignable Test-PscNativeInstance PscNativeObject New-PscNativeObject Enter-PscNativeObject Exit-PscNativeObject PscNativeIdentities New-PscNativeIdentity Test-PscNativeTextEqual Copy-PscNativeText Write-PscNativeText Write-PscNativeLine Write-PscNativePart ConvertTo-PscNativeText Write-PscNativeBytes ConvertTo-PscNativeBytes Test-PscNativeTextStart Test-PscNativeTextEnd Write-PscNativeFailure Join-PscNativeText Copy-PscNativeBlock Clear-PscNativeBlock ConvertTo-PscNativeAscii Test-PscNativeTextEmpty Find-PscNativeTextUnit ConvertTo-PscNativeWideBytes ConvertFrom-PscNativeWideBytes ConvertFrom-PscNativeBytes ConvertFrom-PscNativeHalfBytes Write-PscNativeCode Invoke-PscNativeCode Read-PscNativeByte Read-PscNativeFile Get-PscNativeEntry Open-PscNativeFile Close-PscNativeFile Get-PscNativeMark Set-PscNativeMark Get-PscNativeSource'
 }
 function Test-FileName{
     # Whether a file name is one that can be handed on: plain ASCII, and not empty.
@@ -43605,6 +43901,8 @@ function Get-Image{
         elseif($null -ne $part.Function){$library.Places[$part.Place]=$to}
         $to=$to+$part.Size
     }
+    # psc.sts begins the next page, on both systems.
+    $shell.Described=Get-Whole $to 12
     # The start is the first part of all, and so the first behind the functions.
     [PscElfExport[]]$exports=[PscElfExport[]]::new($count+3)
     [int]$first=$library.Parts[0].At+$library.Parts[0].Size
