@@ -943,8 +943,28 @@ jobs:
               $null=[HandleTable]::Revoke($table,$one)
               $null=[HandleTable]::Revoke($table,$two)
               [Seen]::Is([Seen]::Reclaimed -eq 2 -and [HandleTable]::Snapshot($table).Length -eq 2,'two that retain each other are left')
+              [uint64]$held=[HandleTable]::Register($table,[uint64]0,(New-Part 3),[Part],$null)
+              [uint64]$under=[HandleTable]::Register($table,$held,(New-Part 4),[Part],$null)
+              [HandleTableLease]$lease=[HandleTable]::Open($table,$under,[Part])
+              $null=[HandleTable]::Revoke($table,$held)
+              [uint64[]]$left=[HandleCollector]::Leftover($table)
+              [Seen]::Is($left.Length -eq 2 -and $left[0]+$left[1] -eq $one+$two,'the collector names both, and nothing that a lease keeps')
+              [HandleTable]::Close($table,$lease)
               [HandleTable]::ReleaseRetention($table,$back)
               [Seen]::Is([Seen]::Reclaimed -eq 4 -and [HandleTable]::Snapshot($table).Length -eq 0,'letting go of one edge reclaims both')
+              [Seen]::Is([HandleCollector]::Leftover($table).Length -eq 0,'then nothing is left over')
+              [uint64]$chain=[HandleTable]::Register($table,[uint64]0,(New-Part 5),[Part],$null)
+              [uint64]$last=$chain
+              for([int]$i=0;$i -lt 100;$i++){
+                  [uint64]$next=[HandleTable]::Register($table,[uint64]0,(New-Part 6),[Part],$null)
+                  $null=[HandleTable]::Retain($table,$last,$next,[Part])
+                  $last=$next
+              }
+              [HandleTableRetention]$edge=[HandleTable]::Retain($table,$last,$chain,[Part])
+              [HandleTable]::Shutdown($table)
+              [Seen]::Is([HandleCollector]::Leftover($table).Length -eq 101,'a shutdown leaves a cycle of 101, all named')
+              [HandleTable]::ReleaseRetention($table,$edge)
+              [Seen]::Is([HandleTable]::Snapshot($table).Length -eq 0,'and one edge less ends it')
           }
           function Test-Memory{
               [OutputType([void])]
@@ -1028,7 +1048,7 @@ jobs:
           PS
           echo "Save-Program 'Start-Table' 'self/table.ps1' 'self/table' 'PSC.ps1'" | self/fourth/psc
           code=0; said="$(self/table)" || code=$?
-          test "$said" = $'PASS nothing is refused\nPASS an object of another type is refused\nPASS a resource without a cleanup is refused\nPASS a typed open gives the same object\nPASS another type is refused\nPASS a lease keeps a revoked object\nPASS a revoked object is not opened again\nPASS the last lease reclaims it once\nPASS a second revoke does nothing\nPASS a lease closes once\nPASS a slot comes back as a new generation\nPASS the old handle stays stale\nPASS children go before their owner\nPASS a revoked owner takes nothing more\nPASS a name finds its handle\nPASS a name moves on to its successor\nPASS a shutdown reclaims the rest once\nPASS a cleanup that fails is kept and says why\nPASS a snapshot tells the types\nPASS what somebody retains stays\nPASS it goes after the last one that retains it\nPASS two that retain each other are left\nPASS letting go of one edge reclaims both\nPASS memory keeps what was written\nPASS a slot outside is refused\nPASS memory keeps its type\nPASS memory and its type go together\nPASS work under way keeps what it uses\nPASS the end of the work is seen once\nPASS its cleanup waits for its own context\nPASS then all of it goes\nPASS 5000 handles keep their objects while the table grows\nPASS 1024 successions keep one name and one child\nPASS the table empties'; test "$code" = 34
+          test "$said" = $'PASS nothing is refused\nPASS an object of another type is refused\nPASS a resource without a cleanup is refused\nPASS a typed open gives the same object\nPASS another type is refused\nPASS a lease keeps a revoked object\nPASS a revoked object is not opened again\nPASS the last lease reclaims it once\nPASS a second revoke does nothing\nPASS a lease closes once\nPASS a slot comes back as a new generation\nPASS the old handle stays stale\nPASS children go before their owner\nPASS a revoked owner takes nothing more\nPASS a name finds its handle\nPASS a name moves on to its successor\nPASS a shutdown reclaims the rest once\nPASS a cleanup that fails is kept and says why\nPASS a snapshot tells the types\nPASS what somebody retains stays\nPASS it goes after the last one that retains it\nPASS two that retain each other are left\nPASS the collector names both, and nothing that a lease keeps\nPASS letting go of one edge reclaims both\nPASS then nothing is left over\nPASS a shutdown leaves a cycle of 101, all named\nPASS and one edge less ends it\nPASS memory keeps what was written\nPASS a slot outside is refused\nPASS memory keeps its type\nPASS memory and its type go together\nPASS work under way keeps what it uses\nPASS the end of the work is seen once\nPASS its cleanup waits for its own context\nPASS then all of it goes\nPASS 5000 handles keep their objects while the table grows\nPASS 1024 successions keep one name and one child\nPASS the table empties'; test "$code" = 38
           # These two have a side for each system. The Windows job compiles them again and wants the same words.
           mkdir -p self/windows; for name in members table; do cp self/$name.ps1 self/windows/; self/$name > self/windows/$name.said || true; done
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
