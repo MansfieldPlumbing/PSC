@@ -12218,6 +12218,12 @@ class ScriptThreads{
     # threads there are beside the first.
     [long[]]$Words
     [long]$WordsAt
+    # Who holds a lock, by the address of the object: see Get-HeadPiece. And the locks of their own class.
+    [long[]]$Heads
+    [long]$HeadsAt
+    [Collections.Generic.Dictionary[long,long]]$Locks
+    [int]$Head
+    [int]$Again
     # What the program itself has behind r15, and where it goes when a check of its own fails.
     [long]$Arena
     [long]$Failed
@@ -45663,21 +45669,36 @@ function Add-Begin{
     while(-not ($done.Name -ceq '.cctor')){$done=$done.Next}
     [int]$past=New-Label $draft
     $null=Add-Shared $draft 'load64-base' 0 $done
-    $null=Add-Step $draft 'test64' 0 0 0L 0 0
     if($done.Form -ceq 'Far'){
-        # 2 says that it stopped. .NET does not try a class again, and neither does this.
+        # 2 says that it stopped. .NET does not try a class again, and neither does this. See Get-BeginPiece.
         [int]$first=New-Label $draft
-        $null=Add-Step $draft 'jz' 0 0 0L 5 $first
-        $null=Add-Step $draft 'movimm32' 1 0 2L 0 0
+        $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
         $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
-        $null=Add-Step $draft 'jnz' 0 0 0L 5 $past
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $past
+        [int]$ask=[ScriptLoose]::Threads.Begin
+        if($ask -ne 0){
+            $null=Add-CellPlace $draft 2 $done
+            $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $ask 0)
+            $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+            $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $past
+        }
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $first
         [ScriptNode]$raise=New-Node 'Raise' 0 $start.Size
         $raise.First=New-Node 'Text' 0 $start.Size
         $raise.First.Name=$definition.Name+' did not begin: its static constructor stopped before.'
         $null=Add-Throw $draft $raise
         $null=Add-Step $draft 'label' 0 0 0L 4 $first
+        # Without threads it counts as ready while it begins.
+        if($ask -eq 0){$null=Add-Constant $draft 0 1L;$null=Add-Shared $draft 'store64-base' 0 $done}
+        $null=Add-Enter $draft $start $place $draft.Depth 0
+        $null=Add-Constant $draft 0 1L
+        $null=Add-Shared $draft 'store64-base' 0 $done
+        return Add-Step $draft 'label' 0 0 0L 4 $past
     }
-    else{$null=Add-Step $draft 'jnz' 0 0 0L 5 $past}
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $past
     $null=Add-Constant $draft 0 1L
     $null=Add-Shared $draft 'store64-base' 0 $done
     $null=Add-Enter $draft $start $place $draft.Depth 0
@@ -56165,7 +56186,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -56687,6 +56708,28 @@ function Get-Environ{
     if([ScriptLoose]::Environ.ContainsKey($name)){return [ScriptLoose]::Environ[$name]}
     return $null
 }
+function Read-Fact{
+    # The number behind this word in a file of Linux, or 0.
+    [OutputType([long])]
+    param([byte[]]$file,[string]$word)
+    [int]$at=0
+    while($at+$word.Length -lt $file.Length){
+        [int]$same=0
+        while($same -lt $word.Length){if([int]$file[$at+$same] -ne [int]$word[$same]){break};$same++}
+        if($same -eq $word.Length){break}
+        $at++
+    }
+    $at=$at+$word.Length
+    while($at -lt $file.Length){if([int]$file[$at] -ne 32){break};$at++}
+    [long]$number=0L
+    while($at -lt $file.Length){
+        [int]$unit=[int]$file[$at]
+        if($unit -lt 48 -or $unit -gt 57){break}
+        $number=10L*$number+[long]($unit-48)
+        $at++
+    }
+    return $number
+}
 function Invoke-ObjectWork{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$name,[ScriptLoose]$left,[ScriptLoose]$right,[long]$third)
@@ -56710,6 +56753,23 @@ function Invoke-ObjectWork{
         $threads.Next=$threads.Next+1
         $shell.Stay=1
         [ScriptLoose]::Floor=Get-PscNativeMark
+        return $left
+    }
+    if($name -ceq 'lockof'){
+        [ScriptLoose]$keeper=New-Loose ([ScriptTypeReferenceKind]::Source) (Get-Lock $shell $left.Place)
+        $keeper.Place=$keeper.Bits
+        $shell.Stay=1
+        return $keeper
+    }
+    if($name -ceq 'memoryinfo'){
+        # How much memory this machine has, how much of it is taken, and how much of that is ours. Linux counts in kilobytes.
+        [ScriptTypeReference]$info=Get-ThingType $shell $left.Place
+        [byte[]]$facts=[IO.File]::ReadAllBytes('/proc/meminfo')
+        [long]$installed=1024L*(Read-Fact $facts 'MemTotal:')
+        [long]$usable=1024L*(Read-Fact $facts 'MemAvailable:')
+        $null=Set-Standing $shell $info $left.Place '_totalAvailableMemoryBytes' $installed
+        $null=Set-Standing $shell $info $left.Place '_highMemoryLoadThresholdBytes' ($installed-($installed -shr 3))
+        $null=Set-Standing $shell $info $left.Place '_memoryLoadBytes' ($installed-$usable)
         return $left
     }
     if($name -ceq 'startthread'){
@@ -59565,6 +59625,9 @@ function New-Threads{
     $threads.Own=[long[]]::new(4096);$threads.Words=[long[]]::new(8)
     $threads.OwnAt=(Get-Place $shell $threads.Own)+16L;$threads.WordsAt=(Get-Place $shell $threads.Words)+16L
     $threads.OwnCount=6;$threads.Next=2
+    $threads.Heads=[long[]]::new(16385);$threads.HeadsAt=(Get-Place $shell $threads.Heads)+16L
+    $threads.Heads[16384]=134217728L
+    $threads.Locks=[Collections.Generic.Dictionary[long,long]]::new()
     $threads.Words[0]=1L;$threads.Words[4]=48L
     [long]$kept=New-ThreadRoom $shell
     $threads.Own[4]=1L;$threads.Own[5]=$kept;$threads.Words[3]=$kept
@@ -59736,6 +59799,113 @@ function Get-ListenPiece{
     $null=Add-Unhold $draft
     return $draft
 }
+function Get-HeadPiece{
+    # Where the word stands that says who holds a lock on the object in rax. .NET keeps it in front of the object, where nothing is free
+    # here, so it is found by the address of the object: 4096 places with the object, its word, and whether the place was ever wanted
+    # by two at once. From then on, whoever is not held there already has a lock of its own class, as in .NET when a lock is crowded.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell)
+    [ScriptThreads]$threads=[ScriptLoose]::Threads
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$other=New-Label $draft
+    [int]$mine=New-Label $draft
+    [int]$both=New-Label $draft
+    [int]$crowded=New-Label $draft
+    $null=Add-Step $draft 'mov64' 8 0 0L 0 0
+    $null=Add-Step $draft 'movimm32' 1 0 4L 0 0
+    $null=Add-Step $draft 'shr64-cl' 0 0 0L 0 0
+    $null=Add-Step $draft 'and64-imm' 0 0 4095L 0 0
+    $null=Add-Step $draft 'movimm32' 1 0 5L 0 0
+    $null=Add-Step $draft 'shl64-cl' 0 0 0L 0 0
+    $null=Add-Constant $draft 9 $threads.HeadsAt
+    $null=Add-Step $draft 'add64' 9 0 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 2 9 0
+    $null=Add-Memory $draft 'load64-base' 0 9 8
+    $null=Add-Step $draft 'cmp64' 2 8 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $mine
+    $null=Add-Memory $draft 'load64-base' 0 9 16
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $crowded
+    $null=Add-Step $draft 'label' 0 0 0L 4 $mine
+    $null=Add-Step $draft 'mov64' 0 9 0L 0 0
+    $null=Add-Step $draft 'add64-imm8' 0 0 8L 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $both
+    $null=Add-Memory $draft 'load64-base' 0 9 16
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $crowded
+    $null=Add-Memory $draft 'store64-base' 8 9 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $mine
+    $null=Add-Step $draft 'label' 0 0 0L 4 $both
+    $null=Add-Step $draft 'movimm32' 0 0 1L 0 0
+    $null=Add-Memory $draft 'store64-base' 0 9 16
+    $null=Add-Step $draft 'label' 0 0 0L 4 $crowded
+    $null=Add-Constant $draft 0 ($threads.HeadsAt+8L*16384L)
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
+}
+function Get-AgainPiece{
+    # Take the lock on the object in rax when nobody or this thread holds it. The answer is 0, or 2 when that takes a lock of its own
+    # class. Nothing else runs in between, and waiting is left to that class.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell)
+    [ScriptThreads]$threads=[ScriptLoose]::Threads
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$free=New-Label $draft
+    [int]$no=New-Label $draft
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Head
+    $null=Add-Memory $draft 'load64-base' 8 0 0
+    $null=Add-Constant $draft 1 $threads.OwnAt
+    $null=Add-Memory $draft 'load64-base' 1 1 32
+    $null=Add-Step $draft 'test64' 8 8 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $free
+    # The lower half of the word is the number of the thread, and behind it stands how often it came in again.
+    $null=Add-Step $draft 'mov64' 2 8 0L 0 0
+    $null=Add-Step $draft 'and64-imm' 2 0 134283263L 0 0
+    $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $no
+    $null=Add-Step $draft 'add64-imm' 8 0 65536L 0 0
+    $null=Add-Step $draft 'mov64' 2 8 0L 0 0
+    $null=Add-Step $draft 'and64-imm' 2 0 4194304L 0 0
+    $null=Add-Step $draft 'test64' 2 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $no
+    $null=Add-Step $draft 'mov64' 1 8 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $free
+    $null=Add-Memory $draft 'store64-base' 1 0 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $no
+    $null=Add-Step $draft 'movimm32' 0 0 2L 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
+}
+function Get-Lock{
+    # The lock of .NET's own class for this object. Whoever holds the object by its word alone holds this one from here on.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long]$object)
+    [ScriptThreads]$threads=[ScriptLoose]::Threads
+    if($threads.Locks.ContainsKey($object)){return $threads.Locks[$object]}
+    [ScriptTaken]$class=Find-MadeCore $shell 'System.Threading.Lock' $null
+    [ScriptTypeReference]$type=$class.Definition.Type
+    [long]$lock=New-Standing $shell $type
+    $null=Set-Standing $shell $type $lock '_spinCount' (-32768L)
+    [int]$at=4*[int](($object -shr 4) -band 4095L)
+    if($threads.Heads[$at] -eq $object -and $threads.Heads[$at+1] -ne 0L){
+        [long]$word=$threads.Heads[$at+1]
+        $null=Set-Standing $shell $type $lock '_owningThreadId' ($word -band 65535L)
+        $null=Set-Standing $shell $type $lock '_recursionCount' (($word -shr 16) -band 63L)
+        $null=Set-Standing $shell $type $lock '_state' 1L
+        $threads.Heads[$at+1]=0L
+    }
+    $threads.Heads[$at+2]=1L
+    $threads.Locks.Add($object,$lock)
+    [ScriptLoose]::Floor=Get-PscNativeMark
+    return $lock
+}
 function Get-CrossingPiece{
     # Call the function in rax with so many pairs of values on the stack. The first of them is where r10 says. A quick one needs
     # no other thread to go on.
@@ -59800,6 +59970,51 @@ function Get-StartPiece{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Get-BeginPiece{
+    # Whether a class has its static members ready. rdx says where that stands: 0 not yet, 1 ready, 2 it stopped, and otherwise the
+    # place of the thread that is at it now. The answer is 0 when this thread is to do it, 1 or 2. Whoever comes while another
+    # thread is at it waits.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell)
+    [ScriptThreads]$threads=[ScriptLoose]::Threads
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$again=New-Label $draft
+    [int]$first=New-Label $draft
+    [int]$mine=New-Label $draft
+    [int]$out=New-Label $draft
+    $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Memory $draft 'load64-base' 0 2 0
+    $null=Add-Constant $draft 1 $threads.OwnAt
+    $null=Add-Memory $draft 'load64-base' 1 1 40
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $first
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $mine
+    $null=Add-Step $draft 'movimm32' 1 0 2L 0 0
+    $null=Add-Step $draft 'cmp64' 1 0 0L 0 0
+    $null=Add-Step $draft 'jae' 0 0 0L 5 $out
+    # The other one goes on, and this one looks again in a millisecond.
+    $null=Add-Hold $draft
+    $null=Add-Step $draft 'push' 2 0 0L 0 0
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
+    $null=Add-Step $draft 'xor32' 7 7 0L 0 0
+    $null=Add-Step $draft 'xor32' 6 6 0L 0 0
+    $null=Add-Step $draft 'movimm32' 2 0 1L 0 0
+    $null=Add-System $draft 7
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
+    $null=Add-Step $draft 'pop' 2 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 4 5 0L 0 0
+    $null=Add-Step $draft 'pop' 5 0 0L 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
+    $null=Add-Step $draft 'label' 0 0 0L 4 $first
+    $null=Add-Memory $draft 'store64-base' 1 2 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $mine
+    $null=Add-Step $draft 'movimm32' 0 0 1L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $out
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
+}
 function Open-Threads{
     # The code that lets go and comes back. It stands on pages of its own: a thread may wait inside of it while another one writes code
     # elsewhere, and a page that is written cannot run meanwhile.
@@ -59823,7 +60038,7 @@ function Open-Threads{
     [byte[]]$all=[byte[]]::new(12288)
     [int]$at=0
     [int[]]$ways=[int[]]::new(32)
-    for([int]$i=0;$i -lt 38;$i++){
+    for([int]$i=0;$i -lt 40;$i++){
         [ScriptDraft]$piece=$null
         [int]$here=$first+$at
         if($i -eq 0){$piece=Get-LeavePiece $shell;$threads.Leave=$here}
@@ -59831,8 +60046,10 @@ function Open-Threads{
         elseif($i -eq 2){$piece=Get-TurnPiece $shell;$threads.Turn=$here}
         elseif($i -eq 3){$piece=Get-ListenPiece $shell;$threads.Listen=$here}
         elseif($i -eq 4){$piece=Get-StartPiece $shell;$threads.Start=$here}
-        elseif($i -eq 5){continue}
-        else{$piece=Get-CrossingPiece $shell (($i-6) -band 15) ($i -ge 22);$ways[$i-6]=$here}
+        elseif($i -eq 5){$piece=Get-HeadPiece $shell;$threads.Head=$here}
+        elseif($i -eq 6){$piece=Get-AgainPiece $shell;$threads.Again=$here}
+        elseif($i -eq 7){$piece=Get-BeginPiece $shell;$threads.Begin=$here}
+        else{$piece=Get-CrossingPiece $shell (($i-8) -band 15) ($i -ge 24);$ways[$i-8]=$here}
         [byte[]]$code=Get-PieceCode $piece $here
         [Array]::Copy($code,0,$all,$at,$code.Length)
         $at=(($at+$code.Length+15) -shr 4) -shl 4
@@ -59854,6 +60071,7 @@ function Add-Opener{
     for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){$definitions[$i]=$shell.Definitions[$i]}
     $shell.Functions=$functions;$shell.Definitions=$definitions
     $null=New-Threads $shell
+    $null=Open-Threads $shell
     [ScriptLoose]::LastError=[ScriptLoose]::Threads.OwnAt+16L
     [ScriptLoose]::Assemblies=[ScriptAssembly[]]::new(256)
     [ScriptLoose]::Taken=[Collections.Generic.List[ScriptTaken]]::new();[ScriptLoose]::Scopes=[Collections.Generic.List[ScriptScope]]::new()
@@ -60465,7 +60683,10 @@ function New-OwnCell{
     if($threads.OwnCount+$longs -gt $threads.Own.Length){return $null}
     [ScriptNode]$cell=New-Node 'Far' 0 0
     $cell.Name=$name;$cell.Type=$type;$cell.Value=$threads.OwnAt+8L*$threads.OwnCount
-    $threads.OwnCount=$threads.OwnCount+$longs
+    # Two of them stand there from the start.
+    if($name -ceq '.t_currentManagedThreadId' -and $taken.From.Core){$cell.Value=$threads.OwnAt+32L}
+    elseif($name -ceq '.t_currentThread' -and $taken.From.Core){$cell.Value=$threads.OwnAt+24L}
+    else{$threads.OwnCount=$threads.OwnCount+$longs}
     $threads.Words[4]=8L*$threads.OwnCount
     $cell.Next=$taken.Definition.Cells
     $taken.Definition.Cells=$cell
@@ -64317,10 +64538,18 @@ function Get-OwnWord{
         'System.Threading.Interlocked::MemoryBarrier' {return 'nothing'}
         'System.Threading.Interlocked::MemoryBarrierProcessWide' {return 'nothing'}
         'System.Threading.Thread::MemoryBarrier' {return 'nothing'}
-        'System.Threading.Monitor::Enter' {if($count -eq 2){return 'taken'};return 'nothing'}
-        'System.Threading.Monitor::ReliableEnter' {return 'taken'}
-        'System.Threading.Monitor::Exit' {return 'nothing'}
-        'System.Threading.Monitor::IsEntered' {return 'poptrue'}
+        'System.Runtime.CompilerServices.RuntimeHelpers::GetMethodTableRef' {return 'itself'}
+        'System.Threading.ObjectHeader::GetHeaderPtr' {return 'head'}
+        'System.Threading.ObjectHeader::TryAcquireUncommon' {return 'headagain'}
+        'System.Threading.ObjectHeader::GetLockHandleIfExists' {return 'popzero'}
+        'System.Threading.ObjectHeader::GetOrCreateLockObject' {return 'lockof'}
+        'System.GC::GetMemoryInfo' {return 'memoryinfo'}
+        'System.GC::GetGenerationInternal' {return 'popfalse2'}
+        'System.GC::_CollectionCount' {return 'popfalse2'}
+        'System.GC::GetMaxGeneration' {return 'popfalse2'}
+        'System.Exception::GetFrozenStackTrace' {return 'nothing'}
+        'System.Exception::PrepareForForeignExceptionRaise' {return 'nothing'}
+        'System.Exception::IsImmutableAgileException' {return 'popfalse'}
         'System.Environment::get_CurrentManagedThreadId' {return 'threadid'}
         'System.Threading.ManagedThreadId::get_Current' {return 'threadid'}
         'System.Threading.Thread::GetCurrentOSThreadId' {return 'threadid'}
@@ -64811,6 +65040,41 @@ function Add-CilOwn{
             $stack.Count=$rest
             return 1
         }
+        'itself' {
+            # The address of the object, which .NET takes for the place of its first word.
+            $null=Get-Value $draft $node $stack 0 1
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack $address
+        }
+        'head' {
+            $null=Get-Value $draft $node $stack 0 1
+            $stack.Count=$rest
+            $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft (Open-Threads $draft.Shell).Head 0)
+            return Add-Value $draft $node $stack $address
+        }
+        'headagain' {
+            $null=Get-Value $draft $node $stack 0 2
+            $stack.Count=$rest
+            $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft (Open-Threads $draft.Shell).Again 0)
+            return Add-Value $draft $node $stack $whole
+        }
+        'lockof' {
+            # Both came as the places where the object stands and where the lock goes.
+            $null=Get-Value $draft $node $stack 1 2
+            $null=Add-Memory $draft 'load64-base' 1 1 16
+            $null=Add-Memory $draft 'load64-base' 0 1 0
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
+            $null=Add-ObjectWork $draft $node 'lockof' $base (-1) (-1)
+            $null=Add-Step $draft 'load64-stack' 1 0 0L 2 ($base+1)
+            $null=Add-Memory $draft 'load64-base' 1 1 16
+            $stack.Count=$rest
+            return Add-Memory $draft 'store64-base' 0 1 0
+        }
+        'memoryinfo' {
+            $null=Add-ObjectWork $draft $node 'memoryinfo' $base (-1) (-1)
+            $stack.Count=$rest
+            return 1
+        }
         'turn' {
             $stack.Count=$rest
             return Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft (Open-Threads $draft.Shell).Turn 0)
@@ -65018,6 +65282,8 @@ function Add-CilOwn{
             [PscCliTypeSignature]$holds=$member.Parameters[0]
             if([int]$holds.Kind -eq 16){if([int]$holds.Parts[0].Kind -le 13 -or [int]$holds.Parts[0].Kind -eq 24 -or [int]$holds.Parts[0].Kind -eq 25){$item=Get-AcquiredType $scope $holds.Parts[0]}}
         }
+        # Behind an address stands what the method gives back.
+        if($null -eq $item -and -not (Test-Place $stack.Types[$rest])){$item=Get-AcquiredType $scope $member.Type}
         return Add-CilTrade $draft $node $stack $word $item $rest $count
     }
     if((Test-Front $word 'carry') -or (Test-Front $word 'zero')){
