@@ -2,7 +2,7 @@
 
 Tables that say what each DirectML call of a model becomes on another chip, a lookup that reads them, and two real graphs to try it on. Write a model once against DirectML, then ask which kernels it needs elsewhere, which of them exist and which are missing.
 
-**A row says that a kernel fits a call's shape and layout. No whole model has run through these rows, and nothing here has run on a phone.**
+**A row says that a kernel fits a call's shape and layout. Demucs has run whole in a simulator with these kernels, chained by hand and not by this lookup. Nothing here has run on a phone.**
 
 ## Use it
 
@@ -24,17 +24,17 @@ The kept graphs are Stable Diffusion 1.5 (six graphs, 2,010 calls) and Demucs v4
 
 | Target | Model | Calls | Ready | Once the half-built kernels are done | To write |
 |---|---|---:|---:|---:|---:|
-| Hexagon V73, 8 or 4 MB | Stable Diffusion | 2,010 | 1,128 | 2,000 | 10 |
-| Hexagon V73, 8 or 4 MB | Demucs | 1,551 | 422 | 1,500 | 51 |
+| Hexagon V73, 8 or 4 MB | Stable Diffusion | 2,010 | 2,009 | 2,009 | 1 |
+| Hexagon V73, 8 or 4 MB | Demucs | 1,551 | 1,551 | 1,551 | 0 |
 | SPIR-V | Stable Diffusion | 2,010 | 302 | 302 | 1,708 |
 | SPIR-V | Demucs | 1,551 | 75 | 75 | 1,476 |
 | DirectX 12, shaders of our own | Stable Diffusion | 2,010 | 302 | 1,080 | 930 |
 | DirectX 12, shaders of our own | Demucs | 1,551 | 75 | 793 | 758 |
 | Adreno 740, no Vulkan | both | 3,561 | 0 | 0 | 3,561 |
 
-"Ready" is calls that need no work, calls whose kernels passed a check in the simulator or on a CPU, and calls whose kernels a repository records as running on real hardware. For Hexagon that is 261, 636 and 653.
+"Ready" is calls that need no work, calls whose kernels passed a check in the simulator or on a CPU, and calls whose kernels a repository records as running on real hardware. For Hexagon that is 261, 2,458 and 841.
 
-Nine kernels close Hexagon for both models: `norm-numbers`, `matrix-taps` and `live-weights`, which are half built, then `phase-split`, `phase-join`, `stft-in`, `istft-out`, `spectrum-lines` and `cpu-gather`.
+One kernel is left to write for Hexagon: `cpu-gather`, which picks the rows of Stable Diffusion's word table. The matrix unit's part of `matrix-taps` and `live-weights` was checked on a stand-in, not on Qualcomm's simulator or a phone.
 
 On Windows any call can stay with DirectML. The DirectX 12 rows are for replacing it where a shader of our own is faster. A graphics driver may also have kernels of its own, called meta commands, that DirectML uses by itself. They are not in the tables, because which ones exist has to be asked on each card.
 
