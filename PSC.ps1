@@ -51244,12 +51244,11 @@ function Add-TypeNeed{
     [int]$kind=[int]$type.Kind
     if($kind -eq 1 -or $kind -eq 2 -or $kind -eq 3 -or $kind -eq 5 -or $kind -eq 7 -or $kind -eq 8 -or $kind -eq 9 -or $kind -eq 10 -or $kind -eq 11 -or $kind -eq 13 -or $kind -eq 14 -or $kind -eq 28){return 0}
     if($kind -eq 64){return Add-HandleNeed $needs $own $type.Referent}
-    if($kind -eq 4 -or $kind -eq 6 -or $kind -eq 12 -or $kind -eq 15 -or $kind -eq 24 -or $kind -eq 25){return 0}
-
-    if($kind -eq 27){return Add-Missing $needs $own 'pointers to methods'}
+    if($kind -eq 4 -or $kind -eq 6 -or $kind -eq 12 -or $kind -eq 15 -or $kind -eq 24 -or $kind -eq 25 -or $kind -eq 27){return 0}
     # A parameter stands for a type, and a made type is as ready as its parts.
     if($kind -eq 19 -or $kind -eq 30){return 0}
-    if($kind -ne 16 -and $kind -ne 29 -and $kind -ne 21){$null=Add-Missing $needs $own 'other types in signatures'}
+    if($kind -eq 20){$null=Add-Missing $needs $own 'arrays of more than one dimension'}
+    elseif($kind -ne 16 -and $kind -ne 29 -and $kind -ne 21){$null=Add-Missing $needs $own 'other types in signatures'}
     if($null -ne $type.Parts){foreach($part in $type.Parts){if($null -ne $part){$null=Add-TypeNeed $needs $own $part}}}
     return 1
 }
@@ -51305,17 +51304,14 @@ function Add-StepNeed{
             $token=$means;$table=$token -shr 24;$at=$token -band 0xffffff
         }
     }
-    if($name -ceq 'call' -or $name -ceq 'callvirt' -or $name -ceq 'newobj'){
+    if($name -ceq 'call' -or $name -ceq 'callvirt' -or $name -ceq 'newobj' -or $name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){
 
         if($table -ne 6){return Add-MemberNeed $needs $own $token $true}
         if(-not $needs.Calls[$row].Contains($at)){$needs.Calls[$row].Add($at)}
         $null=Join-Needs $own $needs.Signs[$at]
-        if($name -ceq 'callvirt'){
+        if($name -ceq 'callvirt' -or $name -ceq 'ldvirtftn'){
             [Reflection.MethodAttributes]$kind=(Get-Metadata $needs.From).GetMethodDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::MethodDefinitionHandle($at)).Attributes
-            if(($kind -band [Reflection.MethodAttributes]::Virtual) -ne 0 -and ($kind -band [Reflection.MethodAttributes]::Final) -eq 0){
-                $needs.Open[$row]=$true
-                if($shaped){$null=Add-Missing $needs $own 'made methods that a class below may replace'}
-            }
+            if(($kind -band [Reflection.MethodAttributes]::Virtual) -ne 0 -and ($kind -band [Reflection.MethodAttributes]::Final) -eq 0){$needs.Open[$row]=$true}
         }
         return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x02000000 -bor $needs.Owners[$at]))
     }
@@ -51329,8 +51325,13 @@ function Add-StepNeed{
         return Add-HandleNeed $needs $own ([Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x02000000 -bor $holder))
     }
     if($name -ceq 'ldtoken'){return Add-Missing $needs $own 'types as values (ldtoken)'}
-    if($name -ceq 'ldftn' -or $name -ceq 'ldvirtftn'){return Add-Missing $needs $own 'delegates'}
-    if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return Add-Missing $needs $own 'pointers to methods'}
+    if($step.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){
+        [PscCliMemberOperand]$shape=[PscCliAcquisition]::MemberSignature((Get-Metadata $needs.From),(Get-Metadata $needs.From).GetStandaloneSignature([Reflection.Metadata.StandaloneSignatureHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).Signature)
+        if([int]$shape.CallingConvention.Kind -ne 0){$null=Add-Missing $needs $own 'code of another language'}
+        $null=Add-TypeNeed $needs $own $shape.Type
+        foreach($part in $shape.Parameters){$null=Add-TypeNeed $needs $own $part}
+        return 1
+    }
 
 
 
@@ -51410,10 +51411,8 @@ function Read-Needs{
             }
             if($higher -eq 0){
                 [string]$name=Get-NetReference $from $type.BaseType
-                if($name -ceq 'System.ValueType'){if(($type.Attributes -band [Reflection.TypeAttributes]::LayoutMask) -eq [Reflection.TypeAttributes]::ExplicitLayout){$null=Add-Missing $needs $needs.Types[$row] 'members that say where they stand (explicit layout)'}}
-                elseif($name -ceq 'System.MulticastDelegate'){$null=Add-Missing $needs $needs.Types[$row] 'delegates'}
-                elseif($name -ceq 'System.Enum'){foreach($field in $type.Fields){if(($field.Attributes -band [Reflection.FieldAttributes]::Static) -eq 0){$null=Add-TypeNeed $needs $needs.Types[$row] $field.Type}}}
-                elseif($name -cne 'System.Object'){$null=Add-Missing $needs $needs.Types[$row] $name}
+                if($name -ceq 'System.Enum'){foreach($field in $type.Fields){if(($field.Attributes -band [Reflection.FieldAttributes]::Static) -eq 0){$null=Add-TypeNeed $needs $needs.Types[$row] $field.Type}}}
+                elseif($name -cne 'System.Object' -and $name -cne 'System.ValueType'){$null=Add-Missing $needs $needs.Types[$row] $name}
             }
             $above=$higher
         }
