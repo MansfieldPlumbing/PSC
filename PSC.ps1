@@ -11964,6 +11964,10 @@ class PscNativeEncoding {
             if($op -in 'addsd','addss'){$out.Add(0x58)}elseif($op -eq 'sqrtsd'){$out.Add(0x51)}elseif($op -in 'mulsd','mulss'){$out.Add(0x59)}elseif($op -in 'subsd','subss'){$out.Add(0x5C)}elseif($op -in 'divsd','divss'){$out.Add(0x5E)}elseif($op -in 'cvtss2sd','cvtsd2ss'){$out.Add(0x5A)}else{$out.Add(0x2A)}
             $out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))
         }
+        elseif($op -eq 'movimm64'){
+            # Any long, in one instruction of ten bytes.
+            $out.AddRange([PscNativeEncoding]::X64Rex($true,0,$s.Dst,$false));$out.Add([byte](0xB8+($s.Dst -band 7)));for([int]$i=0;$i -lt 64;$i=$i+8){$out.Add([byte](($s.Imm -shr $i) -band 255L))}
+        }
         elseif($op -eq 'wide' -or $op -eq 'wide-mask'){
             # Sixteen bytes at once, between two registers that hold as many. The number says the instruction: its byte, the byte in front,
             # whether it is of the second table, and a byte behind. A shift by a number has its kind where others name a register.
@@ -47042,24 +47046,11 @@ function Get-Longer{
 }
 
 function Add-Constant{
-    # Any long, in the shortest of three forms.
+    # Any long, in the shorter of two forms.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$register,[long]$value)
     if($value -ge -2147483648L -and $value -le 2147483647L){return Add-Step $draft 'movimm64s' $register 0 $value 0 0}
-    [long]$high=$value -shr 32
-    [long]$low=($value -shl 32) -shr 32
-    # The low half extends its sign, so the high half is one more when that sign is set.
-    if($low -lt 0L){if($high -eq 2147483647L){$high=-2147483648L}else{$high=$high+1L}}
-    $null=Add-Step $draft 'push' 2 0 0L 0 0
-    $null=Add-Step $draft 'push' 1 0 0L 0 0
-    $null=Add-Step $draft 'movimm64s' 2 0 $high 0 0
-    $null=Add-Step $draft 'movimm32' 1 0 32L 0 0
-    $null=Add-Step $draft 'shl64-cl' 2 0 0L 0 0
-    $null=Add-Step $draft 'movimm64s' 11 0 $low 0 0
-    $null=Add-Step $draft 'add64' 11 2 0L 0 0
-    $null=Add-Step $draft 'pop' 1 0 0L 0 0
-    $null=Add-Step $draft 'pop' 2 0 0L 0 0
-    return Add-Step $draft 'mov64' $register 11 0L 0 0
+    return Add-Step $draft 'movimm64' $register 0 $value 0 0
 }
 
 function Find-Name{
@@ -57150,7 +57141,7 @@ function Get-Reach{
     # How a step uses its registers, by its name: one number for all steps that do it alike. See Get-Touched.
     [OutputType([int])]
     param([string]$op)
-    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return 3}
+    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'movimm64' -or $op -ceq 'xor32' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return 3}
     if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return 4}
     if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return 2}
     # Nothing: a label, what moves the stack, and a turn of other threads, which leaves every register as it was. See Add-Round.
@@ -58118,7 +58109,10 @@ function Get-Encoded{
         if($i -lt 8){$first=($first -shl 8) -bor [long][int]$op[$i]}else{$second=($second -shl 8) -bor [long][int]$op[$i]}
     }
     [long]$third=1L+[long]$step.Dst+([long]$step.Src -shl 8)+([long]$step.Reg -shl 16)+([long]$step.Base -shl 24)
-    [long]$mixed=$first -bxor ($first -shr 29) -bxor ($second -shl 7) -bxor ($third*40503L) -bxor ($step.Disp*31L) -bxor ($step.Imm*17L)
+    # Both halves of a long number count.
+    [long]$near=($step.Disp -bxor ($step.Disp -shr 32)) -band 4294967295L
+    [long]$number=($step.Imm -bxor ($step.Imm -shr 32)) -band 4294967295L
+    [long]$mixed=$first -bxor ($first -shr 29) -bxor ($second -shl 7) -bxor ($third*40503L) -bxor ($near*31L) -bxor ($number*17L)
     [int]$at=8*[int](($mixed -bxor ($mixed -shr 11)) -band 2047L)
     [long[]]$table=$shell.Encoded
     if($table[$at] -eq $first -and $table[$at+1] -eq $second -and $table[$at+2] -eq $third -and $table[$at+3] -eq $step.Disp -and $table[$at+4] -eq $step.Imm){return $at}
