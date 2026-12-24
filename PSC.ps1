@@ -8534,10 +8534,11 @@ $named=$packets::Group($catalog,(ConvertTo-Step @(@{Op='vmpy-h-rnd-sat';d=10;s=6
 $place=-1;$phase=-1;$adds=-1;$packet=0;foreach($x in $named){$text=$catalog.All[$x.Op].Name;if($text -ceq 'phase-pack'){$phase=$packet}elseif($text -ceq 'add'){$adds=$packet};if($x.Pack -eq 0){$packet++}}
 Assert-Hexagon ($adds -ge $phase) 'a register that only the text of an instruction names is read there'
 # Six operations of 16-bit sums stand alone unless group 2 is asked for, and then share a packet with two others that they do not touch.
+function Get-PacketCount([object[]]$Steps){[int]$count=0;foreach($one in $Steps){if($one.Pack -eq 0){$count++}};$count}
 $six=@(@{Op='vsub-w';d=8;s=1;t=2},@{Op='vmin-h';d=8;s=1;t=2},@{Op='vmax-h';d=8;s=1;t=2},@{Op='vasr-hv';d=8;s=1;t=2},@{Op='vmpy-acc-ww-h-h';d=8;s=1;t=2},@{Op='vmpy-acc-ww-h-r';d=8;s=1;t=2})
 foreach($one in $six){
     $steps=ConvertTo-Step @(@{Op='vand';d=20;s=3;t=4},$one,@{Op='vxor';d=21;s=3;t=4})
-    $alone=@($packets::Group($catalog,$steps,$option::Create(4,1,$false))|Where-Object{$_.Pack -eq 0}).Count;$shared=@($packets::Group($catalog,$steps,$option::Create(4,3,$false))|Where-Object{$_.Pack -eq 0}).Count
+    $alone=Get-PacketCount ($packets::Group($catalog,$steps,$option::Create(4,1,$false)));$shared=Get-PacketCount ($packets::Group($catalog,$steps,$option::Create(4,3,$false)))
     if($alone -ne 3 -or $shared -ne 1){throw "FAIL $($one.Op) makes $alone packets without group 2 and $shared with it"}
 }
 'PASS six more vector operations share packets, and only where group 2 is asked for'
