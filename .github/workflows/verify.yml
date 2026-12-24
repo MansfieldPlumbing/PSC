@@ -1772,6 +1772,162 @@ jobs:
           said="$(cd self; ./runspace < net/enums.ps1 | sed 's/^\(PSC> \)*//; /^Enums\.[A-Za-z+]* [{:] /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/enums.ps1')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 96
+          # Behind object stands a number, a text, an array or an object, and says itself what it is: box, unbox, is and as in C#,
+          # and PowerShell's own casts.
+          cat > self/net/boxes.cs <<'CS'
+          namespace Boxes {
+              public enum Kind { None, Some, Many = 9 }
+              public class Animal { public int Legs = 4; public virtual string Say() { return "..."; } public override string ToString() { return "animal " + Say(); } }
+              public class Dog : Animal { public string Name = "Rex"; public override string Say() { return "woof"; } }
+              public class Bird : Animal { public Bird() { Legs = 2; } public int Wings = 2; }
+              public class Stone { public long Weight = 7; }
+              public class Bag {
+                  object[] items = new object[8]; int count; public object Last; public static object Shared = 5;
+                  public int Add(object o) { items[count] = o; Last = o; return ++count; }
+                  public object Get(int i) { return items[i]; }
+                  public int Count { get { return count; } }
+                  public int Sum() { int s = 0; for (int i = 0; i < count; i++) if (items[i] is int) s += (int)items[i]; return s; }
+                  public int Legs() { int s = 0; for (int i = 0; i < count; i++) { Animal a = items[i] as Animal; if (a != null) s += a.Legs; } return s; }
+                  public string Texts() { string s = ""; for (int i = 0; i < count; i++) { string t = items[i] as string; if (t != null) s += t + ";"; } return s; }
+                  public static string What(object o) {
+                      if (o == null) return "nothing"; if (o is int) return "int"; if (o is long) return "long"; if (o is double) return "double"; if (o is bool) return "bool"; if (o is char) return "char"; if (o is byte) return "byte"; if (o is ulong) return "ulong"; if (o is uint) return "uint"; if (o is ushort) return "ushort";
+                      if (o is string) return "string"; if (o is Kind) return "kind"; if (o is Dog) return "dog"; if (o is Animal) return "animal"; if (o is int[]) return "ints"; if (o is long[]) return "longs"; if (o is string[]) return "strings"; if (o is byte[]) return "bytes"; return "other"; }
+                  public static object Make(int i) { switch (i) { case 0: return 42; case 1: return 1.5; case 2: return "text"; case 3: return true; case 4: return 'x'; case 5: return new Dog(); case 6: return Kind.Many; case 7: return 9000000000L; case 8: return new int[] { 1, 2, 3 }; case 9: return (byte)7; case 10: return ulong.MaxValue; case 11: return new Stone(); case 12: return new string[] { "a", "b" }; case 13: return (Kind)5; default: return null; } }
+                  public static int Int(object o) { return (int)o; } public static long Long(object o) { return (long)o; } public static string Str(object o) { return (string)o; } public static Dog Pet(object o) { return (Dog)o; } public static Animal Any(object o) { return (Animal)o; } public static Kind K(object o) { return (Kind)o; } public static int[] Ints(object o) { return (int[])o; }
+                  public static Animal Zoo(int i) { if (i == 0) return new Dog(); if (i == 1) return new Bird(); return new Animal(); }
+                  public static string Dogs(Animal a) { Dog d = a as Dog; return d == null ? "no dog" : d.Name; }
+                  public static object Same(object o) { return o; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/boxes.cs) -OutputAssembly self/net/Boxes.dll -OutputType Library"
+          cat > self/net/boxes.ps1 <<'PS'
+          Add-Type -Path 'net/Boxes.dll'
+          $b=[Boxes.Bag]::new()
+          [Boxes.Bag]::What(5)
+          [Boxes.Bag]::What(7000000000)
+          [Boxes.Bag]::What(1.5)
+          [Boxes.Bag]::What($true)
+          [Boxes.Bag]::What('txt')
+          [Boxes.Bag]::What([char]'x')
+          [Boxes.Bag]::What([byte]200)
+          [Boxes.Bag]::What([ulong]5)
+          [Boxes.Bag]::What([uint]6)
+          [Boxes.Bag]::What([ushort]7)
+          [Boxes.Bag]::What([Boxes.Kind]::Some)
+          [Boxes.Bag]::What($null)
+          [Boxes.Bag]::What([Boxes.Dog]::new())
+          [Boxes.Bag]::What([Boxes.Bird]::new())
+          [Boxes.Bag]::What([Boxes.Stone]::new())
+          [Boxes.Bag]::What([int[]]@(1,2))
+          [Boxes.Bag]::What([long[]]@(1,2))
+          [Boxes.Bag]::What([string[]]@('a','b'))
+          [Boxes.Bag]::What([byte[]]@(1,2))
+          [Boxes.Bag]::Make(0)
+          [Boxes.Bag]::Make(1)
+          [Boxes.Bag]::Make(2)
+          [Boxes.Bag]::Make(3)
+          [Boxes.Bag]::Make(4)
+          [Boxes.Bag]::Make(6)
+          [Boxes.Bag]::Make(7)
+          [Boxes.Bag]::Make(8)
+          [Boxes.Bag]::Make(9)
+          [Boxes.Bag]::Make(10)
+          [Boxes.Bag]::Make(12)
+          [Boxes.Bag]::Make(13)
+          [Boxes.Bag]::Make(14)
+          $b.Add(5)
+          $b.Add('five')
+          $b.Add([Boxes.Dog]::new())
+          $b.Add([Boxes.Bird]::new())
+          $b.Add(2.5)
+          $b.Add([Boxes.Kind]::Many)
+          $b.Add(37)
+          $b.Sum()
+          $b.Legs()
+          $b.Texts()
+          $b.Count
+          $b.Get(0)
+          $b.Get(1)
+          $b.Get(4)
+          $b.Get(5)
+          $b.Last
+          "$($b.Last)"
+          $x=$b.Get(0)
+          $x+1
+          $x=$b.Get(1)
+          $x+'!'
+          $d=$b.Get(2)
+          $d.Name
+          $d.Say()
+          $d.Legs
+          "$d"
+          $k=$b.Get(5)
+          $k -eq 'Many'
+          $x=$b.Get(4)
+          $x*2
+          $i=[Boxes.Bag]::Make(8)
+          $i.Length
+          $i[2]
+          $i[1]=20
+          $i[1]
+          $s=[Boxes.Bag]::Make(12)
+          $s[1]
+          [Boxes.Bag]::Shared
+          [Boxes.Bag]::Shared='new'
+          [Boxes.Bag]::Shared
+          [Boxes.Bag]::Shared=1.25
+          [Boxes.Bag]::Shared
+          [Boxes.Bag]::Int(5)
+          [Boxes.Bag]::Str("a")
+          [Boxes.Bag]::Str($null)
+          [Boxes.Bag]::Pet([Boxes.Dog]::new()).Name
+          [Boxes.Bag]::Any([Boxes.Dog]::new()).Say()
+          [Boxes.Bag]::K([Boxes.Kind]::Many)
+          [Boxes.Bag]::Ints([int[]]@(4,5))[1]
+          [Boxes.Bag]::Long([long]4)
+          $z=[Boxes.Bag]::Zoo(0)
+          $z.Name
+          $z=[Boxes.Bag]::Zoo(1)
+          $z.Wings
+          $z.Say()
+          "$z"
+          [Boxes.Bag]::Dogs([Boxes.Bag]::Zoo(0))
+          [Boxes.Bag]::Dogs([Boxes.Bag]::Zoo(1))
+          [object]$o=5
+          $o
+          [int]$o
+          "<$o>"
+          $o='abc'
+          $o
+          $o=[Boxes.Dog]::new()
+          "$o"
+          $o=$null
+          [Boxes.Bag]::What($o)
+          $o=3.5
+          [int]$o
+          [bool]$o
+          $o=0
+          if($o){1}else{2}
+          $o=[Boxes.Kind]::Some
+          [int]$o
+          "$o"
+          $o=''
+          if($o){1}else{2}
+          [int][Boxes.Bag]::Make(1)
+          [long][Boxes.Bag]::Make(0)
+          [string][Boxes.Bag]::Make(3)
+          [int][Boxes.Bag]::Make(4)
+          [double][Boxes.Bag]::Make(7)
+          [Boxes.Kind][Boxes.Bag]::Same(9)
+          'text' -eq [Boxes.Bag]::Make(2)
+          "$([Boxes.Bag]::Make(6))"
+          $b.Last=[Boxes.Stone]::new()
+          [Boxes.Bag]::What($b.Last)
+          PS
+          said="$(cd self; ./runspace < net/boxes.ps1 | sed 's/^\(PSC> \)*//; /^Boxes\.[A-Za-z+]* [{:] /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/boxes.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 100
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
