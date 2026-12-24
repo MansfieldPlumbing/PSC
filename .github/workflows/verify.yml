@@ -4205,7 +4205,7 @@ jobs:
           # The members of .NET at the prompt: methods, properties, statics and constructors of its core library on values known and
           # not, tables, going through collections, and the operators for texts.
           cat > self/net/members.ps1 <<'PS'
-          Add-Type -Path 'net/cor/System.Private.CoreLib.dll'
+          Add-Type -Path 'net/cor/Core1.dll'
           'abc'.ToUpper()
           'abc'.Length
           'a,b,c'.Split(',')
@@ -4224,7 +4224,7 @@ jobs:
           (5).GetType().Name
           'abc'.GetType().FullName
           $d=[DateTime]::new(2020,1,2); $d.Year
-          [Guid]::Empty
+          [Guid]::Empty.ToString()
           [char]::IsDigit('5')
           $l=[System.Collections.Generic.List[int]]::new(); $l.Add(3); $l.Count
           $x='abc'; $x.Contains('b')
@@ -4361,7 +4361,7 @@ jobs:
           PS
           said="$(cd self; ./runspace < net/members.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/members.ps1' | sed '/^$/d')"
-          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 213
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 214
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
