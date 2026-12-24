@@ -178,6 +178,8 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | Dex | — |
 | Sha256 | — |
 | Rsa | Sha256 |
+| Settings | — |
+| SettingsReader | Settings |
 | Adb | — |
 
 <details>
