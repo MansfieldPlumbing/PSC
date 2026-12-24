@@ -5,10 +5,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$image = (Resolve-Path -LiteralPath (Join-Path $RuntimeDirectory DiscoveryMechanisms.dll)).Path
+$image = (Resolve-Path -LiteralPath (Join-Path $RuntimeDirectory Discovery.dll)).Path
 $assembly = [Reflection.Assembly]::LoadFrom($image)
 if (![object]::ReferenceEquals($assembly,[InquiryOrigin].Assembly) -or $assembly.Location -ne $image) {
-    throw 'DiscoveryMechanisms was loaded from a different runtime'
+    throw 'Discovery was loaded from a different runtime'
 }
 
 $recording = [InquiryOrigin]::new()

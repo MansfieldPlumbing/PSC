@@ -101,7 +101,7 @@ try {
         'PASS fresh typed graph, original payloads, scope, common source, competing estimates, supersession and expired lease'
 
         # Use the restored instances themselves as sampling units and witnesses.
-        $null = [Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory DiscoveryMechanisms.dll))
+        $null = [Reflection.Assembly]::LoadFrom((Join-Path $RuntimeDirectory Discovery.dll))
         $source = [InquiryOrigin]::new()
         $source.Source = $early.Scope
         $expected = [InquiryAxis]::new()
