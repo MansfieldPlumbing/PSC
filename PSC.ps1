@@ -12719,6 +12719,88 @@ class ScriptTree{
     # Something in it is not known here.
     [bool]$Strange
 }
+class TypeScriptType{
+    # What a text of TypeScript says that a value is: number, boolean, string, null, void, array or shape. Nothing says whether null
+    # may stand there too.
+    [string]$Form
+    [int]$Shape
+    [TypeScriptType]$Element
+    [bool]$Nothing
+    # The class that has the shape, for a value that is compiled. Two values of one shape may be of two classes.
+    [ScriptTypeReference]$Class
+}
+
+class TypeScriptShape{
+    # A class, an interface or an object type of TypeScript: names, and what stands under each. It is no class of .NET and becomes
+    # none. Any class with these members has the shape.
+    [string]$Name
+    [string[]]$Members
+    [TypeScriptType[]]$Types
+    [int]$Count
+}
+
+class TypeScriptFunction{
+    [string]$Name
+    # Where its parameters begin and where its body does, as tokens.
+    [int]$At
+    [int]$Body
+    [string[]]$Parameters
+    [TypeScriptType[]]$Types
+    # The token where the value begins that a parameter has when it is left out, or -1.
+    [int[]]$Defaults
+    [TypeScriptType]$Result
+    # What it asks of the shapes that it is given: four numbers each, the shape, the member, whether it reads it and whether it writes it.
+    [Collections.Generic.List[int]]$Needs
+    [string]$Fault
+    # Its code for each class that had the shape so far: the numbers of the classes, and the function.
+    [Collections.Generic.List[string]]$Keys
+    [Collections.Generic.List[int]]$Places
+    # And what each gives, with its class.
+    [Collections.Generic.List[TypeScriptType]]$Gives
+    # Whether it is being read, for one that calls itself.
+    [bool]$Open
+}
+
+class TypeScriptText{
+    # A file of TypeScript that came in. Form of a token: 0 the end, 1 a word, 2 a number, 3 a text, 4 a mark.
+    [string]$Path
+    [string]$Text
+    [string[]]$Words
+    [int[]]$Form
+    [int[]]$From
+    [int[]]$Size
+    [int]$Count
+    [int]$At
+    [string]$Fault
+    [int]$FaultAt
+    [int]$FaultSize
+    [Collections.Generic.List[TypeScriptShape]]$Shapes
+    [Collections.Generic.List[TypeScriptFunction]]$Functions
+}
+
+class TypeScriptPass{
+    # One reading of a body. Without classes it only finds out what the function asks for. With them it makes constructs of a script,
+    # which are compiled like any other.
+    [TypeScriptText]$Text
+    [ScriptShell]$Shell
+    [TypeScriptFunction]$Function
+    # For each parameter the class of its value, or of the elements of an array. Nothing at all when this only finds out what is asked.
+    [ScriptTypeReference[]]$Classes
+    # What it returned first, with its class.
+    [TypeScriptType]$Gives
+    # The variables: a name of TypeScript, the name here, which no other has, the type, and whether it may change.
+    [Collections.Generic.List[string]]$Names
+    [Collections.Generic.List[string]]$Own
+    [Collections.Generic.List[TypeScriptType]]$Types
+    [Collections.Generic.List[bool]]$Changes
+    [int]$Made
+    # What the last value was.
+    [TypeScriptType]$Type
+    # Inside of a function in an argument: where its own variables begin, and which of the others it uses.
+    [int]$Floor
+    [Collections.Generic.List[int]]$Taken
+    [int]$Loops
+}
 class ScriptLoose{
     # What stands behind [object] while an operator looks at it: a number with its bits, a text, or neither.
     static [ScriptShell]$Shell
@@ -12771,6 +12853,8 @@ class ScriptLoose{
     static [Collections.Generic.Dictionary[string,long]]$Copies
     # Where a method that asks the runtime puts what it is given, and finds the answer.
     static [long]$Asks
+    # The texts of TypeScript that came in.
+    static [Collections.Generic.List[TypeScriptText]]$Scripts
     # The kind of number, the kind of a text, NoReferent for nothing, or Source for whatever else.
     [ScriptTypeReferenceKind]$Kind
     [long]$Bits
@@ -13120,6 +13204,13 @@ class ScriptShell{
     [int]$FullEntry
     # What the last method that was compiled stopped at.
     [string]$Refused
+    # How many functions of TypeScript were compiled, which gives each a name of its own.
+    [int]$Scripts
+    # Whether there are any, and the call of one that Invoke-Opener is asked to compile, with the type of its answer.
+    [bool]$HasScripts
+    [ScriptDraft]$AskDraft
+    [ScriptNode]$AskNode
+    [ScriptTypeReference]$AskType
     # How deep the stack goes below the front of a library or a program.
     [int]$Room
     [int]$Used
@@ -52120,6 +52211,1662 @@ function Set-Flags{
     }
     return 1
 }
+function New-TypeScriptType{
+    [OutputType([TypeScriptType])]
+    param([string]$form)
+    [TypeScriptType]$type=[TypeScriptType]::new()
+    $type.Form=$form;$type.Shape=-1
+    return $type
+}
+
+function Set-TypeScriptFault{
+    # Reading stops here. The answer is nothing.
+    [OutputType([ScriptNode])]
+    param([TypeScriptText]$from,[string]$message)
+    if($from.Fault.Length -eq 0){$from.Fault=$message;$from.FaultAt=$from.From[$from.At];$from.FaultSize=$from.Size[$from.At]}
+    return $null
+}
+
+function Get-MarkSize{
+    # How many letters the mark takes that begins here: the longest one that TypeScript has.
+    [OutputType([int])]
+    param([string]$text,[int]$at)
+    if($at+3 -le $text.Length){[string]$three=Get-Part $text $at 3;foreach($mark in '===','!==','...','**=','<<=','>>=','&&=','||=','??='){if($three -ceq $mark){return 3}}}
+    if($at+2 -gt $text.Length){return 1}
+    [string]$two=Get-Part $text $at 2
+    foreach($mark in '=>','==','!=','<=','>=','&&','||','??','?.','++','--','+=','-=','*=','/=','%=','**'){if($two -ceq $mark){return 2}}
+    return 1
+}
+
+function Test-WordUnit{
+    # Whether a letter belongs to a word: a to z, a digit, _, $ and everything beyond ASCII.
+    [OutputType([bool])]
+    param([int]$unit)
+    if($unit -ge 128){return $true}
+    [int]$small=$unit -bor 32
+    return ($small -ge 97 -and $small -le 122) -or ($unit -ge 48 -and $unit -le 57) -or $unit -eq 95 -or $unit -eq 36
+}
+
+function Open-TypeScript{
+    # The words and marks of a text. What stands between tags of TSX is read the same way and only matters where something names it.
+    [OutputType([TypeScriptText])]
+    param([string]$path,[string]$text)
+    [TypeScriptText]$from=[TypeScriptText]::new()
+    $from.Path=$path;$from.Text=$text;$from.Fault=''
+    $from.Words=[string[]]::new(256);$from.Form=[int[]]::new(256);$from.From=[int[]]::new(256);$from.Size=[int[]]::new(256)
+    $from.Shapes=[Collections.Generic.List[TypeScriptShape]]::new();$from.Functions=[Collections.Generic.List[TypeScriptFunction]]::new()
+    [int]$at=0
+    [int]$count=0
+    while($true){
+        while($at -lt $text.Length){if([int]$text[$at] -gt 32 -and [int]$text[$at] -ne 65279){break};$at++}
+        [int]$unit=Get-Unit $text $at
+        [int]$after=Get-Unit $text ($at+1)
+        if($unit -eq 47 -and $after -eq 47){while($at -lt $text.Length -and (Get-Unit $text $at) -ne 10){$at++};continue}
+        if($unit -eq 47 -and $after -eq 42){
+            $at=$at+2
+            while($at -lt $text.Length -and -not ((Get-Unit $text $at) -eq 42 -and (Get-Unit $text ($at+1)) -eq 47)){$at++}
+            $at=$at+2
+            continue
+        }
+        if($count -eq $from.Form.Length){
+            [string[]]$words=[string[]]::new(2*$count)
+            for([int]$i=0;$i -lt $count;$i++){$words[$i]=$from.Words[$i]}
+            $from.Words=$words;$from.Form=Get-Longer $from.Form;$from.From=Get-Longer $from.From;$from.Size=Get-Longer $from.Size
+        }
+        [int]$form=0
+        [int]$end=$at
+        if($at -ge $text.Length){$at=$text.Length;$end=$at}
+        elseif(($unit -ge 48 -and $unit -le 57) -or ($unit -eq 46 -and $after -ge 48 -and $after -le 57)){
+            # 1, 0.5, .5, 1e3 and 1e-3.
+            $form=2
+            while((Test-WordUnit (Get-Unit $text $end)) -or (Get-Unit $text $end) -eq 46 -or ((Get-Unit $text $end) -in 43,45 -and ((Get-Unit $text ($end-1)) -bor 32) -eq 101)){$end++}
+        }
+        elseif(Test-WordUnit $unit){$form=1;while(Test-WordUnit (Get-Unit $text $end)){$end++}}
+        elseif($unit -eq 39 -or $unit -eq 34 -or $unit -eq 96){
+            $end=$at+1
+            while($end -lt $text.Length -and (Get-Unit $text $end) -ne $unit -and ($unit -eq 96 -or (Get-Unit $text $end) -ne 10)){if((Get-Unit $text $end) -eq 92){$end++};$end++}
+            # One that never ends is a letter in the text of a page.
+            if((Get-Unit $text $end) -eq $unit){$form=3;$end++}else{$form=4;$end=$at+1}
+        }
+        else{$form=4;$end=$at+(Get-MarkSize $text $at)}
+        $from.Form[$count]=$form;$from.From[$count]=$at;$from.Size[$count]=$end-$at;$from.Words[$count]=Get-Part $text $at ($end-$at)
+        $count++
+        if($form -eq 0){break}
+        $at=$end
+    }
+    $from.Count=$count
+    return $from
+}
+
+function Test-Here{
+    # Whether this word or mark stands here.
+    [OutputType([bool])]
+    param([TypeScriptText]$from,[string]$word)
+    return $from.Form[$from.At] -ne 3 -and $from.Words[$from.At] -ceq $word
+}
+
+function Read-Here{
+    # Go on behind this word or mark, or say that it belongs here.
+    [OutputType([bool])]
+    param([TypeScriptText]$from,[string]$word)
+    if($from.Fault.Length -ne 0){return $false}
+    if(-not (Test-Here $from $word)){$null=Set-TypeScriptFault $from ('Here belongs '+$word);return $false}
+    $from.At=$from.At+1
+    return $true
+}
+
+function Find-Behind{
+    # The token behind the bracket that closes the one here.
+    [OutputType([int])]
+    param([TypeScriptText]$from,[int]$at)
+    [int]$depth=0
+    for([int]$i=$at;$i -lt $from.Count;$i++){
+        if($from.Form[$i] -ne 4){continue}
+        [int]$unit=[int]$from.Words[$i][0]
+        if($unit -eq 40 -or $unit -eq 91 -or $unit -eq 123){$depth++}
+        if($unit -eq 41 -or $unit -eq 93 -or $unit -eq 125){$depth--;if($depth -eq 0){return $i+1}}
+    }
+    return $from.Count-1
+}
+
+function Find-TypeScriptShape{
+    # The place of the shape of this name. It is read when something names it first.
+    [OutputType([int])]
+    param([TypeScriptText]$from,[string]$name)
+    for([int]$i=0;$i -lt $from.Shapes.Count;$i++){if($from.Shapes[$i].Name -ceq $name){return $i}}
+    for([int]$i=0;$i -lt $from.Count-2;$i++){
+        if($from.Form[$i] -ne 1 -or $from.Form[$i+1] -ne 1 -or -not ($from.Words[$i+1] -ceq $name)){continue}
+        [string]$word=$from.Words[$i]
+        if(-not ($word -ceq 'class' -or $word -ceq 'interface' -or $word -ceq 'type')){continue}
+        [int]$open=$i+2
+        if($word -ceq 'type' -and $from.Words[$open] -ceq '='){$open++}
+        if(-not ($from.Words[$open] -ceq '{')){continue}
+        return Read-TypeScriptShape $from $name $open
+    }
+    return -1
+}
+
+function Read-TypeScriptShape{
+    # { x: number; id?: string; method(): void } from its bracket on. Methods are passed over: only members with a type are asked for.
+    [OutputType([int])]
+    param([TypeScriptText]$from,[string]$name,[int]$open)
+    [int]$back=$from.At
+    [int]$end=(Find-Behind $from $open)-1
+    [TypeScriptShape]$shape=[TypeScriptShape]::new()
+    $shape.Name=$name;$shape.Members=[string[]]::new(256);$shape.Types=[TypeScriptType[]]::new(256)
+    [int]$place=$from.Shapes.Count
+    $from.Shapes.Add($shape)
+    $from.At=$open+1
+    while($from.At -lt $end -and $from.Fault.Length -eq 0){
+        while($from.Words[$from.At] -cin 'public','private','protected','readonly','declare',';',','){$from.At=$from.At+1}
+        if($from.At -ge $end){break}
+        [string]$word=$from.Words[$from.At]
+        [bool]$plain=$from.Form[$from.At] -eq 1 -and $shape.Count -lt 256
+        $from.At=$from.At+1
+        [bool]$may=Test-Here $from '?'
+        if($may -or (Test-Here $from '!')){$from.At=$from.At+1}
+        if($plain -and (Test-Here $from ':')){
+            $from.At=$from.At+1
+            $shape.Members[$shape.Count]=$word
+            [TypeScriptType]$type=Read-TypeScriptType $from
+            if($from.Fault.Length -ne 0){
+                # A member of a type that is not known here only matters when something asks for it.
+                $from.Fault='';$type=New-TypeScriptType 'unknown'
+            }
+            if($may){$type.Nothing=$true}
+            $shape.Types[$shape.Count]=$type
+            $shape.Count=$shape.Count+1
+        }
+        # On to the next member: the value that this one begins with, or the body of a method.
+        while($from.At -lt $end){
+            [string]$mark=$from.Words[$from.At]
+            if($from.Form[$from.At] -eq 4 -and ($mark -ceq '{' -or $mark -ceq '(' -or $mark -ceq '[')){
+                $from.At=Find-Behind $from $from.At
+                if($mark -ceq '{'){break}
+                continue
+            }
+            if($from.Form[$from.At] -eq 4 -and ($mark -ceq ';' -or $mark -ceq ',')){break}
+            $from.At=$from.At+1
+        }
+    }
+    $from.At=$back
+    return $place
+}
+
+function Read-TypeScriptType{
+    # number, boolean, string, a shape, any of them with [] behind it, and | null.
+    [OutputType([TypeScriptType])]
+    param([TypeScriptText]$from)
+    [TypeScriptType]$type=$null
+    [bool]$nothing=$false
+    while($from.Fault.Length -eq 0){
+        [TypeScriptType]$one=$null
+        [string]$word=$from.Words[$from.At]
+        if($from.Form[$from.At] -eq 1){
+            if($word -cin 'boolean','string','void'){$one=New-TypeScriptType $word;$from.At=$from.At+1}
+            elseif((':'+$word) -ceq ':number'){$one=New-TypeScriptType 'Number';$from.At=$from.At+1}
+            elseif($word -ceq 'null' -or $word -ceq 'undefined'){$nothing=$true;$from.At=$from.At+1}
+            elseif($word -ceq 'Array' -and $from.Words[$from.At+1] -ceq '<'){
+                $from.At=$from.At+2
+                $one=New-TypeScriptType 'array'
+                $one.Element=Read-TypeScriptType $from
+                $null=Read-Here $from '>'
+            }
+            else{
+                [int]$shape=Find-TypeScriptShape $from $word
+                if($shape -lt 0){$null=Set-TypeScriptFault $from ('The type '+$word+' is not known here.');return $null}
+                $one=New-TypeScriptType 'shape';$one.Shape=$shape
+                $from.At=$from.At+1
+                if(Test-Here $from '<'){$null=Set-TypeScriptFault $from 'A type with types of its own is not ready yet.';return $null}
+            }
+        }
+        elseif($word -ceq '('){$from.At=$from.At+1;$one=Read-TypeScriptType $from;$null=Read-Here $from ')'}
+        elseif($word -ceq '{'){
+            $one=New-TypeScriptType 'shape'
+            [int]$open=$from.At
+            $one.Shape=Read-TypeScriptShape $from ('{'+(Get-NumberText ([long]$open))+'}') $open
+            $from.At=Find-Behind $from $open
+        }
+        else{$null=Set-TypeScriptFault $from 'This type is not ready yet.';return $null}
+        while($from.Fault.Length -eq 0 -and $null -ne $one -and (Test-Here $from '[') -and $from.Words[$from.At+1] -ceq ']'){
+            [TypeScriptType]$many=New-TypeScriptType 'array'
+            $many.Element=$one;$one=$many
+            $from.At=$from.At+2
+        }
+        if($null -ne $one){
+            if($null -ne $type){$null=Set-TypeScriptFault $from 'One of several types is not ready yet, but for one and null.';return $null}
+            $type=$one
+        }
+        if(-not (Test-Here $from '|')){break}
+        $from.At=$from.At+1
+    }
+    if($from.Fault.Length -ne 0){return $null}
+    if($null -eq $type){$type=New-TypeScriptType 'null'}
+    if($nothing){
+        # The same type may stand elsewhere without null.
+        [TypeScriptType]$own=New-TypeScriptType $type.Form
+        $own.Shape=$type.Shape;$own.Element=$type.Element;$own.Nothing=$true
+        return $own
+    }
+    return $type
+}
+
+function Get-TypeScriptWord{
+    # A type as TypeScript writes it.
+    [OutputType([string])]
+    param([TypeScriptText]$from,[TypeScriptType]$type)
+    [string]$word=$type.Form
+    if($type.Form -ceq 'Number'){$word=Get-Part ':number' 1 6}
+    if($type.Form -ceq 'array'){$word=(Get-TypeScriptWord $from $type.Element)+'[]'}
+    if($type.Form -ceq 'shape'){$word=$from.Shapes[$type.Shape].Name;if([int]$word[0] -eq 123){$word='{ }'}}
+    if($type.Nothing -and -not ($type.Form -ceq 'null')){$word=$word+' | null'}
+    return $word
+}
+
+function Test-SameTypeScript{
+    # Whether a value of the second type may stand where the first one is asked for.
+    [OutputType([bool])]
+    param([TypeScriptType]$to,[TypeScriptType]$value)
+    if($value.Form -ceq 'null'){return $to.Nothing -or $to.Form -ceq 'null'}
+    if($value.Nothing -and -not $to.Nothing){return $false}
+    if(-not ($to.Form -ceq $value.Form)){return $false}
+    if($to.Form -ceq 'shape'){return $to.Shape -eq $value.Shape -and ($null -eq $to.Class -or $null -eq $value.Class -or (Test-SameType $to.Class $value.Class))}
+    if($to.Form -ceq 'array'){return (Test-SameTypeScript $to.Element $value.Element) -and (Test-SameTypeScript $value.Element $to.Element)}
+    return $true
+}
+
+function Get-TypeScriptReference{
+    # The type that a value has here. A shape is the class that has it.
+    [OutputType([ScriptTypeReference])]
+    param([TypeScriptType]$type)
+    if($type.Form -ceq 'Number'){return New-Type ([ScriptTypeReferenceKind]::F64)}
+    if($type.Form -ceq 'boolean'){return New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($type.Form -ceq 'string'){return New-Type ([ScriptTypeReferenceKind]::Text)}
+    if($type.Form -ceq 'void'){return New-Type ([ScriptTypeReferenceKind]::NoValue)}
+    if($type.Form -ceq 'array'){[ScriptTypeReference]$element=Get-TypeScriptReference $type.Element;if($null -eq $element){return $null};return New-ListType $element}
+    return $type.Class
+}
+
+function Join-TypeScriptClass{
+    # The same type, for a value of this class.
+    [OutputType([TypeScriptType])]
+    param([TypeScriptType]$type,[ScriptTypeReference]$class)
+    if(-not ($type.Form -cin 'shape','array') -or $null -eq $class){return $type}
+    [TypeScriptType]$own=New-TypeScriptType $type.Form
+    $own.Shape=$type.Shape;$own.Nothing=$type.Nothing
+    if($type.Form -ceq 'shape'){$own.Class=$class}else{$own.Element=Join-TypeScriptClass $type.Element $class}
+    return $own
+}
+
+function Get-TypeScriptInner{
+    # The shape in an array, or in an array of them, or the type itself.
+    [OutputType([TypeScriptType])]
+    param([TypeScriptType]$type)
+    while($type.Form -ceq 'array'){$type=$type.Element}
+    return $type
+}
+
+function New-Piece{
+    # A construct for the place that is being read.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[string]$form,[int]$token)
+    [TypeScriptText]$from=$pass.Text
+    [int]$last=$from.At-1
+    if($last -lt $token){$last=$token}
+    return New-Node $form $from.From[$token] ($from.From[$last]+$from.Size[$last]-$from.From[$token])
+}
+
+function New-Whole{
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[int]$value)
+    [ScriptNode]$node=New-Node 'Number' $near.From $near.Size
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::I32);$node.Value=[long]$value
+    return $node
+}
+
+function New-Real{
+    # A number of TypeScript, by its bits.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[long]$bits)
+    [ScriptNode]$node=New-Node 'Number' $near.From $near.Size
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::F64);$node.Value=$bits
+    return $node
+}
+
+function New-Truth{
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[bool]$value)
+    [ScriptNode]$node=New-Node 'Number' $near.From $near.Size
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::Bool)
+    if($value){$node.Value=1L}
+    return $node
+}
+
+function New-Use{
+    # The value of a variable.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name)
+    [ScriptNode]$node=New-Node 'Variable' $near.From $near.Size
+    $node.Name=$name
+    return $node
+}
+
+function New-Both{
+    # An operator between two values.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[ScriptNode]$left,[ScriptNode]$right)
+    [ScriptNode]$node=New-Node 'Binary' $near.From $near.Size
+    $node.Name=$name;$node.First=$left;$node.Second=$right
+    return $node
+}
+
+function New-Store{
+    # Give a variable a value.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[ScriptNode]$value,[ScriptTypeReference]$type)
+    [ScriptNode]$node=New-Node 'Assign' $near.From $near.Size
+    $node.Name=$name;$node.First=$value;$node.Type=$type
+    return $node
+}
+
+function New-Step{
+    # Add one to a whole number.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name)
+    return New-Store $near $name (New-Both $near 'add' (New-Use $near $name) (New-Whole $near 1)) $null
+}
+
+function New-Part{
+    # An element of an array that a variable holds, at the whole number that another one holds.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[string]$at)
+    [ScriptNode]$node=New-Node 'Index' $near.From $near.Size
+    $node.First=New-Use $near $name;$node.Second=New-Use $near $at
+    return $node
+}
+
+function New-Size{
+    # How many elements the array has that a variable holds.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name)
+    [ScriptNode]$node=New-Node 'Member' $near.From $near.Size
+    $node.Name='Length';$node.First=New-Use $near $name
+    return $node
+}
+
+function New-Loop{
+    # Repeat while this holds. The step comes after each round, also after a continue.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptNode]$holds,[ScriptNode]$step,[ScriptNode]$body)
+    [ScriptNode]$node=New-Node 'For' $near.From $near.Size
+    $node.Second=$holds;$node.Third=$step;$node.Fourth=$body
+    return $node
+}
+
+function New-When{
+    # One block or the other.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptNode]$holds,[ScriptNode]$yes,[ScriptNode]$no)
+    [ScriptNode]$node=New-Node 'If' $near.From $near.Size
+    $node.First=$holds;$node.Second=$yes;$node.Third=$no
+    if($null -eq $yes){$node.Second=New-Node 'Nothing' $near.From 0}
+    return $node
+}
+
+function New-Answer{
+    # Return this. An array goes as a whole.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptNode]$value,[bool]$whole)
+    [ScriptNode]$node=New-Node 'GiveBack' $near.From $near.Size
+    $node.First=$value
+    if($whole){$node.Name=','}
+    return $node
+}
+
+function Join-Pieces{
+    # One statement behind another. The answer is the first of all.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$first,[ScriptNode]$next)
+    if($null -eq $first){return $next}
+    [ScriptNode]$last=$first
+    while($null -ne $last.Next){$last=$last.Next}
+    $last.Next=$next
+    return $first
+}
+
+function Add-TypeScriptName{
+    # A new variable. The answer is its name here.
+    [OutputType([string])]
+    param([TypeScriptPass]$pass,[string]$name,[TypeScriptType]$type,[bool]$changes)
+    $pass.Made=$pass.Made+1
+    [string]$own=$name+'#'+(Get-NumberText ([long]$pass.Made))
+    $pass.Names.Add($name);$pass.Own.Add($own);$pass.Types.Add($type);$pass.Changes.Add($changes)
+    return $own
+}
+
+function Find-TypeScriptName{
+    # The place of the variable of this name, the innermost one, or -1.
+    [OutputType([int])]
+    param([TypeScriptPass]$pass,[string]$name)
+    for([int]$i=$pass.Names.Count-1;$i -ge 0;$i--){
+        if(-not ($pass.Names[$i] -ceq $name)){continue}
+        if($i -lt $pass.Floor -and -not $pass.Taken.Contains($i)){$pass.Taken.Add($i)}
+        return $i
+    }
+    return -1
+}
+
+function Close-TypeScriptNames{
+    # The variables of a block end with it.
+    [OutputType([int])]
+    param([TypeScriptPass]$pass,[int]$count)
+    while($pass.Names.Count -gt $count){
+        [int]$last=$pass.Names.Count-1
+        $pass.Names.RemoveAt($last);$pass.Own.RemoveAt($last);$pass.Types.RemoveAt($last);$pass.Changes.RemoveAt($last)
+    }
+    return 0
+}
+
+function Add-TypeScriptNeed{
+    # The function asks for a member of a shape.
+    [OutputType([int])]
+    param([TypeScriptFunction]$function,[int]$shape,[int]$member,[int]$reads,[int]$writes)
+    [Collections.Generic.List[int]]$needs=$function.Needs
+    for([int]$i=0;$i -lt $needs.Count;$i=$i+4){
+        if($needs[$i] -eq $shape -and $needs[$i+1] -eq $member){
+            if($reads -ne 0){$needs[$i+2]=1}
+            if($writes -ne 0){$needs[$i+3]=1}
+            return 0
+        }
+    }
+    $needs.Add($shape);$needs.Add($member);$needs.Add($reads);$needs.Add($writes)
+    return 0
+}
+
+function Join-TypeScriptNeeds{
+    # The function asks for all of these too.
+    [OutputType([int])]
+    param([TypeScriptFunction]$function,[Collections.Generic.List[int]]$more)
+    for([int]$i=0;$i -lt $more.Count;$i=$i+4){$null=Add-TypeScriptNeed $function $more[$i] $more[$i+1] $more[$i+2] $more[$i+3]}
+    return 0
+}
+
+function Read-TypeScriptMember{
+    # What stands behind a point. The class may hold a number in fewer bits than TypeScript has, and it is one of TypeScript from here on.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[ScriptNode]$of,[int]$start,[bool]$writes)
+    [TypeScriptText]$from=$pass.Text
+    [TypeScriptType]$holder=$pass.Type
+    [string]$name=$from.Words[$from.At]
+    if($from.Form[$from.At] -ne 1){return Set-TypeScriptFault $from 'The name of a member belongs here.'}
+    if($holder.Nothing){return Set-TypeScriptFault $from 'This may be null.'}
+    if($holder.Form -ceq 'array' -and ('.'+$name) -ceq '.length'){
+        $from.At=$from.At+1
+        [ScriptNode]$size=New-Piece $pass 'Member' $start
+        $size.Name='Length';$size.First=$of
+        [ScriptNode]$number=New-Piece $pass 'Cast' $start
+        $number.Type=New-Type ([ScriptTypeReferenceKind]::F64);$number.First=$size
+        $pass.Type=New-TypeScriptType 'Number'
+        return $number
+    }
+    if(-not ($holder.Form -ceq 'shape')){return Set-TypeScriptFault $from ('A '+(Get-TypeScriptWord $from $holder)+' has no '+$name+' that is ready here.')}
+    [TypeScriptShape]$shape=$from.Shapes[$holder.Shape]
+    [int]$place=-1
+    for([int]$i=0;$i -lt $shape.Count;$i++){if($shape.Members[$i] -ceq $name){$place=$i}}
+    if($place -lt 0){return Set-TypeScriptFault $from ($shape.Name+' has no member '+$name+'.')}
+    [TypeScriptType]$type=$shape.Types[$place]
+    if(-not ($type.Form -cin 'Number','boolean','string') -or $type.Nothing){return Set-TypeScriptFault $from ('A member of this type is not ready yet.')}
+    $from.At=$from.At+1
+    [int]$reads=1
+    [int]$gives=0
+    if($writes){$reads=0;$gives=1}
+    $null=Add-TypeScriptNeed $pass.Function $holder.Shape $place $reads $gives
+    [ScriptNode]$node=New-Piece $pass 'Member' $start
+    $node.First=$of;$node.Name=$name
+    $pass.Type=$type
+    if($null -eq $pass.Classes){return $node}
+    [ScriptTypeMember]$own=Find-ShapeMember $pass.Shell $holder.Class $name
+    if($null -eq $own){return Set-TypeScriptFault $from ('The class has no '+$name+'.')}
+    $node.Name=$own.Name
+    if($writes -or -not ($type.Form -ceq 'Number') -or (Test-Type $own.ResultReference ([ScriptTypeReferenceKind]::F64))){return $node}
+    [ScriptNode]$wide=New-Piece $pass 'Cast' $start
+    $wide.Type=New-Type ([ScriptTypeReferenceKind]::F64);$wide.First=$node
+    return $wide
+}
+
+function Find-ShapeMember{
+    # The member of a class that a shape asks for: the one that is written the same, or the only one but for large and small letters.
+    [OutputType([ScriptTypeMember])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$class,[string]$name)
+    [ScriptDefinition]$definition=Get-Definition $shell $class
+    for([int]$i=0;$i -lt $definition.Members.Length;$i++){if($definition.Members[$i].Name -ceq $name){return $definition.Members[$i]}}
+    [int]$at=Find-Field $definition.Members $definition.Members.Length $name
+    if($at -lt 0){return $null}
+    return $definition.Members[$at]
+}
+
+function Read-TypeScriptGiven{
+    # The values in the parentheses of a call. Each is a construct, and its type stands at the same place in $types.
+    [OutputType([Collections.Generic.List[ScriptNode]])]
+    param([TypeScriptPass]$pass,[Collections.Generic.List[TypeScriptType]]$types)
+    [TypeScriptText]$from=$pass.Text
+    [Collections.Generic.List[ScriptNode]]$values=[Collections.Generic.List[ScriptNode]]::new()
+    $null=Read-Here $from '('
+    while($from.Fault.Length -eq 0 -and -not (Test-Here $from ')')){
+        $values.Add((Read-TypeScriptValue $pass 0))
+        $types.Add($pass.Type)
+        if(-not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    $null=Read-Here $from ')'
+    return $values
+}
+
+function New-Asking{
+    # A call of a function by its name here, with these values.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$name,[Collections.Generic.List[ScriptNode]]$values)
+    [ScriptNode]$node=New-Node 'Call' $near.From $near.Size
+    $node.Name=$name
+    [ScriptNode]$last=$null
+    for([int]$i=0;$i -lt $values.Count;$i++){
+        [ScriptNode]$argument=New-Argument $last $values[$i]
+        if($null -eq $last){$node.First=$argument}
+        $last=$argument
+    }
+    return $node
+}
+
+function Read-TypeScriptCall{
+    # A function of the same text, for the classes that are known here.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[int]$start)
+    [TypeScriptText]$from=$pass.Text
+    [string]$name=$from.Words[$start]
+    [TypeScriptFunction]$called=$null
+    for([int]$i=0;$i -lt $from.Functions.Count;$i++){if($from.Functions[$i].Name -ceq $name){$called=$from.Functions[$i]}}
+    if($null -eq $called){return Set-TypeScriptFault $from ('There is no function '+$name+' in this text.')}
+    if($called.Open){return Set-TypeScriptFault $from 'A function that calls itself is not ready yet.'}
+    [int]$back=$from.At
+    if($null -eq $called.Needs){$null=Find-TypeScriptNeeds $pass.Shell $from $called;$from.At=$back}
+    if($called.Fault.Length -ne 0){$from.Fault='';return Set-TypeScriptFault $from ($name+' stays out: '+$called.Fault)}
+    [Collections.Generic.List[TypeScriptType]]$types=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[ScriptNode]]$values=Read-TypeScriptGiven $pass $types
+    if($from.Fault.Length -ne 0){return $null}
+    if($values.Count -gt $called.Parameters.Length){return Set-TypeScriptFault $from ($name+' takes fewer values.')}
+    for([int]$i=0;$i -lt $called.Parameters.Length;$i++){
+        if($i -lt $values.Count){if(-not (Test-SameTypeScript $called.Types[$i] $types[$i])){return Set-TypeScriptFault $from ($name+' takes '+(Get-TypeScriptWord $from $called.Types[$i])+' as '+$called.Parameters[$i]+', and this is '+(Get-TypeScriptWord $from $types[$i])+'.')};continue}
+        if($called.Defaults[$i] -lt 0){return Set-TypeScriptFault $from ($name+' needs a value for '+$called.Parameters[$i]+'.')}
+        $values.Add((Read-TypeScriptDefault $pass $called $i))
+    }
+    # What it asks for, this one asks for too.
+    $null=Join-TypeScriptNeeds $pass.Function $called.Needs
+    [ScriptNode]$near=New-Piece $pass 'Call' $start
+    [string]$own=$name
+    $pass.Type=$called.Result
+    if($null -ne $pass.Classes){
+        [ScriptTypeReference[]]$classes=[ScriptTypeReference[]]::new($called.Types.Length)
+        for([int]$i=0;$i -lt $types.Count;$i++){$classes[$i]=(Get-TypeScriptInner $types[$i]).Class}
+        $back=$from.At
+        [int]$which=Get-TypeScriptPlace $pass.Shell $from $called $classes
+        $from.At=$back
+        if($which -lt 0){return $null}
+        $own=$pass.Shell.Functions[$called.Places[$which]].Name
+        $pass.Type=$called.Gives[$which]
+    }
+    return New-Asking $near $own $values
+}
+
+function Read-TypeScriptDefault{
+    # The value that a parameter has when nobody gives it one.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[TypeScriptFunction]$function,[int]$parameter)
+    [TypeScriptText]$from=$pass.Text
+    [int]$back=$from.At
+    $from.At=$function.Defaults[$parameter]
+    [int]$floor=$pass.Floor
+    # It sees no variable of whoever calls.
+    $pass.Floor=$pass.Names.Count
+    [ScriptNode]$value=Read-TypeScriptValue $pass 0
+    $pass.Floor=$floor
+    $from.At=$back
+    if($from.Fault.Length -ne 0){return $null}
+    if(-not ($value.Form -ceq 'Number')){return Set-TypeScriptFault $from 'Only a number, true or false may stand for a value that is left out.'}
+    return $value
+}
+
+function Read-TypeScriptMath{
+    # Math.max(a, b) and Math.min(a, b), as JavaScript has them: not a number wins, and 0 is more than -0.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[int]$start)
+    [TypeScriptText]$from=$pass.Text
+    [string]$name='.'+$from.Words[$from.At+1]
+    if(-not ($name -cin '.max','.min')){return Set-TypeScriptFault $from ('Math'+$name+' is not ready yet.')}
+    $from.At=$from.At+2
+    [Collections.Generic.List[TypeScriptType]]$types=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[ScriptNode]]$values=Read-TypeScriptGiven $pass $types
+    if($from.Fault.Length -ne 0){return $null}
+    for([int]$i=0;$i -lt $types.Count;$i++){if(-not ($types[$i].Form -ceq 'Number') -or $types[$i].Nothing){return Set-TypeScriptFault $from ('Math'+$name+' takes numbers.')}}
+    if($values.Count -lt 2){return Set-TypeScriptFault $from ('Math'+$name+' takes two numbers or more here.')}
+    [ScriptNode]$near=New-Piece $pass 'Call' $start
+    if($null -ne $pass.Classes){$null=Add-TypeScriptMath $pass.Shell $name}
+    [ScriptNode]$sum=$values[0]
+    for([int]$i=1;$i -lt $values.Count;$i++){
+        [Collections.Generic.List[ScriptNode]]$two=[Collections.Generic.List[ScriptNode]]::new()
+        $two.Add($sum);$two.Add($values[$i])
+        $sum=New-Asking $near ('#Math'+$name) $two
+    }
+    $pass.Type=New-TypeScriptType 'Number'
+    return $sum
+}
+
+function New-Taking{
+    # A parameter of a function that is made here, behind another one.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$before,[string]$name,[ScriptTypeReference]$type)
+    [ScriptNode]$parameter=New-Node 'Parameter' 0 0
+    $parameter.Name=$name;$parameter.Type=$type
+    if($null -ne $before){$before.Next=$parameter}
+    return $parameter
+}
+
+function Add-TypeScriptMath{
+    # The function behind Math.max or Math.min, once for the prompt.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$name)
+    if((Find-Function $shell ('#Math'+$name)) -ge 0){return 1}
+    [ScriptNode]$node=New-Node 'Function' 0 0
+    $node.Name='#Math'+$name
+    $node.Type=New-Type ([ScriptTypeReferenceKind]::F64)
+    $node.First=New-Taking $null 'a' $node.Type
+    $null=New-Taking $node.First 'b' $node.Type
+    [string]$one='a'
+    [string]$two='b'
+    # Of two that are alike only 0 and -0 differ: 1 divided by the one below is below.
+    if($name -ceq '.min'){$one='b';$two='a'}
+    [ScriptNode]$all=New-When $node (New-Both $node 'ne' (New-Use $node 'a') (New-Use $node 'a')) (New-Answer $node (New-Use $node 'a') $false) $null
+    $null=Join-Pieces $all (New-When $node (New-Both $node 'ne' (New-Use $node 'b') (New-Use $node 'b')) (New-Answer $node (New-Use $node 'b') $false) $null)
+    $null=Join-Pieces $all (New-When $node (New-Both $node 'gt' (New-Use $node 'a') (New-Use $node 'b')) (New-Answer $node (New-Use $node $one) $false) $null)
+    $null=Join-Pieces $all (New-When $node (New-Both $node 'gt' (New-Use $node 'b') (New-Use $node 'a')) (New-Answer $node (New-Use $node $two) $false) $null)
+    [ScriptNode]$below=New-Both $node 'lt' (New-Both $node 'div' (New-Real $node 4607182418800017408L) (New-Use $node 'a')) (New-Real $node 0L)
+    $null=Join-Pieces $all (New-When $node $below (New-Answer $node (New-Use $node $two) $false) $null)
+    $null=Join-Pieces $all (New-Answer $node (New-Use $node $one) $false)
+    $node.Second=$all
+    $shell.Stay=1
+    return Add-Function $shell '' $node
+}
+
+function Read-TypeScriptMethod{
+    # items.filter(e => …) and items.sort((a, b) => …). The function in the parentheses becomes part of a loop.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[ScriptNode]$items,[int]$start)
+    [TypeScriptText]$from=$pass.Text
+    [TypeScriptType]$many=$pass.Type
+    [string]$name=$from.Words[$from.At]
+    if(-not ($name -cin 'filter','sort')){return Set-TypeScriptFault $from ('The method '+$name+' of an array is not ready yet.')}
+    if($many.Nothing){return Set-TypeScriptFault $from 'This may be null.'}
+    $from.At=$from.At+1
+    if(-not (Read-Here $from '(')){return $null}
+    [int]$arrow=$from.At
+    [int]$wants=1
+    if($name -ceq 'sort'){$wants=2}
+    [int]$floor=$pass.Floor
+    [Collections.Generic.List[int]]$taken=$pass.Taken
+    [int]$count=$pass.Names.Count
+    $pass.Floor=$count;$pass.Taken=[Collections.Generic.List[int]]::new()
+    # Its parameters: one name, or names in parentheses, each perhaps with a type.
+    [bool]$round=Test-Here $from '('
+    if($round){$from.At=$from.At+1}
+    [Collections.Generic.List[string]]$own=[Collections.Generic.List[string]]::new()
+    while($from.Fault.Length -eq 0){
+        if($from.Form[$from.At] -ne 1){$null=Set-TypeScriptFault $from 'The name of a parameter belongs here.';break}
+        [string]$word=$from.Words[$from.At]
+        $from.At=$from.At+1
+        if($round -and (Test-Here $from ':')){
+            $from.At=$from.At+1
+            [TypeScriptType]$said=Read-TypeScriptType $from
+            if($null -ne $said){if(-not (Test-SameTypeScript $said $many.Element)){$null=Set-TypeScriptFault $from 'The array holds something else.'}}
+        }
+        $own.Add((Add-TypeScriptName $pass $word $many.Element $true))
+        if(-not $round -or -not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    if($round){$null=Read-Here $from ')'}
+    if($from.Fault.Length -eq 0 -and $own.Count -ne $wants){$null=Set-TypeScriptFault $from ('A function with '+(Get-NumberText ([long]$wants))+' parameters belongs here.')}
+    $null=Read-Here $from '=>'
+    if($from.Fault.Length -eq 0 -and (Test-Here $from '{')){$null=Set-TypeScriptFault $from 'A function with statements is not ready yet as a value.'}
+    [ScriptNode]$value=$null
+    if($from.Fault.Length -eq 0){$value=Read-TypeScriptValue $pass 0}
+    if($from.Fault.Length -eq 0){
+        [string]$gives='boolean'
+        if($wants -eq 2){$gives='Number'}
+        if(-not ($pass.Type.Form -ceq $gives) -or $pass.Type.Nothing){$null=Set-TypeScriptFault $from ('This function has to give a '+(Get-TypeScriptWord $from (New-TypeScriptType $gives))+'.')}
+    }
+    $null=Read-Here $from ')'
+    [Collections.Generic.List[int]]$used=$pass.Taken
+    $pass.Floor=$floor;$pass.Taken=$taken
+    $null=Close-TypeScriptNames $pass $count
+    $pass.Type=$many
+    if($from.Fault.Length -ne 0){return $null}
+    [ScriptNode]$near=New-Piece $pass 'Call' $start
+    [Collections.Generic.List[ScriptNode]]$values=[Collections.Generic.List[ScriptNode]]::new()
+    $values.Add($items)
+    if($null -eq $pass.Classes){return New-Asking $near $name $values}
+    [ScriptNode]$node=New-Node 'Function' $near.From $near.Size
+    [ScriptTypeReference]$list=Get-TypeScriptReference $many
+    $pass.Shell.Scripts=$pass.Shell.Scripts+1
+    $node.Name='#'+$name+'.'+(Get-NumberText ([long]$pass.Shell.Scripts));$node.Type=$list
+    $node.First=New-Taking $null 'items' $list
+    [ScriptNode]$last=$node.First
+    # A variable from around it is one more value that it is given.
+    for([int]$i=0;$i -lt $used.Count;$i++){
+        [int]$at=$used[$i]
+        if($at -lt $pass.Floor -and -not $pass.Taken.Contains($at)){$pass.Taken.Add($at)}
+        $last=New-Taking $last $pass.Own[$at] (Get-TypeScriptReference $pass.Types[$at])
+        $values.Add((New-Use $near $pass.Own[$at]))
+    }
+    if($wants -eq 1){$node.Second=New-FilterBody $near $list $own[0] $value}else{$node.Second=New-SortBody $near $list $own[0] $own[1] $value}
+    if((Add-Function $pass.Shell $from.Text $node) -eq 0){return Set-TypeScriptFault $from 'This function does not compile.'}
+    return New-Asking $near $node.Name $values
+}
+
+function New-Room{
+    # An array for as many as a variable says.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptTypeReference]$list,[string]$count)
+    [ScriptNode]$node=New-Node 'NewObject' $near.From $near.Size
+    $node.Type=$list;$node.First=New-Use $near $count
+    return $node
+}
+
+function New-Move{
+    # to[toAt] = from[fromAt]
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[string]$to,[string]$toAt,[string]$from,[string]$fromAt)
+    [ScriptNode]$node=New-Node 'Put' $near.From $near.Size
+    $node.First=New-Part $near $to $toAt;$node.Second=New-Part $near $from $fromAt
+    return $node
+}
+
+function New-FilterBody{
+    # The elements for which it holds, in a new array.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptTypeReference]$list,[string]$one,[ScriptNode]$holds)
+    [ScriptNode]$all=New-Store $near 'size' (New-Size $near 'items') $null
+    $null=Join-Pieces $all (New-Store $near 'kept' (New-Room $near $list 'size') $null)
+    $null=Join-Pieces $all (New-Store $near 'count' (New-Whole $near 0) $null)
+    $null=Join-Pieces $all (New-Store $near 'i' (New-Whole $near 0) $null)
+    [ScriptNode]$body=New-Store $near $one (New-Part $near 'items' 'i') $null
+    [ScriptNode]$keep=New-Node 'Put' $near.From $near.Size
+    $keep.First=New-Part $near 'kept' 'count';$keep.Second=New-Use $near $one
+    $null=Join-Pieces $keep (New-Step $near 'count')
+    $null=Join-Pieces $body (New-When $near $holds $keep $null)
+    $null=Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near 'i') (New-Use $near 'size')) (New-Step $near 'i') $body)
+    $null=Join-Pieces $all (New-Store $near 'last' (New-Room $near $list 'count') $null)
+    $null=Join-Pieces $all (New-Store $near 'i' (New-Whole $near 0) $null)
+    $null=Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near 'i') (New-Use $near 'count')) (New-Step $near 'i') (New-Move $near 'last' 'i' 'kept' 'i'))
+    return Join-Pieces $all (New-Answer $near (New-Use $near 'last') $true)
+}
+
+function New-SortBody{
+    # The same array in order, those that are alike as they came: runs of growing length are joined, the right front only when it is lower.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$near,[ScriptTypeReference]$list,[string]$one,[string]$two,[ScriptNode]$order)
+    [ScriptNode]$all=New-Store $near 'size' (New-Size $near 'items') $null
+    $null=Join-Pieces $all (New-Store $near 'other' (New-Room $near $list 'size') $null)
+    $null=Join-Pieces $all (New-Store $near 'run' (New-Whole $near 1) $null)
+    # Which front is next.
+    [ScriptNode]$ask=New-Store $near $one (New-Part $near 'items' 'left') $null
+    $null=Join-Pieces $ask (New-Store $near $two (New-Part $near 'items' 'right') $null)
+    $null=Join-Pieces $ask (New-Store $near 'take' (New-Both $near 'gt' $order (New-Real $near 0L)) $null)
+    [ScriptNode]$pick=New-Store $near 'take' (New-Both $near 'ge' (New-Use $near 'left') (New-Use $near 'middle')) $null
+    [ScriptNode]$fronts=New-Both $near 'and' (New-Both $near 'lt' (New-Use $near 'left') (New-Use $near 'middle')) (New-Both $near 'lt' (New-Use $near 'right') (New-Use $near 'end'))
+    $null=Join-Pieces $pick (New-When $near $fronts $ask $null)
+    [ScriptNode]$fromRight=New-Move $near 'other' 'at' 'items' 'right'
+    $null=Join-Pieces $fromRight (New-Step $near 'right')
+    [ScriptNode]$fromLeft=New-Move $near 'other' 'at' 'items' 'left'
+    $null=Join-Pieces $fromLeft (New-Step $near 'left')
+    $null=Join-Pieces $pick (New-When $near (New-Use $near 'take') $fromRight $fromLeft)
+    # One pair of runs.
+    [ScriptNode]$pair=New-Store $near 'middle' (New-Both $near 'add' (New-Use $near 'start') (New-Use $near 'run')) $null
+    $null=Join-Pieces $pair (New-When $near (New-Both $near 'gt' (New-Use $near 'middle') (New-Use $near 'size')) (New-Store $near 'middle' (New-Use $near 'size') $null) $null)
+    $null=Join-Pieces $pair (New-Store $near 'end' (New-Both $near 'add' (New-Use $near 'middle') (New-Use $near 'run')) $null)
+    $null=Join-Pieces $pair (New-When $near (New-Both $near 'gt' (New-Use $near 'end') (New-Use $near 'size')) (New-Store $near 'end' (New-Use $near 'size') $null) $null)
+    $null=Join-Pieces $pair (New-Store $near 'left' (New-Use $near 'start') $null)
+    $null=Join-Pieces $pair (New-Store $near 'right' (New-Use $near 'middle') $null)
+    $null=Join-Pieces $pair (New-Store $near 'at' (New-Use $near 'start') $null)
+    $null=Join-Pieces $pair (New-Loop $near (New-Both $near 'lt' (New-Use $near 'at') (New-Use $near 'end')) (New-Step $near 'at') $pick)
+    [ScriptNode]$round=New-Store $near 'start' (New-Whole $near 0) $null
+    $null=Join-Pieces $round (New-Loop $near (New-Both $near 'lt' (New-Use $near 'start') (New-Use $near 'size')) (New-Store $near 'start' (New-Use $near 'end') $null) $pair)
+    $null=Join-Pieces $round (New-Store $near 'at' (New-Whole $near 0) $null)
+    $null=Join-Pieces $round (New-Loop $near (New-Both $near 'lt' (New-Use $near 'at') (New-Use $near 'size')) (New-Step $near 'at') (New-Move $near 'items' 'at' 'other' 'at'))
+    [ScriptNode]$double=New-Store $near 'run' (New-Both $near 'mul' (New-Use $near 'run') (New-Whole $near 2)) $null
+    $null=Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near 'run') (New-Use $near 'size')) $double $round)
+    return Join-Pieces $all (New-Answer $near (New-Use $near 'items') $true)
+}
+
+function Read-TypeScriptPrimary{
+    # A number, a word, a call, something in parentheses, and what stands behind a point.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    if($from.Fault.Length -ne 0){return $null}
+    [int]$start=$from.At
+    [string]$word=$from.Words[$start]
+    [int]$form=$from.Form[$start]
+    [ScriptNode]$node=$null
+    if($form -eq 2){
+        [int]$end=$from.From[$start]+$from.Size[$start]
+        if([int]$word[0] -eq 48 -and $word.Length -gt 1){if(Test-WordUnit ([int]$word[1])){return Set-TypeScriptFault $from 'A number like this is not ready yet.'}}
+        for([int]$i=0;$i -lt $word.Length;$i++){
+            [int]$unit=[int]$word[$i]
+            if(-not (($unit -ge 48 -and $unit -le 57) -or $unit -in 46,43,45 -or ($unit -bor 32) -eq 101)){return Set-TypeScriptFault $from 'This is not a number.'}
+        }
+        $node=New-Piece $pass 'Number' $start
+        $node.Type=New-Type ([ScriptTypeReferenceKind]::F64);$node.Value=Read-Decimal $from.Text $from.From[$start] $end
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'Number'
+        return $node
+    }
+    if($form -eq 3){
+        [int]$unit=[int]$word[0]
+        for([int]$i=0;$i -lt $word.Length;$i++){if([int]$word[$i] -eq 92 -or ($unit -eq 96 -and [int]$word[$i] -eq 36)){return Set-TypeScriptFault $from 'A text with \ or ${ is not ready yet.'}}
+        $node=New-Piece $pass 'Text' $start
+        $node.Name=Get-Part $word 1 ($word.Length-2)
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'string'
+        return $node
+    }
+    if($form -eq 4){
+        if(-not ($word -ceq '(')){return Set-TypeScriptFault $from 'A value belongs here.'}
+        $from.At=$start+1
+        $node=Read-TypeScriptValue $pass 0
+        $null=Read-Here $from ')'
+    }
+    elseif($form -eq 0){return Set-TypeScriptFault $from 'A value belongs here, and the text ends.'}
+    elseif($word -ceq 'true' -or $word -ceq 'false'){
+        $node=New-Truth (New-Piece $pass 'Number' $start) ($word -ceq 'true')
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'boolean'
+        return $node
+    }
+    elseif($word -ceq 'null'){
+        $node=New-Piece $pass 'None' $start
+        $from.At=$start+1
+        $pass.Type=New-TypeScriptType 'null'
+        return $node
+    }
+    else{
+        $from.At=$start+1
+        if((Test-Here $from '(')){$node=Read-TypeScriptCall $pass $start}
+        elseif($word -ceq 'Math' -and (Test-Here $from '.')){$node=Read-TypeScriptMath $pass $start}
+        else{
+            [int]$at=Find-TypeScriptName $pass $word
+            if($at -lt 0){$from.At=$start;return Set-TypeScriptFault $from ('There is no variable '+$word+' here.')}
+            $node=New-Use (New-Piece $pass 'Variable' $start) $pass.Own[$at]
+            $pass.Type=$pass.Types[$at]
+        }
+    }
+    while($from.Fault.Length -eq 0 -and (Test-Here $from '.')){
+        $from.At=$from.At+1
+        if($pass.Type.Form -ceq 'array' -and $from.Words[$from.At+1] -ceq '('){$node=Read-TypeScriptMethod $pass $node $start}
+        else{$node=Read-TypeScriptMember $pass $node $start $false}
+    }
+    if($from.Fault.Length -eq 0){
+        if((Test-Here $from '[') -or (Test-Here $from '?.') -or (Test-Here $from '(')){return Set-TypeScriptFault $from 'This is not ready yet behind a value.'}
+    }
+    return $node
+}
+
+function Test-TypeScriptForm{
+    # Whether the last value is one of this form and never null.
+    [OutputType([bool])]
+    param([TypeScriptPass]$pass,[string]$form)
+    if($pass.Text.Fault.Length -ne 0){return $false}
+    if($pass.Type.Form -ceq $form -and -not $pass.Type.Nothing){return $true}
+    $null=Set-TypeScriptFault $pass.Text ('A '+(Get-TypeScriptWord $pass.Text (New-TypeScriptType $form))+' belongs here, and this is '+(Get-TypeScriptWord $pass.Text $pass.Type)+'.')
+    return $false
+}
+
+function Read-TypeScriptUnary{
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    if(Test-Here $from '!'){
+        $from.At=$start+1
+        [ScriptNode]$value=Read-TypeScriptUnary $pass
+        if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+        [ScriptNode]$node=New-Piece $pass 'Unary' $start
+        $node.Name='not';$node.First=$value
+        return $node
+    }
+    if(Test-Here $from '-'){
+        $from.At=$start+1
+        [ScriptNode]$value=Read-TypeScriptUnary $pass
+        if(-not (Test-TypeScriptForm $pass 'Number')){return $null}
+        # In JavaScript 0 becomes -0, which 0 less this would not give.
+        [ScriptNode]$near=New-Piece $pass 'Binary' $start
+        return New-Both $near 'mul' (New-Real $near -4616189618054758400L) $value
+    }
+    return Read-TypeScriptPrimary $pass
+}
+
+function Get-TypeScriptOperator{
+    # How close the operator here binds: 1 ||, 2 &&, 3 the ones that ask whether two are the same, 4 the ones that ask for the order,
+    # 5 + and -, 6 the rest, and 0 for none.
+    [OutputType([int])]
+    param([TypeScriptText]$from)
+    if($from.Form[$from.At] -ne 4){return 0}
+    [string]$word=$from.Words[$from.At]
+    if($word -ceq '||'){return 1}
+    if($word -ceq '&&'){return 2}
+    if($word -cin '===','!=='){return 3}
+    if($word -cin '<','>','<=','>='){return 4}
+    if($word -cin '+','-'){return 5}
+    if($word -cin '*','/','%'){return 6}
+    return 0
+}
+
+function Get-TypeScriptWork{
+    # What an operator is called here.
+    [OutputType([string])]
+    param([string]$mark)
+    if($mark -ceq '||'){return 'or'}
+    if($mark -ceq '&&'){return 'and'}
+    if($mark -ceq '<'){return 'lt'}
+    if($mark -ceq '>'){return 'gt'}
+    if($mark -ceq '<='){return 'le'}
+    if($mark -ceq '>='){return 'ge'}
+    if($mark -ceq '+'){return 'add'}
+    if($mark -ceq '-'){return 'sub'}
+    if($mark -ceq '*'){return 'mul'}
+    if($mark -ceq '/'){return 'div'}
+    if($mark -ceq '%'){return 'rem'}
+    return ''
+}
+function Read-TypeScriptValue{
+    # Operators that bind closer than this, and at the outside a ? b : c.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass,[int]$level)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    [ScriptNode]$left=Read-TypeScriptUnary $pass
+    while($from.Fault.Length -eq 0){
+        [int]$binds=Get-TypeScriptOperator $from
+        if($binds -eq 0 -or $binds -le $level){break}
+        [string]$mark=$from.Words[$from.At]
+        [TypeScriptType]$type=$pass.Type
+        $from.At=$from.At+1
+        [ScriptNode]$right=Read-TypeScriptValue $pass $binds
+        if($from.Fault.Length -ne 0){return $null}
+        [TypeScriptType]$other=$pass.Type
+        [ScriptNode]$near=New-Piece $pass 'Binary' $start
+        if($binds -eq 3){
+            # The same object, or the same number, text or answer.
+            [bool]$objects=($type.Form -cin 'shape','array','null') -and ($other.Form -cin 'shape','array','null')
+            if($objects){$left=New-Both $near '' $left $right;$left.Form='Same'}
+            elseif($type.Form -ceq $other.Form -and -not $type.Nothing -and -not $other.Nothing){
+                [string]$asks='eq'
+                if($type.Form -ceq 'string'){$asks='ceq'}
+                $left=New-Both $near $asks $left $right
+            }
+            else{return Set-TypeScriptFault $from ('These two cannot be the same here: '+(Get-TypeScriptWord $from $type)+' and '+(Get-TypeScriptWord $from $other)+'.')}
+            if($mark -ceq '!=='){[ScriptNode]$turned=New-Piece $pass 'Unary' $start;$turned.Name='not';$turned.First=$left;$left=$turned}
+            $pass.Type=New-TypeScriptType 'boolean'
+            continue
+        }
+        [string]$wants='Number'
+        if($binds -lt 3){$wants='boolean'}
+        if(-not (Test-TypeScriptForm $pass $wants)){return $null}
+        $pass.Type=$type
+        if(-not (Test-TypeScriptForm $pass $wants)){return $null}
+        [string]$name=Get-TypeScriptWork $mark
+        $left=New-Both $near $name $left $right
+        $pass.Type=New-TypeScriptType $wants
+        if($binds -eq 4){$pass.Type=New-TypeScriptType 'boolean'}
+    }
+    if($level -ne 0 -or $from.Fault.Length -ne 0 -or -not (Test-Here $from '?')){return $left}
+    if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+    $from.At=$from.At+1
+    [ScriptNode]$yes=Read-TypeScriptValue $pass 0
+    [TypeScriptType]$one=$pass.Type
+    $null=Read-Here $from ':'
+    [ScriptNode]$no=Read-TypeScriptValue $pass 0
+    if($from.Fault.Length -ne 0){return $null}
+    if(-not (Test-SameTypeScript $one $pass.Type) -or -not (Test-SameTypeScript $pass.Type $one)){return Set-TypeScriptFault $from 'Both values have to be of one type.'}
+    [ScriptNode]$node=New-Piece $pass 'Choose' $start
+    $node.First=$left;$node.Second=$yes;$node.Third=$no
+    return $node
+}
+
+function Read-Ending{
+    # A ; or a new line or the end of the block.
+    [OutputType([int])]
+    param([TypeScriptText]$from)
+    if($from.Fault.Length -ne 0){return 0}
+    if(Test-Here $from ';'){$from.At=$from.At+1;return 1}
+    if((Test-Here $from '}') -or $from.Form[$from.At] -eq 0){return 1}
+    for([int]$i=$from.From[$from.At-1]+$from.Size[$from.At-1];$i -lt $from.From[$from.At];$i++){if([int]$from.Text[$i] -eq 10){return 1}}
+    $null=Set-TypeScriptFault $from 'This is not ready yet here.'
+    return 0
+}
+
+function Read-TypeScriptBlock{
+    # { statements }, or one statement.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$count=$pass.Names.Count
+    [ScriptNode]$all=New-Piece $pass 'Nothing' $from.At
+    if(Test-Here $from '{'){
+        $from.At=$from.At+1
+        while($from.Fault.Length -eq 0 -and -not (Test-Here $from '}')){
+            if($from.Form[$from.At] -eq 0){$null=Set-TypeScriptFault $from 'Here belongs }';break}
+            $null=Join-Pieces $all (Read-TypeScriptStatement $pass)
+        }
+        $null=Read-Here $from '}'
+    }
+    else{$null=Join-Pieces $all (Read-TypeScriptStatement $pass)}
+    $null=Close-TypeScriptNames $pass $count
+    return $all
+}
+
+function Read-TypeScriptLet{
+    # let x = 1, y: number = 2;
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [bool]$changes=-not (Test-Here $from 'const')
+    $from.At=$from.At+1
+    [ScriptNode]$all=$null
+    while($from.Fault.Length -eq 0){
+        [int]$start=$from.At
+        [string]$name=$from.Words[$start]
+        if($from.Form[$start] -ne 1){return Set-TypeScriptFault $from 'The name of a variable belongs here.'}
+        $from.At=$start+1
+        [TypeScriptType]$said=$null
+        if(Test-Here $from ':'){$from.At=$from.At+1;$said=Read-TypeScriptType $from}
+        if(-not (Read-Here $from '=')){return $null}
+        [ScriptNode]$value=Read-TypeScriptValue $pass 0
+        if($from.Fault.Length -ne 0){return $null}
+        [TypeScriptType]$type=$pass.Type
+        if($null -ne $said){if(-not (Test-SameTypeScript $said $type)){return Set-TypeScriptFault $from ('This is '+(Get-TypeScriptWord $from $type)+' and not '+(Get-TypeScriptWord $from $said)+'.')};$type=Join-TypeScriptClass $said (Get-TypeScriptInner $type).Class}
+        if($type.Form -ceq 'null' -or $type.Form -ceq 'void'){return Set-TypeScriptFault $from 'This variable needs a type.'}
+        [ScriptNode]$near=New-Piece $pass 'Assign' $start
+        $all=Join-Pieces $all (New-Store $near (Add-TypeScriptName $pass $name $type $changes) $value (Get-TypeScriptReference $type))
+        if(-not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    $null=Read-Ending $from
+    return $all
+}
+
+function Read-TypeScriptFor{
+    # for (const x of items) …
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    $from.At=$start+1
+    if(-not (Read-Here $from '(')){return $null}
+    if(-not ((Test-Here $from 'let') -or (Test-Here $from 'const')) -or -not ($from.Words[$from.At+2] -ceq 'of')){return Set-TypeScriptFault $from 'Only for ( const x of items ) is ready yet.'}
+    [bool]$changes=Test-Here $from 'let'
+    [string]$name=$from.Words[$from.At+1]
+    $from.At=$from.At+3
+    [ScriptNode]$items=Read-TypeScriptValue $pass 0
+    $null=Read-Here $from ')'
+    if($from.Fault.Length -ne 0){return $null}
+    if(-not ($pass.Type.Form -ceq 'array') -or $pass.Type.Nothing){return Set-TypeScriptFault $from 'An array belongs behind of.'}
+    [TypeScriptType]$many=$pass.Type
+    [ScriptNode]$near=New-Piece $pass 'For' $start
+    [int]$count=$pass.Names.Count
+    [string]$list=Add-TypeScriptName $pass '' $many $false
+    [string]$at=Add-TypeScriptName $pass '' $many $false
+    [string]$own=Add-TypeScriptName $pass $name $many.Element $changes
+    [ScriptNode]$all=New-Store $near $list $items $null
+    $null=Join-Pieces $all (New-Store $near $at (New-Whole $near 0) $null)
+    [ScriptNode]$body=New-Store $near $own (New-Part $near $list $at) $null
+    $pass.Loops=$pass.Loops+1
+    $null=Join-Pieces $body (Read-TypeScriptBlock $pass)
+    $pass.Loops=$pass.Loops-1
+    $null=Close-TypeScriptNames $pass $count
+    return Join-Pieces $all (New-Loop $near (New-Both $near 'lt' (New-Use $near $at) (New-Size $near $list)) (New-Step $near $at) $body)
+}
+
+function Read-TypeScriptStatement{
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    [string]$word=$from.Words[$start]
+    if($from.Form[$start] -eq 4 -and $word -ceq ';'){$from.At=$start+1;return New-Piece $pass 'Nothing' $start}
+    if($from.Form[$start] -eq 4 -and $word -ceq '{'){return Read-TypeScriptBlock $pass}
+    if($from.Form[$start] -eq 1){
+        if($word -ceq 'let' -or $word -ceq 'const'){return Read-TypeScriptLet $pass}
+        if($word -ceq 'if'){
+            $from.At=$start+1
+            $null=Read-Here $from '('
+            [ScriptNode]$holds=Read-TypeScriptValue $pass 0
+            if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+            $null=Read-Here $from ')'
+            [ScriptNode]$near=New-Piece $pass 'If' $start
+            [ScriptNode]$yes=Read-TypeScriptBlock $pass
+            [ScriptNode]$no=$null
+            if($from.Fault.Length -eq 0 -and (Test-Here $from 'else')){$from.At=$from.At+1;$no=Read-TypeScriptBlock $pass}
+            return New-When $near $holds $yes $no
+        }
+        if($word -ceq 'while'){
+            $from.At=$start+1
+            $null=Read-Here $from '('
+            [ScriptNode]$holds=Read-TypeScriptValue $pass 0
+            if(-not (Test-TypeScriptForm $pass 'boolean')){return $null}
+            $null=Read-Here $from ')'
+            [ScriptNode]$near=New-Piece $pass 'While' $start
+            $pass.Loops=$pass.Loops+1
+            [ScriptNode]$body=Read-TypeScriptBlock $pass
+            $pass.Loops=$pass.Loops-1
+            return New-Loop $near $holds $null $body
+        }
+        if($word -ceq 'for'){return Read-TypeScriptFor $pass}
+        if($word -ceq 'break' -or $word -ceq 'continue'){
+            if($pass.Loops -eq 0){return Set-TypeScriptFault $from 'This belongs in a loop.'}
+            $from.At=$start+1
+            [ScriptNode]$leave=New-Piece $pass 'Break' $start
+            if($word -ceq 'continue'){$leave.Form='Continue'}
+            $null=Read-Ending $from
+            return $leave
+        }
+        if($word -ceq 'return'){
+            $from.At=$start+1
+            [ScriptNode]$value=$null
+            [TypeScriptType]$type=New-TypeScriptType 'void'
+            if(-not (Test-Here $from ';') -and -not (Test-Here $from '}')){$value=Read-TypeScriptValue $pass 0;$type=$pass.Type}
+            if($from.Fault.Length -ne 0){return $null}
+            if($null -eq $pass.Function.Result){$pass.Function.Result=$type}
+            if(-not ($type.Form -ceq 'void' -and $pass.Function.Result.Form -ceq 'void') -and -not (Test-SameTypeScript $pass.Function.Result $type)){return Set-TypeScriptFault $from ('This gives '+(Get-TypeScriptWord $from $type)+' and not '+(Get-TypeScriptWord $from $pass.Function.Result)+'.')}
+            if($null -eq $pass.Gives){$pass.Gives=$type}
+            elseif($pass.Gives.Form -ceq 'null'){$pass.Gives=$type}
+            elseif(-not (Test-SameTypeScript (Join-TypeScriptClass $pass.Function.Result (Get-TypeScriptInner $pass.Gives).Class) $type)){return Set-TypeScriptFault $from 'This is an object of another class than what is returned before.'}
+            [ScriptNode]$near=New-Piece $pass 'GiveBack' $start
+            $null=Read-Ending $from
+            return New-Answer $near $value ($type.Form -ceq 'array')
+        }
+        if($word -cin 'function','class','switch','do','try','throw','var','async','await','import','export'){return Set-TypeScriptFault $from ('The word '+$word+' is not ready yet here.')}
+    }
+    return Read-TypeScriptChange $pass
+}
+
+function Read-TypeScriptChange{
+    # x = 1, x += 1, x++, a.b = 1 and the like, or a call.
+    [OutputType([ScriptNode])]
+    param([TypeScriptPass]$pass)
+    [TypeScriptText]$from=$pass.Text
+    [int]$start=$from.At
+    # Names with points between them, and then a mark that gives something a value.
+    [int]$mark=$start
+    if($from.Form[$mark] -eq 1){$mark++;while($from.Words[$mark] -ceq '.' -and $from.Form[$mark+1] -eq 1){$mark=$mark+2}}
+    [string]$word=$from.Words[$mark]
+    if($from.Form[$mark] -ne 4 -or -not ($word -cin '=','+=','-=','*=','/=','%=','++','--')){
+        [ScriptNode]$value=Read-TypeScriptValue $pass 0
+        if($from.Fault.Length -ne 0){return $null}
+        if(-not ($value.Form -ceq 'Call')){return Set-TypeScriptFault $from 'This value goes nowhere.'}
+        [ScriptNode]$drop=New-Store (New-Piece $pass 'Assign' $start) 'null' $value $null
+        $null=Read-Ending $from
+        return $drop
+    }
+    [int]$at=Find-TypeScriptName $pass $from.Words[$start]
+    if($at -lt 0){return Set-TypeScriptFault $from ('There is no variable '+$from.Words[$start]+' here.')}
+    [bool]$member=$mark -gt $start+1
+    if(-not $member){
+        if(-not $pass.Changes[$at]){return Set-TypeScriptFault $from 'This variable never changes.'}
+        if($at -lt $pass.Floor){return Set-TypeScriptFault $from 'A variable from around a function in an argument does not change there yet.'}
+    }
+    if($mark -gt $start+3){return Set-TypeScriptFault $from 'One member of a member is not ready yet.'}
+    [TypeScriptType]$type=$pass.Types[$at]
+    [ScriptNode]$near=New-Piece $pass 'Assign' $start
+    [ScriptNode]$target=$null
+    if($member){
+        $from.At=$start+2;$pass.Type=$type
+        $target=Read-TypeScriptMember $pass (New-Use $near $pass.Own[$at]) $start $true
+        if($from.Fault.Length -ne 0){return $null}
+        $type=$pass.Type
+    }
+    [ScriptNode]$value=$null
+    if($word -ceq '='){$from.At=$mark+1;$value=Read-TypeScriptValue $pass 0}
+    else{
+        # The longer way to say it: what it is now, the operator and the other value.
+        $from.At=$start
+        [ScriptNode]$now=Read-TypeScriptPrimary $pass
+        if(-not (Test-TypeScriptForm $pass 'Number')){return $null}
+        $from.At=$mark+1
+        [ScriptNode]$by=$null
+        if($word -ceq '++' -or $word -ceq '--'){$by=New-Real $near 4607182418800017408L}
+        else{$by=Read-TypeScriptValue $pass 0;if(-not (Test-TypeScriptForm $pass 'Number')){return $null}}
+        [string]$name=Get-TypeScriptWork (Get-Part $word 0 1)
+        $value=New-Both $near $name $now $by
+    }
+    if($from.Fault.Length -ne 0){return $null}
+    if($type.Form -ceq 'shape' -and $pass.Type.Form -ceq 'shape' -and $type.Shape -eq $pass.Type.Shape -and $null -ne $type.Class -and $null -ne $pass.Type.Class){if(-not (Test-SameType $type.Class $pass.Type.Class)){return Set-TypeScriptFault $from 'This variable holds an object of another class, and one variable is for one class.'}}
+    if(-not (Test-SameTypeScript $type $pass.Type)){return Set-TypeScriptFault $from ('This is '+(Get-TypeScriptWord $from $pass.Type)+' and not '+(Get-TypeScriptWord $from $type)+'.')}
+    $null=Read-Ending $from
+    if(-not $member){return New-Store $near $pass.Own[$at] $value $null}
+    [ScriptNode]$put=New-Node 'Put' $near.From $near.Size
+    $put.First=$target;$put.Second=$value
+    if($null -ne $pass.Classes -and $type.Form -ceq 'Number'){
+        # A class with [single] keeps what fits there.
+        [ScriptTypeMember]$own=Find-ShapeMember $pass.Shell $pass.Types[$at].Class $target.Name
+        if(-not (Test-Type $own.ResultReference ([ScriptTypeReferenceKind]::F64))){[ScriptNode]$narrow=New-Node 'Cast' $near.From $near.Size;$narrow.Type=$own.ResultReference;$narrow.First=$value;$put.Second=$narrow}
+    }
+    return $put
+}
+
+function Open-TypeScriptPass{
+    # Begin with the body of a function: its parameters are its first variables, under the names that they have here.
+    [OutputType([TypeScriptPass])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function,[ScriptTypeReference[]]$classes)
+    [TypeScriptPass]$pass=[TypeScriptPass]::new()
+    $pass.Text=$from;$pass.Shell=$shell;$pass.Function=$function;$pass.Classes=$classes
+    $pass.Names=[Collections.Generic.List[string]]::new();$pass.Own=[Collections.Generic.List[string]]::new()
+    $pass.Types=[Collections.Generic.List[TypeScriptType]]::new();$pass.Changes=[Collections.Generic.List[bool]]::new()
+    $pass.Taken=[Collections.Generic.List[int]]::new()
+    for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
+        [TypeScriptType]$type=$function.Types[$i]
+        if($null -ne $classes){$type=Join-TypeScriptClass $type $classes[$i]}
+        $null=Add-TypeScriptName $pass $function.Parameters[$i] $type $true
+    }
+    $from.At=$function.Body
+    return $pass
+}
+
+function Read-TypeScriptHead{
+    # name(a: number, b: Shape = …): boolean, from its first parenthesis on. The body is not read yet.
+    [OutputType([TypeScriptFunction])]
+    param([TypeScriptText]$from,[int]$at)
+    [TypeScriptFunction]$function=[TypeScriptFunction]::new()
+    $function.Name=$from.Words[$at-1];$function.At=$at;$function.Fault=''
+    $function.Keys=[Collections.Generic.List[string]]::new();$function.Places=[Collections.Generic.List[int]]::new()
+    $function.Gives=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new()
+    [Collections.Generic.List[TypeScriptType]]$types=[Collections.Generic.List[TypeScriptType]]::new()
+    [Collections.Generic.List[int]]$defaults=[Collections.Generic.List[int]]::new()
+    $from.At=$at+1
+    while($from.Fault.Length -eq 0 -and -not (Test-Here $from ')')){
+        if($from.Form[$from.At] -ne 1){$null=Set-TypeScriptFault $from 'The name of a parameter belongs here.';break}
+        $names.Add($from.Words[$from.At])
+        $from.At=$from.At+1
+        if(Test-Here $from '?'){$null=Set-TypeScriptFault $from 'A parameter that may be missing is not ready yet.';break}
+        if(-not (Read-Here $from ':')){break}
+        $types.Add((Read-TypeScriptType $from))
+        [int]$default=-1
+        if($from.Fault.Length -eq 0 -and (Test-Here $from '=')){
+            $default=$from.At+1
+            while($from.Form[$from.At] -ne 0 -and -not (Test-Here $from ',') -and -not (Test-Here $from ')')){$from.At=$from.At+1}
+        }
+        $defaults.Add($default)
+        if(-not (Test-Here $from ',')){break}
+        $from.At=$from.At+1
+    }
+    $null=Read-Here $from ')'
+    if($from.Fault.Length -eq 0 -and (Test-Here $from ':')){$from.At=$from.At+1;$function.Result=Read-TypeScriptType $from}
+    if($from.Fault.Length -eq 0 -and -not (Test-Here $from '{')){$null=Set-TypeScriptFault $from 'Here belongs {'}
+    $function.Body=$from.At
+    if($from.Fault.Length -ne 0){$function.Fault=$from.Fault;$from.Fault=''}
+    $function.Parameters=$names.ToArray();$function.Types=$types.ToArray();$function.Defaults=$defaults.ToArray()
+    return $function
+}
+
+function Find-TypeScriptNeeds{
+    # Read the body once to find out what it asks for, and whether all of it is ready here.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function)
+    $function.Needs=[Collections.Generic.List[int]]::new()
+    if($function.Fault.Length -ne 0){return 0}
+    [string]$before=$from.Fault
+    [int]$beforeAt=$from.FaultAt
+    $from.Fault='';$function.Open=$true
+    [TypeScriptPass]$pass=Open-TypeScriptPass $shell $from $function $null
+    $null=Read-TypeScriptBlock $pass
+    if($null -eq $function.Result){$function.Result=New-TypeScriptType 'void'}
+    $function.Open=$false
+    if($from.Fault.Length -ne 0){$function.Fault=$from.Fault+' (line '+(Get-NumberText ([long](Get-LineNumber $from.Text $from.FaultAt)))+')'}
+    $from.Fault=$before;$from.FaultAt=$beforeAt
+    return 1
+}
+
+function Get-LineNumber{
+    # Which line of a text this place is in, from 1 on.
+    [OutputType([int])]
+    param([string]$text,[int]$place)
+    [int]$line=1
+    for([int]$i=0;$i -lt $place -and $i -lt $text.Length;$i++){if([int]$text[$i] -eq 10){$line++}}
+    return $line
+}
+
+function Get-TypeScriptOutline{
+    # The contract of a function as TypeScript writes it, and below it what it asks of each shape. It says nothing of the rest of a shape.
+    [OutputType([string])]
+    param([TypeScriptText]$from,[TypeScriptFunction]$function)
+    [string]$text=$function.Name+'('
+    for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
+        if($i -ne 0){$text=$text+', '}
+        $text=$text+$function.Parameters[$i]+': '+(Get-TypeScriptWord $from $function.Types[$i])
+        if($function.Defaults[$i] -ge 0){$text=$text+' = '+$from.Words[$function.Defaults[$i]]}
+    }
+    $text=$text+'): '+(Get-TypeScriptWord $from $function.Result)
+    for([int]$shape=0;$shape -lt $from.Shapes.Count;$shape++){
+        [string]$asks=''
+        [Collections.Generic.List[int]]$needs=$function.Needs
+        for([int]$i=0;$i -lt $needs.Count;$i=$i+4){
+            if($needs[$i] -ne $shape){continue}
+            if($asks.Length -ne 0){$asks=$asks+'; '}
+            if($needs[$i+3] -ne 0){$asks=$asks+'writes '}
+            $asks=$asks+$from.Shapes[$shape].Members[$needs[$i+1]]+': '+(Get-TypeScriptWord $from $from.Shapes[$shape].Types[$needs[$i+1]])
+        }
+        if($asks.Length -ne 0){$text=$text+"`n  "+$from.Shapes[$shape].Name+' { '+$asks+' }'}
+    }
+    return $text
+}
+
+function Import-TypeScript{
+    # Take a text of TypeScript in. Its functions are found by name from now on, and say what they ask for. None of them is compiled
+    # before somebody calls it with a class that has the shape.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$named)
+    # The line that names the file goes, and its text stays.
+    [string]$path=Get-Part $named 0 $named.Length
+    [string]$text=Read-File $path
+    if($null -eq $text){[Console]::WriteLine('This file cannot be read: '+$path);return 0}
+    [TypeScriptText]$from=Open-TypeScript $path $text
+    [int]$depth=0
+    for([int]$i=0;$i -lt $from.Count-2;$i++){
+        if($from.Form[$i] -eq 4){
+            if($from.Words[$i] -ceq '{'){$depth++}
+            if($from.Words[$i] -ceq '}'){$depth--}
+        }
+        if($depth -eq 0 -and $from.Form[$i] -eq 1 -and $from.Words[$i] -ceq 'function' -and $from.Form[$i+1] -eq 1 -and $from.Words[$i+2] -ceq '('){$from.Functions.Add((Read-TypeScriptHead $from ($i+2)))}
+    }
+    if($null -eq [ScriptLoose]::Scripts){[ScriptLoose]::Scripts=[Collections.Generic.List[TypeScriptText]]::new()}
+    # A file that comes in again is found first. Whoever was compiled before keeps what it had.
+    [ScriptLoose]::Scripts.Add($from)
+    $shell.HasScripts=$true
+    for([int]$i=0;$i -lt $from.Functions.Count;$i++){
+        [TypeScriptFunction]$function=$from.Functions[$i]
+        if($null -eq $function.Needs){$null=Find-TypeScriptNeeds $shell $from $function}
+        if($function.Fault.Length -ne 0){[Console]::WriteLine($function.Name+' stays out: '+$function.Fault)}
+        else{[Console]::WriteLine((Get-TypeScriptOutline $from $function))}
+    }
+    return 1
+}
+
+function Test-ShapeKept{
+    # Whether a class has what a function asks of a shape. Otherwise the draft says what is missing.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function,[int]$shape,[ScriptTypeReference]$class)
+    [string]$missing=''
+    [Collections.Generic.List[int]]$needs=$function.Needs
+    for([int]$i=0;$i -lt $needs.Count;$i=$i+4){
+        if($needs[$i] -ne $shape){continue}
+        [string]$name=$from.Shapes[$shape].Members[$needs[$i+1]]
+        [string]$form=Get-TypeScriptWord $from $from.Shapes[$shape].Types[$needs[$i+1]]
+        [ScriptTypeMember]$own=Find-ShapeMember $shell $class $name
+        [bool]$fits=$null -ne $own
+        if($fits){
+            [ScriptTypeReference]$type=$own.ResultReference
+            if($form -ceq 'boolean'){$fits=Test-Type $type ([ScriptTypeReferenceKind]::Bool)}
+            elseif($form -ceq 'string'){$fits=Test-Type $type ([ScriptTypeReferenceKind]::Text)}
+            else{
+                # Every number that fits these stands in a number of TypeScript as it is. One that is written has to take fractions.
+                $fits=(Test-Type $type ([ScriptTypeReferenceKind]::F64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F32))
+                if(-not $fits -and $needs[$i+3] -eq 0){$fits=(Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32))}
+            }
+        }
+        if($fits){continue}
+        if($missing.Length -ne 0){$missing=$missing+', '}
+        $missing=$missing+$name+': '+$form
+        if($null -ne $own){$missing=$missing+' and not ['+(Get-TypeWord $own.ResultReference)+']'}
+    }
+    if($missing.Length -eq 0){return $true}
+    $from.Fault=$function.Name+' asks '+$from.Shapes[$shape].Name+' for '+$missing+'. '+(Get-TypeWord $class)+' does not have that.'
+    return $false
+}
+
+function Get-TypeScriptPlace{
+    # Which of the compiled ones of this function is for values of these classes. It is compiled for them once.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[TypeScriptText]$from,[TypeScriptFunction]$function,[ScriptTypeReference[]]$classes)
+    [string]$key=''
+    for([int]$i=0;$i -lt $function.Types.Length;$i++){
+        [TypeScriptType]$type=Get-TypeScriptInner $function.Types[$i]
+        if(-not ($type.Form -ceq 'shape')){continue}
+        if($null -eq $classes[$i]){
+            # Nothing stands there: it is taken for one of the class that the shape has beside it.
+            for([int]$k=0;$k -lt $function.Types.Length;$k++){
+                [TypeScriptType]$other=Get-TypeScriptInner $function.Types[$k]
+                if($other.Form -ceq 'shape' -and $other.Shape -eq $type.Shape -and $null -eq $classes[$i]){$classes[$i]=$classes[$k]}
+            }
+        }
+        if($null -eq $classes[$i]){$from.Fault='Nothing here says which class '+$from.Shapes[$type.Shape].Name+' is.';return -1}
+        if(-not (Test-ShapeKept $shell $from $function $type.Shape $classes[$i])){return -1}
+        $key=$key+(Get-NumberText ([long](Get-TypeCode $shell $classes[$i])))+' '
+    }
+    for([int]$i=0;$i -lt $function.Keys.Count;$i++){if($function.Keys[$i] -ceq $key){return $i}}
+    [TypeScriptPass]$pass=Open-TypeScriptPass $shell $from $function $classes
+    [ScriptNode]$node=New-Node 'Function' $from.From[$function.At-2] 0
+    $function.Open=$true
+    $node.Second=Read-TypeScriptBlock $pass
+    $function.Open=$false
+    if($from.Fault.Length -ne 0){return -1}
+    $node.Size=$from.From[$from.At-1]+1-$node.From
+    $shell.Scripts=$shell.Scripts+1
+    $node.Name='#'+$function.Name+'.'+(Get-NumberText ([long]$shell.Scripts))
+    [TypeScriptType]$gives=$function.Result
+    if($null -ne $pass.Gives){$gives=Join-TypeScriptClass $gives (Get-TypeScriptInner $pass.Gives).Class}
+    $node.Type=Get-TypeScriptReference $gives
+    if($null -eq $node.Type){$from.Fault=$function.Name+' only gives null.';return -1}
+    [ScriptNode]$last=$null
+    for([int]$i=0;$i -lt $function.Parameters.Length;$i++){
+        $last=New-Taking $last ($function.Parameters[$i]+'#'+(Get-NumberText ([long]($i+1)))) (Get-TypeScriptReference (Join-TypeScriptClass $function.Types[$i] $classes[$i]))
+        if($i -eq 0){$node.First=$last}
+    }
+    $shell.Stay=1
+    if((Add-Function $shell $from.Text $node) -eq 0){$from.Fault=$function.Name+' does not compile.';return -1}
+    $function.Keys.Add($key);$function.Places.Add((Find-Function $shell $node.Name));$function.Gives.Add($gives)
+    return $function.Places.Count-1
+}
+
+function Find-TypeScript{
+    # The place in the list of texts of the newest one that has a function of this name, or -1.
+    [OutputType([int])]
+    param([string]$name)
+    if($null -eq [ScriptLoose]::Scripts){return -1}
+    for([int]$i=[ScriptLoose]::Scripts.Count-1;$i -ge 0;$i--){
+        [TypeScriptText]$from=[ScriptLoose]::Scripts[$i]
+        for([int]$k=0;$k -lt $from.Functions.Count;$k++){if($from.Functions[$k].Name -eq $name){return $i}}
+    }
+    return -1
+}
+
+function Add-TypeScriptCall{
+    # A call of a function of TypeScript. The classes of what it is given are what has its shapes.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[int]$text)
+    [ScriptShell]$shell=$draft.Shell
+    [TypeScriptText]$from=[ScriptLoose]::Scripts[$text]
+    [int]$at=0
+    while(-not ($from.Functions[$at].Name -eq $node.Name)){$at++}
+    [TypeScriptFunction]$function=$from.Functions[$at]
+    if($function.Fault.Length -ne 0){return Set-DraftFault $draft $node ($function.Name+' stays out: '+$function.Fault)}
+    [int]$count=$function.Parameters.Length
+    [ScriptNode[]]$given=[ScriptNode[]]::new($count)
+    [int]$free=0
+    [ScriptNode]$argument=$node.First
+    while($null -ne $argument){
+        [int]$goes=-1
+        if($argument.Name.Length -ne 0){for([int]$i=0;$i -lt $count;$i++){if($function.Parameters[$i] -eq $argument.Name){$goes=$i}}}
+        else{while($free -lt $count){if($null -eq $given[$free]){$goes=$free;break};$free++}}
+        if($goes -lt 0){return Set-DraftFault $draft $argument ($function.Name+' has no place for this.')}
+        $given[$goes]=$argument.First
+        $argument=$argument.Next
+    }
+    [int]$base=$draft.Depth
+    $draft.Depth=$base+$count
+    if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
+    [ScriptTypeReference[]]$classes=[ScriptTypeReference[]]::new($function.Types.Length+1)
+    # Whether only the values themselves can say of which class they are.
+    [bool]$loose=$false
+    for([int]$i=0;$i -lt $count;$i++){
+        [TypeScriptType]$wants=$function.Types[$i]
+        [ScriptNode]$value=$given[$i]
+        if($null -eq $value){
+            if($function.Defaults[$i] -lt 0){return Set-DraftFault $draft $node ($function.Name+' needs a value for '+$function.Parameters[$i]+'.')}
+            $value=Read-TypeScriptDefault (Open-TypeScriptPass $shell $from $function $null) $function $i
+            if($from.Fault.Length -ne 0){[string]$said=$from.Fault;$from.Fault='';return Set-DraftFault $draft $node $said}
+        }
+        [ScriptTypeReference]$type=Add-Expression $draft $value
+        if($draft.Fault.Length -ne 0){return $null}
+        if($wants.Form -ceq 'shape' -or $wants.Form -ceq 'array'){
+            [ScriptTypeReference]$class=$type
+            [TypeScriptType]$inner=$wants
+            while($inner.Form -ceq 'array' -and (Test-List $class)){$inner=$inner.Element;$class=$class.Element}
+            if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){if(-not $wants.Nothing){return Set-DraftFault $draft $value ($function.Parameters[$i]+' is never null.')}}
+            elseif($null -ne $shell.Boxes -and $wants.Form -cin 'shape','array' -and (Test-Object $class)){$loose=$true;$null=Add-Settle $draft}
+            else{
+                if(-not ($inner.Form -ceq 'shape') -or -not (Test-Definition $class) -or -not (Test-Reference $class)){return Set-DraftFault $draft $value ($function.Parameters[$i]+' is '+(Get-TypeScriptWord $from $wants)+' and not ['+(Get-TypeWord $type)+'].')}
+                $classes[$i]=$class
+            }
+        }
+        elseif($wants.Form -ceq 'Number'){$null=Convert-Given $draft $value $type (New-Type ([ScriptTypeReferenceKind]::F64))}
+        elseif($wants.Form -ceq 'boolean'){$null=Convert-Given $draft $value $type (New-Type ([ScriptTypeReferenceKind]::Bool))}
+        else{$null=Convert-Given $draft $value $type (New-Type ([ScriptTypeReferenceKind]::Text))}
+        if($draft.Fault.Length -ne 0){return $null}
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)
+    }
+    if($loose){return Add-TypeScriptSite $draft $node $function (65536*$text+$at) $base}
+    [int]$which=Get-TypeScriptPlace $shell $from $function $classes
+    if($which -lt 0){[string]$why=$from.Fault;$from.Fault='';return Set-DraftFault $draft $node $why}
+    [int]$place=$function.Places[$which]
+    [ScriptFunction]$callee=$shell.Functions[$place]
+    if($null -ne $shell.Boxes){$null=Add-Asks $draft $node $callee.Free $callee.Runs}
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Enter $draft $node $place $base $count
+    $draft.Depth=$base
+    if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    return $callee.Return
+}
+
+function Add-TypeScriptSite{
+    # The same call where the classes are only known when it runs. The type system is asked which code is for these values. They
+    # stand kept in order already.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[TypeScriptFunction]$function,[int]$which,[int]$base)
+    [ScriptShell]$shell=$draft.Shell
+    [int]$count=$function.Parameters.Length
+    if($count -gt 14){return Set-DraftFault $draft $node 'Say which classes these are: there are more than 14 values.'}
+    if([ScriptLoose]::Asks -eq 0L){[ScriptLoose]::Asks=(Get-Place $shell ([long[]]::new(24)))+16L;$shell.Stay=1}
+    [string[]]$names=Get-RuntimeAsks
+    [int]$ask=0
+    while($names[$ask] -cne 'script'){$ask++}
+    for([int]$i=-2;$i -lt $count;$i++){
+        if($i -eq -2){$null=Add-Constant $draft 0 ([long]$ask)}
+        elseif($i -eq -1){$null=Add-Constant $draft 0 ([long]$which)}
+        else{$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)}
+        $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+        $null=Add-Memory $draft 'store64-base' 0 11 (16+8*$i)
+    }
+    $null=Add-ObjectWork $draft $node 'inquire' (-1) (-1) (-1)
+    for([int]$i=0;$i -lt $count;$i++){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0
+    }
+    if($count -gt $draft.Out){$draft.Out=$count}
+    $draft.Depth=$base
+    $null=Add-Constant $draft 11 ([ScriptLoose]::Asks)
+    $null=Add-Memory $draft 'load64-base' 0 11 0
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    [string]$form=$function.Result.Form
+    if($form -ceq 'void'){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
+    if($form -ceq 'Number'){return New-Type ([ScriptTypeReferenceKind]::F64)}
+    if($form -ceq 'boolean'){return New-Type ([ScriptTypeReferenceKind]::Bool)}
+    if($form -ceq 'string'){return New-Type ([ScriptTypeReferenceKind]::Text)}
+    return New-ClrType 'object'
+}
+
+function Get-TypeScriptAnswer{
+    # Where the code starts for the values of this call: $a has the text and the function in one number, and then the values.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[long[]]$a)
+    [TypeScriptText]$from=[ScriptLoose]::Scripts[[int]($a[0] -shr 16)]
+    [TypeScriptFunction]$function=$from.Functions[[int]($a[0] -band 65535L)]
+    [ScriptTypeReference[]]$classes=[ScriptTypeReference[]]::new($function.Types.Length+1)
+    for([int]$i=0;$i -lt $function.Types.Length;$i++){
+        [TypeScriptType]$wants=$function.Types[$i]
+        if(-not ($wants.Form -cin 'shape','array')){continue}
+        if($a[$i+1] -eq 0L){
+            if(-not $wants.Nothing){throw [ArgumentException]::new($function.Parameters[$i]+' is never null.')}
+            continue
+        }
+        [ScriptTypeReference]$class=Get-ThingType $shell $a[$i+1]
+        if($wants.Form -ceq 'array'){
+            if(-not ($wants.Element.Form -ceq 'shape') -or -not (Test-List $class)){throw [ArgumentException]::new($function.Parameters[$i]+' is '+(Get-TypeScriptWord $from $wants)+' and not ['+(Get-TypeWord $class)+'].')}
+            $class=$class.Element
+            if(Test-Object $class){
+                # An array of anything will do when everything in it is of one class.
+                [ScriptLoose[]]$items=Get-LooseItems $shell (Read-Loose $shell $a[$i+1])
+                [ScriptTypeReference]$all=$null
+                for([int]$k=0;$k -lt $items.Length;$k++){
+                    if($items[$k].Kind -eq [ScriptTypeReferenceKind]::NoReferent){throw [ArgumentException]::new('An element of '+$function.Parameters[$i]+' is null.')}
+                    if($items[$k].Place -eq 0L){throw [ArgumentException]::new('An element of '+$function.Parameters[$i]+' is no object of a class.')}
+                    [ScriptTypeReference]$one=Get-ThingType $shell $items[$k].Place
+                    if($null -eq $all){$all=$one}
+                    if(-not (Test-SameType $all $one)){throw [ArgumentException]::new($function.Parameters[$i]+' holds objects of more than one class.')}
+                }
+                if($null -eq $all){continue}
+                $class=$all
+            }
+            $wants=$wants.Element
+        }
+        if(-not (Test-Definition $class) -or -not (Test-Reference $class)){throw [ArgumentException]::new($function.Parameters[$i]+' is '+(Get-TypeScriptWord $from $wants)+' and not ['+(Get-TypeWord $class)+'].')}
+        $classes[$i]=$class
+    }
+    [int]$which=Get-TypeScriptPlace $shell $from $function $classes
+    if($which -lt 0){[string]$why=$from.Fault;$from.Fault='';throw [ArgumentException]::new($why)}
+    return $shell.Space+[long]$shell.Functions[$function.Places[$which]].At
+}
+
+function Add-Choice{
+    # One value or the other, both of one type. Only the one that is chosen is worked out.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$other=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Condition $draft $node.First $other
+    [ScriptTypeReference]$type=Add-Expression $draft $node.Second
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $other
+    [ScriptTypeReference]$second=Add-Expression $draft $node.Third
+    if($draft.Fault.Length -ne 0){return $null}
+    if(-not (Test-SameType $type $second)){return Set-DraftFault $draft $node 'Both values are of one type here.'}
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    return $type
+}
+
+function Add-SameObject{
+    # Whether two names refer to one object.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$base=$draft.Depth
+    $null=Add-Expression $draft $node.First
+    [int]$kept=Keep-Value $draft
+    $null=Add-Expression $draft $node.Second
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Step $draft 'load64-stack' 1 0 0L 2 $kept
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+    $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+    $draft.Depth=$base
+    return New-Type ([ScriptTypeReferenceKind]::Bool)
+}
 function Add-Call{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -52151,7 +53898,14 @@ function Add-Call{
     if($null -ne $draft.Own){if($draft.Own.Name -eq $node.Name){$callee=$draft.Own;$place=$draft.OwnPlace}}
     if($null -eq $callee){
         $place=Find-Function $shell $node.Name
-        if($place -lt 0){return Set-DraftFault $draft $node ('There is no function '+$node.Name+'.')}
+        if($place -lt 0){
+            if($shell.HasScripts){
+                # A function of TypeScript may have it. The runspace alone knows those.
+                $shell.AskDraft=$draft;$shell.AskNode=$node
+                if((Invoke-Opener $shell (-4)) -ne 0){return $shell.AskType}
+            }
+            return Set-DraftFault $draft $node ('There is no function '+$node.Name+'.')
+        }
         $callee=$shell.Functions[$place]
     }
     if($null -eq $callee.Return -and $draft.Open){return Set-Looser $draft $node ':' 'A function that calls itself declares its result.'}
@@ -52640,6 +54394,8 @@ function Add-Expression{
         return $draft.Types[$at]
     }
     if($kind -ceq 'Binary'){return Add-Binary $draft $node}
+    if($kind -ceq 'Choose'){return Add-Choice $draft $node}
+    if($kind -ceq 'Same'){return Add-SameObject $draft $node}
     if($kind -ceq 'Call'){return Add-Call $draft $node}
     if($kind -ceq 'Table'){return Add-Keyed $draft $node}
     if($kind -ceq 'Unary' -and $node.Name -ceq 'join'){return Add-Joined $draft $node $node.First $null}
@@ -59353,7 +61109,7 @@ function Get-RuntimeAsks{
         'Q:RuntimeMethodHandle_ConstructInstantiation','Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType','Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'tree','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -60882,6 +62638,12 @@ function Invoke-RuntimeAsk{
         elseif($sort -eq 65 -or (Test-Front $name 'Q:Assembly') -or (Test-Front $name 'Q:RuntimeModule') -or $name -ceq 'Q:ModuleHandle_GetModuleType' -or $name -ceq 'Q:ModuleHandle_GetToken'){$answer=Get-AssemblyAnswer $shell $name $a}
         elseif((Test-Front $name 'Q:CustomAttribute') -or $name -ceq 'Q:RuntimeMethodHandle_InvokeMethod'){$answer=Get-CallAnswer $shell $name $a}
         elseif($name -ceq 'tree'){$answer=Get-TreeAnswer $shell $a[0]}
+        elseif($name -ceq 'script'){
+            [int]$made=$shell.Scripts
+            $answer=Get-TypeScriptAnswer $shell $a
+            # Nothing new has to stay.
+            if($shell.Scripts -eq $made){$null=Write-PscNativeLong $at $answer;return New-LooseTruth $true}
+        }
         elseif($name -ceq 'starts'){$answer=Get-Beginning $shell $a[0]}
         elseif($sort -eq 77 -or (Test-Front $name 'Q:RuntimeMethodHandle')){$answer=Get-MethodAnswer $shell $name $a}
         elseif($sort -eq 70 -or (Test-Front $name 'Q:RuntimeFieldHandle')){$answer=Get-FieldAnswer $shell $name $a}
@@ -63702,7 +65464,7 @@ function Start-Runspace{
     [ScriptShell]$shell=New-Shell
     $null=Add-Boxes $shell
     while((Invoke-Prompt $shell) -ne 0){
-        if($shell.Asks -eq 'Show-Missing'){$null=Show-Missing $shell.Asked}elseif($shell.Asks -eq 'Test-Missing'){$null=Test-Missing $shell $shell.Asked}else{$null=Import-Assembly $shell $shell.Asked}
+        if($shell.Asks -eq 'Show-Missing'){$null=Show-Missing $shell.Asked}elseif($shell.Asks -eq 'Test-Missing'){$null=Test-Missing $shell $shell.Asked}elseif($shell.Asked.EndsWith('.ts',[StringComparison]::Ordinal) -or $shell.Asked.EndsWith('.tsx',[StringComparison]::Ordinal)){$null=Import-TypeScript $shell $shell.Asked}else{$null=Import-Assembly $shell $shell.Asked}
         # What an assembly brings stays.
         $shell.Stay=0
     }
@@ -65253,6 +67015,14 @@ function Invoke-FarService{
     if($ask[0] -eq -3L){
         $shell.Listing=Get-Listing $shell $shell.Reach.Definition
         $shell.Stay=1
+        $answer[0]=1L
+        return 1
+    }
+    if($ask[0] -eq -4L){
+        $shell.Stay=1
+        [int]$script=Find-TypeScript $shell.AskNode.Name
+        if($script -lt 0){return 0}
+        $shell.AskType=Add-TypeScriptCall $shell.AskDraft $shell.AskNode $script
         $answer[0]=1L
         return 1
     }
