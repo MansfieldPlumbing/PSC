@@ -61968,6 +61968,16 @@ function Add-CilField{
             $null=Add-Step $draft 'xor32' 1 1 0L 0 0
             return Add-Store $draft $plain
         }
+        if($down -eq 2 -and (Test-Type $plain ([ScriptTypeReferenceKind]::Text)) -and (Test-Type $type ([ScriptTypeReferenceKind]::Char)) -and -not (Test-Place $stack.Types[$stack.Count-2])){
+            # The first letter of a text that is being made.
+            $null=Add-Step $draft 'load64-stack' 2 0 0L 2 ($stack.Base+$stack.Count-1)
+            $null=Get-Value $draft $node $stack 0 2
+            $stack.Count=$stack.Count-2
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+            $null=Add-Step $draft 'xor32' 1 1 0L 0 0
+            return Add-Store $draft $type
+        }
         if($down -eq 2 -or $plain.Kind -eq [ScriptTypeReferenceKind]::Clr){$null=Set-DraftFault $draft $node ('it writes '+$taken.Fields[$row]);return 0}
         $null=Set-Site $draft $stack 1 $plain
         [ScriptTypeReference]$whole=Get-Value $draft $node $stack 0 1
@@ -63096,6 +63106,7 @@ function Get-OwnWord{
         'System.Environment::GetEnvironmentVariableCore' {return 'environ'}
         'System.Environment::GetEnvironmentVariableCore_NoArrayPool' {return 'environ'}
         # One thread runs all code here, so waiting is over at once and nobody else is to be told.
+        'System.RuntimeTypeHandle::FreeGCHandle' {return 'popzero'}
         'System.Threading.Thread::SpinWaitInternal' {return 'nothing'}
         'System.Threading.Thread::LongSpinWaitInternal' {return 'nothing'}
         'System.Threading.Thread::SetWaitSleepJoinState' {return 'nothing'}
