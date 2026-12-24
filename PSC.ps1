@@ -36966,6 +36966,7 @@ function Find-TypeEnd{
 function Get-DelegateClass{
     # The class that stands for a delegate of .NET that takes and gives these types, made once. It holds the object it was made
     # from, or nothing, and where the method starts. Its one method enters that one: see Get-Entering.
+    # Nobody can write the names of its members.
     [OutputType([ScriptTypeReference])]
     param([ScriptShell]$shell,[string]$name,[ScriptTypeReference[]]$given,[int]$count,[ScriptTypeReference]$return)
     for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
@@ -36982,8 +36983,8 @@ function Get-DelegateClass{
     $definition.Name=$name;$definition.Pattern='Delegate'
     $definition.Type=New-DefinitionType $name
     $definition.Members=[ScriptTypeMember[]]::new(2);$definition.Places=[int[]]::new(2)
-    $definition.Members[0]=[ScriptTypeMember]::new();$definition.Members[0].Name='Target';$definition.Members[0].ResultReference=New-ClrType 'object'
-    $definition.Members[1]=[ScriptTypeMember]::new();$definition.Members[1].Name='Entry';$definition.Members[1].ResultReference=New-Type ([ScriptTypeReferenceKind]::I64)
+    $definition.Members[0]=[ScriptTypeMember]::new();$definition.Members[0].Name='.target';$definition.Members[0].ResultReference=New-ClrType 'object'
+    $definition.Members[1]=[ScriptTypeMember]::new();$definition.Members[1].Name='.entry';$definition.Members[1].ResultReference=New-Type ([ScriptTypeReferenceKind]::I64)
     $null=Set-Layout $definition
     [ScriptNode]$enter=New-Node 'Method' 0 0
     $enter.Name='Invoke';$enter.Type=$return
@@ -40798,9 +40799,9 @@ function Add-Delegate{
     [ScriptNode]$make=New-Node 'Make' $node.From $node.Size
     $make.Type=$want
     $make.First=New-Node 'Field' $node.From $node.Size
-    $make.First.Name='Target';$make.First.First=$target
+    $make.First.Name='.target';$make.First.First=$target
     $make.First.Next=New-Node 'Field' $node.From $node.Size
-    $make.First.Next.Name='Entry'
+    $make.First.Next.Name='.entry'
     [ScriptNode]$start=New-Node 'Entry' $node.From $node.Size
     $start.Value=$method.Value
     $make.First.Next.First=$start
