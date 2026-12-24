@@ -75771,7 +75771,7 @@ function Get-WideWord{
     if($count -eq 0){
         if($name -ceq 'get_Zero'){return 'zero'}
         if($name -ceq 'get_AllBitsSet'){return 'ones'}
-        if($name -ceq 'get_Count'){return 'count'}
+        if($name -ceq 'get_Count'){return 'many'}
         return ''
     }
     if($count -eq 1){
@@ -75788,29 +75788,28 @@ function Get-WideWord{
             if($name -ceq 'WidenUpper'){return 'high'}
             return ''
         }
-        if(Test-Place $callee.ParameterTypes[0]){if($name -ceq 'LoadUnsafe'){return 'load'};return ''}
-        if($name -cin 'Load','LoadAligned','LoadAlignedNonTemporal'){return 'load'}
+        if(Test-Place $callee.ParameterTypes[0]){if($name -ceq 'LoadUnsafe'){return 'fetch'};return ''}
+        if($name -cin 'Load','LoadAligned','LoadAlignedNonTemporal'){return 'fetch'}
         if(-not (Test-SameType (Get-Under $callee.ParameterTypes[0]) (Get-Under $item))){return ''}
         if($name -ceq 'Create'){return 'all'}
         if($name -ceq 'CreateScalar' -or $name -ceq 'CreateScalarUnsafe'){return 'one'}
         return ''
     }
-    if($name -ceq 'LoadUnsafe' -and $count -eq 2 -and (Test-Place $callee.ParameterTypes[0])){return 'load'}
+    if($name -ceq 'LoadUnsafe' -and $count -eq 2 -and (Test-Place $callee.ParameterTypes[0])){return 'fetch'}
     if($name -ceq 'StoreUnsafe' -and $one){return 'store'}
     if($name -cin 'Store','StoreAligned','StoreAlignedNonTemporal' -and $one -and $count -eq 2){return 'store'}
     if($count -eq 3){if($name -ceq 'ConditionalSelect'){return 'choose'};return ''}
     if($count -ne 2){return ''}
     if($one -and -not $both -and -not $real -and $width -ne 1){
-        if($name -ceq 'LeftShift' -or $name -ceq 'ShiftLeft'){return 'left'}
-        if($name -ceq 'UnsignedRightShift' -or $name -ceq 'ShiftRightLogical'){return 'right'}
+        if($name -ceq 'LeftShift' -or $name -ceq 'ShiftLeft'){return 'up'}
+        if($name -ceq 'UnsignedRightShift' -or $name -ceq 'ShiftRightLogical'){return 'down'}
         return ''
     }
     if(-not $both){return ''}
     switch($name){
         'BitwiseAnd' {return 'and'}
         'BitwiseOr' {return 'or'}
-        'ExclusiveOr' {return 'xor'}
-        'Xor' {return 'xor'}
+        'ExclusiveOr' {return 'either'}
         'AndNot' {return 'without'}
         'Equality' {return 'equal.all'}
         'Inequality' {return 'equal.not'}
@@ -75829,15 +75828,12 @@ function Get-WideWord{
         'GreaterThanOrEqual' {return 'least'}
         'GreaterThanOrEqualAll' {return 'least.all'}
         'GreaterThanOrEqualAny' {return 'least.any'}
-        'Addition' {return 'add'}
-        'Add' {return 'add'}
+        'Addition' {return 'plus'}
         'Subtraction' {return 'take'}
-        'Subtract' {return 'take'}
         'Division' {if($real){return 'divide'};return ''}
-        'Divide' {if($real){return 'divide'};return ''}
         'Multiply' {if($real -or $width -eq 2 -or $width -eq 4){return 'times'};return ''}
-        'Min' {if($real -or $width -eq 8){return ''};return 'min'}
-        'Max' {if($real -or $width -eq 8){return ''};return 'max'}
+        'Min' {if($real -or $width -eq 8){return ''};return 'smaller'}
+        'Max' {if($real -or $width -eq 8){return ''};return 'larger'}
         'AddSaturate' {if($real -or $width -gt 2){return ''};return 'addfull'}
         'SubtractSaturate' {if($real -or $width -gt 2){return ''};return 'takefull'}
         'Narrow' {if($real -or $width -gt 4){return ''};return 'narrow'}
@@ -75927,7 +75923,7 @@ function Add-WideCall{
         $stack.Count=$rest
         return Add-Value $draft $node $stack $callee.Return
     }
-    if($word -ceq 'count'){$null=Add-Constant $draft 0 ([long](16 -shr (Get-Shift $width)));return Add-Value $draft $node $stack $callee.Return}
+    if($word -ceq 'many'){$null=Add-Constant $draft 0 ([long](16 -shr (Get-Shift $width)));return Add-Value $draft $node $stack $callee.Return}
     if($word -ceq 'first'){
         $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[0]
         $null=Add-Memory $draft 'load64-base' 0 0 16
@@ -75956,7 +75952,7 @@ function Add-WideCall{
     [int]$dot=-1
     for([int]$i=0;$i -lt $word.Length;$i++){if([int]$word[$i] -eq 46){$dot=$i}}
     if($dot -ge 0){$what=Get-Part $word 0 $dot;$end=Get-Part $word ($dot+1) ($word.Length-$dot-1)}
-    if($what -ceq 'load'){
+    if($what -ceq 'fetch'){
         $null=Use-Value $draft $node $stack 0 $count $callee.ParameterTypes[0]
         if($count -eq 2){
             $null=Use-Value $draft $node $stack 1 1 $callee.ParameterTypes[1]
@@ -75988,7 +75984,7 @@ function Add-WideCall{
     }
     elseif($what -ceq 'zero'){$null=Add-Wide $draft 0x66EFL 0 0}
     elseif($what -ceq 'ones'){$null=Add-Wide $draft 0x6676L 0 0}
-    elseif($what -ceq 'left' -or $what -ceq 'right'){
+    elseif($what -ceq 'up' -or $what -ceq 'down'){
         $null=Use-Value $draft $node $stack 0 2 $callee.ParameterTypes[0]
         $null=Add-Memory $draft 'wide-load' 0 0 16
         $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[1]
@@ -75996,7 +75992,7 @@ function Add-WideCall{
         $null=Add-Step $draft 'and32-imm' 0 0 ([long](8*$width-1)) 0 0
         $null=Add-Step $draft 'movq-to-sd' 1 0 0L 0 0
         [long]$turn=0x66D0L
-        if($what -ceq 'left'){$turn=0x66F0L}
+        if($what -ceq 'up'){$turn=0x66F0L}
         if($width -eq 2){$turn=$turn+1L}
         if($width -eq 4){$turn=$turn+2L}
         if($width -eq 8){$turn=$turn+3L}
@@ -76040,7 +76036,7 @@ function Add-WideWork{
         'not' {$null=Add-Wide $draft 0x6676L 1 1;return Add-Wide $draft 0x66EFL 0 1}
         'and' {return Add-Wide $draft 0x66DBL 0 1}
         'or' {return Add-Wide $draft 0x66EBL 0 1}
-        'xor' {return Add-Wide $draft 0x66EFL 0 1}
+        'either' {return Add-Wide $draft 0x66EFL 0 1}
         'without' {return Add-Wide $draft 0x66DFL 0 1}
         'choose' {
             $null=Add-Wide $draft 0x66DBL 1 0
@@ -76082,7 +76078,7 @@ function Add-WideWork{
             if($width -eq 2){return Add-Wide $draft 0x6667L 0 1}
             return Add-Wide $draft 0x1662BL 0 1
         }
-        'add' {
+        'plus' {
             if($real){if($width -eq 4){return Add-Wide $draft 0x58L 0 1};return Add-Wide $draft 0x6658L 0 1}
             if($width -eq 8){return Add-Wide $draft 0x66D4L 0 1}
             return Add-Wide $draft (0x66FCL+[long](Get-Shift $width)) 0 1
@@ -76109,13 +76105,13 @@ function Add-WideWork{
             if($width -eq 2){$which=$which+1L}
             return Add-Wide $draft $which 0 1
         }
-        'min' {
+        'smaller' {
             if($width -eq 1){if($signed){return Add-Wide $draft 0x16638L 0 1};return Add-Wide $draft 0x66DAL 0 1}
             if($width -eq 2){if($signed){return Add-Wide $draft 0x66EAL 0 1};return Add-Wide $draft 0x1663AL 0 1}
             if($signed){return Add-Wide $draft 0x16639L 0 1}
             return Add-Wide $draft 0x1663BL 0 1
         }
-        'max' {
+        'larger' {
             if($width -eq 1){if($signed){return Add-Wide $draft 0x1663CL 0 1};return Add-Wide $draft 0x66DEL 0 1}
             if($width -eq 2){if($signed){return Add-Wide $draft 0x66EEL 0 1};return Add-Wide $draft 0x1663EL 0 1}
             if($signed){return Add-Wide $draft 0x1663DL 0 1}
@@ -76194,7 +76190,8 @@ function Get-Small{
     [bool]$straight=$true
     for([int]$i=0;$i -lt $steps.Count;$i++){
         [string]$name=$steps[$i].Opcode.Name
-        if($name -cin 'switch','throw','rethrow','endfinally','endfilter','jmp','arglist','localloc','calli','tail.','leave','leave.s'){return $small}
+        if($name -cin 'switch','throw','rethrow','endfinally','endfilter','jmp','arglist','localloc','tail.','leave','leave.s'){return $small}
+        if($steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return $small}
         if((Test-Front $name 'ldarga') -or (Test-Front $name 'starg') -or (Test-Front $name 'ldloc') -or (Test-Front $name 'stloc')){return $small}
         if($steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineBrTarget -or $steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::ShortInlineBrTarget){
             [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
