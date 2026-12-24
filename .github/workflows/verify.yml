@@ -4820,6 +4820,136 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/numbers.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 154
 
+          # Statements where a value stands, switch, begin, process and end, parameters that a pipeline fills, switches, variables
+          # by their scope, and going through collections of .NET.
+          cat > self/net/statements.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          switch(3){ { $_ -gt 2 } { 'big' } default { 'small' } }
+          switch(1,2,3){ 1 { 'one' } 2 { 'two'; continue } default { "d$_" } }
+          switch -wildcard ('abc'){ 'a*' { 'A' } '*c' { 'C'; break } default { 'n' } }
+          switch('B'){ 'b' { 'x' } B { 'y' } }
+          switch -casesensitive ('B'){ 'b' { 'x' } B { 'y' } }
+          switch(1,2,3,4){ 2 { 'stop'; break } default { $_ } }
+          switch('3'){ 3 { 'three' } default { 'other' } }
+          switch(3){ '3' { 'three' } default { 'other' } }
+          switch($null){ $null { 'nothing' } default { 'x' } }
+          switch(@()){ default { 'x' } }
+          $y=if(1){2}else{3}; $y
+          $y=foreach($i in 1..3){$i*2}; $y.Count
+          $y=switch(2){ 1 {'a'} 2 {'b'} }; $y
+          $y=$(if($false){2}); $null -eq $y
+          "$(1;2)"
+          "a$(if(1){'b'})c"
+          "$(foreach($i in 1..3){$i})"
+          $z=$(1;2;3); $z.Count
+          @(foreach($i in 1..3){$i*2}).Count
+          @($q9=5; $q9)
+          @(if($true){'x'}).Count
+          do{ $n=1+$n }while($n -lt 3); $n
+          do{ $n-- }until($n -le 0); $n
+          function Sw($v){ switch($v){ 1 { return 'r1' } 2 { 'r2' } }; 'after' }
+          Sw 1; Sw 2
+          1..3 | % { switch($_){ 1 {'a'} 2 {'b'} default {"$_"} } }
+          $a=1..3 | % { $_ }; $a.Count
+          switch('x'){ 'x' { 1..2 | % { $_*2 } } }
+          foreach($i in 1..5){ switch($i){ 2 { continue } 4 { break } default { $i } } }
+          $t=$(try{ throw 'k' }catch{ 'caught' }); $t
+          [int]$k=if($true){'5'}; $k+1
+          $h=@{ a=$(if(1){5}); b=if(1){6} }; $h.a; $h.b
+          (1..3 | % { $_ }).Count
+          $s=0; $r=for($i=0;$i -lt 3;$i++){ $s+=$i; $i }; $s; $r.Count
+          switch(5){ {$_ -is [int]} {'int'} {$_ -gt 3}{'gt'} }
+          & { process { $_ } } 
+          1..3 | & { process { $_+1 } }
+          1..3 | & { begin { 'b' } process { $_ } end { 'e' } }
+          function P3([Parameter(ValueFromPipeline)]$q){ process { $q+1 } }
+          1..3 | P3
+          P3 7
+          P3 -q 7
+          function P5([Parameter(ValueFromPipeline)][int]$q){ $q }
+          1..3 | P5
+          P5 9
+          function P6{ [CmdletBinding()] param([Parameter(Mandatory=$true,ValueFromPipeline=$true)][int]$q,[int]$k=2) begin{ $s=0 } process{ $s+=$q*$k } end{ $s } }
+          1..3 | P6
+          1..3 | P6 -k 3
+          P6 5
+          1..3 | & { $input | % { $_*2 } }
+          1..3 | & { param($k) process { $_*$k } } 5
+          $s=0; 1..3 | . { process { $s+=$_ } }; $s
+          $s=0; 1..3 | & { process { $s+=$_ } }; $s
+          1..3 | & { process { $_ } } | % { $_*2 }
+          (1..3 | & { process { $_ } }).Count
+          function P7{ param([Parameter(ValueFromPipeline)][string]$n) process{ "hi $n" } }
+          'a','b' | P7
+          function P8{ [CmdletBinding()] param() 'x' }
+          P8
+          filter F9{ $_*2 }
+          1..3 | F9
+          1..3 | & { end { 'only' } }
+          $b={ process { $_ } }; & $b
+          $b={ param($x) begin{ 'B' } process { "p$x" } end { 'E' } }; & $b 4
+          $x5=1; & { $script:x5=9 }; $x5
+          $x6=1; & { $global:x6=8 }; $x6
+          function Cnt { $script:cc++; $script:cc }
+          $cc=0; Cnt; Cnt
+          $cc
+          function Se { $script:nw='a' }
+          Se; $nw
+          function Se2 { $global:nw+='b'; $nw='local'; $nw; $script:nw }
+          Se2; $nw
+          $x=1; foreach($i in 1..3){ & { $script:x+=$i }; $x }; $x
+          $x=1
+          function T8 { $x=5; $script:x; $local:x }
+          T8
+          [int]$ty=1
+          function T9 { $script:ty='7' }
+          T9; $ty; $ty.GetType().Name
+          $env:QQ='abc'; $env:QQ
+          "v $env:QQ $script:x ${x}y"
+          $env:QQ+='d'; $env:QQ
+          [Environment]::GetEnvironmentVariable('QQ')
+          $null -eq $env:NOPE
+          ${a b}=5; ${a b}+1
+          $sum=0; 1..4 | % { $script:sum+=$_ }; $sum
+          $script:top=4; $top; $global:top
+          $x=1; & ([scriptblock]::Create('$script:x="q"')); $x
+          $x=1; foreach($i in 1..2){ & ([scriptblock]::Create('$script:x="a"')); $x }
+          $global:undef1; $null -eq $script:undef2
+          function F1([switch]$All,$x){ "$All $x" }
+          F1 -All 5
+          F1 5
+          F1 -All
+          F1 5 -All
+          F1 -All:$false 6
+          F1 -x:7
+          F1 -a -x 3
+          $b5={ param([int]$x=5,[string]$s='q') "$s$x" }; & $b5 -s:e; & $b5 -s w -x 2
+          function F2{ param([switch]$Big) if($Big){'big'}else{'small'} }
+          F2; F2 -Big; F2 -b
+          function F3{ param([Parameter(ValueFromPipeline)]$i,[switch]$Twice) process{ if($Twice){$i*2}else{$i} } }
+          1..3 | F3 -Twice
+          1..3 | F3
+          $rx=[regex]::Match('ab12','(\w)(?<n>\d+)')
+          foreach($g in $rx.Groups){ $g.Name; $g.Value }
+          $rx.Groups.Values | % { $_.Value }
+          @($rx.Groups).Count
+          $rx.Groups['n'].Value
+          @($h).Count
+          $m=[Microsoft.PowerShell.Commands.GenericMeasureInfo]::new(); $m.Count=5; $m.Count
+          $m.Sum=2.5; $m.Sum
+          $m.Average
+          $m.Property='x'; $m.Property
+          $rx.Groups.Values | % { "<$_>" }
+          $rx.Groups.Values | % { $_.GetType().Name }
+          $m=[Microsoft.PowerShell.Commands.GenericMeasureInfo]::new(); $m.Sum=2.5
+          $m.Sum
+          $m.Sum+1
+          $m.Average -eq $null
+          PS
+          said="$(cd self; ./runspace < net/statements.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/statements.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 160
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
