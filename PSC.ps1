@@ -60174,6 +60174,13 @@ function Get-Crossing{
     $ways[$pairs]=Add-Piece $shell $way
     return $ways[$pairs]
 }
+function Test-Curve{
+    # Whether this is one of the functions of Math that .NET itself takes from the library of the system.
+    [OutputType([bool])]
+    param([ScriptScope]$scope,[PscCliMethodDeclaration]$method)
+    if(-not $scope.Class.From.Core -or ($scope.Class.Definition.Name -cne 'System.Math' -and $scope.Class.Definition.Name -cne 'System.MathF')){return $false}
+    return $method.Name -cin 'Sin','Cos','Tan','Asin','Acos','Atan','Atan2','Sinh','Cosh','Tanh','Asinh','Acosh','Atanh','Exp','Log','Log2','Log10','Pow','Cbrt','SinCos','FusedMultiplyAdd'
+}
 function Add-ForeignBody{
     # A method whose code stands in a library of the system. Numbers and addresses go over as they are, six in registers and eight
     # of the ones with a point, and the rest on the stack. Anything else .NET would turn into something first, and is refused here.
@@ -60181,9 +60188,20 @@ function Add-ForeignBody{
     param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
     [ScriptShell]$shell=$draft.Shell
     [Reflection.Metadata.MetadataReader]$metadata=Get-Metadata $scope.Class.From
+    [string]$name=''
+    [string]$library='libm.so.6'
+    if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -eq 0){
+        [char[]]$small=[char[]]::new($method.Name.Length)
+        for([int]$k=0;$k -lt $small.Length;$k++){$small[$k]=[char]([int]$method.Name[$k] -bor 32)}
+        $name=[string]::new($small)
+        if($name -ceq 'fusedmultiplyadd'){$name='fma'}
+        if($scope.Class.Definition.Name -ceq 'System.MathF'){$name=$name+'f'}
+    }
+    else{
     $import=$metadata.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method.MetadataToken)).GetImport()
-    [string]$name=$metadata.GetString($import.Name)
-    [string]$library=$metadata.GetString($metadata.GetModuleReference($import.Module).Name)
+    $name=$metadata.GetString($import.Name)
+    $library=$metadata.GetString($metadata.GetModuleReference($import.Module).Name)
+    }
     if($library -ceq 'QCall'){$null=Set-DraftFault $draft $node ('it asks CoreCLR itself for '+$name);return 0}
     [int]$count=$draft.ParameterCount
     # Which way each one goes: up to 5 in a register, from 16 on in one for numbers with a point, and from 32 on the stack.
@@ -60262,6 +60280,7 @@ function Add-Cil{
     if($null -eq $method.Cil){
         if(Test-DelegateClass $scope.Class){return Add-DelegateBody $draft $scope $method $node}
         if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -ne 0){return Add-ForeignBody $draft $scope $method $node}
+        if(Test-Curve $scope $method){return Add-ForeignBody $draft $scope $method $node}
         [string]$bare='it has no CIL'
         if(($method.Attributes -band [Reflection.MethodAttributes]::Abstract) -ne 0){$bare='it is abstract'}
         $null=Set-DraftFault $draft $node $bare
@@ -63076,6 +63095,16 @@ function Get-OwnWord{
         'System.Environment::GetEnvironmentVariable' {if($count -eq 1){return 'environ'};return ''}
         'System.Environment::GetEnvironmentVariableCore' {return 'environ'}
         'System.Environment::GetEnvironmentVariableCore_NoArrayPool' {return 'environ'}
+        # One thread runs all code here, so waiting is over at once and nobody else is to be told.
+        'System.Threading.Thread::SpinWaitInternal' {return 'nothing'}
+        'System.Threading.Thread::LongSpinWaitInternal' {return 'nothing'}
+        'System.Threading.Thread::SetWaitSleepJoinState' {return 'nothing'}
+        'System.Threading.Thread::ClearWaitSleepJoinState' {return 'nothing'}
+        'System.Threading.Thread::YieldInternal' {return 'popfalse2'}
+        'System.Threading.Thread::get_OptimalMaxSpinWaitsPerSpinIteration' {return 'popfalse2'}
+        'System.Diagnostics.Debugger::get_IsAttached' {return 'false'}
+        'System.Diagnostics.Debugger::IsLogging' {return 'false'}
+        'System.Diagnostics.Debugger::Log' {return 'nothing'}
         'System.Runtime.InteropServices.GCHandle::InternalSet' {return 'sethold'}
         'System.Environment::SetEnvironmentVariable' {if($count -eq 2){return 'putenviron'};return ''}
         'System.AppContext::TryGetSwitch' {return 'noswitch'}
@@ -63669,7 +63698,13 @@ function Add-CilOwn{
     if($word -ceq 'comparer' -or $word -ceq 'orderer' -or $word -ceq 'sorter'){return Add-CilDefault $draft $scope $node $stack $word $rest}
     if($word -ceq 'span'){return Add-CilSpan $draft $scope $node $stack $item $rest}
     if($word -ceq 'seed'){$null=Add-Constant $draft 0 8317987319222330741L;return Add-Value $draft $node $stack (New-Type ([ScriptTypeReferenceKind]::U64))}
-    if($word -ceq 'trade' -or $word -ceq 'change' -or (Test-Front $word 'sum') -or $word -ceq 'up' -or $word -ceq 'down'){return Add-CilTrade $draft $node $stack $word $item $rest $count}
+    if($word -ceq 'trade' -or $word -ceq 'change' -or (Test-Front $word 'sum') -or $word -ceq 'up' -or $word -ceq 'down'){
+        if($null -eq $item -and -not (Test-Place $stack.Types[$rest]) -and $member.Parameters.Length -ne 0){
+            [PscCliTypeSignature]$holds=$member.Parameters[0]
+            if([int]$holds.Kind -eq 16){if([int]$holds.Parts[0].Kind -le 13 -or [int]$holds.Parts[0].Kind -eq 24 -or [int]$holds.Parts[0].Kind -eq 25){$item=Get-AcquiredType $scope $holds.Parts[0]}}
+        }
+        return Add-CilTrade $draft $node $stack $word $item $rest $count
+    }
     if((Test-Front $word 'carry') -or (Test-Front $word 'zero')){
         # Two places and how much, in bytes or in elements.
         [bool]$refers=$word -ceq 'carryrefs' -or $word -ceq 'zerorefs'
@@ -63696,8 +63731,15 @@ function Add-CilTrade{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[string]$word,[ScriptTypeReference]$item,[int]$rest,[int]$count)
     [ScriptTypeReference]$place=$stack.Types[$rest]
-    if(-not (Test-Place $place)){$null=Set-DraftFault $draft $node 'it trades without a place';return 0}
-    if($null -eq $item){$item=$place.Element}
+    if(Test-Place $place){if($null -eq $item){$item=$place.Element}}
+    else{
+        # The address itself, as code without safety has it. A place counts from 16 before that.
+        if($null -eq $item -or (Get-ItemWidth $place) -ne 8 -or (Test-Reference $place)){$null=Set-DraftFault $draft $node 'it trades without a place';return 0}
+        $null=Get-Value $draft $node $stack 0 $count
+        $null=Add-Step $draft 'add64-imm8' 0 0 (-16L) 0 0
+        $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($stack.Base+$rest)
+        $stack.Types[$rest]=New-PlaceType $item
+    }
     $null=Get-Value $draft $node $stack 0 $count
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
@@ -63905,6 +63947,13 @@ function Add-At{
     $null=Add-Step $draft 'imul64' 0 1 0L 0 0
     return Add-Step $draft 'add64' $register 0 0L 0 0
 }
+function Get-RowWidth{
+    # How many bytes a value of any type takes in a row of them.
+    [OutputType([int])]
+    param([ScriptTypeReference]$type)
+    if(Test-Struct $type){return Get-RowBytes $type}
+    return Get-ItemWidth $type
+}
 function Add-CilUnsafe{
     # The class Unsafe: a reference seen as another one, moved on, or taken as an address.
     [OutputType([int])]
@@ -64017,6 +64066,16 @@ function Add-CilUnsafe{
             # The same longs, seen as another structure.
             $null=Get-Definition $draft.Shell $old
             if((Get-Longs $old) -eq (Get-Longs $item)){$stack.Types[$rest]=$item;return 1}
+        }
+        if((Test-Struct $old) -ne (Test-Struct $item) -or (Get-RowWidth $old) -ne (Get-RowWidth $item)){
+            # .NET throws here as well. Code for several types often has this behind a question about their size.
+            [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
+            $raise.First=New-Node 'Text' $node.From $node.Size
+            $raise.First.Name='Specified method is not supported.'
+            $null=Add-Throw $draft $raise
+            $stack.Count=$rest
+            if(Test-Struct $item){$null=Add-Object $draft $node $item}else{$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
+            return Add-Value $draft $node $stack $item
         }
         if((Test-Struct $old) -or (Test-Struct $item) -or (Test-Reference $old) -or (Test-Reference $item) -or (Get-ItemWidth $old) -ne (Get-ItemWidth $item)){$null=Set-DraftFault $draft $node ('it sees '+(Get-TypeWord $old)+' as '+(Get-TypeWord $item));return 0}
         $null=Get-Value $draft $node $stack 0 1
