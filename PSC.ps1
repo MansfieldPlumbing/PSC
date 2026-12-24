@@ -11555,6 +11555,10 @@ class PscNativeEncoding {
         elseif($op -eq 'movsxd'){$out.AddRange([PscNativeEncoding]::X64Rex($true,$s.Dst,$s.Src,$false));$out.Add(0x63);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))}
         elseif($op -eq 'rep-stosb'){$out.Add(0xF3);$out.Add(0xAA)}
         elseif($op -eq 'rep-movsb'){$out.Add(0xF3);$out.Add(0xA4)}
+        elseif($op -eq 'load64-gs'){
+            # The word that stands so far behind the place that gs names, which each thread has for itself.
+            $out.Add(0x65);$out.AddRange([PscNativeEncoding]::X64Rex($true,$s.Dst,0,$false));$out.Add(0x8B);$out.Add([PscNativeEncoding]::X64ModRm(0,$s.Dst,4));$out.Add(0x25);$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))
+        }
         elseif($op -eq 'cmp32-low'){
             # Whether the word at this address, which fits in 31 bits, is 0.
             [PscNativeEncoding]::Range($s.Imm,0,2147483647L);$out.Add(0x83);$out.Add([PscNativeEncoding]::X64ModRm(0,7,4));$out.Add(0x25);$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm));$out.Add(0)
@@ -12213,7 +12217,7 @@ class ScriptThreads{
     # waits, and stands in line again to come back. What each thread has for itself stands in one place, Own, while that thread
     # runs, and in a place of its own while another one does, so that compiled code finds it at an address that never changes.
     # Own starts with: where values go, the newest record of variables, the last error of the system, the object that stands for the
-    # thread, its number, and the place it is kept in. Behind those stand the static members that .NET keeps apart for each thread.
+    # thread, its number, the place it is kept in, and what stood in r15 and r14 when it last went to a library. Behind those stand the static members that .NET keeps apart for each thread.
     [long[]]$Own
     [long]$OwnAt
     [int]$OwnCount
@@ -12248,6 +12252,8 @@ class ScriptThreads{
     [int]$Aside
     [int]$Runner
     [Collections.Generic.Dictionary[string,long]]$Agains
+    # Where C finds a method that it may call, by the place of its function. See Get-DoorPiece.
+    [Collections.Generic.Dictionary[int,long]]$Backs
     # What the system wants to know about a thread before it starts one, and the function that does.
     [long[]]$Room
     [long]$Creating
@@ -59734,11 +59740,11 @@ function New-Threads{
     [ScriptThreads]$threads=[ScriptThreads]::new()
     $threads.Own=[long[]]::new(4096);$threads.Words=[long[]]::new(9);$threads.Agains=[Collections.Generic.Dictionary[string,long]]::new()
     $threads.OwnAt=(Get-Place $shell $threads.Own)+16L;$threads.WordsAt=(Get-Place $shell $threads.Words)+16L
-    $threads.OwnCount=6;$threads.Next=2
+    $threads.OwnCount=8;$threads.Backs=[Collections.Generic.Dictionary[int,long]]::new();$threads.Next=2
     $threads.Heads=[long[]]::new(16385);$threads.HeadsAt=(Get-Place $shell $threads.Heads)+16L
     $threads.Heads[16384]=134217728L
     $threads.Locks=[Collections.Generic.Dictionary[long,long]]::new()
-    $threads.Words[0]=1L;$threads.Words[4]=48L
+    $threads.Words[0]=1L;$threads.Words[4]=64L
     [long]$kept=New-ThreadRoom $shell
     $threads.Own[4]=1L;$threads.Own[5]=$kept;$threads.Words[3]=$kept
     [ScriptLoose]::Threads=$threads
@@ -59746,7 +59752,8 @@ function New-Threads{
 }
 function New-ThreadRoom{
     # Where one thread keeps what is its own while another one runs, and behind that its state as .NET counts it: 4 for one that does
-    # not keep the program alive, 8 before it starts, and 16 behind its end.
+    # not keep the program alive, 8 before it starts, and 16 behind its end. The word behind that is not 0
+    # while the thread runs code of a library that others need not wait for.
     [OutputType([long])]
     param([ScriptShell]$shell)
     return (Get-Place $shell ([long[]]::new(4098)))+16L
@@ -60482,6 +60489,95 @@ function Add-AsideWait{
     }
     return Add-Leaving $draft
 }
+function Get-DoorPiece{
+    # Where C calls a method. Its values come as C has them, and it runs like all other code of this thread: when it is its turn, and
+    # with what stood behind r15 when the thread went to the library that calls now. No try around that call catches what it throws.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell,[ScriptFunction]$function)
+    [ScriptThreads]$threads=[ScriptLoose]::Threads
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$inside=New-Label $draft
+    [int]$out=New-Label $draft
+    foreach($register in 3,5,12,13,14,15){$null=Add-Step $draft 'push' $register 0 0L 0 0}
+    $null=Add-Step $draft 'mov64' 5 4 0L 0 0
+    $null=Add-Step $draft 'load64-gs' 0 0 40L 0 0
+    foreach($register in 0,9,8,1,2,6,7){$null=Add-Step $draft 'push' $register 0 0L 0 0}
+    $null=Add-Memory $draft 'load64-base' 1 0 32776
+    $null=Add-Step $draft 'push' 1 0 0L 0 0
+    $null=Add-Step $draft 'test64' 1 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $inside
+    $null=Add-Step $draft 'xor32' 2 2 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 2 0 32776
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
+    $null=Add-Step $draft 'label' 0 0 0L 4 $inside
+    $null=Add-Constant $draft 11 $threads.OwnAt
+    $null=Add-Memory $draft 'load64-base' 15 11 48
+    $null=Add-Memory $draft 'load64-base' 14 11 56
+    $null=Add-Step $draft 'push' 15 0 0L 0 0
+    $null=Add-Step $draft 'push' 14 0 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 0 15 24
+    $null=Add-Step $draft 'push' 0 0 0L 0 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 0 15 24
+    [int]$count=$function.Parameters.Length
+    $null=Add-Step $draft 'sub-rsp32' 0 0 ([long](16*(($count+1) -shr 1))) 0 0
+    for([int]$i=0;$i -lt $count;$i++){
+        if($i -lt 6){$null=Add-Memory $draft 'load64-base' 0 5 (8*$i-56)}else{$null=Add-Memory $draft 'load64-base' 0 5 (8*$i+8)}
+        [ScriptTypeReference]$type=Get-Under $function.ParameterTypes[$i]
+        # C leaves whatever it likes in front of a number that is narrower than its place.
+        if(Test-Type $type ([ScriptTypeReferenceKind]::I32)){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}else{$null=Limit-Value $draft 0 $type}
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*$i)) 0 0
+    }
+    $null=Add-Constant $draft 0 ($shell.Space+[long]$function.At)
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 0 5 (-56)
+    $null=Add-Memory $draft 'load64-base' 15 5 (-72)
+    $null=Add-Memory $draft 'load64-base' 14 5 (-80)
+    $null=Add-Constant $draft 11 $threads.OwnAt
+    $null=Add-Memory $draft 'store64-base' 15 11 48
+    $null=Add-Memory $draft 'store64-base' 14 11 56
+    $null=Add-Memory $draft 'load64-base' 1 5 (-88)
+    $null=Add-Memory $draft 'store64-base' 1 15 24
+    $null=Add-Memory $draft 'load64-base' 1 5 (-64)
+    $null=Add-Step $draft 'test64' 1 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $out
+    $null=Add-Memory $draft 'load64-base' 2 5 (-8)
+    $null=Add-Memory $draft 'store64-base' 1 2 32776
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
+    $null=Add-Step $draft 'label' 0 0 0L 4 $out
+    $null=Add-Memory $draft 'load64-base' 0 5 (-56)
+    $null=Add-Step $draft 'mov64' 4 5 0L 0 0
+    foreach($register in 15,14,13,12,5,3){$null=Add-Step $draft 'pop' $register 0 0L 0 0}
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
+}
+function Find-Door{
+    # Where C finds this function, or 0 when it takes what only registers for decimals carry.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[int]$place)
+    [ScriptThreads]$threads=Open-Threads $shell
+    if($threads.Backs.ContainsKey($place)){return $threads.Backs[$place]}
+    [ScriptFunction]$function=$shell.Functions[$place]
+    foreach($type in $function.ParameterTypes){if((Test-Struct $type) -or (Test-Type (Get-Under $type) ([ScriptTypeReferenceKind]::F64)) -or (Test-Type (Get-Under $type) ([ScriptTypeReferenceKind]::F32))){return 0L}}
+    if($function.Fills -or (Test-Type (Get-Under $function.Return) ([ScriptTypeReferenceKind]::F64)) -or (Test-Type (Get-Under $function.Return) ([ScriptTypeReferenceKind]::F32))){return 0L}
+    [int]$at=$shell.Used
+    [byte[]]$code=Get-PieceCode (Get-DoorPiece $shell $function) $at
+    if($at+$code.Length+64 -gt $shell.SpaceBytes){return 0L}
+    $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $at $code
+    $shell.Used=$at+(($code.Length+15) -shr 4 -shl 4)
+    $threads.Backs.Add($place,$shell.Space+[long]$at)
+    return $shell.Space+[long]$at
+}
+function Test-Door{
+    # Whether .NET marks a method as one that only C calls.
+    [OutputType([bool])]
+    param([ScriptAssembly]$from,[int]$token)
+    $reader=Get-Metadata $from
+    foreach($mark in $reader.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token)).GetCustomAttributes()){
+        if((Get-MarkName $from $reader.GetCustomAttribute($mark)) -ceq 'System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute'){return $true}
+    }
+    return $false
+}
 function Get-HeadPiece{
     # Where the word stands that says who holds a lock on the object in rax. .NET keeps it in front of the object, where nothing is free
     # here, so it is found by the address of the object: 4096 places with the object, its word, and whether the place was ever wanted
@@ -60605,6 +60701,10 @@ function Get-CrossingPiece{
         $null=Add-Step $draft 'push' 11 0 0L 0 0
     }
     if(-not $quick){
+        # C may call back, and finds what belongs to this thread there. See Get-DoorPiece.
+        $null=Add-Constant $draft 11 $threads.OwnAt
+        $null=Add-Memory $draft 'store64-base' 15 11 48
+        $null=Add-Memory $draft 'store64-base' 14 11 56
         $null=Add-Constant $draft 11 $threads.WordsAt
         $null=Add-Memory $draft 'load64-base' 11 11 16
         $null=Add-Step $draft 'test64' 11 11 0L 0 0
@@ -60614,9 +60714,15 @@ function Get-CrossingPiece{
     $null=Add-Unhold $draft
     if($quick){return $draft}
     $null=Add-Step $draft 'label' 0 0 0L 4 $many
+    # Something other than 0 says that this thread let go.
+    $null=Add-Memory $draft 'load64-base' 11 5 (-8)
+    $null=Add-Memory $draft 'store64-base' 5 11 32776
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
     $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
+    $null=Add-Memory $draft 'load64-base' 11 5 (-8)
+    $null=Add-Step $draft 'xor32' 2 2 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 2 11 32776
     $null=Add-Unhold $draft
     return $draft
 }
@@ -60630,6 +60736,10 @@ function Get-StartPiece{
     foreach($register in 3,5,12,13,14,15){$null=Add-Step $draft 'push' $register 0 0L 0 0}
     $null=Add-Step $draft 'mov64' 5 4 0L 0 0
     $null=Add-Step $draft 'push' 7 0 0L 0 0
+    # arch_prctl(gs is where this thread is kept)
+    $null=Add-Step $draft 'mov64' 6 7 0L 0 0
+    $null=Add-Step $draft 'movimm32' 7 0 4097L 0 0
+    $null=Add-System $draft 158
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
     $null=Add-Step $draft 'xor32' 0 0 0L 0 0
     $null=Add-Step $draft 'push' 0 0 0L 0 0
@@ -60712,6 +60822,12 @@ function Open-Threads{
     $null=Add-Step $ask 'add64' 0 14 0L 0 0
     $null=Add-Memory $ask 'load64-base' 0 0 0
     $null=Add-Memory $ask 'store64-base' 0 6 24
+    # arch_prctl(gs is where this thread is kept from here on)
+    $null=Add-Step $ask 'push' 6 0 0L 0 0
+    $null=Add-Step $ask 'movimm32' 7 0 4097L 0 0
+    $null=Add-Constant $ask 6 $threads.Own[5]
+    $null=Add-System $ask 158
+    $null=Add-Step $ask 'pop' 6 0 0L 0 0
     # mmap(536870912, one page, read and write, private and anonymous and only right there, -1, 0)
     $null=Add-Step $ask 'push' 6 0 0L 0 0
     $null=Add-Step $ask 'movimm32' 7 0 536870912L 0 0
@@ -64846,7 +64962,13 @@ function Add-CilEntry{
     if($null -ne $given){$place=Find-MadeMethod $found.Class $found.At $given}
     if($place -lt 0){$null=Set-DraftFault $draft $node 'it takes a method that stayed out as a value';return 0}
     [long]$code=$shell.Space+[long]$shell.Functions[$place].At
-    if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0){$code=$code+1L}
+    if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0){
+        $code=$code+1L
+        if(Test-Door $found.Class.From $method.MetadataToken){
+            $code=Find-Door $shell $place
+            if($code -eq 0L){$null=Set-DraftFault $draft $node 'it lets C call a method with decimals or values of several members';return 0}
+        }
+    }
     $null=Add-Callee $draft $place
     $null=Add-Constant $draft 0 $code
     return Add-Value $draft $node $stack $address
