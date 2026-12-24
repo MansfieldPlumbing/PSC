@@ -624,6 +624,60 @@ jobs:
           echo "Save-Program 'Start-Failures' 'self/failures.ps1' 'self/failures'" | self/fourth/psc
           code=0; said="$(self/failures)" || code=$?
           test "$said" = $'not now\nSpecified argument was out of the range of valid values. (Parameter \'slot\')\nValue cannot be null. (Parameter \'gate\')\nBad value (Parameter \'size\')\nToo far. (Parameter \'at\')\nonly text\nouter 1 < Specified argument was out of the range of valid values. (Parameter \'slot\')\nsame: only text\nSystem.NotSupportedException: why'; test "$code" = 6
+          # A type as a value, asked what it takes and what an object is, as PowerShell answers.
+          cat > self/types.ps1 <<'PS'
+          class Door{[int]$Width;[string]$Name}
+          class Window{[long]$Area}
+          class Shelf{
+              [type]$Holds
+              [object]$Item
+              Shelf([type]$holds){$this.Holds=$holds}
+              [void] Put([object]$item){
+                  if(!$this.Holds.IsInstanceOfType($item)){throw [ArgumentException]::new('That does not go here.')}
+                  $this.Item=$item
+              }
+          }
+          function Test-Kind{
+              [OutputType([bool])]
+              param([type]$one,[type]$other)
+              return $one -eq $other
+          }
+          function Start-Types{
+              [OutputType([int])]
+              param()
+              [Shelf]$shelf=[Shelf]::new([Door])
+              [Door]$door=[Door]::new()
+              $shelf.Put($door)
+              if([object]::ReferenceEquals($shelf.Item,$door)){Write-Host 'kept'}
+              try{$shelf.Put([Window]::new())}catch{Write-Host $_.Exception.Message}
+              try{$shelf.Put('text')}catch{Write-Host $_.Exception.Message}
+              try{$shelf.Put($null)}catch{Write-Host $_.Exception.Message}
+              Write-Host ([string](Test-Kind ([Door]) ([Door])))
+              Write-Host ([string](Test-Kind ([Door]) ([Window])))
+              [object]$some=[int[]]@(1,2)
+              Write-Host ([string]([int[]].IsInstanceOfType($some)))
+              Write-Host ([string]([long[]].IsInstanceOfType($some)))
+              Write-Host ([string]([object].IsInstanceOfType($some)))
+              [object]$text='abc'
+              Write-Host ([string]([string].IsInstanceOfType($text)))
+              Write-Host ([string]([int[]].IsInstanceOfType($text)))
+              [object]$many=[Door[]]@($door)
+              Write-Host ([string]([Door[]].IsInstanceOfType($many)))
+              Write-Host ([string]([Window[]].IsInstanceOfType($many)))
+              Write-Host ([string]([Door].IsInstanceOfType($many)))
+              Write-Host ([string]($some.GetType() -eq [int[]]))
+              Write-Host ([string]($door.GetType() -eq [Door]))
+              Write-Host ([string]($many.GetType() -eq [Door]))
+              [type[]]$all=[type[]]@([Door],[Window])
+              Write-Host ([string]$all.Length)
+              Write-Host ([string]([object].IsAssignableFrom($all[1])))
+              Write-Host ([string]($all[0].IsAssignableFrom($all[1])))
+              return 5
+          }
+          PS
+          echo "Save-Program 'Start-Types' 'self/types.ps1' 'self/types'" | self/fourth/psc
+          code=0; said="$(self/types)" || code=$?
+          test "$said" = $'kept\nThat does not go here.\nThat does not go here.\nThat does not go here.\nTrue\nFalse\nTrue\nFalse\nTrue\nTrue\nFalse\nTrue\nFalse\nFalse\nTrue\nTrue\nFalse\n2\nTrue\nFalse'; test "$code" = 5
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
