@@ -40540,8 +40540,10 @@ function Test-Owner{
     [OutputType([bool])]
     param([ScriptDraft]$draft)
     if($draft.Line){return $false}
-    if((Test-ListType $draft.Return ([ScriptTypeReferenceKind]::Text)) -or (Test-Definition $draft.Return)){return $false}
-    if(Test-List $draft.Return){if(Test-Definition (Get-ItemType $draft.Return)){return $false}}
+    # A text, or an array of numbers, is one piece. Anything else may refer to more that was made here.
+    [ScriptTypeReference]$result=$draft.Return
+    if(Test-List $result){$result=Get-ItemType $result;if(-not (Test-Flat $result)){return $false}}
+    if(-not (Test-Flat $result) -and -not (Test-Type $result ([ScriptTypeReferenceKind]::Text))){return $false}
     for([int]$i=0;$i -lt $draft.Count;$i++){
         if($draft.Place[$i] -eq 8){return $true}
         if($draft.Place[$i] -eq 6 -and $draft.Target[$i] -ne $draft.OwnPlace){

@@ -493,6 +493,30 @@ jobs:
           echo "Save-Program 'Start-Over' 'self/over.ps1' 'self/over'" | self/fourth/psc
           code=0; said="$(self/over)" || code=$?
           test "$said" = $'A B object handle object\nlong long double\nA long, A string, 1\n3 104\nA 4 3, list 6'; test "$code" = 4
+          # What a method makes for its result stays as long as the result, also behind [object] and in arrays of arrays.
+          cat > self/kept.ps1 <<'PS'
+          class Inner{ [int]$V }
+          class Outer{ [Inner]$Holds;[int]$W }
+          class Make{
+              static [object] Any([int]$n){[Outer]$o=[Outer]::new();$o.Holds=[Inner]::new();$o.Holds.V=$n;return $o}
+              static [int[][]] Both([int]$n){[int[][]]$a=[int[][]]::new(2);$a[0]=[int[]]::new(3);$a[1]=[int[]]::new(3);$a[1][1]=$n;return $a}
+          }
+          function Start-Kept{
+              [OutputType([int])]
+              param()
+              [object]$any=[Make]::Any(5)
+              [int[][]]$both=[Make]::Both(6)
+              # What is made next stands where memory was given back.
+              [Inner[]]$more=[Inner[]]::new(8)
+              for([int]$i=0;$i -lt 8;$i++){$more[$i]=[Inner]::new();$more[$i].V=77}
+              [Outer]$o=[Outer]$any
+              [Console]::WriteLine("$($o.Holds.V) $($both[1][1])")
+              return $more[7].V
+          }
+          PS
+          echo "Save-Program 'Start-Kept' 'self/kept.ps1' 'self/kept'" | self/fourth/psc
+          code=0; said="$(self/kept)" || code=$?
+          test "$said" = $'5 6'; test "$code" = 77
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
