@@ -1051,6 +1051,131 @@ jobs:
           test "$said" = $'PASS nothing is refused\nPASS an object of another type is refused\nPASS a resource without a cleanup is refused\nPASS a typed open gives the same object\nPASS another type is refused\nPASS a lease keeps a revoked object\nPASS a revoked object is not opened again\nPASS the last lease reclaims it once\nPASS a second revoke does nothing\nPASS a lease closes once\nPASS a slot comes back as a new generation\nPASS the old handle stays stale\nPASS children go before their owner\nPASS a revoked owner takes nothing more\nPASS a name finds its handle\nPASS a name moves on to its successor\nPASS a shutdown reclaims the rest once\nPASS a cleanup that fails is kept and says why\nPASS a snapshot tells the types\nPASS what somebody retains stays\nPASS it goes after the last one that retains it\nPASS two that retain each other are left\nPASS the collector names both, and nothing that a lease keeps\nPASS letting go of one edge reclaims both\nPASS then nothing is left over\nPASS a shutdown leaves a cycle of 101, all named\nPASS and one edge less ends it\nPASS memory keeps what was written\nPASS a slot outside is refused\nPASS memory keeps its type\nPASS memory and its type go together\nPASS work under way keeps what it uses\nPASS the end of the work is seen once\nPASS its cleanup waits for its own context\nPASS then all of it goes\nPASS 5000 handles keep their objects while the table grows\nPASS 1024 successions keep one name and one child\nPASS the table empties'; test "$code" = 38
           # These two have a side for each system. The Windows job compiles them again and wants the same words.
           mkdir -p self/windows; for name in members table; do cp self/$name.ps1 self/windows/; self/$name > self/windows/$name.said || true; done
+          # switch, do, -notin and the names of an enum in quotes or without them print what PowerShell prints.
+          cat > self/choices.ps1 <<'PS'
+          enum Fruit{ Apple = 1; Pear = 2; Plum = 7 }
+          class Basket{ [Fruit]$Kind=[Fruit]::Pear; [string]$Word='two' }
+          function Get-Name{
+              [OutputType([string])]
+              param([int]$n)
+              switch($n){
+                  1 {return 'one'}
+                  2 {return 'two'}
+                  (1+2) {return 'three'}
+                  default {
+                      if($n -lt 0){return 'below'}
+                  }
+              }
+              return 'many'
+          }
+          function Get-Sum{
+              [OutputType([int])]
+              param([string]$word)
+              [int]$sum=0
+              switch($word){
+                  'a' {$sum+=1}
+                  'A' {$sum+=10;break}
+                  a {$sum+=100}
+                  default {$sum=-1}
+              }
+              return $sum
+          }
+          function Start-Sw{
+              [OutputType([int])]
+              param()
+              for([int]$i=-1;$i -lt 5;$i++){[Console]::WriteLine((Get-Name $i))}
+              [Console]::WriteLine("$(Get-Sum 'a') $(Get-Sum 'b') $(Get-Sum 'A')")
+              [Basket]$basket=[Basket]::new()
+              switch($basket.Kind){
+                  Apple {[Console]::WriteLine('apple')}
+                  Pear {[Console]::WriteLine('pear')}
+                  ([Fruit]::Pear) {[Console]::WriteLine('pear again')}
+                  default {[Console]::WriteLine('none')}
+              }
+              [int]$left=0
+              for([int]$i=0;$i -lt 6;$i++){
+                  switch($i){
+                      1 {continue}
+                      2 {break}
+                      3 {$left+=10}
+                      default {$left+=1}
+                  }
+                  $left+=100
+              }
+              [Console]::WriteLine("$left")
+              [int]$k=0
+              do{$k++;if($k -eq 2){continue};if($k -gt 6){break}}while($k -lt 10)
+              [Console]::WriteLine("$k")
+              do{$k--}until($k -le 3)
+              [Console]::WriteLine("$k")
+              if($k -notin 1,2,3){[Console]::WriteLine('not in')}
+              if($k -notin 1,2){[Console]::WriteLine('out')}
+              if('b' -in 'A','B'){[Console]::WriteLine('in')}
+              if($basket.Kind -notin [Fruit]::Apple,[Fruit]::Plum){[Console]::WriteLine('a pear')}
+              switch($basket.Word){'TWO'{[Console]::WriteLine('text')}}
+              if('b' -cin 'A','B'){[Console]::WriteLine('wrong')}
+              if('b' -cnotin 'A','B'){[Console]::WriteLine('not with that letter')}
+              return 0
+          }
+          PS
+          echo "Save-Program 'Start-Sw' 'self/choices.ps1' 'self/choices'" | self/fourth/psc
+          code=0; said="$(self/choices)" || code=$?
+          test "$said" = $'below\nmany\none\ntwo\nthree\nmany\n11 -1 11\npear\npear again\n613\n7\n3\nout\nin\na pear\ntext\nnot with that letter'; test "$code" = 0
+          # [ref] carries an object to a method and back, and a static constructor runs before the class is used.
+          cat > self/refs.ps1 <<'PS'
+          class Spool{
+              [int]$At
+              [string]$Text
+              static [Spool] Start([string]$text){$s=[Spool]::new();$s.Text=$text;return $s}
+          }
+          class Reel{
+              static [Collections.Generic.Dictionary[int,string]] $Names
+              static [int] $Count=2
+              static Reel(){
+                  [Reel]::Names=[Collections.Generic.Dictionary[int,string]]::new()
+                  foreach($i in 3,4){[Reel]::Names.Add($i,"number $i")}
+                  [Reel]::Count=[Reel]::Count+[Reel]::Names.Count
+              }
+              static [int] Next([ref]$From,[int]$by){
+                  [Spool]$here=$From.Value
+                  $here.At=$here.At+$by
+                  $From.Value=$here
+                  return $here.At
+              }
+              static [string] Swap([ref]$One,[ref]$Two){
+                  [Spool]$a=$One.Value
+                  [Spool]$b=$Two.Value
+                  $One.Value=$b;$Two.Value=$a
+                  return 'swapped '+[string]$a.At
+              }
+              static [int] Deep([ref]$From,[int]$left){
+                  $here=[Spool]::Start('deep')
+                  if($left -eq 0){$From.Value=$here;return 0}
+                  [Spool]$mine=$From.Value
+                  [int]$below=[Reel]::Deep([ref]$mine,$left-1)
+                  $mine.At=$mine.At+1
+                  $From.Value=$mine
+                  return $below+1
+              }
+          }
+          function Start-Refs{
+              [OutputType([int])]
+              param()
+              $one=[Spool]::Start('one')
+              [Spool]$two=[Spool]::Start('two')
+              [int]$sum=[Reel]::Next([ref]$one,3)+[Reel]::Next([ref]$one,4)*10
+              [Console]::WriteLine("$sum $($one.At) $($two.At)")
+              [string]$said=[Reel]::Swap([ref]$one,[ref]$two)
+              [Console]::WriteLine($said+': '+$one.Text+$one.At+' '+$two.Text+$two.At)
+              [int]$depth=[Reel]::Deep([ref]$two,5)
+              [Console]::WriteLine("$depth $($two.Text) $($two.At)")
+              [Console]::WriteLine("$([Reel]::Count) $([Reel]::Names[4])")
+              return 0
+          }
+          PS
+          echo "Save-Program 'Start-Refs' 'self/refs.ps1' 'self/refs' 'PSC.ps1'" | self/fourth/psc
+          code=0; said="$(self/refs)" || code=$?
+          test "$said" = $'73 7 0\nswapped 7: two0 one7\n5 deep 5\n4 number 4'; test "$code" = 0
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
