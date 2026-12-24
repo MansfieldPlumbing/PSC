@@ -57995,6 +57995,8 @@ function Find-Reach{
                     if($i -lt $one.Fixed){$to=$wants[$i].Type}
                     [int]$fit=Get-ReachFit $reach.Given[$i] $to
                     if($fit -eq 9){if($null -ne (Find-Turner $shell $reach.Given[$i] $to)){$fit=8}}
+                    # A collection fits an interface of others only when what it holds is one of those.
+                    if($fit -ne 9 -and $null -ne $to.Arguments -and (Test-Interface $to) -and -not (Test-Object $reach.Given[$i]) -and -not (Test-Type $reach.Given[$i] ([ScriptTypeReferenceKind]::NoReferent))){if(-not (Test-Fulfils $shell $reach.Given[$i] $to)){$fit=9}}
                     if($fit -eq 9){$score=1000000}else{$score=$score+8*$fit}
                 }
                 if($score -ge $best){continue}
