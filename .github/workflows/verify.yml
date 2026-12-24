@@ -5171,6 +5171,99 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/waits.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 24
 
+          # Arrays in several directions, which of two methods with one name is called, defaults, words of an exception outside the
+          # core library, and what functions of the prompt give and read.
+          cat > self/net/grids.cs <<'CS'
+          using System;using System.Linq;
+          public struct Pt{public int X;public string S;}
+          public static class Grids{
+           public static string A(){ var a=new int[2,3]; int n=0; for(int i=0;i<a.GetLength(0);i++) for(int j=0;j<=a.GetUpperBound(1);j++) a[i,j]=n++; return a.Length+" "+a.Rank+" "+a[1,2]+a[0,1]+a[1,0]+" "+a.GetLowerBound(0); }
+           public static string B(){ var a=new string[,]{{"a","b"},{"c","d"}}; string s=""; foreach(var x in a) s+=x; a[1,1]="z"; return s+a[1,1]; }
+           public static string C(){ var a=new Pt[2,2,2]; a[1,0,1].X=5; a[1,0,1].S="s"; ref var r=ref a[1,1,1]; r.X=7; var c=a[1,0,1]; c.X=9; return a[1,0,1].X+a[1,0,1].S+a[1,1,1].X+(a[0,0,0].S==null); }
+           public static string D(){ try{ var a=new double[2,2]; a[2,0]=1; return "?"; }catch(IndexOutOfRangeException){ return "out"; } }
+           public static string E(){ var a=new byte[300,300]; for(int i=0;i<300;i++) for(int j=0;j<300;j++) a[i,j]=(byte)(i*j); long t=0; foreach(byte b in a) t+=b; return t.ToString(); }
+           static T[,] Turn<T>(T[,] a){ var b=new T[a.GetLength(1),a.GetLength(0)]; for(int i=0;i<a.GetLength(0);i++) for(int j=0;j<a.GetLength(1);j++) b[j,i]=a[i,j]; return b; }
+           public static string F(){ var b=Turn(new long[,]{{1,2,3},{4,5,6}}); return b[2,1]+","+b[0,1]+" "+b.GetLength(0); }
+           public static string G(){ object o=new int[1,1]; return (o is int[,])+" "+(o is int[])+" "+o.GetType().Name; }
+           public static string H(){ int[,] a=null; try{ return ""+a[0,0]; }catch(NullReferenceException){ return "null"; } }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/grids.cs) -OutputAssembly self/net/Grids.dll -OutputType Library"
+          cat > self/net/picks.cs <<'CS'
+          using System;
+          public class Op{
+           public static int A(int a,int b=7,long c=9L)=>a*100+b*10+(int)c;
+           public static string B(string s="dflt",string t=null,bool u=true)=>s+(t==null)+u;
+           public static string C(double d=1.5,char c='k',DayOfWeek w=DayOfWeek.Friday,byte z=200)=>d.ToString(System.Globalization.CultureInfo.InvariantCulture)+c+w+z;
+           public static string D(string a,object o=null,int? n=5,decimal m=2.5m)=>a+(o==null)+n+m.ToString(System.Globalization.CultureInfo.InvariantCulture);
+           public string M(int a,string b="mm")=>a+b;
+           public static string S(int a,TimeSpan t=default,Guid g=default)=>a+t.ToString()+g;
+           public static int E(int a)=>a; public static int E(int a,int b=5)=>a+b;
+          }
+          [Flags] public enum St{None=0,A=1,Strict=8}
+          public class Oq{ public const int Max=1024;
+           public static string P(string v,St s,int m=Max)=>v+(int)s+" "+m;
+           public static string P(string v,bool b=false)=>v+b;
+          }
+          public class Oe:IEquatable<Oe>{ public string S; public bool Equals(Oe o)=>o!=null&&S==o.S; public override bool Equals(object o)=>Equals(o as Oe); public override int GetHashCode()=>1;
+           public static bool operator==(Oe a,Oe b)=>Equals(a,b); public static bool operator!=(Oe a,Oe b)=>!Equals(a,b);
+           public static string T(){ var a=new Oe{S="a"}; var b=new Oe{S="a"}; Oe n=null; return (a==b)+" "+(a==n)+" "+(n==n)+" "+object.Equals(1,1)+object.Equals("a",null)+object.ReferenceEquals(a,b); }
+          }
+          public static class Old{
+           public static string Resource(){ try{ new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(new byte[]{1,2,3})); return "?"; }catch(System.IO.InvalidDataException e){ return e.Message; } }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/picks.cs) -OutputAssembly self/net/Picks.dll -OutputType Library"
+          cp self/net/Grids.dll self/net/Picks.dll self/net/sys/
+          cat > self/net/picks.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Add-Type -Path 'net/sys/Grids.dll'
+          Add-Type -Path 'net/sys/Picks.dll'
+          [Grids]::A()
+          [Grids]::B()
+          [Grids]::C()
+          [Grids]::D()
+          [Grids]::E()
+          [Grids]::F()
+          [Grids]::G()
+          [Grids]::H()
+          [Op]::A(1)
+          [Op]::A(1,2)
+          [Op]::A(1,2,3)
+          [Op]::B()
+          [Op]::B('q')
+          [Op]::B('q',$null)
+          [Op]::B('q','r',$false)
+          [Op]::C()
+          [Op]::C(2.5,'z')
+          [Op]::S(1)
+          [Op]::E(4)
+          [Op]::E(4,1)
+          $o=[Op]::new()
+          $o.M(4)
+          $o.M(4,'z')
+          [Oq]::P('a',[St]::Strict)
+          [Oq]::P('a',[St]::Strict,3)
+          [Oq]::P('a')
+          [Oq]::P('a',$true)
+          [Oe]::T()
+          [Old]::Resource()
+          function Get-Zip{ param([string]$t) return [Text.Encoding]::UTF8.GetBytes($t) }
+          (Get-Zip 'abc').Length
+          function Get-Day{ [OutputType([datetime])] param([int]$d) return [datetime]::new(2026,12,$d) }
+          (Get-Day 24).Day
+          $day=Get-Day 3
+          function Get-Next{ [OutputType([int])] param([int]$n) return $day.AddDays($n).Day }
+          Get-Next 4
+          $list=[Collections.Generic.List[string]]::new()
+          function Add-One{ [OutputType([int])] param([string]$t) $list.Add($t); return $list.Count }
+          Add-One 'x'
+          Add-One 'y'
+          PS
+          said="$(cd self; ./runspace < net/picks.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/picks.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 33
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
@@ -5286,6 +5379,195 @@ jobs:
           PS
           pwsh -NoProfile -File self/same.ps1; pwsh -NoProfile -File self/both.ps1 > self/issue.same.txt
           cat self/issue.txt; cmp self/issue.txt self/issue.same.txt
+      - name: Acquire a package from nuget.org
+        shell: bash
+        run: |
+          set -e
+          # The native prompt fetches Semver and what it needs over HTTPS, checks the hash that nuget.org lists and the signature of
+          # each package, unpacks them, refuses a copy with one byte changed, and calls what it got. No package manager and no
+          # CoreCLR takes part. PowerShell runs the same script afterwards, and both have to say the same.
+          curl -fsS --retry 5 --retry-all-errors -o /dev/null https://api.nuget.org/v3/index.json
+          cat > self/net/nuget.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          # What nuget.org says: the address of a file, over HTTPS only.
+          $web=[Net.Http.HttpClient]::new()
+          function Get-Web{
+              [OutputType([byte[]])]
+              param([string]$address)
+              if(-not $address.StartsWith('https://api.nuget.org/')){throw 'Only nuget.org, and only over HTTPS.'}
+              return ,$web.GetByteArrayAsync($address).GetAwaiter().GetResult()
+          }
+          function Get-Number{
+              # A number of an archive, the lowest byte first.
+              [OutputType([int])]
+              param([byte[]]$from,[int]$at,[int]$bytes)
+              [int]$n=0
+              for([int]$i=$bytes-1;$i -ge 0;$i--){$n=($n -shl 8)+$from[$at+$i]}
+              return $n
+          }
+          function Set-Number{
+              [OutputType([int])]
+              param([byte[]]$to,[int]$at,[int]$bytes,[int]$n)
+              for([int]$i=0;$i -lt $bytes;$i++){$to[$at+$i]=[byte]($n -band 255);$n=$n -shr 8}
+              return 0
+          }
+          function Get-BareHash{
+              # What the signature of a package signs: the archive as it was before the signature went in, which is its last entry.
+              [OutputType([string])]
+              param([byte[]]$zip)
+              [int]$end=$zip.Length-22
+              while((Get-Number $zip $end 4) -ne 101010256){$end--}
+              [int]$count=Get-Number $zip ($end+10) 2
+              [int]$size=Get-Number $zip ($end+12) 4
+              [int]$start=Get-Number $zip ($end+16) 4
+              [int]$at=$start;[int]$sign=-1;[int]$local=0;[int]$long=0
+              for([int]$i=0;$i -lt $count;$i++){
+                  [int]$name=Get-Number $zip ($at+28) 2
+                  [int]$whole=46+$name+(Get-Number $zip ($at+30) 2)+(Get-Number $zip ($at+32) 2)
+                  if([Text.Encoding]::UTF8.GetString($zip,$at+46,$name) -ceq '.signature.p7s'){$sign=$at;$long=$whole;$local=Get-Number $zip ($at+42) 4}
+                  $at=$at+$whole
+              }
+              if($sign -lt 0){return 'no signature'}
+              if($sign+$long -ne $end){return 'the signature is not the last entry'}
+              [byte[]]$tail=[byte[]]::new($zip.Length-$end)
+              [Array]::Copy($zip,$end,$tail,0,$tail.Length)
+              $null=Set-Number $tail 8 2 ($count-1)
+              $null=Set-Number $tail 10 2 ($count-1)
+              $null=Set-Number $tail 12 4 ($size-$long)
+              $null=Set-Number $tail 16 4 $local
+              $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+              $hash.AppendData($zip,0,$local)
+              $hash.AppendData($zip,$start,$sign-$start)
+              $hash.AppendData($tail)
+              return [Convert]::ToBase64String($hash.GetHashAndReset())
+          }
+          function Get-Json{
+              # The root of a page of JSON.
+              [OutputType([Text.Json.JsonElement])]
+              param([string]$address)
+              return [Text.Json.JsonDocument]::Parse([Text.Encoding]::UTF8.GetString((Get-Web $address))).RootElement
+          }
+          $trust=Get-Json 'https://api.nuget.org/v3-index/repository-signatures/5.0.0/index.json'
+          function Test-Signer{
+              # Whether nuget.org says that this certificate is one of its own.
+              [OutputType([bool])]
+              param([Security.Cryptography.X509Certificates.X509Certificate2]$signer)
+              [string]$print=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($signer.RawData))
+              foreach($one in $trust.GetProperty('signingCertificates').EnumerateArray()){
+                  [string]$listed=$one.GetProperty('fingerprints').GetProperty('2.16.840.1.101.3.4.2.1').GetString()
+                  if([string]::Equals($listed,$print,[StringComparison]::OrdinalIgnoreCase)){return $true}
+              }
+              return $false
+          }
+          function Test-Package{
+              # Why a package is refused, or nothing. The hash is the one that nuget.org lists, or an empty text.
+              [OutputType([string])]
+              param([byte[]]$zip,[string]$listed)
+              if($listed.Length -ne 0){
+                  if([Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($zip)) -cne $listed){return 'its hash is not the listed one'}
+              }
+              $archive=[IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($zip))
+              $entry=$archive.GetEntry('.signature.p7s')
+              if($null -eq $entry){return 'it is not signed'}
+              $room=[IO.MemoryStream]::new()
+              $entry.Open().CopyTo($room)
+              $cms=[Security.Cryptography.Pkcs.SignedCms]::new()
+              $cms.Decode($room.ToArray())
+              $signer=$cms.SignerInfos[0]
+              [bool]$known=Test-Signer $signer.Certificate
+              try{
+                  $cms.CheckSignature($true)
+                  # An author may sign first. Then nuget.org signs that signature.
+                  foreach($second in $signer.CounterSignerInfos){if(Test-Signer $second.Certificate){$second.CheckSignature($true);$known=$true}}
+              }catch{return 'its signature is broken'}
+              if(-not $known){return 'nuget.org did not sign it'}
+              [string]$says=[Text.Encoding]::UTF8.GetString($cms.ContentInfo.Content)
+              [string]$bare=Get-BareHash $zip
+              if(-not $says.Contains('2.16.840.1.101.3.4.2.1-Hash:'+$bare)){return 'something in it changed after it was signed'}
+              return ''
+          }
+          $folder=[IO.Path]::Combine([IO.Path]::GetTempPath(),'psc-acquired')
+          if([IO.Directory]::Exists($folder)){[IO.Directory]::Delete($folder,$true)}
+          $null=[IO.Directory]::CreateDirectory($folder)
+          $taken=[Collections.Generic.List[string]]::new()
+          function Find-Framework{
+              # The newest of these that this .NET can use: net5.0 and up, then the standards.
+              [OutputType([string])]
+              param([string[]]$names)
+              foreach($wanted in 'net11.0','net10.0','net9.0','net8.0','net7.0','net6.0','net5.0','netstandard2.1','netstandard2.0'){
+                  foreach($name in $names){if($name.TrimStart('.').ToLowerInvariant() -ceq $wanted){return $name}}
+              }
+              return ''
+          }
+          function Get-Package{
+              # Fetch a package with all that it needs, check each one, and put its assemblies into the folder.
+              [OutputType([int])]
+              param([string]$id,[string]$version)
+              [string]$low=$id.ToLowerInvariant()
+              if($taken.Contains($low)){return 0}
+              $taken.Add($low)
+              [byte[]]$zip=Get-Web ('https://api.nuget.org/v3-flatcontainer/'+$low+'/'+$version+'/'+$low+'.'+$version+'.nupkg')
+              $page=Get-Json ('https://api.nuget.org/v3/registration5-semver1/'+$low+'/'+$version+'.json')
+              $facts=Get-Json $page.GetProperty('catalogEntry').GetString()
+              [string]$refused=Test-Package $zip $facts.GetProperty('packageHash').GetString()
+              if($refused.Length -ne 0){throw ($id+' is refused: '+$refused)}
+              [Console]::WriteLine($id+' '+$version+': '+$zip.Length+' bytes, hash and signature are good')
+              $archive=[IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($zip))
+              $places=[Collections.Generic.List[string]]::new()
+              foreach($e in $archive.Entries){if($e.FullName.StartsWith('lib/')){$places.Add($e.FullName.Split('/')[1])}}
+              [string]$place=Find-Framework $places.ToArray()
+              foreach($e in $archive.Entries){
+                  if($e.FullName.StartsWith('lib/'+$place+'/') -and $e.FullName.EndsWith('.dll')){
+                      [IO.Compression.ZipFileExtensions]::ExtractToFile($e,[IO.Path]::Combine($folder,$e.Name))
+                      [Console]::WriteLine('  '+$e.FullName+' '+$e.Length)
+                  }
+              }
+              $spec=$archive.GetEntry($id+'.nuspec')
+              $xml=[Xml.Linq.XDocument]::Load($spec.Open())
+              $groups=[Collections.Generic.List[string]]::new()
+              foreach($g in $xml.Descendants()){if($g.Name.LocalName -ceq 'group' -and $null -ne $g.Attribute('targetFramework')){$groups.Add($g.Attribute('targetFramework').Value)}}
+              [string]$group=Find-Framework $groups.ToArray()
+              foreach($g in $xml.Descendants()){
+                  if($g.Name.LocalName -cne 'group'){continue}
+                  if($null -eq $g.Attribute('targetFramework')){continue}
+                  if($g.Attribute('targetFramework').Value -cne $group){continue}
+                  foreach($d in $g.Elements()){
+                      if($d.Name.LocalName -cne 'dependency'){continue}
+                      [Console]::WriteLine('  needs '+$d.Attribute('id').Value+' '+$d.Attribute('version').Value)
+                      $null=Get-Package $d.Attribute('id').Value $d.Attribute('version').Value
+                  }
+              }
+              return 1
+          }
+          $null=Get-Package 'Semver' '3.0.0'
+          # A copy with one byte changed, and one that claims the right hash.
+          [byte[]]$copy=Get-Web 'https://api.nuget.org/v3-flatcontainer/semver/3.0.0/semver.3.0.0.nupkg'
+          $right=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($copy))
+          Test-Package $copy $right
+          $copy[5000]=[byte]($copy[5000] -bxor 1)
+          Test-Package $copy $right
+          Test-Package $copy ''
+          Add-Type -Path '/tmp/psc-acquired/Microsoft.Extensions.Primitives.dll'
+          Add-Type -Path '/tmp/psc-acquired/Semver.dll'
+          $v=[Semver.SemVersion]::Parse('1.4.2-beta.3+build.7',[Semver.SemVersionStyles]::Strict)
+          $v.ToString()
+          $v.Major
+          $v.Prerelease
+          $v.IsPrerelease
+          $w=[Semver.SemVersion]::Parse('1.4.2',[Semver.SemVersionStyles]::Strict)
+          [Semver.SemVersion]::CompareSortOrder($v,$w)
+          [Semver.SemVersion]::CompareSortOrder($w,$v)
+          $range=[Semver.SemVersionRange]::Parse('^1.2.0')
+          $range.Contains($w)
+          $range.Contains($v)
+          $range.ToString()
+          $range.Contains([Semver.SemVersion]::Parse('2.0.0',[Semver.SemVersionStyles]::Strict))
+          $w.WithMinor(9).ToString()
+          PS
+          said="$(cd self; time ./runspace < net/nuget.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          echo "$said"
+          wants="$(cd self; time pwsh -NoProfile -Command '. ./net/nuget.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 32
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: psc-self
