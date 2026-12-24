@@ -47429,7 +47429,10 @@ function Get-BoxKinds{
     # The kinds of number that [object] can hold, in the order in which the parts of a box stand.
     [OutputType([ScriptTypeReferenceKind[]])]
     param()
-    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64,[ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Char,[ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I8,[ScriptTypeReferenceKind]::I16,[ScriptTypeReferenceKind]::F32)
+    [ScriptTypeReferenceKind[]]$kinds=[ScriptTypeReferenceKind[]]::new(12)
+    $kinds[0]=[ScriptTypeReferenceKind]::I32;$kinds[1]=[ScriptTypeReferenceKind]::I64;$kinds[2]=[ScriptTypeReferenceKind]::F64;$kinds[3]=[ScriptTypeReferenceKind]::Bool
+    $kinds[4]=[ScriptTypeReferenceKind]::Char;$kinds[5]=[ScriptTypeReferenceKind]::U8;$kinds[6]=[ScriptTypeReferenceKind]::U16;$kinds[7]=[ScriptTypeReferenceKind]::U32
+    $kinds[8]=[ScriptTypeReferenceKind]::U64;$kinds[9]=[ScriptTypeReferenceKind]::I8;$kinds[10]=[ScriptTypeReferenceKind]::I16;$kinds[11]=[ScriptTypeReferenceKind]::F32
     return ,$kinds
 }
 function New-Box{
@@ -47443,7 +47446,7 @@ function New-Box{
     $box.Type.Spelling=Get-TypeWord $type
     [ScriptTypeMember]$value=[ScriptTypeMember]::new()
     $value.Name='Value';$value.ResultReference=New-Type ([ScriptTypeReferenceKind]::I64)
-    $box.Members=[ScriptTypeMember[]]@($value);$box.Places=[int[]]::new(1)
+    $box.Members=[ScriptTypeMember[]]::new(1);$box.Members[0]=$value;$box.Places=[int[]]::new(1)
     $box.Type.Definition.Members=$box.Members
     $null=Set-Layout $box
     [int]$number=$shell.DefinitionCount
