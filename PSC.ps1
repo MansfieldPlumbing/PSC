@@ -12212,6 +12212,8 @@ class ScriptLoose{
     # The object that stands for the one thread there is.
     static [long]$Thread
     static [ScriptForeign]$Foreign
+    # The files that were looked for beside others to find a type.
+    static [Collections.Generic.List[string]]$Near
     # The objects that stand for types, by the numbers of the types.
     static [Collections.Generic.Dictionary[int,long]]$TypeObjects
     static [Collections.Generic.Dictionary[long,int]]$TypesThere
@@ -57780,6 +57782,40 @@ function Get-DefaultNodes{
     }
     return $first
 }
+function Import-Near{
+    # Take in assemblies that stand in the folder of another one and may have a type of these names: the core library, and those
+    # called after the namespaces of the names. The answer is whether there was one that nobody had looked for before.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[string[]]$names)
+    if($null -eq [ScriptLoose]::Near){[ScriptLoose]::Near=[Collections.Generic.List[string]]::new()}
+    [bool]$new=$false
+    [int]$known=$shell.AssemblyCount
+    for([int]$i=0;$i -lt $known;$i++){
+        [string]$path=[ScriptLoose]::Assemblies[$i].Path
+        [int]$cut=$path.Length
+        while($cut -gt 0){if([int]$path[$cut-1] -eq 47 -or [int]$path[$cut-1] -eq 92){break};$cut=$cut-1}
+        [string]$folder=Get-Part $path 0 $cut
+        if(Import-Once $shell ($folder+'System.Private.CoreLib.dll')){$new=$true}
+        for([int]$k=0;$k -lt $names.Length;$k++){
+            [string]$name=$names[$k]
+            for([int]$end=$name.Length-1;$end -gt 0;$end--){
+                if([int]$name[$end] -ne 46){continue}
+                if(Import-Once $shell ($folder+(Get-Part $name 0 $end)+'.dll')){$new=$true}
+            }
+        }
+    }
+    return $new
+}
+function Import-Once{
+    # Take this file in when there is one and nobody looked for it before.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[string]$path)
+    if([ScriptLoose]::Near.Contains($path)){return $false}
+    [ScriptLoose]::Near.Add($path)
+    for([int]$i=0;$i -lt $shell.AssemblyCount;$i++){if([ScriptLoose]::Assemblies[$i].Path -ceq $path){return $false}}
+    if(-not [IO.File]::Exists($path)){return $false}
+    return (Import-Quiet $shell $path) -ne 0
+}
 function Invoke-FarService{
     # What Invoke-Opener asks for.
     [OutputType([int])]
@@ -57814,6 +57850,8 @@ function Invoke-FarService{
         if($null -eq $taken){[Console]::WriteLine($shell.Sought+' stays out: '+$why+'.');return 0}
         for([int]$k=0;$k -lt $shell.DefinitionCount;$k++){if([object]::ReferenceEquals($shell.Definitions[$k],$taken.Definition)){$answer[0]=[long]($k+1);return 1}}
     }
+    # An assembly beside one that is here may have it. That is worth another look once for each file.
+    if($shell.AssemblyCount -ne 0){if(Import-Near $shell $names){return Invoke-FarService $ask $answer}}
     return 0
 }
 function Invoke-BodyService{
