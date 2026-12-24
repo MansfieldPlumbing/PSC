@@ -1342,6 +1342,144 @@ jobs:
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 28
           said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Starts.dll'" '[Starts.Bad]::Get()' '[Starts.Bad]::Get()' '[Starts.Bad]::new().One()' | ./runspace)" || true
           test "$(printf '%s\n' "$said" | grep -c 'This index is outside the array.')" = 1; [[ "$said" == *'Starts.Bad did not begin'*'PSC> 1'* ]]
+          # Base classes: constructors in a chain, members from above, methods that a class below replaces or hides, and what an object
+          # says of itself. A variable without a type of its own knows the class of its object.
+          cat > self/net/bases.cs <<'CS'
+          namespace Zoo {
+              public abstract class Animal {
+                  public string Name; protected int legs; static int born; public long Weight = 7;
+                  protected Animal(string name) : this(name, 4) { }
+                  protected Animal(string name, int count) { Name = name; legs = count; born++; }
+                  public abstract string Sound();
+                  public virtual int Legs() { return legs; }
+                  public string Speak() { return Name + " says " + Sound(); }
+                  public static int Born() { return born; }
+                  public virtual Animal Child() { return null; }
+                  public Animal Friend;
+              }
+              public class Dog : Animal {
+                  public int Tricks; public Dog Pup;
+                  public Dog(string name) : base(name) { Tricks = 1; }
+                  public Dog() : this("Rex") { Tricks = 10; }
+                  public override string Sound() { return "woof"; }
+                  public override Animal Child() { Pup = new Puppy(Name); return Pup; }
+                  public int Learn() { return ++Tricks; }
+                  public override string ToString() { return "Dog " + Name; }
+              }
+              public class Puppy : Dog {
+                  public new int Tricks = 100;
+                  public Puppy(string of) : base(of) { base.Tricks = 3; }
+                  public override string Sound() { return "yip, " + base.Sound(); }
+                  public override int Legs() { return base.Legs() - 1; }
+                  public int Both() { return Tricks + base.Tricks; }
+                  public new int Learn() { return -1; }
+              }
+              public class Bird : Animal {
+                  public Bird(string n) : base(n, 2) { Weight = 1; }
+                  public override string Sound() { return "tweet"; }
+                  public int Fly(int up) { return up * 2; }
+              }
+              public sealed class Box { public object Any; public Animal[] All; public int Extra; public object Read() { return Any; } }
+              public class Farm {
+                  public static Animal Pick(int n, Dog d, Bird b) { Animal a = n > 0 ? (Animal)d : b; return a; }
+                  public static Animal Loop(int n) { Animal a = new Bird("b0"); for (int i = 0; i < n; i++) { a.Friend = i % 2 == 0 ? new Dog("d") : new Puppy("p"); a.Friend.Friend = a; a = a.Friend; } return a; }
+                  public static int CountLegs(Animal[] all) { int s = 0; foreach (var a in all) s += a.Legs(); return s; }
+                  public static Animal[] Make() { return new Animal[] { new Dog("a"), new Puppy("b"), new Bird("c") }; }
+                  public static string All(Animal[] all) { string s = ""; foreach (var a in all) s = s + a.Sound() + ";"; return s; }
+                  public static string Take(Animal a) { return "animal"; } public static string Take(Dog a) { return "dog"; }
+                  public static string TakeAny(object a) { return "any"; }
+                  public static bool Same(Animal a, Dog b) { return a == b; }
+                  public static Box Fill(Animal a, Animal[] l) { var b = new Box(); b.Any = a; b.All = l; b.Extra = 5; return b; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw self/net/bases.cs) -OutputAssembly self/net/Bases.dll -OutputType Library"
+          cat > self/net/bases.ps1 <<'PS'
+          Add-Type -Path 'net/Bases.dll'
+          $d=[Zoo.Dog]::new('Fido')
+          $d.Speak()
+          $d.Name
+          $d.Weight
+          $d.Legs()
+          $d.Learn()
+          $e=[Zoo.Dog]::new()
+          $e.Name
+          $e.Tricks
+          "$d and $e"
+          $p=$d.Child()
+          $p.Speak()
+          $p.Legs()
+          "$p"
+          [Zoo.Puppy]$q=[Zoo.Puppy]::new('Bit')
+          $q.Tricks
+          $q.Learn()
+          $q.Both()
+          $q.Sound()
+          $q.Pup
+          $pup=$d.Pup
+          if($true){$z=$d.Pup}
+          $z.Tricks
+          $pup.Tricks
+          $pup.Learn()
+          $q.Tricks++
+          $q.Tricks
+          $d.Child().Legs()
+          $d.Pup.Speak()
+          $b=[Zoo.Bird]::new('Tweety')
+          "$b"
+          $b.Speak()
+          $b.Weight
+          $b.Fly(4)
+          [Zoo.Animal]::Born()
+          [Zoo.Farm]::Pick(1,$d,$b).Name
+          [Zoo.Farm]::Pick(0,$d,$b).Name
+          $all=[Zoo.Farm]::Make()
+          [Zoo.Farm]::CountLegs($all)
+          [Zoo.Farm]::All($all)
+          $all[1].Speak()
+          [Zoo.Farm]::Take($b)
+          [Zoo.Farm]::Take($d)
+          [Zoo.Farm]::Take($q)
+          [Zoo.Farm]::Take($p)
+          [Zoo.Farm]::TakeAny($d)
+          [Zoo.Farm]::Same($d,$d)
+          [Zoo.Farm]::Same($b,$d)
+          $f=[Zoo.Farm]::Loop(5)
+          $f.Friend.Name
+          $f.Friend.Friend.Speak()
+          [Zoo.Animal]$a=$q
+          $a.Sound()
+          $a.Name='Zed'
+          $q.Name
+          $a=$b
+          $a.Speak()
+          $x=[Zoo.Farm]::Fill($d,$all)
+          $x.Extra
+          $x.All[2].Speak()
+          $d.Friend=$b
+          $d.Friend.Speak()
+          [Zoo.Animal]::Born()
+          $d -eq $d
+          $a -eq $b
+          foreach($k in $all){$k.Speak()}
+          $o=[Zoo.Farm]::Fill($d,$all).Any
+          $o.Speak()
+          [Zoo.Animal]$t=$d
+          $t.Speak()
+          $t=$q
+          $t.Friend=$d
+          $t.Friend.Friend=$t
+          $q.Friend.Friend.Name
+          $s="keep me"
+          1+1
+          $t.Friend.Friend.Speak()
+          PS
+          said="$(cd self; ./runspace < net/bases.ps1 | sed 's/^\(PSC> \)*//; /^Zoo\.[A-Za-z]* [{:] /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/bases.ps1')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 57
+          # Where a type that is known beforehand cannot say what PowerShell would ask the object, the line is refused.
+          said="$(cd self; printf '%s\n' "Add-Type -Path 'net/Bases.dll'" "\$d=[Zoo.Dog]::new('a')" '$d.Child().Learn()' '[Zoo.Farm]::Take($d.Child())' | ./runspace)"
+          [[ "$said" == *'A class below Zoo.Animal has a Learn of its own.'*'Which .Take this means depends on'* ]]
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
