@@ -55695,7 +55695,12 @@ function Get-TrueType{
     [OutputType([ScriptTypeReference])]
     param([ScriptShell]$shell,[ScriptTypeReference]$type,[long]$address)
     if(-not (Test-Definition $type) -and -not (Test-Object $type)){return $type}
-    [long]$word=(Read-Word $shell $address) -shr 32
+    return Get-KindType $shell ((Read-Word $shell $address) -shr 32)
+}
+function Get-KindType{
+    # The same from the second word of a thing, see Add-Kind.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptShell]$shell,[long]$word)
     [int]$low=[int]($word -band 255L)
     if($low -eq 1){return $shell.Definitions[[int]($word -shr 8)].Type}
     # One that a runspace made says its whole type.
@@ -56235,7 +56240,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -57003,6 +57008,18 @@ function Invoke-ObjectWork{
         $module.Place=$source.Module
         [ScriptLoose]::Floor=Get-PscNativeMark
         return $module
+    }
+    if($name -ceq 'refers'){
+        # Whether what an array of this kind holds refers to anything.
+        [ScriptTypeReference]$filled=Get-KindType $shell $third
+        if(-not (Test-List $filled)){return New-LooseTruth $true}
+        $filled=$filled.Element
+        if(-not (Test-Struct $filled)){return New-LooseTruth (Test-Reference $filled)}
+        $null=Get-Definition $shell $filled
+        [int[]]$dots=[int[]]::new((Get-Longs $filled))
+        $null=Set-Referring $shell $filled $dots 0
+        foreach($dot in $dots){if($dot -ne 0){return New-LooseTruth $true}}
+        return New-LooseTruth $false
     }
     if($name -ceq 'itemwidth'){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-RowBytes (Get-ThingType $shell $left.Place).Element))}
     if($name -ceq 'environ'){
@@ -65328,6 +65345,7 @@ function Get-OwnWord{
         'System.Array::InternalGetValue' {return 'rowat'}
         'System.Array::InternalSetValue' {return 'rowput'}
         'System.Runtime.CompilerServices.MethodTable::get_IsSzArray' {return 'poptrue'}
+        'System.Runtime.CompilerServices.MethodTable::get_ContainsGCPointers' {return 'holdsrefs'}
         'System.Array::GetCorElementTypeOfElementType' {return 'type.GetCorElementTypeOfElementType'}
         'System.Array::IsValueOfElementType' {return 'ofelement'}
         'System.Array::get_Rank' {return 'poptrue'}
@@ -65609,6 +65627,12 @@ function Add-CilOwn{
         }
         'ofelement' {
             $null=Add-ObjectWork $draft $node 'ofelement' $base ($base+1) (-1)
+            $null=Add-Memory $draft 'load64-base' 0 0 16
+            $stack.Count=$rest
+            return Add-Value $draft $node $stack $truth
+        }
+        'holdsrefs' {
+            $null=Add-ObjectWork $draft $node 'refers' (-1) (-1) $base
             $null=Add-Memory $draft 'load64-base' 0 0 16
             $stack.Count=$rest
             return Add-Value $draft $node $stack $truth
