@@ -32,19 +32,17 @@ defaults:
 
 jobs:
   defender:
-    name: Defender, ${{ matrix.side }}, scanning ${{ matrix.scan }}
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 25
+    name: Defender against main, ${{ matrix.run }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { side: base, scan: true }
-          - { side: head, scan: true }
-          - { side: head, scan: false }
+        run: [1, 2, 3, 4]
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
     steps:
+      # GitHub's machines start with Defender's live scanning off and their drives excluded, so no other job says
+      # anything about Defender. It needs a moment to start, so it is switched on before the downloads.
       - name: Switch Defender on
-        if: matrix.scan
         run: |
           foreach ($path in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $path }
           Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -SubmitSamplesConsent NeverSend
@@ -59,6 +57,7 @@ jobs:
           ref: ${{ env.BASE }}
           path: base
           persist-credentials: false
+
       - name: Get the pinned PowerShell
         run: |
           $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
@@ -68,24 +67,31 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $folder
           $folder | Out-File $env:GITHUB_PATH -Append
 
-      - name: Load PSC.ps1 and say every 20 seconds how it goes
+      - name: Load PSC.ps1 with Defender scanning
         run: |
-          Start-Sleep 45
-          foreach ($mode in 'parse', 'Api') {
-              $file = (Resolve-Path './${{ matrix.side }}/PSC.ps1').Path
-              $arguments = if ($mode -eq 'Api') { '-NoProfile', '-NonInteractive', '-File', $file, '-Mode', 'Api' } else { '-NoProfile', '-NonInteractive', '-Command', "`$e=`$null;`$null=[Management.Automation.Language.Parser]::ParseFile('$file',[ref]`$null,[ref]`$e);`$e.Count" }
-              $watch = [Diagnostics.Stopwatch]::StartNew()
-              $run = Start-Process pwsh -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$mode.out" -RedirectStandardError "$mode.err"
-              $null = $run.Handle
-              while (!$run.HasExited -and $watch.Elapsed.TotalSeconds -lt 600) {
-                  $null = $run.WaitForExit(20000); $run.Refresh()
-                  $engine = Get-Process MsMpEng -ErrorAction Ignore
-                  "$mode $([int]$watch.Elapsed.TotalSeconds)s exited=$($run.HasExited) pwsh=$([int]$run.TotalProcessorTime.TotalSeconds)s memory=$([int]($run.WorkingSet64/1MB))MB threads=$($run.Threads.Count) defender=$([int]$engine.CPU)s"
-              }
-              if (!$run.HasExited) { "$mode still runs after 10 minutes"; $run.Kill() } else { "$mode ended with $($run.ExitCode)" }
-              "--- out"; Get-Content "$mode.out" -TotalCount 5 | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) }
-              "--- err"; Get-Content "$mode.err" -TotalCount 12 | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          $ErrorActionPreference = 'Stop'
+          function Test-Load([string] $side) {
+              $text = & pwsh -NoProfile -NonInteractive -File "./$side/PSC.ps1" -Mode Api 2>&1 | Out-String
+              if ($LASTEXITCODE -eq 0) { return 'loads' }
+              if ($text.Contains('malicious content')) { return 'BLOCKED' }
+              throw "PSC.ps1 did not load on $side`: $text"
           }
-          Get-MpThreatDetection | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName) ($($_.ThreatID)) $($_.InitialDetectionTime): $($_.Resources -join ', ')" }
-          Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 25 | ForEach-Object { "$($_.TimeCreated) $($_.Id) $($_.Message.Split("`n")[0])" }
+          function Say($what) { Write-Host "$([DateTime]::UtcNow.ToString('HH:mm:ss')) $what defender=$([int](Get-Process MsMpEng -ErrorAction Ignore).CPU)s" }
+          Say 'sleep'; Start-Sleep 45; Say 'awake'
+          $base = Test-Load base; Say "base $base"; $head = Test-Load head; Say "head $head"
+          # Microsoft's harmless script sample proves that Defender is scanning. It comes after PSC so that it can't
+          # influence the result, and is put together here so this file doesn't trip the scanner itself.
+          $sample = [string]::Join('', "'AMSI Test Sam", 'ple: 7e72c3ce-861b-', "4339-8740-0ac1484c1386'"); $live = $false
+          for ($try = 0; !$live -and $try -lt 12; $try++) { Say "sample $try"; try { $null = Invoke-Expression $sample; Start-Sleep 10 } catch { $live = $true } }; Say "live $live"
+          if ($live -and $base -eq 'loads') { $base = Test-Load base }
+          if ($live -and $head -eq 'loads') { $head = Test-Load head }
+          Say 'again done'; Start-Sleep 5; $found = @(Get-MpThreatDetection); Say "detections $($found.Count)"
+          $alerts = @(Get-MpThreatDetection | ForEach-Object { "$((Get-MpThreat -ThreatID $_.ThreatID).ThreatName) ($($_.ThreatID)): $($_.Resources -join ', ')" } | Where-Object { !$_.Contains('MpTest') })
+          Say 'alerts done'; $status = Get-MpComputerStatus; Say 'status done'
+          $summary = @("### Defender: PSC.ps1 $head here, $base on the base", '', "Scanning: $live. Signatures $($status.AntivirusSignatureVersion), engine $($status.AMEngineVersion).", '') + @($alerts | ForEach-Object { "- $_" })
+          $summary; $summary | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          if (!$live) { '::warning::Defender was not scanning, so this run says nothing about it.' }
+          if ($head -eq 'BLOCKED' -and $base -eq 'BLOCKED') { '::warning::Defender blocks PSC.ps1, on the base as well as here.' }
+          if ($head -eq 'BLOCKED' -and $base -ne 'BLOCKED') { throw 'Defender blocks PSC.ps1 with this change, and not without it.' }
           exit 0
+
