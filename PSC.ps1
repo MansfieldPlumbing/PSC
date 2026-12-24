@@ -12990,6 +12990,8 @@ class PscDexProto {
         [PscDexProto]$p=[PscDexProto]::new();$p.Shorty=$Shorty;$p.Return=$Return;$p.Parameters=$Types;return $p
     }
     [string] Key(){return $this.Return+'('+[string]::Join(',',$this.Parameters)+')'}
+    # The same prototype as JNI's RegisterNatives and GetMethodID spell it.
+    [string] Descriptor(){return '('+[string]::Join('',$this.Parameters)+')'+$this.Return}
 }
 class PscDexMethodRef {
     [string]$Class
