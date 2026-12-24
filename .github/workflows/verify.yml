@@ -3300,6 +3300,81 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/structs.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 72
 
+          # Interfaces: the class of the object says which method it is, also where a class names one for this interface alone, a
+          # value answers in its own place, and an interface has code of its own.
+          cat > self/net/faces.cs <<'CS'
+          namespace Faces {
+              public interface IShow { string Show(); } public interface ISize { int Size { get; } int Scale(int by); } public interface IBoth : IShow, ISize { } public interface IGet<T> { T Get(); } public interface IPut<T> { void Put(T v); } public interface IOut<out T> { T Out(); } public interface IIn<in T> { string In(T v); }
+              public interface IWalk<T> { bool Next(); T Now { get; } } public interface IDefault { int Basic(); int Twice() { return Basic() * 2; } }
+              public class Animal { public string Name = "animal"; public virtual string Say() { return "..."; } public override string ToString() { return Name; } } public class Dog : Animal, IShow, IOut<Dog> { public Dog() { Name = "dog"; } public string Show() { return "show " + Name; } public Dog Out() { return this; } }
+              public class Pup : Dog { public Pup() { Name = "pup"; } } public class Wolf : Dog, IShow { public Wolf() { Name = "wolf"; } public new string Show() { return "howl"; } } public class Fox : Dog, IShow { string IShow.Show() { return "fox"; } public new string Show() { return "plain fox"; } }
+              public class Shape : IBoth, IDefault { protected int side; public Shape(int s) { side = s; } public virtual string Show() { return "shape " + side; } public int Size { get { return side; } } public virtual int Scale(int by) { side *= by; return side; } public int Basic() { return side; } } public class Square : Shape { public Square(int s) : base(s) { } public override string Show() { return "square " + side; } public override int Scale(int by) { side += by; return side; } }
+              public class Cell<T> : IGet<T>, IPut<T> { T held; public T Get() { return held; } public void Put(T v) { held = v; } } public class Two : IGet<int>, IGet<string> { int IGet<int>.Get() { return 2; } string IGet<string>.Get() { return "two"; } }
+              public struct Coin : IShow, ISize { public int Worth; public Coin(int w) { Worth = w; } public string Show() { return "coin " + Worth; } public int Size { get { return Worth; } } public int Scale(int by) { Worth *= by; return Worth; } }
+              public struct Count : IWalk<int> { int at, end; public Count(int e) { at = 0; end = e; } public bool Next() { at++; return at <= end; } public int Now { get { return at; } } } public class Words : IWalk<string> { string[] all; int at = -1; public Words(string[] a) { all = a; } public bool Next() { at++; return at < all.Length; } public string Now { get { return all[at]; } } }
+              public class Loud : IIn<Animal> { public string In(Animal a) { return a.Name + "!"; } } public class Own : IDefault { public int Basic() { return 5; } int IDefault.Twice() { return 100; } }
+              public class Of {
+                  public static string Shows(IShow s) { return s.Show(); } public static int Sizes(ISize s) { return s.Scale(3) + s.Size; } public static string Both(IBoth b) { return Shows(b) + Sizes(b); }
+                  public static IShow Make(int i) { if (i == 0) return new Dog(); if (i == 1) return new Pup(); if (i == 2) return new Wolf(); if (i == 3) return new Fox(); if (i == 4) return new Shape(2); if (i == 5) return new Square(4); return new Coin(7); }
+                  public static string All() { string s = ""; for (int i = 0; i < 21; i++) { IShow x = Make(i % 7); s += x.Show() + ";"; } return s; }
+                  public static string Tests() { string s = ""; for (int i = 0; i < 7; i++) { object o = Make(i); s += (o is ISize ? "s" : "-") + (o is IShow ? "h" : "-") + (o is IBoth ? "b" : "-") + (o is Dog ? "d" : "-"); } s += (new Animal() is IShow) + "" + ("x" is IShow); return s; }
+                  public static int Coins() { Coin c = new Coin(2); ISize i = c; i.Scale(5); c.Scale(3); ISize j = i; j.Scale(2); return c.Worth * 1000 + i.Size + j.Size; } static int Grow<T>(T t) where T : ISize { t.Scale(10); return t.Size; } static int GrowRef<T>(ref T t) where T : ISize { t.Scale(10); return t.Size; } public static int Grows() { Coin c = new Coin(1); Shape s = new Shape(1); return Grow(c) + c.Worth * 100 + GrowRef(ref c) * 1000 + Grow(s) + s.Size + c.Worth; }
+                  static T Sum<T>(IGet<T> g) { return g.Get(); } public static string Gets() { Cell<int> c = new Cell<int>(); c.Put(5); IPut<int> p = c; p.Put(6); Two t = new Two(); return Sum<int>(c) + "" + Sum<int>(t) + Sum<string>(t); }
+                  static int Walk<W>(W w) where W : IWalk<int> { int s = 0; while (w.Next()) s += w.Now; return s; } static string Join(IWalk<string> w) { string s = ""; while (w.Next()) s += w.Now; return s; } public static string Walks() { IWalk<int> boxed = new Count(4); return Walk(new Count(100)) + Join(new Words(new string[] { "a", "b", "c" })) + Walk(boxed); }
+                  public static string Variance() { IOut<Dog> d = new Pup(); IOut<Animal> a = d; IIn<Animal> i = new Loud(); IIn<Dog> n = i; return a.Out().Name + n.In(new Dog()) + (d is IOut<Animal>) + (new Loud() is IIn<Pup>); }
+                  public static string Defaults() { IDefault a = new Shape(4), b = new Own(), c = new Square(6); return a.Twice() + " " + b.Twice() + " " + c.Twice(); } public static string Arrays() { IShow[] all = new IShow[] { new Dog(), new Coin(3), new Square(1) }; string s = ""; for (int i = 0; i < all.Length; i++) s += all[i].Show(); object o = all; s += (o is IShow[]) + "" + (o is object[]); o = new Dog[1]; return s + (o is IShow[]); }
+                  public static int Speed(int n) { ISize s = new Coin(1), t = new Shape(2); int all = 0; for (int i = 0; i < n; i++) { all += s.Size; all += t.Size; } return all; } public static string Cast(object o) { return ((IShow)o).Show(); } public static string Try(object o) { IShow s = o as IShow; return s == null ? "none" : s.Show(); }
+                  public static string Pick(bool b) { IShow s = b ? (IShow)new Dog() : new Coin(1); return s.Show(); } public static bool Same(IShow a, IShow b) { return a == b; }
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/faces.cs) -OutputAssembly self/net/Faces.dll -OutputType Library"
+          cat > self/net/faces.ps1 <<'PS'
+          Add-Type -Path 'net/Faces.dll'
+          [Faces.Of]::All()
+          [Faces.Of]::Tests()
+          [Faces.Of]::Coins()
+          [Faces.Of]::Grows()
+          [Faces.Of]::Gets()
+          [Faces.Of]::Walks()
+          [Faces.Of]::Variance()
+          [Faces.Of]::Defaults()
+          [Faces.Of]::Arrays()
+          [Faces.Of]::Speed(1000)
+          [Faces.Of]::Pick($true)
+          [Faces.Of]::Pick($false)
+          $d=[Faces.Dog]::new()
+          [Faces.Of]::Shows($d)
+          [Faces.Of]::Cast($d)
+          [Faces.Of]::Try($d)
+          [Faces.Of]::Try(5)
+          [Faces.Of]::Same($d,$d)
+          [Faces.Of]::Same($d,[Faces.Pup]::new())
+          $s=[Faces.Square]::new(3)
+          [Faces.Of]::Both($s)
+          $s.Show()
+          $c=[Faces.Coin]::new(4)
+          [Faces.Of]::Shows($c)
+          [Faces.Of]::Sizes($c)
+          $c.Worth
+          $m=[Faces.Of]::Make(5)
+          $m.Show()
+          $m.Size
+          [Faces.Of]::Make(6).Worth
+          [Faces.Of]::Make(1).Name
+          $g=[Faces.Cell[string]]::new()
+          $g.Put('kept')
+          $g.Get()
+          function Tell([Faces.IShow]$x){$x.Show()}
+          Tell $d
+          Tell $c
+          "$m"
+          "$([Faces.Of]::Make(0))"
+          PS
+          said="$(cd self; ./runspace < net/faces.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/faces.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 32
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
