@@ -11555,6 +11555,10 @@ class PscNativeEncoding {
         elseif($op -eq 'movsxd'){$out.AddRange([PscNativeEncoding]::X64Rex($true,$s.Dst,$s.Src,$false));$out.Add(0x63);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))}
         elseif($op -eq 'rep-stosb'){$out.Add(0xF3);$out.Add(0xAA)}
         elseif($op -eq 'rep-movsb'){$out.Add(0xF3);$out.Add(0xA4)}
+        elseif($op -eq 'cmp32-low'){
+            # Whether the word at this address, which fits in 31 bits, is 0.
+            [PscNativeEncoding]::Range($s.Imm,0,2147483647L);$out.Add(0x83);$out.Add([PscNativeEncoding]::X64ModRm(0,7,4));$out.Add(0x25);$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm));$out.Add(0)
+        }
         elseif($op -eq 'xadd64-base'){
             # lock xadd: the register gets what stood there, and its own value is added to that place, with nothing in between.
             $out.Add(0xF0);$out.AddRange([PscNativeEncoding]::X64Rex($true,$s.Src,$s.Base,$false));$out.Add(0x0F);$out.Add(0xC1)
@@ -12224,6 +12228,8 @@ class ScriptThreads{
     [Collections.Generic.Dictionary[long,long]]$Locks
     [int]$Head
     [int]$Again
+    # A word at an address that fits in 31 bits. It is 1 when somebody has waited in line for five milliseconds. 0 when there is no such place.
+    [long]$Flag
     # What the program itself has behind r15, and where it goes when a check of its own fails.
     [long]$Arena
     [long]$Failed
@@ -46654,6 +46660,7 @@ function Add-RangeFlow{
     $null=Add-Step $draft 'label' 0 0 0L 4 $up
     $null=Add-Variable $draft 'store64-stack' 0 ($step-1)
     $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Round $draft
     $null=Add-Variable $draft 'load64-stack' 0 ($current-1)
     $null=Add-Handover $draft $node $number
     $null=Add-Variable $draft 'load64-stack' 0 ($current-1)
@@ -47056,6 +47063,7 @@ function Add-ForEach{
     [int]$next=New-Label $draft
     [int]$leave=New-Label $draft
     $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Round $draft
     $null=Add-Variable $draft 'load64-stack' 1 $index
     $null=Add-Variable $draft 'load64-stack' 0 $array
     $null=Add-Step $draft 'test64' 0 0 0L 0 0
@@ -50595,6 +50603,20 @@ function Add-Statements{
     return 0
 }
 
+function Add-Round{
+    # At the start of each round of a loop: when somebody has waited in line for long, it is their turn. Two steps, and no more than that
+    # when nobody has.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    if($draft.Library -or $null -eq [ScriptLoose]::Threads){return 0}
+    [long]$flag=[ScriptLoose]::Threads.Flag
+    if($flag -eq 0L){return 0}
+    [int]$on=New-Label $draft
+    $null=Add-Step $draft 'cmp32-low' 0 0 $flag 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $on
+    $null=Add-Step $draft 'call-rel' 0 15 0L 8 (Get-Service $draft ([ScriptLoose]::Threads.Turn) 0)
+    return Add-Step $draft 'label' 0 0 0L 4 $on
+}
 function Add-Do{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -50602,6 +50624,7 @@ function Add-Do{
     [int]$leave=New-Label $draft
     [int]$next=New-Label $draft
     $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    $null=Add-Round $draft
     $null=Add-Within $draft $node.Second $leave $next
     $null=Add-Step $draft 'label' 0 0 0L 4 $next
     if($node.Name -ceq 'until'){$null=Add-Condition $draft $node.First $again}
@@ -50839,6 +50862,7 @@ function Add-Statement{
         [int]$next=New-Label $draft
         [int]$leave=New-Label $draft
         $null=Add-Step $draft 'label' 0 0 0L 4 $again
+        $null=Add-Round $draft
         if($null -ne $condition){$null=Add-Condition $draft $condition $leave}
         [int]$break=$draft.Break
         [int]$continue=$draft.Continue
@@ -50968,6 +50992,8 @@ function Get-Touched{
     if($op -ceq 'store64-base'){return $b -bor $s}
     if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return $d -bor $s}
     if($op -ceq 'test64' -or $op -ceq 'test32' -or $op -ceq 'cmp32-imm' -or $op -ceq 'cmp64-imm' -or $op -ceq 'push'){return $d}
+    # A turn of other threads leaves every register as it was. See Add-Round.
+    if($op -ceq 'cmp32-low' -or ($op -ceq 'call-rel' -and $step.Src -eq 15)){return 0}
     if($op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 0}
     if($op -ceq 'add64-imm8' -or $op.EndsWith('-imm',[StringComparison]::Ordinal)){return $d -bor ($d -shl 16)}
     if($op.EndsWith('-al',[StringComparison]::Ordinal) -or $op.EndsWith('-ax',[StringComparison]::Ordinal)){return 65537}
@@ -59726,15 +59752,34 @@ function Get-EnterPiece{
     $null=Add-Memory $draft 'load64-base' 2 9 8
     $null=Add-Step $draft 'cmp64' 2 8 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $turn
-    # futex(place, wait as long as this number stands there)
+    # futex(place, wait as long as this number stands there, but no more than five milliseconds)
+    $null=Add-Constant $draft 0 5000000L
+    $null=Add-Step $draft 'push' 0 0 0L 0 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'push' 0 0 0L 0 0
     $null=Add-Step $draft 'mov64' 7 9 0L 0 0
     $null=Add-Step $draft 'add64-imm8' 7 0 8L 0 0
     $null=Add-Step $draft 'movimm32' 6 0 128L 0 0
     $null=Add-Step $draft 'mov32' 2 2 0L 0 0
-    $null=Add-Step $draft 'xor32' 10 10 0L 0 0
+    $null=Add-Step $draft 'mov64' 10 4 0L 0 0
     $null=Add-System $draft 202
+    $null=Add-Step $draft 'add64-imm8' 4 0 16L 0 0
+    if($threads.Flag -ne 0L){
+        # That was too long. Whoever runs now sees it at the next round of a loop.
+        $null=Add-Step $draft 'add64-imm8' 0 0 110L 0 0
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $again
+        $null=Add-Constant $draft 1 $threads.Flag
+        $null=Add-Step $draft 'movimm32' 0 0 1L 0 0
+        $null=Add-Memory $draft 'store64-base' 0 1 0
+    }
     $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
     $null=Add-Step $draft 'label' 0 0 0L 4 $turn
+    if($threads.Flag -ne 0L){
+        $null=Add-Constant $draft 1 $threads.Flag
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Add-Memory $draft 'store64-base' 0 1 0
+    }
     $null=Add-Memory $draft 'load64-base' 2 5 (-8)
     $null=Add-Memory $draft 'load64-base' 0 9 24
     $null=Add-Step $draft 'cmp64' 0 2 0L 0 0
@@ -59768,16 +59813,22 @@ function Get-TurnPiece{
     [ScriptThreads]$threads=[ScriptLoose]::Threads
     [ScriptDraft]$draft=New-Draft $shell $false
     [int]$many=New-Label $draft
+    # Every register comes back as it was.
+    $null=Add-Step $draft 'push' 11 0 0L 0 0
     $null=Add-Constant $draft 11 $threads.WordsAt
     $null=Add-Memory $draft 'load64-base' 11 11 16
     $null=Add-Step $draft 'test64' 11 11 0L 0 0
     $null=Add-Step $draft 'jnz' 0 0 0L 5 $many
+    $null=Add-Step $draft 'pop' 11 0 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     $null=Add-Step $draft 'label' 0 0 0L 4 $many
     $null=Add-Hold $draft
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
-    $null=Add-Unhold $draft
+    $null=Add-Step $draft 'mov64' 4 5 0L 0 0
+    $null=Add-Step $draft 'pop' 5 0 0L 0 0
+    $null=Add-Step $draft 'pop' 11 0 0L 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
 function Get-ListenPiece{
@@ -60029,10 +60080,22 @@ function Open-Threads{
     $null=Add-Step $ask 'add64' 0 14 0L 0 0
     $null=Add-Memory $ask 'load64-base' 0 0 0
     $null=Add-Memory $ask 'store64-base' 0 6 24
+    # mmap(536870912, one page, read and write, private and anonymous and only right there, -1, 0)
+    $null=Add-Step $ask 'push' 6 0 0L 0 0
+    $null=Add-Step $ask 'movimm32' 7 0 536870912L 0 0
+    $null=Add-Step $ask 'movimm32' 6 0 4096L 0 0
+    $null=Add-Step $ask 'movimm32' 2 0 3L 0 0
+    $null=Add-Step $ask 'movimm32' 10 0 1048610L 0 0
+    $null=Add-Step $ask 'movimm64s' 8 0 (-1L) 0 0
+    $null=Add-Step $ask 'xor32' 9 9 0L 0 0
+    $null=Add-System $ask 9
+    $null=Add-Step $ask 'pop' 6 0 0L 0 0
+    $null=Add-Memory $ask 'store64-base' 0 6 32
     $null=Add-Step $ask 'ret' 0 0 0L 0 0
-    [long[]]$found=[long[]]::new(2)
+    [long[]]$found=[long[]]::new(3)
     $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $ask)) $found $found
     $threads.Arena=$found[0];$threads.Failed=$found[1]
+    if($found[2] -eq 536870912L){$threads.Flag=$found[2]}
     $shell.Used=(($shell.Used+4095) -shr 12) -shl 12
     [int]$first=$shell.Used
     [byte[]]$all=[byte[]]::new(12288)
@@ -61752,6 +61815,8 @@ function Add-Cil{
     [int[]]$labels=[int[]]::new($method.Cil.Length+1)
     [ScriptStack[]]$there=[ScriptStack[]]::new($method.Cil.Length+1)
     for([int]$i=0;$i -lt $labels.Length;$i++){$labels[$i]=-1}
+    # Where a jump goes back to, the round of a loop starts.
+    [int[]]$rounds=[int[]]::new($method.Cil.Length+1)
     for([int]$i=0;$i -lt $steps.Count;$i++){
         if($steps[$i].Opcode.Name -ceq 'switch'){
             for([int]$k=0;$k -lt ($steps[$i].OperandBytes.Length -shr 2)-1;$k++){
@@ -61766,6 +61831,7 @@ function Add-Cil{
         if($goal -lt 0 -or $goal -ge $method.Cil.Length){$null=Set-DraftFault $draft $node 'it jumps out of itself';return 0}
         if($null -ne (Find-Inner $stack.Regions $steps[$i].Offset $goal)){continue}
         if($labels[$goal] -lt 0){$labels[$goal]=New-Label $draft}
+        if($goal -le $steps[$i].Offset){$rounds[$goal]=1}
     }
     # Each try keeps a guard of eleven words, and one that says which way its finally was reached.
     foreach($guarded in $stack.Regions){
@@ -61794,6 +61860,7 @@ function Add-Cil{
             elseif($null -ne $there[$one.Offset]){$null=Copy-Stack $there[$one.Offset] $stack}
             else{$stack.Count=0}
             $null=Add-Step $draft 'label' 0 0 0L 4 $labels[$one.Offset]
+            if($rounds[$one.Offset] -ne 0){$null=Add-Round $draft}
             $reached=$true
         }
         elseif(-not $reached){continue}
@@ -64547,6 +64614,7 @@ function Get-OwnWord{
         'System.GC::GetGenerationInternal' {return 'popfalse2'}
         'System.GC::_CollectionCount' {return 'popfalse2'}
         'System.GC::GetMaxGeneration' {return 'popfalse2'}
+        'System.Diagnostics.StackTrace::GetStackFramesInternal' {return 'nothing'}
         'System.Exception::GetFrozenStackTrace' {return 'nothing'}
         'System.Exception::PrepareForForeignExceptionRaise' {return 'nothing'}
         'System.Exception::IsImmutableAgileException' {return 'popfalse'}
