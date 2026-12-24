@@ -1,0 +1,18 @@
+Trap,Calls,DirectML,Hexagon,Shaders,Rows
+Layout permutes,ELEMENT_WISE_IDENTITY with strides,A real copy each time,"Channels last is how tiles already lie: no copy. In a new order of positions, turn the fixed position table to match","A real copy, or folded into the next shader's strides","image-to-rows, rows-to-image, heads"
+Views leave no trace,MEAN_VARIANCE_NORMALIZATION1,"A group norm sees [1, 32, 10, 4096] where the convolution wrote [1, 320, 64, 64]","The axes 2 and 3 are ""rows, and ten channels at a time"". Read as an image it would norm the wrong numbers","Same bytes, new sizes",group-norm
+"One name, two norms",MEAN_VARIANCE_NORMALIZATION1,"Axes 2,3 or axis 3",Down the rows (group norm) or across the lanes (layer norm): two different kernels,One shader with axes,"group-norm, layer-norm"
+Strides of 0,"ADD, MULTIPLY",Repeats an axis for free,"No such thing: one number a channel becomes a gain or an offset, one number for all becomes a scale",Passed on as a stride of 0,"add-each, multiply-each, scale-add"
+Activations as separate calls,"ERF, LINEAR, SIGMOID, MULTIPLY",GELU is three calls and SiLU two,One at a time in 16 bits loses the small numbers. One table read gives the whole function,Works one at a time; one shader is faster,"gelu, silu, quickgelu, glu, geglu"
+Fused activation field,"CONVOLUTION, GEMM",Both models leave it empty,"Fuse after the norm, not after the matrix step",Can go in the shader,all norms
+Edges,"CONVOLUTION, PADDING","StartPadding and EndPadding, uneven where stride is 2 or 4",Zeros must be there to read: a blank tile between lines and blank rows after a short line,Test the index,"conv-line, conv-image, conv-image-strided"
+Stride and transposed filters,CONVOLUTION,A field,"Rows are folded into channels first, or phases woven back after. Across lines it costs nothing",A field,"conv-line-strided, conv-image-strided, conv-back-line, conv-across"
+Attention's direction,"GEMM, SOFTMAX, GEMM","Queries down, softmax along each row","Turned: keys down, so softmax adds down the lanes and the last division rides on the matrix step",As DirectML,"attention, attention-masked"
+Scale before softmax,GEMM Alpha,1 / sqrt(d),"1 / sqrt(d) times log2(e), so the softmax can use powers of 2",As DirectML,attention
+Heads that aren't whole tiles,"ELEMENT_WISE_IDENTITY, GEMM",40 or 48 wide,Padded to 64 by moving rows of the linear layer's weights,No matter,"heads, linear"
+Halves that aren't whole tiles,SPLIT,48 and 48,Padded to 64 by the convolution before,No matter,"split-padded, glu, one-group-norm-glu-add"
+"More than 2,048 channels","CONVOLUTION, GEMM",No limit,Inputs in parts whose sums are added; outputs in several calls,No limit,"conv-image, linear, attention"
+Floats become whole numbers,all,16-bit floats (Stable Diffusion) or 32-bit (Demucs),"16-bit whole numbers with a scale for each tensor. A norm's scale is known only at run time, and a gated value can need 17 times the room of its result",The same floats. the matmul shaders take 32-bit only,"norm-numbers, normglu"
+Long sums,"REDUCE, MVN1","32-bit floats lose digits over 500,000 numbers, so Demucs averages one axis at a time","Whole-number sums lose none, in one walk","Average one axis at a time, as the script does","one-group-norm, whole-norm"
+Fast memory,all,The card holds everything,"8 or 4 MB: most steps go in pieces. Stable Diffusion's two picture-wide attentions need 8 MB for K and V alone, so blocks of keys take turns",32 KB shared memory; tensors stay in RAM,every plan step says so in Fit
+No FFT,"GEMM, MULTIPLY, JOIN",43 calls build the two transforms from 64 point tables,Two finished kernels,As DirectML,"stft, istft"

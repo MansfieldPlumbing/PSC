@@ -1,0 +1,6 @@
+Target,Family,FastBytes,Chip,Devices,Road,Note
+hexagon-v73-8mb,hexagon,8388608,Snapdragon 8 Gen 2 (SM8550),"OnePlus 11, Galaxy S23","PSC's own Hexagon code, sent with FastRPC as Kokoroku does","16-bit data, 8 or 16-bit weights; 32-bit sums"
+hexagon-v73-4mb,hexagon,4194304,Snapdragon 8s Gen 3 (SM8635),Motorola razr plus 2024,the same,"Same kernels, half the fast memory. Kokoroku's README calls this chip V75, its AGENTS.md V73"
+adreno-740,gpu,0,Snapdragon 8 Gen 2 (SM8550),"OnePlus 11, Galaxy S23","ir3 machine code handed to Android's own KGSL graphics driver, no Vulkan and no Qualcomm compiler",16 or 32-bit floats. See sources.csv for who has done which part
+spirv,gpu,0,any chip with Vulkan 1.1,phones and PCs,"Vulkan: the phone's own driver, or Mesa's Turnip on Adreno",The fallback. The driver's compiler turns SPIR-V into the chip's code
+directx12,gpu,0,any card with DirectX 12,"Vega 10, Radeon Pro V340L","Windows: compute shaders of our own, compiled by dxc","Any call can also stay with DirectML itself. A driver may have kernels of its own, called meta commands; which ones a card's driver offers has to be asked on that card"
