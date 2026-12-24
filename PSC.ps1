@@ -12511,6 +12511,8 @@ class ScriptShell{
     [int]$Stay
     # For each variable 1 when its value may be new, 2 when its name or type is.
     [int[]]$Touched
+    # 1 while the code of a line runs. It counts on the types that its variables had when it was compiled.
+    [int]$Busy
     # Words for the two pieces of code that read and move memory: where from, where to, how many bytes, and one word read.
     [long[]]$Box
     [long]$BoxAt
@@ -38536,6 +38538,86 @@ function Open-Text{
     return Open-Part $text 0 $text.Length $false
 }
 
+function Test-Scope{
+    # Whether this part of a text is a word that says where a variable stands.
+    [OutputType([bool])]
+    param([string]$text,[int]$from,[int]$end)
+    if($end-$from -lt 3 -or $end-$from -gt 8){return $false}
+    [string]$word=Get-Part $text $from ($end-$from)
+    return (Test-Word $word 'script') -or (Test-Word $word 'global') -or (Test-Word $word 'local') -or (Test-Word $word 'private') -or (Test-Word $word 'variable') -or (Test-Word $word 'env')
+}
+function Get-PlainName{
+    # The name of a variable without its braces. One of the prompt itself has a $ in front, whatever else has that name, and one
+    # of the environment keeps its env:.
+    [OutputType([string])]
+    param([string]$name)
+    if([int]$name[0] -eq 123){$name=Get-Part $name 1 ($name.Length-2)}
+    [int]$at=0
+    while($at -lt $name.Length -and [int]$name[$at] -ne 58){$at=$at+1}
+    if($at -ge $name.Length-1){return $name}
+    if(-not (Test-Scope $name 0 $at)){return $name}
+    [string]$scope=Get-Part $name 0 $at
+    [string]$own=Get-Part $name ($at+1) ($name.Length-$at-1)
+    if((Test-Word $scope 'script') -or (Test-Word $scope 'global')){return '$'+$own}
+    if(Test-Word $scope 'env'){return 'env:'+$own}
+    return $own
+}
+function New-Named{
+    # A variable, a constant or a value of the environment by the name that stands in the text.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[string]$name,[int]$from,[int]$size)
+    [ScriptNode]$node=New-Node 'Variable' $from $size
+    $node.Name=Get-PlainName $name
+    if($node.Name.Length -gt 4 -and $null -eq $reader.Program){if([int]$node.Name[3] -eq 58 -and (Test-Word (Get-Part $node.Name 0 3) 'env')){return New-Environment $reader $node $null}}
+    $null=Set-Constant $node
+    return $node
+}
+function New-Environment{
+    # Read a value of the environment, or give it this one.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$node,[ScriptNode]$value)
+    [ScriptTypeReference]$type=$null
+    if($null -ne $reader.Prompt){$type=Find-Definition $reader 'System.Environment'}
+    if($null -eq $type){return Set-Fault $reader 'The environment needs the core library of .NET.'}
+    $reader.Objects=$true
+    [ScriptNode]$call=New-Node 'Shared' $node.From $node.Size
+    [ScriptNode]$name=New-Node 'Text' $node.From $node.Size
+    $name.Name=Get-Part $node.Name 4 ($node.Name.Length-4)
+    $call.Name='GetEnvironmentVariable';$call.Type=$type
+    $call.Second=New-Argument $null $name
+    if($null -eq $value){return $call}
+    $call.Name='SetEnvironmentVariable'
+    [ScriptNode]$text=New-Node 'Cast' $value.From $value.Size
+    $text.Type=New-Type ([ScriptTypeReferenceKind]::Text);$text.First=$value
+    $null=New-Argument $call.Second $text
+    return $call
+}
+function Find-Shared{
+    # A variable of the prompt from inside a function or a block. From here on it holds anything, since others give it values too.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [int]$at=Find-Name $draft.Names $draft.NameCount $node.Name
+    if($at -ge 0){return $at}
+    [ScriptShell]$shell=$draft.Shell
+    [string]$own=Get-Part $node.Name 1 ($node.Name.Length-1)
+    [int]$held=Find-Name $shell.Names $shell.NameCount $own
+    if($held -lt 0){
+        $held=$shell.NameCount
+        if($held -eq 256){$null=Set-DraftFault $draft $node 'The prompt holds 256 variables for now.';return -1}
+        $shell.Names[$held]=$own;$shell.Types[$held]=New-ClrType 'object';$shell.Fixed[$held]=2;$shell.Values[$held]=$shell.Nothing;$shell.Values[256+$held]=1L
+        $shell.NameCount=$held+1
+    }
+    elseif(-not (Test-Object $shell.Types[$held]) -and $shell.Fixed[$held] -eq 0){
+        if($shell.Busy -ne 0){$null=Set-DraftFault $draft $node ('The line that runs this counts on $'+$own+' as '+(Get-TypeWord $shell.Types[$held])+'.');return -1}
+        $null=Set-Looser $draft $node $node.Name 'Others give this variable values of any type.'
+        return -1
+    }
+    # It keeps that type, whatever it holds after a line.
+    if($shell.Fixed[$held] -eq 0){$shell.Fixed[$held]=2}
+    $at=Add-Name $draft $node $shell.Types[$held] (-1-$held)
+    $draft.Fixed[$at]=$shell.Fixed[$held]
+    return $at
+}
 function Open-Part{
     # Divide a part of a text into tokens. Their places count from the start of the whole. In a loose text a character
     # without a meaning is a fault only for whoever has to read it.
@@ -38572,6 +38654,18 @@ function Open-Part{
         }
         if($c -eq 36){
             while((Test-Letter (Get-Unit $text $i)) -or (Test-Digit (Get-Unit $text $i))){$i=$i+1}
+            if($i -eq $start+1 -and $next -eq 123){
+                # ${name} ends where its brace does.
+                while($i -lt $end -and (Get-Unit $text $i) -ne 125 -and (Get-Unit $text $i) -ne 10){$i=$i+1}
+                if((Get-Unit $text $i) -ne 125 -or $i -eq $start+2){$null=Set-ScanFault $reader 'A variable name belongs between ${ and }.' $start 0;break}
+                $i=$i+1
+            }
+            elseif((Get-Unit $text $i) -eq 58 -and (Test-Scope $text ($start+1) $i)){
+                # $script:name, $global:name, $local:name and $env:name.
+                [int]$behind=$i+1
+                while((Test-Letter (Get-Unit $text $behind)) -or (Test-Digit (Get-Unit $text $behind))){$behind=$behind+1}
+                if($behind -gt $i+1){$i=$behind}
+            }
             if($i -eq $start+1 -and $next -eq 40){$i=$i+1;$null=Add-Token $reader 1036 $start 2;continue}
             if($i -eq $start+1){$null=Set-ScanFault $reader 'A variable name belongs after $.' $start 0;break}
             $null=Add-Token $reader 2 $start ($i-$start)
@@ -41180,14 +41274,20 @@ function Read-Text{
                     [int]$stop=$i
                     [int]$after=Get-Unit $text $i
                     if($brace){if($after -ne 125 -or $stop -eq $name){$after=58}else{$i=$i+1;$after=0}}
+                    if($after -eq 58 -and -not $brace -and $null -eq $reader.Program){
+                        if(Test-Scope $text $name $i){
+                            [int]$behind=$i+1
+                            while((Test-Letter (Get-Unit $text $behind)) -or (Test-Digit (Get-Unit $text $behind))){$behind=$behind+1}
+                            if($behind -gt $i+1){$i=$behind;$stop=$i;$after=0}
+                        }
+                    }
                     if($after -eq 58 -or $after -gt 127){return Set-Fault $reader 'Only $name, ${name} and $( ) are ready inside double quotes.'}
                     [ScriptNode]$part=New-Node 'Text' $from ($open-$from)
                     $part.Name=Get-Part ([string]::new($units)) 0 $count
                     $count=0
                     if($null -eq $whole){$whole=$part}else{$whole=Join-Node $whole $part}
-                    [ScriptNode]$variable=New-Node 'Variable' $open ($i-$open)
-                    $variable.Name=Get-Part $text $name ($stop-$name)
-                    $null=Set-Constant $variable
+                    [ScriptNode]$variable=New-Named $reader (Get-Part $text $name ($stop-$name)) $open ($i-$open)
+                    if($null -eq $variable){return $null}
                     [ScriptNode]$cast=New-Node 'Cast' $open ($i-$open)
                     $cast.Type=New-Type ([ScriptTypeReferenceKind]::Text);$cast.First=$variable
                     $whole=Join-Node $whole $cast
@@ -41327,11 +41427,9 @@ function Read-Single{
     [int]$kind=Get-Kind $reader
     [int]$from=$reader.From[$reader.At]
     if($kind -eq 2){
-        [ScriptNode]$node=New-Node 'Variable' $from $reader.Size[$reader.At]
-        $node.Name=Get-Part $reader.Text ($from+1) ($reader.Size[$reader.At]-1)
+        [int]$long=$reader.Size[$reader.At]
         $reader.At=$reader.At+1
-        $null=Set-Constant $node
-        return $node
+        return New-Named $reader (Get-Part $reader.Text ($from+1) ($long-1)) $from $long
     }
     if($kind -eq 3){return Read-Number $reader $false}
     if($kind -eq 6){return Read-Text $reader}
@@ -41892,12 +41990,15 @@ function Read-Assignment{
     if($mark -ne 61 -and $mark -ne 1043 -and $mark -ne 1045 -and $mark -lt 2000){return Read-Value $reader}
     [ScriptNode]$node=New-Node 'Assign' $from 0
     $node.Type=$type
-    $node.Name=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1)
+    $node.Name=Get-PlainName (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
+    [bool]$around=$false
+    if($node.Name.Length -gt 4 -and $null -eq $reader.Program){$around=[int]$node.Name[3] -eq 58 -and (Test-Word (Get-Part $node.Name 0 3) 'env')}
     if((Test-Word $node.Name 'true') -or (Test-Word $node.Name 'false')){return Set-Fault $reader 'This name is a constant.'}
     if($mark -eq 61){
         $reader.At=$at+2
         $null=Skip-Lines $reader
         $node.First=Read-Right $reader
+        if($around -and $null -ne $node.First){return New-Environment $reader (Complete-Node $reader $node) $node.First}
         return Complete-Node $reader $node
     }
     if(Test-Word $node.Name 'null'){return Set-Fault $reader 'This name is a constant.'}
@@ -41905,11 +42006,12 @@ function Read-Assignment{
     [ScriptNode]$step=New-Node 'Binary' $from 0
     $step.First=Read-Primary $reader
     # += does not look outside of its function for what is there already.
-    if($mark -ge 2000 -and $reader.Blocks -eq 0 -and $null -ne $step.First){$step.First.Value=1L}
+    if($mark -ge 2000 -and [int]$node.Name[0] -ne 36 -and -not $around -and $reader.Blocks -eq 0 -and $null -ne $step.First){$step.First.Value=1L}
     $reader.At=$at+2
     $step.Name=Get-StepName $mark
     $step.Second=Read-Step $reader $mark
     $node.First=Complete-Node $reader $step
+    if($around -and $null -ne $node.First){return New-Environment $reader (Complete-Node $reader $node) $node.First}
     return Complete-Node $reader $node
 }
 
@@ -42807,7 +42909,7 @@ function Find-Target{
     # The place of the variable that an assignment means, or -1. A function gives values only to variables of its own.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
-    if($null -eq $draft.Scope){
+    if($null -eq $draft.Scope -or [int]$node.Name[0] -eq 36){
         [int]$at=Find-Place $draft $node
         # A block with variables of its own leaves those around it alone.
         if($at -ge 0){if([int]$draft.Names[$at][0] -eq 94 -and ($draft.Way -band 2) -eq 0){return -1}}
@@ -42819,6 +42921,10 @@ function Find-Place{
     # The number of a variable in this piece of code, or -1. A line takes the variables of the prompt in as it meets them.
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    if([int]$node.Name[0] -eq 36){
+        if(-not $draft.Line -or $null -ne $draft.Scope -or $null -ne $draft.Outer){return Find-Shared $draft $node}
+        $node.Name=Get-Part $node.Name 1 ($node.Name.Length-1)
+    }
     if($draft.Item -ne 0){if($node.Name -ceq '_' -or $node.Name -eq 'PSItem'){return $draft.Item-1}}
     # A function that stands in here sees its own variables first and then those of whoever called it.
     [ScriptInlay]$scope=$draft.Scope
@@ -43103,7 +43209,7 @@ function Add-Variable{
         $null=Add-Step $draft 'movimm64s' 11 0 ([long](2064+8*$held)) 0 0
         $null=Add-Memory $draft 'add64-base' 11 15 8
         $null=Add-Memory $draft 'store64-base' 4 11 0
-        if($draft.Way -ne 0){return Add-Kept $draft $register $draft.Types[$at]}
+        if($draft.Way -ne 0 -or -not $draft.Line){return Add-Kept $draft $register $draft.Types[$at]}
         return 0
     }
     return Add-Step $draft $op $register $register 0L 1 $at
@@ -47410,7 +47516,7 @@ function Get-VariableNames{
     [OutputType([string[]])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[string[]]$names)
     while($null -ne $node){
-        if($node.Form -ceq 'Variable' -and -not ($node.Name -ceq '_') -and -not ($node.Name -eq 'args') -and (Find-Name $names $names.Length $node.Name) -lt 0){
+        if($node.Form -ceq 'Variable' -and [int]$node.Name[0] -ne 36 -and -not ($node.Name -ceq '_') -and -not ($node.Name -eq 'args') -and (Find-Name $names $names.Length $node.Name) -lt 0){
             if((Find-Place $draft $node) -ge 0){
                 [string[]]$more=[string[]]::new($names.Length+1)
                 for([int]$i=0;$i -lt $names.Length;$i++){$more[$i]=$names[$i]}
@@ -49609,6 +49715,11 @@ function Get-Looser{
     $again.LooseCount=$draft.LooseCount;$again.LooseResult=$draft.LooseResult;$again.Loose=$draft.Loose;$again.Leaves=$draft.Leaves
     $again.Outer=$draft.Outer;$again.Way=$draft.Way;$again.Runs=$draft.Runs
     $again.Early=$draft.Early;$again.EarlyCount=$draft.EarlyCount
+    if([int]$draft.Loosen[0] -eq 36){
+        # A variable of the prompt that code further in gives values.
+        [int]$held=Find-Name $shell.Names $shell.NameCount (Get-Part $draft.Loosen 1 ($draft.Loosen.Length-1))
+        if($held -ge 0){$null=Set-Loose $shell $held;$shell.Fixed[$held]=2}
+    }
     if([int]$draft.Loosen[0] -eq 63){
         $again.Early=[string[]]::new($draft.EarlyCount+1)
         for([int]$k=0;$k -lt $draft.EarlyCount;$k++){$again.Early[$k]=$draft.Early[$k]}
@@ -55110,7 +55221,10 @@ function Invoke-Line{
     [int]$before=$shell.NameCount
     # An assignment alone may change what a variable holds, so its value comes back first.
     [bool]$keep=$node.Form -ceq 'Assign'
-    if($keep){$keep=-not (Test-Word $node.Name 'null')}
+    if($keep){
+        $keep=-not (Test-Word $node.Name 'null')
+        if([int]$node.Name[0] -eq 36){$node.Name=Get-Part $node.Name 1 ($node.Name.Length-1)}
+    }
     [ScriptTypeReference]$type=$null
     [bool]$fixed=$null -ne $node.Type
     while($true){
@@ -55152,7 +55266,10 @@ function Invoke-Line{
     [byte[]]$code=Complete-Draft $draft $node (Get-LineStub $shell 0)
     if($code.Length -gt 16000){$shell.NameCount=$before;[Console]::WriteLine('This line is too long for now.');return 0}
     if($null -ne $shell.Port){$shell.Port[0]=0L;$shell.Around[0]=0L}
+    [int]$busy=$shell.Busy
+    $shell.Busy=1
     $null=Invoke-Draft $shell $draft $code $shell.Values
+    $shell.Busy=$busy
     $null=Limit-Names $shell $before
     $null=Set-Classes $shell
     [long[]]$answer=$shell.Answer
@@ -56576,7 +56693,7 @@ function Invoke-ObjectWork{
     if($name -ceq 'itemwidth'){return New-Loose ([ScriptTypeReferenceKind]::I32) ([long](Get-RowBytes (Get-ThingType $shell $left.Place).Element))}
     if($name -ceq 'environ'){
         [string]$is=Get-Environ $left.Text
-        if($null -eq $is){return New-LooseNone $shell}
+        if($is.Length -eq 0){return New-LooseNone $shell}
         return New-LooseText $is
     }
     if($name -ceq 'putenviron'){
