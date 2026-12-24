@@ -12417,7 +12417,7 @@ class ScriptShape{
     [string[]]$Names
     [ScriptTypeReference[]]$Types
     [int[]]$At
-    [bool[]]$Marked
+    [int[]]$Marked
     [int[]]$Places
 }
 class ScriptShell{
@@ -42364,7 +42364,7 @@ function Find-Place{
         $at=Find-Name $draft.Names $draft.NameCount ('^'+$node.Name)
         if($at -ge 0){return $at}
         [int]$which=Find-Name $draft.Outer.Names $draft.Outer.Names.Length $node.Name
-        if($which -ge 0){if(-not $draft.Outer.Marked[$which]){
+        if($which -ge 0){if($draft.Outer.Marked[$which] -eq 0){
             [ScriptNode]$seen=New-Node 'Variable' $node.From $node.Size
             $seen.Name='^'+$node.Name
             $at=Add-Name $draft $seen $draft.Outer.Types[$which] (-1000-$which)
@@ -46759,7 +46759,7 @@ function Add-Closure{
         # The same construct under a number of its own, which goes with these names.
         [ScriptShape]$shape=[ScriptShape]::new()
         $shape.Names=$names
-        $shape.Types=[ScriptTypeReference[]]::new($names.Length);$shape.At=[int[]]::new($names.Length);$shape.Marked=[bool[]]::new($names.Length);$shape.Places=[int[]]::new($names.Length)
+        $shape.Types=[ScriptTypeReference[]]::new($names.Length);$shape.At=[int[]]::new($names.Length);$shape.Marked=[int[]]::new($names.Length);$shape.Places=[int[]]::new($names.Length)
         for([int]$i=0;$i -lt $names.Length;$i++){$shape.Types[$i]=$object;$shape.At[$i]=16+8*$i}
         [ScriptNode]$copy=New-Node 'Script' $block.From $block.Size
         $copy.First=$block.First;$copy.Second=$block.Second;$copy.Name=$block.Name
@@ -48421,7 +48421,7 @@ function Add-Invoke{
         $draft.Depth=$level
         return $block
     }
-    if($kind -ceq 'Shared' -and $call.Form -ceq 'Invoke' -and $null -ne $shell.Boxes -and $null -ne $call.Second -and ($name -eq 'Where' -or $name -eq 'ForEach')){
+    if($kind -ceq 'Shared' -and $call.Form -ceq 'Invoke' -and $null -ne $shell.Boxes -and $null -ne $call.Second -and ((Test-Word $name 'Where') -or (Test-Word $name 'ForEach'))){
         # Any value that has no such method of its own goes through a pipeline.
         if($call.Second.First.Form -ceq 'Script' -and $null -eq $call.Second.Next){
             $holder=Add-Expression $draft $call.First
@@ -50542,7 +50542,7 @@ function Add-Shape{
     [int]$count=0
     for([int]$i=0;$i -lt $draft.NameCount;$i++){if(Test-Seen $draft $i $free){$count++}}
     [ScriptShape]$shape=[ScriptShape]::new()
-    $shape.Names=[string[]]::new($count);$shape.Types=[ScriptTypeReference[]]::new($count);$shape.At=[int[]]::new($count);$shape.Marked=[bool[]]::new($count);$shape.Places=[int[]]::new($count)
+    $shape.Names=[string[]]::new($count);$shape.Types=[ScriptTypeReference[]]::new($count);$shape.At=[int[]]::new($count);$shape.Marked=[int[]]::new($count);$shape.Places=[int[]]::new($count)
     if($count -eq 0 -and $draft.Line -and $draft.Record -lt 0){return $shape}
     [int]$put=0
     for([int]$depth=0;$put -lt $count;$depth++){
@@ -50566,7 +50566,7 @@ function Add-Shape{
             $shape.Names[$put]=$name;$shape.Types[$put]=$draft.Types[$i];$shape.Places[$put]=$i
             [string]$entry='0.'+$name
             if([int]$draft.Names[$i][0] -eq 35 -and $depth -ne 0){$entry=Get-Part $draft.Names[$i] 1 ($draft.Names[$i].Length-1)}
-            $shape.Marked[$put]=$depth -ne 0 -and $draft.Given[$i] -eq 0 -and (Find-Name $draft.Early $draft.EarlyCount $entry) -ge 0
+            if($depth -ne 0 -and $draft.Given[$i] -eq 0 -and (Find-Name $draft.Early $draft.EarlyCount $entry) -ge 0){$shape.Marked[$put]=1}
             $put++
         }
     }
@@ -55546,7 +55546,7 @@ function Get-Global{
                 if($which -ge 0){
                     [long]$stands=$record+[long]$shape.At[$which]
                     [bool]$has=$true
-                    if($shape.Marked[$which]){$has=(Read-Word $shell ($stands+8L)) -ne 0L}
+                    if($shape.Marked[$which] -ne 0){$has=(Read-Word $shell ($stands+8L)) -ne 0L}
                     if($has){return Read-Held $shell $name $shape.Types[$which] (Read-Word $shell $stands)}
                 }
             }
@@ -57918,7 +57918,8 @@ function Add-RunCode{
     if($rest){$room=$room-1}
     [ScriptNode]$call=New-Node 'Call' 0 0
     $call.Name=$callee.Name
-    [ScriptNode]$last=$null
+    [ScriptNode]$head=New-Node 'Nothing' 0 0
+    [ScriptNode]$last=$head
     [ScriptNode]$many=New-Node 'List' 0 0
     [ScriptNode]$end=$null
     $many.Value=1L
@@ -57934,13 +57935,11 @@ function Add-RunCode{
         }
         [ScriptNode]$argument=New-Argument $last $value
         $argument.Name=$site.Given[$i]
-        if($null -eq $last){$call.First=$argument}
         $last=$argument
     }
     if($rest){
         [ScriptNode]$argument=New-Argument $last $many
         $argument.Name='args'
-        if($null -eq $last){$call.First=$argument}
         $last=$argument
     }
     if($outer){
@@ -57957,8 +57956,8 @@ function Add-RunCode{
         $null=Add-Variable $draft 'store64-stack' 0 (Add-Name $draft $record (New-Type ([ScriptTypeReferenceKind]::I64)) 0)
         [ScriptNode]$argument=New-Argument $last $record
         $argument.Name='#outer'
-        if($null -eq $last){$call.First=$argument}
     }
+    $call.First=$head.Next
     [ScriptTypeReference]$type=Add-Call $draft $call
     if($draft.Fault.Length -eq 0){
         if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){$null=Add-Constant $draft 0 $shell.Nothing}
