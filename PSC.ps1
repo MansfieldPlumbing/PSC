@@ -12512,6 +12512,8 @@ class ScriptDefinition{
     # What it stores, in order: the members of its contract, not copies of them.
     [ScriptTypeMember[]]$Members
     [int[]]$Places
+    # The class of the prompt or of an assembly that one of the prompt builds on.
+    [ScriptTypeReference]$Above
     # In units of four bytes.
     [int]$Extent
     # How many values of its one member stand there in a row, where that is more than one. .NET calls that an inline array.
@@ -12605,6 +12607,9 @@ class ScriptFunction{
     [int]$Base
     # One that a class below may replace has its place in the table of its class, which counts from 1.
     [int]$Slot
+    # Once a class below the prompt's own replaced this method, its code leads to the one that the object has. This is the place, from 1,
+    # of the method that does what it did before. See Open-Replaced.
+    [int]$Straight
     # What the body of a method from an assembly is compiled with, until that is done: a number, or 0. See Add-FarBody.
     [int]$Scope
 }
@@ -41541,6 +41546,68 @@ function Read-Parameters{
     return $first
 }
 
+function Read-Bases{
+    # class Name : Above, System.IDisposable{ }: what a class builds on, from the colon on. The first may be a class, the others are interfaces.
+    [OutputType([bool])]
+    param([ScriptReader]$reader,[ScriptDefinition]$definition)
+    if((Get-Kind $reader) -ne 58){return $true}
+    [ScriptTypeReference[]]$faces=[ScriptTypeReference[]]::new(16)
+    [int]$count=0
+    for([int]$i=0;$i -lt 16;$i++){
+        $reader.At=$reader.At+1
+        $null=Skip-Lines $reader
+        [int]$start=$reader.From[$reader.At]
+        [int]$end=$start
+        [int]$first=$reader.At
+        [int]$depth=0
+        while((Get-Kind $reader) -gt 1 -and (Get-Kind $reader) -ne 123 -and ($depth -gt 0 -or (Get-Kind $reader) -ne 44)){
+            if((Get-Kind $reader) -eq 91){$depth=$depth+1}
+            if((Get-Kind $reader) -eq 93){$depth=$depth-1}
+            $end=$reader.From[$reader.At]+$reader.Size[$reader.At]
+            $reader.At=$reader.At+1
+        }
+        [int]$behind=$reader.At
+        [string]$text='['+(Get-Part $reader.Text $start ($end-$start))+']'
+        [ScriptReader]$part=Open-Part $text 0 $text.Length $true
+        $part.Prompt=$reader.Prompt;$part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount
+        [ScriptTypeReference]$type=Read-TypeName $part
+        $reader.DefinitionCount=$part.DefinitionCount
+        $reader.At=$first
+        if($part.Fault.Length -ne 0){$null=Set-Fault $reader $part.Fault;return $false}
+        if(-not (Test-Definition $type)){$null=Set-Fault $reader 'A class builds on another class.';return $false}
+        [int]$at=Find-Contract $reader.Definitions $reader.DefinitionCount $type.Definition
+        if($reader.Definitions[$at].Closed){
+            if($reader.Prompt.DefinitionCount -lt $reader.DefinitionCount){$reader.Prompt.DefinitionCount=$reader.DefinitionCount}
+            $null=Invoke-Opener $reader.Prompt $at
+            $reader.DefinitionCount=$reader.Prompt.DefinitionCount
+        }
+        if($type.Definition.IsInterface){$faces[$count]=$type;$count=$count+1}
+        elseif($i -ne 0 -or $type.Definition.IsValue){$null=Set-Fault $reader 'Only one class belongs here, and it comes first.';return $false}
+        else{
+            [ScriptTypeContract[]]$bases=[ScriptTypeContract[]]::new(1)
+            $bases[0]=$type.Definition
+            $definition.Type.Definition.BaseContracts=$bases
+            $definition.Members=$reader.Definitions[$at].Members
+            $definition.Above=$type
+        }
+        $reader.At=$behind
+        if((Get-Kind $reader) -ne 44){break}
+    }
+    if($count -ne 0){
+        [ScriptTypeReference[]]$all=[ScriptTypeReference[]]::new($count)
+        for([int]$i=0;$i -lt $count;$i++){$all[$i]=$faces[$i]}
+        $definition.Type.Definition.InterfaceReferences=$all
+    }
+    return $true
+}
+function New-AboveCall{
+    # What a constructor does before its own statements: the constructor of the class above.
+    [OutputType([ScriptNode])]
+    param([ScriptDefinition]$definition,[int]$from,[int]$size)
+    [ScriptNode]$node=New-Node 'Above' $from $size
+    $node.Type=$definition.Above
+    return $node
+}
 function Read-Method{
     # Name([int]$a){ statements } in a class, from its name on.
     [OutputType([ScriptNode])]
@@ -41571,7 +41638,22 @@ function Read-Method{
         $node.Third=Complete-Node $reader $node.Third
         return Complete-Node $reader $node
     }
+    [ScriptNode]$above=$null
+    if((Get-Kind $reader) -eq 58 -and $role -ceq 'Maker'){
+        # : base(1,2) says what the constructor of the class above takes.
+        $reader.At=$reader.At+1
+        $null=Skip-Lines $reader
+        if(-not (Test-Word (Get-Word $reader) 'base')){return Set-Fault $reader 'The word base belongs here.'}
+        $above=New-Node 'Above' $reader.From[$reader.At] 0
+        $reader.At=$reader.At+1
+        if((Get-Kind $reader) -ne 40){return Set-Fault $reader 'A ( belongs here.'}
+        $above.Second=Read-Given $reader
+        $above=Complete-Node $reader $above
+        if($null -eq $above){return $null}
+        $null=Skip-Lines $reader
+    }
     $node.Second=Read-Block $reader
+    if($null -ne $above){$above.Next=$node.Second;$node.Second=$above}
     return Complete-Node $reader $node
 }
 
@@ -41888,9 +41970,16 @@ function Read-Class{
     if($null -ne $reader.Program){$reader.Program.DefinitionCount=$at+1}
     $node.Name=$name;$node.Value=[long]$at
     $reader.At=$reader.At+1
+    if($null -eq $reader.Program){if(-not (Read-Bases $reader $definition)){return $null}}
     if(-not (Read-Ahead $reader 123 'A { belongs here.')){return $null}
     [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new(256)
     [int]$count=0
+    if($null -ne $definition.Above){
+        # What the class above holds comes first, in the same places.
+        $count=$definition.Members.Length
+        if($count -gt 200){return Set-Fault $reader 'The class above holds too many members for now.'}
+        for([int]$i=0;$i -lt $count;$i++){$members[$i]=$definition.Members[$i]}
+    }
     [ScriptNode]$method=$null
     [ScriptNode]$start=$null
     [ScriptNode]$closing=$null
@@ -41927,6 +42016,11 @@ function Read-Class{
         if((Get-Kind $reader) -eq 4){
             [ScriptNode]$made=Read-Method $reader $role $type $begin
             if($null -eq $made){return $null}
+            if($null -ne $definition.Above -and $role -ceq 'Maker'){
+                if($null -eq $made.Second){$made.Second=New-AboveCall $definition $made.From $made.Size}
+                elseif(-not ($made.Second.Form -ceq 'Above')){[ScriptNode]$calls=New-AboveCall $definition $made.From $made.Size;$calls.Next=$made.Second;$made.Second=$calls}
+                $made.Second.Type=$definition.Above
+            }
             [ScriptNode]$other=$definition.Methods
             while($null -ne $other){
                 if($other.Name -eq $made.Name -and (Test-SameGiven $other.First $made.First)){
@@ -41972,12 +42066,13 @@ function Read-Class{
     $definition.Type.Definition.Members=$definition.Members
     $null=Set-Layout $definition
     $node=Complete-Node $reader $node
-    if($null -eq $node -or $null -eq $definition.Starts){return $node}
+    if($null -eq $node -or ($null -eq $definition.Starts -and $null -eq $definition.Above)){return $node}
     # Values to start with are given by a constructor, so a class without one gets one.
     $method=$definition.Methods
     while($null -ne $method){if($method.Form -ceq 'Maker'){return $node};$method=$method.Next}
     [ScriptNode]$maker=New-Node 'Maker' $node.From $node.Size
     $maker.Name='new';$maker.Type=$definition.Type;$maker.Next=$definition.Methods
+    if($null -ne $definition.Above){$maker.Second=New-AboveCall $definition $node.From $node.Size}
     $definition.Methods=$maker
     return $node
 }
@@ -47440,6 +47535,15 @@ function Test-Known{
         }
         $at=$at.Next
     }
+    # A class of the prompt says it in its table alone.
+    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
+        [ScriptNode[]]$slots=$shell.Definitions[$i].Slots
+        if($null -eq $slots -or $null -eq $definition.Slots){continue}
+        for([int]$k=0;$k -lt $slots.Length -and $k -lt $definition.Slots.Length;$k++){
+            if($null -eq $slots[$k] -or $null -eq $definition.Slots[$k]){continue}
+            if($slots[$k].Value -eq $method.Value){return $true}
+        }
+    }
     return $false
 }
 function Set-BelowFault{
@@ -48333,10 +48437,21 @@ function Find-Cell{
     # The member of a class that belongs to no object, or nothing with a fault.
     [OutputType([ScriptNode])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
-    [ScriptNode]$cell=(Get-Definition $draft.Shell $node.Type).Cells
-    while($null -ne $cell){
-        if($cell.Name -eq $node.Name){return $cell}
-        $cell=$cell.Next
+    [ScriptDefinition]$holds=Get-Definition $draft.Shell $node.Type
+    [bool]$own=$true
+    while($null -ne $holds){
+        [ScriptNode]$cell=$holds.Cells
+        while($null -ne $cell){
+            if($cell.Name -eq $node.Name){
+                # The class above that has it is the one that begins.
+                if(-not $own){$node.Type=$holds.Type}
+                return $cell
+            }
+            $cell=$cell.Next
+        }
+        $own=$false
+        if($null -eq $holds.Above){break}
+        $holds=Get-Definition $draft.Shell $holds.Above
     }
     $null=Set-DraftFault $draft $node ((Get-TypeWord $node.Type)+' has no static member '+$node.Name+' here.')
     return $null
@@ -52293,7 +52408,9 @@ function Add-Invoke{
     }
     if($null -ne $definition.Key -and $call.Form -ceq 'Invoke' -and ((Test-Word $name 'TryGetValue') -or ((Test-Word $name 'Remove') -and (Get-Count $call.Second) -eq 2))){return Add-TryGet $draft $node $call $holder ($draft.Depth-1)}
     [int]$count=Get-Count $call.Second
-    if($kind -ceq 'Method'){if(Test-Below $draft $call.First $holder $name $count){$null=Set-BelowFault $draft $node $holder $name;return $null}}
+    [bool]$straight=Test-FromAbove $draft $call
+    if($straight){$plain=$true}
+    if($kind -ceq 'Method' -and -not $straight){if(Test-Below $draft $call.First $holder $name $count){$null=Set-BelowFault $draft $node $holder $name;return $null}}
     [ScriptNode]$method=Find-Method $definition $kind $name $count
     # What goes through a collection may be there for the interface alone.
     [bool]$walks=$null -ne $method -and $count -eq 0 -and ((Test-Word $name 'MoveNext') -or (Test-Word $name 'GetEnumerator') -or (Test-Word $name 'get_Current'))
@@ -52356,6 +52473,7 @@ function Add-Invoke{
         $null=Add-Object $draft $node $callee.Return
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$until)
     }
+    if($straight -and $callee.Straight -ne 0){$place=$callee.Straight-1}
     if($callee.Slot -ne 0 -and -not $plain){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
     $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return $callee.ParameterTypes $until
@@ -52486,6 +52604,7 @@ function Open-Method{
         $null=Add-Name $draft $name $function.ParameterTypes[$i] ($i+1)
     }
     if(-not ($method.Form -ceq 'Method') -and -not $definition.Lazy){$null=Add-Begin $draft $definition}
+    if($null -ne $method.Third){if($method.Third.Form -ceq 'Starts'){$null=Add-Statements $draft $definition.Starts}}
     if($method.Form -ceq 'Maker'){
         $draft.Maker=$true
         [ScriptNode]$self=New-Node 'Variable' $method.From $method.Size
@@ -54539,13 +54658,13 @@ function Test-Walker{
     # Whether objects of this class are what goes through a collection.
     [OutputType([bool])]
     param([ScriptDefinition]$definition)
-    return $definition.Taken -ne 0 -and $null -ne (Find-Method $definition 'Method' 'MoveNext' 0) -and $null -ne (Find-Method $definition 'Method' 'get_Current' 0) -and $null -eq (Find-Method $definition 'Method' 'GetEnumerator' 0)
+    return ($definition.Taken -ne 0 -or $null -ne $definition.Above) -and $null -ne (Find-Method $definition 'Method' 'MoveNext' 0) -and $null -ne (Find-Method $definition 'Method' 'get_Current' 0) -and $null -eq (Find-Method $definition 'Method' 'GetEnumerator' 0)
 }
 function Test-Walked{
     # Whether foreach and a pipeline go through the values of an object of this class. One with keys stays whole.
     [OutputType([bool])]
     param([ScriptDefinition]$definition)
-    if($definition.Taken -eq 0){return $false}
+    if($definition.Taken -eq 0 -and $null -eq $definition.Above){return $false}
     return ($null -ne (Find-Method $definition 'Method' 'GetEnumerator' 0) -and -not (Test-Keyed $definition)) -or (Test-Walker $definition)
 }
 function Add-Members{
@@ -54633,7 +54752,7 @@ function Test-Keyed{
     # Whether objects of this class are dictionaries, with values under keys. Some only say so as an interface.
     [OutputType([bool])]
     param([ScriptDefinition]$definition)
-    if($definition.Taken -eq 0 -or $null -eq (Find-Method $definition 'Method' 'get_Keys' 0) -or $null -eq (Find-Method $definition 'Method' 'get_Item' 1)){return $false}
+    if(($definition.Taken -eq 0 -and $null -eq $definition.Above) -or $null -eq (Find-Method $definition 'Method' 'get_Keys' 0) -or $null -eq (Find-Method $definition 'Method' 'get_Item' 1)){return $false}
     if($null -ne (Find-Method $definition 'Method' 'get_IsFixedSize' 0)){return $true}
     [ScriptNode]$at=$definition.Methods
     while($null -ne $at){if($at.Name.StartsWith('.System.Collections.IDictionary.',[StringComparison]::Ordinal)){return $true};$at=$at.Next}
@@ -55316,6 +55435,34 @@ function Add-Result{
     $null=Add-Leaving $draft
     return 1
 }
+function Add-Above{
+    # The constructor of the class above, on the object that is being made.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptDefinition]$above=Get-Definition $draft.Shell $node.Type
+    if($null -eq (Find-Method $above 'Method' '..ctor' (-1))){
+        if($null -ne $node.Second){$null=Set-DraftFault $draft $node ($above.Name+' has no constructor that takes values.')}
+        return 0
+    }
+    [ScriptNode]$call=New-Node 'Invoke' $node.From $node.Size
+    $call.Name='..ctor';$call.Second=$node.Second
+    $call.First=New-Node 'Cast' $node.From $node.Size
+    $call.First.Type=$node.Type;$call.First.First=New-Mention 'this' $node.From $node.Size
+    [int]$level=$draft.Depth
+    $null=Add-Invoke $draft $call $call $null
+    $draft.Depth=$level
+    return 0
+}
+function Test-FromAbove{
+    # Whether ([Above]$this).Name() stands here: in a method of a class it means what the class above does, whatever replaced that.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[ScriptNode]$call)
+    if($null -eq $draft.Holder -or -not ($call.Form -ceq 'Invoke') -or $null -eq $call.First){return $false}
+    [ScriptNode]$cast=$call.First
+    if(-not ($cast.Form -ceq 'Cast') -or $null -eq $cast.First -or $null -eq $draft.Holder.Above){return $false}
+    if(-not ($cast.First.Form -ceq 'Variable') -or -not (Test-Word $cast.First.Name 'this')){return $false}
+    return -not (Test-SameType $cast.Type $draft.Holder.Type) -and (Test-Derived $draft.Holder.Type $cast.Type)
+}
 function Add-Statement{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -55328,6 +55475,7 @@ function Add-Statement{
     if($kind -ceq 'Cast' -and (Test-Void $node.Type)){$null=Add-Expression $draft $node.First;return 0}
     if($kind -ceq 'Assign'){$null=Add-Assignment $draft $node;return 0}
     if($kind -ceq 'Put'){return Add-Put $draft $node}
+    if($kind -ceq 'Above'){return Add-Above $draft $node}
     if($kind -ceq 'ForEach'){$null=Add-ForEach $draft $node;return 0}
     if($kind -ceq 'Try'){return Add-Try $draft $node}
     if($kind -ceq 'Raise'){return Add-Throw $draft $node}
@@ -60044,27 +60192,171 @@ function Set-Cells{
     }
     return $count
 }
+function Get-Straight{
+    # Where the code of a method stands that no class below changes.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptNode]$method)
+    [ScriptFunction]$function=$shell.Functions[[int]$method.Value]
+    if($function.Straight -ne 0){$function=$shell.Functions[$function.Straight-1]}
+    return $shell.Space+[long]$function.At
+}
+function Add-Makings{
+    # A class that another one builds on: each of its constructors once more, as a method that works on an object that is there already.
+    # In a class of an assembly each has such a method from the start, and its name is the same.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    if($definition.Taken -ne 0 -or $null -ne (Find-Method $definition 'Method' '..ctor' (-1))){return $true}
+    [ScriptNode]$own=$definition.Methods
+    [ScriptNode]$first=$null
+    [ScriptNode]$last=$null
+    [string]$source=''
+    [int]$base=0
+    [ScriptNode]$method=$own
+    while($null -ne $method){
+        if($method.Form -ceq 'Maker'){
+            $source=$shell.Functions[[int]$method.Value].Source;$base=$shell.Functions[[int]$method.Value].Base
+            [ScriptNode]$making=New-Node 'Method' $method.From $method.Size
+            $making.Name='..ctor';$making.Type=New-Type ([ScriptTypeReferenceKind]::NoValue);$making.First=$method.First
+            # The values that members start with come first, then what the constructor says.
+            $making.Second=$method.Second;$making.Third=New-Node 'Starts' $method.From $method.Size
+            if($null -eq $first){$first=$making}else{$last.Next=$making}
+            $last=$making
+        }
+        $method=$method.Next
+    }
+    if($null -eq $first){return $true}
+    $definition.Methods=$first
+    [int]$from=$shell.FunctionCount
+    [int]$count=Add-Contracts $shell $definition $source '' $base
+    if($count -lt 0){return $false}
+    # Each statement may use what the class has.
+    $method=$own
+    if($null -ne $method){while($null -ne $method.Next){$method=$method.Next};$method.Next=$first;$definition.Methods=$own}
+    $null=Set-Operations $definition
+    for([int]$place=$from;$place -lt $from+$count;$place++){if(-not (Add-Compiled $shell $definition $place)){return $false}}
+    return $true
+}
+function Add-Compiled{
+    # The code of one method of a class of the prompt, which has its place already.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition,[int]$place)
+    [ScriptFunction]$one=$shell.Functions[$place]
+    [ScriptDraft]$draft=New-Draft $shell $false
+    while($true){
+        $draft.OwnPlace=$place
+        $null=Add-Method $draft $definition $one
+        # As in a function, each round lets one more variable hold anything.
+        if($draft.Loosen.Length -eq 0){break}
+        $draft=Get-Looser $shell $draft
+    }
+    if($draft.Fault.Length -ne 0){$null=Write-Fault $draft.Fault $one.Source $draft.FaultAt $draft.FaultSize;return $false}
+    if((Add-Body $shell $draft $one) -eq 0){[Console]::WriteLine('There is no room for more code.');return $false}
+    return $true
+}
+function Open-Replaced{
+    # A class below replaces a method of the prompt for the first time. Whoever called it before has its code by its place, so that code
+    # becomes a jump to the method that the object has. What it did gets a place of its own, for the classes that keep it and for
+    # ([Above]$this).Name(). Until then a call costs no more than one of a function.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptNode]$method,[int]$slot)
+    [int]$place=[int]$method.Value
+    [ScriptFunction]$function=$shell.Functions[$place]
+    if($function.Slot -ne 0){return $true}
+    [ScriptDefinition]$holder=$null
+    for([int]$i=0;$i -lt $shell.DefinitionCount -and $null -eq $holder;$i++){
+        [ScriptNode]$one=$shell.Definitions[$i].Methods
+        if($null -eq $shell.Definitions[$i].Slots){continue}
+        while($null -ne $one){if([object]::ReferenceEquals($one,$method)){$holder=$shell.Definitions[$i]};$one=$one.Next}
+    }
+    if($null -eq $holder -or $shell.FunctionCount+1 -gt $shell.Functions.Length){[Console]::WriteLine('There is no room for more code.');return $false}
+    $function.Slot=$slot+1
+    [ScriptFunction]$straight=[ScriptFunction]::new()
+    $straight.Name=$function.Name;$straight.Return=$function.Return;$straight.Text=$function.Text;$straight.Objects=$true;$straight.Method=$method
+    $straight.Source=$function.Source;$straight.Base=$function.Base;$straight.Fills=$function.Fills
+    $straight.Parameters=$function.Parameters;$straight.ParameterTypes=$function.ParameterTypes;$straight.Calls=[int[]]::new(0)
+    $straight.At=$shell.Used
+    $shell.Used=$shell.Used+16
+    [int]$at=$shell.FunctionCount
+    $shell.Functions[$at]=$straight
+    $shell.FunctionCount=$at+1
+    if(-not (Add-Compiled $shell $holder $at)){return $false}
+    $function.Straight=$at+1
+    [long]$address=Get-Straight $shell $method
+    for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){
+        [ScriptNode[]]$slots=$shell.Definitions[$i].Slots
+        if($null -eq $slots -or $shell.Tables[$i] -eq 0L){continue}
+        if($slot -lt $slots.Length){if([object]::ReferenceEquals($slots[$slot],$method)){$null=Write-PscNativeLong ($shell.Tables[$i]+16L+8L*$slot) $address}}
+    }
+    # The object stands behind the address that this returns to.
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $null=Add-Step $draft 'load64-stack' 0 0 8L 0 0
+    $null=Add-ByClass $draft (Get-Place $shell $shell.Tables)
+    $null=Add-Constant $draft 1 (16L+8L*$slot)
+    $null=Add-Step $draft 'add64' 0 1 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 0 0 0
+    $null=Add-Step $draft 'jmp-reg' 0 0 0L 0 0
+    [int]$way=Add-Piece $shell $draft
+    [PscNativeInstruction]$lead=[PscNativeInstruction]::new()
+    $lead.Op='jmp'
+    $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $function.At ([PscNativeEncoding]::X64($lead,[long]($way-$function.At-5)))
+    return $true
+}
+function Add-Replacing{
+    # A place in the table for each method of a class of the prompt. One that replaces another takes the place that has. A class that
+    # nothing builds on and that builds on nothing has no table.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition,[ScriptDefinition]$above)
+    [int]$count=1
+    if($null -ne $above){$count=$above.Slots.Length}
+    [ScriptNode[]]$slots=[ScriptNode[]]::new($count+(Get-Count $definition.Methods))
+    if($null -ne $above){for([int]$i=0;$i -lt $count;$i++){$slots[$i]=$above.Slots[$i]}}
+    [ScriptNode]$method=$definition.Methods
+    while($null -ne $method){
+        if($method.Form -ceq 'Method' -and [int]$method.Name[0] -ne 46){
+            [int]$at=-1
+            if($null -ne $above){$at=Find-Slot $above $method}
+            if($at -lt 0 -and $method.Name -eq 'ToString' -and $null -eq $method.First -and (Test-Type $method.Type ([ScriptTypeReferenceKind]::Text))){$at=0}
+            if($at -lt 0){$at=$count;$count=$count+1}
+            elseif($null -ne $slots[$at]){if(-not (Open-Replaced $shell $slots[$at] $at)){return $false}}
+            $slots[$at]=$method
+        }
+        $method=$method.Next
+    }
+    $definition.Slots=[ScriptNode[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$definition.Slots[$i]=$slots[$i]}
+    return $true
+}
+function Open-Above{
+    # The class that a new class of the prompt builds on, ready for that, or nothing when it cannot be.
+    [OutputType([ScriptDefinition])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition)
+    [ScriptDefinition]$above=Get-Definition $shell $definition.Above
+    if($null -eq $above.Slots){
+        if(-not (Add-Replacing $shell $above $null)){return $null}
+        if((Add-Inherited $shell $above) -eq 0){return $null}
+    }
+    if(-not (Add-Makings $shell $above)){return $null}
+    return $above
+}
 function Add-Class{
     # Compile the methods of a class. They may call each other, so each has a place, and a jump there, before any has code.
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
     [ScriptDefinition]$definition=$shell.Definitions[[int]$node.Value]
     $null=Set-Cells $shell $definition
+    if($null -ne $definition.Above){
+        # What it builds on gets ready first, since that takes places of its own.
+        [ScriptDefinition]$above=Open-Above $shell $definition
+        if($null -eq $above){$definition.Name='';return 0}
+        if(-not (Add-Replacing $shell $definition $above)){$definition.Name='';return 0}
+    }
     [int]$first=$shell.FunctionCount
     [int]$used=$shell.Used
     [int]$count=Add-Contracts $shell $definition $text (Get-Part $text $node.From $node.Size) $node.From
     if($count -lt 0){return 0}
+    if($null -ne $definition.Above){if((Add-Inherited $shell $definition) -eq 0){$definition.Name='';return 0}}
     for([int]$place=$first;$place -lt $first+$count;$place++){
-        [ScriptFunction]$one=$shell.Functions[$place]
-        [ScriptDraft]$draft=New-Draft $shell $false
-        $draft.OwnPlace=$place
-        $null=Add-Method $draft $definition $one
-        if($draft.Fault.Length -ne 0){
-            $null=Write-Fault $draft.Fault $text $draft.FaultAt $draft.FaultSize
-            $definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used
-            return 0
-        }
-        if((Add-Body $shell $draft $one) -eq 0){[Console]::WriteLine('There is no room for more code.');$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
+        if(-not (Add-Compiled $shell $definition $place)){$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return 0}
     }
     if(-not $shell.Quiet){[Console]::WriteLine((Get-Outline $shell $definition))}
     return 1
@@ -60403,6 +60695,8 @@ function Get-Outline{
     [ScriptNode]$method=$definition.Methods
     while($null -ne $method){
         if([int]$method.Name[0] -eq 46){$method=$method.Next;continue}
+        # What comes from the class above is shown there.
+        if($null -ne $definition.Above){if(-not (Test-Front $shell.Functions[[int]$method.Value].Name ($definition.Name+'.'))){break}}
         if([int]$text[$text.Length-2] -ne 123){$text=$text+'; '}
         if($method.Form -ceq 'Shared'){$text=$text+'static '}
         if($method.Form -ceq 'Maker'){$text=$text+$definition.Name}else{$text=$text+'['+(Get-TypeWord $method.Type)+'] '+$method.Name}
@@ -69452,7 +69746,7 @@ function Add-Inherited{
     [int]$number=Get-Number $shell $definition
     [long[]]$table=[long[]]::new($definition.Slots.Length)
     for([int]$i=0;$i -lt $table.Length;$i++){
-        if($null -ne $definition.Slots[$i]){$table[$i]=$shell.Space+[long]$shell.Functions[[int]$definition.Slots[$i].Value].At}
+        if($null -ne $definition.Slots[$i]){$table[$i]=Get-Straight $shell $definition.Slots[$i]}
     }
     if($table[0] -eq 0L){
         # No class above has a ToString of its own. Then an object says the name of its class.
@@ -69483,7 +69777,7 @@ function Add-Inherited{
     while($null -ne $method){
         [ScriptNode]$here=$method
         $method=$method.Next
-        if($here.Form -ceq 'Maker' -or $here.Name -ceq '.cctor'){continue}
+        if($here.Form -ceq 'Maker' -or $here.Name -ceq '.cctor' -or ($definition.Taken -eq 0 -and $here.Name -ceq '..ctor')){continue}
         [bool]$own=$false
         [ScriptNode]$at=$definition.Methods
         while($null -ne $at -and $null -ne $end){
@@ -72510,6 +72804,7 @@ function Get-TypeSays{
                 if($value){$above='System.ValueType'}
                 if(Test-Enum $type){$above='System.Enum'}
                 if(-not $value){$class=Get-ItsTaken $shell $type;if($null -ne $class){$class=$class.Above}}
+                if($null -eq $class -and (Test-Definition $type)){[ScriptDefinition]$typed=Get-Definition $shell $type;if($null -ne $typed.Above){return New-LooseType $shell $typed.Above}}
             }
             if($above.Length -ne 0){[ScriptAssembly]$core=Find-Core $shell;$class=Find-Taken $core (Find-NamedRow $core $above)}
             if($null -ne $class){$over=$class.Definition.Type}
