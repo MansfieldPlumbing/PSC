@@ -43160,7 +43160,15 @@ function Convert-Kind{
             $draft.Depth=$level
             return 0
         }
-        if((Test-Object $from) -and (Test-Definition $to)){return Add-Narrow $draft $node $to}
+        if((Test-Object $from) -and (Test-Definition $to)){
+            $null=Add-Narrow $draft $node $to
+            if(-not (Test-Struct $to) -or $draft.Fault.Length -ne 0){return 0}
+            [int]$there=New-Label $draft
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jnz' 0 0 0L 5 $there
+            $null=Add-Object $draft $node $to
+            return Add-Step $draft 'label' 0 0 0L 4 $there
+        }
         if((Test-Derived $to $from) -and -not (Test-Derived $from $to)){return Add-Narrow $draft $node $to}
     }
     if(Test-Type $from ([ScriptTypeReferenceKind]::F32)){
@@ -58091,6 +58099,9 @@ function Import-Near{
             }
         }
     }
+    # What was looked for stays known, whoever asked.
+    $shell.Stay=1
+    [ScriptLoose]::Floor=Get-PscNativeMark
     return $new
 }
 function Find-Beside{
