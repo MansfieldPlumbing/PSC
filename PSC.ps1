@@ -53321,7 +53321,7 @@ function Set-Later{
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
     [int]$count=$draft.Count
-    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count);$webs.Wants=[int[]]::new($draft.LabelCount+1)
+    $webs.Touched=[int[]]::new($count);$webs.After=[int[]]::new($count)
     [int]$set=0
     [int]$before=0
     for([int]$k=0;$k -lt $count;$k++){
@@ -53340,6 +53340,17 @@ function Set-Later{
         $webs.Touched[$k]=$mask
         $before=$place
     }
+    return Set-After $draft $first $webs
+}
+
+function Set-After{
+    # What a later step still needs, from the last step to the first. Only a jump back asks a label that has not been seen
+    # yet, so only a loop takes another turn.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    $webs.Wants=[int[]]::new($draft.LabelCount+1)
+    [int[]]$asked=[int[]]::new($draft.LabelCount+1)
     [bool]$changed=$true
     while($changed){
         $changed=$false
@@ -53349,8 +53360,8 @@ function Set-Later{
             if($i -ge $count){$i=$i-$count}
             [int]$place=$draft.Place[$i]
             [int]$label=$draft.Target[$i]
-            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;$changed=$true}
-            if($place -eq 5){if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
+            if($place -eq 4 -and $held -ne $webs.Wants[$label]){$webs.Wants[$label]=$held;if($asked[$label] -ne 0){$changed=$true}}
+            if($place -eq 5){$asked[$label]=1;if($draft.Steps[$i].Op -ceq 'jmp'){$held=0};$held=$held -bor $webs.Wants[$label]}
             $webs.After[$k]=$held
             [int]$touched=$webs.Touched[$k]
             $held=$held -band (-1-($touched -shr 16)) -bor ($touched -band 65535)
@@ -53368,32 +53379,67 @@ function Skip-Step{
     return 0
 }
 
+function Find-Flip{
+    # Whether 1 becomes 0 and 0 becomes 1 from this step on: the last of its two steps, or -1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$at,[int]$end)
+    [PscNativeInstruction]$one=$draft.Steps[$at]
+    if($draft.Place[$at] -ne 0 -or $one.Imm -ne 1L -or $one.Dst -ne 1 -or -not ($one.Op -ceq 'movimm32')){return -1}
+    [int]$flip=Find-Live $draft ($at+1) $end
+    if($flip -lt 0){return -1}
+    if($draft.Place[$flip] -ne 0 -or -not ($draft.Steps[$flip].Op -ceq 'eor32')){return -1}
+    return $flip
+}
 function Join-Tests{
-    # A comparison that only decides a jump decides it without a value in between.
+    # A comparison that only decides a jump decides it without a value in between, and an answer that is turned round for a
+    # jump turns the jump.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
     [int]$count=$draft.Count
-    for([int]$k=0;$k+3 -lt $count;$k++){
+    for([int]$k=0;$k+2 -lt $count;$k++){
         [int]$i=$k+$first
         if($i -ge $count){$i=$i-$count}
-        if($i+3 -ge $count){continue}
-        if(-not ($draft.Steps[$i+1].Op -ceq 'movzx-eax-al')){continue}
+        if($draft.Place[$i] -ne 0){continue}
         [string]$set=$draft.Steps[$i].Op
-        [PscNativeInstruction]$test=$draft.Steps[$i+2]
-        if(-not ($test.Op -ceq 'test64') -or $test.Reg -ne 0 -or $draft.Place[$i+3] -ne 5){continue}
-        [PscNativeInstruction]$jump=$draft.Steps[$i+3]
+        [int]$end=$count
+        if($i -lt $first){$end=$first}
+        [int]$turn=Find-Flip $draft $i $end
+        [bool]$bare=$turn -ge 0
+        [int]$at=$turn
+        if(-not $bare){
+            if(-not $set.EndsWith('-al',[StringComparison]::Ordinal)){continue}
+            $at=Find-Live $draft ($i+1) $end
+            if($at -lt 0){continue}
+            if(-not ($draft.Steps[$at].Op -ceq 'movzx-eax-al')){continue}
+            [int]$after=Find-Live $draft ($at+1) $end
+            if($after -lt 0){continue}
+            $turn=Find-Flip $draft $after $end
+            if($turn -ge 0){$at=$turn}
+        }
+        [int]$test=Find-Live $draft ($at+1) $end
+        if($test -lt 0){continue}
+        if(-not (Test-Asked $draft $test)){continue}
+        [int]$last=Find-Live $draft ($test+1) $end
+        if($last -lt 0){continue}
+        [PscNativeInstruction]$jump=$draft.Steps[$last]
         [bool]$zero=$jump.Op -ceq 'jz'
-        if(-not $zero -and -not ($jump.Op -ceq 'jnz')){continue}
+        if($draft.Place[$last] -ne 5 -or (-not $zero -and -not ($jump.Op -ceq 'jnz'))){continue}
+        # Whoever arrives there could still use the answer, or the number that turned it.
+        [int]$where=$last-$first
+        if($where -lt 0){$where=$where+$count}
+        [int]$used=1
+        if($turn -ge 0){$zero=-not $zero;$used=3}
+        if(($webs.After[$where] -band $used) -ne 0){continue}
         [string]$op=''
         if($set -ceq 'setl-al'){$op='jl';if($zero){$op='jge'}}
         if($set -ceq 'setg-al'){$op='jg';if($zero){$op='jle'}}
-        if($set -ceq 'sete-al'){$op='jz';if($zero){$op='jnz'}}
+        if($set -ceq 'sete-al' -or $bare){$op='jz';if($zero){$op='jnz'}}
         if($set -ceq 'setb-al'){$op='jb';if($zero){$op='jae'}}
         if($op.Length -eq 0){continue}
-        # Whoever arrives there could still use the answer.
-        if(($webs.After[$k+3] -band 1) -ne 0){continue}
+        # After a bare turn: jumping on nothing is jumping on not 1.
+        if($bare){$op='jnz';if($zero){$op='jz'}}
         $jump.Op=$op
-        for([int]$n=0;$n -lt 3;$n++){$null=Skip-Step $draft ($i+$n)}
+        for([int]$n=$i;$n -lt $last;$n++){if($n -ne $test -or -not $bare){$null=Skip-Step $draft $n;$webs.Touched[$k+$n-$i]=0}}
     }
     return 0
 }
@@ -53583,6 +53629,8 @@ function Get-Webs{
     [int[]]$from=[int[]]::new(256)
     [int[]]$to=[int[]]::new(256)
     [int[]]$joins=[int[]]::new(256)
+    # Only a jump back asks a label that has not been seen yet, so only a loop takes another turn.
+    [int[]]$asked=[int[]]::new($draft.LabelCount+1)
     [bool]$changed=$true
     while($changed){
         $changed=$false
@@ -53611,7 +53659,7 @@ function Get-Webs{
                     [int]$is=0
                     if($open[$n] -ge 0){$is=1}
                     $pieces[$row+$n]=$open[$n]
-                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;$changed=$true}
+                    if($is -ne $webs.Needs[$row+$n]){$webs.Needs[$row+$n]=$is;if($asked[$label] -ne 0){$changed=$true}}
                 }
                 continue
             }
@@ -53622,6 +53670,7 @@ function Get-Webs{
             if($place -eq 5){
                 [int]$goal=$draft.Target[$i]
                 [int]$line=$goal*$slots
+                $asked[$goal]=1
                 for([int]$n=0;$n -lt $slots;$n++){
                     if($webs.Needs[$line+$n] -ne 0){
                         if($open[$n] -lt 0){$open[$n]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
@@ -53684,6 +53733,82 @@ function Set-Order{
     return 0
 }
 
+function Test-Asked{
+    # Does this step only ask whether the first register holds nothing.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[int]$at)
+    if($draft.Place[$at] -ne 0){return $false}
+    [PscNativeInstruction]$step=$draft.Steps[$at]
+    return ($step.Op -ceq 'test64' -or $step.Op -ceq 'test32') -and $step.Reg -eq 0 -and $step.Src -eq 0
+}
+
+function Find-Live{
+    # The next step from this one on that is still there, or -1.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$from,[int]$end)
+    for([int]$i=$from;$i -lt $end;$i++){if($draft.Place[$i] -ne 0){return $i};if(-not ($draft.Steps[$i].Op -ceq 'label')){return $i}}
+    return -1
+}
+
+function Join-Jumps{
+    # What -and and -or leave behind: a jump to where the same answer is asked again goes on to where that one leads.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$first)
+    [int]$count=$draft.Count
+    # The jumps to each label, as a chain, and one that comes from elsewhere than such a question.
+    [int[]]$head=[int[]]::new($draft.LabelCount+1)
+    [int[]]$other=[int[]]::new($draft.LabelCount+1)
+    [int[]]$next=[int[]]::new($count+1)
+    [int]$before=-1
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$place=$draft.Place[$i]
+        if($place -eq 5){
+            [int]$label=$draft.Target[$i]
+            [bool]$asks=$false
+            if($before -ge 0){$asks=($draft.Steps[$i].Op -ceq 'jz' -or $draft.Steps[$i].Op -ceq 'jnz') -and (Test-Asked $draft $before)}
+            if($asks){$next[$i]=$head[$label];$head[$label]=$i+1}else{$other[$label]=1}
+        }
+        $before=$i
+    }
+    for([int]$i=0;$i -lt $count;$i++){
+        if($draft.Place[$i] -ne 4){continue}
+        [int]$label=$draft.Target[$i]
+        if($head[$label] -eq 0 -or $other[$label] -ne 0){continue}
+        [int]$end=$count
+        if($i -lt $first){$end=$first}
+        [int]$test=Find-Live $draft ($i+1) $end
+        if($test -lt 0){continue}
+        if(-not (Test-Asked $draft $test)){continue}
+        [int]$jump=Find-Live $draft ($test+1) $end
+        if($jump -lt 0){continue}
+        if($draft.Place[$jump] -ne 5){continue}
+        [string]$way=$draft.Steps[$jump].Op
+        if(-not ($way -ceq 'jz' -or $way -ceq 'jnz')){continue}
+        [int]$goal=$draft.Target[$jump]
+        if($goal -eq $label){continue}
+        # The one with the same question leaves at once, the one with the opposite answer goes past both.
+        [int]$past=0
+        [int]$at=$head[$label]
+        while($at -ne 0){
+            [int]$from=$at-1
+            $at=$next[$from]
+            if($draft.Steps[$from].Op -ceq $way){$draft.Target[$from]=$goal;$next[$from]=$head[$goal];$head[$goal]=$from+1}
+            else{$next[$from]=$past;$past=$from+1}
+        }
+        $head[$label]=$past
+        [PscNativeInstruction]$mark=$draft.Steps[$i]
+        if($past -eq 0){$null=Skip-Step $draft $i;continue}
+        $draft.Steps[$i]=$draft.Steps[$test];$draft.Place[$i]=0;$draft.Target[$i]=0
+        $draft.Steps[$test]=$draft.Steps[$jump];$draft.Place[$test]=5;$draft.Target[$test]=$goal
+        $draft.Steps[$jump]=$mark;$draft.Place[$jump]=4;$draft.Target[$jump]=$label
+        # The jump stands elsewhere now, and was in the chain of its goal.
+        [int]$seen=$head[$goal]
+        [int]$last=-1
+        while($seen -ne 0 -and $seen -ne $jump+1){$last=$seen-1;$seen=$next[$last]}
+        if($seen -ne 0){$next[$test]=$next[$jump];if($last -lt 0){$head[$goal]=$test+1}else{$next[$last]=$test+1}}
+    }
+    return 0
+}
 function Set-Registers{
     # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
     # else needs it from its first step to its last.
@@ -53698,6 +53823,7 @@ function Set-Registers{
         if($draft.Place[$i] -eq 10 -or $draft.Place[$i] -eq 12){$tries=$true}
     }
     if($tries){return Add-Holds $draft $holds $leaves 7}
+    $null=Join-Jumps $draft $first
     [ScriptWebs]$webs=Get-Webs $draft $first
     [int]$pieces=$webs.Parent.Length
     if($pieces -eq 0){return 0}
@@ -53778,7 +53904,7 @@ function Set-Registers{
     }
     $null=Set-Later $draft $first $webs
     $null=Join-Tests $draft $first $webs
-    $null=Set-Later $draft $first $webs
+    $null=Set-After $draft $first $webs
     $null=Join-Moves $draft $first $webs
     for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){
         if($webs.Given[$n] -lt 0){continue}
