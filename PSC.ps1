@@ -13616,6 +13616,10 @@ class ScriptDraft{
     # All statements, and the variables that have a value from outside before the first one: the number of the scope, a point and
     # the name.
     [ScriptNode]$Body
+    # The variables that a loop makes grow, each between two plus signs.
+    [string]$Grown
+    # Whether what comes next goes into a whole number, and needs no room for more.
+    [bool]$Bound
     [string[]]$Early
     [int]$EarlyCount
     [int]$ScopeCount
@@ -48368,6 +48372,128 @@ function Find-Place{
     return $at
 }
 
+function Add-Sets{
+    # Every assignment in here without a type of its own.
+    [OutputType([int])]
+    param([ScriptNode]$node,[ScriptNode[]]$sets,[int]$count)
+    while($null -ne $node){
+        if($node.Form -ceq 'Assign' -and $null -eq $node.Type -and $count -lt $sets.Length){$sets[$count]=$node;$count=$count+1}
+        $count=Add-Sets $node.First $sets $count
+        $count=Add-Sets $node.Second $sets $count
+        $count=Add-Sets $node.Third $sets $count
+        $count=Add-Sets $node.Fourth $sets $count
+        $node=$node.Next
+    }
+    return $count
+}
+function Test-Expands{
+    # Whether arithmetic in here makes more than a small step.
+    [OutputType([bool])]
+    param([ScriptNode]$node)
+    if($null -eq $node){return $false}
+    if($node.Form -ceq 'Unary'){return Test-Expands $node.First}
+    if(-not ($node.Form -ceq 'Binary')){return $false}
+    if($node.Name -ceq 'mul'){return $true}
+    if($node.Name -ceq 'add' -or $node.Name -ceq 'sub'){
+        [bool]$small=$false
+        if($node.First.Form -ceq 'Number'){$small=$node.First.Value -gt -65536L -and $node.First.Value -lt 65536L}
+        if($node.Second.Form -ceq 'Number' -and -not $small){$small=$node.Second.Value -gt -65536L -and $node.Second.Value -lt 65536L}
+        if(-not $small){return $true}
+    }
+    return (Test-Expands $node.First) -or (Test-Expands $node.Second)
+}
+function Add-Sources{
+    # The names that arithmetic in here starts from, each between two plus signs, behind those of $names.
+    [OutputType([string])]
+    param([ScriptNode]$node,[string]$names)
+    if($null -eq $node){return $names}
+    if($node.Form -ceq 'Variable'){
+        if(Test-Between $names $node.Name){return $names}
+        return $names+$node.Name+'+'
+    }
+    if($node.Form -ceq 'Binary'){return Add-Sources $node.Second (Add-Sources $node.First $names)}
+    if($node.Form -ceq 'Unary'){return Add-Sources $node.First $names}
+    return $names
+}
+function Test-Between{
+    # Whether this name is one of +a+b+.
+    [OutputType([bool])]
+    param([string]$names,[string]$name)
+    [int]$from=1
+    for([int]$i=1;$i -lt $names.Length;$i++){
+        if([int]$names[$i] -ne 43){continue}
+        if($i-$from -eq $name.Length){if((Get-Part $names $from ($i-$from)) -eq $name){return $true}}
+        $from=$i+1
+    }
+    return $false
+}
+function Get-Growing{
+    # The variables that a loop makes from themselves with more than a small step. A whole number of PowerShell that grows too large is
+    # a double from there on, so these are doubles from the start, and whole numbers for whoever asks.
+    [OutputType([string])]
+    param([ScriptNode]$node,[string]$grown)
+    while($null -ne $node){
+        [bool]$loop=$node.Form -ceq 'While' -or $node.Form -ceq 'For' -or $node.Form -ceq 'ForEach' -or $node.Form -ceq 'Do'
+        if($node.Form -ceq 'Pipe'){
+            [ScriptNode]$stage=$node.Second
+            while($null -ne $stage){if($stage.Form -ceq 'Call' -and $stage.Name -eq 'ForEach-Object'){$loop=$true};$stage=$stage.Next}
+        }
+        if($loop){
+            [ScriptNode[]]$sets=[ScriptNode[]]::new(64)
+            [int]$count=Add-Sets $node.First $sets 0
+            $count=Add-Sets $node.Second $sets $count
+            $count=Add-Sets $node.Third $sets $count
+            $count=Add-Sets $node.Fourth $sets $count
+            for([int]$i=0;$i -lt $count;$i++){
+                if(Test-Between $grown $sets[$i].Name){continue}
+                [bool]$more=$false
+                [string]$from='+'
+                [int]$before=0
+                for([int]$k=0;$k -lt $count;$k++){if($sets[$k].Name -eq $sets[$i].Name){$from=Add-Sources $sets[$k].First $from;if(Test-Expands $sets[$k].First){$more=$true}}}
+                while($from.Length -ne $before){
+                    $before=$from.Length
+                    for([int]$k=0;$k -lt $count;$k++){if(Test-Between $from $sets[$k].Name){$from=Add-Sources $sets[$k].First $from;if(Test-Expands $sets[$k].First){$more=$true}}}
+                }
+                if($more -and (Test-Between $from $sets[$i].Name)){$grown=$grown+$sets[$i].Name+'+'}
+            }
+        }
+        else{
+            $grown=Get-Growing $node.First $grown
+            $grown=Get-Growing $node.Second $grown
+            $grown=Get-Growing $node.Third $grown
+            $grown=Get-Growing $node.Fourth $grown
+        }
+        $node=$node.Next
+    }
+    return $grown
+}
+function New-WholeType{
+    # A double that is a whole number for whoever asks what it is, as long as nothing stands behind its point.
+    [OutputType([ScriptTypeReference])]
+    param()
+    [ScriptTypeReference]$type=New-Type ([ScriptTypeReferenceKind]::F64)
+    $type.Rank=1
+    return $type
+}
+function Set-Whole{
+    # A variable of the prompt that holds an int holds it as such a double from here on.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[int]$held)
+    if(-not (Test-Type $shell.Types[$held] ([ScriptTypeReferenceKind]::I32)) -or $shell.Fixed[$held] -ne 0){return 0}
+    [ScriptNode]$node=New-Node 'Variable' 0 0
+    $node.Name=$shell.Names[$held]
+    [ScriptDraft]$draft=New-Draft $shell $true
+    $draft.Source='';$draft.Plain=$true
+    [ScriptTypeReference]$type=Add-Expression $draft $node
+    $null=Convert-Kind $draft $node $type (New-WholeType) ''
+    if($draft.Fault.Length -ne 0){return 0}
+    $null=Add-Step $draft 'add-rsp32' 0 0 0L 7 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    [byte[]]$code=Complete-Draft $draft $node (Get-LineStub $shell 0)
+    $null=Invoke-Draft $shell $draft $code $shell.Values
+    if($shell.Answer[1] -ne 0L){return 0}
+    return Set-Value $shell $shell.Names[$held] (New-WholeType) $shell.Answer[0] 0
+}
 function Add-Place{
     # A new variable: in the frame of a function, or one of the prompt.
     [OutputType([int])]
@@ -48376,6 +48502,7 @@ function Add-Place{
     if($fixed -eq 0 -and $null -ne $draft.Scope){if((Find-Name $draft.Loose $draft.LooseCount ($draft.Scope.Front+$node.Name)) -ge 0){$type=New-ClrType 'object'}}
     if($fixed -eq 0 -and $null -ne $draft.Shell.Boxes -and (Test-Type $type ([ScriptTypeReferenceKind]::NoReferent))){$type=New-ClrType 'object'}
     if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){$null=Set-DraftFault $draft $node ('Give $'+$node.Name+' a type here, such as [string]$'+$node.Name+'=$null.');return 0}
+    if($fixed -eq 0 -and $null -ne $draft.Grown -and (Test-Type $type ([ScriptTypeReferenceKind]::I32))){if(Test-Between $draft.Grown $node.Name){$type=New-WholeType}}
     [int]$given=0
     if($null -ne $draft.Scope){
         [ScriptNode]$own=New-Node 'Variable' $node.From $node.Size
@@ -49603,7 +49730,7 @@ function Test-Point{
     if($node.Form -ceq 'Unary'){return Test-Point $draft $node.First}
     if($node.Form -ceq 'Variable'){
         [int]$at=Find-Name $draft.Names $draft.NameCount $node.Name
-        if($at -ge 0){return Test-Type $draft.Types[$at] ([ScriptTypeReferenceKind]::F64)}
+        if($at -ge 0){return (Test-Type $draft.Types[$at] ([ScriptTypeReferenceKind]::F64)) -and $draft.Types[$at].Rank -ne 1}
     }
     return $true
 }
@@ -49872,6 +49999,8 @@ function Get-TypeCode{
     if((Test-Definition $type) -or (Test-Interface $type)){$at=Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition}
     # An enum counts from one, since 0 is object.
     if(Test-Enum $type){$at=1+(Find-Contract $shell.Definitions $shell.DefinitionCount $type.Definition)}
+    # So does a double that is a whole number for whoever asks.
+    if($type.Rank -eq 1 -and (Test-Type $type ([ScriptTypeReferenceKind]::F64))){$at=1}
     return ([int]$type.Kind)+256*$depth+65536*$at
 }
 
@@ -49884,6 +50013,7 @@ function Get-CodedType{
     if($kind -eq [ScriptTypeReferenceKind]::Source){$type=$shell.Definitions[$code -shr 16].Type}
     elseif($kind -eq [ScriptTypeReferenceKind]::Clr -and $code -ge 65536){$type=$shell.Definitions[($code -shr 16)-1].Type}
     elseif($kind -eq [ScriptTypeReferenceKind]::Clr){$type=New-ClrType 'object'}
+    elseif($kind -eq [ScriptTypeReferenceKind]::F64 -and $code -ge 65536){$type=New-WholeType}
     else{$type=New-Type $kind}
     for([int]$i=($code -shr 8) -band 255;$i -gt 0;$i--){$type=New-ListType $type}
     return $type
@@ -54065,7 +54195,10 @@ function Add-Binary{
         $null=Add-Step $draft 'label' 0 0 0L 4 $done
         return New-Type ([ScriptTypeReferenceKind]::Bool)
     }
+    [bool]$bound=$draft.Bound -and ($name -ceq 'mul' -or $name -ceq 'add' -or $name -ceq 'sub')
+    $draft.Bound=$bound
     [ScriptTypeReference]$left=Add-Expression $draft $node.First
+    $draft.Bound=$false
     if($draft.Fault.Length -ne 0){return $null}
     if($null -ne $draft.Shell.Boxes -and (Test-Definition $left)){
         [string]$own=Find-OwnOperator (Get-Definition $draft.Shell $left) $name
@@ -54121,7 +54254,9 @@ function Add-Binary{
             $null=Add-Constant $draft 1 $other.Value
         }else{
             [int]$kept=Keep-Value $draft
+            $draft.Bound=$bound
             $right=Add-Expression $draft $other
+            $draft.Bound=$false
             $draft.Depth=$draft.Depth-1
             $null=Add-Step $draft 'mov64' 1 0 0L 0 0
             $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
@@ -54148,6 +54283,15 @@ function Add-Binary{
     else{if(-not (Test-Number $left) -or -not (Test-Number $right)){return Set-DraftFault $draft $node 'This operator joins numbers only.'}}
     if(Test-Small $left){$left=New-Type ([ScriptTypeReferenceKind]::I32)}
     if(Test-Small $right){$right=New-Type ([ScriptTypeReferenceKind]::I32)}
+    if($name -ceq 'mul' -and -not $bound -and $null -ne $draft.Shell.Boxes -and (Test-Type $left ([ScriptTypeReferenceKind]::I32)) -and (Test-Type $right ([ScriptTypeReferenceKind]::I32))){
+        # What comes out may be too large for an int, and is a double then.
+        [bool]$tiny=$false
+        if($node.Second.Form -ceq 'Number'){$tiny=$node.Second.Value -ge -16L -and $node.Second.Value -le 16L}
+        if(-not $tiny){
+            $null=Convert-Kind $draft $node $left (New-Type ([ScriptTypeReferenceKind]::F64)) ''
+            $left=New-WholeType
+        }
+    }
     [bool]$shifts=$name -ceq 'shl' -or $name -ceq 'shr'
     if(((Test-Type $left ([ScriptTypeReferenceKind]::U64)) -or (Test-Type $right ([ScriptTypeReferenceKind]::U64))) -and -not $shifts){return Add-Bare $draft $node $name $left $right}
     [bool]$bare=(Test-Type $left ([ScriptTypeReferenceKind]::U32)) -and ((Test-Type $right ([ScriptTypeReferenceKind]::U32)) -or $shifts)
@@ -54162,7 +54306,30 @@ function Add-Binary{
                 $null=Add-Step $draft 'jz' 0 0 0L 5 $nothing
             }
         }
-        if(-not ($name -ceq 'shl' -or $name -ceq 'shr' -or $name -ceq 'band' -or $name -ceq 'bor' -or $name -ceq 'bxor')){return Add-DoubleBinary $draft $node $name $left $right}
+        if(-not ($name -ceq 'shl' -or $name -ceq 'shr' -or $name -ceq 'band' -or $name -ceq 'bor' -or $name -ceq 'bxor')){
+            [ScriptTypeReference]$sum=Add-DoubleBinary $draft $node $name $left $right
+            if($null -ne $draft.Shell.Boxes){if(((Test-Whole $left) -or $left.Rank -eq 1) -and ((Test-Whole $right) -or $right.Rank -eq 1) -and (Test-Type $sum ([ScriptTypeReferenceKind]::F64))){$sum=New-WholeType}}
+            return $sum
+        }
+        if($null -ne $draft.Shell.Boxes){
+            # Both sides become whole numbers first.
+            [ScriptTypeReference]$long=New-Type ([ScriptTypeReferenceKind]::I64)
+            [int]$under=$draft.Depth
+            [int]$aside=Keep-Value $draft
+            $null=Add-Step $draft 'mov64' 0 1 0L 0 0
+            $null=Convert-Kind $draft $other $right $long ''
+            [ScriptNode]$both=New-Node 'Binary' $node.From $node.Size
+            $both.Name=$name
+            $both.Second=New-Held $draft $other $long
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $aside
+            $null=Convert-Kind $draft $node.First $left $long ''
+            $both.First=New-Held $draft $node.First $long
+            $null=Add-Binary $draft $both
+            $draft.Depth=$under
+            if((Test-Type $left $long.Kind) -or (Test-Type $right $long.Kind)){return $long}
+            $null=Convert-Kind $draft $node $long (New-WholeType) ''
+            return New-WholeType
+        }
         return Set-DraftFault $draft $node 'This operator joins whole numbers only.'
     }
     if($name -ceq 'eq' -or $name -ceq 'ne' -or $name -ceq 'lt' -or $name -ceq 'le' -or $name -ceq 'gt' -or $name -ceq 'ge'){
@@ -59697,6 +59864,8 @@ function Add-Expression{
     if($draft.Fault.Length -ne 0){return $null}
     [string]$kind=$node.Form
     if($kind -ceq 'Number'){$null=Add-Constant $draft 0 $node.Value;return $node.Type}
+    [bool]$bound=$draft.Bound
+    $draft.Bound=$false
     if(Test-Caught $draft $node){
         if($draft.Failed.Length -eq 0){return Add-Message $draft $node}
         [ScriptNode]$record=New-Node 'Variable' $node.From $node.Size
@@ -59714,7 +59883,9 @@ function Add-Expression{
         return $draft.Types[$at]
     }
     if($kind -ceq 'Binary'){
+        $draft.Bound=$bound
         [ScriptTypeReference]$joined=Add-Binary $draft $node
+        $draft.Bound=$false
         # A number that is a whole one as soon as somebody asks what it is.
         if($null -ne $draft.Shell.Boxes -and (Test-Type $joined ([ScriptTypeReferenceKind]::F64))){if(Test-Quotient $draft $node){$joined.Rank=1}}
         return $joined
@@ -60063,7 +60234,10 @@ function Add-Assignment{
     [int]$at=Find-Target $draft $node
     [ScriptTypeReference]$want=$node.Type
     if($at -ge 0){$want=$draft.Types[$at]}
+    $draft.Bound=$false
+    if($null -ne $want){if((Test-Type $want ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $want ([ScriptTypeReferenceKind]::I64))){$draft.Bound=$null -ne $node.Type -or $at -lt 0 -or $draft.Fixed[$at] -ne 0}}
     [ScriptTypeReference]$type=Add-Wanted $draft $node.First $want
+    $draft.Bound=$false
     if($draft.Fault.Length -ne 0){return 0}
     if($null -ne $draft.Shell.Boxes -and (Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)) -and -not ($node.First.Form -ceq 'None') -and $null -eq $node.Type){
         # A call that gives nothing gives that.
@@ -60092,6 +60266,12 @@ function Add-Assignment{
     }
     # A variable has a value of several members for itself.
     if(Test-Struct $type){$null=Add-Copied $draft $type}
+    [ScriptTypeReference]$now=$draft.Types[$at]
+    if($now.Rank -eq 1 -and (Test-Type $now ([ScriptTypeReferenceKind]::F64)) -and $type.Rank -ne 1 -and (Test-Type $type ([ScriptTypeReferenceKind]::F64))){
+        # A decimal came into it, and from here on it is one.
+        $draft.Types[$at]=New-Type ([ScriptTypeReferenceKind]::F64)
+        if($draft.Given[$at] -lt 0){$draft.Shell.Types[-1-$draft.Given[$at]]=$draft.Types[$at]}
+    }
     $null=Convert-Held $draft $node $type $at
     $null=Add-Given $draft $at $draft.Branch
     $null=Add-Told $draft $node $at
@@ -65082,6 +65262,7 @@ function Add-Function{
         }
 
         $draft.Body=$node.Second
+        if($null -ne $shell.Boxes){$draft.Grown=Get-Growing $node.Second '+'}
         $null=Add-Early $draft $node '0.' ''
         [int]$ended=Add-Statements $draft $node.Second
         $null=Add-Ending $draft $node $ended
@@ -65574,8 +65755,13 @@ function Invoke-Line{
     }
     [ScriptTypeReference]$type=$null
     [bool]$fixed=$null -ne $node.Type
+    [string]$grown=$null
+    if($null -ne $shell.Boxes -and -not $plain){
+        $grown=Get-Growing $node '+'
+        if($grown.Length -gt 1){for([int]$i=0;$i -lt $shell.NameCount;$i++){if(Test-Between $grown $shell.Names[$i]){$null=Set-Whole $shell $i}}}
+    }
     while($true){
-    $draft.Source=$text;$draft.Plain=$plain;$draft.Body=$node
+    $draft.Source=$text;$draft.Plain=$plain;$draft.Body=$node;$draft.Grown=$grown
     if($keep){
         [int]$held=Find-Name $shell.Names $before $node.Name
         [ScriptTypeReference]$to=$node.Type

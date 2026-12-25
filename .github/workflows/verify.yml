@@ -6769,6 +6769,51 @@ jobs:
           wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '$PSStyle.OutputRendering="PlainText"; foreach($line in Get-Content net/shown.ps1){. ([scriptblock]::Create($line)) | Out-String -Stream -Width 120}' | sed 's/ *$//; /^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 223
 
+          # Whole numbers that grow past an int while a loop runs, and what they are afterwards.
+          cat > self/net/totals.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $n=0;foreach($i in 1..100000){$n+=$i};$n
+          function s($k){$n=0;foreach($i in 1..$k){$n+=$i};$n};s 100000
+          function f($k){$n=1;for($i=1;$i -le $k;$i++){$n*=$i};$n};f 20
+          f 5
+          $n=1;1..40|%{$n*=2};$n
+          $n=2147483647;$n++;$n
+          $n=2147483647;$n+1
+          $a=65536;$a*$a
+          $x=0;$x=$x+3000000000;$x
+          function fib($n){if($n -lt 2){$n}else{(fib ($n-1))+(fib ($n-2))}};fib 20
+          $n=0;while($n -lt 3000000000){$n+=1000000000};$n
+          (1..100000|Measure-Object -Sum).Sum
+          $t=0;foreach($q in 1..3){$t+=1.5};$t
+          $n=0;foreach($i in 1..100000){$n+=$i};$n.GetType().Name
+          $n=0;foreach($i in 1..10){$n+=$i};$n.GetType().Name;$a=1..60;$a[$n]
+          [int64]$z=0;foreach($i in 1..100000){$z+=$i};$z.GetType().Name
+          $n=-2147483648;$n--;$n
+          $n=0;foreach($i in 1..100000){$n+=$i*$i};$n
+          function t2($n){$h=0;foreach($i in 1..$n){$h=($h*31+$i) -band 0x7fffffff};$h};t2 1000
+          function t3($n){$h=0;foreach($i in 1..$n){$h=($h*31+$i)%1000003};$h};t3 1000
+          function t4{$w=3;$a=1..9;$s=0;for($i=0;$i -lt 3;$i++){for($j=0;$j -lt 3;$j++){$s+=$a[$i*$w+$j]*$j}};$s};t4
+          $t=0;foreach($i in 1..4){$t+=0.25};$t;$t.GetType().Name
+          $t=0;foreach($i in 1..3){$t+='2'};$t
+          $t=0;foreach($i in 1,2,3){$t+=$i};$t;$t.GetType().Name;"$t";1..$t;'a'*$t;[char]($t*10+5);$t -shl 2;"abcdefghij".Substring($t);@{6='x'}[$t]
+          $f=1;foreach($i in 1..25){$f*=$i};$f
+          $a,$b=0,1;foreach($i in 1..60){$t=$a+$b;$a=$b;$b=$t};$a
+          $x=70000;$x*$x;($x*$x).GetType().Name;$y=3;($y*$y).GetType().Name;$z=$y*$y;$z -eq 9;$z -is [int]
+          $s=0;$l=[System.Collections.Generic.List[int]]::new();foreach($i in 1..5){$l.Add($i);$s+=$l[$i-1]};$s
+          $n=0;1..5|ForEach-Object{$n+=$_};$n;$n -eq 15;$n/2;$n%4;-$n;[int]$n;$n -as [int]
+          $c=0;foreach($w in 'a','bb','ccc'){$c+=$w.Length};$c;$c|ConvertTo-Json;[pscustomobject]@{c=$c}|ConvertTo-Json -Compress;'{0:d3}' -f $c
+          function p($n){$c=0;for($i=2;$i -le $n;$i++){$ok=$true;for($j=2;$j*$j -le $i;$j++){if($i%$j -eq 0){$ok=$false;break}};if($ok){$c++}};$c};p 2000
+          $t=0;while($t -lt 100){$t+=7};$t;$m=[math]::Max($t,5);$m;$m.GetType().Name
+          $b=0;foreach($x in 1..3){$b=$b*2+1};$b;switch($b){7{'seven'}}
+          $k=5;$k*$k -band 7;5.5 -band 7;3 -bxor $k*$k
+          $q=4/2
+          $q.GetType().Name
+          $q|ConvertTo-Json
+          PS
+          said="$(cd self; ./runspace < net/totals.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/totals.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 69
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
