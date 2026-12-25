@@ -82,6 +82,14 @@ function Get-Ints([byte[]]$Bytes){ $x=[int[]]::new($Bytes.Length/4);[Buffer]::Bl
 function Get-Bytes([Array]$Numbers){ $b=[byte[]]::new([Buffer]::ByteLength($Numbers));[Buffer]::BlockCopy($Numbers,0,$b,0,$b.Length);,$b }
 function New-Rows([int]$Rows,[int]$Channels,[int]$Largest){ $x=[double[,]]::new($Rows,$Channels);for([int]$r=0;$r -lt $Rows;$r++){ for([int]$c=0;$c -lt $Channels;$c++){ $x[$r,$c]=$random.Next(-$Largest,$Largest) } };,$x }
 function Get-Differences([byte[]]$Got,[double[,]]$Want){ $y=ConvertFrom-Tiles $Got $Want.GetLength(0) $Want.GetLength(1);[double]$worst=0;for([int]$r=0;$r -lt $Want.GetLength(0);$r++){ for([int]$c=0;$c -lt $Want.GetLength(1);$c++){ $worst=[Math]::Max($worst,[Math]::Abs($y[$r,$c]-$Want[$r,$c])) } };$worst }
+# --- The stand-in refuses a matrix read over a page boundary, and only that: the last tile of a page alone, and two tiles on one side, are right. Needs no QEMU.
+& {
+$unit=[MatrixUnit]::new([byte[]]::new(4194304+8192));[int]$last=4194304-2048;[int]$wrong=0
+foreach($case in @(($last+128),2048,$true),@($last,2048,$false),@(($last-2048+128),2048,$false),@((4194304+128),2048,$false),@((4194304-8192+128),8192,$true)){
+    $said='';try{ $unit.Multiply($case[0],$case[1],0) }catch{ $said="$_" };if(($said -match 'page boundary') -ne $case[2] -or ($said -and !$case[2])){ $wrong++ } }
+$unit.Page=0;$unit.Multiply($last+128,2048,0);if($wrong){ throw "$wrong of 5 page boundary cases are wrong." }
+'PASS matrix reads over a page boundary, 5 cases'
+}
 $has=Get-Command $Qemu -CommandType Application -ErrorAction Ignore; $has=[bool]$has
 if(!$has){
     foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[VectorKernels]::Snake('k'),[VectorKernels]::LeakyRelu('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),

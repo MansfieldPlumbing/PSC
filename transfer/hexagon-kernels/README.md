@@ -141,7 +141,7 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 - **Leave room above.** The first window is cut at 16 bits before the other two are added, so a result past the end of the range can land a few hundred steps short of it.
 - **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
 
-`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. **It was not compared with Qualcomm's simulator or a phone**, and scales outside the ones that Kokoroku uses are an untested reading.
+`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. It refuses a read that goes from one 4 MiB page of fast memory into another: a phone can stop there, and QEMU does not notice. For that, `Memory[0]` has to stand for the start of a page. **It was not compared with Qualcomm's simulator or a phone**, and scales outside the ones that Kokoroku uses are an untested reading.
 
 ## A dilated convolution in tiles
 
