@@ -43081,7 +43081,8 @@ function Open-Part{
             while($i -lt $end -and -not $closed){
                 [int]$unit=[int]$text[$i]
                 $i=$i+1
-                if($unit -ge 8216 -and $unit -le 8222){$null=Set-ScanFault $reader 'Curly quotes are not ready yet.' ($i-1) 0;break}
+                # A curly quote ends a text that a quote of its kind began, and is a letter like any other in the other kind.
+                if(($c -eq 39 -and $unit -ge 8216 -and $unit -le 8219) -or ($c -eq 34 -and $unit -ge 8220 -and $unit -le 8222)){$null=Set-ScanFault $reader 'Curly quotes are not ready yet.' ($i-1) 0;break}
                 if($unit -eq 96 -and $c -eq 34){$i=$i+1;continue}
                 if($unit -eq 36 -and $c -eq 34 -and (Get-Unit $text $i) -eq 40){
                     $i=Find-Close $text ($i+1)
@@ -44468,7 +44469,7 @@ function Read-Ranks{
     [OutputType([ScriptTypeReference])]
     param([ScriptReader]$reader,[ScriptTypeReference]$type)
     while((Get-Kind $reader) -eq 91){
-        if(Test-List $type){if($null -eq $reader.Program){$null=Set-Fault $reader 'An array of arrays is not ready yet.';return $null}}
+
         $reader.At=$reader.At+1
         if(-not (Read-Mark $reader 93 'Arrays have one dimension for now, so a ] belongs here.')){return $null}
         $type=New-ListType $type
@@ -46373,6 +46374,73 @@ function Test-TypeAlone{
     if($kind -eq 5){return (Get-OperatorName $reader 1).Length+(Get-OperatorName $reader 2).Length+(Get-OperatorName $reader 3).Length+(Get-OperatorName $reader 6).Length -ne 0}
     return $kind -eq 0 -or $kind -eq 1 -or $kind -eq 41 -or $kind -eq 44 -or $kind -eq 46 -or $kind -eq 93 -or $kind -eq 125
 }
+function Get-SetValue{
+    # What an assignment was worth: the variable or the element it filled, or for x++ and x-- the number from before.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$node,[int]$mark)
+    [ScriptNode]$value=$null
+    if($node.Form -ceq 'Put'){$value=Copy-Node $node.First $node.From $node.Size}
+    else{$value=New-Node 'Variable' $node.From $node.Size;$value.Name=$node.Name}
+    if($mark -ne 1043 -and $mark -ne 1045){return $value}
+    [ScriptNode]$back=New-Node 'Binary' $node.From $node.Size
+    $back.Name='sub'
+    if($mark -eq 1045){$back.Name='add'}
+    $back.First=$value
+    $back.Second=New-Node 'Number' $node.From $node.Size
+    $back.Second.Type=New-Type ([ScriptTypeReferenceKind]::I32);$back.Second.Value=1L
+    return $back
+}
+function Test-Over{
+    # Whether nothing goes on at this token: a line ends here, or what is around it closes.
+    [OutputType([bool])]
+    param([ScriptReader]$reader,[int]$at)
+    [int]$form=$reader.Form[$at]
+    return $form -eq 0 -or $form -eq 1 -or $form -eq 41 -or $form -eq 125 -or $form -eq 1038 -or $form -eq 1124
+}
+function New-Counted{
+    # x++ in the middle of a value: count, and be the number from before. In front, as in ++x, it is the number from after.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$target,[int]$mark,[bool]$before,[bool]$valued)
+    [bool]$plain=$target.Form -ceq 'Variable'
+    if(-not $plain -and -not ($target.Form -ceq 'Index' -or $target.Form -ceq 'Member' -or $target.Form -ceq 'Cell')){return Set-Fault $reader 'Only a variable, an element or a member counts.'}
+    [ScriptNode]$node=New-Node 'Put' $target.From 0
+    if($plain){
+        if((Test-Word $target.Name 'true') -or (Test-Word $target.Name 'false') -or (Test-Word $target.Name 'null')){return Set-Fault $reader 'This name is a constant.'}
+        $node.Form='Assign';$node.Name=$target.Name
+        [ScriptNode]$step=New-Node 'Binary' $target.From 0
+        $step.First=$target;$step.Name=Get-StepName $mark
+        $step.Second=New-Count 1 $target.From $target.Size
+        $node.First=Complete-Node $reader $step
+    }
+    else{$node.First=$target;$node.Name=Get-StepName $mark;$node.Second=New-Count 1 $target.From $target.Size}
+    $node=Complete-Node $reader $node
+    if(-not $valued -or $null -eq $node){return $node}
+    if($before){$node.Next=Get-SetValue $node 0}else{$node.Next=Get-SetValue $node $mark}
+    return New-Here $reader $node $target.From
+}
+function Join-Setting{
+    # What stands behind = of this assignment. In $a=$b=5 the inner one comes first, and its variable is the value of the outer one.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$node)
+    [int]$kind=Get-Kind $reader
+    [ScriptNode]$right=$null
+    if($null -eq $reader.Program -and ($kind -eq 2 -or $kind -eq 91)){$right=Read-Assignment $reader}else{$right=Read-Right $reader}
+    if($null -eq $right -or $reader.Fault.Length -ne 0){return $null}
+    [ScriptNode]$head=$right
+    [ScriptNode]$last=$right
+    [bool]$sets=$null -eq $reader.Program -and ($right.Form -ceq 'Assign' -or $right.Form -ceq 'Put')
+    if($sets){
+        while($null -ne $last.Next){$last=$last.Next}
+        [int]$mark=0
+        if($null -eq $right.Next){$mark=$reader.Form[$reader.At-1]}
+        $right=Get-SetValue $last $mark
+    }
+    if($node.Form -ceq 'Put'){$node.Second=$right}else{$node.First=$right}
+    $node=Complete-Node $reader $node
+    if(-not $sets){return $node}
+    $last.Next=$node
+    return $head
+}
 function Read-Settled{
     # ($x=5) gives the variable its value and is that value. ($x++) is the value from before.
     [OutputType([ScriptNode])]
@@ -46381,19 +46449,10 @@ function Read-Settled{
     if($null -eq $node -or $reader.Fault.Length -ne 0){return $node}
     if($node.Form -cne 'Assign' -and $node.Form -cne 'Put'){return $node}
     [int]$mark=$reader.Form[$reader.At-1]
-    [ScriptNode]$value=$null
-    if($node.Form -ceq 'Put'){$value=Copy-Node $node.First $node.From $node.Size}
-    else{$value=New-Node 'Variable' $node.From $node.Size;$value.Name=$node.Name}
-    if($mark -eq 1043 -or $mark -eq 1045){
-        [ScriptNode]$back=New-Node 'Binary' $node.From $node.Size
-        $back.Name='sub'
-        if($mark -eq 1045){$back.Name='add'}
-        $back.First=$value
-        $back.Second=New-Node 'Number' $node.From $node.Size
-        $back.Second.Type=New-Type ([ScriptTypeReferenceKind]::I32);$back.Second.Value=1L
-        $value=$back
-    }
-    $node.Next=$value
+    [ScriptNode]$last=$node
+    while($null -ne $last.Next){$last=$last.Next}
+    if($null -ne $node.Next){$mark=0}
+    $last.Next=Get-SetValue $last $mark
     return New-Here $reader $node $from
 }
 function Read-Single{
@@ -46494,6 +46553,12 @@ function Read-Unary{
         if($word -eq '-split' -and $null -eq $reader.Program){$name='split'}
         if($name.Length -eq 0){return Set-Fault $reader 'This operator needs a value before it.'}
     }
+    if(($kind -eq 1043 -or $kind -eq 1045) -and $null -eq $reader.Program){
+        $reader.At=$at+1
+        [ScriptNode]$counted=Read-Primary $reader
+        if($null -eq $counted){return $null}
+        return New-Counted $reader $counted $kind $true $true
+    }
     if($name.Length -ne 0){
         $reader.At=$at+1
         [ScriptNode]$node=New-Node 'Unary' $from 0
@@ -46528,7 +46593,12 @@ function Read-Unary{
         $cast.First=Read-Unary $reader
         return Complete-Node $reader $cast
     }
-    return Read-Primary $reader
+    if($kind -ne 2 -or $null -ne $reader.Program){return Read-Primary $reader}
+    [ScriptNode]$value=Read-Primary $reader
+    [int]$behind=Get-Kind $reader
+    if(($behind -ne 1043 -and $behind -ne 1045) -or $null -eq $value){return $value}
+    $reader.At=$reader.At+1
+    return New-Counted $reader $value $behind $false $true
 }
 
 function Get-OperatorName{
@@ -47621,7 +47691,7 @@ function Read-Put{
     $reader.At=$reader.At+1
     if($mark -eq 61){
         $null=Skip-Lines $reader
-        $node.Second=Read-Value $reader
+        return Join-Setting $reader $node
     }else{
         $node.Name=Get-StepName $mark
         $node.Second=Read-Step $reader $mark
@@ -47634,6 +47704,13 @@ function Read-Assignment{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
     [int]$start=$reader.At
+    [int]$counts=Get-Kind $reader
+    if(($counts -eq 1043 -or $counts -eq 1045) -and $null -eq $reader.Program){
+        $reader.At=$start+1
+        [ScriptNode]$counted=Read-Primary $reader
+        if($null -eq $counted){return $null}
+        return New-Counted $reader $counted $counts $true $false
+    }
     [int]$from=$reader.From[$start]
     [ScriptTypeReference]$type=$null
     [int]$typed=-1
@@ -47655,7 +47732,7 @@ function Read-Assignment{
         [ScriptNode]$target=Read-Primary $reader
         if($null -eq $target){return $null}
         $mark=Get-Kind $reader
-        if(($target.Form -ceq 'Index' -or $target.Form -ceq 'Member' -or $target.Form -ceq 'Cell') -and ($mark -eq 61 -or $mark -eq 1043 -or $mark -eq 1045 -or ($mark -ge 2000 -and $mark -lt 3000))){return Read-Put $reader $target $mark}
+        if(($target.Form -ceq 'Index' -or $target.Form -ceq 'Member' -or $target.Form -ceq 'Cell') -and ($mark -eq 61 -or (($mark -eq 1043 -or $mark -eq 1045) -and ($null -ne $reader.Program -or (Test-Over $reader ($reader.At+1)))) -or ($mark -ge 2000 -and $mark -lt 3000))){return Read-Put $reader $target $mark}
         $reader.At=$at
         return Read-Value $reader
     }
@@ -47674,6 +47751,7 @@ function Read-Assignment{
         }
     }
     if($mark -ne 61 -and $mark -ne 1043 -and $mark -ne 1045 -and $mark -lt 2000){return Read-Value $reader}
+    if(($mark -eq 1043 -or $mark -eq 1045) -and $null -eq $reader.Program -and -not (Test-Over $reader ($at+2))){return Read-Value $reader}
     [ScriptNode]$node=New-Node 'Assign' $from 0
     $node.Type=$type
     $node.Name=Get-PlainName (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
@@ -47683,8 +47761,9 @@ function Read-Assignment{
     if($mark -eq 61){
         $reader.At=$at+2
         $null=Skip-Lines $reader
+        if(-not $around){return Join-Setting $reader $node}
         $node.First=Read-Right $reader
-        if($around -and $null -ne $node.First){return New-Environment $reader (Complete-Node $reader $node) $node.First}
+        if($null -ne $node.First){return New-Environment $reader (Complete-Node $reader $node) $node.First}
         return Complete-Node $reader $node
     }
     if(Test-Word $node.Name 'null'){return Set-Fault $reader 'This name is a constant.'}
@@ -47729,7 +47808,9 @@ function Read-Condition{
     param([ScriptReader]$reader)
     if(-not (Read-Mark $reader 40 'A ( belongs here.')){return $null}
     $null=Skip-Lines $reader
-    [ScriptNode]$value=Read-Value $reader
+    [ScriptNode]$value=$null
+    [int]$kind=Get-Kind $reader
+    if($null -eq $reader.Program -and ($kind -eq 2 -or $kind -eq 91 -or $kind -eq 1043 -or $kind -eq 1045)){$value=Read-Settled $reader $reader.From[$reader.At]}else{$value=Read-Value $reader}
     $null=Skip-Lines $reader
     if(-not (Read-Mark $reader 41 'A ) belongs here.')){return $null}
     $null=Skip-Lines $reader
@@ -47770,8 +47851,18 @@ function Read-For{
     $null=Skip-Lines $reader
     if(-not (Read-Mark $reader 40 'A ( belongs here.')){return $null}
     if((Get-Kind $reader) -ne 1){$node.First=Read-Assignment $reader}
+    # In for($i=$j=0;...) only the last one belongs to the loop, the others come before it.
+    [ScriptNode]$before=$null
+    [ScriptNode]$behind=$null
+    if($null -ne $node.First){
+        while($null -ne $node.First.Next){
+            if($null -eq $before){$before=$node.First}
+            $behind=$node.First
+            $node.First=$node.First.Next
+        }
+    }
     if(-not (Read-Mark $reader 1 'A ; belongs here.')){return $null}
-    if((Get-Kind $reader) -ne 1){$node.Second=Read-Value $reader}
+    if((Get-Kind $reader) -ne 1){$node.Second=Read-Settled $reader $reader.From[$reader.At]}
     if(-not (Read-Mark $reader 1 'A ; belongs here.')){return $null}
     $null=Skip-Lines $reader
     if((Get-Kind $reader) -ne 41){$node.Third=Read-Assignment $reader}
@@ -47779,7 +47870,10 @@ function Read-For{
     if(-not (Read-Mark $reader 41 'A ) belongs here.')){return $null}
     $null=Skip-Lines $reader
     $node.Fourth=Read-Block $reader
-    return Complete-Node $reader $node
+    $node=Complete-Node $reader $node
+    if($null -eq $before -or $null -eq $node){return $node}
+    $behind.Next=$node
+    return $before
 }
 
 function Read-Try{
@@ -48052,7 +48146,8 @@ function Read-Group{
     [int]$open=$reader.At
     [int]$from=$reader.From[$open]
     [int]$close=Find-Closing $reader $open
-    if($close -lt 0){return Set-Fault $reader 'A ) belongs here.'}
+    # Without its end this is not done yet.
+    if($close -lt 0){$reader.At=$reader.Count-1;return Set-Fault $reader 'A ) belongs here.'}
     [int]$kind=$reader.Form[$open]
     $reader.Form[$open]=123;$reader.Form[$close]=125
     [int]$blocks=$reader.Blocks
@@ -48079,6 +48174,7 @@ function Read-Rest{
         if($kind -ne 0 -and $kind -ne 1 -and $reader.Form[$reader.At-1] -ne 125){return Set-Fault $reader 'A new line or ; belongs here.'}
         if($null -eq $last){$first=$statement}else{$last.Next=$statement}
         $last=$statement
+        while($null -ne $last.Next){$last=$last.Next}
         $null=Skip-Lines $reader
     }
     return New-Here $reader $first $from
@@ -48460,6 +48556,11 @@ function Read-Contract{
     $reader.Objects=$false
     $reader.At=$reader.At+1
     if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A function name belongs here.'}
+    if($null -eq $reader.Program -and $reader.Form[$reader.At+1] -eq 58 -and $reader.Form[$reader.At+2] -eq 4){
+        # Every function here is one of the whole session.
+        [string]$scope=Get-Word $reader
+        if((Test-Word $scope 'global') -or (Test-Word $scope 'script') -or (Test-Word $scope 'local')){$reader.At=$reader.At+2}
+    }
     $node.Name=Get-Word $reader
     $reader.At=$reader.At+1
     # The parameters stand behind the name, or in param below.
@@ -52326,7 +52427,7 @@ function Add-List{
             if($null -eq $type){$type=$kind}
             if(-not (Test-SameType $type $kind) -or (Test-List $kind) -or (Test-Type $kind ([ScriptTypeReferenceKind]::NoReferent))){$type=New-ClrType 'object'}
         }
-        elseif((Test-List $kind) -and ($null -eq $draft.Shell.Boxes -or -not (Test-Object $type))){return Set-DraftFault $draft $item 'An array inside an array is not ready yet.'}
+        elseif((Test-List $kind) -and ($null -eq $draft.Shell.Boxes -or -not ((Test-Object $type) -or (Test-List $type)))){return Set-DraftFault $draft $item 'An array inside an array is not ready yet.'}
         $item.Type=$kind
         if($null -ne $draft.Shell.Boxes -and $node.Name -ceq 'at' -and $null -eq $node.First.Next -and (Test-Type $kind ([ScriptTypeReferenceKind]::NoReferent)) -and -not ($item.First.Form -ceq 'None')){
             # A call that gives nothing.
