@@ -46964,13 +46964,15 @@ function Read-RawList{
     param([ScriptReader]$reader,[int]$from,[int]$limit)
     [string]$text=$reader.Text
     [int]$i=$from
-    [int]$end=$from
+    # Behind the last value, and in front of what follows it.
+    [int[]]$end=[int[]]::new(1)
+    $end[0]=$from
     # Whether a value has to follow, since a comma stands in front.
     [bool]$open=$true
     while($i -lt $limit){
         [int]$c=[int]$text[$i]
         if($c -eq 32){$i=$i+1;continue}
-        if($c -eq 44){$open=$true;$i=$i+1;$end=$i;continue}
+        if($c -eq 44){$open=$true;$i=$i+1;$end[0]=$i;continue}
         if(-not $open -or ($c -ne 40 -and (Test-WordEnd $text $i $limit))){break}
         $open=$false
         while($i -lt $limit){
@@ -46987,12 +46989,13 @@ function Read-RawList{
                 $i=$i+1
             }
         }
-        $end=$i
+        $end[0]=$i
+        if($i -gt $limit){$end[0]=$limit}
     }
-    if($end -gt $limit){$end=$limit}
-    [ScriptNode]$raw=New-Node 'Text' $from ($end-$from)
-    $raw.Name=Get-Part $text $from ($end-$from)
-    $null=Set-Spot $reader $end
+    [int]$size=$end[0]-$from
+    [ScriptNode]$raw=New-Node 'Text' $from $size
+    $raw.Name=Get-Part $text $from $size
+    $null=Set-Spot $reader ($from+$size)
     return $raw
 }
 function Read-ProgramWord{
@@ -47163,12 +47166,12 @@ function Read-Turn{
     if($aim.Form -ceq 'None'){$aim=New-Word $call ''}
     if($which -eq 2){
         $null=Add-Detail $call 'Err' $aim
-        if($adds){$null=Add-Detail $call 'AddErr' $null}
+        if($adds){$null=Add-Detail $call 'BehindErr' $null}
         return 1
     }
     if($which -gt 2){return 1}
     $null=Add-Detail $call 'Out' $aim
-    if($adds){$null=Add-Detail $call 'Add' $null}
+    if($adds){$null=Add-Detail $call 'Behind' $null}
     if($which -lt 0){$null=Add-Detail $call 'Join' $null}
     return 1
 }
@@ -47410,7 +47413,7 @@ function Read-Turned{
         while($null -ne $argument){
             if($argument.Name -ceq 'Out'){$aim=$argument.First}
             if($argument.Name -ceq 'Err'){$errors=$argument.First}
-            if($argument.Name -ceq 'Add'){$adds=$true}
+            if($argument.Name -ceq 'Behind'){$adds=$true}
             $argument=$argument.Next
         }
         if($null -ne $errors){
@@ -55941,7 +55944,7 @@ end{
  else{$ScriptBlock.Invoke($ArgumentList)}
 }}'}
     if($name -eq 'Invoke-Expression'){return 'function Invoke-Expression{param([string]$Command). ([scriptblock]::Create($Command))}'}
-    if($name -eq 'Invoke-PscProgram'){return 'function Invoke-PscProgram{param([string]$Path,[object]$Items,[object]$Out,[object]$Err,[switch]$Add,[switch]$AddErr,[switch]$Join,[switch]$Piped,[switch]$Shown)
+    if($name -eq 'Invoke-PscProgram'){return 'function Invoke-PscProgram{param([string]$Path,[object]$Items,[object]$Out,[object]$Err,[switch]$Behind,[switch]$BehindErr,[switch]$Join,[switch]$Piped,[switch]$Shown)
 begin{$got=[System.Collections.Generic.List[object]]::new()}
 process{if($Piped){$got.Add($_)}}
 end{
@@ -55956,9 +55959,9 @@ end{
  }
  $pack.Add($given)
  $o=''take'';if($Shown){$o=''show''}
- if($null -ne $Out){if("$Out" -eq ''''){$o=''none''}elseif($Add){$o=''add ''+(Get-PscPath "$Out")}else{$o=''file ''+(Get-PscPath "$Out")}}
+ if($null -ne $Out){if("$Out" -eq ''''){$o=''none''}elseif($Behind){$o=''add ''+(Get-PscPath "$Out")}else{$o=''file ''+(Get-PscPath "$Out")}}
  $e=''show'';if($Join){$e=''join''}
- if($null -ne $Err){if("$Err" -eq ''''){$e=''none''}elseif($AddErr){$e=''add ''+(Get-PscPath "$Err")}else{$e=''file ''+(Get-PscPath "$Err")}}
+ if($null -ne $Err){if("$Err" -eq ''''){$e=''none''}elseif($BehindErr){$e=''add ''+(Get-PscPath "$Err")}else{$e=''file ''+(Get-PscPath "$Err")}}
  $pack.Add($o);$pack.Add($e)
  foreach($x in $Items){
   if($x -is [string]){
