@@ -37,8 +37,11 @@ class D3D12Context {
     hidden [IntPtr] $IidInitializer
     hidden [IntPtr] $IidBindingTable
 
-    D3D12Context([int] $adapterIndex) {
-        $this.Binder = [NativeBinder]::new()
+    D3D12Context([int] $adapterIndex) { $this.Open($adapterIndex, $null) }
+    D3D12Context([int] $adapterIndex, [NativeWatch] $watch) { $this.Open($adapterIndex, $watch) }      # sees every call from the first one on
+
+    hidden [void] Open([int] $adapterIndex, [NativeWatch] $watch) {
+        $this.Binder = [NativeBinder]::new(); $this.Binder.Watch = $watch
         $this.Arena = [NativeArena]::new()
         $this.IidResource = $this.Arena.Guid('696442be-a72e-4059-bc79-5b5c98040fad')
         $this.IidHeap = $this.Arena.Guid('8efb471d-616c-4f49-90f7-127bb763fa51')

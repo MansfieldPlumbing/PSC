@@ -1,7 +1,7 @@
 name: DirectML
 
 # The DirectML graph builder on Windows, with Microsoft's own DirectML and software renderer: every operator's answers against sums
-# done in PowerShell. Runs when these folders change, and by hand. The machine has no graphics card, so this says nothing about one.
+# done in PowerShell, then the measuring script on one operator and on joined graphs, for whether it runs and not for its times. Runs when these folders change, and by hand. The machine has no graphics card, so this says nothing about one.
 on:
   pull_request:
     paths: ['transfer/directml-graph/**', 'transfer/directml-map/**', 'transfer/directml-measure/**', '.github/workflows/directml.yml']
@@ -47,3 +47,13 @@ jobs:
           ./transfer/directml-graph/Test-DirectML.ps1 -Software 2>&1 | Tee-Object -Variable said
           if ($LASTEXITCODE) { throw "It ended with $LASTEXITCODE." }
           @('### DirectML on Windows', '```') + @($said | ForEach-Object { "$_" }) + '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: The measuring script
+        run: |
+          . ./transfer/directml-graph/DirectML.ps1
+          $software = ([D3D12Context]::Cards() | Where-Object { $_.IsSoftware() } | Select-Object -First 1).Index
+          ./transfer/directml-measure/Measure-DirectML.ps1 -AdapterIndex $software -Only joined,RELU -Rounds 3 -Clock 'a processor, no card' -SaveTo "$env:RUNNER_TEMP/measured.csv" 6>&1 | Tee-Object -Variable said
+          if ($LASTEXITCODE) { throw "It ended with $LASTEXITCODE." }
+          $rows = Import-Csv "$env:RUNNER_TEMP/measured.csv"; $bad = @($rows | Group-Object Test, Way | ForEach-Object { $_.Group[-1] } | Where-Object { $_.Status -ne 'ok' -or $_.Answers -like 'WRONG*' })
+          @('### The measuring script', '```') + @($said | ForEach-Object { "$_" }) + '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          if ($bad) { throw "Not right: $($bad.Test -join ', ')" }
