@@ -47935,14 +47935,7 @@ function Read-For{
     if((Get-Kind $reader) -ne 1){$node.First=Read-Assignment $reader}
     # In for($i=$j=0;...) only the last one belongs to the loop, the others come before it.
     [ScriptNode]$before=$null
-    [ScriptNode]$behind=$null
-    if($null -ne $node.First){
-        while($null -ne $node.First.Next){
-            if($null -eq $before){$before=$node.First}
-            $behind=$node.First
-            $node.First=$node.First.Next
-        }
-    }
+    if($null -ne $node.First){if($null -ne $node.First.Next){$before=$node.First;$node.First=Get-Last $before}}
     if(-not (Read-Mark $reader 1 'A ; belongs here.')){return $null}
     if((Get-Kind $reader) -ne 1){$node.Second=Read-Settled $reader $reader.From[$reader.At]}
     if(-not (Read-Mark $reader 1 'A ; belongs here.')){return $null}
@@ -47954,6 +47947,8 @@ function Read-For{
     $node.Fourth=Read-Block $reader
     $node=Complete-Node $reader $node
     if($null -eq $before -or $null -eq $node){return $node}
+    [ScriptNode]$behind=$before
+    while(-not [object]::ReferenceEquals($behind.Next,$node.First)){$behind=$behind.Next}
     $behind.Next=$node
     return $before
 }
@@ -75320,7 +75315,7 @@ function Get-ThroughCode{
     for([int]$i=0;$i -lt $count;$i++){
         [ScriptNode]$value=New-Node 'Variable' 0 0
         $value.Name='#value'+(Get-NumberText ([long]($i+1)))
-        $null=Add-Name $draft $value $site.Types[$i] ($i+2)
+        [int]$place=Add-Name $draft $value $site.Types[$i] ($i+2)
         $last=New-Argument $last $value
         if($null -eq $first){$first=$last}
     }
