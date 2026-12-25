@@ -49971,9 +49971,8 @@ function Read-Using{
     if(-not (Test-Word (Get-Word $reader) 'namespace')){$null=Set-Fault $reader 'Only using namespace and using module are ready here.';return $false}
     $reader.At=$reader.At+1
     [int]$from=$reader.From[$reader.At]
-    [int]$end=$from
-    while((Get-Kind $reader) -eq 4 -or (Get-Kind $reader) -eq 46){$end=$reader.From[$reader.At]+$reader.Size[$reader.At];$reader.At=$reader.At+1}
-    [string]$name=Get-Part $reader.Text $from ($end-$from)
+    while((Get-Kind $reader) -eq 4 -or (Get-Kind $reader) -eq 46){$reader.At=$reader.At+1}
+    [string]$name=Get-Part $reader.Text $from ($reader.From[$reader.At-1]+$reader.Size[$reader.At-1]-$from)
     [ScriptShell]$shell=$reader.Prompt
     [int]$count=0
     if($null -ne $shell.Using){$count=$shell.Using.Length}
@@ -77212,10 +77211,10 @@ function Add-RunCode{
     for([int]$i=0;$i -lt $count;$i++){
         [ScriptNode]$value=New-Node 'Variable' 0 0
         $value.Name='#v'+(Get-NumberText ([long]($i+1)))
-        $null=Add-Name $draft $value $site.Types[$i] ($i+2)
+        [int]$placed=Add-Name $draft $value $site.Types[$i] ($i+2)
         [string]$given=$site.Given[$i]
         [bool]$switch=$false
-        if($given.Length -ne 0){if([int]$given[0] -eq 33){$switch=$true;$given=Get-Part $given 1 ($given.Length-1)}}
+        if($placed -ge 0 -and $given.Length -ne 0){if([int]$given[0] -eq 33){$switch=$true;$given=Get-Part $given 1 ($given.Length-1)}}
         if($given -ceq '@'){
             $given=''
             if($room -le 0 -and $outer){
