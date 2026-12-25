@@ -46898,6 +46898,14 @@ function Read-Run{
     if($node.Second.Form -ceq 'Text'){$node.Form='Call';$node.Name=$node.Second.Name;$node.Second=$null;$node.Value=0L}
     return Read-Arguments $reader $node $false
 }
+function Find-File{
+    # The file that stands at this path, or nothing. A word without one is looked for along PATH.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[string]$path)
+    $shell.Sought=$path
+    if((Invoke-Opener $shell (-6)) -eq 1){return $shell.Sought}
+    return ''
+}
 function Find-InPath{
     # Where a program of this name stands, along PATH, or nothing.
     [OutputType([string])]
@@ -46938,9 +46946,7 @@ function Find-Program{
             if((Test-Word (Get-Part $reader.Text $reader.From[$i] 8) 'function') -and (Get-Part $reader.Text $reader.From[$i+1] $reader.Size[$i+1]) -eq $name){return ''}
         }
     }
-    # The environment is read once and stays.
-    if($null -eq [ScriptLoose]::Environ){$shell.Stay=1}
-    return Find-InPath $name
+    return Find-File $shell $name
 }
 function Test-WordEnd{
     # Whether a value of a program ends in front of this character.
@@ -47380,9 +47386,11 @@ function Read-Outside{
     if($first.Form -ceq 'Text'){
         $file=$first.Name
         if([int]$file[0] -eq 1){$file=Get-Part $file 1 ($file.Length-1);$first.Name=$file}
-        if([int]$file[0] -eq 126){$file=(Get-Environ 'HOME')+(Get-Part $file 1 ($file.Length-1))}
+
         if($file.Length -gt 4){if((Get-Part $file ($file.Length-4) 4) -eq '.ps1'){$reader.At=$at;return $null}}
-        if(-not [IO.File]::Exists($file)){return Set-Fault $reader ('There is no program '+$file+'.')}
+        [string]$there=Find-File $reader.Prompt $file
+        if($there.Length -eq 0){return Set-Fault $reader ('There is no program '+$file+'.')}
+        $file=$there
     }
     return Read-Program $reader $file $first $reader.Spot $piped
 }
@@ -59851,11 +59859,8 @@ function New-Outside{
     [OutputType([ScriptNode])]
     param([ScriptShell]$shell,[ScriptNode]$node)
     if(-not $shell.Core -or $null -eq $shell.Boxes){return $null}
-    [string]$path=''
-    for([int]$i=0;$i -lt $node.Name.Length;$i++){if([int]$node.Name[$i] -eq 47){$path=$node.Name}}
-    if($path.Length -eq 0){$path=Find-InPath $node.Name;$shell.Stay=1}
+    [string]$path=Find-File $shell $node.Name
     if($path.Length -eq 0){return $null}
-    if(-not [IO.File]::Exists($path)){return $null}
     [ScriptNode]$call=New-Node 'Call' $node.From $node.Size
     $call.Name='Invoke-PscProgram'
     $call.First=New-Argument $null (New-Word $node $path)
@@ -74096,6 +74101,20 @@ function Invoke-FarService{
         }
         $shell.RaisePlace=(Get-Raiser $shell)+1
         if($shell.ErrorPlace -ne 0 -and $shell.RaisePlace -ne 0){$answer[0]=1L}
+        return 1
+    }
+    if($ask[0] -eq -6L){
+        # See Find-File. The environment is read once and stays.
+        $shell.Stay=1
+        [string]$file=$shell.Sought
+        [bool]$apart=$false
+        for([int]$i=0;$i -lt $file.Length;$i++){if([int]$file[$i] -eq 47){$apart=$true}}
+        if(-not $apart){$file=Find-InPath $file}
+        elseif([int]$file[0] -eq 126){$file=(Get-Environ 'HOME')+(Get-Part $file 1 ($file.Length-1))}
+        if($file.Length -eq 0){return 0}
+        if(-not [IO.File]::Exists($file)){return 0}
+        $shell.Sought=$file
+        $answer[0]=1L
         return 1
     }
     if($ask[0] -eq -2L){
