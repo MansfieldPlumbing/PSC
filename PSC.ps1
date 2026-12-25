@@ -68428,7 +68428,7 @@ function Get-RuntimeAsks{
         'Q:RuntimeMethodHandle_ConstructInstantiation','Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType','Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField','T:get_HasTypeEquivalence','Q:ThreadNative_GetApartmentState','Q:ThreadNative_CheckForPendingInterrupt','Q:GetEnvironmentStringsW','Q:FreeEnvironmentStringsW')
+        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField','T:get_HasTypeEquivalence','Q:ThreadNative_GetApartmentState','Q:ThreadNative_GetOSHandle','Q:ThreadNative_CheckForPendingInterrupt','Q:GetEnvironmentStringsW','Q:FreeEnvironmentStringsW')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -71258,6 +71258,15 @@ function Get-SignatureAnswer{
             if([ScriptLoose]::Environ.ContainsKey($titles[$i])){$all=$all+$titles[$i]+'='+[ScriptLoose]::Environ[$titles[$i]]+$zero}
         }
         return (Get-TextPlace $shell ($all+$zero))+16L
+    }
+    if($name -ceq 'Q:ThreadNative_GetOSHandle'){
+        # One of its own for whoever asks, who closes it: DuplicateHandle(here, handle, here, where to, 0, 0, the same rights).
+        [long[]]$copy=[long[]]::new(1)
+        [long[]]$hands=[long[]]::new(7)
+        $hands[0]=-1L;$hands[1]=Read-PscNativeLong ($a[0]+16L);$hands[2]=-1L;$hands[3]=(Get-Place $shell $copy)+16L;$hands[6]=2L
+        if($hands[1] -eq 0L){$hands[1]=-2L}
+        $null=Invoke-Wide 'DuplicateHandle' $hands
+        return $copy[0]
     }
     # Nobody interrupts a thread here.
     if($name -ceq 'Q:ThreadNative_CheckForPendingInterrupt'){return 0L}
@@ -74591,6 +74600,8 @@ function Start-Thread{
         $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $threads.Run $all
         $shell.Used=$threads.Run+(($all.Length+63) -shr 6 -shl 6)
         $threads.Room=[long[]]::new(16)
+        if($shell.OnWindows){$threads.Creating=Find-WindowsCode 'kernel32.dll' 'CreateThread'}
+        else{
         [string[]]$names=[string[]]@('pthread_attr_init','pthread_attr_setstacksize','pthread_attr_setdetachstate','pthread_create')
         [long]$holder=Find-Library $class.From 'libc.so.6'
         [long[]]$found=[long[]]::new(4)
@@ -74607,6 +74618,7 @@ function Start-Thread{
         $null=Invoke-Asked $foreign.Calling $found[1] $about 8388608L 0L 0L 0L 0L
         $null=Invoke-Asked $foreign.Calling $found[2] $about 1L 0L 0L 0L 0L
         $threads.Creating=$found[3]
+        }
     }
     # What was made before belongs to all from here on.
     $shell.Stay=1
@@ -74615,6 +74627,13 @@ function Start-Thread{
     [long]$state=(Read-PscNativeLong ($room+32768L)) -band 4L
     $null=Write-PscNativeLong ($room+32768L) $state
     [long]$here=(Get-Place $shell $threads.Room)+16L
+    if($shell.OnWindows){
+        # Eight megabytes of addresses for its stack, which is what 65536 says about the number.
+        [long]$handle=Invoke-Asked $foreign.Calling $threads.Creating 0L 8388608L ($shell.Space+[long]$threads.Start) $room 65536L ($here+120L)
+        if($handle -eq 0L){$threads.Words[7]=$threads.Words[7]-1L;return 11L}
+        $null=Write-PscNativeLong ($room+32784L) $handle
+        return 0L
+    }
     [long]$said=Invoke-Asked $foreign.Calling $threads.Creating ($here+120L) $here ($shell.Space+[long]$threads.Start) $room 0L 0L
     if($said -ne 0L){$threads.Words[7]=$threads.Words[7]-1L}
     return $said
@@ -74639,6 +74658,7 @@ function Invoke-ThreadService{
         }
         else{$text=Get-Reason $answer[1]}
         [Console]::WriteLine('Unhandled exception. '+$text)
+        if($shell.OnWindows){$null=Invoke-Outer 'ExitProcess' 3762504530L 0L 0L 0L 0L 0L}
         $null=Invoke-Asked ([ScriptLoose]::Foreign.Asking) 231L 134L 0L 0L 0L 0L 0L
     }
     [long]$state=(Read-PscNativeLong ($room+32768L)) -bor 16L
@@ -75266,10 +75286,10 @@ function New-Threads{
 function New-ThreadRoom{
     # Where one thread keeps what is its own while another one runs, and behind that its state as .NET counts it: 4 for one that does
     # not keep the program alive, 8 before it starts, and 16 behind its end. The word behind that is not 0
-    # while the thread runs code of a library that others need not wait for.
+    # while the thread runs code of a library that others need not wait for. The last word is the handle that Windows has for it.
     [OutputType([long])]
     param([ScriptShell]$shell)
-    return (Get-Place $shell ([long[]]::new(4098)))+16L
+    return (Get-Place $shell ([long[]]::new(4099)))+16L
 }
 function Get-PieceCode{
     # The bytes of a few steps that will stand at this place. They may jump among themselves and call other pieces.
@@ -75314,6 +75334,21 @@ function Add-Unhold{
     $null=Add-Step $draft 'pop' 5 0 0L 0 0
     return Add-Step $draft 'ret' 0 0 0L 0 0
 }
+function Add-Shelter{
+    # Registers that functions of Windows change and Linux leaves alone go onto the stack, or come back.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[bool]$back)
+    if(-not $back){
+        foreach($register in 8,9,10,11){$null=Add-Step $draft 'push' $register 0 0L 0 0}
+        $null=Add-Step $draft 'sub-rsp32' 0 0 48L 0 0
+        for([int]$i=0;$i -lt 6;$i++){$null=Add-Step $draft 'storesd-stack' 0 $i ([long](8*$i)) 0 0}
+        return 1
+    }
+    for([int]$i=0;$i -lt 6;$i++){$null=Add-Step $draft 'loadsd-stack' $i 0 ([long](8*$i)) 0 0}
+    $null=Add-Step $draft 'add-rsp32' 0 0 48L 0 0
+    foreach($register in 11,10,9,8){$null=Add-Step $draft 'pop' $register 0 0L 0 0}
+    return 1
+}
 function Get-LeavePiece{
     # The next one in line may run. All registers but r11 stay as they are.
     [OutputType([ScriptDraft])]
@@ -75328,12 +75363,21 @@ function Get-LeavePiece{
     $null=Add-Memory $draft 'load64-base' 1 11 0
     $null=Add-Step $draft 'cmp64' 1 0 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $none
-    # futex(place, wake those of this process, all of them)
-    $null=Add-Step $draft 'mov64' 7 11 0L 0 0
-    $null=Add-Step $draft 'add64-imm8' 7 0 8L 0 0
-    $null=Add-Step $draft 'movimm32' 6 0 129L 0 0
-    $null=Add-Step $draft 'movimm32' 2 0 2147483647L 0 0
-    $null=Add-System $draft 202
+    if($shell.OnWindows){
+        $null=Add-Shelter $draft $false
+        $null=Add-Step $draft 'mov64' 1 11 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 1 0 8L 0 0
+        $null=Add-Aligned32 $draft (Find-WindowsCode 'kernelbase.dll' 'WakeByAddressAll')
+        $null=Add-Shelter $draft $true
+    }
+    else{
+        # futex(place, wake those of this process, all of them)
+        $null=Add-Step $draft 'mov64' 7 11 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 7 0 8L 0 0
+        $null=Add-Step $draft 'movimm32' 6 0 129L 0 0
+        $null=Add-Step $draft 'movimm32' 2 0 2147483647L 0 0
+        $null=Add-System $draft 202
+    }
     $null=Add-Step $draft 'label' 0 0 0L 4 $none
     foreach($register in 7,6,2,1,0){$null=Add-Step $draft 'pop' $register 0 0L 0 0}
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
@@ -75349,6 +75393,11 @@ function Get-EnterPiece{
     [int]$turn=New-Label $draft
     [int]$same=New-Label $draft
     foreach($register in 0,1,2,6,7,8,9,10){$null=Add-Step $draft 'push' $register 0 0L 0 0}
+    if($shell.OnWindows){
+        # What went wrong last, which waiting changes and whoever comes back from Windows asks for next.
+        $null=Add-Step $draft 'load64-gs' 0 0 104L 0 0
+        $null=Add-Step $draft 'push' 0 0 0L 0 0
+    }
     $null=Add-Constant $draft 9 $threads.WordsAt
     $null=Add-Step $draft 'movimm32' 8 0 1L 0 0
     $null=Add-Memory $draft 'xadd64-base' 8 9 0
@@ -75356,18 +75405,40 @@ function Get-EnterPiece{
     $null=Add-Memory $draft 'load64-base' 2 9 8
     $null=Add-Step $draft 'cmp64' 2 8 0L 0 0
     $null=Add-Step $draft 'jz' 0 0 0L 5 $turn
-    # futex(place, wait as long as this number stands there, but no more than five milliseconds)
-    $null=Add-Constant $draft 0 5000000L
-    $null=Add-Step $draft 'push' 0 0 0L 0 0
-    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
-    $null=Add-Step $draft 'push' 0 0 0L 0 0
-    $null=Add-Step $draft 'mov64' 7 9 0L 0 0
-    $null=Add-Step $draft 'add64-imm8' 7 0 8L 0 0
-    $null=Add-Step $draft 'movimm32' 6 0 128L 0 0
-    $null=Add-Step $draft 'mov32' 2 2 0L 0 0
-    $null=Add-Step $draft 'mov64' 10 4 0L 0 0
-    $null=Add-System $draft 202
-    $null=Add-Step $draft 'add64-imm8' 4 0 16L 0 0
+    if($shell.OnWindows){
+        # WaitOnAddress(place, what stands there, four bytes of it, five milliseconds)
+        $null=Add-Step $draft 'push' 2 0 0L 0 0
+        $null=Add-Step $draft 'mov64' 2 4 0L 0 0
+        $null=Add-Shelter $draft $false
+        $null=Add-Step $draft 'mov64' 1 9 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 1 0 8L 0 0
+        $null=Add-Step $draft 'movimm32' 8 0 4L 0 0
+        $null=Add-Step $draft 'movimm32' 9 0 5L 0 0
+        $null=Add-Aligned32 $draft (Find-WindowsCode 'kernelbase.dll' 'WaitOnAddress')
+        $null=Add-Shelter $draft $true
+        $null=Add-Step $draft 'pop' 2 0 0L 0 0
+        # 0 says that the time is over, for which Linux says -110.
+        [int]$came=New-Label $draft
+        $null=Add-Step $draft 'mov32' 0 0 0L 0 0
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $came
+        $null=Add-Step $draft 'movimm64s' 0 0 (-110L) 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $came
+    }
+    else{
+        # futex(place, wait as long as this number stands there, but no more than five milliseconds)
+        $null=Add-Constant $draft 0 5000000L
+        $null=Add-Step $draft 'push' 0 0 0L 0 0
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Add-Step $draft 'push' 0 0 0L 0 0
+        $null=Add-Step $draft 'mov64' 7 9 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 7 0 8L 0 0
+        $null=Add-Step $draft 'movimm32' 6 0 128L 0 0
+        $null=Add-Step $draft 'mov32' 2 2 0L 0 0
+        $null=Add-Step $draft 'mov64' 10 4 0L 0 0
+        $null=Add-System $draft 202
+        $null=Add-Step $draft 'add64-imm8' 4 0 16L 0 0
+    }
     if($threads.Flag -ne 0L){
         # That was too long. Whoever runs now sees it at the next round of a loop.
         $null=Add-Step $draft 'add64-imm8' 0 0 110L 0 0
@@ -75406,6 +75477,13 @@ function Get-EnterPiece{
     $null=Add-Memory $draft 'load64-base' 0 1 0
     $null=Add-Memory $draft 'store64-base' 0 9 40
     $null=Add-Step $draft 'label' 0 0 0L 4 $same
+    if($shell.OnWindows){
+        # Four bytes, 104 behind the start of what Windows keeps about a thread.
+        $null=Add-Step $draft 'pop' 2 0 0L 0 0
+        $null=Add-Step $draft 'load64-gs' 0 0 48L 0 0
+        $null=Add-Constant $draft 1 22L
+        $null=Add-Step $draft 'store32-element' 0 2 0L 0 0
+    }
     foreach($register in 10,9,8,7,6,2,1,0){$null=Add-Step $draft 'pop' $register 0 0L 0 0}
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
@@ -75440,6 +75518,63 @@ function Get-TurnPiece{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Add-WindowsListen{
+    # A console says itself when there is something to read. A pipe is looked at every five milliseconds, and a file always has it.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    [int]$again=New-Label $draft
+    [int]$out=New-Label $draft
+    [int]$screen=New-Label $draft
+    $null=Add-Step $draft 'push' 3 0 0L 0 0
+    $null=Add-Step $draft 'push' 3 0 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 1 0 (-10L) 0 0
+    $null=Add-Aligned32 $draft (Find-WindowsCode 'kernel32.dll' 'GetStdHandle')
+    $null=Add-Step $draft 'mov64' 3 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 1 3 0L 0 0
+    $null=Add-Aligned32 $draft (Find-WindowsCode 'kernel32.dll' 'GetFileType')
+    $null=Add-Step $draft 'movimm32' 1 0 2L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $screen
+    $null=Add-Step $draft 'movimm32' 1 0 3L 0 0
+    $null=Add-Step $draft 'cmp64' 0 1 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $out
+    $null=Add-Step $draft 'label' 0 0 0L 4 $again
+    # PeekNamedPipe(handle, 0, 0, 0, how much there is, 0). The last two stand on the stack, so rsp has to be right here.
+    $null=Add-Step $draft 'mov64' 1 3 0L 0 0
+    $null=Add-Step $draft 'xor32' 2 2 0L 0 0
+    $null=Add-Step $draft 'xor32' 8 8 0L 0 0
+    $null=Add-Step $draft 'xor32' 9 9 0L 0 0
+    $null=Add-Step $draft 'store64-stack' 2 2 0L 0 0
+    $null=Add-Step $draft 'mov64' 11 4 0L 0 0
+    $null=Add-Step $draft 'push' 5 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 5 4 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 0 0 (-16L) 0 0
+    $null=Add-Step $draft 'and64' 4 0 0L 0 0
+    $null=Add-Step $draft 'push' 2 0 0L 0 0
+    $null=Add-Step $draft 'push' 11 0 0L 0 0
+    $null=Add-Step $draft 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Constant $draft 0 (Find-WindowsCode 'kernel32.dll' 'PeekNamedPipe')
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 4 5 0L 0 0
+    $null=Add-Step $draft 'pop' 5 0 0L 0 0
+    # Nobody writes any more, which reading says.
+    $null=Add-Step $draft 'mov32' 0 0 0L 0 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $out
+    $null=Add-Step $draft 'load64-stack' 0 0 0L 0 0
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $out
+    $null=Add-Step $draft 'movimm32' 1 0 5L 0 0
+    $null=Add-Aligned32 $draft (Find-WindowsCode 'kernel32.dll' 'Sleep')
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $again
+    $null=Add-Step $draft 'label' 0 0 0L 4 $screen
+    $null=Add-Step $draft 'mov64' 1 3 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 2 0 (-1L) 0 0
+    $null=Add-Aligned32 $draft (Find-WindowsCode 'kernel32.dll' 'WaitForSingleObject')
+    $null=Add-Step $draft 'label' 0 0 0L 4 $out
+    $null=Add-Step $draft 'pop' 3 0 0L 0 0
+    return Add-Step $draft 'pop' 3 0 0L 0 0
+}
 function Get-ListenPiece{
     # Others run until there is something to read.
     [OutputType([ScriptDraft])]
@@ -75448,13 +75583,16 @@ function Get-ListenPiece{
     [ScriptDraft]$draft=New-Draft $shell $false
     $null=Add-Hold $draft
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
-    # poll(standard input may be read, 1, for ever)
-    $null=Add-Constant $draft 0 4294967296L
-    $null=Add-Step $draft 'push' 0 0 0L 0 0
-    $null=Add-Step $draft 'mov64' 7 4 0L 0 0
-    $null=Add-Step $draft 'movimm32' 6 0 1L 0 0
-    $null=Add-Step $draft 'movimm64s' 2 0 (-1L) 0 0
-    $null=Add-System $draft 7
+    if($shell.OnWindows){$null=Add-WindowsListen $draft}
+    else{
+        # poll(standard input may be read, 1, for ever)
+        $null=Add-Constant $draft 0 4294967296L
+        $null=Add-Step $draft 'push' 0 0 0L 0 0
+        $null=Add-Step $draft 'mov64' 7 4 0L 0 0
+        $null=Add-Step $draft 'movimm32' 6 0 1L 0 0
+        $null=Add-Step $draft 'movimm64s' 2 0 (-1L) 0 0
+        $null=Add-System $draft 7
+    }
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
     $null=Add-Unhold $draft
     return $draft
@@ -75472,6 +75610,13 @@ function Get-AsidePiece{
     $null=Add-Step $draft 'push' 1 0 0L 0 0
     $null=Add-Memory $draft 'load64-base' 1 11 8
     $null=Add-Step $draft 'push' 1 0 0L 0 0
+    if($shell.OnWindows){
+        # Windows knows where the stack of a thread ends, how far it has grown and where its room begins.
+        foreach($word in 8,16,5240){
+            $null=Add-Step $draft 'load64-gs' 1 0 ([long]$word) 0 0
+            $null=Add-Step $draft 'push' 1 0 0L 0 0
+        }
+    }
     $null=Add-Constant $draft 9 $threads.WordsAt
     $null=Add-Constant $draft 1 $threads.Arena
     $null=Add-Step $draft 'xor32' 2 2 0L 0 0
@@ -75483,6 +75628,13 @@ function Get-AsidePiece{
     $null=Add-Step $draft 'mov64' 2 4 0L 0 0
     $null=Add-Memory $draft 'store64-base' 2 0 0
     $null=Add-Step $draft 'mov64' 4 1 0L 0 0
+    if($shell.OnWindows){
+        $null=Add-Step $draft 'load64-gs' 2 0 48L 0 0
+        foreach($word in 5240,16,8){
+            $null=Add-Step $draft 'pop' 1 0 0L 0 0
+            $null=Add-Memory $draft 'store64-base' 1 2 $word
+        }
+    }
     $null=Add-Constant $draft 11 $threads.OwnAt
     $null=Add-Step $draft 'pop' 1 0 0L 0 0
     $null=Add-Memory $draft 'store64-base' 1 11 8
@@ -75491,6 +75643,18 @@ function Get-AsidePiece{
     foreach($register in 15,14,13,12,5,3){$null=Add-Step $draft 'pop' $register 0 0L 0 0}
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
+}
+function New-WindowsStack{
+    # Eight megabytes of addresses and a page. The page and the last 64 KB below it are there, and a page that Windows watches lies
+    # below those: whoever touches it gets the next one, as on the stack of a thread.
+    [OutputType([long])]
+    param()
+    [long]$from=Invoke-Outer 'VirtualAlloc' 0L 8392704L 8192L 4L 0L 0L
+    if($from -eq 0L){return 0L}
+    [long]$place=$from+8388608L
+    if((Invoke-Outer 'VirtualAlloc' ($place-65536L) 69632L 4096L 4L 0L 0L) -eq 0L){return 0L}
+    if((Invoke-Outer 'VirtualAlloc' ($place-69632L) 4096L 4096L 260L 0L 0L) -eq 0L){return 0L}
+    return $from
 }
 function New-Aside{
     # A stack for one method of .NET at a time that may wait, first in the row of those that nobody uses. Right above it stand, from
@@ -75505,8 +75669,10 @@ function New-Aside{
     $null=Get-MainThread $shell
     if($threads.Runner -eq 0){$threads.Runner=Get-AsideRunner $shell}
     # mmap(anywhere, eight megabytes and a page, read and write, private, anonymous and not counted before it is used, -1, 0)
-    [long]$place=Invoke-Asked $foreign.Asking 9L 0L 8392704L 3L 16418L (-1L) 0L
-    if($place -lt 0L){return $place}
+    [long]$place=0L
+    if($shell.OnWindows){$place=New-WindowsStack}
+    else{$place=Invoke-Asked $foreign.Asking 9L 0L 8392704L 3L 16418L (-1L) 0L}
+    if($place -le 0L){return $place-1L}
     $place=$place+8388608L
     [ScriptTaken]$class=Find-MadeCore $shell 'System.Runtime.CompilerServices.Continuation' $null
     [ScriptDefinition]$definition=Get-Definition $shell $class.Definition.Type
@@ -75527,6 +75693,12 @@ function New-Aside{
     $null=Write-PscNativeLong ($place-136L) ($place-80L-6291456L)
     $null=Write-PscNativeLong ($place-144L) ($place-80L)
     $null=Write-PscNativeLong $place ($place-160L)
+    if($shell.OnWindows){
+        $null=Write-PscNativeLong ($place-184L) ($place-8388608L)
+        $null=Write-PscNativeLong ($place-176L) ($place-65536L)
+        $null=Write-PscNativeLong ($place-168L) $place
+        $null=Write-PscNativeLong $place ($place-184L)
+    }
     $null=Write-PscNativeLong ($place+32L) $known
     $null=Write-PscNativeLong ($place+8L) $threads.Words[8]
     $threads.Words[8]=$place
@@ -76251,13 +76423,21 @@ function Get-StartPiece{
     param([ScriptShell]$shell)
     [ScriptThreads]$threads=[ScriptLoose]::Threads
     [ScriptDraft]$draft=New-Draft $shell $false
+    # Windows hands it over in rcx.
+    if($shell.OnWindows){$null=Add-Step $draft 'mov64' 7 1 0L 0 0}
     foreach($register in 3,5,12,13,14,15){$null=Add-Step $draft 'push' $register 0 0L 0 0}
     $null=Add-Step $draft 'mov64' 5 4 0L 0 0
     $null=Add-Step $draft 'push' 7 0 0L 0 0
-    # arch_prctl(gs is where this thread is kept)
-    $null=Add-Step $draft 'mov64' 6 7 0L 0 0
-    $null=Add-Step $draft 'movimm32' 7 0 4097L 0 0
-    $null=Add-System $draft 158
+    if($shell.OnWindows){
+        $null=Add-Step $draft 'load64-gs' 1 0 48L 0 0
+        $null=Add-Memory $draft 'store64-base' 7 1 40
+    }
+    else{
+        # arch_prctl(gs is where this thread is kept)
+        $null=Add-Step $draft 'mov64' 6 7 0L 0 0
+        $null=Add-Step $draft 'movimm32' 7 0 4097L 0 0
+        $null=Add-System $draft 158
+    }
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
     $null=Add-Step $draft 'xor32' 0 0 0L 0 0
     $null=Add-Step $draft 'push' 0 0 0L 0 0
@@ -76308,10 +76488,18 @@ function Get-BeginPiece{
     $null=Add-Hold $draft
     $null=Add-Step $draft 'push' 2 0 0L 0 0
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
-    $null=Add-Step $draft 'xor32' 7 7 0L 0 0
-    $null=Add-Step $draft 'xor32' 6 6 0L 0 0
-    $null=Add-Step $draft 'movimm32' 2 0 1L 0 0
-    $null=Add-System $draft 7
+    if($shell.OnWindows){
+        $null=Add-Shelter $draft $false
+        $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+        $null=Add-Aligned32 $draft (Find-WindowsCode 'kernel32.dll' 'Sleep')
+        $null=Add-Shelter $draft $true
+    }
+    else{
+        $null=Add-Step $draft 'xor32' 7 7 0L 0 0
+        $null=Add-Step $draft 'xor32' 6 6 0L 0 0
+        $null=Add-Step $draft 'movimm32' 2 0 1L 0 0
+        $null=Add-System $draft 7
+    }
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
     $null=Add-Step $draft 'pop' 2 0 0L 0 0
     $null=Add-Step $draft 'mov64' 4 5 0L 0 0
@@ -76327,31 +76515,54 @@ function Get-BeginPiece{
     return $draft
 }
 function Open-WindowsThreads{
-    # On Windows one thread runs, so nobody lets go and nobody waits. Locks and the way to functions of Windows are the same as elsewhere.
+    # The same pieces as on Linux, with functions of Windows where those ask Linux.
     [OutputType([ScriptThreads])]
     param([ScriptShell]$shell,[ScriptThreads]$threads)
-    [ScriptDraft]$back=New-Draft $shell $false
-    $null=Add-Step $back 'ret' 0 0 0L 0 0
-    [int]$none=Add-Piece $shell $back
-    $threads.Leave=$none;$threads.Enter=$none;$threads.Turn=$none;$threads.Listen=$none
+    # What stands behind r15 and at the start of the stack. Windows keeps 40 bytes behind gs free for the program: where this thread
+    # is kept. See Get-DoorPiece.
+    [ScriptDraft]$ask=New-Draft $shell $false
+    $null=Add-Memory $ask 'store64-base' 15 6 16
+    $null=Add-Constant $ask 0 ([long](Get-ProgramRoom))
+    $null=Add-Step $ask 'add64' 0 14 0L 0 0
+    $null=Add-Memory $ask 'load64-base' 0 0 0
+    $null=Add-Memory $ask 'store64-base' 0 6 24
+    $null=Add-Constant $ask 0 $threads.Own[5]
+    $null=Add-Step $ask 'load64-gs' 1 0 48L 0 0
+    $null=Add-Memory $ask 'store64-base' 0 1 40
+    # VirtualAlloc(536870912, one page, reserved and committed, read and write)
+    $null=Add-Step $ask 'push' 6 0 0L 0 0
+    $null=Add-Step $ask 'movimm32' 1 0 536870912L 0 0
+    $null=Add-Step $ask 'movimm32' 2 0 4096L 0 0
+    $null=Add-Step $ask 'movimm32' 8 0 12288L 0 0
+    $null=Add-Step $ask 'movimm32' 9 0 4L 0 0
+    $null=Add-Aligned32 $ask (Find-WindowsCode 'kernel32.dll' 'VirtualAlloc')
+    $null=Add-Step $ask 'pop' 6 0 0L 0 0
+    $null=Add-Memory $ask 'store64-base' 0 6 32
+    $null=Add-Step $ask 'ret' 0 0 0L 0 0
+    [long[]]$found=[long[]]::new(3)
+    $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $ask)) $found $found
+    $threads.Arena=$found[0];$threads.Failed=$found[1]
+    if($found[2] -eq 536870912L){$threads.Flag=$found[2]}
+    # On pages of their own, as Open-Threads says.
+    $shell.Used=(($shell.Used+4095) -shr 12) -shl 12
+    $threads.Leave=Add-LabeledPiece $shell (Get-LeavePiece $shell)
+    $threads.Enter=Add-LabeledPiece $shell (Get-EnterPiece $shell)
+    $threads.Turn=Add-LabeledPiece $shell (Get-TurnPiece $shell)
+    $threads.Listen=Add-LabeledPiece $shell (Get-ListenPiece $shell)
+    $threads.Start=Add-LabeledPiece $shell (Get-StartPiece $shell)
     $threads.Head=Add-LabeledPiece $shell (Get-HeadPiece $shell)
     $threads.Again=Add-LabeledPiece $shell (Get-AgainPiece $shell)
     $threads.Begin=Add-LabeledPiece $shell (Get-BeginPiece $shell)
+    $threads.Aside=Add-LabeledPiece $shell (Get-AsidePiece $shell)
     [int[]]$ways=[int[]]::new(32)
     for([int]$i=0;$i -lt 16;$i++){
         $ways[$i]=Add-LabeledPiece $shell (Get-WindowsCrossing $shell $i)
         $ways[$i+16]=$ways[$i]
     }
+    $shell.Used=(($shell.Used+4095) -shr 12) -shl 12
     $threads.Ways=$ways
-    # Windows keeps 40 bytes behind gs free for the program: where this thread is kept. See Get-DoorPiece.
-    [ScriptDraft]$ask=New-Draft $shell $false
-    $null=Add-Constant $ask 0 $threads.Own[5]
-    $null=Add-Step $ask 'load64-gs' 1 0 48L 0 0
-    $null=Add-Memory $ask 'store64-base' 0 1 40
-    $null=Add-Step $ask 'ret' 0 0 0L 0 0
-    [long[]]$found=[long[]]::new(1)
-    $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $ask)) $found $found
     $shell.Stay=1
+    if($null -ne [ScriptLoose]::Low){[ScriptLoose]::Low[1]=$threads.WordsAt+40L}
     $null=Set-Floor
     return $threads
 }
@@ -76433,6 +76644,7 @@ function Add-Opener{
     $shell.Functions=$functions;$shell.Definitions=$definitions
     # The clock of Linux counts billionths, and that of Windows never does.
     $shell.OnWindows=(Get-PscNativeClockRate) -ne 1000000000L
+    [ScriptLoose]::Shell=$shell
     $null=New-Threads $shell
     $null=Open-Threads $shell
     [ScriptLoose]::LastError=[ScriptLoose]::Threads.OwnAt+16L
@@ -77881,6 +78093,7 @@ function Get-WindowsCrossing{
     param([ScriptShell]$shell,[int]$pairs)
     [ScriptThreads]$threads=[ScriptLoose]::Threads
     [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$many=New-Label $draft
     $null=Add-Hold $draft
     $null=Add-Step $draft 'movimm64s' 11 0 (-16L) 0 0
     $null=Add-Step $draft 'and64' 4 11 0L 0 0
@@ -77892,8 +78105,23 @@ function Get-WindowsCrossing{
     $null=Add-Constant $draft 11 $threads.OwnAt
     $null=Add-Memory $draft 'store64-base' 15 11 48
     $null=Add-Memory $draft 'store64-base' 14 11 56
+    $null=Add-Constant $draft 11 $threads.WordsAt
+    $null=Add-Memory $draft 'load64-base' 11 11 16
     $null=Add-Step $draft 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Step $draft 'test64' 11 11 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $many
     $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Unhold $draft
+    # As Get-CrossingPiece has it.
+    $null=Add-Step $draft 'label' 0 0 0L 4 $many
+    $null=Add-Memory $draft 'load64-base' 11 5 (-8)
+    $null=Add-Memory $draft 'store64-base' 5 11 32776
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
+    $null=Add-Memory $draft 'load64-base' 11 5 (-8)
+    $null=Add-Step $draft 'xor32' 2 2 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 2 11 32776
     $null=Add-Unhold $draft
     return $draft
 }
