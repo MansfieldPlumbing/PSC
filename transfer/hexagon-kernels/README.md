@@ -24,6 +24,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`; others' ways in techniques.md section 8 |
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
+| How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
 | How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1); a matrix step with `[MatrixUnit]::Call` |
@@ -70,7 +71,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
-- LLVM 18's V73 assembler accepts every packet, 4,669 in 49 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
+- LLVM 18's V73 assembler accepts every packet, 4,742 in 53 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
 - Packets are from PSC with all four groups of its planner (`HexagonPacketOptions.Groups` = 15) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
 
 ### Tensor order
@@ -130,6 +131,20 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 - **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
 
 `MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. **It was not compared with Qualcomm's simulator or a phone**, and scales outside the ones that Kokoroku uses are an untested reading.
+
+## Many calls as one program
+
+A model is a few hundred thousand calls of a few dozen kernels. V73 runs four vector threads, one matrix unit and copies side by side, and deciding who does what while it runs costs time and locks. [Programs.ps1](Programs.ps1) decides ahead of time.
+
+1. Write each call as a `ProgramCall`: the unit it needs, its arguments, **the bytes it reads and writes**, and what it costs in any unit. A kernel's comment says which bytes; include its record and what it uses as scratch.
+2. `[ProgramPlan]::Create` finds which calls must keep their order, and gives each thread a list of its own. Whoever is free takes the earliest call that can start, and none further ahead than a limit that you give, so that places in VTCM aren't asked for too early.
+3. `Encode` writes the lists, 32 bytes an entry. `[ProgramKernels]::Walk` goes through one on the chip. It takes no lock: `Tell` writes how far a thread is, `Wait` looks at that number. A wait that an earlier one already covers is left out.
+
+At the end of a run all threads wait for each other, so the same lists can run again. Starting the threads, their stacks and their right to the vector or matrix unit are the caller's.
+
+- **In the test**, 200 random calls over 24 tensors on six threads leave the same bytes as one thread, twice over, and 50 random orders that the waits allow never run a call before what it needs. With some waits taken out, both checks fail.
+- **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** No phone has run it.
+- **Split long vector calls** into a few of 2,000 packets or more. Four threads can't share one call, and the unsplit model came out 1.7 times slower by the costs.
 
 ## A dilated convolution in tiles
 

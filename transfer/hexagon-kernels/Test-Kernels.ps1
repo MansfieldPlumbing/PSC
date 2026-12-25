@@ -12,7 +12,7 @@ foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
     if(!(Test-Path -LiteralPath "$folder/$faculty.dll")){ $null=New-Item -ItemType Directory -Force -Path $folder; $null=& (Get-Process -Id $PID).Path -NoProfile -File $Psc -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder; if($LASTEXITCODE){ throw "PSC did not build $faculty." } }
     $library=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
 }
-foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit'){ . (Join-Path $PSScriptRoot "$part.ps1") }
+foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs'){ . (Join-Path $PSScriptRoot "$part.ps1") }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
 # Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps.
@@ -86,7 +86,7 @@ $has=Get-Command $Qemu -CommandType Application -ErrorAction Ignore; $has=[bool]
 if(!$has){
     foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
         [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),
-        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'))){ $null=Get-Code $steps }
+        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
     Write-Warning "$Qemu is not here. Every kernel makes legal words, but whether they are right was NOT checked."; exit 2
 }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
@@ -259,5 +259,38 @@ $run=Invoke-Kernel ([MatrixKernels]::LiveTables('live')) @($sums,[byte[]]::new(3
 $record=$ratio.Clone();(New-Bytes 16 @(@(0,2),@(4,8192),@(8,4096),@(12,2048))).CopyTo($record,0);$run=Invoke-Kernel ([MatrixKernels]::JoinPlanes('join',$true)) @($planes,[byte[]]::new(4096),$record);$y=ConvertFrom-Tiles $run.Data[1] 64 32;$signal=0;$noise=0
 for([int]$r=0;$r -lt 64;$r++){ for([int]$o=0;$o -lt 32;$o++){ [double]$e=0;for([int]$i=0;$i -lt 96;$i++){ $e+=$x[$r,$i]*$z[$i,$o] };$e*=$share[$o]/2147483648/16384;$signal+=$e*$e;$noise+=($y[$r,$o]-$e)*($y[$r,$o]-$e) } };Write-Result 'a product of two live tensors' $signal $noise 55 $run 32 'vector of the join'
 '     its column tables: {0} packets for 32 outputs' -f $laid.Packets
+}
+# --- Many calls as one program: 200 random calls over 24 tensors, for the matrix unit's thread, four vector threads and one for copies, against the same calls one after the other, twice over.
+function Invoke-Program([ProgramPlan]$Plan,[byte[]]$Given){
+    [int]$threads=$Plan.Lists.Length;[long]$base=0x101000;[long]$data=0x1000080;$labels=$null;[byte[]]$image=$null
+    foreach($pass in 0,1){                                                       # the first pass only finds where the routines are
+        $s=[StepList]::new('all');$s.Enter();$s.I('addi',16,0,0)
+        for([int]$t=1;$t -lt $threads;$t++){ $s.Imm(0,0x50F00);$s.Imm(1,$data+53376+4096*($t+1)-64);foreach($r in 2..5){ $s.Imm($r,0) };$s.Imm(6,220);$s.Steps.Add(@{Op='trap0';i=1});$s.Imm(7,0);$s.R3('eq',0,0,7);$s.Steps.Add(@{Op='jump-p';u=0;Label="all_thread$t"}) }   # Linux's clone
+        $s.I('addi',0,16,0);$s.Imm(14,$base+$labels.walk);$s.Steps.Add(@{Op='callr';s=14});$s.Leave()
+        for([int]$t=1;$t -lt $threads;$t++){ $s.Label("thread$t");$s.I('addi',0,16,128*$t);$s.Imm(14,$base+$labels.walk);$s.Steps.Add(@{Op='callr';s=14});$s.Imm(0,0);$s.Imm(6,93);$s.Steps.Add(@{Op='trap0';i=1}) }
+        $parts=[Collections.Generic.List[hashtable]]::new($s.Steps);foreach($one in @{walk=[ProgramKernels]::Walk('walk')},@{tell=[ProgramKernels]::Tell('tell')},@{wait=[ProgramKernels]::Wait('wait',[hashtable[]]@(@{Op='lo';x=6;i=124},@{Op='hi';x=6;i=0},@{Op='trap0';i=1}))},@{add=[VectorKernels]::ScaleAdd('add')},@{copy=[ProgramKernels]::CopyVectors('copy')}){ foreach($n in $one.Keys){ $parts.Add(@{Op='label';Name=$n});$parts.AddRange([hashtable[]]$one[$n]) } }
+        $list=$packets::Group($catalog,$step::FromTables($catalog,[object[]]$parts.ToArray()),$option::Create(4,15,$true));$labels=$layoutOf::Create($catalog,$list).Labels
+    }
+    foreach($c in $Plan.Calls){ $c.Routine=$c.Unit -eq 'Copy' ? $labels.copy : $labels.add };$lists=$Plan.Encode($labels.wait,$labels.tell);[long]$at=$Given.Length;$all=[byte[]]::new($Given.Length+($lists|Measure-Object Length -Sum).Sum);$Given.CopyTo($all,0)
+    for([int]$t=0;$t -lt $threads;$t++){ $lists[$t].CopyTo($all,$at);(New-Bytes 24 @(@(0,[uint32]($data+$at)),@(4,$Plan.Lists[$t].Count),@(8,[uint32]($data+768)),@(12,[uint32]$base),@(16,2),@(20,$Plan.Turn))).CopyTo($all,128*$t);$at+=$lists[$t].Length }
+    $words=@(,@(0,0))+@(foreach($m in @(1,4224),@(2,28800),@(3,1664),@(7,896)){ ,@((4*$m[0]),[uint32]($data+$m[1])) });# The memories: 1 and 2 twelve tensors each, 3 four records for ScaleAdd, 7 the progress.
+    (New-Bytes 32 $words).CopyTo($all,768)
+    Invoke-Kernel $parts.ToArray() @(,$all)
+}
+& {
+$given=[byte[]]::new(77952);for([int]$n=2112;$n -lt 26688;$n++){ [BitConverter]::GetBytes([uint16]($random.Next(-9000,9000)+32768)).CopyTo($given,2*$n) }
+foreach($q in 0..3){ (New-Bytes 12 @(@(0,1),@(4,1),@(8,14))).CopyTo($given,1664+640*$q);foreach($c in 0..31){ [int]$at=1664+640*$q+128+4*$c;[int16]$u=$random.Next(5000,12000);[int16]$v=$random.Next(-12000,-5000);foreach($half in 0,2){ [BitConverter]::GetBytes($u).CopyTo($given,$at+$half);[BitConverter]::GetBytes($v).CopyTo($given,$at+128+$half) };[BitConverter]::GetBytes($random.Next(-9000000,9000000)).CopyTo($given,$at+256) } }
+$calls=[ProgramCall[]]@(foreach($n in 1..200){ [int]$kind=$random.Next(10);[long]$x=2048*$random.Next(12);[long]$z=2048*$random.Next(12);[long]$y=2048*$random.Next(12);[int]$m=1+$random.Next(2);[long]$r=640*$random.Next(4)
+    if($kind -lt 3){ [ProgramCall]::new('Copy',0,((3-$m),$m,0),($y,$x,16),@([ProgramSpan]::new($m,$x,2048)),@([ProgramSpan]::new(3-$m,$y,2048)),$random.Next(50,150)) }
+    else{ [ProgramCall]::new(($kind -lt 5 ? 'Matrix' : 'Vector'),0,($m,1,3,1),($x,$z,$r,$y),@([ProgramSpan]::new($m,$x,2048),[ProgramSpan]::new(1,$z,2048),[ProgramSpan]::new(3,$r,640)),@([ProgramSpan]::new(1,$y,2048)),$random.Next(100,400)) } })
+$plan=[ProgramPlan]::Create($calls,4,100);$line=[ProgramPlan]::new();$line.Calls=$calls;$line.Turn=201;$line.Lists=@(,[Collections.Generic.List[ProgramEntry]]@(foreach($n in 0..199){ [ProgramEntry]::new('Call',$n,$n+1) }))
+# Any order that the waits allow must keep every call behind the ones that it needs: 50 random ones.
+[int]$wrong=0;foreach($try in 1..50){ $next=[int[]]::new(6);$told=[int[]]::new(6);$ran=[bool[]]::new(200);[int]$left=($plan.Lists|Measure-Object Count -Sum).Sum
+    while($left){ $can=@(foreach($t in 0..5){ if($next[$t] -lt $plan.Lists[$t].Count){ $e=$plan.Lists[$t][$next[$t]];if($e.Kind -ne 'Wait' -or $told[$e.Of] -ge $e.Count){ $t } } });if(!$can.Count){ $wrong+=$left;break }
+        [int]$t=$can[$random.Next($can.Count)];$e=$plan.Lists[$t][$next[$t]++];$left--;if($e.Kind -eq 'Tell'){ $told[$t]=$e.Count }elseif($e.Kind -eq 'Call'){ foreach($j in $plan.Before[$e.Of]){ if(!$ran[$j]){ $wrong++ } };$ran[$e.Of]=$true } } }
+$alone=Invoke-Program $line $given;$run=Invoke-Program $plan $given;[int]$differ=0;[int]$same=0;for([int]$n=4224;$n -lt 53376;$n++){ if($run.Data[0][$n] -ne $alone.Data[0][$n]){ $differ++ };if($alone.Data[0][$n] -eq $given[$n]){ $same++ } }
+Write-Worst 'calls that ran before what they need' $wrong 0 $alone 400 'call';Write-Worst 'a program of six threads' $differ 0 $alone 400 'call'
+if($same -gt 24576){ $script:failed++;'FAIL the program changed too little to tell' }
+'     {0} calls, {1} waits; {2:0.0} times as fast as one thread by the costs' -f $calls.Length,$plan.Waits,(($calls|Measure-Object Cost -Sum).Sum/[Linq.Enumerable]::Max($plan.End))
 }
 if($script:failed){ throw "$($script:failed) kernels are not exact enough." }
