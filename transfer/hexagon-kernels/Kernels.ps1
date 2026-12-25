@@ -400,4 +400,40 @@ class VectorKernels {
         $k.Store('vstore',0,3,0); foreach($r in 0,1,3){ $k.I('addi',$r,$r,128) }; $k.Op('endloop0'); $k.I('addi',11,11,512); $k.Op('endloop1'); $k.Until(4,'tile')
         $k.Op('return'); return $k.Steps.ToArray()
     }
+    # ---- Snake ----
+    #   snake(x) = x + sin(a x)^2 / a, with an a for each channel. With the phase counted in turns, P = a x / pi, that is pi / a (P + sin(pi P)^2 / pi):
+    #   the fraction of P is the sine's argument, so P may be many turns. The sine is an odd polynomial of five terms on a half turn,
+    #   and its square comes from a product of 32 bits, so that small turns keep their figures.
+    # r0 = x, r1 = y (may be r0), r2 = record: 0 tiles, 4 blocks, 8 Bits - 16, 12 29 - Bits; 128 + 256 b: K then S, int32 for each channel (SnakeNumbers)
+    #   Bits: of the 32 of P, how many come after the point, 17 to 28. 28 leaves 8 turns each way and is the most exact, above all where a is small.
+    static [int[]] SnakeNumbers([double]$A,[double]$StepIn,[double]$StepOut,[int]$Bits){
+        [double]$k=$A*$StepIn/[Math]::PI*[Math]::Pow(2,$Bits+15); [double]$s=[Math]::PI/($A*$StepOut)*[Math]::Pow(2,31-$Bits)
+        if([Math]::Abs($k) -ge 2147483647 -or [Math]::Abs($s) -ge 2147483647){ throw 'The turns of one step of x, or the steps of y in one turn, do not fit. Try other Bits, or a larger step of y.' }
+        return [int[]]@([Math]::Round($k),[Math]::Round($s))
+    }
+    static [hashtable[]] Snake([string]$Name){
+        $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Imm(6,20861L*65537); $k.R2('vsplat',22,6)       # 2^16 / pi
+        [double]$c=1; for([int]$n=0;$n -lt 5;$n++){ [int]$p=2*$n+1; $c=1; for([int]$i=2;$i -le $p;$i++){ $c*=$i }; [int]$h=[Math]::Round([Math]::Pow(-1,$n)*[Math]::Pow([Math]::PI/2,$p)/$c*16384); $k.Imm(6,([long]($h -band 65535))*65537); $k.R2('vsplat',23+$n,6) }
+        $k.Load('load',4,2,0); $k.Load('load',5,2,4); $k.Load('load',7,2,8); $k.Load('load',8,2,12); $k.Imm(9,4)
+        $k.Label('tile'); $k.I('addi',10,2,128); $k.Loop(1,5,'block'); $k.Load('vload',30,10,0); $k.Load('vload',29,10,128); $k.I('addi',10,10,256); $k.Loop(0,9,'four')
+        $bank=@(@(0,1,8,9,10),@(2,3,11,12,13),@(4,5,14,15,16),@(6,7,17,18,19)); $all={ param([scriptblock]$Do) for([int]$q=0;$q -lt 4;$q++){ $a,$d,$b,$cc,$e=$bank[$q]; & $Do $q $a $d $b $cc $e } }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.Load('vload',$a,0,128*$q) }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vxor',$a,$a,31); $k.R3('vshuffe-h',$b,$a,$a); $k.R3('vmpyo-w-h-rnd',$b,30,$b); $k.R3('vmpyo-w-h-rnd',$c,30,$a) }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('phase-pack',$a,$c,$b) }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-h-rnd-sat',$d,$a,$a); $k.R3('vmpy-h-rnd-sat',$e,27,$d); $k.R3('vadd-h',$e,$e,26) }
+        foreach($n in 25,24,23){ & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-h-rnd-sat',$e,$e,$d); $k.R3('vadd-h',$e,$e,$n) } }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-h-rnd-sat',$e,$e,$a); $k.R3('vmpy-h-rnd-sat',$d,$e,22) }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-ww-h-h',$a,$e,$d) }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vasr-w-acc',$b,$a,8); $k.R3('vasr-w-acc',$c,$d,8) }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.Multiply($a,$b,29); $k.Multiply($d,$c,29) }
+        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vsat-h-w',$a,$d,$a); $k.R3('vxor',$a,$a,31); $k.Store('vstore',$a,1,128*$q) }
+        $k.I('addi',0,0,512); $k.I('addi',1,1,512); $k.Op('endloop0'); $k.Op('endloop1'); $k.Until(4,'tile'); $k.Op('return'); return $k.Steps.ToArray()
+    }
+    # ---- Leaky ReLU ----   y = max(x, slope x), slope from 0 to 1.      r0 = x, r1 = y (may be r0), r2 = record: 0 blocks of 2,048 bytes, 4 slope, Q15
+    static [hashtable[]] LeakyRelu([string]$Name){
+        $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',6,2,4); $k.R2('vsplat-h',30,6); $k.Load('load',3,2,0); $k.I('asl-i',3,3,2); $k.Loop(0,3,'four')
+        foreach($q in 0..3){ $k.Load('vload',$q,0,128*$q) }; foreach($q in 0..3){ $k.R3('vxor',$q,$q,31); $k.R3('vmpy-h-rnd-sat',4+$q,$q,30) }
+        foreach($q in 0..3){ $k.R3('vmax-h',$q,$q,4+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,1,128*$q) }
+        $k.I('addi',0,0,512); $k.I('addi',1,1,512); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
+    }
 }

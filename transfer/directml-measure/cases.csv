@@ -1,0 +1,56 @@
+Op,Kind,Type,Role,Holds,In,Strides,Out,Settings,Count,Macs,Model
+1,ELEMENT_WISE_IDENTITY,1,InputTensor,d,1x384x1x1344,516096x1x516096x384,1x384x1x1344,,1,0,Demucs
+1,ELEMENT_WISE_IDENTITY,2,InputTensor,d,1x8x4096x40,1310720x40x320x1,1x8x4096x40,,20,0,StableDiffusion
+1,ELEMENT_WISE_IDENTITY,1,InputTensor,d,12x336x64x64,1376256x1x336x21504,12x336x64x64,,1,0,Demucs
+4,ELEMENT_WISE_ADD,2,ATensor BTensor,dw,1x1x77x768 1x1x77x768, 0x0x0x1,1x1x77x768,,60,0,StableDiffusion
+4,ELEMENT_WISE_ADD,1,ATensor BTensor,dd,1x1x2688x384 1x1x2688x384, ,1x1x2688x384,,10,0,Demucs
+4,ELEMENT_WISE_ADD,2,ATensor BTensor,dw,1x128x512x512 1x128x512x512, 0x1x0x0,1x128x512x512,,10,0,StableDiffusion
+4,ELEMENT_WISE_ADD,2,ATensor BTensor,dw,1x256x512x512 1x256x512x512, 0x1x0x0,1x256x512x512,,1,0,StableDiffusion
+10,ELEMENT_WISE_DIVIDE,1,ATensor BTensor,dd,1x768x1x1344 1x768x1x1344, 1x0x1x0,1x768x1x1344,,4,0,Demucs
+10,ELEMENT_WISE_DIVIDE,1,ATensor BTensor,dd,1x96x512x336 1x96x512x336, 512x0x1x0,1x96x512x336,,4,0,Demucs
+24,ELEMENT_WISE_MULTIPLY,2,ATensor BTensor,dw,1x1920x32x32 1x1920x32x32, 0x1x0x0,1x1920x32x32,,1,0,StableDiffusion
+24,ELEMENT_WISE_MULTIPLY,2,ATensor BTensor,dw,1x512x64x64 1x512x64x64, 0x1x0x0,1x512x64x64,,21,0,StableDiffusion
+24,ELEMENT_WISE_MULTIPLY,2,ATensor BTensor,dw,1x128x512x512 1x128x512x512, 0x1x0x0,1x128x512x512,,10,0,StableDiffusion
+24,ELEMENT_WISE_MULTIPLY,2,ATensor BTensor,dw,1x256x512x512 1x256x512x512, 0x1x0x0,1x256x512x512,,1,0,StableDiffusion
+29,ELEMENT_WISE_SQRT,1,InputTensor,d,1x1x8x1,,1x1x8x1,"ScaleBias=1,1E-05",8,0,Demucs
+29,ELEMENT_WISE_SQRT,1,InputTensor,d,1x1x512x1,,1x1x512x1,"ScaleBias=1,1E-05",8,0,Demucs
+30,ELEMENT_WISE_SUBTRACT,1,ATensor BTensor,dd,1x1x2688x384 1x1x2688x384, 1x1x0x0,1x1x2688x384,,5,0,Demucs
+30,ELEMENT_WISE_SUBTRACT,1,ATensor BTensor,dd,1x96x512x336 1x96x512x336, 512x0x1x0,1x96x512x336,,4,0,Demucs
+40,ACTIVATION_LINEAR,1,InputTensor,d,1x192x1x5375,,1x192x1x5375,Alpha=0.5;Beta=0.5,2,0,Demucs
+40,ACTIVATION_LINEAR,2,InputTensor,d,1x1x4096x1280,,1x1x4096x1280,Alpha=0.5;Beta=0.5,5,0,StableDiffusion
+40,ACTIVATION_LINEAR,1,InputTensor,d,1x48x512x336,,1x48x512x336,Alpha=0.5;Beta=0.5,2,0,Demucs
+44,ACTIVATION_RELU,2,InputTensor,d,1x64x256x256,,1x64x256x256,,18,0,StableDiffusion
+44,ACTIVATION_RELU,2,InputTensor,d,1x64x512x512,,1x64x512x512,,6,0,StableDiffusion
+47,ACTIVATION_SIGMOID,2,InputTensor,d,1x1920x32x32,,1x1920x32x32,,1,0,StableDiffusion
+47,ACTIVATION_SIGMOID,2,InputTensor,d,1x128x512x512,,1x128x512x512,,10,0,StableDiffusion
+47,ACTIVATION_SIGMOID,2,InputTensor,d,1x256x512x512,,1x256x512x512,,1,0,StableDiffusion
+48,ACTIVATION_SOFTMAX,2,InputTensor,d,1x1x32768x77,,1x1x32768x77,,5,0,StableDiffusion
+48,ACTIVATION_SOFTMAX,1,InputTensor,d,1x1x21504x2688,,1x1x21504x2688,,3,0,Demucs
+51,ACTIVATION_TANH,2,InputTensor,d,1x4x64x64,,1x4x64x64,,1,0,StableDiffusion
+53,CONVOLUTION,1,InputTensor FilterTensor BiasTensor,dww,1x192x32x336 384x192x1x1 1x384x1x1,  ,1x384x32x336,"Mode=1;Direction=0;DimensionCount=2;Strides=1,1;Dilations=1,1;StartPadding=0,0;EndPadding=0,0;OutputPadding=0,0;GroupCount=1",1,792723456,Demucs
+53,CONVOLUTION,2,InputTensor FilterTensor BiasTensor,dww,1x512x64x64 512x512x1x1 1x512x1x1,  ,1x512x64x64,"Mode=1;Direction=0;DimensionCount=2;Strides=1,1;Dilations=1,1;StartPadding=0,0;EndPadding=0,0;OutputPadding=0,0;GroupCount=1",8,1073741824,StableDiffusion
+53,CONVOLUTION,2,InputTensor FilterTensor BiasTensor,dww,1x512x64x64 512x512x3x3 1x512x1x1,  ,1x512x64x64,"Mode=1;Direction=0;DimensionCount=2;Strides=1,1;Dilations=1,1;StartPadding=1,1;EndPadding=1,1;OutputPadding=0,0;GroupCount=1",18,9663676416,StableDiffusion
+53,CONVOLUTION,2,InputTensor FilterTensor BiasTensor,dww,1x128x256x256 256x128x3x3 1x256x1x1,  ,1x256x256x256,"Mode=1;Direction=0;DimensionCount=2;Strides=1,1;Dilations=1,1;StartPadding=1,1;EndPadding=1,1;OutputPadding=0,0;GroupCount=1",1,19327352832,StableDiffusion
+54,GEMM,2,ATensor BTensor,dw,1x1x4096x320 1x1x320x320, ,1x1x4096x320,TransA=0;TransB=1;Alpha=1;Beta=0,30,419430400,StableDiffusion
+54,GEMM,2,ATensor BTensor,dw,1x1x4096x320 1x1x2560x320, ,1x1x4096x2560,TransA=0;TransB=1;Alpha=1;Beta=0,5,3355443200,StableDiffusion
+54,GEMM,2,ATensor BTensor,dd,1x1x4096x512 1x1x4096x512, ,1x1x4096x4096,TransA=0;TransB=1;Alpha=0.04419417;Beta=0,2,8589934592,StableDiffusion
+55,REDUCE,1,InputTensor,d,1x48x1x1344,,1x48x1x1,Function=2;AxisCount=1;Axes=3,8,0,Demucs
+55,REDUCE,1,InputTensor,d,1x96x512x336,,1x96x512x1,Function=2;AxisCount=1;Axes=3,8,0,Demucs
+60,SLICE,1,InputTensor,d,1x1x12x347136,,1x1x12x343980,"DimensionCount=4;Offsets=0,0,0,1536;Sizes=1,1,12,343980;Strides=1,1,1,1",1,0,Demucs
+60,SLICE,1,InputTensor,d,1x12x336x4096,,1x12x336x1024,"DimensionCount=4;Offsets=0,0,0,0;Sizes=1,12,336,1024;Strides=1,1,1,1",1,0,Demucs
+62,SPLIT,1,InputTensor,d,1x384x32x336,,1x192x32x336 1x192x32x336,OutputCount=2;Axis=1,6,0,Demucs
+62,SPLIT,1,InputTensor,d,1x96x512x336,,1x48x512x336 1x48x512x336,OutputCount=2;Axis=1,6,0,Demucs
+62,SPLIT,1,InputTensor,d,1x4032x64x128,,1x4032x64x64 1x4032x64x64,OutputCount=2;Axis=3,1,0,Demucs
+63,JOIN,2,InputTensors[0] InputTensors[1],dd,1x1280x32x32 1x640x32x32, ,1x1920x32x32,InputCount=2;Axis=1,1,0,StableDiffusion
+63,JOIN,1,InputTensors[0] InputTensors[1],dd,1x4032x64x64 1x4032x64x64, ,1x4032x128x64,InputCount=2;Axis=2,1,0,Demucs
+64,PADDING,1,InputTensor,d,1x12x336x1024,,1x12x339x1024,"PaddingMode=0;PaddingValue=0;DimensionCount=4;StartPadding=0,0,0,0;EndPadding=0,0,3,0",1,0,Demucs
+64,PADDING,1,InputTensor,d,1x12x336x1024,,1x12x339x1024,"PaddingMode=0;PaddingValue=0;DimensionCount=4;StartPadding=0,0,1,0;EndPadding=0,0,2,0",1,0,Demucs
+66,UPSAMPLE_2D,2,InputTensor,d,1x64x128x128,,1x64x256x256,"ScaleSize=2,2;InterpolationMode=0",1,0,StableDiffusion
+66,UPSAMPLE_2D,2,InputTensor,d,1x256x256x256,,1x256x512x512,"ScaleSize=2,2;InterpolationMode=0",1,0,StableDiffusion
+67,GATHER,2,InputTensor IndicesTensor,wd,1x1x49408x768 1x1x1x77, ,1x1x77x768,Axis=2;IndexDimensions=1,1,0,StableDiffusion
+81,ELEMENT_WISE_ERF,1,InputTensor,d,1x384x8x336,,1x384x8x336,"ScaleBias=0.70710677,0",1,0,Demucs
+81,ELEMENT_WISE_ERF,2,InputTensor,d,1x1x4096x1280,,1x1x4096x1280,"ScaleBias=0.70710677,0",5,0,StableDiffusion
+81,ELEMENT_WISE_ERF,1,InputTensor,d,1x48x512x336,,1x48x512x336,"ScaleBias=0.70710677,0",2,0,Demucs
+115,MEAN_VARIANCE_NORMALIZATION1,2,InputTensor,d,1x32x30x1024,,1x32x30x1024,"AxisCount=2;Axes=2,3;NormalizeVariance=1;Epsilon=1E-05",1,0,StableDiffusion
+115,MEAN_VARIANCE_NORMALIZATION1,2,InputTensor,d,1x32x4x262144,,1x32x4x262144,"AxisCount=2;Axes=2,3;NormalizeVariance=1;Epsilon=1E-06",10,0,StableDiffusion
+115,MEAN_VARIANCE_NORMALIZATION1,2,InputTensor,d,1x32x8x262144,,1x32x8x262144,"AxisCount=2;Axes=2,3;NormalizeVariance=1;Epsilon=1E-06",1,0,StableDiffusion
