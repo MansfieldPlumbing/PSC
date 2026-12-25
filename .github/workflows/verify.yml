@@ -2185,11 +2185,11 @@ jobs:
           G 'a'
           G
           function H($x,$y=2){$x}
-          function Cat([string]$a,$b){$a+$b}
-          Cat 'x' 5
-          Cat 'x' 2.5
-          Cat 5 5
-          Cat 'x'
+          function Glue([string]$a,$b){$a+$b}
+          Glue 'x' 5
+          Glue 'x' 2.5
+          Glue 5 5
+          Glue 'x'
           function Max2($a,$b){if($a -gt $b){$a}else{$b}}
           Max2 3 9
           Max2 2.5 1
@@ -7265,6 +7265,12 @@ jobs:
           }
           foreach ($name in 'Core1', 'Core2', 'Threads', 'Waits', 'Grids', 'Picks') { Copy-Item "net/$name.dll" net/sys }
           Copy-Item net/*.dll net/cor
+          # What the sessions read on Linux stands here too.
+          foreach ($name in 'passwd', 'group', 'hostname') { $null = New-Item -Force "/etc/$name" -Value "root:x:0`nuser:x:1`n" }
+          $null = New-Item -ItemType Directory -Force /tmp
+          # The runspace writes numbers without the habits of a country, so PowerShell does the same here. 25.6 % and an
+          # infinity sign in en-US are still to come.
+          $env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = '1'
           $failed = @(); $lines = 0
           foreach ($name in 'everyday', 'syntax', 'commands', 'files', 'errors', 'untyped', 'totals', 'enums', 'classes', 'blocks', 'pipes', 'statements', 'numbers', 'words', 'dynamic', 'members', 'core') {
               Remove-Item /tmp/pt -Recurse -Force -ErrorAction Ignore
