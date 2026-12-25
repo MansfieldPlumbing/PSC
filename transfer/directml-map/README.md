@@ -24,17 +24,19 @@ The kept graphs are Stable Diffusion 1.5 (six graphs, 2,010 calls) and Demucs v4
 
 | Target | Model | Calls | Ready | Once the half-built kernels are done | To write |
 |---|---|---:|---:|---:|---:|
-| Hexagon V73, 8 or 4 MB | Stable Diffusion | 2,010 | 2,009 | 2,009 | 1 |
+| Hexagon V73, 8 or 4 MB | Stable Diffusion | 2,010 | 2,010 | 2,010 | 0 |
 | Hexagon V73, 8 or 4 MB | Demucs | 1,551 | 1,551 | 1,551 | 0 |
-| SPIR-V | Stable Diffusion | 2,010 | 302 | 302 | 1,708 |
-| SPIR-V | Demucs | 1,551 | 75 | 75 | 1,476 |
+| SPIR-V | Stable Diffusion | 2,010 | 2,010 | 2,010 | 0 |
+| SPIR-V | Demucs | 1,551 | 1,551 | 1,551 | 0 |
 | DirectX 12, shaders of our own | Stable Diffusion | 2,010 | 302 | 1,080 | 930 |
 | DirectX 12, shaders of our own | Demucs | 1,551 | 75 | 793 | 758 |
-| Adreno 740, no Vulkan | both | 3,561 | 0 | 0 | 3,561 |
+| Adreno 740, no Vulkan | both | 3,561 | 0 | 3,561 | 0 |
 
-"Ready" is calls that need no work, calls whose kernels passed a check in the simulator or on a CPU, and calls whose kernels a repository records as running on real hardware. For Hexagon that is 261, 2,458 and 841.
+"Ready" is calls that need no work, calls whose kernels passed a check in the simulator or on a CPU, and calls whose kernels a repository records as running on real hardware. For Hexagon that is 261, 2,459 and 841. For SPIR-V all 3,561 passed a check on a processor, and none has run on a GPU.
 
-One kernel is left to write for Hexagon: `cpu-gather`, which picks the rows of Stable Diffusion's word table. The matrix unit's part of `matrix-taps` and `live-weights` was checked on a stand-in, not on Qualcomm's simulator or a phone.
+**An Adreno with Vulkan is the `spirv` target,** and has every call. `adreno-740` is the road without Vulkan. There the shaders exist as the chip's own code, because Mesa's compiler for it takes all of them, but nothing hands that code to the driver yet. So its calls count as half built.
+
+The matrix unit's part of `matrix-taps` and `live-weights` was checked on a stand-in, not on Qualcomm's simulator or a phone.
 
 On Windows any call can stay with DirectML. The DirectX 12 rows are for replacing it where a shader of our own is faster. A graphics driver may also have kernels of its own, called meta commands, that DirectML uses by itself. They are not in the tables, because which ones exist has to be asked on each card.
 

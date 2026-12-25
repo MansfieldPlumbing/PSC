@@ -4,7 +4,7 @@ name: DirectML
 # done in PowerShell, then the measuring script on one operator and on joined graphs, for whether it runs and not for its times. Runs when these folders change, and by hand. The machine has no graphics card, so this says nothing about one.
 on:
   pull_request:
-    paths: ['transfer/directml-graph/**', 'transfer/directml-map/**', 'transfer/directml-measure/**', '.github/workflows/directml.yml']
+    paths: ['transfer/directml-graph/**', 'transfer/directml-map/**', 'transfer/directml-measure/**', 'transfer/spirv-kernels/**', '.github/workflows/directml.yml']
   workflow_dispatch:
 
 permissions:
@@ -57,3 +57,33 @@ jobs:
           $rows = Import-Csv "$env:RUNNER_TEMP/measured.csv"; $bad = @($rows | Group-Object Test, Way | ForEach-Object { $_.Group[-1] } | Where-Object { $_.Status -ne 'ok' -or $_.Answers -like 'WRONG*' })
           @('### The measuring script', '```') + @($said | ForEach-Object { "$_" }) + '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
           if ($bad) { throw "Not right: $($bad.Test -join ', ')" }
+
+  vulkan:
+    name: SPIR-V on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Get the pinned PowerShell, a Vulkan without a card, and Khronos' checker
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $archive = Join-Path $env:RUNNER_TEMP 'pwsh.tar.gz'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/powershell-$env:POWERSHELL-linux-x64.tar.gz" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine 'a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb') { throw 'The PowerShell download has the wrong hash.' }
+          $null = New-Item -ItemType Directory $folder; tar -xzf $archive -C $folder; chmod +x "$folder/pwsh"
+          $folder | Out-File $env:GITHUB_PATH -Append
+          sudo apt-get update -q; sudo apt-get install -y -q mesa-vulkan-drivers libvulkan1 spirv-tools
+          if ($LASTEXITCODE) { throw 'apt did not install Vulkan.' }
+
+      - name: The shaders
+        run: |
+          foreach ($test in './transfer/directml-graph/Test-DirectML.ps1 -Vulkan', './transfer/spirv-kernels/Test-Kernels.ps1') {
+              $file, $switch = $test.Split(' '); $given = @{}; if ($switch) { $given[$switch.TrimStart('-')] = $true }
+              & $file @given 2>&1 | Tee-Object -Variable said
+              if ($LASTEXITCODE) { throw "$test ended with $LASTEXITCODE." }
+              @("### $test", '```') + @($said | ForEach-Object { "$_" }) + '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          }

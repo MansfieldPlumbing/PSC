@@ -241,15 +241,15 @@ class SpirvKernels {
         }
         throw [ArgumentException]::new("There is no function '$Name'.")
     }
+    # 'plain' reads tensors that lie in order. It saves three divisions a number, and a GPU has no instruction for those: on Adreno a shader of 250 instructions becomes one of 50.
     hidden static [void] Binary([SpirvCode]$c,[SpirvKernel]$k){
-        $c.Buffer(0,$k.In,$false); $c.Buffer(1,$k.In,$false); $c.Buffer(2,$k.Out,$true); $at=$c.Each(); $in=$c.If($c.Less($at,$c.Pushes('Count'))); $axes=[SpirvKernels]::Axes($c,$at)
-        $a=$c.Read(0,[SpirvKernels]::Along($c,$axes,'A')); $b=$c.Read(1,[SpirvKernels]::Along($c,$axes,'B'))
-        $y=switch($k.Does){ 'add' { $c.Add($a,$b) } 'subtract' { $c.Subtract($a,$b) } 'multiply' { $c.Multiply($a,$b) } 'divide' { $c.Divide($a,$b) } 'least' { $c.Least($a,$b) } 'most' { $c.Most($a,$b) } }
+        $c.Buffer(0,$k.In,$false); $c.Buffer(1,$k.In,$false); $c.Buffer(2,$k.Out,$true); $at=$c.Each(); $in=$c.If($c.Less($at,$c.Pushes('Count'))); $first=$at; $second=$at; if(!$k.Does.EndsWith(' plain')){ $axes=[SpirvKernels]::Axes($c,$at); $first=[SpirvKernels]::Along($c,$axes,'A'); $second=[SpirvKernels]::Along($c,$axes,'B') }
+        $a=$c.Read(0,$first); $b=$c.Read(1,$second); $y=switch($k.Does.Split(' ')[0]){ 'add' { $c.Add($a,$b) } 'subtract' { $c.Subtract($a,$b) } 'multiply' { $c.Multiply($a,$b) } 'divide' { $c.Divide($a,$b) } 'least' { $c.Least($a,$b) } 'most' { $c.Most($a,$b) } }
         $c.Write(2,$at,$y); $c.EndIf($in)
     }
     hidden static [void] Unary([SpirvCode]$c,[SpirvKernel]$k){
-        $c.Buffer(0,$k.In,$false); $c.Buffer(1,$k.Out,$true); $at=$c.Each(); $in=$c.If($c.Less($at,$c.Pushes('Count'))); $x=$c.Read(0,[SpirvKernels]::Along($c,[SpirvKernels]::Axes($c,$at),'X'))
-        $c.Write(1,$at,[SpirvKernels]::Function($c,$k.Does,$c.Chain($x,$c.Pushes('Scale'),$c.Pushes('Bias')))); $c.EndIf($in)
+        $c.Buffer(0,$k.In,$false); $c.Buffer(1,$k.Out,$true); $at=$c.Each(); $in=$c.If($c.Less($at,$c.Pushes('Count'))); $x=$c.Read(0,($k.Does.EndsWith(' plain') ? $at : [SpirvKernels]::Along($c,[SpirvKernels]::Axes($c,$at),'X')))
+        $c.Write(1,$at,[SpirvKernels]::Function($c,$k.Does.Split(' ')[0],$c.Chain($x,$c.Pushes('Scale'),$c.Pushes('Bias')))); $c.EndIf($in)
     }
     hidden static [void] Copy([SpirvCode]$c,[SpirvKernel]$k){
         $c.Buffer(0,$k.In,$false); $c.Buffer(1,$k.Out,$true); $at=$c.Each(); $in=$c.If($c.Less($at,$c.Pushes('Count'))); $axes=[SpirvKernels]::Axes($c,$at)
@@ -432,11 +432,11 @@ class SpirvKernels {
         $two=@{ 4='add'; 30='subtract'; 24='multiply'; 10='divide' }[$Call.Op]; $one=@{ 47='sigmoid'; 44='relu'; 51='tanh'; 81='erf'; 29='root'; 40='line'; 1='same' }[$Call.Op]
         if($two){
             [SpirvKernels]::Name($given,'A','NCHW',[SpirvKernels]::Strides($Call,0)); [SpirvKernels]::Name($given,'B','NCHW',[SpirvKernels]::Strides($Call,1))
-            [SpirvKernels]::Step($plan,[SpirvKernels]::Kernel('binary',$two,$t,$t),$given,@($i0,[SpirvKernels]::In(1),$o0),[SpirvKernels]::Threads($count)); return $plan
+            [SpirvKernels]::Step($plan,[SpirvKernels]::Kernel('binary',"$two$([SpirvKernels]::IsPlain($Call,0) -and [SpirvKernels]::IsPlain($Call,1) ? ' plain' : '')",$t,$t),$given,@($i0,[SpirvKernels]::In(1),$o0),[SpirvKernels]::Threads($count)); return $plan
         }
         if($one -and !($Call.Op -eq 1 -and !$s.ContainsKey('ScaleBias'))){
             [SpirvKernels]::Name($given,'X','NCHW',[SpirvKernels]::Strides($Call,0)); $given.Scale=1.0; $given.Bias=0.0; if($s.ContainsKey('ScaleBias')){ $both=$s['ScaleBias'].Split(','); $given.Scale=[double]::Parse($both[0],[cultureinfo]::InvariantCulture); $given.Bias=[double]::Parse($both[1],[cultureinfo]::InvariantCulture) }
-            $given.Alpha=[SpirvKernels]::Number($Call,'Alpha',0); $given.Beta=[SpirvKernels]::Number($Call,'Beta',0); [SpirvKernels]::Step($plan,[SpirvKernels]::Kernel('unary',$one,$t,$t),$given,@($i0,$o0),[SpirvKernels]::Threads($count)); return $plan
+            $given.Alpha=[SpirvKernels]::Number($Call,'Alpha',0); $given.Beta=[SpirvKernels]::Number($Call,'Beta',0); [SpirvKernels]::Step($plan,[SpirvKernels]::Kernel('unary',"$one$([SpirvKernels]::IsPlain($Call,0) ? ' plain' : '')",$t,$t),$given,@($i0,$o0),[SpirvKernels]::Threads($count)); return $plan
         }
         switch($Call.Op){
             1 { [SpirvKernels]::Move($plan,$t,$o,0,[SpirvKernels]::Strides($Call,0),0,[SpirvKernels]::Packed($o),$i0,$o0); return $plan }
@@ -478,8 +478,9 @@ class SpirvKernels {
         }
         throw [NotSupportedException]::new("No kernel here takes $($Call.Name).")
     }
-    # Kernels that read an input in order refuse strides that say otherwise.
-    hidden static [void] Plain([DmlCall]$Call,[int]$Input){ $have=$Input -lt $Call.Strides.Length ? $Call.Strides[$Input] : $null; if($null -eq $have){ return }; $want=[SpirvKernels]::Packed($Call.In[$Input]); for([int]$k=0;$k -lt $want.Length;$k++){ if($Call.In[$Input][$k] -gt 1 -and $have[$k] -ne $want[$k]){ throw [NotSupportedException]::new("$($Call.Name) on an input with strides: copy it first, with ELEMENT_WISE_IDENTITY.") } } }
+    # Whether an input lies in order, with nothing repeated.
+    hidden static [bool] IsPlain([DmlCall]$Call,[int]$Input){ $have=$Input -lt $Call.Strides.Length ? $Call.Strides[$Input] : $null; if($null -eq $have){ return $true }; $want=[SpirvKernels]::Packed($Call.In[$Input]); for([int]$k=0;$k -lt $want.Length;$k++){ if($Call.In[$Input][$k] -gt 1 -and $have[$k] -ne $want[$k]){ return $false } }; return $true }
+    hidden static [void] Plain([DmlCall]$Call,[int]$Input){ if(![SpirvKernels]::IsPlain($Call,$Input)){ throw [NotSupportedException]::new("$($Call.Name) on an input with strides: copy it first, with ELEMENT_WISE_IDENTITY.") } }
     hidden static [void] Move([SpirvPlan]$Plan,[char]$Type,[long[]]$Size,[long]$From,[long[]]$Strides,[long]$To,[long[]]$OutStrides,[SpirvBuffer]$In,[SpirvBuffer]$Out){
         $g=[SpirvKernels]::Sizes($Size); $g.From=$From; $g.To=$To; [SpirvKernels]::Name($g,'X','NCHW',$Strides); [SpirvKernels]::Name($g,'O','NCHW',$OutStrides); [SpirvKernels]::Step($Plan,[SpirvKernels]::Kernel('copy','',$Type,$Type),$g,@($In,$Out),[SpirvKernels]::Threads($g.Count))
     }
