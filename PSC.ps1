@@ -68188,7 +68188,7 @@ function Get-RuntimeAsks{
         'Q:RuntimeMethodHandle_ConstructInstantiation','Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType','Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField','T:get_HasTypeEquivalence','Q:ThreadNative_GetApartmentState','Q:ThreadNative_CheckForPendingInterrupt','Q:GetEnvironmentStringsW','Q:FreeEnvironmentStringsW')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -69807,6 +69807,8 @@ function Get-TypeAnswer{
         'R:ContainsGenericVariables' {$yes=Test-Unfilled $shell $type}
         'H:get_IsTypeDesc' {$yes=$kind -eq 15 -or $kind -eq 16 -or $kind -eq 19 -or $kind -eq 30}
         'T:get_IsCollectible' {$yes=$false}
+        # That is for types of COM alone.
+        'T:get_HasTypeEquivalence' {$yes=$false}
         'T:get_HasDefaultConstructor' {$yes=(Find-Starter $shell $type) -gt 1L}
         'R:IsGenericVariable' {$yes=$kind -eq 19 -or $kind -eq 30}
         'R:CompareCanonicalHandles' {$yes=$a[0] -eq $a[1]}
@@ -71006,6 +71008,23 @@ function Get-SignatureAnswer{
         }
         return $held
     }
+    if($name -ceq 'Q:GetEnvironmentStringsW'){
+        # As Windows has it, which .NET asks for in the same way on every system.
+        $null=Get-Environ 'PATH'
+        [string]$all=''
+        [string]$zero=[string]::new([char[]]::new(1))
+        [string[]]$titles=[ScriptLoose]::Called.ToArray()
+        for([int]$i=0;$i -lt $titles.Length;$i++){
+            if([ScriptLoose]::Environ.ContainsKey($titles[$i])){$all=$all+$titles[$i]+'='+[ScriptLoose]::Environ[$titles[$i]]+$zero}
+        }
+        return (Get-TextPlace $shell ($all+$zero))+16L
+    }
+    # Nobody interrupts a thread here.
+    if($name -ceq 'Q:ThreadNative_CheckForPendingInterrupt'){return 0L}
+    # It goes with everything else that nobody refers to.
+    if($name -ceq 'Q:FreeEnvironmentStringsW'){return 1L}
+    # A thread that nobody asked for anything else runs beside others: MTA.
+    if($name -ceq 'Q:ThreadNative_GetApartmentState'){return 1L}
     # Every object of .NET that has such a handle keeps it in a member of its own.
     if($name -ceq 'N:GetValue'){$null=Write-PscNativeLong $a[1] (Get-StubHandle $shell $a[0]);return 0L}
     if($name -ceq 'D:GetDynamicMethodsModule'){return Get-ModuleObject (Find-Core $shell)}
@@ -72422,7 +72441,13 @@ function ConvertTo-LooseKind{
     [OutputType([ScriptLoose])]
     param([ScriptLoose]$value,[ScriptTypeReferenceKind]$kind)
     if($kind -eq [ScriptTypeReferenceKind]::Bool){return New-LooseTruth (Test-LooseTrue $value)}
-    if($kind -eq [ScriptTypeReferenceKind]::Char){return New-LooseFault 'This value does not fit its type.'}
+    if($kind -eq [ScriptTypeReferenceKind]::Char){
+        if($value.Kind -eq $kind){return $value}
+        # A text of one letter is that letter, and a number is the one that it stands for.
+        if($value.Kind -eq [ScriptTypeReferenceKind]::Text){if($null -ne $value.Text){if($value.Text.Length -eq 1){return New-Loose $kind ([long][int]$value.Text[0])}}}
+        elseif($value.Kind -eq [ScriptTypeReferenceKind]::I32 -and $value.Bits -ge 0L -and $value.Bits -le 65535L){return New-Loose $kind $value.Bits}
+        return New-LooseFault 'This value does not fit its type.'
+    }
     if($kind -eq [ScriptTypeReferenceKind]::F32){if($value.Kind -eq $kind){return $value};return New-LooseFault 'This value does not become a float here yet.'}
     [ScriptLoose]$number=ConvertTo-LooseNumber $value
     if($null -ne $number.Fault -or $number.Kind -eq $kind){return $number}
@@ -76988,7 +77013,9 @@ function Test-Filled{
     param([ScriptAssembly]$from,[PscCilInstruction]$step,[PscCilInstruction]$next)
     if($step.Opcode.Name -cne 'ldtoken' -or $next.Opcode.Name -cne 'call'){return $false}
     [int]$token=Get-CilNumber $next
-    if(((Get-CilNumber $step) -shr 24) -ne 4 -or ($token -shr 24) -ne 10){return $false}
+    if(((Get-CilNumber $step) -shr 24) -ne 4){return $false}
+    # The core library calls its own.
+    if(($token -shr 24) -ne 10 -and -not (($token -shr 24) -eq 6 -and $from.Core)){return $false}
     try{
         [PscCliMemberOperand]$member=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
         return $member.Name -ceq 'InitializeArray' -and (Get-NetReference $from $member.Owner) -ceq 'System.Runtime.CompilerServices.RuntimeHelpers'
