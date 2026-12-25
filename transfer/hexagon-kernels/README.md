@@ -13,6 +13,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | My scores pass 64. Now what? | `SoftmaxDown` with `Doubles`: scores in larger steps |
 | How do I multiply two live tensors for attention? | [Attention](#attention-with-two-live-inputs) below, then `LiveWeights`, `LiveTables` and `ShareNumbers` in [Matrix.ps1](Matrix.ps1), then techniques.md section 1 |
 | How do I do GELU without floating point? | `Gelu`, with `GeluTable`; `GeluScaled` when the values are far larger or smaller than 1 |
+| Snake or leaky ReLU, as in sound generators? | `Snake`, with `SnakeNumbers`; `LeakyRelu` |
 | LayerNorm of 16-bit rows? | `LayerNorm` |
 | Group norm, GLU, layer scale and the residual in one pass? | `NormGlu`, with `SigmoidTable` |
 | Where do a norm's gains and offsets come from? | `Moments`, then `NormNumbers`, in [Norms.ps1](Norms.ps1); `BackNumbers` undoes a norm |
@@ -20,7 +21,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | `y = a x + b z + c` for each channel, saturated? | `ScaleAdd` |
 | A convolution doesn't fit in VTCM. What now? | [A dilated convolution in tiles](#a-dilated-convolution-in-tiles) below, then techniques.md sections 6 and 7 |
 | Dilation, 3 by 3 images, any other taps? | [16 bits by 16 bits](#16-bits-by-16-bits-on-the-matrix-unit) below: the taps are data |
-| Stride 4, or a transposed convolution? | `SplitPhases` or `JoinPhases` in [Layouts.ps1](Layouts.ps1), around a plain convolution |
+| Stride 4, or a transposed convolution? | `SplitPhases` or `JoinPhases` in [Layouts.ps1](Layouts.ps1), around a plain convolution. Any other stride up to 8: a convolution for each phase, then `JoinRows` |
 | 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`; others' ways in techniques.md section 8 |
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
@@ -44,6 +45,8 @@ A kernel is a static method that returns step tables. `[HexagonStep]::FromTables
 | `Transpose` | none, sizes in the record | exact | exact | 6.4 a vector |
 | `ScaleAdd` | tiles in the record or in r4 | 110.6 dB | not measured alone | 12.7 a vector |
 | `GeluScaled` | none, sizes and scale in the record | within 3 steps of 65,536, for steps from 2^-13 to 2^-8 | not measured alone | 14.5 a vector |
+| `Snake` | none, sizes and the bits of a turn in the record | 82 to 89 dB, with an `a` for each channel from 0.001 to 40 | not measured alone; see below | 16.4 a vector |
+| `LeakyRelu` | none, size and slope in the record | within half a step | not measured alone | 3.2 a vector |
 | `SoftmaxDown`, doubled | how many times | 68.4 dB, scores in steps twice as large | not measured alone | 0.3 a vector more |
 
 And around the matrix unit, on made-up data. "Whole model" at the end of this page says what they did together on real ones.
@@ -59,6 +62,8 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `NormNumbers`: sums to gains and offsets | mean known, or not | gains 6 in 100,000, offsets 1 in 1,000,000 of the largest | 250 for 96 channels |
 | `BackNumbers`: the way back from a norm | none | 4 in 100,000 | 57 |
 | `SplitPhases`, `JoinPhases`: every fourth row, and back | none | exact | 3.4 a vector |
+| `JoinRows`: the phases of a transposed convolution to rows | phases, 2 to 8 | exact | 2.4 to 3.4 a vector |
+| `CopyRow`: one even row over another, for a mirrored edge | none | exact | 12 a vector |
 | `StereoIn`: sound to a convolution of kernel 8, stride 4 | none | exact | 40.9 for 64 samples |
 | `PhasesOut`: a transposed one's result to sound | signals | exact | 5.9 to 7.9 a vector |
 | `FramesIn`: 32 windowed frames for `RealFft` | points, hop | exact | 13.1 for 64 samples |
@@ -70,8 +75,14 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
-- LLVM 18's V73 assembler accepts every packet, 4,667 in 49 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
+- LLVM 18's V73 assembler accepts every packet, 4,667 in 49 built forms of these kernels. The kernels that came later, `Snake`, `LeakyRelu`, `CopyRow` and seven forms of `JoinRows`, were checked in the same way: 1,587 packets. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
 - Packets are from PSC with all four groups of its planner (`HexagonPacketOptions.Groups` = 15) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
+
+### Snake with a small a
+
+`snake(x) = x + sin(a x)^2 / a`. Written with a cosine, as `(1 - cos 2 a x) / (2 a)`, the figures go where `a x` is small: two numbers close to 1 are taken from each other, and the difference is then divided by `a`. With `a` around 0.01 that was 43 dB from exact. `Snake` takes the sine and squares it in 32 bits, which gives 82 dB there at nearly the same cost (16.4 packets a vector against 15.9). In the sound generator below, with 10,752 values of `a` from 0.0009 to 2.6, one residual layer rose from 28 to 42 dB with that change alone.
+
+`Bits` says how many of a turn's 32 bits come after the point. 28 leaves 8 turns each way and held for all of those layers.
 
 ### Tensor order
 
@@ -151,6 +162,17 @@ All of these ran in one chain, Demucs v4 with six stems: 7.8 seconds of stereo s
 - **A spectrum needs a step for each line.** The loudest and the quietest lines of that song differ by 18,000 times. One step for the whole tensor gave 16 dB after the first layer; one for each line gave 32.
 - **Most tensors do well with one fixed step**, twice the largest value seen on other music.
 - **A tensor's edge has to be blank and its inside written.** Zero bytes are -32,768, not zero.
+
+## A sound generator
+
+A second whole model: a public HiFi-GAN with Snake, a mel spectrogram and its source in, 18 numbers for each short transform out, 17.5 million weights. Three transposed convolutions of strides 8, 5 and 3 and twelve residual stacks of kernels 3, 7 and 11.
+
+- **50 dB and 42.5 dB from the floating-point sound** in two recordings, with one fixed step for each channel, taken from ten others.
+- **Every kernel works inside 8 MB.** One step up after another, in windows with the rows around that the convolutions reach. The most in use was 6.8 MB, and all 552,978 numbers are the same as with memory anywhere.
+- 60.8 million vector packets and 3.14 million matrix multiplies for 5.1 s of sound.
+- **A step for each channel costs nothing here**: the convolution's weights, Snake's numbers and `ScaleAdd` all have one for each channel anyway.
+
+As above: QEMU, with the stand-in for the matrix unit, and no phone.
 
 ## What PSC could still gain
 

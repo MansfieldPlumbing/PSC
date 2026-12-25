@@ -169,4 +169,24 @@ class LayoutKernels {
         $k.R3('vsat-h-w',2,1,0); $k.Store('vstore',2,3,0); $k.I('addi',3,3,128); $k.Op('endloop0')
         $k.Op('return'); return $k.Steps.ToArray()
     }
+    # ---- Phases to rows ----  Row n Phases + p of y is row n of phase p: what a transposed convolution of any stride, done as
+    # a plain one for each phase, leaves behind. JoinPhases takes its four phases in another order, a line at a time.
+    # One block at a time. r0 = phase 0, r1 = y, r2 = record: 0 tiles in, 4 x's bytes a tile, 8 y's, 12 from a phase to the next.   Phases 2 to 8
+    static [hashtable[]] JoinRows([string]$Name,[int]$Phases){
+        $k=[StepList]::new($Name); $k.Enter(); $k.Load('load',4,2,0); $k.Load('load',5,2,4); $k.Load('load',6,2,8); $k.Load('load',7,2,12); $k.I('addi',5,5,-2048); $k.I('addi',6,6,-2048); $k.I('addi',16,0,0); for([int]$p=1;$p -lt $Phases;$p++){ $k.R3('add',16+$p,15+$p,7) }; $k.Imm(8,16)
+        $k.Label('tile'); [int]$out=0
+        for([int]$j=0;$j -lt 16;$j++){
+            for([int]$p=0;$p -lt $Phases;$p++){ $k.Load('vload',$p,16+$p,0); $k.I('addi',16+$p,16+$p,128) }
+            for([int]$v=0;$v -lt $Phases;$v++){ [int[]]$from=0,0; [int[]]$odd=0,0; foreach($h in 0,1){ $from[$h]=(2*$v+$h)%$Phases; $odd[$h]=(2*$v+$h) -ge $Phases }
+                # the even row goes to the low half of each word, the odd one to the high half
+                [int]$a=$from[0]; [int]$b=$from[1]; if($odd[0]){ $k.R3('vlsr-uw',8,$a,8); $a=8 }; if($odd[1]){ $k.R3('vlsr-uw',9,$b,8); $b=9 }
+                $k.R3('vshuffe-h',10,$b,$a); $k.Store('vstore',10,1,0); $k.I('addi',1,1,128); if((++$out)%16 -eq 0){ $k.R3('add',1,1,6) } } }
+        for([int]$p=0;$p -lt $Phases;$p++){ $k.R3('add',16+$p,16+$p,5) }; $k.Until(4,'tile'); $k.Leave(); return $k.Steps.ToArray()
+    }
+    # ---- One row over another ----  An even row of y becomes an even row of x, such as the mirrored row above a tensor's first.
+    # r0 = the pair of rows of x that the row is in, r1 = the pair of y, r2 = record: 0 blocks of 32 channels, 4 bytes from one to the next
+    static [hashtable[]] CopyRow([string]$Name){
+        $k=[StepList]::new($Name); $k.Load('load',3,2,0); $k.Load('load',4,2,4); $k.Imm(6,65535); $k.R2('vsplat',31,6); $k.Imm(6,0xffff0000L); $k.R2('vsplat',30,6); $k.Loop(0,3,'block')
+        $k.Load('vload',0,0,0); $k.Load('vload',1,1,0); $k.R3('vand',0,0,31); $k.R3('vand',1,1,30); $k.R3('vor',0,0,1); $k.Store('vstore',0,1,0); $k.R3('add',0,0,4); $k.R3('add',1,1,4); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
+    }
 }
