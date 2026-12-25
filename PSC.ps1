@@ -13438,6 +13438,8 @@ class ScriptShell{
     [int]$Scripts
     # Whether there are any, and the call of one that Invoke-Opener is asked to compile, with the type of its answer.
     [bool]$HasScripts
+    # The names of the functions that files of TypeScript brought.
+    [Collections.Generic.List[string]]$Brought
     [ScriptDraft]$AskDraft
     [ScriptNode]$AskNode
     [ScriptTypeReference]$AskType
@@ -43427,7 +43429,7 @@ function Find-Definition{
         if($found -ne 0){return $reader.Definitions[$found-1].Type}
         # The classes of its own commands come along when they are first named.
         [string]$its=$name
-        if($its -eq 'psobject'){$its='PSCustomObject'}
+        if($its -eq 'PSObject'){$its='PSCustomObject'}
         if($null -ne $reader.Prompt.Boxes -and (Get-CommandText $its).StartsWith('class ',[StringComparison]::Ordinal)){
             $null=Add-Command $reader.Prompt $its
             $reader.DefinitionCount=$reader.Prompt.DefinitionCount
@@ -46783,11 +46785,27 @@ function Read-Bare{
     $made.From=$from;$made.Size=$end-$from
     return $made
 }
+function Split-Line{
+    # The words of a line, with one space between any two.
+    [OutputType([string[]])]
+    param([string]$line)
+    [int]$count=1
+    for([int]$i=0;$i -lt $line.Length;$i++){if([int]$line[$i] -eq 32){$count++}}
+    [string[]]$words=[string[]]::new($count)
+    [int]$from=0
+    [int]$word=0
+    for([int]$i=0;$i -le $line.Length;$i++){
+        if($i -lt $line.Length){if([int]$line[$i] -ne 32){continue}}
+        $words[$word]=Get-Part $line $from ($i-$from)
+        $word=$word+1;$from=$i+1
+    }
+    return ,$words
+}
 function Get-ShortNames{
     # The short names of commands, each in front of its whole one.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('?','Where-Object','%','ForEach-Object','cd','Set-Location','chdir','Set-Location','clc','Clear-Content','copy','Copy-Item','cpi','Copy-Item','del','Remove-Item','dir','Get-ChildItem','echo','Write-Output','epcsv','Export-Csv','erase','Remove-Item','fl','Format-List','foreach','ForEach-Object','ft','Format-Table','gal','Get-Alias','gc','Get-Content','gci','Get-ChildItem','gcm','Get-Command','gi','Get-Item','gl','Get-Location','gm','Get-Member','gps','Get-Process','group','Group-Object','gu','Get-Unique','gv','Get-Variable','iex','Invoke-Expression','ipcsv','Import-Csv','measure','Measure-Object','mi','Move-Item','move','Move-Item','ni','New-Item','nv','New-Variable','pwd','Get-Location','rd','Remove-Item','ren','Rename-Item','ri','Remove-Item','rni','Rename-Item','rvpa','Resolve-Path','select','Select-Object','set','Set-Variable','sl','Set-Location','sv','Set-Variable','type','Get-Content','where','Where-Object','write','Write-Output','tee','Tee-Object','sort','Sort-Object','sleep','Start-Sleep','compare','Compare-Object','diff','Compare-Object')
+    [string[]]$names=Split-Line '? Where-Object % ForEach-Object cd Set-Location chdir Set-Location clc Clear-Content copy Copy-Item cpi Copy-Item del Remove-Item dir Get-ChildItem echo Write-Output epcsv Export-Csv erase Remove-Item fl Format-List foreach ForEach-Object ft Format-Table gal Get-Alias gc Get-Content gci Get-ChildItem gcm Get-Command gi Get-Item gl Get-Location gm Get-Member gps Get-Process group Group-Object gu Get-Unique gv Get-Variable iex Invoke-Expression ipcsv Import-Csv measure Measure-Object mi Move-Item move Move-Item ni New-Item nv New-Variable pwd Get-Location rd Remove-Item ren Rename-Item ri Remove-Item rni Rename-Item rvpa Resolve-Path select Select-Object set Set-Variable sl Set-Location sv Set-Variable type Get-Content where Where-Object write Write-Output tee Tee-Object sort Sort-Object sleep Start-Sleep compare Compare-Object diff Compare-Object'
     return ,$names
 }
 function Get-StageName{
@@ -46873,7 +46891,12 @@ function Read-Call{
     [ScriptNode]$node=New-Node 'Call' $reader.From[$reader.At] 0
     $node.Name=Get-Word $reader
     [bool]$piped=$reader.Piped
-    if($null -eq $reader.Program){$node.Name=Get-StageName $node.Name}
+    if($null -eq $reader.Program){
+        # A function that a file of TypeScript brought keeps its name.
+        [bool]$brought=$false
+        if($null -ne $reader.Prompt){if($null -ne $reader.Prompt.Brought){$brought=$reader.Prompt.Brought.Contains($node.Name)}}
+        if(-not $brought){$node.Name=Get-StageName $node.Name}
+    }
     $reader.Piped=$false
     if($null -eq $reader.Program -and (Test-Word $node.Name 'exit')){$node.Name='Exit-PscHost'}
     if((Test-Keyword $node.Name)){return Set-Fault $reader 'This word is not ready yet here.'}
@@ -47749,6 +47772,16 @@ function Read-Phases{
     }
     return Complete-Node $reader $phases
 }
+function Get-RowEnd{
+    # The last one of a row that starts here.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$node)
+    while($null -ne $node){
+        if($null -eq $node.Next){return $node}
+        $node=$node.Next
+    }
+    return $null
+}
 function Add-BoundNames{
     # $PSBoundParameters: a call says the names it gives, and the function puts the values beside them.
     [OutputType([int])]
@@ -47759,7 +47792,6 @@ function Add-BoundNames{
     $names.Name='comma';$values.Name='comma'
     [ScriptNode]$name=$null
     [ScriptNode]$value=$null
-    [ScriptNode]$last=$null
     [ScriptNode]$parameter=$function.First
     while($null -ne $parameter){
         if($parameter.Name -eq 'PSBoundParameters'){return 0}
@@ -47767,11 +47799,12 @@ function Add-BoundNames{
         [ScriptNode]$holds=New-Node 'Variable' $function.From 1
         $holds.Name=$parameter.Name
         $value=Add-Item $values $value $holds
-        $last=$parameter;$parameter=$parameter.Next
+        $parameter=$parameter.Next
     }
     $parameter=New-Node 'Parameter' $function.From 1
     $parameter.Name='PSBoundParameters';$parameter.Type=New-ClrType 'object';$parameter.Value=2L
-    $last.Next=$parameter
+    [ScriptNode]$end=Get-RowEnd $function.First
+    $end.Next=$parameter
     [ScriptNode]$set=New-Node 'Assign' $function.From 1
     $set.Name='PSBoundParameters'
     $set.First=New-Node 'Call' $function.From 1
@@ -47813,17 +47846,17 @@ function Add-Others{
     [OutputType([int])]
     param([ScriptNode]$function)
     if(-not (Test-Names $function.Second 'args')){return 0}
-    [ScriptNode]$last=$null
     [ScriptNode]$parameter=$function.First
     while($null -ne $parameter){
         if($null -ne $parameter.Fourth -or $parameter.Name -eq 'args'){return 0}
-        $last=$parameter;$parameter=$parameter.Next
+        $parameter=$parameter.Next
     }
     $parameter=New-Node 'Parameter' $function.From 1
     $parameter.Name='args';$parameter.Type=New-ListType (New-ClrType 'object')
     $parameter.Fourth=New-Node 'Rest' $function.From 0
     $parameter.First=New-Node 'List' $function.From 1
     $parameter.First.Name=''
+    [ScriptNode]$last=Get-RowEnd $function.First
     if($null -eq $last){$function.First=$parameter}else{$last.Next=$parameter}
     return 1
 }
@@ -50941,7 +50974,7 @@ function Test-Wanted{
     while($null -ne $node){
         if($node.Form -ceq 'Variable' -and $node.Name -ceq '_'){if(-not $joined){return $true}}
         elseif($node.Form -ceq 'Member' -and $node.Name -eq 'Exception' -and $node.First.Form -ceq 'Variable'){$joined=$false;$node=$node.Next;continue}
-        elseif($node.Form -ceq 'Throw' -and $null -ne $node.First){if(-not ($node.First.Form -ceq 'Variable')){if(Test-Wanted $node.First $false){return $true}}}
+        elseif($node.Form -ceq 'Raise' -and $null -ne $node.First){if(-not ($node.First.Form -ceq 'Variable')){if(Test-Wanted $node.First $false){return $true}}}
         elseif($node.Form -ceq 'Pipe'){if($null -ne $node.First){if(Test-Wanted $node.First.First $false){return $true}}}
         else{
             [bool]$text=$node.Form -ceq 'Binary' -and $node.Name -ceq 'add'
@@ -56570,6 +56603,19 @@ function Test-Anything{
     param([ScriptTypeReference]$type)
     return (Test-Object $type) -and -not (Test-Interface $type)
 }
+function New-PickRest{
+    # The first one from this one on whose kinds fit, and $least where none does.
+    [OutputType([ScriptNode])]
+    param([ScriptShell]$shell,[ScriptDefinition]$definition,[ScriptNode[]]$able,[int]$count,[int]$at,[int]$least,[bool]$own,[ScriptTypeReference[]]$kinds)
+    if($at -eq $count){return New-PickCall $shell $definition $able[$least] $own $kinds}
+    [ScriptNode]$asks=New-PickAsk $able[$at] $kinds
+    [ScriptNode]$call=New-PickCall $shell $definition $able[$at] $own $kinds
+    if($null -eq $asks){return $call}
+    [ScriptNode]$if=New-Node 'If' 0 0
+    $if.First=$asks;$if.Second=$call
+    $if.Third=New-PickRest $shell $definition $able $count ($at+1) $least $own $kinds
+    return $if
+}
 function Add-Pick{
     # A call with a value that only the running program knows, where several methods could be meant. A function of its own asks what the
     # value is and calls the method for that. The answer is nothing when there is no such choice.
@@ -56613,15 +56659,7 @@ function Add-Pick{
         [int]$least=0
         [int]$most=-1
         for([int]$i=0;$i -lt $count;$i++){[int]$worth=Get-Ease $able[$i] $kinds;if($worth -gt $most){$most=$worth;$least=$i}}
-        [ScriptNode]$chain=New-PickCall $shell $definition $able[$least] $own $kinds
-        for([int]$i=$count-1;$i -ge 0;$i--){
-            [ScriptNode]$asks=New-PickAsk $able[$i] $kinds
-            if($null -eq $asks){$chain=New-PickCall $shell $definition $able[$i] $own $kinds;continue}
-            [ScriptNode]$if=New-Node 'If' 0 0
-            $if.First=$asks;$if.Second=New-PickCall $shell $definition $able[$i] $own $kinds;$if.Third=$chain
-            $chain=$if
-        }
-        $function.Second=$chain
+        $function.Second=New-PickRest $shell $definition $able $count 0 $least $own $kinds
         $shell.Stay=1
         if((Add-Function $shell '' $function) -eq 0){return $null}
     }
@@ -58732,6 +58770,8 @@ function Import-TypeScript{
     # A file that comes in again is found first. Whoever was compiled before keeps what it had.
     [ScriptLoose]::Scripts.Add($from)
     $shell.HasScripts=$true
+    if($null -eq $shell.Brought){$shell.Brought=[Collections.Generic.List[string]]::new()}
+    for([int]$i=0;$i -lt $from.Functions.Count;$i++){$shell.Brought.Add($from.Functions[$i].Name)}
     for([int]$i=0;$i -lt $from.Functions.Count;$i++){
         [TypeScriptFunction]$function=$from.Functions[$i]
         if($null -eq $function.Needs){$null=Find-TypeScriptNeeds $shell $from $function}
@@ -66827,7 +66867,7 @@ function Get-ToldMembers{
                 $line=$line+'}'
             }
             else{$line=Get-ToldLine $function ($of+$name) (-not $shared) $called}
-            if($shared){$kind='Static'+$kind}
+            if($shared){if($kind -ceq 'Method'){$kind='StaticMethod'}else{$kind='StaticProperty'}}
             $line=$kind+'|'+$name+'|'+$line
             if(-not $lines.Contains($line)){$lines.Add($line)}
         }
@@ -73510,7 +73550,7 @@ function Add-SiteCode{
     for([int]$i=0;$i -lt $count;$i++){
         [ScriptNode]$value=New-Node 'Variable' 0 0
         $value.Name='#value'+(Get-NumberText ([long]($i+1)))
-        $null=Add-Name $draft $value $site.Types[$i] ($i+2)
+        [int]$place=Add-Name $draft $value $site.Types[$i] ($i+2)
         $last=New-Argument $last $value
         if($null -eq $first){$first=$last}
     }
