@@ -55,6 +55,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `LiveTables`: the column tables of live weights | none | as the matrix step | 34 for 32 outputs |
 | `ShareNumbers`: `gain / sum` of a softmax as a scale | none | 6 in 100,000 | 630 for 32 outputs |
 | `Moments`: sums for a mean and a variance | blocks | exact | 6.3 a vector |
+| `LinePeaks`: the largest value of each line, to choose its step from while running | none | exact | 3.7 a vector |
 | `NormNumbers`: sums to gains and offsets | mean known, or not | gains 6 in 100,000, offsets 1 in 1,000,000 of the largest | 250 for 96 channels |
 | `BackNumbers`: the way back from a norm | none | 4 in 100,000 | 57 |
 | `SplitPhases`, `JoinPhases`: every fourth row, and back | none | exact | 3.4 a vector |
@@ -62,14 +63,14 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `PhasesOut`: a transposed one's result to sound | signals | exact | 5.9 to 7.9 a vector |
 | `FramesIn`: 32 windowed frames for `RealFft` | points, hop | exact | 13.1 for 64 samples |
 | `FramesOut`: window, overlap and add | points, hop | within 2 steps | 14.3 for 64 samples |
-| `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | none; signals | within half a step | 10.6 and 6.0 a vector |
+| `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | none; signals and the first of them | within half a step | 10.6 and 6.0 a vector |
 | `Pcm`: two branches added, to 16-bit stereo | none | within half a step | 16.3 for 64 numbers |
 | `Fill`, `Zeros`, `BlankLines`, `BlankOdd`, `MoveHalves` | none | exact | 2 to 10 a vector |
 
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
-- LLVM 18's V73 assembler accepts every packet, 3,602 in 34 kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
+- LLVM 18's V73 assembler accepts every packet, 4,535 in 47 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
 - Packets are from PSC with all four groups of its planner (`HexagonPacketOptions.Groups` = 15) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
 
 ### Tensor order
