@@ -1,10 +1,10 @@
 #requires -Version 7.7
 # The Protobuf and Onnx faculties on models that this script writes byte by byte, with a writer of its own. What it asks
 # above all: does a model come back as the same bytes, and is everything that the file says still there?
-# Directory holds HandleTable.dll, ScriptType.dll, Sha256.dll, Protobuf.dll and Onnx.dll from BuildFaculty.
+# Directory holds HandleTable, ScriptType, Sha256, ByteSource, Protobuf, Tensor and Onnx from BuildFaculty.
 param([Parameter(Mandatory)][string] $Directory)
 $ErrorActionPreference = 'Stop'
-foreach ($name in 'HandleTable', 'ScriptType', 'Sha256', 'Protobuf', 'Onnx') { $null = [Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath([IO.Path]::Combine($Directory, "$name.dll"))) }
+foreach ($name in 'HandleTable', 'ScriptType', 'Sha256', 'ByteSource', 'Protobuf', 'Tensor', 'Onnx') { $null = [Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath([IO.Path]::Combine($Directory, "$name.dll"))) }
 $work = [IO.Directory]::CreateTempSubdirectory('psc-onnx-').FullName
 $script:count = 0
 function Assert([bool] $right, [string] $what) { if (!$right) { throw "FAIL $what" }; $script:count++; "PASS $what" }
@@ -28,7 +28,7 @@ try {
     foreach ($length in 0, 1, 55, 56, 63, 64, 65, 119, 120, 128, 1000, 1048576, 1048577) {
         $bytes = [byte[]]::new($length); [Random]::new($length).NextBytes($bytes)
         $wanted = [Security.Cryptography.SHA256]::HashData($bytes)
-        $right = $right -and (Test-Same ([PscSha256]::Hash($bytes)) $wanted) -and (Test-Same ([ProtobufSource]::Sha256([ProtobufSource]::Over($bytes))) $wanted)
+        $right = $right -and (Test-Same ([PscSha256]::Hash($bytes)) $wanted) -and (Test-Same ([ByteSource]::Sha256([ByteSource]::Over($bytes))) $wanted)
     }
     Assert $right 'SHA-256 of a source is that of .NET, for 13 lengths'
 
@@ -90,9 +90,9 @@ try {
     }
     foreach ($what in $odd.Keys) {
         $bytes = [byte[]] $odd[$what]
-        Assert (Test-Same (Get-Again ([OnnxModel]::Read([ProtobufSource]::Over($bytes)).Object)) $bytes) $what
+        Assert (Test-Same (Get-Again ([OnnxModel]::Read([ByteSource]::Over($bytes)).Object)) $bytes) $what
     }
-    $loose = [OnnxTensor]::Of([ProtobufObject]::Read([OnnxSchema]::Known.Tensor, [ProtobufSource]::Over([byte[]] @(N 1 3; N 2 1; V (4 * 8 + 5); [BitConverter]::GetBytes([float] 1.5); D 4 $w))))
+    $loose = [OnnxTensor]::Of([ProtobufObject]::Read([OnnxSchema]::Known.Tensor, [ByteSource]::Over([byte[]] @(N 1 3; N 2 1; V (4 * 8 + 5); [BitConverter]::GetBytes([float] 1.5); D 4 $w))))
     Assert ((($loose.Object.Numbers($loose.Object.Field('float_data')) | ForEach-Object { [BitConverter]::Int32BitsToSingle([BitConverter]::ToInt32([BitConverter]::GetBytes($_), 0)) }) -join ' ') -ceq '1.5 1.5 -2') 'numbers packed and one by one in the same field'
     Assert ([OnnxSchema]::ElementOf(99).Name -ceq 'element 99' -and [OnnxSchema]::ElementOf(99).Type.Kind -eq [ScriptTypeReferenceKind]::Unresolved) 'an element from a later time stays unresolved'
 
@@ -107,12 +107,12 @@ try {
     $refused = 0; $kept = 0; $bytes = [byte[]] $model
     for ($length = 0; $length -lt $bytes.Length; $length++) {
         $part = [byte[]]::new($length); [Array]::Copy($bytes, $part, $length)
-        try { if (!(Test-Same (Get-Again ([ProtobufObject]::Read([OnnxSchema]::Known.Model, [ProtobufSource]::Over($part)))) $part)) { throw 'changed' }; $kept++ }
+        try { if (!(Test-Same (Get-Again ([ProtobufObject]::Read([OnnxSchema]::Known.Model, [ByteSource]::Over($part)))) $part)) { throw 'changed' }; $kept++ }
         catch { if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) { throw }; $refused++ }
     }
     Assert ($kept -eq 11 -and $refused -eq $bytes.Length - 11) "$($bytes.Length) lengths of a model: $refused refused, $kept ends of a field"
     $deep = @(); for ($i = 0; $i -lt 60; $i++) { $deep = @(D 1 (D 5 (D 6 $deep))) }
-    Assert ((Get-Refusal { [ProtobufObject]::Read([OnnxSchema]::Known.Model, [ProtobufSource]::Over([byte[]] @(D 7 $deep))) }) -ceq 'InvalidDataException') 'messages more than 100 deep are refused'
+    Assert ((Get-Refusal { [ProtobufObject]::Read([OnnxSchema]::Known.Model, [ByteSource]::Over([byte[]] @(D 7 $deep))) }) -ceq 'InvalidDataException') 'messages more than 100 deep are refused'
 
     # A tensor of 64 MB stays in its file.
     $big = [IO.Path]::Combine($work, 'big.onnx'); $size = 67108864
