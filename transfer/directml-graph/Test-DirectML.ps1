@@ -99,6 +99,7 @@ $cases=[ordered]@{
     'SPLIT, second'     = @{ G={ $g.Call('SPLIT',[DmlTensorRef[]]@($a.x),$halfSizes,@{ Axis=1 })[1] }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,($c+4),$h,$w)] }) }
     'Gate by Split'     = @{ G={ $two=$g.Split($a.x,2,1); $g.Mul($two[0],$g.Sigmoid($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)]*(Get-Sigmoid $x.V[$x.At($n,($c+4),$h,$w)]) }) }
     'SPLIT with GELU'   = @{ G={ $two=$g.Call('SPLIT',[DmlTensorRef[]]@($a.x),$halfSizes,@{ Axis=1 }); $g.Mul($two[0],$g.Gelu($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) [double]$v=$x.V[$x.At($n,($c+4),$h,$w)]; $x.V[$x.At($n,$c,$h,$w)]*$v*(1+(Get-Erf ($v/[Math]::Sqrt(2))))/2 }) }
+    'GELU gate by Split' = @{ G={ $two=$g.Split($a.x,2,1); $g.Mul($two[0],$g.Gelu($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) [double]$v=$x.V[$x.At($n,($c+4),$h,$w)]; $x.V[$x.At($n,$c,$h,$w)]*$v*(1+(Get-Erf ($v/[Math]::Sqrt(2))))/2 }) }
     'Join'              = @{ G={ $g.Join([DmlTensorRef[]]@($a.x,$a.y),1) }; W=[Block]::Of((1,16,6,10),{ param($n,$c,$h,$w) $c -lt 8 ? $x.V[$x.At($n,$c,$h,$w)] : $y.V[$y.At($n,($c-8),$h,$w)] }) }
     'Pad, zeros'        = @{ G={ $g.Pad($a.x,3,2,1,0) }; W=[Block]::Of((1,8,6,13),{ param($n,$c,$h,$w) $w -ge 2 -and $w -lt 12 ? $x.V[$x.At($n,$c,$h,($w-2))] : 0 }) }
     'Pad, mirrored'     = @{ G={ $g.Pad($a.x,3,3,2,2) }; W=[Block]::Of((1,8,6,15),{ param($n,$c,$h,$w) [int]$at=[Math]::Abs($w-3); if($at -gt 9){ $at=18-$at }; $x.V[$x.At($n,$c,$h,$at)] }) }

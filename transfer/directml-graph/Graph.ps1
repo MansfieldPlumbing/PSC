@@ -412,7 +412,7 @@ class DmlGraph {
 
     # DirectML gives b * sigmoid(b) for a * sigmoid(b) when a and b are two outputs of one operator, such as the halves of a SPLIT, and says
     # nothing. It happens with SIGMOID and MULTIPLY alone, so it looks like its shortcut for x * sigmoid(x), taken because the operator is the
-    # same and without looking at which output. Seen with DirectML 1.15.4 and 1.15.6, on two cards and on the software renderer.
+    # same and without looking at which output. DirectML 1.12.1 is right, 1.13.1 to 1.15.6 are wrong, on two cards and the software renderer.
     [void] CheckGates() {
         foreach ($n in $this.Nodes) {
             if ($n.OpType -ne 24) { continue }                                       # ELEMENT_WISE_MULTIPLY
