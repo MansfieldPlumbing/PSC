@@ -12770,6 +12770,9 @@ class ScriptReader{
     # Where the reading of a program and its values goes on, and a command that has to follow because of a >.
     [int]$Spot
     [ScriptNode]$Into
+    # The name of a type that is not here, until somebody asks for it, and whether this text has any.
+    [string]$Lost
+    [bool]$Missed
 }
 
 class ScriptFunction{
@@ -43751,6 +43754,7 @@ function Read-Parameters{
         elseif((Get-Kind $reader) -eq 2){$parameter.Type=New-ClrType 'object'}
         else{
             $parameter.Type=Read-TypeName $reader
+            if((Test-Lost $reader)){$parameter.Fourth=New-Lost $reader $parameter.From}
             $null=Skip-Lines $reader
         }
         if((Get-Kind $reader) -ne 2){return Set-Fault $reader 'A parameter name belongs here.'}
@@ -44230,6 +44234,7 @@ function Read-Class{
         if((Get-Kind $reader) -eq 91){
             if($reader.Form[$reader.At+1] -eq 4 -and $reader.Form[$reader.At+2] -eq 93 -and (Test-Word (Get-Part $reader.Text $reader.From[$reader.At+1] $reader.Size[$reader.At+1]) 'void')){$reader.At=$reader.At+3}
             else{$type=Read-TypeName $reader}
+            if((Test-Lost $reader)){return Set-Fault $reader ('Unable to find type ['+$reader.Lost+'].')}
             if($reader.Fault.Length -ne 0){return $null}
             $null=Skip-Lines $reader
         }
@@ -44382,6 +44387,7 @@ function Read-Made{
             $part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount;$part.Prompt=$reader.Prompt
             $given[$count]=Read-TypeName $part
             $reader.DefinitionCount=$part.DefinitionCount
+            if((Test-Lost $part)){$reader.Lost=$part.Lost;return $null}
             if($null -eq $given[$count]){$null=Set-Fault $reader $part.Fault;return $null}
             $count++
             $from=$i+1
@@ -44399,6 +44405,31 @@ function Read-Made{
     if($found -eq 0){return $null}
     $reader.At=$i+1
     return $reader.Definitions[$found-1].Type
+}
+function Set-Lost{
+    # A type that is not here now. It may be there when this runs, and else the place that names it says so. See New-Lost.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptReader]$reader,[int]$start,[int]$end)
+    $reader.Lost=Get-Part $reader.Text $reader.From[$start] ($reader.From[$end-1]-$reader.From[$start])
+    $reader.Missed=$true
+    $reader.Fault='';$reader.At=$end
+    return New-ClrType 'object'
+}
+function Test-Lost{
+    [OutputType([bool])]
+    param([ScriptReader]$reader)
+    if($null -eq $reader.Lost){return $false}
+    return $reader.Lost.Length -ne 0
+}
+function New-Lost{
+    # What stands for a value of such a type: an error when it comes to that.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[int]$from)
+    [ScriptNode]$raise=New-Node 'Raise' $from 0
+    $raise.First=New-Node 'Text' $from 1
+    $raise.First.Name='Unable to find type ['+$reader.Lost+'].'
+    $reader.Lost=''
+    return New-Here $reader (Complete-Node $reader $raise) $from
 }
 function Read-TypeName{
     # [int], [string] or another scalar, or a class, from the opening bracket,
@@ -44422,6 +44453,7 @@ function Read-TypeName{
         if($null -ne $reader.Prompt -and $reader.Form[$ends+1] -eq 91 -and $reader.Form[$ends+2] -ne 93){
             $type=Read-Made $reader (Get-Part $reader.Text $reader.From[$start] ($reader.From[$ends]+$reader.Size[$ends]-$reader.From[$start])) ($ends+1)
             if($null -ne $type){$reader.Objects=$true;return Read-Ranks $reader $type}
+            if((Test-Lost $reader)){return Set-Lost $reader $start $end}
             if($reader.Fault.Length -ne 0){return $null}
         }
         if($ends -gt $start){
@@ -44468,6 +44500,7 @@ function Read-TypeName{
         return New-ClrType $name
     }
     if($null -eq $type -and (Test-Word $name 'object')){$type=New-ClrType 'object'}
+    if($null -eq $type -and $null -ne $reader.Prompt -and $end -ge 0){if($reader.Prompt.Core){return Set-Lost $reader $start $end}}
     if($null -eq $type){$null=Set-Fault $reader 'This type is not known here. Use int, long, double, bool, string, char, byte, ushort, uint, ulong or a class of your own.';return $null}
     $reader.At=$reader.At+1
     return Read-Ranks $reader $type
@@ -46330,6 +46363,13 @@ function Read-New{
     $reader.At=$reader.At-1
     $node.Type=Read-TypeName $reader
     if($reader.Fault.Length -ne 0){return $null}
+    if((Test-Lost $reader)){
+        [string]$lost=$reader.Lost
+        if((Get-Kind $reader) -eq 1058 -and $reader.Form[$reader.At+1] -eq 4){$reader.At=$reader.At+2}
+        if((Get-Kind $reader) -eq 40 -and $reader.From[$reader.At] -eq $reader.From[$reader.At-1]+$reader.Size[$reader.At-1]){$null=Read-Given $reader}
+        $reader.Lost=$lost
+        return New-Lost $reader $node.From
+    }
     if($reader.Form[$reader.At] -ne 1058 -or $reader.From[$reader.At] -ne $reader.From[$reader.At-1]+1){return Set-Fault $reader 'A type is followed by :: here.'}
     $reader.At=$reader.At+1
     [bool]$list=Test-List $node.Type
@@ -46495,6 +46535,7 @@ function Read-Single{
         if($end -ge 0){if($reader.Form[$end] -ne 1058){
             [ScriptNode]$itself=New-Node 'TypeValue' $from 0
             $itself.Type=Read-TypeName $reader
+            if((Test-Lost $reader)){return New-Lost $reader $from}
             return Complete-Node $reader $itself
         }}
     }
@@ -46605,6 +46646,12 @@ function Read-Unary{
             # A type itself, and perhaps a member of it.
             $reader.At=$at
             return Read-Primary $reader
+        }
+        if((Test-Lost $reader)){
+            [string]$lost=$reader.Lost
+            $null=Read-Unary $reader
+            $reader.Lost=$lost
+            return New-Lost $reader $from
         }
         [ScriptNode]$cast=New-Node 'Cast' $from 0
         $cast.Type=$type
@@ -47738,6 +47785,15 @@ function Read-Assignment{
         if($reader.Form[$typed] -eq 2 -and $reader.Form[$typed+1] -eq 61){
             $type=Read-TypeName $reader
             if($null -eq $type){return $null}
+            if((Test-Lost $reader) -and $reader.Form[$reader.At+1] -eq 61){
+                # [Name]$x=value, and no such type: the variable gets the error instead.
+                [string]$lost=$reader.Lost
+                $reader.Lost=''
+                [ScriptNode]$given=Read-Assignment $reader
+                if($null -eq $given){return $null}
+                $reader.Lost=$lost
+                return New-Lost $reader $from
+            }
         }
     }
     [int]$at=$reader.At
@@ -47751,6 +47807,13 @@ function Read-Assignment{
         [ScriptNode]$target=Read-Primary $reader
         if($null -eq $target){return $null}
         $mark=Get-Kind $reader
+        if($shared -and $reader.Missed -and $target.Form -ceq 'Run' -and $mark -eq 61){
+            # [Name]::Member=value, and no such type.
+            $reader.At=$reader.At+1
+            $null=Skip-Lines $reader
+            $null=Read-Right $reader
+            return $target
+        }
         if(($target.Form -ceq 'Index' -or $target.Form -ceq 'Member' -or $target.Form -ceq 'Cell') -and ($mark -eq 61 -or (($mark -eq 1043 -or $mark -eq 1045) -and ($null -ne $reader.Program -or (Test-Over $reader ($reader.At+1)))) -or ($mark -ge 2000 -and $mark -lt 3000))){return Read-Put $reader $target $mark}
         $reader.At=$at
         return Read-Value $reader
@@ -47920,10 +47983,13 @@ function Read-Try{
             $is.Name='is'
             $is.Second=New-Node 'TypeValue' $is.From 0
             $is.Second.Type=Read-TypeName $reader
+            [ScriptNode]$lost=$null
+            if((Test-Lost $reader)){$lost=New-Lost $reader $is.From}
             if($reader.Fault.Length -ne 0){return $null}
             $is=Complete-Node $reader $is
             $is.First=New-Node 'Member' $is.From $is.Size
             $is.First.Name='Exception';$is.First.First=New-Mention '_' $is.From $is.Size
+            if($null -ne $lost){$is=$lost}
             if($null -eq $asks){$asks=$is}
             else{
                 [ScriptNode]$either=New-Node 'Binary' $asks.From 0
@@ -48554,6 +48620,14 @@ function Read-Function{
     $reader.At=$body
     $node.Second=Read-Block $reader
     if($null -eq $reader.Program -and $null -ne $node.Second){$node.Second=Get-Checks $node.First $node.Second}
+    if($null -eq $reader.Program -and $reader.Missed -and $null -ne $node.Second){
+        # A parameter of a type that is not here stops whoever calls this.
+        [ScriptNode]$parameter=$node.First
+        while($null -ne $parameter){
+            if($null -ne $parameter.Fourth){$parameter.Fourth.Next=$node.Second;$node.Second=$parameter.Fourth;$parameter.Fourth=$null}
+            $parameter=$parameter.Next
+        }
+    }
     if($null -eq $reader.Program -and $null -ne $node.Second){$null=Add-Others $node;$null=Add-BoundNames $node}
     $reader.Form[$body]=$kind
     if($reader.Objects){$node.Value=1L}
@@ -48601,6 +48675,7 @@ function Read-Contract{
             if(Test-Word (Get-Word $reader) 'void'){$node.Type=New-Type ([ScriptTypeReferenceKind]::NoValue);$reader.At=$at+6}else{$reader.At=$at+3}
         }
         if($null -eq $node.Type){$node.Type=Read-TypeName $reader}
+        if((Test-Lost $reader)){$reader.Lost='';$node.Type=$null}
         if($reader.Fault.Length -ne 0){return $null}
         if(-not (Read-Mark $reader 41 'A ) belongs here.')){return $null}
         if(-not (Read-Mark $reader 93 'A ] belongs here.')){return $null}
@@ -55128,6 +55203,17 @@ function Add-Isa{
     # -is and -isnot: whether a value is of a type that stands there as it is.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -ne $draft.Shell.Boxes -and $draft.Shell.Core -and -not ($node.Second.Form -ceq 'TypeValue')){
+        # The type is known only while this runs. An object says whether it is of it.
+        [ScriptNode]$asks=New-Node 'Invoke' $node.From $node.Size
+        $asks.Name='IsInstanceOfType';$asks.First=New-Node 'Cast' $node.From $node.Size
+        $asks.First.Type=Get-CoreClass $draft.Shell 'System.Type';$asks.First.First=$node.Second
+        $asks.Second=New-Argument $null $node.First
+        if($node.Name -ceq 'is'){return Add-Expression $draft $asks}
+        [ScriptNode]$none=New-Node 'Unary' $node.From $node.Size
+        $none.Name='not';$none.First=$asks
+        return Add-Expression $draft $none
+    }
     if($null -eq $draft.Shell.Boxes -or -not ($node.Second.Form -ceq 'TypeValue')){return Set-DraftFault $draft $node.Second 'A type in brackets belongs behind -is and -isnot for now.'}
     [int]$base=$draft.Depth
     [ScriptTypeReference]$object=New-ClrType 'object'
@@ -66175,6 +66261,37 @@ function Add-Defaults{
         }}
         $parameter=$parameter.Next
     }
+    return 1
+}
+function Add-Waiting{
+    # A function that is compiled when somebody calls it for the first time. The answer is 1, or 0 when that cannot be.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$text,[ScriptNode]$node,[bool]$unknown)
+    [ScriptFunction]$own=[ScriptFunction]::new()
+    $own.Name=$node.Name;$own.Text=Get-Part $text $node.From $node.Size;$own.Objects=$node.Value -ne 0L
+    $own.Body=$node;$own.Source=$text;$own.Return=New-ClrType 'object'
+    $own.Calls=[int[]]::new(0);$own.Free=[string[]]::new(0)
+    [int]$count=0
+    [ScriptNode]$parameter=$node.First
+    while($null -ne $parameter){$count=$count+1;$parameter=$parameter.Next}
+    $own.Defaults=[ScriptNode[]]::new($count);$own.Parameters=[string[]]::new($count);$own.ParameterTypes=[ScriptTypeReference[]]::new($count)
+    $parameter=$node.First
+    for([int]$i=0;$i -lt $count;$i++){
+        $own.Defaults[$i]=$parameter.First;$own.Parameters[$i]=$parameter.Name;$own.ParameterTypes[$i]=$parameter.Type
+        $parameter=$parameter.Next
+    }
+    $own.Waits=$true;$own.Unknown=$unknown
+    [int]$place=Find-Seat $shell $node.Name
+    if($place -ge 0){
+        if(-not (Set-Waiting $shell $place)){[Console]::WriteLine((Find-Callers $shell $place)+' calls '+(Get-Contract $shell.Functions[$place])+'. A new contract needs a new name.');return 0}
+        $own.Revision=$shell.Functions[$place].Revision+1
+    }
+    else{
+        $place=$shell.FunctionCount
+        if($place -eq $shell.Functions.Length){$null=Add-Seats $shell}
+        $null=Add-Seat $shell
+    }
+    $shell.Functions[$place]=$own
     return 1
 }
 function Add-Function{
@@ -84299,8 +84416,15 @@ function Invoke-Text{
             if($kind -ne 0 -and $kind -ne 1){$null=Set-Fault $reader 'A new line or ; belongs here.'}
             continue
         }
+        $reader.Missed=$false
+        [int]$starts=$reader.From[$reader.At]
         [ScriptNode]$node=Read-Line $reader
         if($reader.Fault.Length -ne 0){break}
+        if($reader.Missed){
+            # It names a type that is not here, which something in front of it may bring. So it is read again when it comes to that.
+            [int]$behind=$reader.At-1
+            $node=New-Node 'Later' $starts ($reader.From[$behind]+$reader.Size[$behind]-$starts)
+        }
         $last.Next=$node;$last=$node
         while($null -ne $last.Next){$last=$last.Next}
     }
@@ -84315,12 +84439,27 @@ function Invoke-Text{
     if($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
     if($shell.DefinitionCount -ne $defined){$shell.Stay=1}
     [ScriptNode]$at=$first.Next
+    [string]$whole=$text
+    [ScriptNode]$rest=$null
     while($null -ne $at){
+        $text=$whole
+        $rest=$at.Next
+        [bool]$missed=$false
+        if($at.Form -ceq 'Later'){
+            $text=Get-Part $whole $at.From $at.Size
+            [ScriptReader]$again=Open-Part $text 0 $text.Length $true
+            $again.Prompt=$shell;$again.Definitions=$shell.Definitions;$again.DefinitionCount=$shell.DefinitionCount
+            $at=Read-Line $again
+            if($again.Fault.Length -ne 0){$null=Write-Fault $again.Fault $text $again.FaultAt $again.FaultSize;return 1}
+            if($shell.DefinitionCount -lt $again.DefinitionCount){$shell.DefinitionCount=$again.DefinitionCount}
+            $missed=$again.Missed
+        }
+        while($true){
         if($at.Form -ceq 'Class' -or $at.Form -ceq 'Function' -or $at.Form -ceq 'Enum'){$shell.Stay=1}
         if($at.Form -ceq 'Class'){if((Add-Class $shell $text $at) -eq 0){return 1}}
         elseif($at.Form -ceq 'Function'){
             $shell.Defining=$null -ne $shell.Boxes
-            $null=Add-Function $shell $text $at
+            if($missed){$null=Add-Waiting $shell $text $at $true}else{$null=Add-Function $shell $text $at}
             $shell.Defining=$false
         }
         elseif($at.Form -ceq 'Enum'){$null=Add-Enum $shell $at}
@@ -84336,8 +84475,13 @@ function Invoke-Text{
                 if($asks -and $null -eq [ScriptLoose]::Wrong){[ScriptLoose]::Lost=$false}
             }
         }
+        # What was read again may be more than one construct.
+        if($null -eq $at.Next -or [object]::ReferenceEquals($at.Next,$rest)){break}
         $at=$at.Next
+        }
+        $at=$rest
     }
+    $text=$whole
     if($null -ne [ScriptLoose]::Wrong){
         if($shell.Core -and $null -ne $shell.Boxes){
             # What failed can be asked for in $Error.
