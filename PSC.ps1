@@ -46917,6 +46917,13 @@ function Find-File{
     if((Invoke-Opener $shell (-6)) -eq 1){return $shell.Sought}
     return ''
 }
+function Get-ProgramEnds{
+    # What the name of a program on Windows may end in. One that has an end already is taken as it is.
+    [OutputType([string[]])]
+    param([string]$name)
+    for([int]$i=0;$i -lt $name.Length;$i++){if([int]$name[$i] -eq 46){return ,[string[]]@('','.exe','.cmd','.bat','.com')}}
+    return ,[string[]]@('.com','.exe','.bat','.cmd')
+}
 function Find-InPath{
     # Where a program of this name stands, along PATH, or nothing.
     [OutputType([string])]
@@ -46924,11 +46931,19 @@ function Find-InPath{
     [string]$path=Get-Environ 'PATH'
     if($path.Length -eq 0){return ''}
     [int]$from=0
+    # Windows has another mark between two folders, and looks for a program by what its name may end in.
+    [bool]$windows=[ScriptLoose]::Shell.OnWindows
+    [int]$mark=58
+    [string]$slash='/'
+    [string[]]$ends=[string[]]@('')
+    if($windows){$mark=59;$slash='\';$ends=Get-ProgramEnds $name}
     for([int]$i=0;$i -le $path.Length;$i++){
-        if($i -lt $path.Length){if([int]$path[$i] -ne 58){continue}}
+        if($i -lt $path.Length){if([int]$path[$i] -ne $mark){continue}}
         if($i -gt $from){
-            [string]$file=(Get-Part $path $from ($i-$from))+'/'+$name
-            if([IO.File]::Exists($file)){return $file}
+            for([int]$k=0;$k -lt $ends.Length;$k++){
+                [string]$file=(Get-Part $path $from ($i-$from))+$slash+$name+$ends[$k]
+                if([IO.File]::Exists($file)){return $file}
+            }
         }
         $from=$i+1
     }
@@ -46946,6 +46961,7 @@ function Find-Program{
     if($null -ne $shell.Brought){if(Test-Listed $shell.Brought $name){return ''}}
     if(-not ((Get-StageName $name) -ceq $name)){
         # On Linux PowerShell leaves these short names to the programs.
+        if($shell.OnWindows){return ''}
         [string[]]$left=Split-Line 'sort sleep tee diff write compare'
         [bool]$leaves=$false
         for([int]$i=0;$i -lt $left.Length;$i++){if($name -eq $left[$i]){$leaves=$true}}
@@ -47369,7 +47385,10 @@ function Read-Outside{
     [int]$kind=Get-Kind $reader
     [int]$from=$reader.From[$at]
     [string]$text=$reader.Text
-    if($kind -eq 4){
+    # C:\folder\program.
+    [bool]$drive=$false
+    if($reader.Prompt.OnWindows -and $kind -eq 4){$drive=(Get-Unit $text ($from+1)) -eq 58 -and ((Get-Unit $text ($from+2)) -eq 92 -or (Get-Unit $text ($from+2)) -eq 47)}
+    if($kind -eq 4 -and -not $drive){
         [string]$name=Get-Word $reader
         # A value in a name, like g++ or a.out, goes with it.
         [int]$end=$from+$reader.Size[$at]
@@ -47390,6 +47409,11 @@ function Read-Outside{
     [bool]$begins=$kind -eq 47 -and -not (Test-WordEnd $text ($from+1) $text.Length)
     if($kind -eq 46){$begins=$next -eq 47 -or ($next -eq 46 -and (Get-Unit $text ($from+2)) -eq 47)}
     if($kind -eq 126){$begins=$next -eq 47}
+    if($reader.Prompt.OnWindows){
+        if($kind -eq 46 -and -not $begins){$begins=$next -eq 92 -or ($next -eq 46 -and (Get-Unit $text ($from+2)) -eq 92)}
+        if($kind -eq 126 -and -not $begins){$begins=$next -eq 92}
+        if($drive){$begins=$true}
+    }
     if(-not $begins){return $null}
     [ScriptNode]$first=Read-ProgramWord $reader $from $reader.From[$reader.Count-1]
     if($null -eq $first){return $null}
@@ -67797,12 +67821,201 @@ function Get-Around{
     }
     return ,$places
 }
+function Invoke-Wide{
+    # Call a function of Windows by its name, with up to ten values.
+    [OutputType([long])]
+    param([string]$name,[long[]]$values)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [ScriptForeign]$foreign=Open-Foreign $shell
+    [long[]]$library=New-CText 'kernel32.dll'
+    [long[]]$letters=New-CText $name
+    [long]$holder=Find-PscNativeImport 0L ((Get-Place $shell $library)+16L)
+    [long[]]$ask=[long[]]::new(12)
+    [long[]]$answer=[long[]]::new(1)
+    $ask[0]=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+    if($ask[0] -eq 0L){return 0L}
+    for([int]$i=0;$i -lt $values.Length;$i++){$ask[$i+1]=$values[$i]}
+    $null=Invoke-PscNativeCode $foreign.Calling $ask $answer
+    return $answer[0]
+}
+function Join-Given{
+    # The values of a program as the one line that Windows hands over: what has a blank or a quote in it stands in quotes, a quote gets
+    # a \ in front, and each \ in front of a quote stands twice.
+    [OutputType([string])]
+    param([ScriptLoose[]]$items,[int]$from)
+    [string]$line=''
+    for([int]$i=$from;$i -lt $items.Length;$i++){
+        [string]$one=$items[$i].Text
+        [bool]$quote=$one.Length -eq 0
+        for([int]$k=0;$k -lt $one.Length;$k++){if([int]$one[$k] -eq 32 -or [int]$one[$k] -eq 9 -or [int]$one[$k] -eq 34){$quote=$true}}
+        if($i -ne $from){$line=$line+' '}
+        if(-not $quote){$line=$line+$one;continue}
+        [char[]]$made=[char[]]::new(2*$one.Length+2)
+        [int]$size=1
+        [int]$slashes=0
+        $made[0]=[char]34
+        for([int]$k=0;$k -le $one.Length;$k++){
+            [int]$unit=34
+            if($k -lt $one.Length){$unit=[int]$one[$k]}
+            if($unit -eq 92){$slashes=$slashes+1}
+            else{
+                # In front of the last quote they count too.
+                if($unit -eq 34){
+                    for([int]$n=0;$n -lt $slashes;$n++){$made[$size]=[char]92;$size=$size+1}
+                    if($k -lt $one.Length){$made[$size]=[char]92;$size=$size+1}
+                }
+                $slashes=0
+            }
+            $made[$size]=[char]$unit;$size=$size+1
+        }
+        [char[]]$all=[char[]]::new($size)
+        [Array]::Copy($made,0,$all,0,$size)
+        $line=$line+[string]::new($all)
+    }
+    return $line
+}
+function Open-WindowsAim{
+    # What Open-Aim does, on Windows.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$aim,[long]$rights)
+    [string]$path='NUL'
+    # Written, by whoever else likes too, made new or left as it is.
+    [long]$how=1073741824L
+    [long]$made=2L
+    if($aim.Length -gt 5){if((Get-Part $aim 0 5) -ceq 'file '){$path=Get-Part $aim 5 ($aim.Length-5)}}
+    if($aim.Length -gt 4){if((Get-Part $aim 0 4) -ceq 'add '){$path=Get-Part $aim 4 ($aim.Length-4);$how=4L;$made=4L}}
+    [long[]]$values=[long[]]::new(7)
+    $values[0]=(Get-TextPlace $shell $path)+16L;$values[1]=$how;$values[2]=3L;$values[3]=$rights;$values[4]=$made;$values[5]=128L
+    return Invoke-Wide 'CreateFileW' $values
+}
+function Invoke-WindowsProgram{
+    # What Invoke-Program does, on Windows.
+    [OutputType([string[]])]
+    param([ScriptShell]$shell,[ScriptLoose[]]$items)
+    [string[]]$told=[string[]]::new(3)
+    $told[0]='126';$told[1]='';$told[2]=''
+    # Whoever starts from here gets the handles that say so: 24 bytes, no other rights, yes.
+    [long[]]$gives=[long[]]::new(3)
+    $gives[0]=24L;$gives[2]=1L
+    [long]$rights=(Get-Place $shell $gives)+16L
+    [long[]]$pipe=[long[]]::new(4)
+    [long]$at=(Get-Place $shell $pipe)+16L
+    [long]$reads=0L
+    if($null -ne $items[1].Text){
+        # A pipe with room for all of it.
+        [byte[]]$bytes=Get-Utf8 $items[1].Text
+        [int]$size=$bytes.Length-1
+        [long[]]$words=New-CWords $bytes $size
+        $null=Invoke-Outer 'CreatePipe' $at ($at+8L) $rights ([long]($size+4096)) 0L 0L
+        $reads=$pipe[0]
+        [long]$put=0L
+        while($put -lt $size){
+            $null=Invoke-Outer 'WriteFile' $pipe[1] ((Get-Place $shell $words)+16L+$put) ([long]$size-$put) ($at+16L) 0L 0L
+            [long]$wrote=$pipe[2] -band 4294967295L
+            if($wrote -eq 0L){break}
+            $put=$put+$wrote
+        }
+        $null=Invoke-Outer 'CloseHandle' $pipe[1] 0L 0L 0L 0L 0L
+    }
+    [long]$source=$reads
+    if($reads -eq 0L){$source=Invoke-Outer 'GetStdHandle' (-10L) 0L 0L 0L 0L 0L;$null=Invoke-Outer 'SetHandleInformation' $source 1L 1L 0L 0L 0L}
+    [long]$out=0L
+    [long]$errors=0L
+    [long]$ear=0L
+    [bool]$takes=$items[2].Text -ceq 'take'
+    [bool]$shows=$items[2].Text -ceq 'show'
+    if($takes){
+        $null=Invoke-Outer 'CreatePipe' $at ($at+8L) $rights 65536L 0L 0L
+        $ear=$pipe[0];$out=$pipe[1]
+        # This end is for the prompt alone.
+        $null=Invoke-Outer 'SetHandleInformation' $ear 1L 0L 0L 0L 0L
+    }
+    elseif($shows){$out=Invoke-Outer 'GetStdHandle' (-11L) 0L 0L 0L 0L 0L;$null=Invoke-Outer 'SetHandleInformation' $out 1L 1L 0L 0L 0L}
+    else{$out=Open-WindowsAim $shell $items[2].Text $rights}
+    [bool]$apart=$false
+    if($items[3].Text -ceq 'join'){$errors=$out}
+    elseif($items[3].Text -ceq 'show'){$errors=Invoke-Outer 'GetStdHandle' (-12L) 0L 0L 0L 0L 0L;$null=Invoke-Outer 'SetHandleInformation' $errors 1L 1L 0L 0L 0L}
+    else{$errors=Open-WindowsAim $shell $items[3].Text $rights;$apart=$true}
+    if($out -eq -1L -or $errors -eq -1L){$told[0]='1';$told[2]='The file for this output cannot be opened.';return ,$told}
+    # 104 bytes that say where the program reads and writes.
+    [long[]]$start=[long[]]::new(13)
+    $start[0]=104L;$start[7]=256L -shl 32;$start[10]=$source;$start[11]=$out;$start[12]=$errors
+    [long[]]$made=[long[]]::new(3)
+    [string]$path=$items[0].Text
+    [long]$title=(Get-TextPlace $shell $path)+16L
+    [string]$line=Join-Given $items 4
+    if($path.Length -gt 4){
+        [string]$end=Get-Part $path ($path.Length-4) 4
+        # Windows itself looks for whoever runs these.
+        if($end -eq '.bat' -or $end -eq '.cmd'){
+            $title=0L
+            [ScriptLoose[]]$whole=[ScriptLoose[]]::new($items.Length-4)
+            for([int]$i=4;$i -lt $items.Length;$i++){$whole[$i-4]=$items[$i]}
+            $whole[0]=New-LooseText $path
+            $line=Join-Given $whole 0
+        }
+    }
+    [long[]]$values=[long[]]::new(10)
+    $values[0]=$title;$values[1]=(Get-TextPlace $shell $line)+16L;$values[4]=1L
+    $values[8]=(Get-Place $shell $start)+16L;$values[9]=(Get-Place $shell $made)+16L
+    [long]$began=(Invoke-Wide 'CreateProcessW' $values) -band 4294967295L
+    if($takes){$null=Invoke-Outer 'CloseHandle' $out 0L 0L 0L 0L 0L}
+    elseif(-not $shows){$null=Invoke-Outer 'CloseHandle' $out 0L 0L 0L 0L 0L}
+    if($reads -ne 0L){$null=Invoke-Outer 'CloseHandle' $reads 0L 0L 0L 0L 0L}
+    if($apart){$null=Invoke-Outer 'CloseHandle' $errors 0L 0L 0L 0L 0L}
+    if($began -eq 0L){
+        if($takes){$null=Invoke-Outer 'CloseHandle' $ear 0L 0L 0L 0L 0L}
+        $told[2]='No program can be started here.'
+        return ,$told
+    }
+    # Ctrl+C is for the program alone while it runs.
+    $null=Invoke-Outer 'SetConsoleCtrlHandler' 0L 1L 0L 0L 0L 0L
+    if($takes){
+        [long[]]$room=[long[]]::new(8192)
+        [long]$to=(Get-Place $shell $room)+16L
+        [byte[]]$all=[byte[]]::new(65536)
+        [int]$held=0
+        while($true){
+            $pipe[2]=0L
+            $null=Invoke-Outer 'ReadFile' $ear $to 65536L ($at+16L) 0L 0L
+            [int]$came=[int]($pipe[2] -band 4294967295L)
+            if($came -eq 0){break}
+            $all=Add-Came $all $held $room $came
+            $held=$held+$came
+        }
+        $null=Invoke-Outer 'CloseHandle' $ear 0L 0L 0L 0L 0L
+        $told[1]=ConvertFrom-Loosely $all $held
+    }
+    $null=Invoke-Outer 'WaitForSingleObject' $made[0] 4294967295L 0L 0L 0L 0L
+    $null=Invoke-Outer 'GetExitCodeProcess' $made[0] ($at+16L) 0L 0L 0L 0L
+    $null=Invoke-Outer 'CloseHandle' $made[0] 0L 0L 0L 0L 0L
+    $null=Invoke-Outer 'CloseHandle' $made[1] 0L 0L 0L 0L 0L
+    $null=Invoke-Outer 'SetConsoleCtrlHandler' 0L 0L 0L 0L 0L 0L
+    [long]$code=$pipe[2] -band 4294967295L
+    if($code -gt 2147483647L){$code=$code-4294967296L}
+    $told[0]=Get-NumberText $code
+    [ScriptLoose]::Lost=$code -ne 0L
+    return ,$told
+}
+function Add-Came{
+    # What was read so far, with so many more bytes behind it.
+    [OutputType([byte[]])]
+    param([byte[]]$all,[int]$held,[long[]]$room,[int]$came)
+    if($held+$came -gt $all.Length){
+        [byte[]]$larger=[byte[]]::new(2*$all.Length+$came)
+        for([int]$i=0;$i -lt $held;$i++){$larger[$i]=$all[$i]}
+        $all=$larger
+    }
+    for([int]$i=0;$i -lt $came;$i++){$all[$held+$i]=[byte](($room[$i -shr 3] -shr (8*($i -band 7))) -band 255L)}
+    return ,$all
+}
 function Invoke-Program{
     # Run a program and wait for it: its path, what it reads or nothing, where its output and its errors go, and its values, its own
     # name first. show leaves them where those of the prompt go, take gives the output back, none drops it, join sends errors the same
     # way, and file and add name a file. The answer is its exit code, its output, and what went wrong.
     [OutputType([string[]])]
     param([ScriptShell]$shell,[ScriptLoose[]]$items)
+    if($shell.OnWindows){return ,(Invoke-WindowsProgram $shell $items)}
     [string[]]$told=[string[]]::new(3)
     $told[0]='126';$told[1]='';$told[2]=''
     [ScriptForeign]$foreign=Open-Foreign $shell
@@ -67886,12 +68099,7 @@ function Invoke-Program{
                 [long]$came=Invoke-Asked $way 0L $ear $to 65536L 0L 0L 0L
                 if($came -eq -4L){continue}
                 if($came -le 0L){break}
-                if($held+[int]$came -gt $all.Length){
-                    [byte[]]$larger=[byte[]]::new(2*$all.Length+[int]$came)
-                    for([int]$i=0;$i -lt $held;$i++){$larger[$i]=$all[$i]}
-                    $all=$larger
-                }
-                for([int]$i=0;$i -lt [int]$came;$i++){$all[$held+$i]=[byte](($room[$i -shr 3] -shr (8*($i -band 7))) -band 255L)}
+                $all=Add-Came $all $held $room ([int]$came)
                 $held=$held+[int]$came
             }
             $null=Invoke-Asked $way 3L $ear 0L 0L 0L 0L 0L
@@ -74270,11 +74478,20 @@ function Invoke-FarService{
         $shell.Stay=1
         [string]$file=$shell.Sought
         [bool]$apart=$false
-        for([int]$i=0;$i -lt $file.Length;$i++){if([int]$file[$i] -eq 47){$apart=$true}}
+        for([int]$i=0;$i -lt $file.Length;$i++){if([int]$file[$i] -eq 47 -or ($shell.OnWindows -and [int]$file[$i] -eq 92)){$apart=$true}}
+        [string]$root='HOME'
+        if($shell.OnWindows){$root='USERPROFILE'}
         if(-not $apart){$file=Find-InPath $file}
-        elseif([int]$file[0] -eq 126){$file=(Get-Environ 'HOME')+(Get-Part $file 1 ($file.Length-1))}
+        elseif([int]$file[0] -eq 126){$file=(Get-Environ $root)+(Get-Part $file 1 ($file.Length-1))}
         if($file.Length -eq 0){return 0}
-        if(-not [IO.File]::Exists($file)){return 0}
+        if(-not [IO.File]::Exists($file)){
+            if(-not $shell.OnWindows){return 0}
+            [string[]]$ends=Get-ProgramEnds $file
+            [string]$whole=''
+            for([int]$i=0;$i -lt $ends.Length -and $whole.Length -eq 0;$i++){if([IO.File]::Exists($file+$ends[$i])){$whole=$file+$ends[$i]}}
+            if($whole.Length -eq 0){return 0}
+            $file=$whole
+        }
         $shell.Sought=$file
         $answer[0]=1L
         return 1
@@ -77533,7 +77750,8 @@ function Invoke-Asked{
     # Run one of the ways out with its values.
     [OutputType([long])]
     param([long]$way,[long]$what,[long]$a,[long]$b,[long]$c,[long]$d,[long]$e,[long]$f)
-    [long[]]$ask=[long[]]::new(8)
+    # Windows takes up to ten values this way. See Open-ForeignWindows.
+    [long[]]$ask=[long[]]::new(12)
     [long[]]$answer=[long[]]::new(1)
     $ask[0]=$what;$ask[1]=$a;$ask[2]=$b;$ask[3]=$c;$ask[4]=$d;$ask[5]=$e;$ask[6]=$f
     $null=Invoke-PscNativeCode $way $ask $answer
@@ -77557,14 +77775,14 @@ function Open-ForeignWindows{
     # r9, or in xmm0 to 3 at the same places, wants 32 bytes of the stack for itself, and finds the others above those.
     [OutputType([ScriptForeign])]
     param([ScriptShell]$shell,[ScriptForeign]$foreign)
-    # The address and six values, from behind the first word of an array in rdi.
+    # The address and ten values, from behind the first word of an array in rdi.
     [ScriptDraft]$way=New-Draft $shell $false
     $null=Add-Step $way 'push' 6 0 0L 0 0
     $null=Add-Step $way 'push' 5 0 0L 0 0
     $null=Add-Step $way 'mov64' 5 4 0L 0 0
     $null=Add-Step $way 'movimm64s' 0 0 (-16L) 0 0
     $null=Add-Step $way 'and64' 4 0 0L 0 0
-    foreach($word in 64,56){
+    foreach($word in 96,88,80,72,64,56){
         $null=Add-Memory $way 'load64-base' 0 7 $word
         $null=Add-Step $way 'push' 0 0 0L 0 0
     }
