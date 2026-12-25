@@ -13072,6 +13072,11 @@ class ScriptLoose{
     static [long]$Floor
     # What the last line that failed said.
     static [string]$Wrong
+    # Whether faults go to the error stream, as a program that was started for one script does it: what waits to be written there, and
+    # how many there were.
+    static [bool]$Aside
+    static [string]$Told
+    static [int]$Faults
     # The names of the environment, in the order that they came in.
     static [Collections.Generic.List[string]]$Called
     # Whether the last statement failed, which $? tells.
@@ -13425,6 +13430,8 @@ class ScriptShell{
     [string[]]$Using
     # The script file whose lines run now as if they were typed.
     [string]$Script
+    # The script that this program was started for.
+    [string]$Main
     [string]$Unsure
     # Whether a table on the screen is still open: 1 while it takes objects, 2 when a text came in between.
     [long[]]$Screen
@@ -46488,8 +46495,10 @@ class PscNativeFile{
         [byte[]]$name=Get-Utf8 $path
         [byte[]]$data=[byte[]]::new(1048576)
         [int]$size=Read-PscNativeFile $name $data
-        while($size -eq $data.Length -and $size -lt 268435456){
-            $data=[byte[]]::new(4*$size)
+        while($size -eq $data.Length -and $size -lt 100000000){
+            [int]$more=16777216
+            if($size -ge $more){$more=100000000}
+            $data=[byte[]]::new($more)
             $size=Read-PscNativeFile $name $data
         }
         if($size -lt 0){throw [IO.FileNotFoundException]::new("Could not find file '$path'.")}
@@ -49540,6 +49549,11 @@ function Read-Statement{
         if($ends -eq 1 -or $ends -eq 125 -or $ends -eq 0){$number=New-Count 0 $from 4}else{$number=Read-Value $reader}
         if($reader.Fault.Length -ne 0){return $null}
         [ScriptNode]$says=New-Setting $number '$LASTEXITCODE' $from 4
+        if($null -ne $reader.Prompt){if($null -ne $reader.Prompt.Main){if($reader.Prompt.Main -ceq $reader.File){
+            # The program ends with this number, once every finally on the way out has run.
+            $says=New-Node 'Call' $from 4
+            $says.Name='Exit-PscScript';$says.First=New-Argument $null $number
+        }}}
         $says.Next=New-Node 'GiveBack' $from 4
         return $says
     }
@@ -57295,6 +57309,7 @@ if($a -is [IComparable]){
  return [int]$a.CompareTo($b)
 }
 return [string]::Compare("$a","$b",[StringComparison]::CurrentCultureIgnoreCase)}'}
+    if($name -eq 'Complete-PscScript'){return 'function Complete-PscScript{param([int]$failed)$code=[PscErrors]::Exit;if($null -eq $code){$code=$failed};[Environment]::Exit([int]$code)}'}
     if($name -eq 'ConvertFrom-Csv'){return 'function ConvertFrom-Csv{param([string]$InputObject='''',[string]$Delimiter='','',[string[]]$Header)
 begin{$t=[System.Text.StringBuilder]::new();if($InputObject -ne ''''){$null=$t.Append($InputObject)}}
 process{if($null -ne $_){$null=$t.Append("$_").Append([char]10)}}
@@ -57410,6 +57425,7 @@ if($many){return ,$all.ToArray()}
 return $all[0]}'}
     if($name -eq 'ErrorRecord'){return 'class ErrorRecord{[object]$Exception;[object]$TargetObject;[string]$CategoryInfo='''';[string]$FullyQualifiedErrorId='''';[object]$ErrorDetails;[object]$InvocationInfo;[string]$ScriptStackTrace='''';[string]ToString(){return $this.Exception.Message}}'}
     if($name -eq 'Exit-PscHost'){return 'function Exit-PscHost{param([int]$code=0)[Environment]::Exit($code)}'}
+    if($name -eq 'Exit-PscScript'){return 'function Exit-PscScript{param([int]$code=0)[PscErrors]::Exit=$code;[PscErrors]::Code=$code}'}
     if($name -eq 'Export-Csv'){return 'function Export-Csv{param([string]$Path,[string]$Delimiter='','',[switch]$NoTypeInformation,[switch]$Append,[switch]$Force,[object]$Encoding,[string]$UseQuotes=''Always'')
 begin{$rows=[System.Collections.Generic.List[object]]::new()}
 process{$rows.Add($_)}
@@ -58145,7 +58161,7 @@ end{
  [string]ToString(){[string]$t=''@{'';for([int]$i=0;$i -lt $this.PscNames.Count;$i++){if($i -ne 0){$t=$t+''; ''};$v=$this.PscValues[$i];$t=$t+$this.PscNames[$i]+''='';if($null -ne $v){if($v -is [array]){$t=$t+$v.GetType().ToString()}else{$t=$t+$v.ToString()}}};return $t+''}''}
 }'}
     if($name -eq 'PathInfo'){return 'class PathInfo{[string]$Path;[string]ToString(){return $this.Path}}'}
-    if($name -eq 'PscErrors'){return 'class PscErrors{static [object]$Code=$null;static [System.Collections.ArrayList]$All=[System.Collections.ArrayList]::new()}'}
+    if($name -eq 'PscErrors'){return 'class PscErrors{static [object]$Code=$null;static [object]$Exit=$null;static [System.Collections.ArrayList]$All=[System.Collections.ArrayList]::new()}'}
     if($name -eq 'PscFormat'){return 'class PscFormat{[object[]]$Rows;[object[]]$Asks;[object[]]$Heads;[bool]$Table;[bool]$Bare}'}
     if($name -eq 'PscJson'){return 'class PscJson{
  static [System.Text.StringBuilder]$Text
@@ -58618,9 +58634,10 @@ if($null -ne $Exception -and $Message -eq ''''){$Message=$Exception.Message}
 $null=Get-PscTold ''went'' $false
 if($ErrorActionPreference -eq ''Stop''){throw $Message}
 if($ErrorActionPreference -eq ''SilentlyContinue'' -or $ErrorActionPreference -eq ''Ignore''){return}
-[Console]::Out.Flush();[Console]::Error.WriteLine(''Write-Error: ''+$Message)}'}
+[Console]::Error.WriteLine(''Write-Error: ''+$Message)}'}
     if($name -eq 'Write-Information'){return 'function Write-Information{param([object]$MessageData,[object]$Tags)if($InformationPreference -eq ''Continue''){Write-Host "$MessageData"}}'}
     if($name -eq 'Write-Output'){return 'function Write-Output{param([Parameter(ValueFromPipeline,ValueFromRemainingArguments)]$InputObject,[switch]$NoEnumerate)process{if($NoEnumerate){,$InputObject}else{$InputObject}}}'}
+    if($name -eq 'Write-PscAside'){return 'function Write-PscAside{param([string]$text)[Console]::Error.Write($text)}'}
     if($name -eq 'Write-PscFault'){return 'function Write-PscFault{param([string]$command,[string]$message,[string]$how)
 if($how -eq ''''){$how="$ErrorActionPreference"}
 if($how -eq ''Stop'' -or $how -eq ''1''){throw $message}
@@ -58628,7 +58645,7 @@ $null=Get-PscTold ''went'' $false
 if($how -eq ''Ignore'' -or $how -eq ''4''){return}
 $null=New-PscError $message
 if($how -eq ''SilentlyContinue'' -or $how -eq ''0''){return}
-[Console]::Out.Flush();[Console]::Error.WriteLine($command+'': ''+$message)}'}
+[Console]::Error.WriteLine($command+'': ''+$message)}'}
     if($name -eq 'Write-PscHost'){return 'function Write-PscHost{param([Parameter(ValueFromRemainingArguments)]$Object,[object]$Separator='' '',[object]$ForegroundColor,[object]$BackgroundColor,[switch]$NoNewline)
 [string]$t='''';$n=0
 if($Object -is [System.Collections.IEnumerable] -and $Object -isnot [string]){foreach($one in $Object){if($n -ne 0){$t+="$Separator"};$t+="$one";$n++}}else{$t="$Object"}
@@ -68073,11 +68090,20 @@ function Get-Contract{
     return $text+') -> '+(Get-TypeWord $function.Return)
 }
 
+function Write-Aside{
+    # A line about something that went wrong: at the prompt where everything goes, else on the error stream. See Show-Told.
+    [OutputType([int])]
+    param([string]$line)
+    if([ScriptLoose]::Aside){[ScriptLoose]::Told=[ScriptLoose]::Told+$line+"`n";return 1}
+    [Console]::WriteLine($line)
+    return 0
+}
 function Write-Fault{
     # The message, and the line of the source with a mark under the place.
     [OutputType([int])]
     param([string]$message,[string]$text,[int]$from,[int]$size)
-    [Console]::WriteLine($message)
+    $null=Write-Aside $message
+    [ScriptLoose]::Faults=[ScriptLoose]::Faults+1
     [ScriptLoose]::Wrong=$message
     [ScriptLoose]::Lost=$true
     if($from -gt $text.Length){return 0}
@@ -68086,13 +68112,13 @@ function Write-Fault{
     [int]$end=$from
     while($end -lt $text.Length -and (Get-Unit $text $end) -ne 10){$end=$end+1}
     if($end -eq $start){return 0}
-    [Console]::WriteLine('  '+(Get-Part $text $start ($end-$start)))
+    $null=Write-Aside ('  '+(Get-Part $text $start ($end-$start)))
     [int]$width=$size
     if($width -lt 1){$width=1}
     if($from+$width -gt $end){$width=$end-$from;if($width -lt 1){$width=1}}
     [char[]]$units=[char[]]::new($from-$start+$width)
     for([int]$i=0;$i -lt $units.Length;$i++){if($i -lt $from-$start){$units[$i]=[char]32}else{$units[$i]=[char]94}}
-    [Console]::WriteLine('  '+[string]::new($units))
+    $null=Write-Aside ('  '+[string]::new($units))
     return 0
 }
 
@@ -75224,12 +75250,261 @@ function Invoke-ObjectService{
     if($place -eq 0L){return 1L}
     return $place
 }
+function Show-Told{
+    # Put what waits for the error stream there.
+    [OutputType([int])]
+    param([ScriptShell]$shell)
+    if($null -eq [ScriptLoose]::Told){return 0}
+    [ScriptNode]$call=New-Node 'Call' 0 0
+    $call.Name='Write-PscAside'
+    $call.First=New-Argument $null (New-Word $call ([ScriptLoose]::Told))
+    [ScriptLoose]::Told=$null
+    [bool]$lost=[ScriptLoose]::Lost
+    [string]$wrong=[ScriptLoose]::Wrong
+    $null=Invoke-Line $shell '' $call
+    [ScriptLoose]::Lost=$lost
+    [ScriptLoose]::Wrong=$wrong
+    return 1
+}
+function Get-ProcessWords{
+    # What this program was started with, its own name first.
+    [OutputType([string[]])]
+    param([ScriptShell]$shell)
+    [int]$count=0
+    if(-not $shell.OnWindows){
+        if(-not [IO.File]::Exists('/proc/self/cmdline')){return ,[string[]]::new(1)}
+        [byte[]]$bytes=[IO.File]::ReadAllBytes('/proc/self/cmdline')
+        for([int]$i=0;$i -lt $bytes.Length;$i++){if($bytes[$i] -eq 0){$count=$count+1}}
+        [string[]]$words=[string[]]::new($count)
+        [int]$from=0
+        $count=0
+        for([int]$i=0;$i -lt $bytes.Length;$i++){
+            if($bytes[$i] -ne 0){continue}
+            $words[$count]=ConvertFrom-Utf8 $bytes $from $i $false
+            $count=$count+1
+            $from=$i+1
+        }
+        return ,$words
+    }
+    [long]$start=Invoke-Outer 'GetCommandLineW' 0L 0L 0L 0L 0L 0L
+    [long]$end=$start
+    while(((Read-PscNativeLong $end) -band 65535L) -ne 0L){$end=$end+2L}
+    [string]$line=Read-Units16 $start $end
+    [string[]]$found=[string[]]::new($line.Length+1)
+    [int]$at=0
+    while($true){
+        while((Get-Unit $line $at) -eq 32 -or (Get-Unit $line $at) -eq 9){$at=$at+1}
+        if($at -ge $line.Length){break}
+        [string]$word=''
+        [bool]$quoted=$false
+        while($at -lt $line.Length){
+            [int]$unit=Get-Unit $line $at
+            if(-not $quoted -and ($unit -eq 32 -or $unit -eq 9)){break}
+            # In front of a quote two backslashes are one, and one more makes the quote a character. The name of the program knows no such thing.
+            [int]$slashes=0
+            while($count -gt 0 -and (Get-Unit $line $at) -eq 92){$slashes=$slashes+1;$at=$at+1}
+            if($slashes -ne 0){
+                [bool]$before=(Get-Unit $line $at) -eq 34
+                [int]$stay=$slashes
+                if($before){$stay=$slashes -shr 1}
+                for([int]$i=0;$i -lt $stay;$i++){$word=$word+'\'}
+                if($before -and ($slashes -band 1) -eq 1){$word=$word+'"';$at=$at+1}
+                continue
+            }
+            if($unit -eq 34){
+                if($quoted -and $count -gt 0 -and (Get-Unit $line ($at+1)) -eq 34){$word=$word+'"';$at=$at+2;continue}
+                $quoted=-not $quoted
+                $at=$at+1
+                continue
+            }
+            $word=$word+(Get-Part $line $at 1)
+            $at=$at+1
+        }
+        $found[$count]=$word
+        $count=$count+1
+    }
+    [string[]]$whole=[string[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$whole[$i]=$found[$i]}
+    return ,$whole
+}
+function Import-CoreLibrary{
+    # The core library of .NET, from beside this program, from a folder of PATH, or from where PowerShell is usually installed.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[string]$program)
+    [int]$parts=0
+    [string]$mark='/'
+    [int]$between=58
+    if($shell.OnWindows){$mark='\';$between=59}
+    [string]$folders=''
+    [int]$cut=$program.Length
+    while($cut -gt 0 -and (Get-Unit $program ($cut-1)) -ne 47 -and (Get-Unit $program ($cut-1)) -ne 92){$cut=$cut-1}
+    if($cut -gt 1){$folders=Get-Part $program 0 ($cut-1)}
+    [string]$path=Get-Environ 'PATH'
+    if($shell.OnWindows){
+        if($null -ne $path){$folders=$folders+';'+$path}
+        [string]$programs=Get-Environ 'ProgramFiles'
+        if($null -ne $programs){$folders=$folders+';'+$programs+'\PowerShell\7'}
+    }else{
+        if($null -ne $path){$folders=$folders+':'+$path}
+        $folders=$folders+':/opt/microsoft/powershell/7:/usr/local/microsoft/powershell/7'
+    }
+    [int]$from=0
+    for([int]$i=0;$i -le $folders.Length;$i++){
+        if($i -lt $folders.Length -and (Get-Unit $folders $i) -ne $between){continue}
+        [string]$file=(Get-Part $folders $from ($i-$from))+$mark+'System.Private.CoreLib.dll'
+        if($i -gt $from){if([IO.File]::Exists($file)){return (Import-Quiet $shell $file) -ne 0}}
+        $from=$i+1
+    }
+    return $false
+}
+function Get-QuotedText{
+    # The text as a script writes it between quotes.
+    [OutputType([string])]
+    param([string]$text)
+    [string]$all="'"
+    for([int]$i=0;$i -lt $text.Length;$i++){
+        $all=$all+(Get-Part $text $i 1)
+        if((Get-Unit $text $i) -eq 39){$all=$all+"'"}
+    }
+    return $all+"'"
+}
+function Test-Way{
+    # Whether this word asks for something by its name, or by a part of the name that starts as the shorter one.
+    [OutputType([bool])]
+    param([string]$word,[string]$whole,[string]$short)
+    [int]$from=1
+    if((Get-Unit $word 0) -ne 45 -and (Get-Unit $word 0) -ne 47){return $false}
+    if((Get-Unit $word 1) -eq 45){$from=2}
+    [string]$name=Get-Part $word $from ($word.Length-$from)
+    if($name.Length -lt $short.Length -or $name.Length -gt $whole.Length){return $false}
+    return (Get-Part $whole 0 $name.Length) -eq $name
+}
+function ConvertFrom-Encoded{
+    # A text of units of two bytes each, written in base 64.
+    [OutputType([string])]
+    param([string]$word)
+    [char[]]$units=[char[]]::new($word.Length)
+    [int]$count=0
+    [int]$bits=0
+    [int]$held=0
+    [int]$low=-1
+    for([int]$i=0;$i -lt $word.Length;$i++){
+        [int]$unit=Get-Unit $word $i
+        [int]$value=-1
+        if($unit -ge 65 -and $unit -le 90){$value=$unit-65}
+        elseif($unit -ge 97 -and $unit -le 122){$value=$unit-71}
+        elseif($unit -ge 48 -and $unit -le 57){$value=$unit+4}
+        elseif($unit -eq 43){$value=62}
+        elseif($unit -eq 47){$value=63}
+        if($value -lt 0){continue}
+        $bits=($bits -shl 6) -bor $value
+        $held=$held+6
+        if($held -lt 8){continue}
+        $held=$held-8
+        [int]$byte=($bits -shr $held) -band 255
+        $bits=$bits -band 255
+        if($low -lt 0){$low=$byte;continue}
+        $units[$count]=[char](($byte -shl 8) -bor $low)
+        $count=$count+1
+        $low=-1
+    }
+    [char[]]$right=[char[]]::new($count)
+    for([int]$i=0;$i -lt $count;$i++){$right[$i]=$units[$i]}
+    return [string]::new($right)
+}
+function Start-Asked{
+    # What the words behind the name of this program ask for, as pwsh reads them: a script and its arguments, or a command. The answer is
+    # 1 when the prompt comes after it.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string[]]$words)
+    [string]$run=$null
+    [string]$file=$null
+    [string]$folder=$null
+    [bool]$stays=$false
+    [int]$at=1
+    while($at -lt $words.Length){
+        [string]$word=$words[$at]
+        [bool]$last=$at+1 -ge $words.Length
+        if((Test-Way $word 'noprofile' 'nop') -or (Test-Way $word 'nologo' 'nol') -or (Test-Way $word 'noninteractive' 'noni') -or (Test-Way $word 'interactive' 'i') -or (Test-Way $word 'login' 'l') -or (Test-Way $word 'mta' 'mta') -or (Test-Way $word 'sta' 'sta')){$at=$at+1;continue}
+        if(Test-Way $word 'noexit' 'noe'){$stays=$true;$at=$at+1;continue}
+        if((Test-Way $word 'executionpolicy' 'ex') -or (Test-Way $word 'ep' 'ep') -or (Test-Way $word 'outputformat' 'o') -or (Test-Way $word 'inputformat' 'inp') -or (Test-Way $word 'windowstyle' 'w') -or (Test-Way $word 'configurationname' 'config') -or (Test-Way $word 'settingsfile' 'settings')){$at=$at+2;continue}
+        if((Test-Way $word 'workingdirectory' 'wo') -or (Test-Way $word 'wd' 'wd')){if(-not $last){$folder=$words[$at+1]};$at=$at+2;continue}
+        if(Test-Way $word 'version' 'v'){[Console]::WriteLine('PSC with the language of PowerShell 7.7.1');return 0}
+        if((Test-Way $word 'encodedcommand' 'e') -or (Test-Way $word 'ec' 'ec')){if(-not $last){$run=ConvertFrom-Encoded $words[$at+1]};$at=$at+2;break}
+        if(Test-Way $word 'command' 'c'){
+            $run=''
+            for([int]$i=$at+1;$i -lt $words.Length;$i++){if($i -ne $at+1){$run=$run+' '};$run=$run+$words[$i]}
+            if($run -ceq '-'){$file='-'}
+            break
+        }
+        if(Test-Way $word 'file' 'f'){$at=$at+1}
+        elseif((Get-Unit $word 0) -eq 45 -and $word.Length -gt 1){[Console]::WriteLine('Nothing here is called '+$word+'. Use -File, -Command, -EncodedCommand, -WorkingDirectory or -NoExit.');return 64}
+        if($at -lt $words.Length){$file=$words[$at];$at=$at+1}
+        break
+    }
+    if($null -ne $file){if($file -ceq '-'){
+        # What comes in is the command.
+        $file=$null
+        $run=''
+        while($true){
+            [string]$line=Read-Input
+            if($null -eq $line){break}
+            $run=$run+$line+"`n"
+        }
+    }}
+    if(-not (Import-CoreLibrary $shell $words[0])){[Console]::WriteLine('The core library of .NET is not here. PowerShell 7 brings it, and its folder can stand in PATH.');return 70}
+    [ScriptLoose]::Aside=$true
+    $shell.Quiet=$true
+    [string]$ends='Complete-PscScript '
+    if($null -ne $folder){$null=Invoke-Carefully $shell ('Set-Location '+(Get-QuotedText $folder))}
+    if($null -ne $file){
+        [string]$path=Get-WholePath $shell $file
+        if(-not [IO.File]::Exists($path)){
+            [ScriptLoose]::Told="The argument '"+$file+"' is not recognized as the name of a script file. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.`n"
+            $null=Show-Told $shell
+            return 64
+        }
+        $shell.Main=$path
+        $run='& '+(Get-QuotedText $path)
+        while($at -lt $words.Length){
+            [string]$given=$words[$at]
+            [int]$letter=(Get-Unit $given 1) -bor 32
+            if((Get-Unit $given 0) -eq 45 -and (($letter -ge 97 -and $letter -le 122) -or (Get-Unit $given 1) -eq 95)){
+                # -Name, or -Name:value.
+                [int]$cut=2
+                while($cut -lt $given.Length -and (Get-Unit $given $cut) -ne 58){$cut=$cut+1}
+                $run=$run+' '+(Get-Part $given 0 $cut)
+                if($cut -lt $given.Length){
+                    [string]$value=Get-Part $given ($cut+1) ($given.Length-$cut-1)
+                    if($value -eq '$true' -or $value -eq '$false' -or $value -eq '$null'){$run=$run+':'+$value}else{$run=$run+':'+(Get-QuotedText $value)}
+                }
+            }else{$run=$run+' '+(Get-QuotedText $given)}
+            $at=$at+1
+        }
+    }
+    [ScriptLoose]::Faults=0
+    if($null -ne $run){
+        if((Invoke-Carefully $shell $run) -eq 0){$null=Write-Fault 'The command ends inside something that is not closed.' $run $run.Length 0}
+        $null=Show-Told $shell
+        if([ScriptLoose]::Faults -ne 0 -or ($null -eq $file -and [ScriptLoose]::Lost)){$ends=$ends+'1'}else{$ends=$ends+'0'}
+    }
+    [ScriptLoose]::Aside=$false
+    $shell.Main=$null
+    if($stays -or $null -eq $run){$shell.Quiet=$false;return 1}
+    $null=Invoke-Carefully $shell $ends
+    return 0
+}
 function Start-Runspace{
     # PSC> with everything that psc itself can compile: the prompt, and assemblies of .NET that it takes in while it runs.
     [OutputType([int])]
     param()
     [ScriptShell]$shell=New-Shell
     $null=Add-Boxes $shell
+    [string[]]$words=Get-ProcessWords $shell
+    if($words.Length -gt 1){
+        [int]$way=Start-Asked $shell $words
+        if($way -ne 1){return $way}
+    }
     while((Invoke-Prompt $shell) -ne 0){
         if($shell.Asks -eq 'Show-Missing'){$null=Show-Missing $shell.Asked}elseif($shell.Asks -eq 'Test-Missing'){$null=Test-Missing $shell $shell.Asked}elseif($shell.Asked.EndsWith('.ts',[StringComparison]::Ordinal) -or $shell.Asked.EndsWith('.tsx',[StringComparison]::Ordinal)){$null=Import-TypeScript $shell $shell.Asked}else{$null=Import-Assembly $shell $shell.Asked}
         # What an assembly brings stays.
@@ -79137,6 +79412,20 @@ function Add-Opener{
     # The clock of Linux counts billionths, and that of Windows never does.
     $shell.OnWindows=(Get-PscNativeClockRate) -ne 1000000000L
     [ScriptLoose]::Shell=$shell
+    if(-not $shell.OnWindows){
+        # madvise(arena, 4 GiB, large pages): most of a short start went into taking pages one by one.
+        [ScriptDraft]$large=New-Draft $shell $false
+        $null=Add-Step $large 'push' 6 0 0L 0 0
+        $null=Add-Step $large 'push' 7 0 0L 0 0
+        $null=Add-Step $large 'mov64' 7 15 0L 0 0
+        $null=Add-Constant $large 6 4294967296L
+        $null=Add-Step $large 'movimm32' 2 0 14L 0 0
+        $null=Add-System $large 28
+        $null=Add-Step $large 'pop' 7 0 0L 0 0
+        $null=Add-Step $large 'pop' 6 0 0L 0 0
+        $null=Add-Step $large 'ret' 0 0 0L 0 0
+        $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $large)) $shell.Box $shell.Answer
+    }
     $null=New-Threads $shell
     $null=Open-Threads $shell
     [ScriptLoose]::LastError=[ScriptLoose]::Threads.OwnAt+16L
@@ -80941,6 +81230,12 @@ function Add-ForeignBody{
     $import=$metadata.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method.MetadataToken)).GetImport()
     $name=$metadata.GetString($import.Name)
     $library=$metadata.GetString($metadata.GetModuleReference($import.Module).Name)
+    }
+    if($name -ceq 'Environment_Exit'){
+        # There is nothing of CoreCLR to shut down.
+        $library='libc.so.6'
+        $name='_exit'
+        if($shell.OnWindows){$library='kernel32.dll';$name='ExitProcess'}
     }
     if($library -ceq 'QCall'){$null=Set-DraftFault $draft $node ('it asks CoreCLR itself for '+$name);return 0}
     [int]$count=$draft.ParameterCount
@@ -86547,6 +86842,7 @@ function Invoke-Text{
         $at=$at.Next
         }
         $at=$rest
+        if([ScriptLoose]::Aside){$null=Show-Told $shell}
     }
     $text=$whole
     if($null -ne [ScriptLoose]::Wrong){
