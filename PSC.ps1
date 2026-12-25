@@ -8853,6 +8853,25 @@ class ScriptTypeReference {
         if($Bits -eq 64){$scalar.Kind=[ScriptTypeReferenceKind]::I64;$scalar.Spelling='I64';return $scalar}
         throw [ArgumentOutOfRangeException]::new('Bits')
     }
+    # A scalar of any kind, an array of something, and a definition that starts out empty, for formats that bring their own.
+    static [ScriptTypeReference] Scalar([ScriptTypeReferenceKind]$Kind){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=$Kind;$made.Spelling=$Kind.ToString();$made.Arguments=[ScriptTypeReference[]]::new(0)
+        return $made
+    }
+    static [ScriptTypeReference] ArrayOf([ScriptTypeReference]$Element,[int]$Rank){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=[ScriptTypeReferenceKind]::Array;$made.Element=$Element;$made.Rank=$Rank
+        $made.Spelling=$Element.Spelling+'[]';$made.Arguments=[ScriptTypeReference[]]::new(0)
+        return $made
+    }
+    static [ScriptTypeReference] Own([string]$Name){
+        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
+        $made.Kind=[ScriptTypeReferenceKind]::Source;$made.Spelling=$Name;$made.Arguments=[ScriptTypeReference[]]::new(0)
+        $made.Definition=[ScriptTypeContract]::new();$made.Definition.Name=$Name
+        $made.Definition.Members=[ScriptTypeMember[]]::new(0)
+        return $made
+    }
     static [ScriptTypeReference] Floating([int]$Bits){
         [ScriptTypeReference]$scalar=[ScriptTypeReference]::new()
         $scalar.Arguments=[ScriptTypeReference[]]::new(0)
@@ -15087,27 +15106,9 @@ class ProtobufField {
 class ProtobufContract {
     [ScriptTypeReference] $Type
     hidden [Collections.Generic.List[ProtobufField]] $Fields=[Collections.Generic.List[ProtobufField]]::new()
-    static [ScriptTypeReference] Scalar([ScriptTypeReferenceKind]$Kind){
-        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
-        $made.Kind=$Kind;$made.Spelling=$Kind.ToString();$made.Arguments=[ScriptTypeReference[]]::new(0)
-        return $made
-    }
-    static [ScriptTypeReference] ArrayOf([ScriptTypeReference]$Element,[int]$Rank){
-        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
-        $made.Kind=[ScriptTypeReferenceKind]::Array;$made.Element=$Element;$made.Rank=$Rank
-        $made.Spelling=$Element.Spelling+'[]';$made.Arguments=[ScriptTypeReference[]]::new(0)
-        return $made
-    }
-    static [ScriptTypeReference] Own([string]$Name){
-        [ScriptTypeReference]$made=[ScriptTypeReference]::new()
-        $made.Kind=[ScriptTypeReferenceKind]::Source;$made.Spelling=$Name;$made.Arguments=[ScriptTypeReference[]]::new(0)
-        $made.Definition=[ScriptTypeContract]::new();$made.Definition.Name=$Name
-        $made.Definition.Members=[ScriptTypeMember[]]::new(0)
-        return $made
-    }
     static [ProtobufContract] Create([string]$Name){
         [ProtobufContract]$contract=[ProtobufContract]::new()
-        $contract.Type=[ProtobufContract]::Own($Name)
+        $contract.Type=[ScriptTypeReference]::Own($Name)
         return $contract
     }
     [ProtobufField] Add([int]$Number,[string]$Name,[ScriptTypeReference]$Each,[bool]$Repeated){
@@ -15118,7 +15119,7 @@ class ProtobufContract {
         $field.Number=$Number;$field.Each=$Each;$field.Repeated=$Repeated;$field.Form=[ProtobufField]::FormOf($Each)
         [ScriptTypeMember]$member=[ScriptTypeMember]::new()
         $member.Name=$Name;$member.ResultReference=$Each
-        if($Repeated){$member.ResultReference=[ProtobufContract]::ArrayOf($Each,1)}
+        if($Repeated){$member.ResultReference=[ScriptTypeReference]::ArrayOf($Each,1)}
         $member.ResultType=$member.ResultReference.Spelling
         $field.Member=$member
         $this.Fields.Add($field)
@@ -15145,37 +15146,36 @@ class ProtobufContract {
 }
 # The bytes that were acquired. A file stays where it is and is read a window at a time, so a tensor of many megabytes
 # is a place in it until someone asks for its bytes.
-class ProtobufSource {
+class ByteSource {
     [string] $Path
-    [int] $Length
+    [long] $Length
     hidden [IO.FileStream] $File
     hidden [byte[]] $Window
-    hidden [int] $From
+    hidden [long] $From
     hidden [int] $Filled
     hidden [byte[]] $Digest
-    static [ProtobufSource] Open([string]$Path){
-        [ProtobufSource]$source=[ProtobufSource]::new()
+    # Refuses bytes that are no UTF-8 instead of putting another sign in their place.
+    hidden static [Text.UTF8Encoding] $Strict=[Text.UTF8Encoding]::new($false,$true)
+    static [ByteSource] Open([string]$Path){
+        [ByteSource]$source=[ByteSource]::new()
         $source.Path=[IO.Path]::GetFullPath($Path)
         $source.File=[IO.File]::OpenRead($source.Path)
-        [long]$size=$source.File.Length
-        # Protobuf itself ends at two gigabytes. Larger models keep their tensors in files beside it.
-        if($size -gt [int]::MaxValue){$source.File.Dispose();throw [IO.InvalidDataException]::new('A protobuf file has at most 2147483647 bytes: '+$source.Path)}
-        $source.Length=[int]$size
+        $source.Length=$source.File.Length
         $source.Window=[byte[]]::new(65536)
         return $source
     }
-    static [ProtobufSource] Over([byte[]]$Bytes){
-        [ProtobufSource]$source=[ProtobufSource]::new()
+    static [ByteSource] Over([byte[]]$Bytes){
+        [ByteSource]$source=[ByteSource]::new()
         $source.Path='';$source.Length=$Bytes.Length;$source.Window=$Bytes;$source.Filled=$Bytes.Length
         return $source
     }
     # A number in words, the same in every country.
     static [string] Figure([long]$Number){return [Convert]::ToString($Number,[Globalization.CultureInfo]::InvariantCulture)}
-    static [IO.InvalidDataException] Fault([string]$What,[int]$At){return [IO.InvalidDataException]::new($What+' at byte '+[ProtobufSource]::Figure($At))}
-    static [void] Close([ProtobufSource]$Source){
+    static [IO.InvalidDataException] Fault([string]$What,[long]$At){return [IO.InvalidDataException]::new($What+' at byte '+[ByteSource]::Figure($At))}
+    static [void] Close([ByteSource]$Source){
         if($null -ne $Source.File){$Source.File.Dispose()}
     }
-    hidden static [void] Fill([ProtobufSource]$Source,[byte[]]$Into,[int]$Offset,[int]$Count){
+    hidden static [void] Fill([ByteSource]$Source,[byte[]]$Into,[long]$Offset,[int]$Count){
         $Source.File.Position=$Offset
         [int]$done=0
         while($done -lt $Count){
@@ -15184,35 +15184,46 @@ class ProtobufSource {
             $done+=$more
         }
     }
-    static [byte] At([ProtobufSource]$Source,[int]$Offset){
-        [int]$place=$Offset-$Source.From
+    static [byte] At([ByteSource]$Source,[long]$Offset){
+        [long]$place=$Offset-$Source.From
         if($place -lt 0 -or $place -ge $Source.Filled){
-            if($Offset -lt 0 -or $Offset -ge $Source.Length){throw [ProtobufSource]::Fault('The data ends too early',$Source.Length)}
+            if($Offset -lt 0 -or $Offset -ge $Source.Length){throw [ByteSource]::Fault('The data ends too early',$Source.Length)}
             $Source.Filled=0
-            [int]$count=[Math]::Min($Source.Window.Length,$Source.Length-$Offset)
-            [ProtobufSource]::Fill($Source,$Source.Window,$Offset,$count)
+            [int]$count=[int][Math]::Min([long]$Source.Window.Length,$Source.Length-$Offset)
+            [ByteSource]::Fill($Source,$Source.Window,$Offset,$count)
             $Source.From=$Offset;$Source.Filled=$count;$place=0
         }
-        return $Source.Window[$place]
+        return $Source.Window[[int]$place]
     }
-    static [byte[]] Read([ProtobufSource]$Source,[int]$Offset,[int]$Count){
+    # A number of up to eight bytes, lowest byte first.
+    static [long] Little([ByteSource]$Source,[long]$Offset,[int]$Count){
+        [long]$bits=0
+        for([int]$i=0;$i -lt $Count;$i++){$bits=$bits -bor ([long][ByteSource]::At($Source,$Offset+$i) -shl (8*$i))}
+        return $bits
+    }
+    static [byte[]] Read([ByteSource]$Source,[long]$Offset,[int]$Count){
         if($Offset -lt 0 -or $Count -lt 0 -or $Offset -gt $Source.Length-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
         [byte[]]$bytes=[byte[]]::new($Count)
-        [int]$place=$Offset-$Source.From
-        if($place -ge 0 -and $place -le $Source.Filled-$Count){[Array]::Copy($Source.Window,$place,$bytes,0,$Count)}
-        else{[ProtobufSource]::Fill($Source,$bytes,$Offset,$Count)}
+        [long]$place=$Offset-$Source.From
+        if($place -ge 0 -and $place -le $Source.Filled-$Count){[Array]::Copy($Source.Window,[int]$place,$bytes,0,$Count)}
+        else{[ByteSource]::Fill($Source,$bytes,$Offset,$Count)}
         return $bytes
     }
+    static [string] Text([ByteSource]$Source,[long]$Offset,[int]$Count){
+        [byte[]]$bytes=[ByteSource]::Read($Source,$Offset,$Count)
+        try{return [ByteSource]::Strict.GetString($bytes)}
+        catch{throw [ByteSource]::Fault('A text is no UTF-8',$Offset)}
+    }
     # What the bytes are called: SHA-256 over all of them, worked out when it is first asked for.
-    static [byte[]] Sha256([ProtobufSource]$Source){
+    static [byte[]] Sha256([ByteSource]$Source){
         if($null -eq $Source.Digest){
             [ulong[]]$state=[PscSha256]::Begin()
-            [int]$at=0;[int]$whole=$Source.Length-($Source.Length%64)
+            [long]$at=0;[long]$whole=$Source.Length-($Source.Length%64)
             while($at -lt $whole){
-                [byte[]]$part=[ProtobufSource]::Read($Source,$at,[Math]::Min(1048576,$whole-$at))
+                [byte[]]$part=[ByteSource]::Read($Source,$at,[int][Math]::Min(1048576L,$whole-$at))
                 [PscSha256]::Add($state,$part,$part.Length);$at+=$part.Length
             }
-            $Source.Digest=[PscSha256]::End($state,[ProtobufSource]::Read($Source,$whole,$Source.Length-$whole),[long]$Source.Length)
+            $Source.Digest=[PscSha256]::End($state,[ByteSource]::Read($Source,$whole,[int]($Source.Length-$whole)),$Source.Length)
         }
         return $Source.Digest
     }
@@ -15235,7 +15246,7 @@ class ProtobufPart {
     [bool] $Shortest
 }
 class ProtobufCursor {
-    [ProtobufSource] $Source
+    [ByteSource] $Source
     [int] $At
     [int] $End
     # False when a varint since then took more bytes than its value needs, or holds more than 64 bits.
@@ -15249,20 +15260,19 @@ class ProtobufCursor {
     static [long] Varint([ProtobufCursor]$Cursor){
         [long]$bits=0;[int]$begin=$Cursor.At
         for([int]$shift=0;$shift -lt 70;$shift+=7){
-            if($Cursor.At -ge $Cursor.End){throw [ProtobufSource]::Fault('A number runs past its message',$begin)}
-            [int]$next=[int][ProtobufSource]::At($Cursor.Source,$Cursor.At);$Cursor.At++
+            if($Cursor.At -ge $Cursor.End){throw [ByteSource]::Fault('A number runs past its message',$begin)}
+            [int]$next=[int][ByteSource]::At($Cursor.Source,$Cursor.At);$Cursor.At++
             if($shift -lt 64){$bits=$bits -bor ([long]($next -band 127) -shl $shift)}
             if($next -lt 128){
                 if($Cursor.At-$begin -ne [ProtobufCursor]::Width($bits) -or ($shift -eq 63 -and $next -gt 1)){$Cursor.Shortest=$false}
                 return $bits
             }
         }
-        throw [ProtobufSource]::Fault('A number has more than ten bytes',$begin)
+        throw [ByteSource]::Fault('A number has more than ten bytes',$begin)
     }
     static [long] Fixed([ProtobufCursor]$Cursor,[int]$Count){
-        if($Cursor.End-$Cursor.At -lt $Count){throw [ProtobufSource]::Fault('A number runs past its message',$Cursor.At)}
-        [long]$bits=0
-        for([int]$i=0;$i -lt $Count;$i++){$bits=$bits -bor ([long][ProtobufSource]::At($Cursor.Source,$Cursor.At) -shl (8*$i));$Cursor.At++}
+        if($Cursor.End-$Cursor.At -lt $Count){throw [ByteSource]::Fault('A number runs past its message',$Cursor.At)}
+        [long]$bits=[ByteSource]::Little($Cursor.Source,$Cursor.At,$Count);$Cursor.At+=$Count
         return $bits
     }
     # Reads what stands in front of a field and says where the field ends. A group ends with the mark of its own number.
@@ -15270,31 +15280,31 @@ class ProtobufCursor {
         [ProtobufPart]$part=[ProtobufPart]::new()
         $part.Start=$Cursor.At;$Cursor.Shortest=$true
         [long]$mark=[ProtobufCursor]::Varint($Cursor)
-        if($mark -lt 8 -or $mark -gt 4294967295){throw [ProtobufSource]::Fault('There is no field',$part.Start)}
+        if($mark -lt 8 -or $mark -gt 4294967295){throw [ByteSource]::Fault('There is no field',$part.Start)}
         $part.Number=[int]($mark -shr 3);$part.Form=[int]($mark -band 7)
         if($part.Form -eq 0){$part.Bits=[ProtobufCursor]::Varint($Cursor);$part.Content=$Cursor.At}
         elseif($part.Form -eq 1){$part.Content=$Cursor.At;$part.Bits=[ProtobufCursor]::Fixed($Cursor,8)}
         elseif($part.Form -eq 5){$part.Content=$Cursor.At;$part.Bits=[ProtobufCursor]::Fixed($Cursor,4)}
         elseif($part.Form -eq 2){
             [long]$length=[ProtobufCursor]::Varint($Cursor);$part.Content=$Cursor.At
-            if($length -lt 0 -or $length -gt $Cursor.End-$Cursor.At){throw [ProtobufSource]::Fault('A field runs past its message',$part.Start)}
+            if($length -lt 0 -or $length -gt $Cursor.End-$Cursor.At){throw [ByteSource]::Fault('A field runs past its message',$part.Start)}
             $Cursor.At+=[int]$length
         }
         elseif($part.Form -eq 3){
             $part.Content=$Cursor.At;[bool]$whole=$Cursor.Shortest
-            if($Depth -ge 100){throw [ProtobufSource]::Fault('Messages stand in each other more than 100 deep',$part.Start)}
+            if($Depth -ge 100){throw [ByteSource]::Fault('Messages stand in each other more than 100 deep',$part.Start)}
             [bool]$open=$true
             while($open){
                 [ProtobufPart]$inner=[ProtobufCursor]::Next($Cursor,$Depth+1)
                 if($inner.Form -eq 4){
-                    if($inner.Number -ne $part.Number){throw [ProtobufSource]::Fault('A group has the end of another',$part.Start)}
+                    if($inner.Number -ne $part.Number){throw [ByteSource]::Fault('A group has the end of another',$part.Start)}
                     $open=$false
                 }
             }
             $Cursor.Shortest=$whole
         }
         elseif($part.Form -eq 4){$part.Content=$Cursor.At}
-        else{throw [ProtobufSource]::Fault('A field has an unknown form',$part.Start)}
+        else{throw [ByteSource]::Fault('A field has an unknown form',$part.Start)}
         $part.End=$Cursor.At;$part.Shortest=$Cursor.Shortest
         return $part
     }
@@ -15303,23 +15313,25 @@ class ProtobufCursor {
 # leaves out is absent here and never a zero or an empty text.
 class ProtobufObject {
     [ProtobufContract] $Contract
-    [ProtobufSource] $Source
+    [ByteSource] $Source
     [ProtobufObject] $Owner
     [int] $Start
     [int] $End
     [Collections.Generic.List[ProtobufPart]] $Parts=[Collections.Generic.List[ProtobufPart]]::new()
-    static [ProtobufObject] Read([ProtobufContract]$Contract,[ProtobufSource]$Source){
-        return [ProtobufObject]::ReadAt($Contract,$Source,$null,0,$Source.Length,0)
+    static [ProtobufObject] Read([ProtobufContract]$Contract,[ByteSource]$Source){
+        # Protobuf itself ends at two gigabytes. Larger models keep their tensors in files beside it.
+        if($Source.Length -gt [int]::MaxValue){throw [IO.InvalidDataException]::new('A protobuf file has at most 2147483647 bytes: '+$Source.Path)}
+        return [ProtobufObject]::ReadAt($Contract,$Source,$null,0,[int]$Source.Length,0)
     }
-    hidden static [ProtobufObject] ReadAt([ProtobufContract]$Contract,[ProtobufSource]$Source,[ProtobufObject]$Owner,[int]$Start,[int]$End,[int]$Depth){
-        if($Depth -gt 100){throw [ProtobufSource]::Fault('Messages stand in each other more than 100 deep',$Start)}
+    hidden static [ProtobufObject] ReadAt([ProtobufContract]$Contract,[ByteSource]$Source,[ProtobufObject]$Owner,[int]$Start,[int]$End,[int]$Depth){
+        if($Depth -gt 100){throw [ByteSource]::Fault('Messages stand in each other more than 100 deep',$Start)}
         [ProtobufObject]$message=[ProtobufObject]::new()
         $message.Contract=$Contract;$message.Source=$Source;$message.Owner=$Owner;$message.Start=$Start;$message.End=$End
         [ProtobufCursor]$cursor=[ProtobufCursor]::new()
         $cursor.Source=$Source;$cursor.At=$Start;$cursor.End=$End
         while($cursor.At -lt $End){
             [ProtobufPart]$part=[ProtobufCursor]::Next($cursor,$Depth)
-            if($part.Form -eq 4){throw [ProtobufSource]::Fault('A group ends and none began',$part.Start)}
+            if($part.Form -eq 4){throw [ByteSource]::Fault('A group ends and none began',$part.Start)}
             [ProtobufField]$field=$Contract.At($part.Number)
             if($null -ne $field -and [ProtobufField]::Takes($field,$part.Form)){
                 $part.Field=$field
@@ -15346,7 +15358,7 @@ class ProtobufObject {
         return $null
     }
     [bool] Has([ProtobufField]$Field){return $null -ne $this.Last($Field)}
-    [byte[]] Bytes([ProtobufPart]$Part){return [ProtobufSource]::Read($this.Source,$Part.Content,$Part.End-$Part.Content)}
+    [byte[]] Bytes([ProtobufPart]$Part){return [ByteSource]::Read($this.Source,$Part.Content,$Part.End-$Part.Content)}
     # A text, or null when the file has none. Bytes that are no UTF-8 are refused here and stay readable as bytes.
     [string] Text([ProtobufField]$Field){
         [ProtobufPart]$part=$this.Last($Field)
@@ -15354,9 +15366,7 @@ class ProtobufObject {
         return $this.TextOf($part)
     }
     [string] TextOf([ProtobufPart]$Part){
-        [Text.UTF8Encoding]$encoding=[Text.UTF8Encoding]::new($false,$true)
-        try{return $encoding.GetString($this.Bytes($Part))}
-        catch{throw [ProtobufSource]::Fault('A text is no UTF-8',$Part.Content)}
+        return [ByteSource]::Text($this.Source,$Part.Content,$Part.End-$Part.Content)
     }
     [string[]] Texts([ProtobufField]$Field){
         [ProtobufPart[]]$found=$this.All($Field)
@@ -15392,7 +15402,7 @@ class ProtobufObject {
     [ProtobufObject] Object([ProtobufField]$Field){
         [ProtobufPart[]]$found=$this.All($Field)
         if($found.Length -eq 0){return $null}
-        if($found.Length -gt 1){throw [ProtobufSource]::Fault($this.Contract.Type.Spelling+' has more than one '+$Field.Member.Name,$this.Start)}
+        if($found.Length -gt 1){throw [ByteSource]::Fault($this.Contract.Type.Spelling+' has more than one '+$Field.Member.Name,$this.Start)}
         return $found[0].Object
     }
     [ProtobufObject[]] Objects([ProtobufField]$Field){
@@ -15468,10 +15478,10 @@ class ProtobufObject {
     hidden static [void] WriteFixed([IO.Stream]$Into,[long]$Bits,[int]$Count){
         for([int]$i=0;$i -lt $Count;$i++){$Into.WriteByte([byte](($Bits -shr (8*$i)) -band 255))}
     }
-    hidden static [void] Copy([ProtobufSource]$Source,[int]$From,[int]$To,[IO.Stream]$Into){
+    hidden static [void] Copy([ByteSource]$Source,[int]$From,[int]$To,[IO.Stream]$Into){
         while($From -lt $To){
             [int]$count=[Math]::Min(1048576,$To-$From)
-            $Into.Write([ProtobufSource]::Read($Source,$From,$count),0,$count)
+            $Into.Write([ByteSource]::Read($Source,$From,$count),0,$count)
             $From+=$count
         }
     }
@@ -15485,6 +15495,8 @@ class OnnxElement {
     # How much room one takes in raw bytes. Small ones share a byte. 0 for text.
     [int] $Bits
     [ScriptTypeReference] $Type
+    # The same element as every format has it.
+    [TensorElement] $Kept
 }
 # Every message and field of onnx.proto, as contracts. The numbers are the format, the names are what onnx.proto calls them.
 class OnnxSchema {
@@ -15511,15 +15523,16 @@ class OnnxSchema {
     [ProtobufContract] $Entry=[ProtobufContract]::Create('Entry')
     [ScriptTypeReference] $AttributeKind
     # What holds values of other types, as definitions of ONNX.
-    [ScriptTypeReference] $Sequence=[ProtobufContract]::Own('Sequence')
-    [ScriptTypeReference] $Optional=[ProtobufContract]::Own('Optional')
-    [ScriptTypeReference] $Map=[ProtobufContract]::Own('Map')
-    [ScriptTypeReference] $Sparse=[ProtobufContract]::Own('SparseTensor')
-    [ScriptTypeReference] $Results=[ProtobufContract]::Own('Results')
+    [ScriptTypeReference] $Sequence=[ScriptTypeReference]::Own('Sequence')
+    [ScriptTypeReference] $Optional=[ScriptTypeReference]::Own('Optional')
+    [ScriptTypeReference] $Map=[ScriptTypeReference]::Own('Map')
+    [ScriptTypeReference] $Sparse=[ScriptTypeReference]::Own('SparseTensor')
+    [ScriptTypeReference] $Results=[ScriptTypeReference]::Own('Results')
     # The fields that the reader below asks for, held once.
     [ProtobufField] $ModelGraph
     [ProtobufField] $ModelFunctions
     [ProtobufField] $ModelSets
+    [ProtobufField] $ModelEntries
     [ProtobufField] $GraphNodes
     [ProtobufField] $GraphName
     [ProtobufField] $GraphTensors
@@ -15589,8 +15602,8 @@ class OnnxSchema {
     [ProtobufField] $EntryValue
     hidden static [ScriptTypeReference] Enumeration([string]$Name,[string]$Row){
         [string[]]$names=$Row.Split(' ')
-        [ScriptTypeReference]$made=[ProtobufContract]::Own($Name)
-        $made.Definition.IsEnum=$true;$made.Definition.EnumUnderlying=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I32)
+        [ScriptTypeReference]$made=[ScriptTypeReference]::Own($Name)
+        $made.Definition.IsEnum=$true;$made.Definition.EnumUnderlying=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::I32)
         [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($names.Length)
         [decimal[]]$values=[decimal[]]::new($names.Length)
         for([int]$i=0;$i -lt $names.Length;$i++){
@@ -15600,62 +15613,55 @@ class OnnxSchema {
         $made.Definition.Members=$members;$made.Definition.EnumValues=$values
         return $made
     }
-    # A row is the format's own name for an element and its width in bits. Its place is its number.
-    hidden [void] Element([Collections.Generic.List[OnnxElement]]$Into,[string]$Row,[ScriptTypeReferenceKind]$Kind){
+    # A row is the format's own name for an element and the one that every format shares. Its place is its number.
+    hidden [void] Element([Collections.Generic.List[OnnxElement]]$Into,[string]$Row){
         [string[]]$parts=$Row.Split(' ')
-        [string]$name=$parts[0]
-        [int]$bits=[int]::Parse($parts[1])
         [OnnxElement]$element=[OnnxElement]::new()
-        $element.Code=$Into.Count;$element.Name=$name;$element.Bits=$bits
-        if($Kind -eq [ScriptTypeReferenceKind]::Source){
-            $element.Type=[ProtobufContract]::Own($name);$element.Type.Definition.IsValue=$true
-            if($bits -ge 8){$element.Type.Definition.OddBytes=[int]($bits/8)}
-        }
-        else{$element.Type=[ProtobufContract]::Scalar($Kind)}
+        $element.Code=$Into.Count;$element.Name=$parts[0];$element.Kept=[TensorElement]::Of($parts[1])
+        $element.Bits=$element.Kept.Bits;$element.Type=$element.Kept.Type
         $Into.Add($element)
     }
     hidden [OnnxElement[]] MakeElements(){
         [Collections.Generic.List[OnnxElement]]$all=[Collections.Generic.List[OnnxElement]]::new()
-        [ScriptTypeReferenceKind]$own=[ScriptTypeReferenceKind]::Source
-        $this.Element($all,'UNDEFINED 0',[ScriptTypeReferenceKind]::Unresolved)
-        $this.Element($all,'FLOAT 32',[ScriptTypeReferenceKind]::F32)
-        $this.Element($all,'UINT8 8',[ScriptTypeReferenceKind]::U8)
-        $this.Element($all,'INT8 8',[ScriptTypeReferenceKind]::I8)
-        $this.Element($all,'UINT16 16',[ScriptTypeReferenceKind]::U16)
-        $this.Element($all,'INT16 16',[ScriptTypeReferenceKind]::I16)
-        $this.Element($all,'INT32 32',[ScriptTypeReferenceKind]::I32)
-        $this.Element($all,'INT64 64',[ScriptTypeReferenceKind]::I64)
-        $this.Element($all,'STRING 0',[ScriptTypeReferenceKind]::Text)
-        $this.Element($all,'BOOL 8',[ScriptTypeReferenceKind]::Bool)
-        $this.Element($all,'FLOAT16 16',$own)
-        $this.Element($all,'DOUBLE 64',[ScriptTypeReferenceKind]::F64)
-        $this.Element($all,'UINT32 32',[ScriptTypeReferenceKind]::U32)
-        $this.Element($all,'UINT64 64',[ScriptTypeReferenceKind]::U64)
-        $this.Element($all,'COMPLEX64 64',$own)
-        $this.Element($all,'COMPLEX128 128',$own)
-        $this.Element($all,'BFLOAT16 16',$own)
-        $this.Element($all,'FLOAT8E4M3FN 8',$own)
-        $this.Element($all,'FLOAT8E4M3FNUZ 8',$own)
-        $this.Element($all,'FLOAT8E5M2 8',$own)
-        $this.Element($all,'FLOAT8E5M2FNUZ 8',$own)
-        $this.Element($all,'UINT4 4',$own)
-        $this.Element($all,'INT4 4',$own)
-        $this.Element($all,'FLOAT4E2M1 4',$own)
-        $this.Element($all,'FLOAT8E8M0 8',$own)
-        $this.Element($all,'UINT2 2',$own)
-        $this.Element($all,'INT2 2',$own)
-        $this.Element($all,'FLOAT6E2M3 6',$own)
-        $this.Element($all,'FLOAT6E3M2 6',$own)
+        $this.Element($all,'UNDEFINED UNDEFINED')
+        $this.Element($all,'FLOAT F32')
+        $this.Element($all,'UINT8 U8')
+        $this.Element($all,'INT8 I8')
+        $this.Element($all,'UINT16 U16')
+        $this.Element($all,'INT16 I16')
+        $this.Element($all,'INT32 I32')
+        $this.Element($all,'INT64 I64')
+        $this.Element($all,'STRING STRING')
+        $this.Element($all,'BOOL BOOL')
+        $this.Element($all,'FLOAT16 F16')
+        $this.Element($all,'DOUBLE F64')
+        $this.Element($all,'UINT32 U32')
+        $this.Element($all,'UINT64 U64')
+        $this.Element($all,'COMPLEX64 C64')
+        $this.Element($all,'COMPLEX128 C128')
+        $this.Element($all,'BFLOAT16 BF16')
+        $this.Element($all,'FLOAT8E4M3FN F8_E4M3')
+        $this.Element($all,'FLOAT8E4M3FNUZ F8_E4M3FNUZ')
+        $this.Element($all,'FLOAT8E5M2 F8_E5M2')
+        $this.Element($all,'FLOAT8E5M2FNUZ F8_E5M2FNUZ')
+        $this.Element($all,'UINT4 U4')
+        $this.Element($all,'INT4 I4')
+        $this.Element($all,'FLOAT4E2M1 F4')
+        $this.Element($all,'FLOAT8E8M0 F8_E8M0')
+        $this.Element($all,'UINT2 U2')
+        $this.Element($all,'INT2 I2')
+        $this.Element($all,'FLOAT6E2M3 F6_E2M3')
+        $this.Element($all,'FLOAT6E3M2 F6_E3M2')
         return $all.ToArray()
     }
     OnnxSchema(){
-        [ScriptTypeReference]$text=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Text)
-        [ScriptTypeReference]$bytes=[ProtobufContract]::ArrayOf([ProtobufContract]::Scalar([ScriptTypeReferenceKind]::U8),1)
-        [ScriptTypeReference]$i32=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I32)
-        [ScriptTypeReference]$i64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::I64)
-        [ScriptTypeReference]$u64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::U64)
-        [ScriptTypeReference]$f32=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F32)
-        [ScriptTypeReference]$f64=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::F64)
+        [ScriptTypeReference]$text=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::Text)
+        [ScriptTypeReference]$bytes=[ScriptTypeReference]::ArrayOf([ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::U8),1)
+        [ScriptTypeReference]$i32=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::I32)
+        [ScriptTypeReference]$i64=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::I64)
+        [ScriptTypeReference]$u64=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::U64)
+        [ScriptTypeReference]$f32=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::F32)
+        [ScriptTypeReference]$f64=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::F64)
         $this.Elements=$this.MakeElements()
         $this.AttributeKind=[OnnxSchema]::Enumeration('AttributeType','UNDEFINED FLOAT INT STRING TENSOR GRAPH FLOATS INTS STRINGS TENSORS GRAPHS SPARSE_TENSOR SPARSE_TENSORS TYPE_PROTO TYPE_PROTOS')
         [ScriptTypeReference]$location=[OnnxSchema]::Enumeration('DataLocation','DEFAULT EXTERNAL')
@@ -15808,7 +15814,7 @@ class OnnxSchema {
         $null=$this.Model.Add(6,'doc_string',$text,$false)
         $this.ModelGraph=$this.Model.Add(7,'graph',$this.Graph,$false)
         $this.ModelSets=$this.Model.Add(8,'opset_import',$this.OperatorSet,$true)
-        $null=$this.Model.Add(14,'metadata_props',$this.Entry,$true)
+        $this.ModelEntries=$this.Model.Add(14,'metadata_props',$this.Entry,$true)
         $null=$this.Model.Add(20,'training_info',$training,$true)
         $this.ModelFunctions=$this.Model.Add(25,'functions',$this.Function,$true)
         $null=$this.Model.Add(26,'configuration',$devices,$true)
@@ -15818,8 +15824,8 @@ class OnnxSchema {
         [OnnxSchema]$schema=[OnnxSchema]::Known
         if($Code -ge 0 -and $Code -lt $schema.Elements.Length){return $schema.Elements[[int]$Code]}
         [OnnxElement]$element=[OnnxElement]::new()
-        $element.Code=[int]$Code;$element.Name='element '+[ProtobufSource]::Figure($Code)
-        $element.Type=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Unresolved);$element.Type.Spelling=$element.Name
+        $element.Code=[int]$Code;$element.Name='element '+[ByteSource]::Figure($Code)
+        $element.Kept=[TensorElement]::Foreign($element.Name);$element.Type=$element.Kept.Type
         return $element
     }
 }
@@ -15830,13 +15836,7 @@ class OnnxType {
     [string[]] $Dimensions
     hidden static [OnnxType] Tensor([OnnxElement]$Element,[string[]]$Dimensions){
         [OnnxType]$type=[OnnxType]::new()
-        $type.Dimensions=$Dimensions
-        [int]$rank=-1
-        if($null -ne $Dimensions){$rank=$Dimensions.Length}
-        $type.Reference=[ProtobufContract]::ArrayOf($Element.Type,$rank)
-        if($rank -lt 0){$type.Reference.Spelling=$Element.Type.Spelling+'[...]'}
-        elseif($rank -eq 0){$type.Reference.Spelling=$Element.Type.Spelling}
-        else{$type.Reference.Spelling=$Element.Type.Spelling+'['+[string]::Join(',',$Dimensions)+']'}
+        $type.Dimensions=$Dimensions;$type.Reference=[Tensor]::TypeOf($Element.Type,$Dimensions)
         return $type
     }
     hidden static [string[]] Directions([ProtobufObject]$Shape){
@@ -15847,7 +15847,7 @@ class OnnxType {
         for([int]$i=0;$i -lt $found.Length;$i++){
             # One of the two counts, and where a file has both it is the later one.
             [ProtobufPart]$number=$found[$i].Last($schema.DimensionValue);[ProtobufPart]$name=$found[$i].Last($schema.DimensionName)
-            if($null -ne $number -and ($null -eq $name -or $number.Start -gt $name.Start)){$names[$i]=[ProtobufSource]::Figure($number.Bits)}
+            if($null -ne $number -and ($null -eq $name -or $number.Start -gt $name.Start)){$names[$i]=[ByteSource]::Figure($number.Bits)}
             elseif($null -ne $name){$names[$i]=$found[$i].TextOf($name);if($names[$i].Length -eq 0){$names[$i]='?'}}
             else{$names[$i]='?'}
         }
@@ -15865,7 +15865,7 @@ class OnnxType {
     }
     static [OnnxType] Unknown(){
         [OnnxType]$type=[OnnxType]::new()
-        $type.Reference=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::Unresolved);$type.Reference.Spelling='?'
+        $type.Reference=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::Unresolved);$type.Reference.Spelling='?'
         return $type
     }
     static [OnnxType] Of([ProtobufObject]$Type){
@@ -15906,23 +15906,11 @@ class OnnxTensor {
         $made.Element=[OnnxSchema]::ElementOf($Tensor.Number($schema.TensorElement,0))
         $made.Dimensions=$Tensor.Numbers($schema.TensorDimensions)
         $made.Outside=$Tensor.Number($schema.TensorPlace,0) -eq 1
-        $made.Type=[OnnxType]::Tensor($made.Element,[OnnxTensor]::Words($made.Dimensions))
+        $made.Type=[OnnxType]::Tensor($made.Element,[Tensor]::Words($made.Dimensions))
         return $made
     }
-    hidden static [string[]] Words([long[]]$Numbers){
-        [string[]]$words=[string[]]::new($Numbers.Length)
-        for([int]$i=0;$i -lt $words.Length;$i++){$words[$i]=[ProtobufSource]::Figure($Numbers[$i])}
-        return $words
-    }
     # How many elements the dimensions make.
-    [long] Count(){
-        [long]$count=1
-        for([int]$i=0;$i -lt $this.Dimensions.Length;$i++){
-            if($this.Dimensions[$i] -lt 0){throw [IO.InvalidDataException]::new('A tensor with a direction below zero: '+$this.Name)}
-            $count=$count*$this.Dimensions[$i]
-        }
-        return $count
-    }
+    [long] Count(){return [Tensor]::Product($this.Dimensions,$this.Name)}
     # An entry about the file beside the model: location, offset, length or checksum. Null when there is none.
     [string] Entry([string]$Key){
         [OnnxSchema]$schema=[OnnxSchema]::Known
@@ -15972,19 +15960,38 @@ class OnnxTensor {
     [byte[]] Bytes([long]$From,[int]$Count){
         if(!$this.Raw()){throw [InvalidOperationException]::new("Tensor $($this.Name) has its numbers in a field and not as bytes")}
         if($From -lt 0 -or $Count -lt 0 -or $From -gt $this.Size()-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
-        if(!$this.Outside){return [ProtobufSource]::Read($this.Object.Source,$this.Object.Last([OnnxSchema]::Known.TensorRaw).Content+[int]$From,$Count)}
-        [byte[]]$bytes=[byte[]]::new($Count)
-        [IO.FileStream]$file=[IO.File]::OpenRead($this.File())
-        try{
-            $file.Position=$this.EntryNumber('offset',0)+$From
-            [int]$done=0
-            while($done -lt $Count){
-                [int]$more=$file.Read($bytes,$done,$Count-$done)
-                if($more -le 0){throw [IO.EndOfStreamException]::new("The file of tensor $($this.Name) became shorter while it was read")}
-                $done+=$more
-            }
-        }finally{$file.Dispose()}
-        return $bytes
+        if(!$this.Outside){return [ByteSource]::Read($this.Object.Source,$this.Object.Last([OnnxSchema]::Known.TensorRaw).Content+[int]$From,$Count)}
+        [ByteSource]$beside=[ByteSource]::Open($this.File())
+        try{return [ByteSource]::Read($beside,$this.EntryNumber('offset',0)+$From,$Count)}finally{[ByteSource]::Close($beside)}
+    }
+    # The numbers of a field as the raw bytes that they would be, or null for texts, which have none.
+    hidden [byte[]] Laid(){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [ProtobufField]$field=$schema.TensorWholes;[int]$width=[Math]::Max(1,$this.Element.Bits -shr 3)
+        if($this.Element.Code -eq 1 -or $this.Element.Code -eq 14){$field=$schema.TensorFloats;$width=4}
+        elseif($this.Element.Code -eq 11 -or $this.Element.Code -eq 15){$field=$schema.TensorDoubles;$width=8}
+        elseif($this.Element.Code -eq 7){$field=$schema.TensorLongs}
+        elseif($this.Element.Code -eq 12 -or $this.Element.Code -eq 13){$field=$schema.TensorUnsigned}
+        elseif($this.Element.Bits -eq 0){return $null}
+        [long[]]$numbers=$this.Object.Numbers($field)
+        [byte[]]$laid=[byte[]]::new($numbers.Length*$width)
+        for([int]$i=0;$i -lt $numbers.Length;$i++){for([int]$k=0;$k -lt $width;$k++){$laid[$i*$width+$k]=[byte](($numbers[$i] -shr (8*$k)) -band 255)}}
+        return $laid
+    }
+    # The same tensor as every format has it.
+    [Tensor] Tensor([TensorModel]$Model){
+        [Tensor]$made=[Tensor]::Create($Model,[OnnxGraph]::Word($this.Name),$this.Element.Kept,$this.Dimensions,$this.Object.Start)
+        $made.Source=$this.Object.Source;$made.Length=-1
+        if($this.Raw()){
+            $made.Length=$this.Size()
+            if($this.Outside){$made.Source=[TensorModel]::Other($Model,$this.File());$made.Start=$this.EntryNumber('offset',0)}
+            else{$made.Start=$this.Object.Last([OnnxSchema]::Known.TensorRaw).Content}
+        }
+        else{
+            [byte[]]$laid=$this.Laid()
+            if($null -ne $laid){$made.Source=[ByteSource]::Over($laid);$made.Length=$laid.Length}
+        }
+        return $made
     }
 }
 # A value of a graph: what one node makes, or what the graph is given, and all nodes that use it.
@@ -16027,7 +16034,7 @@ class OnnxNode {
     hidden static [ScriptTypeReference[]] TypesOf([OnnxValue[]]$Values){
         [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new($Values.Length)
         for([int]$i=0;$i -lt $types.Length;$i++){
-            if($null -eq $Values[$i]){$types[$i]=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::NoValue);$types[$i].Spelling='none'}
+            if($null -eq $Values[$i]){$types[$i]=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::NoValue);$types[$i].Spelling='none'}
             else{$types[$i]=$Values[$i].Type.Reference}
         }
         return $types
@@ -16037,7 +16044,7 @@ class OnnxNode {
     [ScriptTypeMember] Member(){
         [ScriptTypeMember]$member=[ScriptTypeMember]::new()
         $member.Operation=$true;$member.Name=$this.Operator
-        $member.Declaration=$this.Domain+'.'+$this.Operator+' '+[ProtobufSource]::Figure($this.Version)
+        $member.Declaration=$this.Domain+'.'+$this.Operator+' '+[ByteSource]::Figure($this.Version)
         $member.ParameterReferences=[OnnxNode]::TypesOf($this.Inputs)
         $member.ParameterNames=[string[]]::new($this.Inputs.Length);$member.ParameterTypes=[string[]]::new($this.Inputs.Length)
         for([int]$i=0;$i -lt $this.Inputs.Length;$i++){
@@ -16045,7 +16052,7 @@ class OnnxNode {
             if($null -ne $this.Inputs[$i]){$member.ParameterNames[$i]=$this.Inputs[$i].Name}
         }
         [ScriptTypeReference[]]$results=[OnnxNode]::TypesOf($this.Outputs)
-        if($results.Length -eq 0){$member.ResultReference=[ProtobufContract]::Scalar([ScriptTypeReferenceKind]::NoValue)}
+        if($results.Length -eq 0){$member.ResultReference=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::NoValue)}
         elseif($results.Length -eq 1){$member.ResultReference=$results[0]}
         else{
             $member.ResultReference=[ScriptTypeReference]::new();$member.ResultReference.Kind=[ScriptTypeReferenceKind]::Generic
@@ -16055,7 +16062,7 @@ class OnnxNode {
             $member.ResultReference.Spelling=[string]::Join(' and ',$names)
         }
         $member.ResultType=$member.ResultReference.Spelling
-        $member.SourceFile=$this.Object.Source.Path;$member.SourceSha256=[ProtobufSource]::Sha256($this.Object.Source);$member.SourceOffset=$this.Object.Start
+        $member.SourceFile=$this.Object.Source.Path;$member.SourceSha256=[ByteSource]::Sha256($this.Object.Source);$member.SourceOffset=$this.Object.Start
         return $member
     }
     [string] ToString(){return $this.Operator+' '+$this.Name}
@@ -16079,7 +16086,7 @@ class OnnxGraph {
     hidden [Collections.Generic.Dictionary[string,OnnxValue]] $Names=[Collections.Generic.Dictionary[string,OnnxValue]]::new([StringComparer]::Ordinal)
     # What does not fit together, in words, with the byte where it stands. The graph is kept all the same.
     [Collections.Generic.List[string]] $Faults=[Collections.Generic.List[string]]::new()
-    hidden [void] Fault([string]$What,[ProtobufObject]$Where){$this.Faults.Add($What+' at byte '+[ProtobufSource]::Figure($Where.Start))}
+    hidden [void] Fault([string]$What,[ProtobufObject]$Where){$this.Faults.Add($What+' at byte '+[ByteSource]::Figure($Where.Start))}
     # The value of a name here, or in the graphs around, or null.
     [OnnxValue] Find([string]$Name){
         [OnnxGraph]$graph=$this;[OnnxValue]$value=$null
@@ -16137,7 +16144,7 @@ class OnnxGraph {
             [OnnxTensor]$tensor=[OnnxTensor]::Of($numbers)
             [OnnxValue]$value=$graph.Own([OnnxGraph]::Word($tensor.Name))
             $value.Tensor=$tensor;$graph.Tensors.Add($tensor)
-            $value.Type=[OnnxType]::Holding($schema.Sparse,[OnnxType[]]@([OnnxType]::Tensor($tensor.Element,[OnnxTensor]::Words($found[$i].Numbers($schema.SparseDimensions)))))
+            $value.Type=[OnnxType]::Holding($schema.Sparse,[OnnxType[]]@([OnnxType]::Tensor($tensor.Element,[Tensor]::Words($found[$i].Numbers($schema.SparseDimensions)))))
         }
         $graph.Bind($Object.Objects($schema.GraphNodes))
         $found=$Object.Objects($schema.GraphOutputs)
@@ -16223,7 +16230,7 @@ class OnnxGraph {
         [ScriptTypeContract]$contract=[ScriptTypeContract]::new()
         $contract.Name=[OnnxGraph]::Word($this.Name);$contract.Source=$this.Object.Source.Path
         [ScriptTypeMember[]]$members=[ScriptTypeMember[]]::new($this.Values.Count+$this.Nodes.Length)
-        [byte[]]$digest=[ProtobufSource]::Sha256($this.Object.Source)
+        [byte[]]$digest=[ByteSource]::Sha256($this.Object.Source)
         for([int]$i=0;$i -lt $this.Values.Count;$i++){
             [OnnxValue]$value=$this.Values[$i];[ScriptTypeMember]$member=[ScriptTypeMember]::new()
             $member.Name=$value.Name;$member.ResultReference=$value.Type.Reference;$member.ResultType=$value.Type.Reference.Spelling
@@ -16240,15 +16247,15 @@ class OnnxGraph {
 }
 # A model file: its message as it stands, and its graphs with their values bound.
 class OnnxModel {
-    [ProtobufSource] $Source
+    [ByteSource] $Source
     [ProtobufObject] $Object
     [OnnxGraph] $Graph
     [OnnxGraph[]] $Functions
     static [OnnxModel] Open([string]$Path){
-        [ProtobufSource]$file=[ProtobufSource]::Open($Path)
-        try{return [OnnxModel]::Read($file)}catch{[ProtobufSource]::Close($file);throw}
+        [ByteSource]$file=[ByteSource]::Open($Path)
+        try{return [OnnxModel]::Read($file)}catch{[ByteSource]::Close($file);throw}
     }
-    static [OnnxModel] Read([ProtobufSource]$Source){
+    static [OnnxModel] Read([ByteSource]$Source){
         [OnnxSchema]$schema=[OnnxSchema]::Known
         [OnnxModel]$model=[OnnxModel]::new()
         $model.Source=$Source;$model.Object=[ProtobufObject]::Read($schema.Model,$Source)
@@ -16292,7 +16299,824 @@ class OnnxModel {
         [IO.FileStream]$file=[IO.File]::Create($Path)
         try{$this.Object.Write($file)}finally{$file.Dispose()}
     }
-    [void] Close(){[ProtobufSource]::Close($this.Source)}
+    # The model as every format comes to: the tensors of the main graph and the metadata. What it calculates with them,
+    # and tensors inside nodes, bodies and functions, stay with the graphs.
+    [TensorModel] Model(){
+        [OnnxSchema]$schema=[OnnxSchema]::Known
+        [TensorModel]$made=[TensorModel]::Create($this.Source,'ONNX')
+        [ProtobufObject[]]$said=$this.Object.Objects($schema.ModelEntries)
+        for([int]$i=0;$i -lt $said.Length;$i++){
+            [ModelEntry]$one=[ModelEntry]::Say([OnnxGraph]::Word($said[$i].Text($schema.EntryKey)),[OnnxGraph]::Word($said[$i].Text($schema.EntryValue)),$said[$i].Start)
+            if(!$made.Hold($one)){$made.Faults.Add('A second entry has the name '+$one.Name+' at byte '+[ByteSource]::Figure($one.At))}
+        }
+        for([int]$i=0;$i -lt $this.Graph.Tensors.Count;$i++){
+            [Tensor]$tensor=$this.Graph.Tensors[$i].Tensor($made)
+            if(!$made.Hold($tensor)){$made.Faults.Add('A second tensor has the name '+$tensor.Name+' at byte '+[ByteSource]::Figure($tensor.At))}
+            if($tensor.Length -ge 0 -and [TensorElement]::Room($tensor.Element,$tensor.Count()) -ne $tensor.Length){$made.Faults.Add('Tensor '+$tensor.Name+' has another number of bytes than its shape and type make, at byte '+[ByteSource]::Figure($tensor.At))}
+        }
+        return $made
+    }
+    [void] Close(){[ByteSource]::Close($this.Source)}
+}
+
+# How a tensor keeps its numbers. The formats of model files name the same few ways, each in its own words, and all of
+# them come here, so an F16 of one file is the F16 of every other. Those that ScriptType has are its own scalars. The
+# others are definitions of their own, and nothing here turns one into the other.
+class TensorElement {
+    static [TensorElement[]] $Known=[TensorElement]::Make()
+    [string] $Name
+    # Numbers stand in blocks. This is how many one has, and how many bits it takes. 0 numbers: only the name is known.
+    [int] $Block
+    [int] $Bits
+    [ScriptTypeReference] $Type
+    # A row is a name, the bits of a block and the numbers in it.
+    hidden static [void] Row([Collections.Generic.List[TensorElement]]$Into,[string]$Row,[ScriptTypeReferenceKind]$Kind){
+        [string[]]$words=$Row.Split(' ')
+        [TensorElement]$made=[TensorElement]::new()
+        $made.Name=$words[0];$made.Bits=[int]::Parse($words[1]);$made.Block=[int]::Parse($words[2])
+        if($Kind -eq [ScriptTypeReferenceKind]::Source){
+            $made.Type=[ScriptTypeReference]::Own($made.Name);$made.Type.Definition.IsValue=$true
+            if($made.Block -gt 0 -and $made.Bits -ge 8){$made.Type.Definition.OddBytes=[int]($made.Bits/8)}
+        }
+        else{$made.Type=[ScriptTypeReference]::Scalar($Kind)}
+        $Into.Add($made)
+    }
+    hidden static [TensorElement[]] Make(){
+        [Collections.Generic.List[TensorElement]]$all=[Collections.Generic.List[TensorElement]]::new()
+        [TensorElement]::Row($all,'F32 32 1',[ScriptTypeReferenceKind]::F32)
+        [TensorElement]::Row($all,'F64 64 1',[ScriptTypeReferenceKind]::F64)
+        [TensorElement]::Row($all,'I8 8 1',[ScriptTypeReferenceKind]::I8)
+        [TensorElement]::Row($all,'I16 16 1',[ScriptTypeReferenceKind]::I16)
+        [TensorElement]::Row($all,'I32 32 1',[ScriptTypeReferenceKind]::I32)
+        [TensorElement]::Row($all,'I64 64 1',[ScriptTypeReferenceKind]::I64)
+        [TensorElement]::Row($all,'U8 8 1',[ScriptTypeReferenceKind]::U8)
+        [TensorElement]::Row($all,'U16 16 1',[ScriptTypeReferenceKind]::U16)
+        [TensorElement]::Row($all,'U32 32 1',[ScriptTypeReferenceKind]::U32)
+        [TensorElement]::Row($all,'U64 64 1',[ScriptTypeReferenceKind]::U64)
+        [TensorElement]::Row($all,'BOOL 8 1',[ScriptTypeReferenceKind]::Bool)
+        [TensorElement]::Row($all,'STRING 0 0',[ScriptTypeReferenceKind]::Text)
+        [string[]]$rows=[string[]]@('F16 16 1','BF16 16 1','C64 64 1','C128 128 1','F8_E4M3 8 1','F8_E4M3FNUZ 8 1','F8_E5M2 8 1','F8_E5M2FNUZ 8 1','F8_E8M0 8 1',
+            'F6_E2M3 6 1','F6_E3M2 6 1','F4 4 1','U4 4 1','I4 4 1','U2 2 1','I2 2 1',
+            # The blocks of GGML: a scale or more in front, then the numbers in a few bits each.
+            'Q4_0 144 32','Q4_1 160 32','Q5_0 176 32','Q5_1 192 32','Q8_0 272 32','Q8_1 320 32','Q2_K 672 256','Q3_K 880 256','Q4_K 1152 256','Q5_K 1408 256','Q6_K 1680 256','Q8_K 2336 256',
+            'IQ2_XXS 528 256','IQ2_XS 656 256','IQ3_XXS 832 256','IQ1_S 400 256','IQ4_NL 144 32','IQ3_S 880 256','IQ2_S 656 256','IQ4_XS 1088 256','IQ1_M 448 256','TQ1_0 432 256','TQ2_0 528 256',
+            'MXFP4 136 32','NVFP4 288 64','Q1_0 144 128',
+            # Types that GGML took back. What they looked like is not known here.
+            'Q4_2 0 0','Q4_3 0 0','Q4_0_4_4 0 0','Q4_0_4_8 0 0','Q4_0_8_8 0 0','IQ4_NL_4_4 0 0','IQ4_NL_4_8 0 0','IQ4_NL_8_8 0 0')
+        for([int]$i=0;$i -lt $rows.Length;$i++){[TensorElement]::Row($all,$rows[$i],[ScriptTypeReferenceKind]::Source)}
+        return $all.ToArray()
+    }
+    # The element of a name. A name that came after this list is kept as what it is, unresolved.
+    static [TensorElement] Of([string]$Name){
+        [TensorElement[]]$all=[TensorElement]::Known
+        for([int]$i=0;$i -lt $all.Length;$i++){if([string]::Equals($all[$i].Name,$Name,[StringComparison]::Ordinal)){return $all[$i]}}
+        return [TensorElement]::Foreign($Name)
+    }
+    static [TensorElement] Foreign([string]$Name){
+        [TensorElement]$other=[TensorElement]::new()
+        $other.Name=$Name;$other.Type=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::Unresolved);$other.Type.Spelling=$Name
+        return $other
+    }
+    # How often a number goes into one that is not below zero, without what is left over.
+    static [long] Times([long]$Of,[long]$By){return [Math]::DivRem($Of,$By).Item1}
+    # How many bytes so many numbers take, or -1 when nobody here knows.
+    static [long] Room([TensorElement]$Element,[long]$Count){
+        if($Element.Block -eq 0){return -1}
+        if($Count -gt 36028797018963967 -or $Count%$Element.Block -ne 0){throw [IO.InvalidDataException]::new([ByteSource]::Figure($Count)+' numbers are no whole blocks of '+$Element.Name)}
+        return ([TensorElement]::Times($Count,$Element.Block)*$Element.Bits+7) -shr 3
+    }
+    # The bits of an F16 as an F32. Every F16 is one, those below its normal range included.
+    static [float] Half([int]$Bits){
+        [int]$sign=($Bits -band 32768) -shl 16;[int]$power=($Bits -shr 10) -band 31;[int]$rest=$Bits -band 1023
+        if($power -eq 31){return [BitConverter]::Int32BitsToSingle($sign -bor 2139095040 -bor ($rest -shl 13))}
+        if($power -ne 0){return [BitConverter]::Int32BitsToSingle($sign -bor (($power+112) -shl 23) -bor ($rest -shl 13))}
+        if($rest -eq 0){return [BitConverter]::Int32BitsToSingle($sign)}
+        $power=113
+        while(($rest -band 1024) -eq 0){$rest=$rest -shl 1;$power--}
+        return [BitConverter]::Int32BitsToSingle($sign -bor ($power -shl 23) -bor (($rest -band 1023) -shl 13))
+    }
+}
+# A tensor of a model file. Its numbers stay where they are until someone asks for them.
+class Tensor {
+    [TensorModel] $Model
+    [string] $Name
+    [TensorElement] $Element
+    # The last direction is the one whose numbers stand beside each other, whatever order the file says them in.
+    [long[]] $Dimensions
+    [ScriptTypeReference] $Type
+    # Where the numbers are: in which bytes, from where on and how many bytes. -1 when the length is not known.
+    [ByteSource] $Source
+    [long] $Start
+    [long] $Length
+    # The byte of the model file where it says what this tensor is.
+    [int] $At
+    # An array of an element with the directions in words. Null directions: nobody says how many there are.
+    static [ScriptTypeReference] TypeOf([ScriptTypeReference]$Each,[string[]]$Directions){
+        [int]$rank=-1
+        if($null -ne $Directions){$rank=$Directions.Length}
+        [ScriptTypeReference]$made=[ScriptTypeReference]::ArrayOf($Each,$rank)
+        if($rank -lt 0){$made.Spelling=$Each.Spelling+'[...]'}
+        elseif($rank -eq 0){$made.Spelling=$Each.Spelling}
+        else{$made.Spelling=$Each.Spelling+'['+[string]::Join(',',$Directions)+']'}
+        return $made
+    }
+    static [string[]] Words([long[]]$Numbers){
+        [string[]]$words=[string[]]::new($Numbers.Length)
+        for([int]$i=0;$i -lt $words.Length;$i++){$words[$i]=[ByteSource]::Figure($Numbers[$i])}
+        return $words
+    }
+    # How many numbers the directions make. A file can say anything, so the product is checked before it is made.
+    static [long] Product([long[]]$Directions,[string]$Of){
+        [long]$count=1;[bool]$none=$false
+        for([int]$i=0;$i -lt $Directions.Length;$i++){
+            [long]$size=$Directions[$i]
+            if($size -lt 0){throw [IO.InvalidDataException]::new('A tensor with a direction below zero: '+$Of)}
+            if($size -eq 0){$none=$true;continue}
+            if($count -gt [TensorElement]::Times([long]::MaxValue,$size)){throw [IO.InvalidDataException]::new('A tensor with more numbers than can be counted: '+$Of)}
+            $count=$count*$size
+        }
+        if($none){return 0}
+        return $count
+    }
+    static [Tensor] Create([TensorModel]$Model,[string]$Name,[TensorElement]$Element,[long[]]$Dimensions,[int]$At){
+        [Tensor]$made=[Tensor]::new()
+        $made.Model=$Model;$made.Name=$Name;$made.Element=$Element;$made.Dimensions=$Dimensions;$made.At=$At
+        $made.Type=[Tensor]::TypeOf($Element.Type,[Tensor]::Words($Dimensions))
+        return $made
+    }
+    [long] Count(){return [Tensor]::Product($this.Dimensions,$this.Name+' at byte '+[ByteSource]::Figure($this.At))}
+    # The bytes as they are kept, from a place in the tensor on. Nothing else of it is read.
+    [byte[]] Bytes([long]$From,[int]$Count){
+        if($this.Length -lt 0){throw [NotSupportedException]::new("$($this.Name) is $($this.Element.Name), and how that is kept in bytes is not known here")}
+        if($From -lt 0 -or $Count -lt 0 -or $From -gt $this.Length-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
+        return [ByteSource]::Read($this.Source,$this.Start+$From,$Count)
+    }
+    # Whether Floats can say its numbers.
+    [bool] Readable(){return [Tensor]::Way($this.Element) -ne 0}
+    hidden static [int] Way([TensorElement]$Of){
+        [string[]]$ways=[string[]]@('F32','F16','BF16','F64','Q8_0','Q4_0')
+        for([int]$i=0;$i -lt $ways.Length;$i++){if([string]::Equals($ways[$i],$Of.Name,[StringComparison]::Ordinal)){return $i+1}}
+        return 0
+    }
+    # The numbers themselves, from one of them on. An F64 is rounded to the nearest F32, and the others are exact.
+    [float[]] Floats([long]$From,[int]$Count){
+        [int]$way=[Tensor]::Way($this.Element)
+        if($way -eq 0){throw [NotSupportedException]::new("$($this.Name) is $($this.Element.Name), which isn't unpacked here. F32, F16, BF16, F64, Q8_0 and Q4_0 are. Bytes gives it as it is kept.")}
+        if($From -lt 0 -or $Count -lt 0 -or $From -gt $this.Count()-$Count){throw [ArgumentOutOfRangeException]::new('Count')}
+        [float[]]$out=[float[]]::new($Count)
+        # A mebibyte or so at a time, so that a long stretch needs no second array of its size.
+        [int]$block=$this.Element.Block;[int]$size=$this.Element.Bits -shr 3;[int]$most=32768
+        [int]$done=0
+        while($done -lt $Count){
+            [long]$first=$From+$done
+            [int]$skip=0
+            if($block -gt 1){$skip=[int]($first -band 31);$first=$first -shr 5}
+            [int]$numbers=[Math]::Min($Count-$done,$most*$block-$skip)
+            [int]$blocks=$numbers
+            if($block -gt 1){$blocks=($skip+$numbers+31) -shr 5}
+            [byte[]]$part=$this.Bytes($first*$size,$blocks*$size)
+            if($way -eq 1){for([int]$i=0;$i -lt $numbers;$i++){$out[$done+$i]=[BitConverter]::Int32BitsToSingle([Tensor]::Word($part,$i*4))}}
+            elseif($way -eq 2){for([int]$i=0;$i -lt $numbers;$i++){$out[$done+$i]=[TensorElement]::Half([int]$part[$i*2] -bor ([int]$part[$i*2+1] -shl 8))}}
+            elseif($way -eq 3){for([int]$i=0;$i -lt $numbers;$i++){$out[$done+$i]=[BitConverter]::Int32BitsToSingle(([int]$part[$i*2] -shl 16) -bor ([int]$part[$i*2+1] -shl 24))}}
+            elseif($way -eq 4){for([int]$i=0;$i -lt $numbers;$i++){$out[$done+$i]=[float][BitConverter]::ToDouble($part,$i*8)}}
+            elseif($way -eq 5){[Tensor]::Eights($part,$skip,$numbers,$out,$done)}
+            else{[Tensor]::Fours($part,$skip,$numbers,$out,$done)}
+            $done+=$numbers
+        }
+        return $out
+    }
+    hidden static [int] Word([byte[]]$Bytes,[int]$At){return [int]$Bytes[$At] -bor ([int]$Bytes[$At+1] -shl 8) -bor ([int]$Bytes[$At+2] -shl 16) -bor ([int]$Bytes[$At+3] -shl 24)}
+    # Q8_0: an F16 that says how much one step is, then 32 whole numbers of eight bits.
+    hidden static [void] Eights([byte[]]$Part,[int]$Skip,[int]$Numbers,[float[]]$Out,[int]$Done){
+        [float]$step=0;[int]$now=-1
+        for([int]$i=0;$i -lt $Numbers;$i++){
+            [int]$place=$Skip+$i;[int]$which=$place -shr 5
+            if($which -ne $now){$now=$which;$step=[TensorElement]::Half([int]$Part[$which*34] -bor ([int]$Part[$which*34+1] -shl 8))}
+            [int]$level=[int]$Part[$which*34+2+($place -band 31)]
+            if($level -gt 127){$level-=256}
+            $Out[$Done+$i]=$step*[float]$level
+        }
+    }
+    # Q4_0: an F16 that says how much one step is, then 32 levels from 0 to 15 where 8 is zero. A byte has the level of
+    # one of the first 16 numbers in its low half, and that of the number 16 further on in its high half.
+    hidden static [void] Fours([byte[]]$Part,[int]$Skip,[int]$Numbers,[float[]]$Out,[int]$Done){
+        [float]$step=0;[int]$now=-1
+        for([int]$i=0;$i -lt $Numbers;$i++){
+            [int]$place=$Skip+$i;[int]$which=$place -shr 5;[int]$inside=$place -band 31
+            if($which -ne $now){$now=$which;$step=[TensorElement]::Half([int]$Part[$which*18] -bor ([int]$Part[$which*18+1] -shl 8))}
+            [int]$level=([int]$Part[$which*18+2+($inside -band 15)] -shr (($inside -shr 4)*4)) -band 15
+            $Out[$Done+$i]=$step*[float]($level-8)
+        }
+    }
+    # The tensor as ScriptType has storage: its type, and as its source the place in the file that declares it.
+    [ScriptTypeMember] Member(){
+        [ScriptTypeMember]$made=[ScriptTypeMember]::new()
+        $made.Name=$this.Name;$made.ResultReference=$this.Type;$made.ResultType=$this.Type.Spelling
+        [TensorModel]::Mark($made,$this.Model,$this.At)
+        return $made
+    }
+    [string] ToString(){return $this.Name+' '+$this.Type.Spelling}
+}
+# What a model file says beside its tensors: one value, or an array of them, under a name.
+class ModelEntry {
+    [string] $Name
+    [ScriptTypeReference] $Type
+    # How many values an array has, or -1 for one value alone.
+    [long] $Count=-1
+    # The byte of the model file where it stands.
+    [int] $At
+    # The values as they stand: texts behind a length of eight bytes, numbers lowest byte first.
+    hidden [ByteSource] $Source
+    hidden [long] $Start
+    hidden [long] $End
+    # A text that the reader has already.
+    hidden [string] $Word
+    static [ModelEntry] Say([string]$Name,[string]$Text,[int]$At){
+        [ModelEntry]$made=[ModelEntry]::new()
+        $made.Name=$Name;$made.Type=[ScriptTypeReference]::Scalar([ScriptTypeReferenceKind]::Text);$made.Word=$Text;$made.At=$At
+        return $made
+    }
+    [ScriptTypeReference] Each(){
+        if($this.Count -ge 0){return $this.Type.Element}
+        return $this.Type
+    }
+    hidden [int] Many(){
+        if($this.Count -lt 0){return 1}
+        if($this.Count -gt 2147483591){throw [NotSupportedException]::new($this.Name+' has more values than an array can')}
+        return [int]$this.Count
+    }
+    # The text of an entry that is one.
+    [string] Text(){
+        if($this.Count -ge 0){throw [InvalidOperationException]::new($this.Name+' is an array, and Texts gives it')}
+        return $this.Texts()[0]
+    }
+    [string[]] Texts(){
+        if($this.Each().Kind -ne [ScriptTypeReferenceKind]::Text){throw [InvalidOperationException]::new($this.Name+' is '+$this.Type.Spelling+' and no text')}
+        [string[]]$all=[string[]]::new($this.Many())
+        if($null -eq $this.Source){$all[0]=$this.Word;return $all}
+        [long]$place=$this.Start
+        for([int]$i=0;$i -lt $all.Length;$i++){
+            [int]$size=[int][ByteSource]::Little($this.Source,$place,8)
+            $all[$i]=[ByteSource]::Text($this.Source,$place+8,$size);$place+=8+$size
+        }
+        return $all
+    }
+    [long] Number(){
+        if($this.Count -ge 0){throw [InvalidOperationException]::new($this.Name+' is an array, and Numbers gives it')}
+        return $this.Numbers()[0]
+    }
+    # Whole numbers, and 0 and 1 for a Bool. A U64 from 2 to the 63 on has the bits of one below zero.
+    [long[]] Numbers(){
+        [ScriptTypeReferenceKind]$kind=$this.Each().Kind
+        if($kind -eq [ScriptTypeReferenceKind]::Text -or $kind -eq [ScriptTypeReferenceKind]::F32 -or $kind -eq [ScriptTypeReferenceKind]::F64){throw [InvalidOperationException]::new($this.Name+' is '+$this.Type.Spelling+' and no whole number')}
+        [long[]]$all=[long[]]::new($this.Many())
+        [int]$width=[ModelEntry]::Width($kind)
+        [int]$above=0
+        if($kind -eq [ScriptTypeReferenceKind]::I8 -or $kind -eq [ScriptTypeReferenceKind]::I16 -or $kind -eq [ScriptTypeReferenceKind]::I32){$above=64-8*$width}
+        for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=([ByteSource]::Little($this.Source,$this.Start+[long]$i*$width,$width) -shl $above) -shr $above}
+        return $all
+    }
+    # Numbers with a fraction.
+    [double[]] Reals(){
+        [ScriptTypeReferenceKind]$kind=$this.Each().Kind
+        if($kind -ne [ScriptTypeReferenceKind]::F32 -and $kind -ne [ScriptTypeReferenceKind]::F64){throw [InvalidOperationException]::new($this.Name+' is '+$this.Type.Spelling+' and has no fractions')}
+        [double[]]$all=[double[]]::new($this.Many())
+        [int]$width=[ModelEntry]::Width($kind)
+        for([int]$i=0;$i -lt $all.Length;$i++){
+            [long]$held=[ByteSource]::Little($this.Source,$this.Start+[long]$i*$width,$width)
+            if($width -eq 8){$all[$i]=[BitConverter]::Int64BitsToDouble($held)}
+            else{$all[$i]=[double][BitConverter]::Int32BitsToSingle([int](($held -shl 32) -shr 32))}
+        }
+        return $all
+    }
+    # How many bytes a value takes, or 0 for a text, which says it itself.
+    static [int] Width([ScriptTypeReferenceKind]$Kind){
+        if($Kind -eq [ScriptTypeReferenceKind]::U8 -or $Kind -eq [ScriptTypeReferenceKind]::I8 -or $Kind -eq [ScriptTypeReferenceKind]::Bool){return 1}
+        if($Kind -eq [ScriptTypeReferenceKind]::U16 -or $Kind -eq [ScriptTypeReferenceKind]::I16){return 2}
+        if($Kind -eq [ScriptTypeReferenceKind]::U32 -or $Kind -eq [ScriptTypeReferenceKind]::I32 -or $Kind -eq [ScriptTypeReferenceKind]::F32){return 4}
+        if($Kind -eq [ScriptTypeReferenceKind]::U64 -or $Kind -eq [ScriptTypeReferenceKind]::I64 -or $Kind -eq [ScriptTypeReferenceKind]::F64){return 8}
+        return 0
+    }
+    [string] ToString(){return $this.Name+' '+$this.Type.Spelling}
+}
+# What every format of model files comes to: named tensors, and what the file says beside them.
+class TensorModel {
+    [ByteSource] $Source
+    # The format, in its own words.
+    [string] $Form
+    [Collections.Generic.List[Tensor]] $Tensors=[Collections.Generic.List[Tensor]]::new()
+    [Collections.Generic.List[ModelEntry]] $Entries=[Collections.Generic.List[ModelEntry]]::new()
+    # What is odd and still readable, in words, with the byte where it stands.
+    [Collections.Generic.List[string]] $Faults=[Collections.Generic.List[string]]::new()
+    hidden [Collections.Generic.Dictionary[string,Tensor]] $Names=[Collections.Generic.Dictionary[string,Tensor]]::new([StringComparer]::Ordinal)
+    hidden [Collections.Generic.Dictionary[string,ModelEntry]] $Said=[Collections.Generic.Dictionary[string,ModelEntry]]::new([StringComparer]::Ordinal)
+    # Files beside the model that have numbers of it.
+    hidden [Collections.Generic.List[ByteSource]] $Beside=[Collections.Generic.List[ByteSource]]::new()
+    static [TensorModel] Create([ByteSource]$Source,[string]$Form){
+        [TensorModel]$made=[TensorModel]::new()
+        $made.Source=$Source;$made.Form=$Form
+        return $made
+    }
+    # False when the name is taken. What a second one means is up to the format.
+    [bool] Hold([Tensor]$Tensor){
+        if(!$this.Names.TryAdd($Tensor.Name,$Tensor)){return $false}
+        $this.Tensors.Add($Tensor)
+        return $true
+    }
+    [bool] Hold([ModelEntry]$Entry){
+        if(!$this.Said.TryAdd($Entry.Name,$Entry)){return $false}
+        $this.Entries.Add($Entry)
+        return $true
+    }
+    # The tensor of a name, or null.
+    [Tensor] Find([string]$Name){
+        [Tensor]$found=$null
+        if($this.Names.TryGetValue($Name,[ref]$found)){return $found}
+        return $null
+    }
+    # What the file says under a name, or null.
+    [ModelEntry] Entry([string]$Name){
+        [ModelEntry]$found=$null
+        if($this.Said.TryGetValue($Name,[ref]$found)){return $found}
+        return $null
+    }
+    # The tensors in the order in which their numbers stand. One without numbers comes before one that begins at its place.
+    static [Tensor[]] InOrder([TensorModel]$Model){
+        [Tensor[]]$all=$Model.Tensors.ToArray();[long[]]$places=[long[]]::new($all.Length)
+        for([int]$i=0;$i -lt $all.Length;$i++){
+            $places[$i]=$all[$i].Start*2
+            if($all[$i].Length -ne 0){$places[$i]=$places[$i]+1}
+        }
+        [int[]]$order=[int[]]::new($all.Length)
+        for([int]$i=0;$i -lt $order.Length;$i++){$order[$i]=$i}
+        [Array]::Sort($places,$order)
+        [Tensor[]]$sorted=[Tensor[]]::new($all.Length)
+        for([int]$i=0;$i -lt $order.Length;$i++){$sorted[$i]=$all[$order[$i]]}
+        return $sorted
+    }
+    hidden static [void] Mark([ScriptTypeMember]$Member,[TensorModel]$Model,[int]$At){
+        $Member.SourceFile=$Model.Source.Path;$Member.SourceSha256=[ByteSource]::Sha256($Model.Source);$Member.SourceOffset=$At
+    }
+    # The model as a contract. A tensor is storage, and what the file says of the model is static. The source of each is
+    # the file by its SHA-256, so this reads all of it once.
+    [ScriptTypeContract] Contract(){
+        [ScriptTypeContract]$made=[ScriptTypeContract]::new()
+        $made.Name=[IO.Path]::GetFileName($this.Source.Path);$made.Source=$this.Source.Path
+        [ScriptTypeMember[]]$all=[ScriptTypeMember[]]::new($this.Entries.Count+$this.Tensors.Count)
+        for([int]$i=0;$i -lt $this.Entries.Count;$i++){
+            [ModelEntry]$one=$this.Entries[$i];[ScriptTypeMember]$member=[ScriptTypeMember]::new()
+            $member.Name=$one.Name;$member.Static=$true;$member.ResultReference=$one.Type;$member.ResultType=$one.Type.Spelling
+            [TensorModel]::Mark($member,$this,$one.At);$all[$i]=$member
+        }
+        for([int]$i=0;$i -lt $this.Tensors.Count;$i++){$all[$this.Entries.Count+$i]=$this.Tensors[$i].Member()}
+        $made.Members=$all
+        return $made
+    }
+    [void] Close(){
+        [ByteSource]::Close($this.Source)
+        for([int]$i=0;$i -lt $this.Beside.Count;$i++){[ByteSource]::Close($this.Beside[$i])}
+    }
+    # A file beside the model, opened once however many tensors have their numbers in it.
+    static [ByteSource] Other([TensorModel]$Model,[string]$Path){
+        for([int]$i=0;$i -lt $Model.Beside.Count;$i++){if([string]::Equals($Model.Beside[$i].Path,$Path,[StringComparison]::Ordinal)){return $Model.Beside[$i]}}
+        [ByteSource]$opened=[ByteSource]::Open($Path)
+        $Model.Beside.Add($opened)
+        return $opened
+    }
+}
+
+# JSON as an outside wire form: what stands where in the bytes. It is read and never written, a text is decoded when it
+# is asked for, and nothing inside PSC travels in it.
+enum JsonKind { Object; Array; Text; Number; Bool; Null }
+class JsonPart {
+    [JsonKind] $Kind
+    [ByteSource] $Source
+    # Where it begins and where it ends. A text has its quotes.
+    [int] $Start
+    [int] $End
+    # In an object, the name that it has there and the byte where the name stands.
+    [string] $Name
+    [int] $NameAt
+    # Null for what holds nothing.
+    [Collections.Generic.List[JsonPart]] $Parts
+    static [JsonPart] Read([ByteSource]$Source,[int]$Start,[int]$End){
+        [JsonCursor]$cursor=[JsonCursor]::new()
+        $cursor.Source=$Source;$cursor.At=$Start;$cursor.End=$End
+        [JsonPart]$whole=[JsonCursor]::Next($cursor,0)
+        [JsonCursor]::Pass($cursor)
+        if($cursor.At -lt $End){throw [ByteSource]::Fault('Something follows the JSON',$cursor.At)}
+        return $whole
+    }
+    # The part of an object under a name, or null.
+    [JsonPart] Find([string]$Name){
+        if($null -eq $this.Parts){return $null}
+        for([int]$i=0;$i -lt $this.Parts.Count;$i++){if([string]::Equals($this.Parts[$i].Name,$Name,[StringComparison]::Ordinal)){return $this.Parts[$i]}}
+        return $null
+    }
+    [string] Text(){
+        if($this.Kind -ne [JsonKind]::Text){throw [ByteSource]::Fault('A text is expected',$this.Start)}
+        return [JsonPart]::Decode($this.Source,$this.Start+1,$this.End-1)
+    }
+    # A whole number from 0 to 9223372036854775807. A fraction or a power is none here, also when its value would be one.
+    [long] Whole(){
+        [int]$long=$this.End-$this.Start
+        if($this.Kind -ne [JsonKind]::Number -or $long -gt 19){throw [ByteSource]::Fault('A whole number is expected',$this.Start)}
+        [long]$number=0
+        for([int]$i=$this.Start;$i -lt $this.End;$i++){
+            [int]$digit=[int][ByteSource]::At($this.Source,$i)-48
+            if($digit -lt 0 -or $digit -gt 9 -or $number -gt 922337203685477580 -or ($number -eq 922337203685477580 -and $digit -gt 7)){throw [ByteSource]::Fault('A whole number is expected',$this.Start)}
+            $number=$number*10+$digit
+        }
+        return $number
+    }
+    # Texts were looked over when they were read, so an escape is whole here.
+    static [string] Decode([ByteSource]$Source,[int]$From,[int]$To){
+        [Text.StringBuilder]$words=$null
+        [int]$begin=$From
+        for([int]$i=$From;$i -lt $To;$i++){
+            if([ByteSource]::At($Source,$i) -ne 92){continue}
+            if($null -eq $words){$words=[Text.StringBuilder]::new()}
+            $null=$words.Append([ByteSource]::Text($Source,$begin,$i-$begin))
+            $i++
+            [int]$sign=[int][ByteSource]::At($Source,$i)
+            if($sign -eq 98){$sign=8}
+            elseif($sign -eq 102){$sign=12}
+            elseif($sign -eq 110){$sign=10}
+            elseif($sign -eq 114){$sign=13}
+            elseif($sign -eq 116){$sign=9}
+            elseif($sign -eq 117){$sign=[JsonCursor]::Unit($Source,$i+1,$To);$i+=4}
+            $null=$words.Append([char]$sign)
+            $begin=$i+1
+        }
+        [string]$last=[ByteSource]::Text($Source,$begin,$To-$begin)
+        if($null -eq $words){return $last}
+        return $words.Append($last).ToString()
+    }
+}
+class JsonCursor {
+    [ByteSource] $Source
+    [int] $At
+    [int] $End
+    # How many parts may still come. Each takes room in memory, and a file of zeros between commas has very many.
+    [int] $Left=5000000
+    static [int] Peek([JsonCursor]$Cursor){
+        if($Cursor.At -ge $Cursor.End){throw [ByteSource]::Fault('The JSON ends too early',$Cursor.End)}
+        return [int][ByteSource]::At($Cursor.Source,$Cursor.At)
+    }
+    # Past the blanks that JSON allows between its parts.
+    static [void] Pass([JsonCursor]$Cursor){
+        while($Cursor.At -lt $Cursor.End){
+            [int]$sign=[int][ByteSource]::At($Cursor.Source,$Cursor.At)
+            if($sign -ne 32 -and $sign -ne 10 -and $sign -ne 13 -and $sign -ne 9){return}
+            $Cursor.At++
+        }
+    }
+    hidden static [void] Take([JsonCursor]$Cursor,[int]$Sign){
+        if([JsonCursor]::Peek($Cursor) -ne $Sign){throw [ByteSource]::Fault('The JSON has something else than '+[string][char]$Sign,$Cursor.At)}
+        $Cursor.At++
+    }
+    # The four digits of an escape.
+    static [int] Unit([ByteSource]$Source,[int]$At,[int]$End){
+        if($End-$At -lt 4){throw [ByteSource]::Fault('An escape needs four digits',$At)}
+        [int]$unit=0
+        for([int]$i=0;$i -lt 4;$i++){
+            [int]$sign=[int][ByteSource]::At($Source,$At+$i);[int]$digit=-1
+            if($sign -ge 48 -and $sign -le 57){$digit=$sign-48}
+            elseif($sign -ge 97 -and $sign -le 102){$digit=$sign-87}
+            elseif($sign -ge 65 -and $sign -le 70){$digit=$sign-55}
+            if($digit -lt 0){throw [ByteSource]::Fault('An escape needs four digits',$At)}
+            $unit=$unit*16+$digit
+        }
+        return $unit
+    }
+    # Past a text, from quote to quote. An escape that stands for half a sign is refused, as bytes that are no UTF-8 are.
+    hidden static [void] Quoted([JsonCursor]$Cursor){
+        [JsonCursor]::Take($Cursor,34)
+        [int]$waits=-1
+        while($true){
+            [int]$sign=[JsonCursor]::Peek($Cursor)
+            if($sign -lt 32){throw [ByteSource]::Fault('A text has a control sign',$Cursor.At)}
+            [int]$begin=$Cursor.At;[int]$unit=0
+            $Cursor.At++
+            if($sign -eq 92){
+                [int]$which=[JsonCursor]::Peek($Cursor)
+                $Cursor.At++
+                if($which -eq 117){$unit=[JsonCursor]::Unit($Cursor.Source,$Cursor.At,$Cursor.End);$Cursor.At+=4}
+                elseif($which -ne 34 -and $which -ne 92 -and $which -ne 47 -and $which -ne 98 -and $which -ne 102 -and $which -ne 110 -and $which -ne 114 -and $which -ne 116){throw [ByteSource]::Fault('A text has an unknown escape',$begin)}
+            }
+            [bool]$second=$unit -ge 56320 -and $unit -le 57343
+            if($second -ne ($waits -ge 0)){throw [ByteSource]::Fault('An escape stands for half a sign',$begin)}
+            $waits=-1
+            if($unit -ge 55296 -and $unit -le 56319){$waits=$begin}
+            if($sign -eq 34){return}
+        }
+    }
+    hidden static [void] Digits([JsonCursor]$Cursor){
+        [int]$begin=$Cursor.At
+        while($Cursor.At -lt $Cursor.End){
+            [int]$sign=[int][ByteSource]::At($Cursor.Source,$Cursor.At)
+            if($sign -lt 48 -or $sign -gt 57){break}
+            $Cursor.At++
+        }
+        if($Cursor.At -eq $begin){throw [ByteSource]::Fault('A number needs a digit',$begin)}
+    }
+    hidden static [bool] Follows([JsonCursor]$Cursor,[int]$Sign,[int]$Other){
+        if($Cursor.At -ge $Cursor.End){return $false}
+        [int]$next=[int][ByteSource]::At($Cursor.Source,$Cursor.At)
+        if($next -ne $Sign -and $next -ne $Other){return $false}
+        $Cursor.At++
+        return $true
+    }
+    static [JsonPart] Next([JsonCursor]$Cursor,[int]$Depth){
+        [JsonCursor]::Pass($Cursor)
+        [JsonPart]$part=[JsonPart]::new()
+        [int]$sign=[JsonCursor]::Peek($Cursor)
+        $Cursor.Left--
+        if($Cursor.Left -lt 0){throw [ByteSource]::Fault('The JSON has more than five million parts',$Cursor.At)}
+        $part.Source=$Cursor.Source;$part.Start=$Cursor.At
+        if($sign -eq 123 -or $sign -eq 91){
+            if($Depth -ge 100){throw [ByteSource]::Fault('The JSON is more than 100 deep',$part.Start)}
+            $part.Kind=[JsonKind]::Object
+            if($sign -eq 91){$part.Kind=[JsonKind]::Array}
+            [JsonCursor]::Fill($Cursor,$part,$Depth)
+        }
+        elseif($sign -eq 34){$part.Kind=[JsonKind]::Text;[JsonCursor]::Quoted($Cursor)}
+        elseif($sign -eq 116){$part.Kind=[JsonKind]::Bool;[JsonCursor]::Spelled($Cursor,'true')}
+        elseif($sign -eq 102){$part.Kind=[JsonKind]::Bool;[JsonCursor]::Spelled($Cursor,'false')}
+        elseif($sign -eq 110){$part.Kind=[JsonKind]::Null;[JsonCursor]::Spelled($Cursor,'null')}
+        else{
+            $part.Kind=[JsonKind]::Number
+            $null=[JsonCursor]::Follows($Cursor,45,45)
+            if(![JsonCursor]::Follows($Cursor,48,48)){[JsonCursor]::Digits($Cursor)}
+            if([JsonCursor]::Follows($Cursor,46,46)){[JsonCursor]::Digits($Cursor)}
+            if([JsonCursor]::Follows($Cursor,101,69)){$null=[JsonCursor]::Follows($Cursor,43,45);[JsonCursor]::Digits($Cursor)}
+        }
+        $part.End=$Cursor.At
+        return $part
+    }
+    hidden static [void] Spelled([JsonCursor]$Cursor,[string]$Word){
+        for([int]$i=0;$i -lt $Word.Length;$i++){[JsonCursor]::Take($Cursor,[int]$Word[$i])}
+    }
+    # What stands in an object or an array. A name that an object has twice is refused, because readers disagree on which counts.
+    hidden static [void] Fill([JsonCursor]$Cursor,[JsonPart]$Into,[int]$Depth){
+        $Into.Parts=[Collections.Generic.List[JsonPart]]::new()
+        [bool]$named=$Into.Kind -eq [JsonKind]::Object
+        [int]$close=93
+        if($named){$close=125}
+        [Collections.Generic.HashSet[string]]$names=$null
+        if($named){$names=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)}
+        $Cursor.At++
+        [JsonCursor]::Pass($Cursor)
+        if([JsonCursor]::Peek($Cursor) -eq $close){$Cursor.At++;return}
+        while($true){
+            [string]$name=$null;[int]$begin=0
+            if($named){
+                [JsonCursor]::Pass($Cursor);$begin=$Cursor.At
+                [JsonCursor]::Quoted($Cursor)
+                $name=[JsonPart]::Decode($Cursor.Source,$begin+1,$Cursor.At-1)
+                if(!$names.Add($name)){throw [ByteSource]::Fault('A second part has the name '+$name,$begin)}
+                [JsonCursor]::Pass($Cursor);[JsonCursor]::Take($Cursor,58)
+            }
+            [JsonPart]$part=[JsonCursor]::Next($Cursor,$Depth+1)
+            $part.Name=$name;$part.NameAt=$begin
+            $Into.Parts.Add($part)
+            [JsonCursor]::Pass($Cursor)
+            if([JsonCursor]::Peek($Cursor) -eq $close){$Cursor.At++;return}
+            [JsonCursor]::Take($Cursor,44)
+        }
+    }
+}
+
+# Safetensors: the length of a header in eight bytes, the header in JSON, and then the numbers with nothing between them
+# and nothing left over. Whatever breaks that is refused, so no byte of a file goes unexplained.
+class Safetensors {
+    static [TensorModel] Open([string]$Path){
+        [ByteSource]$file=[ByteSource]::Open($Path)
+        try{return [Safetensors]::Read($file)}catch{[ByteSource]::Close($file);throw}
+    }
+    static [TensorModel] Read([ByteSource]$Source){
+        if($Source.Length -lt 8){throw [ByteSource]::Fault('A safetensors file begins with eight bytes for the length of its header',0)}
+        [long]$size=[ByteSource]::Little($Source,0,8)
+        if($size -lt 2 -or $size -gt 100000000 -or $size -gt $Source.Length-8){throw [ByteSource]::Fault('The header has no length that a safetensors file can have',0)}
+        if([ByteSource]::At($Source,8) -ne 123){throw [ByteSource]::Fault('The header is no JSON object',8)}
+        [long]$data=8+$size
+        [JsonPart]$head=[JsonPart]::Read($Source,8,[int]$data)
+        [TensorModel]$model=[TensorModel]::Create($Source,'Safetensors')
+        for([int]$i=0;$i -lt $head.Parts.Count;$i++){
+            [JsonPart]$part=$head.Parts[$i]
+            if($part.Kind -ne [JsonKind]::Object){throw [ByteSource]::Fault('What stands under '+$part.Name+' is no object',$part.Start)}
+            if([string]::Equals($part.Name,'__metadata__',[StringComparison]::Ordinal)){
+                for([int]$k=0;$k -lt $part.Parts.Count;$k++){$null=$model.Hold([ModelEntry]::Say($part.Parts[$k].Name,$part.Parts[$k].Text(),$part.Parts[$k].NameAt))}
+            }
+            else{$null=$model.Hold([Safetensors]::Declared($model,$part,$data))}
+        }
+        [long]$next=$data
+        [Tensor[]]$sorted=[TensorModel]::InOrder($model)
+        for([int]$i=0;$i -lt $sorted.Length;$i++){
+            if($sorted[$i].Start -ne $next){throw [ByteSource]::Fault('The numbers of '+$sorted[$i].Name+' leave a gap or overlap others',$sorted[$i].At)}
+            $next+=$sorted[$i].Length
+        }
+        if($next -ne $Source.Length){throw [ByteSource]::Fault('Bytes follow that belong to no tensor',$next)}
+        return $model
+    }
+    hidden static [JsonPart] Needed([JsonPart]$From,[string]$Name,[JsonKind]$Kind){
+        [JsonPart]$found=$From.Find($Name)
+        if($null -eq $found -or $found.Kind -ne $Kind){throw [ByteSource]::Fault('Tensor '+$From.Name+' has no proper '+$Name,$From.Start)}
+        return $found
+    }
+    hidden static [Tensor] Declared([TensorModel]$Model,[JsonPart]$Part,[long]$Data){
+        [JsonPart]$shape=[Safetensors]::Needed($Part,'shape',[JsonKind]::Array)
+        [long[]]$directions=[long[]]::new($shape.Parts.Count)
+        for([int]$i=0;$i -lt $directions.Length;$i++){$directions[$i]=$shape.Parts[$i].Whole()}
+        [JsonPart]$place=[Safetensors]::Needed($Part,'data_offsets',[JsonKind]::Array)
+        if($place.Parts.Count -ne 2){throw [ByteSource]::Fault('Tensor '+$Part.Name+' has no proper data_offsets',$place.Start)}
+        [long]$from=$place.Parts[0].Whole();[long]$to=$place.Parts[1].Whole()
+        if($from -gt $to -or $to -gt $Model.Source.Length-$Data){throw [ByteSource]::Fault('The numbers of '+$Part.Name+' end behind the file or before they begin',$place.Start)}
+        [TensorElement]$of=[TensorElement]::Of([Safetensors]::Needed($Part,'dtype',[JsonKind]::Text).Text())
+        # Q4_0 and its like are no words of this format, so a file that says one means something else.
+        if($of.Block -ne 1){
+            $of=[TensorElement]::Foreign($of.Name)
+            $Model.Faults.Add('Tensor '+$Part.Name+' is of the type '+$of.Name+', which is not known here, at byte '+[ByteSource]::Figure($Part.NameAt))
+        }
+        [Tensor]$made=[Tensor]::Create($Model,$Part.Name,$of,$directions,$Part.NameAt)
+        $made.Source=$Model.Source;$made.Start=$Data+$from;$made.Length=$to-$from
+        [long]$count=$made.Count()
+        if($of.Block -eq 1){
+            if($of.Bits -lt 8 -and (($count -band 7)*$of.Bits -band 7) -ne 0){throw [ByteSource]::Fault('The numbers of '+$Part.Name+' end inside a byte',$Part.Start)}
+            if([TensorElement]::Room($of,$count) -ne $made.Length){throw [ByteSource]::Fault('Tensor '+$Part.Name+' has another number of bytes than its shape and type make',$place.Start)}
+        }
+        for([int]$i=0;$i -lt $Part.Parts.Count;$i++){
+            [string]$key=$Part.Parts[$i].Name
+            if($key -cne 'dtype' -and $key -cne 'shape' -and $key -cne 'data_offsets'){$Model.Faults.Add('Tensor '+$Part.Name+' also says '+$key+' at byte '+[ByteSource]::Figure($Part.Parts[$i].NameAt))}
+        }
+        return $made
+    }
+}
+
+# GGUF: what the model says of itself, its tokenizer included, then what its tensors are, then their numbers.
+class GgufCursor {
+    [ByteSource] $Source
+    [long] $At
+    # What is left of the file, in things that take at least so many bytes. No number of things may be larger.
+    static [void] Fits([GgufCursor]$Cursor,[long]$Count,[int]$Least,[string]$What){
+        if($Count -lt 0 -or $Count -gt [TensorElement]::Times($Cursor.Source.Length-$Cursor.At,$Least)){throw [ByteSource]::Fault($What+' run past the file',$Cursor.At)}
+    }
+    static [long] Number([GgufCursor]$Cursor,[int]$Size){
+        [GgufCursor]::Fits($Cursor,1,$Size,'The details')
+        [long]$number=[ByteSource]::Little($Cursor.Source,$Cursor.At,$Size)
+        $Cursor.At+=$Size
+        return $number
+    }
+    # Past a text: its length in eight bytes, then its bytes.
+    static [int] Past([GgufCursor]$Cursor){
+        [long]$size=[GgufCursor]::Number($Cursor,8)
+        [GgufCursor]::Fits($Cursor,$size,1,'The signs of a text')
+        if($size -gt 2147483591){throw [ByteSource]::Fault('A text is longer than one can be',$Cursor.At)}
+        $Cursor.At+=$size
+        return [int]$size
+    }
+    static [string] Text([GgufCursor]$Cursor){
+        [int]$size=[GgufCursor]::Past($Cursor)
+        return [ByteSource]::Text($Cursor.Source,$Cursor.At-$size,$size)
+    }
+    # Where the next thing begins. All details stand in the first two gigabytes, so that each has a place in 31 bits.
+    static [int] Place([GgufCursor]$Cursor){
+        if($Cursor.At -gt [int]::MaxValue){throw [ByteSource]::Fault('The details go on for more than two gigabytes',$Cursor.At)}
+        return [int]$Cursor.At
+    }
+}
+class Gguf {
+    # The types of tensors, each at the place of its number. A dash is a number that was never one.
+    hidden static [string[]] $Elements='F32 F16 Q4_0 Q4_1 Q4_2 Q4_3 Q5_0 Q5_1 Q8_0 Q8_1 Q2_K Q3_K Q4_K Q5_K Q6_K Q8_K IQ2_XXS IQ2_XS IQ3_XXS IQ1_S IQ4_NL IQ3_S IQ2_S IQ4_XS I8 I16 I32 I64 F64 IQ1_M BF16 Q4_0_4_4 Q4_0_4_8 Q4_0_8_8 TQ1_0 TQ2_0 IQ4_NL_4_4 IQ4_NL_4_8 IQ4_NL_8_8 MXFP4 NVFP4 Q1_0'.Split(' ')
+    # The types of what the model says of itself, by their number. 9 is an array and has none of its own.
+    hidden static [ScriptTypeReferenceKind[]] $Kinds=[ScriptTypeReferenceKind[]]@([ScriptTypeReferenceKind]::U8,[ScriptTypeReferenceKind]::I8,[ScriptTypeReferenceKind]::U16,[ScriptTypeReferenceKind]::I16,[ScriptTypeReferenceKind]::U32,[ScriptTypeReferenceKind]::I32,[ScriptTypeReferenceKind]::F32,[ScriptTypeReferenceKind]::Bool,[ScriptTypeReferenceKind]::Text,[ScriptTypeReferenceKind]::Unresolved,[ScriptTypeReferenceKind]::U64,[ScriptTypeReferenceKind]::I64,[ScriptTypeReferenceKind]::F64)
+    static [TensorModel] Open([string]$Path){
+        [ByteSource]$file=[ByteSource]::Open($Path)
+        try{return [Gguf]::Read($file)}catch{[ByteSource]::Close($file);throw}
+    }
+    static [TensorModel] Read([ByteSource]$Source){
+        if($Source.Length -lt 24 -or [ByteSource]::Little($Source,0,4) -ne 1179993927){throw [ByteSource]::Fault('A GGUF file begins with GGUF and at least 24 bytes',0)}
+        [long]$version=[ByteSource]::Little($Source,4,4)
+        if($version -eq 1){throw [NotSupportedException]::new('GGUF version 1 is not read here. Versions 2 and 3 are.')}
+        if($version -ne 0 -and ($version -band 65535) -eq 0){throw [NotSupportedException]::new('This GGUF has its highest bytes first, and only the usual order is read here')}
+        if($version -ne 2 -and $version -ne 3){throw [NotSupportedException]::new('GGUF version '+[ByteSource]::Figure($version)+' is not known here. Versions 2 and 3 are.')}
+        [GgufCursor]$cursor=[GgufCursor]::new()
+        $cursor.Source=$Source;$cursor.At=8
+        [long]$tensors=[GgufCursor]::Number($cursor,8);[long]$entries=[GgufCursor]::Number($cursor,8)
+        # An entry has at least a length, a type and a byte, and a tensor a length, two numbers and an offset.
+        [GgufCursor]::Fits($cursor,$entries,13,'The entries');[GgufCursor]::Fits($cursor,$tensors,24,'The tensors')
+        [TensorModel]$model=[TensorModel]::Create($Source,'GGUF '+[ByteSource]::Figure($version))
+        for([long]$i=0;$i -lt $entries;$i++){
+            [ModelEntry]$one=[Gguf]::Said($cursor)
+            if(!$model.Hold($one)){throw [ByteSource]::Fault('A second entry has the name '+$one.Name,$one.At)}
+        }
+        [long]$step=[Gguf]::Step($model)
+        [Collections.Generic.List[long]]$offsets=[Collections.Generic.List[long]]::new()
+        for([long]$i=0;$i -lt $tensors;$i++){
+            [Tensor]$made=[Gguf]::Declared($cursor,$model)
+            [long]$offset=[GgufCursor]::Number($cursor,8);$offsets.Add($offset)
+            if($offset -lt 0 -or ($offset -band ($step-1)) -ne 0){throw [ByteSource]::Fault('The numbers of '+$made.Name+' begin beside the alignment',$made.At)}
+            if(!$model.Hold($made)){throw [ByteSource]::Fault('A second tensor has the name '+$made.Name,$made.At)}
+        }
+        [Gguf]::Place($model,$offsets,[Gguf]::Up($cursor.At,$step),$step)
+        return $model
+    }
+    # The next multiple of a power of two.
+    hidden static [long] Up([long]$At,[long]$Step){return ($At+$Step-1) -band (-$Step)}
+    # Says so when more than the filling up to the alignment stands between two tensors, or behind the last.
+    hidden static [void] Apart([TensorModel]$Model,[long]$From,[long]$To,[long]$Step){
+        if($To -gt [Gguf]::Up($From,$Step)){$Model.Faults.Add([ByteSource]::Figure($To-$From)+' bytes belong to no tensor at byte '+[ByteSource]::Figure($From))}
+    }
+    hidden static [long] Step([TensorModel]$Model){
+        [ModelEntry]$one=$Model.Entry('general.alignment')
+        if($null -eq $one){return 32}
+        if($one.Type.Kind -ne [ScriptTypeReferenceKind]::U32){throw [ByteSource]::Fault('The alignment is no U32',$one.At)}
+        [long]$step=$one.Number()
+        if($step -eq 0 -or ($step -band ($step-1)) -ne 0){throw [ByteSource]::Fault('The alignment is no power of two',$one.At)}
+        return $step
+    }
+    hidden static [ScriptTypeReferenceKind] KindOf([GgufCursor]$Cursor,[string]$Name){
+        [int]$at=[GgufCursor]::Place($Cursor)
+        [long]$code=[GgufCursor]::Number($Cursor,4)
+        if($code -lt [Gguf]::Kinds.Length){return [Gguf]::Kinds[[int]$code]}
+        throw [ByteSource]::Fault("Entry $Name is of type "+[ByteSource]::Figure($code)+', and what follows it can only be found by its type',$at)
+    }
+    hidden static [ModelEntry] Said([GgufCursor]$Cursor){
+        [ModelEntry]$one=[ModelEntry]::new()
+        $one.At=[GgufCursor]::Place($Cursor);$one.Name=[GgufCursor]::Text($Cursor);$one.Source=$Cursor.Source
+        [ScriptTypeReferenceKind]$kind=[Gguf]::KindOf($Cursor,$one.Name)
+        [long]$count=1
+        if($kind -eq [ScriptTypeReferenceKind]::Unresolved){
+            $kind=[Gguf]::KindOf($Cursor,$one.Name)
+            if($kind -eq [ScriptTypeReferenceKind]::Unresolved){throw [NotSupportedException]::new("Entry $($one.Name) is an array of arrays, which is not read here")}
+            $count=[GgufCursor]::Number($Cursor,8);$one.Count=$count
+            $one.Type=[ScriptTypeReference]::ArrayOf([ScriptTypeReference]::Scalar($kind),1)
+        }
+        else{$one.Type=[ScriptTypeReference]::Scalar($kind)}
+        $one.Start=$Cursor.At
+        [int]$width=[ModelEntry]::Width($kind)
+        if($width -eq 0){
+            [GgufCursor]::Fits($Cursor,$count,8,"The texts of $($one.Name)")
+            for([long]$i=0;$i -lt $count;$i++){$null=[GgufCursor]::Past($Cursor)}
+        }
+        else{
+            [GgufCursor]::Fits($Cursor,$count,$width,"The values of $($one.Name)")
+            if($kind -eq [ScriptTypeReferenceKind]::Bool){
+                for([long]$i=0;$i -lt $count;$i++){if([ByteSource]::At($Cursor.Source,$Cursor.At+$i) -gt 1){throw [ByteSource]::Fault("Entry $($one.Name) has a Bool that is neither 0 nor 1",$Cursor.At+$i)}}
+            }
+            $Cursor.At+=$count*$width
+        }
+        $one.End=$Cursor.At
+        return $one
+    }
+    hidden static [Tensor] Declared([GgufCursor]$Cursor,[TensorModel]$Model){
+        [int]$begin=[GgufCursor]::Place($Cursor)
+        [string]$name=[GgufCursor]::Text($Cursor)
+        [long]$rank=[GgufCursor]::Number($Cursor,4)
+        [GgufCursor]::Fits($Cursor,$rank,8,"The directions of $name")
+        # The file says the direction whose numbers stand beside each other first.
+        [long[]]$directions=[long[]]::new([int]$rank)
+        for([int]$i=$directions.Length-1;$i -ge 0;$i--){$directions[$i]=[GgufCursor]::Number($Cursor,8)}
+        [long]$code=[GgufCursor]::Number($Cursor,4)
+        [string]$word='type '+[ByteSource]::Figure($code)
+        if($code -lt [Gguf]::Elements.Length){$word=[Gguf]::Elements[[int]$code]}
+        [TensorElement]$of=[TensorElement]::Of($word)
+        [Tensor]$made=[Tensor]::Create($Model,$name,$of,$directions,$begin)
+        $made.Source=$Cursor.Source;$made.Length=-1
+        [long]$count=$made.Count()
+        if($of.Block -eq 0){$Model.Faults.Add("Tensor $name is of $word, which is not known here, at byte "+[ByteSource]::Figure($begin))}
+        else{
+            [long]$row=1
+            if($directions.Length -gt 0){$row=$directions[$directions.Length-1]}
+            if($row%$of.Block -ne 0){throw [ByteSource]::Fault("A row of $name is no whole blocks of $word",$begin)}
+            $made.Length=[TensorElement]::Room($of,$count)
+        }
+        return $made
+    }
+    # Finds the numbers of every tensor, and refuses them where they run past the file or into each other.
+    hidden static [void] Place([TensorModel]$Model,[Collections.Generic.List[long]]$Offsets,[long]$Data,[long]$Step){
+        [long]$end=$Model.Source.Length
+        for([int]$i=0;$i -lt $Offsets.Count;$i++){
+            [Tensor]$one=$Model.Tensors[$i]
+            [long]$size=[Math]::Max($one.Length,0L)
+            if($Data -gt $end -or $Offsets[$i] -gt $end-$Data -or $size -gt $end-$Data-$Offsets[$i]){throw [ByteSource]::Fault("The numbers of $($one.Name) run past the file",$one.At)}
+            $one.Start=$Data+$Offsets[$i]
+        }
+        [Tensor[]]$sorted=[TensorModel]::InOrder($Model)
+        # How far a tensor of an unknown type goes is not known, so nothing can be said of what follows it.
+        [long]$next=$Data;[bool]$sure=$true
+        for([int]$i=0;$i -lt $sorted.Length;$i++){
+            [Tensor]$one=$sorted[$i]
+            if($one.Start -lt $next){throw [ByteSource]::Fault("The numbers of $($one.Name) overlap others",$one.At)}
+            if($sure){[Gguf]::Apart($Model,$next,$one.Start,$Step)}
+            $sure=$one.Length -ge 0
+            $next=$one.Start+[Math]::Max($one.Length,1L)
+            if($one.Length -eq 0){$next=$one.Start}
+        }
+        if($sure){[Gguf]::Apart($Model,$next,$end,$Step)}
+        [ModelEntry]$parts=$Model.Entry('split.count')
+        if($null -ne $parts -and $parts.Type.Kind -eq [ScriptTypeReferenceKind]::U16 -and $parts.Number() -gt 1){$Model.Faults.Add('This file is one of '+[ByteSource]::Figure($parts.Number())+' that make the model')}
+    }
 }
 
 # Settings: the settings contract of an app, declared once in the app's own script as a function named Settings whose
@@ -21704,8 +22528,13 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('AndroidSpeechPeer','AndroidSpeechPeer',@('AndroidSpeechPeer'),@('Dex'))
     [PscFacultyUnit]::new('Sha256','PscSha256',@('PscSha256'),@())
     [PscFacultyUnit]::new('Rsa','PscRsa',@('PscRsa'),@('Sha256'))
-    [PscFacultyUnit]::new('Protobuf','ProtobufObject',@('ProtobufField','ProtobufContract','ProtobufSource','ProtobufPart','ProtobufCursor','ProtobufObject'),@('HandleTable','ScriptType','Sha256'))
-    [PscFacultyUnit]::new('Onnx','OnnxModel',@('OnnxElement','OnnxSchema','OnnxType','OnnxTensor','OnnxValue','OnnxNode','OnnxGraph','OnnxModel'),@('HandleTable','ScriptType','Sha256','Protobuf'))
+    [PscFacultyUnit]::new('ByteSource','ByteSource',@('ByteSource'),@('Sha256'))
+    [PscFacultyUnit]::new('Protobuf','ProtobufObject',@('ProtobufField','ProtobufContract','ProtobufPart','ProtobufCursor','ProtobufObject'),@('HandleTable','ScriptType','Sha256','ByteSource'))
+    [PscFacultyUnit]::new('Tensor','TensorModel',@('TensorElement','Tensor','ModelEntry','TensorModel'),@('HandleTable','ScriptType','Sha256','ByteSource'))
+    [PscFacultyUnit]::new('Onnx','OnnxModel',@('OnnxElement','OnnxSchema','OnnxType','OnnxTensor','OnnxValue','OnnxNode','OnnxGraph','OnnxModel'),@('HandleTable','ScriptType','Sha256','ByteSource','Protobuf','Tensor'))
+    [PscFacultyUnit]::new('Json','JsonPart',@('JsonKind','JsonPart','JsonCursor'),@('Sha256','ByteSource'))
+    [PscFacultyUnit]::new('Safetensors','Safetensors',@('Safetensors'),@('HandleTable','ScriptType','Sha256','ByteSource','Tensor','Json'))
+    [PscFacultyUnit]::new('Gguf','Gguf',@('GgufCursor','Gguf'),@('HandleTable','ScriptType','Sha256','ByteSource','Tensor'))
     [PscFacultyUnit]::new('Settings','PscSettingsContract',@('PscSettingKind','PscSetting','PscSettingsContract'),@())
     [PscFacultyUnit]::new('SettingsReader','PscSettingsReader',@('PscSettingsReader'),@('Settings'))
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
