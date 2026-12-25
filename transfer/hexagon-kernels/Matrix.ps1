@@ -6,7 +6,8 @@
 # The unit works on all 64 bytes of a channel's 32 rows at once, so one multiply by W makes h W in the odd positions and l W in the even ones,
 # and one by V makes h V and l V: two multiplies where taking the planes one at a time needs four.
 #   x w = 65,536 (h - 128) W + 256 l W + 256 (h - 128) V + l V
-# The first three terms leave as windows of 16 bits, each two byte planes; of the last only its mean is kept, in the third term's offset.
+# The first three terms leave as windows of 16 bits, each two byte planes. The last one stands in the even bytes of planes 4 and 5, 256 times too large. JoinPlanes adds it
+# with Fourth, where it fits in 16 bits (FourthFits); otherwise only its mean counts, which is in the third term's offset.
 #   plane 0, 1  high and low byte of  A = (h - 128) W, shifted right by L, biased u16, saturated     in the odd bytes
 #   plane 2, 3                        B = (l - 128) W, shifted by L + 8, signed; A has the 128 W        in the even bytes
 #   plane 4, 5                        C = (h - 128) V + l V / 256, shifted by L + 8, signed          in the odd bytes
@@ -20,6 +21,16 @@ class MatrixNumbers {
         $list={ param([string[]]$Names) $a=[Array]::CreateInstance($store,$Names.Length); for([int]$n=0;$n -lt $Names.Length;$n++){ $a[$n]=[Enum]::Parse($store,$Names[$n]) }; ,$a }
         $sums[0]=$sum::Create([int[]]@(0),[int[]]@(0),[int[]]@(0,1,2,3),(& $list 'KeepSaturate','KeepWrap','KeepWrap','Wrap')); $sums[1]=$sum::Create([int[]]@(0),[int[]]@(1),[int[]]@(4,5),(& $list 'KeepWrap','Wrap'))
         $one=$kernel::Create($InputBlocks,$OutputGroups,$Taps,$sums,3,$PlaneStride,[Enum]::Parse($Library.GetType('HexagonWalk',$true),'Stream')); $one.OutputHalves=$OutputHalves; return $one
+    }
+    # Whether JoinPlanes may add the fourth product, for weights as Tables takes them: V times bytes of any value has to stay in 16 bits, or it goes round and does harm.
+    # Bytes that differ from each other add up like noise, 4.5 times whose size is allowed for; bytes that are all the same, as in silence, add up to 128 times the sum of V.
+    static [bool] FourthFits([double[,,]]$Weights){
+        for([int]$o=0;$o -lt $Weights.GetLength(2);$o++){ [double]$largest=1e-9; [double]$unit=0; foreach($pass in 0,1){ [double]$sum=0; [double]$square=0
+            for([int]$k=0;$k -lt $Weights.GetLength(0);$k++){ for([int]$i=0;$i -lt $Weights.GetLength(1);$i++){ [double]$one=$Weights[$k,$i,$o]
+                if($pass){ [int]$q=[Math]::Round($one*65536*$unit); [int]$v=$q-256*(($q+128) -shr 8); $sum+=$v; $square+=$v*$v }else{ $largest=[Math]::Max($largest,[Math]::Abs($one)) } } }
+            if(!$pass){ $unit=[Math]::Pow(2,[Math]::Clamp([Math]::Floor([Math]::Log2(32639/65536/$largest)),-6,7)) }
+            elseif([Math]::Max(4.5*73.9*[Math]::Sqrt($square),128*[Math]::Abs($sum)) -ge 32000*256*$unit){ return $false } } }
+        return $true
     }
     # Weights[tap, input, output] in steps of y for a step of x, Offsets in steps of y, to panels and column tables.
     # Panels: group of 64 outputs, tap, block of 32 inputs, 2,048 bytes; first all of W, then all of V. Tables: 6 x 256 bytes for each 32 outputs.
@@ -39,13 +50,16 @@ class MatrixKernels {
     # Planes into 16-bit tiles: y = A + B + C, saturated, biased u16; with Scale also times a Q15 ratio of each lane.
     # r0 = planes, r1 = y, r2 = record: 0 blocks, 4 bytes from one plane to the next, 8 and 12 bytes from one block to the next in the planes and in y;
     # with Scale at 128 the ratios (int16 twice, 32 lanes, the same for every block)
-    static [hashtable[]] JoinPlanes([string]$Name,[bool]$Scale){
+    # Fourth: also the product of both low bytes, D / 256.
+    static [hashtable[]] JoinPlanes([string]$Name,[bool]$Scale){ return [MatrixKernels]::JoinPlanes($Name,$Scale,$false) }
+    static [hashtable[]] JoinPlanes([string]$Name,[bool]$Scale,[bool]$Fourth){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); if($Scale){ $k.Load('vload',30,2,128) }
         $k.Load('load',10,2,0); $k.Load('load',11,2,4); $k.Load('load',12,2,8); $k.Load('load',13,2,12); $k.I('addi',12,12,-2048); $k.I('addi',13,13,-2048)
-        $k.I('addi',3,0,0); foreach($p in 0..4){ $k.R3('add',4+$p,3+$p,11) }; $k.Imm(9,4)
+        $k.I('addi',3,0,0); foreach($p in 0..4){ $k.R3('add',4+$p,3+$p,11) }; $k.Imm(9,4); if($Fourth){ $k.Imm(14,0x00800080); $k.R2('vsplat',29,14); $k.Imm(14,8) }
         $k.Loop(1,10,'block'); $k.Loop(0,9,'four')
         foreach($q in 0..3){ foreach($p in 0..5){ $k.Load('vload',6*$q+$p,3+$p,128*$q) } }           # four vectors at a time: a load in each packet, and the sums fit beside them
-        foreach($q in 0..3){ [int]$v=6*$q; $k.R3('vshuffo-b',$v,$v,$v+1); $k.R3('vshuffe-b',$v+2,$v+2,$v+3); $k.R3('vshuffo-b',$v+4,$v+4,$v+5)
+        foreach($q in 0..3){ [int]$v=6*$q; $k.R3('vshuffo-b',$v,$v,$v+1); $k.R3('vshuffe-b',$v+2,$v+2,$v+3); if($Fourth){ $k.R3('vshuffe-b',24+$q,$v+4,$v+5) }; $k.R3('vshuffo-b',$v+4,$v+4,$v+5)
+            if($Fourth){ $k.R3('vadd-h-sat',24+$q,24+$q,29); $k.R3('vasr-h',24+$q,24+$q,14); $k.R3('vadd-h',$v+4,$v+4,24+$q) }
             $k.R3('vxor',$v,$v,31); $k.R3('vadd-h',$v+2,$v+2,$v+4); $k.R3('vadd-h-sat',$v,$v,$v+2); if($Scale){ $k.R3('vmpy-h-rnd-sat',$v,$v,30) }
             $k.R3('vxor',$v,$v,31); $k.Store('vstore',$v,1,128*$q) }
         foreach($p in 0..5){ $k.I('addi',3+$p,3+$p,512) }; $k.I('addi',1,1,512); $k.Op('endloop0')

@@ -48,6 +48,9 @@ class DmlClause {
 # One call of a group. In says where its inputs come from: "s2" the group's second call, "s2.1" that call's second output, "i1.0" whatever feeds the first call's first input.
 class DmlSlot { [string]$Pattern; [int]$Slot; [int]$Op; [string]$In; [string]$When; [string]$Leaves; hidden [DmlClause[]]$Clauses }
 class DmlLowering { [string]$Lowering; [string]$Family; [string]$Takes; [int]$Rank; [string]$When; [string]$Memory; [string]$Note; hidden [DmlClause[]]$Clauses; hidden [int]$Op=-1 }
+# What a real card did with a form of a call. Sure says whether that repeats. Takes is one operator, a group from patterns.csv, or graph for whole graphs.
+class DmlMeasured { [string]$Form; [string]$Takes; [string]$When; [string]$Result; [string]$Instead; [string]$Sure; [string]$Card; [string]$DirectML; [string]$Day; [string]$From; hidden [DmlClause[]]$Clauses; hidden [int]$Op=-1 }
+class DmlTrouble { [DmlMeasured]$What; [string]$Graph; [DmlCall[]]$Calls; [string] ToString(){ return "$($this.Graph) $($this.Calls.Node -join ','), $($this.What.Sure): $($this.What.Result)" } }
 class DmlStep { [string]$Lowering; [int]$Step; [string]$Kernel; [string]$When; [string]$Does; hidden [DmlClause[]]$Clauses }
 
 # An input of a call: another call's output (n3.0), a weight (w5) or something the program feeds (i0).
@@ -151,7 +154,7 @@ class DmlMap {
     [Collections.Generic.Dictionary[int,Collections.Generic.List[DmlField]]]$Fields=[Collections.Generic.Dictionary[int,Collections.Generic.List[DmlField]]]::new()
     [Collections.Generic.Dictionary[string,Collections.Generic.List[DmlSlot]]]$Patterns=[Collections.Generic.Dictionary[string,Collections.Generic.List[DmlSlot]]]::new()
     [Collections.Generic.Dictionary[string,Collections.Generic.List[DmlStep]]]$Steps=[Collections.Generic.Dictionary[string,Collections.Generic.List[DmlStep]]]::new()
-    [DmlTarget[]]$Targets; [DmlKernel[]]$Kernels; [DmlLowering[]]$Lowerings
+    [DmlTarget[]]$Targets; [DmlKernel[]]$Kernels; [DmlLowering[]]$Lowerings; [DmlMeasured[]]$Measured
     hidden [Collections.Generic.Dictionary[string,DmlKernel]]$KernelAt=[Collections.Generic.Dictionary[string,DmlKernel]]::new()
 
     static [DmlMap] Open([string]$Folder){
@@ -162,6 +165,7 @@ class DmlMap {
         foreach($one in [DmlStep[]]$m.Rows('steps')){ $one.Clauses=[DmlClause]::Read($one.When); if(!$m.Steps.ContainsKey($one.Lowering)){ $m.Steps[$one.Lowering]=[Collections.Generic.List[DmlStep]]::new() }; $m.Steps[$one.Lowering].Add($one) }
         $m.Targets=$m.Rows('targets'); $m.Kernels=$m.Rows('kernels'); foreach($one in $m.Kernels){ $m.KernelAt["$($one.Kernel) $($one.Target)"]=$one }
         $m.Lowerings=[DmlLowering[]]@([DmlLowering[]]$m.Rows('lowerings') | Sort-Object Rank -Stable); foreach($one in $m.Lowerings){ $one.Clauses=[DmlClause]::Read($one.When); if($one.Takes.StartsWith('op:')){ $one.Op=[int]$one.Takes.Substring(3) } }
+        $m.Measured=$m.Rows('measured'); foreach($one in $m.Measured){ $one.Clauses=[DmlClause]::Read($one.When); if($one.Takes.StartsWith('op:')){ $one.Op=[int]$one.Takes.Substring(3) } }
         return $m
     }
     hidden [object[]] Rows([string]$Table){ return @(Import-Csv -LiteralPath (Join-Path $this.Folder "$Table.csv")) }
@@ -234,14 +238,35 @@ class DmlMap {
         return $false
     }
 
-    # Every call of every graph, taken once.
-    [DmlPlanStep[]] Plan([DmlCall[]]$Calls,[string]$Target){
-        $chip=$this.Target($Target); $plan=[Collections.Generic.List[DmlPlanStep]]::new(); $graphs=[Collections.Specialized.OrderedDictionary]::new()
+    # The calls sorted by graph, each knowing who uses it and what conditions can name about it.
+    hidden [Collections.Specialized.OrderedDictionary] ByGraph([DmlCall[]]$Calls,[DmlTarget]$Chip){
+        $graphs=[Collections.Specialized.OrderedDictionary]::new()
         foreach($call in $Calls){ if(!$graphs.Contains($call.Graph)){ $graphs.Add($call.Graph,[Collections.Generic.List[DmlCall]]::new()) }; $graphs[$call.Graph].Add($call) }
         foreach($nodes in $graphs.Values){
             $byId=[Collections.Generic.Dictionary[int,DmlCall]]::new(); foreach($call in $nodes){ $byId[$call.Node]=$call; $call.Users.Clear() }
             foreach($call in $nodes){ foreach($from in $call.From){ if($from.Kind -eq 'n' -and !$byId[$from.Index].Users.Contains($call)){ $byId[$from.Index].Users.Add($call) } } }
-            foreach($call in $nodes){ $call.FindFacts($byId,$chip) }
+            foreach($call in $nodes){ $call.FindFacts($byId,$Chip) }
+        }
+        return $graphs
+    }
+    # The calls of a graph that take a form which a real card refused or got wrong. measured.csv says on which card and with which DirectML.
+    [DmlTrouble[]] Trouble([DmlCall[]]$Calls){
+        $all=[Collections.Generic.List[DmlTrouble]]::new()
+        foreach($nodes in $this.ByGraph($Calls,$this.Target('directx12')).Values){ foreach($what in $this.Measured){
+            if($what.Takes -eq 'graph'){ continue }
+            foreach($call in $nodes){
+                if($what.Op -ge 0 -and $what.Op -ne $call.Op){ continue }
+                $group=$what.Op -ge 0 ? [DmlCall[]]@($call) : $this.Match($this.Patterns[$what.Takes],$call); if($null -eq $group -or ![DmlClause]::All($what.Clauses,$call.Facts)){ continue }
+                $one=[DmlTrouble]::new(); $one.What=$what; $one.Graph=$call.Graph; $one.Calls=$group; $all.Add($one)
+            }
+        } }
+        return $all.ToArray()
+    }
+
+    # Every call of every graph, taken once.
+    [DmlPlanStep[]] Plan([DmlCall[]]$Calls,[string]$Target){
+        $chip=$this.Target($Target); $plan=[Collections.Generic.List[DmlPlanStep]]::new()
+        foreach($nodes in $this.ByGraph($Calls,$chip).Values){
             $done=[Collections.Generic.HashSet[int]]::new(); $here=[Collections.Generic.List[DmlPlanStep]]::new()
             foreach($way in $this.Lowerings){
                 if($way.Family -ne $chip.Family){ continue }
