@@ -19,7 +19,7 @@ class NormKernels {
     static [hashtable[]] ShiftRecord([string]$Name){ $k=[StepList]::new($Name); foreach($q in 0..3){ $k.Load('vload',$q,0,128*$q) }; foreach($q in 0..3){ $k.R3('vasr-w',$q,$q,$(if($q){2}else{1})) }; foreach($q in 0..3){ $k.Store('vstore',$q,0,128*$q) }; $k.Op('return'); return $k.Steps.ToArray() }
     # The numbers of a norm over all rows and channels of a tensor, 32 channels at a time.
     #   gain = w / sigma, offset = o - m mean / sigma, one shift for all: the largest that keeps gains under 2^14 and offsets under 2^28
-    # r0 = moment records (512 bytes a block: 32 int32 each of sum x, a a, a b, b b, x = 256 a + b), r1 = first gain vector,
+    # r0 = moment records (512 bytes a block: 32 int32 each of sum x, a a, a b, b b, x = 256 a + b; 1,000 blocks at most), r1 = first gain vector,
     # r2 = record: 0 blocks in all records together, 4 1 / how many values, 8 epsilon in squared steps of x, 12 output blocks, 16 bytes from one to the next, 20 from a gain
     #   vector to its offsets, 24 from r1 to the word for the shift, 28 32 36 largest |w| |o| |m| (floats); 128 scratch; 256 which lanes count, all ones or zeros. Leaves mean at
     #   160 and 1 / sigma at 164, floats
@@ -36,6 +36,7 @@ class NormKernels {
         # The lanes added up: all eight totals end in one vector, so memory is read once.
         $k.Imm(7,4); foreach($v in 0..7){ $k.Align(16+$v,$v,$v,7) }; foreach($v in 0..7){ $k.R3('vadd-w',$v,$v,16+$v) }
         foreach($r in 8,16,32,64){ $k.Imm(7,$r); foreach($v in 0..7){ $k.Align(16+$v,$v,$v,7) }; foreach($v in 0..7){ $k.R3('vadd-w',$v,$v,16+$v) } }
+        foreach($v in 0..3){ $k.R3('vasr-w',16+$v,$v+4,6); $k.R3('vadd-w',$v,$v,16+$v); $k.R3('vand',$v+4,$v+4,31) }   # carried, so that a tensor's records may be cut anywhere
         $k.Imm(7,-4); foreach($v in 0..3){ $k.Shuffle(8+2*$v,$v+4,$v,7) }                          # high and low of a total side by side
         # Totals as floats: 65,536 high + low. r20 = sum x, r21 = sum a a, r22 = sum a b, r23 = sum b b.
         $k.Float(24,65536)
