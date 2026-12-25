@@ -164,12 +164,14 @@ class VectorKernels {
         }
         return $bytes
     }
-    static [hashtable[]] NormGlu([string]$Name,[int]$Blocks){
+    # Part: the tiles come in r4 and not from the record, so that threads can share a tensor's tables, each with tiles of its own.
+    static [hashtable[]] NormGlu([string]$Name,[int]$Blocks){ return [VectorKernels]::NormGlu($Name,$Blocks,$false) }
+    static [hashtable[]] NormGlu([string]$Name,[int]$Blocks,[bool]$Part){
         if($Blocks -lt 1 -or $Blocks -gt 64){ throw [ArgumentOutOfRangeException]::new('Blocks') }
         $k=[StepList]::new($Name); $k.Steps.Add(@{Op='allocframe';Bytes=8}); $k.Store('store-d',16,29,0)
         $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Imm(6,0x3F3F3F3FL); $k.R2('vsplat',30,6); $k.Imm(6,0x03FF03FFL); $k.R2('vsplat',29,6)
         $k.Load('vload',28,2,128); $k.Load('vload',27,2,256)
-        $k.Load('load',3,2,0); $k.Load('load',28,2,4); $k.Load('load',13,2,8); $k.Load('load',16,2,12); $k.Load('load',17,2,16); $k.R2('vsplat',22,17); $k.I('addi',2,2,384)
+        if($Part){ $k.I('addi',3,4,0) }else{ $k.Load('load',3,2,0) }; $k.Load('load',28,2,4); $k.Load('load',13,2,8); $k.Load('load',16,2,12); $k.Load('load',17,2,16); $k.R2('vsplat',22,17); $k.I('addi',2,2,384)
         $k.Imm(8,10); $k.Imm(9,5); foreach($n in 0..3){ $k.Imm(4+$n,$n) }                       # which 16 entries: vlut16 takes r0 to r7 only
         $k.Imm(14,$Blocks); $k.Loop(1,14,'block'); foreach($q in 0..3){ $k.Load('vload',23+$q,2,128*$q) }
         $k.I('addi',10,0,0); $k.Imm(14,2048*$Blocks); $k.R3('add',11,10,14); $k.I('addi',12,1,0); $k.I('addi',15,3,0)
@@ -388,8 +390,10 @@ class VectorKernels {
     #   y = (x gain + other its gain + offset) >> shift for each channel, saturated: a layer scale with its residual, or a norm's last step
     # r0 = x, r1 = the other, r2 = record: 0 tiles, 4 blocks, 8 shift; 128 + 512 b: gain, the other's gain (int16, each channel twice, magnitudes
     # up to 16,384), offset (int32, with half of the shift's unit)     r3 = y (may be r0 or r1)
-    static [hashtable[]] ScaleAdd([string]$Name){
-        $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',4,2,0); $k.Load('load',5,2,4); $k.Load('load',7,2,8); $k.I('addi',10,2,128)
+    # Part: the tiles come in r4, as in NormGlu.
+    static [hashtable[]] ScaleAdd([string]$Name){ return [VectorKernels]::ScaleAdd($Name,$false) }
+    static [hashtable[]] ScaleAdd([string]$Name,[bool]$Part){
+        $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); if(!$Part){ $k.Load('load',4,2,0) }; $k.Load('load',5,2,4); $k.Load('load',7,2,8); $k.I('addi',10,2,128)
         $k.Label('tile'); $k.I('addi',11,10,0); $k.Loop(1,5,'block'); foreach($q in 0..2){ $k.Load('vload',28+$q,11,128*$q) }; $k.Imm(12,16); $k.Loop(0,12,'rows')
         $k.Load('vload',0,0,0); $k.Load('vload',1,1,0); $k.R3('vxor',0,0,31); $k.R3('vxor',1,1,31)
         $k.R3('vmpy-ww-h-h',2,0,28); $k.R3('vmpy-acc-ww-h-h',2,1,29); $k.R3('vadd-w',2,2,30); $k.R3('vadd-w',3,3,30); $k.R3('vasr-w',2,2,7); $k.R3('vasr-w',3,3,7); $k.R3('vsat-h-w',0,3,2); $k.R3('vxor',0,0,31)
