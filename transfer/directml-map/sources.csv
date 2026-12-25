@@ -7,7 +7,7 @@ tinygrad,https://github.com/tinygrad/tinygrad,MIT,proof that a program can open 
 libadrenotools,https://gitee.com/yuzu-mirror/libadrenotools,BSD-2-Clause,an ordinary app can load Turnip on Android 9 and later without root,
 Collabora on Turnip,"https://www.collabora.com/news-and-blog/news-and-events/mesa-on-android-how-we-brought-turnip,-skiavk,-and-cuttlefish-to-ci.html","page, read only",what Turnip supports,
 Android GPU system call filtering,https://source.android.com/docs/security/features/gpu-syscall-filtering,CC BY 4.0,whether Android closes the direct road,Describes Pixel with Mali only; says nothing of Adreno
-Kokoroku and PSC,github.com/MansfieldPlumbing,the owner's,"Hexagon kernels, encoder, matrix taps",
+"PowerML (called Kokoroku until December 25, 2026) and PSC",github.com/MansfieldPlumbing,the owner's,"Hexagon kernels, encoder, matrix taps",
 Subsystem-Research,github.com/MansfieldPlumbing,"the owner's, except shaders made from ggml","gemm.spv, gemm.hlsl, add.hlsl, attention.hlsl, the gemm_q4 shaders and the 4-bit order. The parked shaders under wip/d3d12-kernels come from ggml",ggml is MIT and needs its notice kept
 Demucs on Hexagon and Demucs.ps1,not published here,the owner's,"kernels, C stand-ins, the Demucs graph",
 ggml,https://github.com/ggml-org/ggml,MIT,the byte order of GGUF Q4_0,one fact; no code

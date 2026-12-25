@@ -34,8 +34,8 @@ foreach($model in 'StableDiffusion','Demucs'){
     }
 }
 
-# --- What a real card did is found in the kept graphs, and not where the form was changed as measured.csv says.
-Test-That (@($map.Measured | Where-Object { $_.Takes -ne 'graph' -and $_.Op -lt 0 -and !$map.Patterns.ContainsKey($_.Takes) -or !$_.Card -or !$_.DirectML -or !$_.From -or $_.Sure -notin 'measured','unconfirmed' }).Count -eq 0) "$($map.Measured.Length) measured forms, each with its card, DirectML, source and how sure it is"
+# --- What DirectML got wrong is found in the kept graphs, and not where the form was changed as measured.csv says.
+Test-That (@($map.Measured | Where-Object { $_.Takes -ne 'graph' -and $_.Op -lt 0 -and !$map.Patterns.ContainsKey($_.Takes) -or !$_.Where -or !$_.DirectML -or !$_.From -or $_.Sure -notin 'measured','unconfirmed' }).Count -eq 0) "$($map.Measured.Length) measured forms, each with where, DirectML, source and how sure it is"
 $all=@($map.Trouble($map.Graph('StableDiffusion')))+@($map.Trouble($map.Graph('Demucs'))); $by=$all | Group-Object { $_.What.Form } -AsHashTable -AsString
 Test-That ($by['softmax-many-first'].Count -eq 56 -and $by['gate-by-split'].Count -eq 48) "found in the kept graphs: $($by['softmax-many-first'].Count) softmaxes and $($by['gate-by-split'].Count) gates"
 $safe=$map.Graph('Demucs') | Where-Object Op -eq 48; foreach($one in $safe){ foreach($size in $one.In[0],$one.Out[0]){ $size[2]=$size[0]; $size[0]=1 }; $one.From[0].Kind='i' }
