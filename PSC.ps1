@@ -12137,6 +12137,23 @@ class PscNativeEncoding {
             if($op -in 'addsd','addss'){$out.Add(0x58)}elseif($op -eq 'sqrtsd'){$out.Add(0x51)}elseif($op -in 'mulsd','mulss'){$out.Add(0x59)}elseif($op -in 'subsd','subss'){$out.Add(0x5C)}elseif($op -in 'divsd','divss'){$out.Add(0x5E)}elseif($op -in 'cvtss2sd','cvtsd2ss'){$out.Add(0x5A)}else{$out.Add(0x2A)}
             $out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))
         }
+        elseif($op -eq 'movimm64'){
+            # Any long, in one instruction of ten bytes.
+            $out.AddRange([PscNativeEncoding]::X64Rex($true,0,$s.Dst,$false));$out.Add([byte](0xB8+($s.Dst -band 7)));for([int]$i=0;$i -lt 64;$i=$i+8){$out.Add([byte](($s.Imm -shr $i) -band 255L))}
+        }
+        elseif($op -ceq 'wide' -or $op -eq 'wide-mask'){
+            # Sixteen bytes at once, between two registers that hold as many. The number says the instruction: its byte, the byte in front,
+            # whether it is of the second table, and a byte behind. A shift by a number has its kind where others name a register.
+            [int]$prefix=($s.Imm -shr 8) -band 255;if($prefix -ne 0){$out.Add([byte]$prefix)}
+            $out.AddRange([PscNativeEncoding]::X64Rex($false,$s.Dst,$s.Src,$false));$out.Add(0x0F);if(($s.Imm -band 0x10000) -ne 0){$out.Add(0x38)}
+            $out.Add([byte]($s.Imm -band 255));$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7));if(($s.Imm -band 0x20000) -ne 0){$out.Add([byte](($s.Imm -shr 24) -band 255))}
+        }
+        elseif($op -eq 'wide-load' -or $op -eq 'wide-store'){
+            # Sixteen bytes from any place, or to it.
+            [int]$reg=$s.Dst;[byte]$opcode=0x6F;if($op -eq 'wide-store'){$reg=$s.Src;$opcode=0x7F}
+            $out.Add(0xF3);$out.AddRange([PscNativeEncoding]::X64Rex($false,$reg,$s.Base,$false));$out.Add(0x0F);$out.Add($opcode)
+            [PscNativeEncoding]::Range($s.Disp,-2147483648L,2147483647L);$out.AddRange([PscNativeEncoding]::X64Base($reg,$s.Base,[int]$s.Disp))
+        }
         elseif($op -eq 'movsxd'){$out.AddRange([PscNativeEncoding]::X64Rex($true,$s.Dst,$s.Src,$false));$out.Add(0x63);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Dst -band 7,$s.Src -band 7))}
         elseif($op -eq 'rep-stosb'){$out.Add(0xF3);$out.Add(0xAA)}
         elseif($op -eq 'rep-movsb'){$out.Add(0xF3);$out.Add(0xA4)}
@@ -12785,6 +12802,8 @@ class ScriptFunction{
     [int]$Straight
     # What the body of a method from an assembly is compiled with, until that is done: a number, or 0. See Add-FarBody.
     [int]$Scope
+    # The same after it is compiled.
+    [int]$Read
 }
 
 class ScriptForeign{
@@ -12983,11 +13002,22 @@ class TypeScriptPass{
     [Collections.Generic.List[int]]$Taken
     [int]$Loops
 }
+class ScriptSmall{
+    # The instructions of a method that is so small that they stand where it is called, or nothing for any other. See Add-InPlace.
+    [PscCilInstruction[]]$Steps
+    # Whether it takes its values in their order before it does anything else, and none again.
+    [bool]$Straight
+}
 class ScriptLoose{
     # What stands behind [object] while an operator looks at it: a number with its bits, a text, or neither.
     static [ScriptShell]$Shell
     # Below this nothing is given back while a line runs. See Set-FloorMark.
+    # What Get-Small found, by the place of the method, and how many of those stand in one another now.
+    static [Collections.Generic.Dictionary[int,ScriptSmall]]$Small
+    static [int]$Nested
     static [long]$Floor
+    # The same number where compiled code finds it, and behind it the place of the one that other threads need, or 0. See Get-GivePiece.
+    static [long[]]$Low
     # What a runspace knows of assemblies. A class and a function keep only a number, which counts from 1, so that a prompt
     # without any needs none of this.
     static [ScriptAssembly[]]$Assemblies
@@ -13341,6 +13371,8 @@ class ScriptShell{
     [long[]]$Box
     [long]$BoxAt
     [int]$WhereEntry
+    # Where the program itself keeps its next free place, which it has in r15. One that PowerShell compiled keeps it elsewhere: 0.
+    [long]$Arena
     [int]$MoveEntry
     # The file that Add-Type names, until the program around the prompt has seen to it.
     [string]$Asked
@@ -13388,6 +13420,9 @@ class ScriptShell{
     [string]$Refused
     # The places of what makes an exception of .NET for a check that failed, and of one for a text, both from 1. Invoke-Opener finds them.
     [int]$RaisePlace
+    # Pieces of code that give back what a function made, and that make a shelf, or 0. See Get-GivePiece and Get-ShelfPiece.
+    [int]$GiveEntry
+    [int]$ShelfEntry
     [int]$ErrorPlace
     # How many functions of TypeScript were compiled, which gives each a name of its own.
     [int]$Scripts
@@ -42201,7 +42236,7 @@ function ConvertFrom-PscNativeHalfBytes {
     [int]$high=[int]$bytes[$from+1]
     return $low -bor ($high -shl 8)
 }
-function Test-PscNativeEdge([string]$Name){return $Name -cin 'ConvertTo-PscNativeText','Write-PscNativeBytes','Get-PscNativeEntry','Open-PscNativeFile','Close-PscNativeFile','Get-PscNativeMark','Set-PscNativeMark','Read-PscNativeByte','Read-PscNativeFile','Write-PscNativeCode','Invoke-PscNativeCode'}
+function Test-PscNativeEdge([string]$Name){return $Name -cin 'ConvertTo-PscNativeText','Write-PscNativeBytes','Get-PscNativeEntry','Open-PscNativeFile','Close-PscNativeFile','Get-PscNativeMark','Set-PscNativeMark','Read-PscNativeByte','Read-PscNativeFile','Write-PscNativeCode','Invoke-PscNativeCode','Read-PscNativeLong','Write-PscNativeLong','Read-PscNativeInt','Write-PscNativeInt'}
 function Write-PscNativeCode {
     # Realized by the target: put code at a place in a range of memory and make the range executable. The first call
     # reserves the range, and every call returns where it stands. It is never writable and executable at once.
@@ -43270,6 +43305,7 @@ function ConvertFrom-Utf8{
         $units[$count]=[char]$point
         $count=$count+1
     }
+    if($count -eq $units.Length){return [string]::new($units)}
     return Get-Part ([string]::new($units)) 0 $count
 }
 
@@ -47617,6 +47653,21 @@ function Get-NumberText{
     [OutputType([string])]
     param([long]$value)
     if($value -eq 0L){return '0'}
+    if($value -gt 0L -and $value -lt 1000L){
+        # Most are small.
+        [int]$small=[int]$value
+        [int]$places=1
+        if($small -ge 10){$places=2}
+        if($small -ge 100){$places=3}
+        [char[]]$few=[char[]]::new($places)
+        for([int]$i=$places-1;$i -ge 0;$i--){
+            # A tenth of it, which this gives for all of them.
+            [int]$tenth=($small*205) -shr 11
+            $few[$i]=[char](48+$small-10*$tenth)
+            $small=$tenth
+        }
+        return [string]::new($few)
+    }
     [char[]]$units=[char[]]::new(20)
     [int]$at=20
     [long]$left=$value
@@ -47731,24 +47782,11 @@ function Get-Longer{
 }
 
 function Add-Constant{
-    # Any long, in the shortest of three forms.
+    # Any long, in the shorter of two forms.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$register,[long]$value)
     if($value -ge -2147483648L -and $value -le 2147483647L){return Add-Step $draft 'movimm64s' $register 0 $value 0 0}
-    [long]$high=$value -shr 32
-    [long]$low=($value -shl 32) -shr 32
-    # The low half extends its sign, so the high half is one more when that sign is set.
-    if($low -lt 0L){if($high -eq 2147483647L){$high=-2147483648L}else{$high=$high+1L}}
-    $null=Add-Step $draft 'push' 2 0 0L 0 0
-    $null=Add-Step $draft 'push' 1 0 0L 0 0
-    $null=Add-Step $draft 'movimm64s' 2 0 $high 0 0
-    $null=Add-Step $draft 'movimm32' 1 0 32L 0 0
-    $null=Add-Step $draft 'shl64-cl' 2 0 0L 0 0
-    $null=Add-Step $draft 'movimm64s' 11 0 $low 0 0
-    $null=Add-Step $draft 'add64' 11 2 0L 0 0
-    $null=Add-Step $draft 'pop' 1 0 0L 0 0
-    $null=Add-Step $draft 'pop' 2 0 0L 0 0
-    return Add-Step $draft 'mov64' $register 11 0L 0 0
+    return Add-Step $draft 'movimm64' $register 0 $value 0 0
 }
 
 function Find-Name{
@@ -48189,6 +48227,15 @@ function New-Box{
     [long[]]$text=[long[]]::new(1)
     $text[0]=Add-BoxPart $shell $box (New-Type ([ScriptTypeReferenceKind]::Text))
     $shell.Tables[$number]=Get-Place $shell $text
+    # Each enum has a text of its own, but as numbers those of one kind are all alike.
+    if(Test-Enum $type){
+        for([int]$i=0;$i -lt $number;$i++){
+            [ScriptDefinition]$other=$shell.Definitions[$i]
+            if($null -eq $other -or $shell.Boxes[$i] -eq 0L){continue}
+            if($null -eq $other.Item){continue}
+            if(Test-Enum $other.Item){if((Get-Under $other.Item).Kind -eq (Get-Under $type).Kind){$shell.Boxes[$number]=$shell.Boxes[$i];return $box}}
+        }
+    }
     [ScriptTypeReferenceKind[]]$kinds=Get-BoxKinds
     [long[]]$parts=[long[]]::new($kinds.Length)
     for([int]$i=0;$i -lt $kinds.Length;$i++){$parts[$i]=Add-BoxPart $shell $box (New-Type $kinds[$i])}
@@ -49371,6 +49418,15 @@ function Add-Move{
     [int[]]$marks=[int[]]::new($longs)
     $null=Set-Referring $draft.Shell $type $marks 0
     for([int]$i=0;$i -lt $longs;$i++){
+        if($i+1 -lt $longs -and $type.Definition.OddBytes -eq 0){
+            if($marks[$i] -eq 0 -and $marks[$i+1] -eq 0){
+                # Two longs at once: who reads all sixteen bytes next need not wait for two halves.
+                $null=Add-Memory $draft 'wide-load' 7 6 (16+8*$i)
+                $null=Add-Memory $draft 'wide-store' 7 0 (16+8*$i)
+                $i++
+                continue
+            }
+        }
         $null=Add-Memory $draft 'load64-base' 2 6 (16+8*$i)
         [int]$rest=$type.Definition.OddBytes-8*$i
         if($type.Definition.OddBytes -ne 0 -and $rest -lt 8){
@@ -49441,6 +49497,7 @@ function Add-ShelfRoom{
     # then what it left there before was taken away.
     [OutputType([int])]
     param([ScriptDraft]$draft,[int]$longs)
+    if($longs -gt 1 -and ($draft.Shelf.Longs -band 1) -ne 0){$draft.Shelf.Longs=$draft.Shelf.Longs+1}
     $null=Add-Variable $draft 'load64-stack' 0 $draft.Shelf.At
     if($draft.Shelf.Longs -ne 0){
         $null=Add-Constant $draft 1 (8L*$draft.Shelf.Longs)
@@ -56564,12 +56621,12 @@ function Add-Call{
     if($null -eq $callee.Return){return Set-DraftFault $draft $node 'A function that calls itself declares its result: [OutputType([int])], or [OutputType([void])] for none.'}
     [int]$count=$callee.Parameters.Length
     # Named arguments take their places first, the others fill what is left in order.
-    [int[]]$filled=[int[]]::new(16)
+    [int[]]$filled=[int[]]::new(18)
     [int]$base=$draft.Depth
     $draft.Depth=$base+$count
     if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
-    [int[]]$flags=[int[]]::new(17)
-    if($null -ne $callee.Body){$flags=Get-Flags $callee.Body.First 17}
+    [int[]]$flags=[int[]]::new(18)
+    if($null -ne $callee.Body){$flags=Get-Flags $callee.Body.First 18}
     if($null -ne $callee.Body){if((Set-Flags $draft $node.First $callee.Body.First) -eq 0){return $null}}
     [ScriptNode]$argument=$node.First
     while($null -ne $argument){
@@ -57820,12 +57877,15 @@ function Get-Reach{
     # How a step uses its registers, by its name: one number for all steps that do it alike. See Get-Touched.
     [OutputType([int])]
     param([string]$op)
-    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'xor32' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return 3}
+    if($op -ceq 'load64-stack' -or $op -ceq 'movimm64s' -or $op -ceq 'movimm32' -or $op -ceq 'movimm64' -or $op -ceq 'xor32' -or $op -ceq 'pop' -or $op -ceq 'movq-from-sd' -or $op -ceq 'cvtsd2si64'){return 3}
     if($op -ceq 'store64-stack' -or $op -ceq 'movq-to-sd' -or $op -ceq 'cvtsi2sd64'){return 4}
     if($op -ceq 'mov64' -or $op -ceq 'mov32' -or $op -ceq 'movsxd'){return 2}
     # Nothing: a label, what moves the stack, and a turn of other threads, which leaves every register as it was. See Add-Round.
     if($op -ceq 'label' -or $op -ceq 'cmp32-low' -or $op -ceq 'sub-rsp32' -or $op -ceq 'add-rsp32' -or $op -ceq 'ud2'){return 1}
     if($op -ceq 'lea-data'){return 20}
+    if($op -ceq 'wide-load' -or $op -ceq 'wide-store'){return 21}
+    if($op -ceq 'wide' -or $op -ceq 'loadsd-stack' -or $op -ceq 'storesd-stack'){return 1}
+    if($op -ceq 'wide-mask'){return 3}
     if($op -ceq 'load64-base'){return 5}
     if($op -ceq 'store64-base'){return 6}
     if($op -ceq 'cmp64' -or $op -ceq 'cmp32'){return 7}
@@ -57878,6 +57938,7 @@ function Get-Touched{
     if($form -eq 16){return 195 -bor (194 -shl 16)}
     if($form -eq 17){return 4039 -shl 16}
     if($form -eq 18){return $d -bor $b -bor ($d -shl 16)}
+    if($form -eq 21){return $b}
     return $d -shl 16
 }
 function Set-Later{
@@ -58247,7 +58308,7 @@ function Get-Webs{
                 if($open[$one] -lt 0){$open[$one]=$made;$from[$made]=0;$to[$made]=$k;$made=$made+1}
                 [int]$piece=$open[$one]
                 $webs.Piece[$k]=$piece
-                if($op -ceq 'store64-stack'){$from[$piece]=$k;$open[$one]=-1}
+                if($op -ceq 'store64-stack' -or $op -ceq 'storesd-stack'){$from[$piece]=$k;$open[$one]=-1}
             }
         }
         $webs.Pieces=$made;$webs.Links=$joined
@@ -58373,6 +58434,69 @@ function Join-Jumps{
     }
     return 0
 }
+function Set-Reals{
+    # A double goes from the frame into a register of its own kind and back without a detour through a common one. The answer says
+    # whether that changed a step. See Set-Registers, which then lets such values live in those registers.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[int]$first,[ScriptWebs]$webs)
+    [int]$count=$draft.Count
+    # Where the value in each common register comes from: 1 a place in the frame, 2 a register for doubles. And by which step, and
+    # whether something else read it since.
+    [int[]]$kind=[int[]]::new(16)
+    [int[]]$made=[int[]]::new(16)
+    [int[]]$from=[int[]]::new(16)
+    [bool]$changed=$false
+    [int]$read=0
+    for([int]$k=0;$k -lt $count;$k++){
+        [int]$i=$k+$first
+        if($i -ge $count){$i=$i-$count}
+        [int]$place=$draft.Place[$i]
+        [PscNativeInstruction]$step=$draft.Steps[$i]
+        [string]$op=$step.Op
+        if($place -eq 4 -or $place -eq 5 -or $place -eq 6 -or $place -eq 8 -or $place -eq 13){for([int]$n=0;$n -lt 16;$n++){$kind[$n]=0};continue}
+        [int]$touched=$webs.Touched[$k]
+        [int]$slot=$webs.Slot[$k]
+        if($op -ceq 'movq-to-sd'){
+            [int]$r=$step.Src
+            [int]$x=$step.Dst
+            [int]$was=$kind[$r]
+            [bool]$stays=$false
+            if($was -ne 0){
+                [int]$j=$made[$r]
+                if($was -eq 1){
+                    $step.Op='loadsd-stack';$step.Reach=0;$draft.Place[$i]=$draft.Place[$j];$draft.Target[$i]=$draft.Target[$j]
+                }
+                elseif($from[$r] -eq $x){$null=Skip-Step $draft $i;$stays=$true}
+                else{$step.Op='wide';$step.Reach=0;$step.Src=$from[$r];$step.Imm=40L;$step.Disp=40L}
+                $changed=$true
+                if(($webs.After[$k] -band (1 -shl $r)) -eq 0 -and ($read -band (1 -shl $r)) -eq 0){$null=Skip-Step $draft $j;$kind[$r]=0}
+            }
+            else{$read=$read -bor (1 -shl $r)}
+            if(-not $stays){for([int]$n=0;$n -lt 16;$n++){if($kind[$n] -eq 2 -and $from[$n] -eq $x){$kind[$n]=0}}}
+            continue
+        }
+        if($slot -ge 0 -and $op -ceq 'store64-stack'){
+            [int]$r=$step.Src
+            if($kind[$r] -eq 2){
+                $step.Op='storesd-stack';$step.Reach=0;$step.Src=$from[$r]
+                $changed=$true
+                if(($webs.After[$k] -band (1 -shl $r)) -eq 0 -and ($read -band (1 -shl $r)) -eq 0){$null=Skip-Step $draft $made[$r];$kind[$r]=0}
+            }
+            else{$read=$read -bor (1 -shl $r)}
+            for([int]$n=0;$n -lt 16;$n++){if($kind[$n] -eq 1 -and $from[$n] -eq $slot){$kind[$n]=0}}
+            continue
+        }
+        $read=$read -bor ($touched -band 65535)
+        for([int]$n=0;$n -lt 16;$n++){if(($touched -band (65536 -shl $n)) -ne 0){$kind[$n]=0;$read=$read -band (65535 -bxor (1 -shl $n))}}
+        if($slot -ge 0 -and $op -ceq 'load64-stack'){$kind[$step.Dst]=1;$made[$step.Dst]=$i;$from[$step.Dst]=$slot;continue}
+        if($op -ceq 'movq-from-sd'){$kind[$step.Dst]=2;$made[$step.Dst]=$i;$from[$step.Dst]=$step.Src;continue}
+        # Whatever else may write a register for doubles writes the one that it names first.
+        if($op -ceq 'cvtsi2sd64' -or $op -ceq 'wide' -or $op -ceq 'wide-load' -or $op.EndsWith('sd',[StringComparison]::Ordinal) -or $op.EndsWith('ss',[StringComparison]::Ordinal) -or $op.EndsWith('-stack',[StringComparison]::Ordinal) -or $op.EndsWith('-element',[StringComparison]::Ordinal) -or $op.EndsWith('-cell',[StringComparison]::Ordinal)){
+            for([int]$n=0;$n -lt 16;$n++){if($kind[$n] -eq 2 -and $from[$n] -eq $step.Dst){$kind[$n]=0}}
+        }
+    }
+    return $changed
+}
 function Set-Registers{
     # Let the values that are used most live in registers and not in the frame. A register is free for a value when nothing
     # else needs it from its first step to its last.
@@ -58389,6 +58513,10 @@ function Set-Registers{
     if($tries){return Add-Holds $draft $holds $leaves 7}
     $null=Join-Jumps $draft $first
     [ScriptWebs]$webs=Get-Webs $draft $first
+    # Doubles are rare, and code without any is done here.
+    [bool]$reals=$false
+    for([int]$i=0;$i -lt $count;$i++){if($draft.Steps[$i].Op -ceq 'movq-to-sd'){$reals=$true;break}}
+    if($reals){$reals=Set-Reals $draft $first $webs;if($reals){$webs=Get-Webs $draft $first}}
     [int]$pieces=$webs.Parent.Length
     if($pieces -eq 0){return 0}
     # A step in a loop counts eight times as much as one around it.
@@ -58401,6 +58529,8 @@ function Set-Registers{
         if($draft.Place[$i] -eq 5){[int]$goal=$labels[$draft.Target[$i]];if($goal -lt $k){$deeper[$goal]=$deeper[$goal]+1;$deeper[$k+1]=$deeper[$k+1]-1}}
     }
     [int[]]$weights=[int[]]::new($pieces)
+    # How much of that is work with a double.
+    [int[]]$real=[int[]]::new($pieces)
     [int]$depth=0
     for([int]$k=0;$k -lt $count;$k++){
         $depth=$depth+$deeper[$k]
@@ -58410,6 +58540,11 @@ function Set-Registers{
         [int]$web=$webs.Parent[$webs.Piece[$k]]
         [int]$weight=$weights[$web]+(1 -shl (3*$rises))
         if($weight -gt 100000000){$weight=100000000}
+        if($reals){
+            [int]$at=$k+$first
+            if($at -ge $count){$at=$at-$count}
+            if($draft.Steps[$at].Op -ceq 'loadsd-stack' -or $draft.Steps[$at].Op -ceq 'storesd-stack'){$real[$web]=$real[$web]+$weight-$weights[$web]}
+        }
         $weights[$web]=$weight
     }
     # Loading a parameter costs what reading it once does.
@@ -58427,12 +58562,40 @@ function Set-Registers{
         [int]$touched=$webs.Touched[$k]
         $busy[$k]=$webs.After[$k] -bor $touched -bor ($touched -shr 16)
     }
+    # The same for the registers for doubles. No call leaves them as they were, and Windows wants most of them back.
+    [int[]]$filled=[int[]]::new($count)
+    [int]$lowest=8
+    [int]$most=8
+    if($draft.Shell.Windows){$lowest=4;$most=2}
+    if($reals){for([int]$k=0;$k -lt $count;$k++){if(($webs.Touched[$k] -shr 16) -eq 4039){$filled[$k]=65535}}}
     [int[]]$pool=[int[]]@(6,7,8,9,10,11,2,3,12,13)
     [int]$kept=0
     for([int]$n=0;$n -lt $pieces;$n++){
         [int]$web=$order[$n]
         if($webs.Parent[$web] -ne $web){continue}
         if($weights[$web] -lt 1){break}
+        if($real[$web] -ne 0 -and 2*$real[$web] -ge $weights[$web]){
+            # The frame is as good as any place for one that finds no register of its kind.
+            for([int]$x=$lowest;$x -lt $lowest+$most;$x++){
+                [int]$bit=1 -shl $x
+                [int]$at=$web
+                while($at -ge 0){
+                    [int]$k=$webs.From[$at]
+                    while($k -le $webs.To[$at]){if(($filled[$k] -band $bit) -ne 0){break};$k=$k+1}
+                    if($k -le $webs.To[$at]){break}
+                    $at=$next[$at]
+                }
+                if($at -ge 0){continue}
+                $at=$web
+                while($at -ge 0){
+                    for([int]$k=$webs.From[$at];$k -le $webs.To[$at];$k++){$filled[$k]=$filled[$k] -bor $bit}
+                    $register[$at]=32+$x
+                    $at=$next[$at]
+                }
+                break
+            }
+            continue
+        }
         for([int]$p=0;$p -lt 10;$p++){
             [int]$r=$pool[$p]
             # Keeping a register for the caller takes two steps.
@@ -58463,8 +58626,22 @@ function Set-Registers{
         [int]$i=$k+$first
         if($i -ge $count){$i=$i-$count}
         [PscNativeInstruction]$step=$draft.Steps[$i]
+        $draft.Place[$i]=0;$draft.Target[$i]=0
+        if($r -ge 32 -or -not $step.Op.EndsWith('64-stack',[StringComparison]::Ordinal)){
+            # Between two registers for doubles, or between one of those and a common one.
+            [bool]$loads=$step.Op -ceq 'load64-stack' -or $step.Op -ceq 'loadsd-stack'
+            [bool]$wide=$step.Op.EndsWith('sd-stack',[StringComparison]::Ordinal)
+            [bool]$both=$r -ge 32
+            if($both){$r=$r-32}
+            $step.Reach=0;$step.Imm=0L;$step.Disp=0L
+            if($wide -and $both){$step.Op='wide';$step.Imm=40L;$step.Disp=40L}
+            elseif($wide -eq $loads){$step.Op='movq-to-sd'}
+            else{$step.Op='movq-from-sd'}
+            if($loads){$step.Src=$r}else{$step.Dst=$r}
+            continue
+        }
         if($step.Op -ceq 'load64-stack'){$step.Src=$r}else{$step.Dst=$r;$step.Reg=$r}
-        $step.Op='mov64';$step.Reach=2;$draft.Place[$i]=0;$draft.Target[$i]=0
+        $step.Op='mov64';$step.Reach=2
     }
     $null=Set-Later $draft $first $webs
     $null=Join-Tests $draft $first $webs
@@ -58473,7 +58650,8 @@ function Set-Registers{
     for([int]$n=$draft.NameCount+$draft.Kept;$n -lt $webs.Slots;$n++){
         if($webs.Given[$n] -lt 0){continue}
         [int]$r=$register[$webs.Given[$n]]
-        if($r -ge 0){$null=Add-Step $draft 'load64-stack' $r $r 0L 3 ($n-$draft.NameCount-$draft.Kept)}
+        if($r -ge 32){$null=Add-Step $draft 'loadsd-stack' ($r-32) ($r-32) 0L 3 ($n-$draft.NameCount-$draft.Kept)}
+        elseif($r -ge 0){$null=Add-Step $draft 'load64-stack' $r $r 0L 3 ($n-$draft.NameCount-$draft.Kept)}
     }
     return Add-Holds $draft $holds $leaves $kept
 }
@@ -58710,8 +58888,11 @@ function Add-Leave{
         $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($mark+1)
         $null=Add-Memory $draft 'store64-base' 0 15 16
         $null=Add-Step $draft 'load64-stack' 7 0 0L 2 $mark
-        if($plain){$null=Add-Step $draft 'xor32' 6 0 0L 0 0}else{$null=Add-Step $draft 'load64-stack' 6 0 0L 2 ($mark+2)}
-        $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[14] 0)
+        if($plain -and -not $draft.Library -and $draft.Shell.GiveEntry -ne 0){$null=Add-Step $draft 'call-rel' 0 0 0L 8 $draft.Shell.GiveEntry}
+        else{
+            if($plain){$null=Add-Step $draft 'xor32' 6 0 0L 0 0}else{$null=Add-Step $draft 'load64-stack' 6 0 0L 2 ($mark+2)}
+            $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[14] 0)
+        }
         if($plain){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($mark+2)}
         $null=Add-Step $draft 'label' 0 0 0L 4 $done
     }
@@ -58781,7 +58962,10 @@ function Get-Encoded{
         if($i -lt 8){$first=($first -shl 8) -bor [long][int]$op[$i]}else{$second=($second -shl 8) -bor [long][int]$op[$i]}
     }
     [long]$third=1L+[long]$step.Dst+([long]$step.Src -shl 8)+([long]$step.Reg -shl 16)+([long]$step.Base -shl 24)
-    [long]$mixed=$first -bxor ($first -shr 29) -bxor ($second -shl 7) -bxor ($third*40503L) -bxor ($step.Disp*31L) -bxor ($step.Imm*17L)
+    # Both halves of a long number count.
+    [long]$near=($step.Disp -bxor ($step.Disp -shr 32)) -band 4294967295L
+    [long]$number=($step.Imm -bxor ($step.Imm -shr 32)) -band 4294967295L
+    [long]$mixed=$first -bxor ($first -shr 29) -bxor ($second -shl 7) -bxor ($third*40503L) -bxor ($near*31L) -bxor ($number*17L)
     [int]$at=8*[int](($mixed -bxor ($mixed -shr 11)) -band 2047L)
     [long[]]$table=$shell.Encoded
     if($table[$at] -eq $first -and $table[$at+1] -eq $second -and $table[$at+2] -eq $third -and $table[$at+3] -eq $step.Disp -and $table[$at+4] -eq $step.Imm){return $at}
@@ -58854,7 +59038,9 @@ function Complete-Draft{
     [int]$holds=$draft.Count
     for([int]$i=0;$i -lt 3;$i++){$null=Add-Step $draft 'label' 0 0 0L 0 0}
     if($mark -ge 0){
-        $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)
+        # What the program has behind r15 stands kept behind ours, and starts with the next free place. See New-Entry.
+        if($draft.Library -or $draft.Shell.Arena -eq 0L){$null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $draft.Shell.Entries[13] 0)}
+        else{$null=Add-Memory $draft 'load64-base' 0 15 40;$null=Add-Memory $draft 'load64-base' 0 0 0}
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $mark
         $null=Add-Memory $draft 'load64-base' 0 15 16
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($mark+1)
@@ -60225,8 +60411,17 @@ function Get-Compiled{
         $null=Add-Name $draft $parameter $parameter.Type ($i+1)
         $parameter=$parameter.Next
     }
-    [int]$ended=Add-Statements $draft $node.Second
-    $null=Add-Ending $draft $node $ended
+    if($node.Name -ceq 'Test-PscNativeTextEqual' -and $draft.ParameterCount -eq 2){
+        # The same answer, for eight letters at once. Hosted code goes through them one by one, as it stands written.
+        $null=Add-Variable $draft 'load64-stack' 0 0
+        $null=Add-Variable $draft 'load64-stack' 1 1
+        $null=Add-LetterSame $draft
+        $null=Add-Leaving $draft
+    }
+    else{
+        [int]$ended=Add-Statements $draft $node.Second
+        $null=Add-Ending $draft $node $ended
+    }
     $draft.Whole=$node
     return $draft
 }
@@ -61867,6 +62062,11 @@ function New-Shell{
     $null=Add-Step $move 'rep-movsb' 0 0 0L 0 0
     $null=Add-Step $move 'ret' 0 0 0L 0 0
     $shell.MoveEntry=Add-Piece $shell $move
+    [ScriptDraft]$own=New-Draft $shell $false
+    $null=Add-Memory $own 'store64-base' 15 6 16
+    $null=Add-Step $own 'ret' 0 0 0L 0 0
+    $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $own)) $shell.Box $shell.Answer
+    $shell.Arena=$shell.Answer[0]
     $shell.BoxAt=Get-Place $shell $shell.Box
     return $shell
 }
@@ -61890,8 +62090,7 @@ function Move-Bytes{
 function Read-Word{
     [OutputType([long])]
     param([ScriptShell]$shell,[long]$from)
-    $null=Move-Bytes $shell $from ($shell.BoxAt+40L) 8L
-    return $shell.Box[3]
+    return Read-PscNativeLong $from
 }
 
 function Read-Thrown{
@@ -61903,8 +62102,9 @@ function Read-Thrown{
     [char[]]$units=[char[]]::new($count)
     [long]$word=0L
     for([int]$i=0;$i -lt $count;$i++){
-        if(($i -band 3) -eq 0){$word=Read-Word $shell ($from+16L+2L*[long]$i)}
-        $units[$i]=[char][int](($word -shr (16*($i -band 3))) -band 65535L)
+        if(($i -band 3) -eq 0){$word=Read-PscNativeLong ($from+16L+2L*[long]$i)}
+        $units[$i]=[char][int]($word -band 65535L)
+        $word=$word -shr 16
     }
     return [string]::new($units)
 }
@@ -62487,7 +62687,12 @@ function Get-MethodName{
     [string]$name=$definition.Name+'.'+$method.Name
     [string]$more=''
     [ScriptNode]$other=$definition.Methods
+    # A large class has hundreds, and nearly all of them differ here already.
+    [int]$long=$method.Name.Length
+    [int]$first=[int]$method.Name[0] -bor 32
     while($null -ne $other){
+        if($other.Name.Length -ne $long){$other=$other.Next;continue}
+        if(([int]$other.Name[0] -bor 32) -ne $first){$other=$other.Next;continue}
         if($other -ne $method -and $other.Name -eq $method.Name){
             if((Get-Count $other.First) -eq (Get-Count $method.First)){
                 $more='('
@@ -62521,7 +62726,8 @@ function Add-Contracts{
         [int]$total=$held+(Get-Count $method.First)
         if($null -ne $method.Fourth){$function.Fills=$method.Fourth.Form -ceq 'Room'}
         if($function.Fills){$total=$total+1}
-        if($total -gt 16){$null=Write-Fault 'A method takes 15 values for now.' $text $method.From $method.Size;$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return -1}
+        # 16 values, the object in front and the place for a result of several members.
+        if($total -gt 18){$null=Write-Fault 'A method takes 16 values for now.' $text $method.From $method.Size;$definition.Name='';$shell.FunctionCount=$first;$shell.Used=$used;return -1}
         $function.Parameters=[string[]]::new($total);$function.ParameterTypes=[ScriptTypeReference[]]::new($total)
         if($held -eq 1){
             $function.Parameters[0]='this';$function.ParameterTypes[0]=$definition.Type
@@ -63974,7 +64180,7 @@ function Read-BlockText{
     if($reader.Fault.Length -ne 0){return New-LooseFault $reader.Fault}
     $shell.DefinitionCount=$reader.DefinitionCount
     [int]$number=Set-Block $shell $script $reader.Text
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$number)
 }
 function Get-Environ{
@@ -63997,7 +64203,7 @@ function Get-Environ{
                 $from=$i+1;$equals=-1
             }
         }
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     if([ScriptLoose]::Environ.ContainsKey($name)){return [ScriptLoose]::Environ[$name]}
     return $null
@@ -65550,7 +65756,7 @@ function Invoke-RuntimeAsk{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell)
     [long]$at=[ScriptLoose]::Asks
-    if($null -eq [ScriptLoose]::AskNames){[ScriptLoose]::AskNames=Get-RuntimeAsks;$shell.Stay=1;[ScriptLoose]::Floor=Get-PscNativeMark}
+    if($null -eq [ScriptLoose]::AskNames){[ScriptLoose]::AskNames=Get-RuntimeAsks;$shell.Stay=1;$null=Set-Floor}
     [int]$number=[int](Read-PscNativeLong $at)
     [string]$name=[ScriptLoose]::AskNames[$number]
     [long[]]$a=[long[]]::new(16)
@@ -65577,7 +65783,7 @@ function Invoke-RuntimeAsk{
         else{$answer=Get-SignatureAnswer $shell $name $a}
     }catch{$failed=$_.Exception.Message}
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     if($failed.Length -ne 0){return New-LooseFault $failed}
     if(Test-Lasting $name){
         # That one changed what it was asked about to what stands there.
@@ -67481,7 +67687,7 @@ function Invoke-ObjectWork{
         $null=Set-Standing $shell $kind $left.Place '_DONT_USE_InternalThread' ($kept+32768L)
         $threads.Next=$threads.Next+1
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $left
     }
     if($name -ceq 'lockof'){
@@ -67540,7 +67746,7 @@ function Invoke-ObjectWork{
     if($name -ceq 'enumwords'){
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [ScriptLoose]$lists=Get-EnumLists $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place]))
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $lists
     }
     if($name -ceq 'enumbox'){
@@ -67550,7 +67756,7 @@ function Invoke-ObjectWork{
         $null=Get-Definition $shell $enum
         [ScriptLoose]$boxed=New-Loose (Get-Under $enum).Kind (Limit-Bits (Get-Under $enum) $third)
         $boxed.Box=Get-Number $shell (Get-Box $shell $enum)
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $boxed
     }
     if($name -ceq 'starter'){
@@ -67559,7 +67765,7 @@ function Invoke-ObjectWork{
         [ScriptTypeReference]$begun=Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])
         [long]$start=Find-Starter $shell $begun
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($start -eq 0L){return New-LooseFault ('Cannot dynamically create an instance of type '''+(Get-ClrTitle $shell $begun)+'''. Reason: No parameterless constructor defined.')}
         return New-Loose ([ScriptTypeReferenceKind]::I64) $start
     }
@@ -67568,7 +67774,7 @@ function Invoke-ObjectWork{
         if(-not [ScriptLoose]::TypesThere.ContainsKey($left.Place)){return New-LooseFault 'This type is not one of the types here.'}
         [ScriptLoose]$row=New-LooseRow $shell (Get-CodedType $shell ([ScriptLoose]::TypesThere[$left.Place])) ([int]((Read-PscNativeLong $third) -band 2147483647L))
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $row
     }
     if($name -ceq 'rowat'){[ScriptLoose[]]$only=Get-LoosePart $shell $left ([int]$third) 1;return $only[0]}
@@ -67576,7 +67782,7 @@ function Invoke-ObjectWork{
         [ScriptTaken]$class=Get-ItsTaken $shell (Get-ThingType $shell $left.Place)
         if($null -eq $class){return New-LooseTruth $false}
         $null=Open-Taken $class
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         $shell.Stay=1
         return New-LooseTruth (Test-Walked $class.Definition)
     }
@@ -67689,7 +67895,7 @@ function Invoke-ObjectWork{
         }
         [ScriptLoose]$module=New-Loose ([ScriptTypeReferenceKind]::Source) (Get-ModuleObject $source)
         $module.Place=$source.Module
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $module
     }
     if($name -ceq 'inquire'){return Invoke-RuntimeAsk $shell}
@@ -67717,14 +67923,14 @@ function Invoke-ObjectWork{
         $shell.Stay=1
         if([ScriptLoose]::Environ.ContainsKey($left.Text)){$null=[ScriptLoose]::Environ.Remove($left.Text)}
         if($null -ne $right.Text){if($right.Text.Length -ne 0){[ScriptLoose]::Environ.Add((Get-Part $left.Text 0 $left.Text.Length),(Get-Part $right.Text 0 $right.Text.Length))}}
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return New-LooseNone $shell
     }
     if($name -ceq 'words'){
         # The core library calls its file Strings, and the others SR.
         [string]$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'Strings' $left.Text
         if($said -ceq $left.Text){$said=Get-Words ([ScriptLoose]::Assemblies[[int]$third]) 'SR' $left.Text}
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return New-LooseText $said
     }
     if($name -ceq 'hold'){
@@ -67733,7 +67939,7 @@ function Invoke-ObjectWork{
         $twin[0]=$left.Place;$twin[1]=$right.Place
         [ScriptLoose]$held=New-Loose ([ScriptTypeReferenceKind]::Source) (Get-Place $shell $twin)
         $held.Place=$held.Bits
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         return $held
     }
     if($name -ceq 'clone'){return Copy-LooseObject $shell $left.Place}
@@ -68377,7 +68583,7 @@ function Invoke-ObjectService{
         if($number -eq 0L -and $work -gt 5 -and $work -lt 14 -and (Test-LooseList $answer)){return 0L-(Get-TextPlace $shell 'A comparison with an array on its left has to be known as one before it runs here.')}
     }
     # A class that came in here stays.
-    if($shell.DefinitionCount -ne $known){$shell.Stay=1;[ScriptLoose]::Floor=Get-PscNativeMark}
+    if($shell.DefinitionCount -ne $known){$shell.Stay=1;$null=Set-Floor}
     if($null -ne $answer.Fault){return 0L-(Get-TextPlace $shell $answer.Fault)}
     [long]$place=Write-Loose $shell $answer
     if($place -eq 0L){return 1L}
@@ -68982,9 +69188,14 @@ function Get-GivenKey{
     # A row and the types it is made with, as a text. Each type has one number.
     [OutputType([string])]
     param([ScriptShell]$shell,[int]$row,[ScriptTypeReference[]]$given)
-    [string]$key=Get-NumberText ([long]$row)
-    for([int]$i=0;$i -lt $given.Length;$i++){$key=$key+' '+(Get-NumberText ([long](Get-TypeCode $shell $given[$i])))}
-    return $key
+    # Two units for each number: nobody reads it.
+    [char[]]$units=[char[]]::new(2+2*$given.Length)
+    $units[0]=[char]($row -band 65535);$units[1]=[char](($row -shr 16) -band 65535)
+    for([int]$i=0;$i -lt $given.Length;$i++){
+        [int]$code=Get-TypeCode $shell $given[$i]
+        $units[2+2*$i]=[char]($code -band 65535);$units[3+2*$i]=[char](($code -shr 16) -band 65535)
+    }
+    return [string]::new($units)
 }
 function Get-BareName{
     # The name of an open type without the marks that count its parameters: Box for Box`1.
@@ -69456,7 +69667,7 @@ function Invoke-MeetingService{
             $meeting.Known.Add($word,$code)
         }
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($place -lt 0){return 0L-(Get-TextPlace $shell ($name+' has nothing here for this call through an interface.'))}
     }
     $meeting.Last[0]=$word;$meeting.Last[1]=$code
@@ -69831,7 +70042,7 @@ function Import-Near{
     }
     # What was looked for stays known, whoever asked.
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $new
 }
 function Find-Beside{
@@ -70010,7 +70221,7 @@ function Get-MainThread{
         $null=Set-Standing $shell $type ([ScriptLoose]::Thread) '_priority' 2L
         $null=Set-Standing $shell $type ([ScriptLoose]::Thread) '_DONT_USE_InternalThread' ($threads.Own[5]+32768L)
         $threads.Own[3]=[ScriptLoose]::Thread
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     return $type
 }
@@ -70063,7 +70274,7 @@ function Start-Thread{
     }
     # What was made before belongs to all from here on.
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     $threads.Words[2]=1L;$threads.Words[7]=$threads.Words[7]+1L
     [long]$state=(Read-PscNativeLong ($room+32768L)) -band 4L
     $null=Write-PscNativeLong ($room+32768L) $state
@@ -70110,7 +70321,7 @@ function Invoke-BodyService{
     }
     # What this made stays, also where the function that called would give back all that was made meanwhile.
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $shell.Space+[long]$shell.Functions[$place].At
 }
 function Get-RunCode{
@@ -70135,7 +70346,7 @@ function Get-RunCode{
         $shell.Stay=1
         if($place -lt 0){return 0L-(Get-TextPlace $shell 'This block cannot run here yet.')}
         $code=Add-RunCode $shell $site $place
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($code -le 0L){return $code}
         [int]$many=$site.Count
         if($many -eq $site.Known.Length){
@@ -70146,7 +70357,7 @@ function Get-RunCode{
         }
         $site.Known[$many]=$key;$site.Codes[$many]=$code
         $site.Count=$many+1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     $site.Last[0]=$key;$site.Last[1]=$code
     return $code
@@ -70323,7 +70534,7 @@ function Invoke-SiteService{
         }
         else{$code=Add-SiteCode $shell $site $shell.Definitions[[int]($word -shr 8)] $null}
         $shell.Stay=1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
         if($code -le 2L){return $code}
         [int]$many=$site.Count
         if($many -eq $site.Known.Length){
@@ -70334,7 +70545,7 @@ function Invoke-SiteService{
         }
         $site.Known[$many]=$word;$site.Codes[$many]=$code
         $site.Count=$many+1
-        [ScriptLoose]::Floor=Get-PscNativeMark
+        $null=Set-Floor
     }
     $site.Last[0]=$word;$site.Last[1]=$code
     return $code
@@ -70419,6 +70630,109 @@ function Add-SiteCode{
         return $shell.Space+[long]$function.At
     }
     return 0L-(Get-TextPlace $shell ($function.Name+': '+$draft.Fault))
+}
+function Set-Floor{
+    # What stands now is not given back while a line runs.
+    [OutputType([long])]
+    param()
+    [ScriptLoose]::Floor=Get-PscNativeMark
+    if($null -ne [ScriptLoose]::Low){[ScriptLoose]::Low[0]=[ScriptLoose]::Floor}
+    return [ScriptLoose]::Floor
+}
+function Add-LabeledPiece{
+    # Steps with jumps among them that stay for as long as the prompt runs.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptDraft]$draft)
+    [int]$place=$shell.Used
+    [byte[]]$code=Get-PieceCode $draft $place
+    [int]$room=64
+    while($room -lt $code.Length){$room=$room+64}
+    [byte[]]$all=[byte[]]::new($room)
+    [Array]::Copy($code,0,$all,0,$code.Length)
+    $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $place $all
+    $shell.Used=$place+$room
+    return $place
+}
+function Get-GivePiece{
+    # What Set-FloorMark does for a function whose result needs nothing of what it made: rdi is the mark. Every call of a method of .NET
+    # with values of several members ends here, so it is a few instructions.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell)
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$go=New-Label $draft
+    [int]$stay=New-Label $draft
+    $null=Add-Constant $draft 9 ((Get-Place $shell ([ScriptLoose]::Low))+16L)
+    $null=Add-Memory $draft 'load64-base' 0 9 0
+    $null=Add-Step $draft 'cmp64' 7 0 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $stay
+    $null=Add-Memory $draft 'load64-base' 0 9 8
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $go
+    $null=Add-Memory $draft 'load64-base' 0 0 0
+    $null=Add-Step $draft 'cmp64' 7 0 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $stay
+    $null=Add-Step $draft 'label' 0 0 0L 4 $go
+    # What the program has behind r15 stands kept behind ours, and starts with the next free place. See New-Entry.
+    $null=Add-Memory $draft 'load64-base' 9 15 40
+    $null=Add-Memory $draft 'store64-base' 7 9 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $stay
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
+}
+function Get-ShelfPiece{
+    # An array with as many longs as rax says, with nothing in them, or 0 when there is no more room. See Add-Shelf.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell,[ScriptTypeReference]$type)
+    [ScriptDraft]$draft=New-Draft $shell $false
+    [int]$full=New-Label $draft
+    [int]$next=New-Label $draft
+    [int]$last=New-Label $draft
+    [int]$done=New-Label $draft
+    [long]$kind=(1L -shl 32)*[long]6
+    if($null -ne $shell.Boxes){$kind=(1L -shl 32)*[long](Get-ListKind $shell $type)}
+    $null=Add-Step $draft 'mov64' 6 0 0L 0 0
+    # What the program has behind r15 stands kept behind ours: the next free place, and the end of all.
+    $null=Add-Memory $draft 'load64-base' 9 15 40
+    $null=Add-Memory $draft 'load64-base' 0 9 0
+    # At a multiple of sixteen bytes, for what a register of so many bytes reads there is slower across two lines of the cache.
+    $null=Add-Step $draft 'add64-imm8' 0 0 15L 0 0
+    $null=Add-Step $draft 'and64-imm' 0 0 (-16L) 0 0
+    # Its end: two longs say what it is.
+    $null=Add-Step $draft 'mov64' 1 6 0L 0 0
+    $null=Add-Step $draft 'imul64-imm' 1 0 8L 0 0
+    $null=Add-Step $draft 'add64-imm8' 1 0 16L 0 0
+    $null=Add-Step $draft 'mov64' 8 1 0L 0 0
+    $null=Add-Step $draft 'add64' 1 0 0L 0 0
+    $null=Add-Memory $draft 'load64-base' 2 9 8
+    $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $full
+    $null=Add-Memory $draft 'store64-base' 1 9 0
+    $null=Add-Constant $draft 2 $kind
+    $null=Add-Step $draft 'or64' 2 6 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 2 0 0
+    $null=Add-Memory $draft 'store64-base' 8 0 8
+    # Two longs at once, and the last alone.
+    $null=Add-Wide $draft 0x66EFL 0 0
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $next
+    $null=Add-Step $draft 'add64-imm8' 2 0 16L 0 0
+    $null=Add-Step $draft 'mov64' 6 2 0L 0 0
+    $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
+    $null=Add-Step $draft 'cmp64' 1 6 0L 0 0
+    $null=Add-Step $draft 'jb' 0 0 0L 5 $last
+    $null=Add-Memory $draft 'wide-store' 0 2 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $next
+    $null=Add-Step $draft 'label' 0 0 0L 4 $last
+    $null=Add-Step $draft 'cmp64' 2 1 0L 0 0
+    $null=Add-Step $draft 'jae' 0 0 0L 5 $done
+    $null=Add-Step $draft 'xor32' 6 6 0L 0 0
+    $null=Add-Memory $draft 'store64-base' 6 2 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $full
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'ret' 0 0 0L 0 0
+    return $draft
 }
 function Set-FloorMark{
     # Give back what a function made, unless something stands there that stays.
@@ -70614,11 +70928,16 @@ function Get-TurnPiece{
     $null=Add-Step $draft 'pop' 11 0 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     $null=Add-Step $draft 'label' 0 0 0L 4 $many
+    # Values may stand in the upper eight registers for doubles. See Set-Registers.
+    $null=Add-Step $draft 'sub-rsp32' 0 0 64L 0 0
+    for([int]$i=0;$i -lt 8;$i++){$null=Add-Step $draft 'storesd-stack' 0 (8+$i) ([long](8*$i)) 0 0}
     $null=Add-Hold $draft
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Leave
     $null=Add-Step $draft 'call-rel' 0 0 0L 8 $threads.Enter
     $null=Add-Step $draft 'mov64' 4 5 0L 0 0
     $null=Add-Step $draft 'pop' 5 0 0L 0 0
+    for([int]$i=0;$i -lt 8;$i++){$null=Add-Step $draft 'loadsd-stack' (8+$i) 0 ([long](8*$i)) 0 0}
+    $null=Add-Step $draft 'add-rsp32' 0 0 64L 0 0
     $null=Add-Step $draft 'pop' 11 0 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
@@ -70714,7 +71033,7 @@ function New-Aside{
     $null=Write-PscNativeLong ($place+8L) $threads.Words[8]
     $threads.Words[8]=$place
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return 0L
 }
 function New-OwnFunction{
@@ -71383,7 +71702,7 @@ function Get-Lock{
     }
     $threads.Heads[$at+2]=1L
     $threads.Locks.Add($object,$lock)
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $lock
 }
 function Get-CrossingPiece{
@@ -71571,7 +71890,8 @@ function Open-Threads{
     $shell.Used=$first+12288
     $threads.Ways=$ways
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    if($null -ne [ScriptLoose]::Low){[ScriptLoose]::Low[1]=$threads.WordsAt+40L}
+    $null=Set-Floor
     return $threads
 }
 function Add-Opener{
@@ -71606,6 +71926,10 @@ function Add-Opener{
     $null=Add-Step $door 'ret' 0 0 0L 0 0
     $shell.Opener=Add-Piece $shell $door
     $shell.Entries[14]=Add-Entry $shell (Get-PscNativeEntry 'Set-FloorMark')
+    [ScriptLoose]::Low=[long[]]::new(2)
+    [ScriptLoose]::Low[0]=[ScriptLoose]::Floor
+    if($null -ne [ScriptLoose]::Threads){[ScriptLoose]::Low[1]=[ScriptLoose]::Threads.WordsAt+40L}
+    $shell.GiveEntry=Add-LabeledPiece $shell (Get-GivePiece $shell)
     # The jump in the place of the method left its number in rax. What was handed over stands on the stack and stays there.
     [ScriptDraft]$way=New-Draft $shell $false
     $null=Add-Step $way 'push' 0 0 0L 0 0
@@ -72419,7 +72743,7 @@ function Get-MethodFault{
     param([ScriptScope]$scope,[PscCliMethodDeclaration]$method)
     if($method.GenericArity -ne 0 -and $null -eq $scope.Given){return 'it is made from other types, and nothing says which'}
 
-    if($method.Parameters.Length -gt 15){return 'a method takes 15 values for now'}
+    if($method.Parameters.Length -gt 16){return 'a method takes 16 values for now'}
     [string]$reason=Get-TypeFault $scope $method.Return
     if($reason.Length -ne 0){return 'it gives '+$reason}
     foreach($type in $method.Parameters){
@@ -72565,6 +72889,7 @@ function Add-FarBody{
     [ScriptFunction]$function=$shell.Functions[$place]
     if($function.Scope -eq 0){return 1}
     [ScriptScope]$scope=[ScriptLoose]::Scopes[$function.Scope-1]
+    $function.Read=$function.Scope
     $function.Scope=0
     $shell.Refused=''
     [ScriptDefinition]$definition=$scope.Class.Definition
@@ -73140,7 +73465,7 @@ function Open-Foreign{
     $foreign.Open=$image[130];$foreign.Find=$image[131];$foreign.Wrong=$image[132]
     if($foreign.Open -eq 0L -or $foreign.Find -eq 0L){$foreign.Fault='the C library of this system does not open others'}
     $shell.Stay=1
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $foreign
 }
 function Find-Library{
@@ -73443,6 +73768,25 @@ function Add-Cil{
             $null=Add-Leaving $draft
             $reached=$false
             continue
+        }
+        if($i+1 -lt $steps.Count -and $name -ceq 'call' -and $from.Core -and $scope.Resolver -eq 0L){
+            # Whether the processor has something is known here, and only one of two ways is left. The other one needs no code.
+            [string]$turns=$steps[$i+1].Opcode.Name
+            if($labels[$steps[$i+1].Offset] -lt 0 -and ($turns -cin 'brtrue','brtrue.s','brfalse','brfalse.s')){
+                [string]$settled=Get-KnownToken $from (Get-CilNumber $one)
+                if($settled -ceq '!true' -or $settled -ceq '!false'){
+                    [int]$goal=$steps[$i+1].EndOffset+(Get-CilNumber $steps[$i+1])
+                    if($null -eq (Find-Inner $stack.Regions $steps[$i+1].Offset $goal)){
+                        $i++
+                        if(($settled -ceq '!true') -eq ([int]$turns[2] -eq 116)){
+                            $null=Add-Step $draft 'jmp' 0 0 0L 5 $labels[$goal]
+                            $null=Join-Stack $draft $node $stack $there $goal ($goal -gt $steps[$i].Offset)
+                            $reached=$false
+                        }
+                        continue
+                    }
+                }
+            }
         }
         if($i+1 -lt $steps.Count){
             if($labels[$steps[$i+1].Offset] -lt 0){
@@ -73837,6 +74181,7 @@ function Add-Shelf{
     for([int]$i=$locals;$i -lt $draft.NameCount;$i++){
         if(-not (Test-Struct $draft.Types[$i])){continue}
         $null=Get-Definition $draft.Shell $draft.Types[$i]
+        if((Get-Longs $draft.Types[$i]) -gt 1 -and ($many -band 1) -ne 0){$many=$many+1}
         $stack.Cells[$i]=$many+1
         $many=$many+(Get-Longs $draft.Types[$i])
     }
@@ -73858,7 +74203,14 @@ function Add-Shelf{
     $draft.Shelf.At=Add-Name $draft $hidden $all 0
     $draft.Shelf.Step=$draft.Count
     $null=Add-Constant $draft 0 0L
-    $null=Add-New $draft $node $all
+    if($draft.Library){$null=Add-New $draft $node $all}
+    else{
+        [ScriptShell]$shell=$draft.Shell
+        if($shell.ShelfEntry -eq 0){$shell.ShelfEntry=Add-LabeledPiece $shell (Get-ShelfPiece $shell $all);$shell.Stay=1}
+        $null=Add-Step $draft 'call-rel' 0 0 0L 8 $shell.ShelfEntry
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 13 $node)
+    }
     $null=Add-Variable $draft 'store64-stack' 0 $draft.Shelf.At
     for([int]$i=0;$i -lt $locals;$i++){
         if($stack.Cells[$i] -eq 0){continue}
@@ -73882,6 +74234,7 @@ function Add-Shelved{
     if($at -ge $stack.Cells.Length){return $false}
     if($stack.Cells[$at] -eq 0){return $false}
     $null=Add-Variable $draft 'load64-stack' 0 $draft.Shelf.At
+    if(Test-Struct $draft.Types[$at]){$null=Add-Constant $draft 1 (8L*($stack.Cells[$at]-1));$draft.Odd=$true;return $true}
     $null=Add-Constant $draft 1 ([long](($stack.Cells[$at]-1)*(8 -shr (Get-Shift (Get-ItemWidth $draft.Types[$at])))))
     return $true
 }
@@ -74974,7 +75327,7 @@ function New-LooseType{
     [long]$place=Get-TypeObject $shell $type
     [ScriptLoose]$answer=New-Loose ([ScriptTypeReferenceKind]::Source) $place
     $answer.Place=$place
-    [ScriptLoose]::Floor=Get-PscNativeMark
+    $null=Set-Floor
     return $answer
 }
 function Get-ThingType{
@@ -76254,6 +76607,583 @@ function Add-DelegateBody{
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $answer
     return Add-Leaving $draft
 }
+function Get-WideWord{
+    # What a method of .NET's vectors of sixteen bytes does in a few instructions here, or nothing: then its own CIL does it.
+    [OutputType([string])]
+    param([ScriptFound]$found,[ScriptFunction]$callee,[ScriptTypeReference]$item)
+    [PscCliMethodDeclaration]$method=[PscCliMethodDeclaration]$found.Class.Methods[$found.At]
+    if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -eq 0){return ''}
+    [string]$name=$method.Name
+    # Where it fulfils an interface, the name of that stands in front.
+    [int]$dot=-1
+    for([int]$i=0;$i -lt $name.Length;$i++){if([int]$name[$i] -eq 46){$dot=$i}}
+    if($dot -ge 0){$name=Get-Part $name ($dot+1) ($name.Length-$dot-1)}
+    if(Test-Front $name 'op_'){$name=Get-Part $name 3 ($name.Length-3)}
+    [int]$count=$callee.Parameters.Length
+    if($callee.Fills){$count=$count-1}
+    [int]$width=Get-ItemWidth $item
+    [bool]$real=(Test-Type $item ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::F64))
+    [bool]$both=$false
+    if($count -eq 2){$both=(Test-Struct $callee.ParameterTypes[0]) -and (Test-Struct $callee.ParameterTypes[1])}
+    [bool]$one=$false
+    if($count -ge 1){$one=Test-Struct $callee.ParameterTypes[0]}
+    if($count -eq 0){
+        if($name -ceq 'get_Zero'){return 'zero'}
+        if($name -ceq 'get_AllBitsSet'){return 'ones'}
+        if($name -ceq 'get_Count'){return 'many'}
+        return ''
+    }
+    if($count -eq 1){
+        if($one){
+            if(-not $callee.Fills){
+                if($name -ceq 'ToScalar'){return 'first'}
+                if($name -ceq 'ExtractMostSignificantBits'){return 'signs'}
+                return ''
+            }
+            if($name -ceq 'As' -or ((Test-Front $name 'As') -and $name -cin 'AsByte','AsSByte','AsInt16','AsUInt16','AsInt32','AsUInt32','AsInt64','AsUInt64','AsSingle','AsDouble')){return 'same'}
+            if($name -ceq 'OnesComplement'){return 'not'}
+            if($real -or $width -eq 8){return ''}
+            if($name -ceq 'WidenLower'){return 'low'}
+            if($name -ceq 'WidenUpper'){return 'high'}
+            return ''
+        }
+        if(Test-Place $callee.ParameterTypes[0]){if($name -ceq 'LoadUnsafe'){return 'fetch'};return ''}
+        if($name -cin 'Load','LoadAligned','LoadAlignedNonTemporal'){return 'fetch'}
+        if(-not (Test-SameType (Get-Under $callee.ParameterTypes[0]) (Get-Under $item))){return ''}
+        if($name -ceq 'Create'){return 'all'}
+        if($name -ceq 'CreateScalar' -or $name -ceq 'CreateScalarUnsafe'){return 'one'}
+        return ''
+    }
+    if($name -ceq 'LoadUnsafe' -and $count -eq 2 -and (Test-Place $callee.ParameterTypes[0])){return 'fetch'}
+    if($name -ceq 'StoreUnsafe' -and $one){return 'store'}
+    if($name -cin 'Store','StoreAligned','StoreAlignedNonTemporal' -and $one -and $count -eq 2){return 'store'}
+    if($count -eq 3){if($name -ceq 'ConditionalSelect'){return 'choose'};return ''}
+    if($count -ne 2){return ''}
+    if($one -and -not $both -and -not $real -and $width -ne 1){
+        if($name -ceq 'LeftShift' -or $name -ceq 'ShiftLeft'){return 'up'}
+        if($name -ceq 'UnsignedRightShift' -or $name -ceq 'ShiftRightLogical'){return 'down'}
+        return ''
+    }
+    if(-not $both){return ''}
+    switch($name){
+        'BitwiseAnd' {return 'and'}
+        'BitwiseOr' {return 'or'}
+        'ExclusiveOr' {return 'either'}
+        'AndNot' {return 'without'}
+        'Equality' {return 'equal.all'}
+        'Inequality' {return 'equal.not'}
+        'EqualsAll' {return 'equal.all'}
+        'EqualsAny' {return 'equal.any'}
+        'Equals' {return 'equal'}
+        'LessThan' {return 'less'}
+        'LessThanAll' {return 'less.all'}
+        'LessThanAny' {return 'less.any'}
+        'GreaterThan' {return 'greater'}
+        'GreaterThanAll' {return 'greater.all'}
+        'GreaterThanAny' {return 'greater.any'}
+        'LessThanOrEqual' {return 'most'}
+        'LessThanOrEqualAll' {return 'most.all'}
+        'LessThanOrEqualAny' {return 'most.any'}
+        'GreaterThanOrEqual' {return 'least'}
+        'GreaterThanOrEqualAll' {return 'least.all'}
+        'GreaterThanOrEqualAny' {return 'least.any'}
+        'Addition' {return 'plus'}
+        'Subtraction' {return 'take'}
+        'Division' {if($real){return 'divide'};return ''}
+        'Multiply' {if($real -or $width -eq 2 -or $width -eq 4){return 'times'};return ''}
+        'Min' {if($real -or $width -eq 8){return ''};return 'smaller'}
+        'Max' {if($real -or $width -eq 8){return ''};return 'larger'}
+        'AddSaturate' {if($real -or $width -gt 2){return ''};return 'addfull'}
+        'SubtractSaturate' {if($real -or $width -gt 2){return ''};return 'takefull'}
+        'Narrow' {if($real -or $width -gt 4){return ''};return 'narrow'}
+        'Shuffle' {if($width -eq 8){return ''};return 'shuffle'}
+        'ShuffleNative' {if($width -eq 8){return ''};return 'shuffle'}
+    }
+    return ''
+}
+function Add-Wide{
+    # One instruction on the registers of sixteen bytes. The number is the instruction, as PscNativeEncoding reads it.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[long]$which,[int]$to,[int]$from)
+    return Add-Step $draft 'wide' $to $from $which 0 0
+}
+function Add-WideConstant{
+    # The same four bytes four times.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$to,[long]$four)
+    $null=Add-Constant $draft 0 $four
+    $null=Add-Step $draft 'movq-to-sd' $to 0 0L 0 0
+    return Add-Wide $draft 0x26670L $to $to
+}
+function Add-WideMask{
+    # Which numbers of register 0 stand so to those of register 1: all bits of them or none, in register 0. Register 2 is used up.
+    # 0 the same, 1 less, 2 at most.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int]$how,[ScriptTypeReference]$item)
+    [int]$width=Get-ItemWidth $item
+    if(Test-Type $item ([ScriptTypeReferenceKind]::F32)){return Add-Wide $draft (0x200C2L+16777216L*$how) 0 1}
+    if(Test-Type $item ([ScriptTypeReferenceKind]::F64)){return Add-Wide $draft (0x266C2L+16777216L*$how) 0 1}
+    if($how -eq 0){
+        if($width -eq 1){return Add-Wide $draft 0x6674L 0 1}
+        if($width -eq 2){return Add-Wide $draft 0x6675L 0 1}
+        if($width -eq 4){return Add-Wide $draft 0x6676L 0 1}
+        return Add-Wide $draft 0x16629L 0 1
+    }
+    [bool]$signed=(Test-Signed $item) -or (Test-Type $item ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::I64))
+    if(-not $signed -and $width -le 2){
+        # What is left after taking off no more than there is: nothing where it is at most as much. Less is not at least.
+        if($how -eq 1){
+            $null=Add-Wide $draft 0x666FL 2 0
+            if($width -eq 1){$null=Add-Wide $draft 0x66D8L 1 0}else{$null=Add-Wide $draft 0x66D9L 1 0}
+            $null=Add-Wide $draft 0x66EFL 0 0
+            if($width -eq 1){$null=Add-Wide $draft 0x6674L 0 1}else{$null=Add-Wide $draft 0x6675L 0 1}
+            $null=Add-Wide $draft 0x6676L 2 2
+            return Add-Wide $draft 0x66EFL 0 2
+        }
+        if($width -eq 1){$null=Add-Wide $draft 0x66D8L 0 1}else{$null=Add-Wide $draft 0x66D9L 0 1}
+        $null=Add-Wide $draft 0x66EFL 2 2
+        if($width -eq 1){return Add-Wide $draft 0x6674L 0 2}
+        return Add-Wide $draft 0x6675L 0 2
+    }
+    if(-not $signed){
+        # With the first bit turned they stand to one another as numbers with a sign do.
+        $null=Add-Wide $draft 0x6676L 2 2
+        if($width -eq 4){$null=Add-Wide $draft 0x1F026672L 6 2}else{$null=Add-Wide $draft 0x3F026673L 6 2}
+        $null=Add-Wide $draft 0x66EFL 0 2
+        $null=Add-Wide $draft 0x66EFL 1 2
+    }
+    [long]$more=0x6664L
+    if($width -eq 2){$more=0x6665L}
+    if($width -eq 4){$more=0x6666L}
+    if($width -eq 8){$more=0x16637L}
+    if($how -eq 1){
+        $null=Add-Wide $draft $more 1 0
+        return Add-Wide $draft 0x666FL 0 1
+    }
+    $null=Add-Wide $draft $more 0 1
+    $null=Add-Wide $draft 0x6676L 2 2
+    return Add-Wide $draft 0x66EFL 0 2
+}
+function Add-WideCall{
+    # A method of .NET's vectors of sixteen bytes, by the word that Get-WideWord has for it. The values stand on the stack.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[ScriptFunction]$callee,[string]$word,[ScriptTypeReference]$item)
+    [int]$count=$callee.Parameters.Length
+    if($callee.Fills){$count=$count-1}
+    if($stack.Count -lt $count){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
+    [int]$width=Get-ItemWidth $item
+    [bool]$real=(Test-Type $item ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::F64))
+    [bool]$signed=(Test-Signed $item) -or (Test-Type $item ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $item ([ScriptTypeReferenceKind]::I64))
+    [int]$rest=$stack.Count-$count
+    $draft.Depth=$stack.Base+$stack.Count
+    if($word -ceq 'same'){
+        # The same bytes, called something else.
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[0]
+        $stack.Count=$rest
+        return Add-Value $draft $node $stack $callee.Return
+    }
+    if($word -ceq 'many'){$null=Add-Constant $draft 0 ([long](16 -shr (Get-Shift $width)));return Add-Value $draft $node $stack $callee.Return}
+    if($word -ceq 'first'){
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[0]
+        $null=Add-Memory $draft 'load64-base' 0 0 16
+        $null=Limit-Value $draft 0 $item
+        if($width -eq 4){if(-not $real){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}else{$null=Add-Step $draft 'mov32' 0 0 0L 0 0}}
+        $stack.Count=$rest
+        return Add-Value $draft $node $stack $callee.Return
+    }
+    if($word -ceq 'store'){
+        $null=Use-Value $draft $node $stack 0 $count $callee.ParameterTypes[0]
+        [int]$read=Add-Memory $draft 'wide-load' 0 0 16
+        $null=Use-Value $draft $node $stack 0 ($count-1) $callee.ParameterTypes[1]
+        if($count -eq 3){
+            $null=Use-Value $draft $node $stack 1 1 $callee.ParameterTypes[2]
+            if($width -ne 1){$null=Add-Step $draft 'imul64-imm' 1 0 ([long]$width) 0 0}
+            $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        }
+        [int]$ahead=0
+        if(Test-Place $callee.ParameterTypes[1]){$ahead=16}
+        $read=Add-Memory $draft 'wide-store' 0 0 $ahead
+        $stack.Count=$rest
+        return 1
+    }
+    [string]$what=$word
+    [string]$end=''
+    [int]$dot=-1
+    for([int]$i=0;$i -lt $word.Length;$i++){if([int]$word[$i] -eq 46){$dot=$i}}
+    if($dot -ge 0){$what=Get-Part $word 0 $dot;$end=Get-Part $word ($dot+1) ($word.Length-$dot-1)}
+    if($what -ceq 'fetch'){
+        $null=Use-Value $draft $node $stack 0 $count $callee.ParameterTypes[0]
+        if($count -eq 2){
+            $null=Use-Value $draft $node $stack 1 1 $callee.ParameterTypes[1]
+            if($width -ne 1){$null=Add-Step $draft 'imul64-imm' 1 0 ([long]$width) 0 0}
+            $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        }
+        # What a reference names begins sixteen bytes behind it, and an address says the place itself.
+        [int]$ahead=0
+        if(Test-Place $callee.ParameterTypes[0]){$ahead=16}
+        $null=Add-Memory $draft 'wide-load' 0 0 $ahead
+    }
+    elseif($what -ceq 'all' -or $what -ceq 'one'){
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[0]
+        $null=Add-Step $draft 'movq-to-sd' 0 0 0L 0 0
+        if($what -ceq 'one'){
+            if($width -ne 8){
+                # Nothing may stand beside it.
+                $null=Add-Wide $draft 0x6676L 1 1
+                $null=Add-Wide $draft (0x26673L+16777216L*(16-$width)) 3 1
+                $null=Add-Wide $draft 0x66DBL 0 1
+            }
+        }
+        elseif($width -eq 8){$null=Add-Wide $draft 0x666CL 0 0}
+        else{
+            if($width -eq 1){$null=Add-Wide $draft 0x6660L 0 0}
+            if($width -le 2){$null=Add-Wide $draft 0x6661L 0 0}
+            $null=Add-Wide $draft 0x26670L 0 0
+        }
+    }
+    elseif($what -ceq 'zero'){$null=Add-Wide $draft 0x66EFL 0 0}
+    elseif($what -ceq 'ones'){$null=Add-Wide $draft 0x6676L 0 0}
+    elseif($what -ceq 'up' -or $what -ceq 'down'){
+        $null=Use-Value $draft $node $stack 0 2 $callee.ParameterTypes[0]
+        $null=Add-Memory $draft 'wide-load' 0 0 16
+        $null=Use-Value $draft $node $stack 0 1 $callee.ParameterTypes[1]
+        # As .NET has it, only so much of the number counts as such a value has bits.
+        $null=Add-Step $draft 'and32-imm' 0 0 ([long](8*$width-1)) 0 0
+        $null=Add-Step $draft 'movq-to-sd' 1 0 0L 0 0
+        [long]$turn=0x66D0L
+        if($what -ceq 'up'){$turn=0x66F0L}
+        if($width -eq 2){$turn=$turn+1L}
+        if($width -eq 4){$turn=$turn+2L}
+        if($width -eq 8){$turn=$turn+3L}
+        $null=Add-Wide $draft $turn 0 1
+    }
+    else{
+        # One, two or three vectors. More than, and at least, are less than, and at most, the other way round.
+        [bool]$turned=$what -cin 'greater','least','without'
+        for([int]$i=0;$i -lt $count;$i++){
+            $null=Use-Value $draft $node $stack 0 ($count-$i) $callee.ParameterTypes[$i]
+            [int]$to=$i
+            if($turned){$to=1-$i}
+            $null=Add-Memory $draft 'wide-load' $to 0 16
+        }
+        $null=Add-WideWork $draft $what $item $width $real $signed
+    }
+    if($draft.Fault.Length -ne 0){return 0}
+    $stack.Count=$rest
+    if($what -ceq 'signs'){return Add-Value $draft $node $stack $callee.Return}
+    if($end.Length -ne 0){
+        # One word for sixteen bytes: a bit for each, the first of it.
+        $null=Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0
+        [long]$whole=65535L
+        if($end -ceq 'any'){$whole=0L}
+        $null=Add-Step $draft 'cmp32-imm' 0 0 $whole 0 0
+        $null=Add-Step $draft 'sete-al' 0 0 0L 0 0
+        $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
+        if($end -cne 'all'){$null=Add-Step $draft 'eor32-imm' 0 0 1L 0 0}
+        return Add-Value $draft $node $stack $callee.Return
+    }
+    $null=Get-Definition $draft.Shell $callee.Return
+    $null=Add-ShelfRoom $draft (Get-Longs $callee.Return)
+    $null=Add-Memory $draft 'wide-store' 0 0 16
+    return Add-Value $draft $node $stack $callee.Return
+}
+function Add-WideWork{
+    # The work of Add-WideCall between registers: from 0, 1 and 2 into 0, or for the signs into rax.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[string]$what,[ScriptTypeReference]$item,[int]$width,[bool]$real,[bool]$signed)
+    switch($what){
+        'not' {$null=Add-Wide $draft 0x6676L 1 1;return Add-Wide $draft 0x66EFL 0 1}
+        'and' {return Add-Wide $draft 0x66DBL 0 1}
+        'or' {return Add-Wide $draft 0x66EBL 0 1}
+        'either' {return Add-Wide $draft 0x66EFL 0 1}
+        'without' {return Add-Wide $draft 0x66DFL 0 1}
+        'choose' {
+            $null=Add-Wide $draft 0x66DBL 1 0
+            $null=Add-Wide $draft 0x66DFL 0 2
+            return Add-Wide $draft 0x66EBL 0 1
+        }
+        'equal' {
+            return Add-WideMask $draft 0 $item
+        }
+        'less' {return Add-WideMask $draft 1 $item}
+        'greater' {return Add-WideMask $draft 1 $item}
+        'most' {return Add-WideMask $draft 2 $item}
+        'least' {return Add-WideMask $draft 2 $item}
+        'signs' {
+            if($width -eq 1){return Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0}
+            if($width -eq 4){return Add-Step $draft 'wide-mask' 0 0 0x50L 0 0}
+            if($width -eq 8){return Add-Step $draft 'wide-mask' 0 0 0x6650L 0 0}
+            # Two bytes become one with the same sign.
+            $null=Add-Wide $draft 0x66EFL 1 1
+            $null=Add-Wide $draft 0x6663L 0 1
+            return Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0
+        }
+        'low' {
+            [long]$which=0x16620L
+            if(-not $signed){$which=0x16630L}
+            if($width -eq 2){$which=$which+3L}
+            if($width -eq 4){$which=$which+5L}
+            return Add-Wide $draft $which 0 0
+        }
+        'high' {
+            $null=Add-Wide $draft 0xEE026670L 0 0
+            return Add-WideWork $draft 'low' $item $width $real $signed
+        }
+        'narrow' {
+            # What does not fit goes, so nothing is left to be cut to the most that fits.
+            if($width -eq 2){$null=Add-WideConstant $draft 2 0xFF00FFL}else{$null=Add-WideConstant $draft 2 0xFFFFL}
+            $null=Add-Wide $draft 0x66DBL 0 2
+            $null=Add-Wide $draft 0x66DBL 1 2
+            if($width -eq 2){return Add-Wide $draft 0x6667L 0 1}
+            return Add-Wide $draft 0x1662BL 0 1
+        }
+        'plus' {
+            if($real){if($width -eq 4){return Add-Wide $draft 0x58L 0 1};return Add-Wide $draft 0x6658L 0 1}
+            if($width -eq 8){return Add-Wide $draft 0x66D4L 0 1}
+            return Add-Wide $draft (0x66FCL+[long](Get-Shift $width)) 0 1
+        }
+        'take' {
+            if($real){if($width -eq 4){return Add-Wide $draft 0x5CL 0 1};return Add-Wide $draft 0x665CL 0 1}
+            return Add-Wide $draft (0x66F8L+[long](Get-Shift $width)) 0 1
+        }
+        'times' {
+            if($real){if($width -eq 4){return Add-Wide $draft 0x59L 0 1};return Add-Wide $draft 0x6659L 0 1}
+            if($width -eq 2){return Add-Wide $draft 0x66D5L 0 1}
+            return Add-Wide $draft 0x16640L 0 1
+        }
+        'divide' {if($width -eq 4){return Add-Wide $draft 0x5EL 0 1};return Add-Wide $draft 0x665EL 0 1}
+        'addfull' {
+            [long]$which=0x66DCL
+            if($signed){$which=0x66ECL}
+            if($width -eq 2){$which=$which+1L}
+            return Add-Wide $draft $which 0 1
+        }
+        'takefull' {
+            [long]$which=0x66D8L
+            if($signed){$which=0x66E8L}
+            if($width -eq 2){$which=$which+1L}
+            return Add-Wide $draft $which 0 1
+        }
+        'smaller' {
+            if($width -eq 1){if($signed){return Add-Wide $draft 0x16638L 0 1};return Add-Wide $draft 0x66DAL 0 1}
+            if($width -eq 2){if($signed){return Add-Wide $draft 0x66EAL 0 1};return Add-Wide $draft 0x1663AL 0 1}
+            if($signed){return Add-Wide $draft 0x16639L 0 1}
+            return Add-Wide $draft 0x1663BL 0 1
+        }
+        'larger' {
+            if($width -eq 1){if($signed){return Add-Wide $draft 0x1663CL 0 1};return Add-Wide $draft 0x66DEL 0 1}
+            if($width -eq 2){if($signed){return Add-Wide $draft 0x66EEL 0 1};return Add-Wide $draft 0x1663EL 0 1}
+            if($signed){return Add-Wide $draft 0x1663DL 0 1}
+            return Add-Wide $draft 0x1663FL 0 1
+        }
+        'shuffle' {
+            if($width -eq 1){
+                # A number above 15 gets its first bit, which means nothing at all there.
+                $null=Add-WideConstant $draft 2 0x70707070L
+                $null=Add-Wide $draft 0x66DCL 1 2
+                return Add-Wide $draft 0x16600L 0 1
+            }
+            # Register 3 says which numbers name a value that is there. The others leave nothing.
+            if($width -eq 2){
+                $null=Add-WideConstant $draft 3 0x70007L
+                $null=Add-Wide $draft 0x1663AL 3 1
+                $null=Add-Wide $draft 0x6675L 3 1
+                $null=Add-WideConstant $draft 2 0x2020202L
+                $null=Add-Wide $draft 0x66D5L 1 2
+                $null=Add-WideConstant $draft 2 0x1000100L
+            }else{
+                $null=Add-WideConstant $draft 3 3L
+                $null=Add-Wide $draft 0x1663BL 3 1
+                $null=Add-Wide $draft 0x6676L 3 1
+                $null=Add-WideConstant $draft 2 0x4040404L
+                $null=Add-Wide $draft 0x16640L 1 2
+                $null=Add-WideConstant $draft 2 0x3020100L
+            }
+            $null=Add-Wide $draft 0x66FCL 1 2
+            $null=Add-Wide $draft 0x16600L 0 1
+            return Add-Wide $draft 0x66DBL 0 3
+        }
+    }
+    return 0
+}
+function Test-Wide{
+    # Whether a register of sixteen bytes works with such numbers.
+    [OutputType([bool])]
+    param([ScriptTypeReference]$type)
+    if((Test-Type $type ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U64))){return $true}
+    if((Test-Type $type ([ScriptTypeReferenceKind]::U8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::U16)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I8)) -or (Test-Type $type ([ScriptTypeReferenceKind]::I16))){return $true}
+    return (Test-Type $type ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64))
+}
+function Get-Small{
+    # Whether the instructions of this method may stand where it is called: few, without variables of its own, without a try, and with
+    # no way back. What .NET says of a method that must stand alone counts.
+    [OutputType([ScriptSmall])]
+    param([ScriptShell]$shell,[int]$place,[ScriptScope]$scope)
+    if($null -eq [ScriptLoose]::Small){[ScriptLoose]::Small=[Collections.Generic.Dictionary[int,ScriptSmall]]::new()}
+    if([ScriptLoose]::Small.ContainsKey($place)){return [ScriptLoose]::Small[$place]}
+    [ScriptSmall]$small=[ScriptSmall]::new()
+    [ScriptLoose]::Small.Add($place,$small)
+    $shell.Stay=1
+    [PscCliMethodDeclaration]$method=$scope.Method
+    if($null -eq $method.Cil){return $small}
+    if($method.Cil.Length -gt 48 -or ([int]$method.Implementation -band 40) -ne 0){return $small}
+    if($null -ne $method.Locals){if($method.Locals.Length -ne 0){return $small}}
+    if($null -ne $method.ExceptionRegions){if($method.ExceptionRegions.Length -ne 0){return $small}}
+    [ScriptDefinition]$definition=$scope.Class.Definition
+    if($scope.Class.From.Core){
+        # Some of its methods are the same instructions wherever they stand, and some ask who called them.
+        if((Get-KnownToken $scope.Class.From $method.MetadataToken).Length -ne 0){return $small}
+        if((Find-RuntimeAsk $scope $method) -ge 0){return $small}
+        if($definition.Name -cin 'System.Reflection.Assembly','System.Type','System.Activator'){return $small}
+    }
+    if((Get-AsideKind $scope $method).Length -ne 0){return $small}
+    if(-not $definition.Lazy -and (($method.Attributes -band [Reflection.MethodAttributes]::Static) -ne 0 -or $method.Name -ceq '.ctor')){if($null -ne (Find-Method $definition 'Shared' '.cctor' 0)){return $small}}
+    [Collections.Generic.List[PscCilInstruction]]$steps=[Collections.Generic.List[PscCilInstruction]]::new()
+    $cursor=[PscCilByteCursor]::Create($method.Cil)
+    try{
+        [PscCilInstruction]$step=[PscCilByteCursor]::Next($cursor)
+        while($null -ne $step){$steps.Add($step);$step=[PscCilByteCursor]::Next($cursor)}
+    }catch{return $small}
+    [int]$many=$method.Parameters.Length
+    if(($method.Attributes -band [Reflection.MethodAttributes]::Static) -eq 0){$many++}
+    [bool]$straight=$true
+    for([int]$i=0;$i -lt $steps.Count;$i++){
+        [string]$name=$steps[$i].Opcode.Name
+        if($name -cin 'switch','throw','rethrow','endfinally','endfilter','jmp','arglist','localloc','tail.','leave','leave.s'){return $small}
+        if($steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineSig){return $small}
+        if((Test-Front $name 'ldarga') -or (Test-Front $name 'starg') -or (Test-Front $name 'ldloc') -or (Test-Front $name 'stloc')){return $small}
+        if($steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineBrTarget -or $steps[$i].Opcode.OperandType -eq [Reflection.Emit.OperandType]::ShortInlineBrTarget){
+            [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
+            if($goal -le $steps[$i].Offset -or $goal -ge $method.Cil.Length){return $small}
+        }
+        [bool]$takes=Test-Front $name 'ldarg'
+        if($takes -ne ($i -lt $many)){$straight=$false}
+        elseif($takes){if((Get-SmallNumber $steps[$i]) -ne $i){$straight=$false}}
+    }
+    if($steps.Count -lt $many){$straight=$false}
+    if($steps[$steps.Count-1].Opcode.Name -cne 'ret'){return $small}
+    [PscCilInstruction[]]$all=[PscCilInstruction[]]::new($steps.Count)
+    for([int]$i=0;$i -lt $all.Length;$i++){$all[$i]=$steps[$i]}
+    $small.Steps=$all;$small.Straight=$straight
+    return $small
+}
+function Get-SmallNumber{
+    # Which parameter an instruction takes.
+    [OutputType([int])]
+    param([PscCilInstruction]$step)
+    [string]$name=$step.Opcode.Name
+    [int]$last=[int]$name[$name.Length-1]
+    if($last -ge 48 -and $last -le 57){return $last-48}
+    [int]$number=Get-CilNumber $step
+    if($number -lt 0){$number=$number+256}
+    return $number
+}
+function Add-InPlace{
+    # The instructions of a small method where it is called. Its values stand on the stack already, each as its parameter, and what it
+    # gives stands there afterwards in their place. 0 says that it is not so small, or needs more than can stand here: then it is called.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptStack]$stack,[int]$place,[int]$first,[int]$count)
+    if([ScriptLoose]::Nested -ge 6 -or $draft.Library -or $draft.Count -gt 20000){return 0}
+    [ScriptFunction]$callee=$draft.Shell.Functions[$place]
+    [int]$number=$callee.Scope
+    if($number -eq 0){$number=$callee.Read}
+    if($number -eq 0){return 0}
+    [ScriptScope]$scope=[ScriptLoose]::Scopes[$number-1]
+    if($scope.Resolver -ne 0L){return 0}
+    [ScriptSmall]$small=Get-Small $draft.Shell $place $scope
+    if($null -eq $small.Steps){return 0}
+    [PscCilInstruction[]]$steps=$small.Steps
+    [int]$before=$draft.Count
+    [int]$exits=$draft.ExitCount
+    [int]$had=$stack.Count
+    [ScriptTypeReference[]]$types=$stack.Types
+    [ScriptTypeReference[]]$more=[ScriptTypeReference[]]::new($first+$count+$scope.Method.MaxStack+2)
+    for([int]$i=0;$i -lt $first;$i++){$more[$i]=$types[$i]}
+    for([int]$i=0;$i -lt $count;$i++){$more[$first+$i]=Get-StackType $callee.ParameterTypes[$i]}
+    $stack.Types=$more
+    $stack.Count=$first+$count
+    if($callee.Method.Form -ceq 'Method'){
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($stack.Base+$first)
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    }
+    [int]$empty=$first+$count
+    [int]$from=0
+    if($small.Straight){$empty=$first;$from=$count}
+    [int[]]$labels=[int[]]::new($scope.Method.Cil.Length)
+    for([int]$i=$from;$i -lt $steps.Length;$i++){
+        if($steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::InlineBrTarget -and $steps[$i].Opcode.OperandType -ne [Reflection.Emit.OperandType]::ShortInlineBrTarget){continue}
+        [int]$goal=$steps[$i].EndOffset+(Get-CilNumber $steps[$i])
+        if($labels[$goal] -eq 0){$labels[$goal]=(New-Label $draft)+1}
+    }
+    [bool]$gives=-not (Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue))
+    [ScriptTypeReference]$result=Get-Under $callee.Return
+    [int]$end=-1
+    [bool]$reached=$true
+    [bool]$good=$true
+    [ScriptLoose]::Nested=[ScriptLoose]::Nested+1
+    for([int]$i=$from;$i -lt $steps.Length -and $good;$i++){
+        [PscCilInstruction]$one=$steps[$i]
+        if($labels[$one.Offset] -ne 0){
+            # Two ways meet only where neither has left anything.
+            if($reached){$good=$stack.Count -eq $empty}else{$stack.Count=$empty}
+            $null=Add-Step $draft 'label' 0 0 0L 4 ($labels[$one.Offset]-1)
+            $reached=$true
+        }
+        elseif(-not $reached){continue}
+        $draft.Depth=$stack.Base+$stack.Count
+        [string]$name=$one.Opcode.Name
+        if($one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::InlineBrTarget -or $one.Opcode.OperandType -eq [Reflection.Emit.OperandType]::ShortInlineBrTarget){
+            $null=Add-CilJump $draft $node $stack $name ($labels[$one.EndOffset+(Get-CilNumber $one)]-1)
+            if($stack.Count -ne $empty){$good=$false}
+            if($name -ceq 'br' -or $name -ceq 'br.s'){$reached=$false}
+        }
+        elseif(Test-Front $name 'ldarg'){
+            [int]$which=Get-SmallNumber $one
+            if($which -ge $count){$good=$false;continue}
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($stack.Base+$first+$which)
+            $null=Add-Value $draft $node $stack $callee.ParameterTypes[$which]
+        }
+        elseif($name -ceq 'ret'){
+            if($gives){
+                if($stack.Count -ne $empty+1){$good=$false;continue}
+                [int]$steady=$draft.Count
+                $null=Use-Value $draft $node $stack 0 1 $callee.Return
+                if(Test-Type $result ([ScriptTypeReferenceKind]::U32)){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+                if(Test-Type $result ([ScriptTypeReferenceKind]::F32)){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
+                # Most stands there already, as it is.
+                if($draft.Count -eq $steady+1 -and $stack.Count-1 -eq $first){$draft.Count=$steady}
+                else{
+                    $draft.Depth=$stack.Base+$first
+                    $null=Keep-Value $draft
+                }
+            }
+            elseif($stack.Count -ne $empty){$good=$false;continue}
+            if($i -ne $steps.Length-1){
+                if($end -lt 0){$end=New-Label $draft}
+                $null=Add-Step $draft 'jmp' 0 0 0L 5 $end
+            }
+            $reached=$false
+        }
+        else{$null=Add-CilStep $draft $scope $node $stack $one 0}
+        if($draft.Fault.Length -ne 0){$good=$false}
+    }
+    [ScriptLoose]::Nested=[ScriptLoose]::Nested-1
+    if(-not $good){
+        # It is called after all, and says itself what is not ready.
+        $draft.Fault='';$draft.Count=$before;$draft.ExitCount=$exits
+        $stack.Types=$types;$stack.Count=$had;$stack.Limit=$null;$stack.Means=0
+        $small.Steps=$null
+        return 0
+    }
+    if($end -ge 0){$null=Add-Step $draft 'label' 0 0 0L 4 $end}
+    # The room of the caller again, which may have to hold more than this method did.
+    $stack.Types=$types
+    $stack.Count=$first
+    if($gives){$stack.Types[$first]=Get-StackType $result;$stack.Count=$first+1}
+    $draft.Depth=$stack.Base+$stack.Count
+    return 1
+}
 function Add-CilCall{
     # call, callvirt and newobj.
     [OutputType([int])]
@@ -76331,8 +77261,33 @@ function Add-CilCall{
     }
     [bool]$fresh=$name -ceq 'newobj' -and (Test-Struct $found.Class.Definition.Type)
     if($name -ceq 'newobj' -and -not $fresh){$place=$found.Class.Makers[$found.At]}
-    if($place -lt 0){$null=Set-DraftFault $draft $node 'it calls a method that stayed out';return 0}
+    if($place -lt 0){$null=Set-DraftFault $draft $node ('it calls a method that stayed out: '+$found.Class.Definition.Name+'.'+([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Name);return 0}
     [ScriptFunction]$callee=$draft.Shell.Functions[$place]
+    if($found.Class.From.Core -and -not $settled -and -not $fresh -and $found.Class.Type.Namespace -ceq 'System.Runtime.Intrinsics'){
+        if($found.Class.Type.Name -ceq 'Vector128' -or $found.Class.Type.Name -ceq 'Vector128`1'){
+            [ScriptTypeReference]$item=$null
+            if($null -ne $given){$item=$given[0]}
+            elseif($null -ne $found.Class.Given){$item=$found.Class.Given[0]}
+            elseif($callee.Parameters.Length -ne 0){
+                # The type of the first value says of what it is a vector. Letters count as the numbers that they are.
+                [ScriptTypeReference]$plain=Get-Under $callee.ParameterTypes[0]
+                if(Test-Place $plain){$plain=Get-Under $plain.Element}
+                if(Test-Wide $plain){$item=$plain}
+                elseif(Test-Type $plain ([ScriptTypeReferenceKind]::Char)){$item=New-Type ([ScriptTypeReferenceKind]::U16)}
+                elseif(Test-Struct $callee.ParameterTypes[0]){
+                    [ScriptDefinition]$first=Get-Definition $draft.Shell $callee.ParameterTypes[0]
+                    if($null -ne $first){if($first.Taken -ne 0){[ScriptTaken]$vector=[ScriptLoose]::Taken[$first.Taken-1];if($null -ne $vector.Given){$item=$vector.Given[0]}}}
+                }
+            }
+            if($null -ne $item){
+                $item=Get-Under $item
+                if(Test-Wide $item){
+                    [string]$wide=Get-WideWord $found $callee $item
+                    if($wide.Length -ne 0){return Add-WideCall $draft $node $stack $callee $wide $item}
+                }
+            }
+        }
+    }
     # A few methods of the core library ask from which assembly somebody called them.
     if($found.Class.From.Core -and -not $scope.Class.From.Core -and $found.Class.Definition.Name -cin 'System.Reflection.Assembly','System.Type','System.Activator'){
         if(([PscCliMethodDeclaration]$found.Class.Methods[$found.At]).Name -cin 'GetExecutingAssembly','GetType','Load','CreateInstance'){
@@ -76362,6 +77317,10 @@ function Add-CilCall{
         # Most need nothing.
         if($draft.Count -eq $before+1){$draft.Count=$before}else{$null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i)}
     }
+    [bool]$alone=$name -ceq 'callvirt' -and ($callee.Slot -ne 0 -or $faces)
+    if(-not $fresh -and -not $blank -and -not $lowest -and -not $faces -and -not $alone){
+        if((Add-InPlace $draft $node $stack $place ($stack.Count-$count) $count) -ne 0){return 1}
+    }
     [int]$room=$draft.Shelf.Longs
     if($fresh -or $callee.Fills){
         $draft.Depth=$base+$count+1
@@ -76371,6 +77330,7 @@ function Add-CilCall{
         $null=Get-Definition $draft.Shell $filled
         if($fresh){for([int]$i=$count-1;$i -ge 0;$i--){$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i);$null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$i+1)}}
         $null=Add-ShelfRoom $draft (Get-Longs $filled)
+        $room=$draft.Shelf.Longs-(Get-Longs $filled)
         if($fresh){
             $null=Add-Blank $draft (Get-Longs $filled)
             $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
@@ -76395,7 +77355,16 @@ function Add-CilCall{
     if($lowest){[ScriptMeeting]$met=Add-Meeting $draft $node $found $base $callee.Parameters.Length;$met.Given=$given}
     elseif($faces){$null=Add-Meeting $draft $node $found $base $callee.Parameters.Length}
     elseif($name -ceq 'callvirt' -and $callee.Slot -ne 0 -and -not $row){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
-    else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
+    else{
+        [bool]$stands=$false
+        if($fresh){
+            # Its constructor fills the room that stands before the values.
+            [int]$whole=$stack.Count
+            $stands=(Add-InPlace $draft $node $stack $place ($whole-$count) ($count+1)) -ne 0
+            $stack.Count=$whole
+        }
+        if(-not $stands){$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
+    }
     $stack.Count=$stack.Count-$count
     if($fresh){
         $null=Add-Variable $draft 'load64-stack' 0 $draft.Shelf.At
@@ -76424,6 +77393,8 @@ function Get-OwnWord{
     # nothing. See Add-CilOwn.
     [OutputType([string])]
     param([string]$whole,[PscCliMemberOperand]$member)
+    # Sixteen bytes at once: Add-WideCall has the instructions. What it does not have, .NET's own code does one number after the other.
+    if($whole -ceq 'System.Runtime.Intrinsics.Vector128::get_IsHardwareAccelerated'){return 'true'}
     # Whether a vector may hold such numbers is not about this machine, and its own CIL says it.
     if($member.Name -ceq 'get_IsSupported' -and $whole.EndsWith('`1::get_IsSupported',[StringComparison]::Ordinal)){return ''}
     if($member.Name -ceq 'get_IsSupported' -or $member.Name -ceq 'get_IsHardwareAccelerated'){if((Test-Front $whole 'System.Runtime.Intrinsics.') -or (Test-Front $whole 'System.Numerics.')){return 'false'}}
@@ -77821,7 +78792,23 @@ function Add-LetterSame{
     $null=Add-Step $draft 'load32-length' 0 0 0L 0 0
     $null=Add-Step $draft 'cmp64' 8 0 0L 0 0
     $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
-    # Four letters at once, and then what is left of the last eight bytes, which are there in full.
+    # Eight letters at once, then four, and then what is left of the last eight bytes, which are there in full.
+    [int]$wide=New-Label $draft
+    [int]$less=New-Label $draft
+    $null=Add-Step $draft 'label' 0 0 0L 4 $wide
+    $null=Add-Step $draft 'cmp64-imm' 8 0 8L 0 0
+    $null=Add-Step $draft 'jl' 0 0 0L 5 $less
+    $null=Add-Memory $draft 'wide-load' 0 6 16
+    $null=Add-Memory $draft 'wide-load' 1 7 16
+    $null=Add-Wide $draft 0x6674L 0 1
+    $null=Add-Step $draft 'wide-mask' 0 0 0x66D7L 0 0
+    $null=Add-Step $draft 'cmp32-imm' 0 0 65535L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $other
+    $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
+    $null=Add-Step $draft 'add64-imm8' 7 0 16L 0 0
+    $null=Add-Step $draft 'add64-imm8' 8 0 (-8L) 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $wide
+    $null=Add-Step $draft 'label' 0 0 0L 4 $less
     $null=Add-Constant $draft 1 4L
     $null=Add-Step $draft 'label' 0 0 0L 4 $next
     $null=Add-Step $draft 'cmp64' 8 1 0L 0 0
@@ -78741,6 +79728,14 @@ function Get-PscLinuxX64Edge([Reflection.MethodInfo]$Member){
         if($Member.Name -ceq 'Invoke-PscNativeCode'){
             # The entered code returns to the caller, with the two arrays as its arguments.
             Add-PscX64IrStep $plan 'mov64' 0 7;Add-PscX64IrStep $plan 'mov64' 7 6;Add-PscX64IrStep $plan 'mov64' 6 2;Add-PscX64IrStep $plan 'push' 0;Add-PscX64IrStep $plan 'ret';return $edge
+        }
+        if($Member.Name -ceq 'Read-PscNativeLong'){Add-PscX64IrBase $plan 'load64-base' 0 7 0;Add-PscX64IrStep $plan 'ret';return $edge}
+        if($Member.Name -ceq 'Write-PscNativeLong'){Add-PscX64IrBase $plan 'store64-base' 6 7 0;Add-PscX64IrStep $plan 'xor32' 0;Add-PscX64IrStep $plan 'ret';return $edge}
+        if($Member.Name -ceq 'Read-PscNativeInt' -or $Member.Name -ceq 'Write-PscNativeInt'){
+            # Four bytes: element 0 of an array that would start 16 bytes before.
+            Add-PscX64IrStep $plan 'mov64' 0 7;Add-PscX64IrStep $plan 'add64-imm8' 0 -Immediate -16;Add-PscX64IrStep $plan 'xor32' 1
+            if($Member.Name -ceq 'Read-PscNativeInt'){Add-PscX64IrStep $plan 'load32-element' 0;Add-PscX64IrStep $plan 'ret';return $edge}
+            Add-PscX64IrStep $plan 'mov32' 2 6;Add-PscX64IrStep $plan 'store32-element' 0 2;Add-PscX64IrStep $plan 'xor32' 0;Add-PscX64IrStep $plan 'ret';return $edge
         }
         if($Member.Name -ceq 'Get-PscNativeMark'){$edge.Plan=(New-PscLinuxX64Mark).Plan;return $edge}
         if($Member.Name -ceq 'Set-PscNativeMark'){$edge.Plan=(New-PscLinuxX64Release).Plan;return $edge}

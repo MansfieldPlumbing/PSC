@@ -6031,6 +6031,59 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/words.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 108
 
+          # What .NET does with sixteen bytes at once, on every kind of number, against PowerShell, and searches in texts of many
+          # lengths, which .NET builds from that.
+          cat > self/net/wide.cs <<'CS'
+          using System;using System.Text;using System.Runtime.Intrinsics;
+          // The operations of Vector128 that psc writes as single instructions, each on every kind of number.
+          public static class Wide{
+              static void S<T>(StringBuilder b,string name,Vector128<T> v){var x=v.AsUInt64();b.Append(name).Append(' ').Append(x.GetElement(0).ToString("x16")).Append(x.GetElement(1).ToString("x16")).Append(' ');}
+              static void T(StringBuilder b,string name,bool v){b.Append(name).Append(v?" 1 ":" 0 ");}
+              static string Run<N>(byte[] q,bool whole,bool narrow) where N:struct{
+                  var c=new StringBuilder();var a=Vector128.LoadUnsafe(ref q[0]).As<byte,N>();var b=Vector128.LoadUnsafe(ref q[0],(nuint)16).As<byte,N>();var same=Vector128.LoadUnsafe(ref q[0]).As<byte,N>();
+                  S(c,"add",a+b);S(c,"take",a-b);S(c,"times",a*b);S(c,"and",a&b);S(c,"or",a|b);S(c,"xor",a^b);S(c,"not",~a);S(c,"without",Vector128.AndNot(a,b));
+                  S(c,"equal",Vector128.Equals(a,b));S(c,"less",Vector128.LessThan(a,b));S(c,"more",Vector128.GreaterThan(a,b));S(c,"most",Vector128.LessThanOrEqual(a,b));S(c,"least",Vector128.GreaterThanOrEqual(a,b));
+                  S(c,"choose",Vector128.ConditionalSelect(Vector128.LessThan(a,b),a,b));S(c,"zero",Vector128<N>.Zero);S(c,"ones",Vector128<N>.AllBitsSet);S(c,"all",Vector128.Create(b.ToScalar()));S(c,"one",Vector128.CreateScalar(b.ToScalar()));
+                  if(whole){S(c,"left",a<<3);S(c,"right",a>>>3);S(c,"far",a>>>65);S(c,"min",Vector128.Min(a,b));S(c,"max",Vector128.Max(a,b));}else S(c,"divide",a/b);
+                  if(narrow){S(c,"addfull",Vector128.AddSaturate(a,b));S(c,"takefull",Vector128.SubtractSaturate(a,b));}
+                  T(c,"alike",a==b);T(c,"itself",a==same);T(c,"unlike",a!=b);T(c,"any",Vector128.EqualsAny(a,b));T(c,"allless",Vector128.LessThanAll(a,b));T(c,"anymore",Vector128.GreaterThanAny(a,b));
+                  c.Append("signs ").Append(Vector128.ExtractMostSignificantBits(a)).Append(" of ").Append(Vector128<N>.Count);
+                  var r=new N[48];a.StoreUnsafe(ref r[1]);b.StoreUnsafe(ref r[0],(nuint)18);S(c," kept",Vector128.LoadUnsafe(ref r[0]));S(c,"kept",Vector128.LoadUnsafe(ref r[0],(nuint)17));
+                  return c.ToString();
+              }
+              static string Shapes(byte[] q){
+                  var c=new StringBuilder();var a=Vector128.LoadUnsafe(ref q[0]);var b=Vector128.LoadUnsafe(ref q[0],(nuint)16);var k=Vector128.LoadUnsafe(ref q[0],(nuint)32);
+                  S(c,"byte",Vector128.Shuffle(a,k));S(c,"ushort",Vector128.Shuffle(a.AsUInt16(),k.AsUInt16()));S(c,"uint",Vector128.Shuffle(a.AsUInt32(),k.AsUInt32()));
+                  S(c,"low8",Vector128.WidenLower(a));S(c,"high8",Vector128.WidenUpper(a));S(c,"low8s",Vector128.WidenLower(a.AsSByte()));S(c,"low16",Vector128.WidenLower(a.AsUInt16()));S(c,"high16s",Vector128.WidenUpper(a.AsInt16()));S(c,"low32",Vector128.WidenLower(a.AsUInt32()));S(c,"high32s",Vector128.WidenUpper(a.AsInt32()));
+                  S(c,"to8",Vector128.Narrow(a.AsUInt16(),b.AsUInt16()));S(c,"to8s",Vector128.Narrow(a.AsInt16(),b.AsInt16()));S(c,"to16",Vector128.Narrow(a.AsUInt32(),b.AsUInt32()));return c.ToString();
+              }
+              public static string Of(string kind,byte[] q){
+                  switch(kind){
+                      case "byte":return Run<byte>(q,true,true);case "sbyte":return Run<sbyte>(q,true,true);case "ushort":return Run<ushort>(q,true,true);case "short":return Run<short>(q,true,true);
+                      case "uint":return Run<uint>(q,true,false);case "int":return Run<int>(q,true,false);case "ulong":return Run<ulong>(q,true,false);case "long":return Run<long>(q,true,false);
+                      case "float":return Run<float>(q,false,false);case "double":return Run<double>(q,false,false);
+                  }
+                  return Shapes(q);
+              }
+          }
+          CS
+          pwsh -NoProfile -Command "Add-Type -IgnoreWarnings -WarningAction SilentlyContinue -TypeDefinition (Get-Content -Raw self/net/wide.cs) -OutputAssembly self/net/Wide.dll -OutputType Library"
+          cat > self/net/wide.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Add-Type -Path 'net/Wide.dll'
+          $kinds='byte','sbyte','ushort','short','uint','int','ulong','long','float','double','shapes'
+          function Get-Bytes([int]$seed){$q=[byte[]]::new(64);$x=$seed;for($i=0;$i -lt 64;$i++){$x=($x*1103515245L+12345L) -band 2147483647;$q[$i]=($x -shr 16) -band 255};for($i=0;$i -lt 8;$i++){$q[16+$i]=$q[$i]};for($i=32;$i -lt 48;$i++){$q[$i]=$q[$i] -band 23};$q}
+          function Get-Numbers{$q=[byte[]]::new(64);$i=0;foreach($d in 1.5,-2.25,1.5,3.0){foreach($b in [BitConverter]::GetBytes([double]$d)){$q[$i]=$b;$i++}};$q[32]=3;$q[36]=1;$q[40]=9;$q}
+          for($s=1;$s -le 6;$s++){$q=Get-Bytes $s;foreach($k in $kinds){"$s $k $([Wide]::Of($k,$q))"}}
+          $q=Get-Numbers;foreach($k in $kinds){"numbers $k $([Wide]::Of($k,$q))"}
+          $all='abcdefgh'*12
+          function Find-All([string]$text){$k='';for($i=0;$i -lt 70;$i=$i+7){[string]$part=$text.Substring($i,[Math]::Min(41,$text.Length-$i));$k=$k+$part.IndexOf([char]'h')+','+$part.LastIndexOf([char]'a')+','+$part.IndexOf('gha',[StringComparison]::Ordinal)+','+$part.IndexOf([char]'x')+' '};$k}
+          Find-All $all
+          PS
+          said="$(cd self; ./runspace < net/wide.ps1 | sed 's/^\(PSC> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; pwsh -NoProfile -Command '. ./net/wide.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 78
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
