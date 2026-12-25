@@ -44188,7 +44188,8 @@ function Read-Class{
         [int]$begin=$reader.From[$reader.At]
         if($null -ne $reader.Program){$null=Skip-Attributes $reader}
         elseif(Test-Word (Get-Word $reader) 'hidden'){$reader.At=$reader.At+1;$null=Skip-Lines $reader}
-        [bool]$secret=$null -eq $reader.Program -and (Get-Part $reader.Text $begin 6) -eq 'hidden'
+        [bool]$secret=$null -eq $reader.Program -and $begin+6 -lt $reader.Text.Length
+        if($secret){$secret=Test-Word (Get-Part $reader.Text $begin 6) 'hidden'}
         [string]$role='Method'
         if(Test-Word (Get-Word $reader) 'static'){$role='Shared';$reader.At=$reader.At+1;$null=Skip-Lines $reader}
         if($null -ne $reader.Program){$null=Skip-Attributes $reader}
@@ -46255,7 +46256,7 @@ function Read-Primary{
             $member.Form='Invoke'
             $member.Second=Read-Given $reader
         }
-        elseif($null -eq $reader.Program -and $reader.Form[$at+2] -eq 123 -and $reader.From[$at+2] -eq $reader.From[$at+1]+$reader.Size[$at+1] -and ($member.Name -eq 'Where' -or $member.Name -eq 'ForEach')){
+        elseif($null -eq $reader.Program -and $reader.Form[$at+2] -eq 123 -and $reader.From[$at+2] -eq $reader.From[$at+1]+$reader.Size[$at+1] -and ((Test-Word $member.Name 'Where') -or (Test-Word $member.Name 'ForEach'))){
             # A block may stand right behind these two.
             $member.Form='Invoke'
             $member.Second=New-Argument $null (Read-Script $reader)
@@ -46487,7 +46488,7 @@ function Read-Unary{
         }}
         if($null -ne $reader.Prompt -and $reader.Form[$at+1] -eq 4 -and $reader.Form[$at+2] -eq 93){
             [string]$such=Get-Part $reader.Text $reader.From[$at+1] $reader.Size[$at+1]
-            if(($such -eq 'ordered' -and $reader.Form[$at+3] -eq 1065) -or ($such -eq 'pscustomobject' -and $reader.Form[$at+3] -ne 1058 -and $reader.Form[$at+3] -ne 46 -and $reader.Form[$at+3] -ne 41 -and $reader.Form[$at+3] -ne 59 -and $reader.Form[$at+3] -ne 125 -and $reader.Form[$at+3] -ne 44 -and $reader.Form[$at+3] -ne 45 -and $reader.Form[$at+3] -gt 1)){return Read-Row $reader $such}
+            if(($such -eq 'ordered' -and $reader.Form[$at+3] -eq 1065) -or ($such -eq 'PSCustomObject' -and $reader.Form[$at+3] -ne 1058 -and $reader.Form[$at+3] -ne 46 -and $reader.Form[$at+3] -ne 41 -and $reader.Form[$at+3] -ne 59 -and $reader.Form[$at+3] -ne 125 -and $reader.Form[$at+3] -ne 44 -and $reader.Form[$at+3] -ne 45 -and $reader.Form[$at+3] -gt 1)){return Read-Row $reader $such}
         }
         [ScriptTypeReference]$type=Read-TypeName $reader
         if($null -eq $type){return $null}
@@ -46565,7 +46566,7 @@ function Get-OperatorName{
             if($word -eq '-notmatch' -or $word -eq '-inotmatch'){return 'notmatch'}
             if($word -eq '-cmatch'){return 'cmatch'}
             if($word -eq '-cnotmatch'){return 'cnotmatch'}
-            if($word -eq '-replace' -or $word -eq '-ireplace'){return 'replace'}
+            if($word -eq '-replace' -or $word -eq '-ireplace'){return 'ireplace'}
             if($word -eq '-creplace'){return 'creplace'}
             if($word -eq '-split' -or $word -eq '-isplit'){return 'split'}
             if($word -eq '-csplit'){return 'csplit'}
@@ -53997,7 +53998,7 @@ function Add-Matching{
     if(-not $draft.Shell.Core){return Set-DraftFault $draft $node 'This operator needs the core library of .NET here.'}
     [ScriptNode]$call=New-Node 'Call' $node.From $node.Size
     $call.Name='Test-PscMatch'
-    if($name -ceq 'replace'){$call.Name='Edit-PscMatch'}
+    if($node.Name -ceq 'ireplace' -or $node.Name -ceq 'creplace'){$call.Name='Edit-PscMatch'}
     if($name -ceq 'split'){$call.Name='Split-PscText'}
     [ScriptNode]$second=$node.Second
     if($null -eq $second){$second=New-Node 'None' $node.From $node.Size}
@@ -54043,7 +54044,7 @@ function Add-Binary{
             $null=New-Argument $both.First $node.Second
             return Add-Call $draft $both
         }
-        if($name -ceq 'match' -or $name -ceq 'notmatch' -or $name -ceq 'cmatch' -or $name -ceq 'cnotmatch' -or $name -ceq 'replace' -or $name -ceq 'creplace' -or $name -ceq 'split' -or $name -ceq 'csplit'){return Add-Matching $draft $node}
+        if($name -ceq 'match' -or $name -ceq 'notmatch' -or $name -ceq 'cmatch' -or $name -ceq 'cnotmatch' -or $name -ceq 'ireplace' -or $name -ceq 'creplace' -or $name -ceq 'split' -or $name -ceq 'csplit'){return Add-Matching $draft $node}
     }
     if($name -ceq 'is' -or $name -ceq 'isnot'){return Add-Isa $draft $node}
     if($name -ceq 'as'){return Add-As $draft $node}
@@ -59684,9 +59685,9 @@ function Test-Extra{
     param([ScriptDefinition]$definition,[string]$name)
     [string]$class=$definition.Name
     if($class -ceq 'System.IO.FileInfo' -or $class -ceq 'System.IO.DirectoryInfo'){return $name -eq 'BaseName' -or $name -eq 'Mode' -or $name -eq 'UnixMode'}
-    if($class -ceq 'System.Diagnostics.Process'){return $name -eq 'Name' -or $name -eq 'CPU' -or $name -eq 'WS' -or $name -eq 'PM' -or $name -eq 'VM' -or $name -eq 'NPM' -or $name -eq 'SI' -or $name -eq 'Handles' -or $name -eq 'Path'}
-    if($class -ceq 'System.Collections.DictionaryEntry'){return $name -eq 'Name'}
-    if($class -ceq 'System.DateTime'){return $name -eq 'DateTime'}
+    if($class -ceq 'System.Diagnostics.Process'){return (Test-Word $name 'Name') -or $name -eq 'CPU' -or $name -eq 'WS' -or $name -eq 'PM' -or $name -eq 'VM' -or $name -eq 'NPM' -or $name -eq 'SI' -or $name -eq 'Handles' -or $name -eq 'Path'}
+    if($class -ceq 'System.Collections.DictionaryEntry'){return Test-Word $name 'Name'}
+    if($class -ceq 'System.DateTime'){return Test-Word $name 'DateTime'}
     return $false
 }
 function Add-Expression{
