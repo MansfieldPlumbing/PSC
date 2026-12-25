@@ -12706,6 +12706,8 @@ class ScriptDefinition{
     [ScriptTypeReference]$Above
     # In units of four bytes.
     [int]$Extent
+    # A value of it stands on a multiple of so many bytes inside of others, or on one of eight where this says nothing.
+    [int]$Grain
     # How many values of its one member stand there in a row, where that is more than one. .NET calls that an inline array.
     [int]$Repeat
     # What it can do: Method, Static and Maker constructs joined by Next. Value is the place of the function behind one.
@@ -50627,6 +50629,8 @@ function Set-Referring{
     [ScriptDefinition]$definition=Get-Definition $shell $type
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         [ScriptTypeReference]$held=$definition.Members[$i].ResultReference
+        # What stands on no multiple of eight has none in it. See Set-Packed.
+        if($definition.Places[$i] -lt 0){continue}
         if(Test-Struct $held){$null=Set-Referring $shell $held $marks ($from+$definition.Places[$i]);continue}
         if(Test-Reference $held){$marks[$from+$definition.Places[$i]]=1}
     }
@@ -69933,9 +69937,7 @@ function Read-Standing{
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         [string]$one=$definition.Members[$i].Name
         if($one -cne $name -and $one -cne '.'+$name){continue}
-        [ScriptNode]$member=New-Node 'Member' 0 0
-        $member.Form='Member';$member.Type=$type
-        return Read-PscNativeLong ($place+16L+[long]($definition.Places[$i]*(Get-ItemWidth (Get-Width $member $definition.Members[$i].ResultReference))))
+        return Read-PscNativeLong ($place+16L+(Get-MemberBytes $definition $i))
     }
     return 0L
 }
@@ -70022,6 +70024,16 @@ function Get-MethodAnswer{
     if($yes){return 1L}
     return 0L
 }
+function Get-MemberBytes{
+    # How many bytes a member stands behind the first one of such an object. See Add-MemberPlace.
+    [OutputType([long])]
+    param([ScriptDefinition]$definition,[int]$at)
+    [int]$place=$definition.Places[$at]
+    if($place -lt 0){return [long](-1-$place)}
+    [ScriptNode]$node=New-Node 'Member' 0 0
+    $node.Form='Member';$node.Type=$definition.Type
+    return [long]$place*[long](Get-ItemWidth (Get-Width $node $definition.Members[$at].ResultReference))
+}
 function Get-FieldOffset{
     # How far a member stands behind the first in an object of its class.
     [OutputType([long])]
@@ -70032,9 +70044,7 @@ function Get-FieldOffset{
     [string]$wanted=$member.Class.Fields[$member.At]
     for([int]$i=0;$i -lt $holder.Members.Length;$i++){
         if($holder.Members[$i].Name -cne $wanted){continue}
-        [ScriptNode]$node=New-Node 'Member' 0 0
-        $node.Form='Member';$node.Type=$holder.Type
-        return [long]($holder.Places[$i]*(Get-ItemWidth (Get-Width $node $holder.Members[$i].ResultReference)))
+        return Get-MemberBytes $holder $i
     }
     throw [NotSupportedException]::new($holder.Name+'.'+$wanted+' has no place here.')
 }
@@ -70911,9 +70921,7 @@ function Get-SignatureAnswer{
         [ScriptDefinition]$maybe=Get-Definition $shell (Get-HandledType $shell $a[0])
         [long]$held=0L
         for([int]$i=0;$i -lt $maybe.Members.Length;$i++){
-            [ScriptNode]$part=New-Node 'Member' 0 0
-            $part.Form='Member';$part.Type=$maybe.Type
-            [long]$stands=$a[1]+[long]($maybe.Places[$i]*(Get-ItemWidth (Get-Width $part $maybe.Members[$i].ResultReference)))
+            [long]$stands=$a[1]+(Get-MemberBytes $maybe $i)
             if($maybe.Members[$i].Name -cin 'hasValue','.hasValue'){if(((Read-PscNativeLong $stands) -band 255L) -eq 0L){return 0L}}
             else{$held=New-BoxAt $shell $maybe.Members[$i].ResultReference $stands}
         }
@@ -76610,7 +76618,8 @@ function Get-Repeat{
 }
 function Set-Packed{
     # Where .NET has the members of a structure: each on a multiple of its own size, or where it says itself. Code that sees one
-    # structure as another, or as bytes, relies on that. Values of several members inside one keep whole longs to themselves.
+    # structure as another, or as bytes, relies on that. A value of several members inside stands as one alone does, and keeps
+    # whole longs to itself when it refers to something.
     # Whatever cannot stand so keeps the places it has.
     [OutputType([bool])]
     param([ScriptTaken]$taken)
@@ -76624,13 +76633,19 @@ function Set-Packed{
     [int]$end=0
     [int]$widest=1
     [int]$k=0
+    [bool]$whole=$true
     for([int]$i=0;$i -lt $taken.Type.Fields.Length;$i++){
         if(($taken.Type.Fields[$i].Attributes -band [Reflection.FieldAttributes]::Static) -ne 0){continue}
         if($null -eq $taken.FieldTypes[$i]){return $false}
         [ScriptTypeReference]$type=Get-Under $taken.FieldTypes[$i]
         [int]$size=8
         [int]$step=8
-        if(Test-Struct $type){$size=8*(Get-Longs $type)}else{$size=Get-ItemWidth $type;$step=$size}
+        if(Test-Struct $type){
+            $size=8*(Get-Longs $type)
+            [ScriptDefinition]$inner=Get-Definition $taken.From.Shell $type
+            if($inner.Grain -ne 0){$step=$inner.Grain;$size=Get-RowBytes $type}
+        }
+        else{$size=Get-ItemWidth $type;$step=$size}
         if($step -gt $widest){$widest=$step}
         if($stated){
             $at=(Get-Metadata $taken.From).GetFieldDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($taken.FirstField+$i)).GetOffset()
@@ -76641,7 +76656,11 @@ function Set-Packed{
             }
         }
         else{$at=($at+$step-1)-(($at+$step-1) % $step)}
-        if(($at % $step) -eq 0){$places[$k]=[int]($at/$step)}else{$places[$k]=-1-$at}
+        [int]$unit=$step
+        if(Test-Struct $type){$unit=8}
+        if($unit -eq 8 -and (Test-Reference $type)){$whole=$false}
+        if(Test-Struct $type){if($inner.Grain -eq 0){$whole=$false}}
+        if(($at % $unit) -eq 0){$places[$k]=[int]($at/$unit)}else{$places[$k]=-1-$at}
         $at=$at+$size
         if($at -gt $end){$end=$at}
         $k++
@@ -76650,6 +76669,7 @@ function Set-Packed{
     if($layout.Size -gt $end){$end=$layout.Size}
     $definition.Places=$places
     $definition.Type.Definition.Packed=$true
+    if($whole){$definition.Grain=$widest}
     $definition.Type.Definition.StorageExtent=($end+3) -shr 2
     if(($end -band 7) -ne 0){$definition.Type.Definition.OddBytes=$end}
     $definition.Extent=2*(Get-Longs $definition.Type)
@@ -78551,7 +78571,7 @@ function Add-CilPlace{
         $null=Get-Definition $draft.Shell $held
         $null=Get-Value $draft $node $stack 0 1
         $stack.Count=$stack.Count-1
-        $null=Add-Blank $draft (Get-Longs $held)
+        $null=Add-Blank $draft $held
         return 1
     }
     if($writes){$null=Use-Value $draft $node $stack 2 1 $held}
@@ -79060,11 +79080,28 @@ function Close-Shelf{
     return 0
 }
 function Add-Blank{
-    # Make so many longs of the place in rax zero.
+    # Make a value of this type zero, whose place is in rax, and nothing behind it.
     [OutputType([int])]
-    param([ScriptDraft]$draft,[int]$longs)
+    param([ScriptDraft]$draft,[ScriptTypeReference]$type)
+    [int]$longs=Get-Longs $type
+    [int]$odd=$type.Definition.OddBytes
+    if($odd -ne 0){$longs=$odd -shr 3}
     $null=Add-Step $draft 'xor32' 2 2 0L 0 0
     for([int]$i=0;$i -lt $longs;$i++){$null=Add-Memory $draft 'store64-base' 2 0 (16+8*$i)}
+    if($odd -eq 0){return $longs}
+    [int]$at=8*$longs
+    [int]$size=4
+    while($size -gt 0){
+        if($odd-$at -ge $size){
+            $null=Add-Constant $draft 1 ([long]($at -shr (Get-Shift $size)))
+            [string]$op='store32-element'
+            if($size -eq 2){$op='store16-element'}
+            if($size -eq 1){$op='store8-element'}
+            $null=Add-Step $draft $op 0 2 0L 0 0
+            $at=$at+$size
+        }
+        $size=$size -shr 1
+    }
     return $longs
 }
 function Get-RowBytes{
@@ -80720,9 +80757,7 @@ function Find-Offset{
     [ScriptDefinition]$definition=Get-Definition $shell $type
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         if($definition.Members[$i].Name -cne $name -and $definition.Members[$i].Name -cne '.'+$name){continue}
-        [ScriptNode]$member=New-Node 'Member' 0 0
-        $member.Form='Member';$member.Type=$type
-        return 16+$definition.Places[$i]*(Get-ItemWidth (Get-Width $member $definition.Members[$i].ResultReference))
+        return 16+[int](Get-MemberBytes $definition $i)
     }
     return 0
 }
@@ -81568,7 +81603,7 @@ function Add-CilCall{
         $null=Add-ShelfRoom $draft (Get-Longs $filled)
         $room=$draft.Shelf.Longs-(Get-Longs $filled)
         if($fresh){
-            $null=Add-Blank $draft (Get-Longs $filled)
+            $null=Add-Blank $draft $filled
             $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
         }
         else{$null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$count)}
