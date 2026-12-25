@@ -36,13 +36,13 @@ A kernel is a static method that returns step tables. `[HexagonStep]::FromTables
 |---|---|---:|---:|---:|
 | `RealFft`, inverse | points, 128 to 16,384 | 131 dB at 4,096 points | 106.7 dB, and 93 dB or better in the finished sound | 175,802 for 32 transforms of 4,096 |
 | `RealFft`, forward | points, 128 to 16,384 | 135 dB at 4,096 points | 123.8 dB | 167,634 for 32 transforms of 4,096 |
-| `NormGlu` | blocks of 32 channels | 74.6 dB | 57 to 72 dB over 48 norms | 26 to 35 for 64 outputs |
+| `NormGlu` | blocks of 32 channels; tiles in the record or in r4 | 74.6 dB | 57 to 72 dB over 48 norms | 26 to 35 for 64 outputs |
 | `LayerNorm` | none, sizes in the record | 69.7 dB | 63.9 dB | 34.7 a vector at 384 channels |
 | `SoftmaxRows` | none, sizes in the record | 59.3 dB | 48.2 dB | 33.5 a vector at 1,344 keys |
 | `SoftmaxDown` | none, sizes in the record | 70.1 dB | 66.2 dB | 11.1 a vector at 1,344 keys |
 | `Gelu` | none, size in the record | 85.2 dB over all 65,536 inputs | 68.3 dB | 12.5 a vector |
 | `Transpose` | none, sizes in the record | exact | exact | 6.4 a vector |
-| `ScaleAdd` | none, sizes in the record | 110.6 dB | not measured alone | 12.7 a vector |
+| `ScaleAdd` | tiles in the record or in r4 | 110.6 dB | not measured alone | 12.7 a vector |
 | `GeluScaled` | none, sizes and scale in the record | within 3 steps of 65,536, for steps from 2^-13 to 2^-8 | not measured alone | 14.5 a vector |
 | `SoftmaxDown`, doubled | how many times | 68.4 dB, scores in steps twice as large | not measured alone | 0.3 a vector more |
 
@@ -50,7 +50,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 
 | Kernel | Parameters | Exactness | Packets |
 |---|---|---:|---:|
-| `JoinPlanes`: a matrix step's bytes to 16 bits | with a scale for each lane, or not | exact sum of the three windows | 9.5 a vector, 10.2 with scales |
+| `JoinPlanes`: a matrix step's bytes to 16 bits | with a scale for each lane, or not | exact sum of the three windows | 8.0 a vector, 8.4 with scales |
 | `LiveWeights`: a live tensor as weights, and its sums | none | exact, up to 32,639 | 5.8 a vector |
 | `LiveTables`: the column tables of live weights | none | as the matrix step | 34 for 32 outputs |
 | `ShareNumbers`: `gain / sum` of a softmax as a scale | none | 6 in 100,000 | 630 for 32 outputs |
@@ -70,7 +70,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
-- LLVM 18's V73 assembler accepts every packet, 4,535 in 47 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
+- LLVM 18's V73 assembler accepts every packet, 4,667 in 49 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
 - Packets are from PSC with all four groups of its planner (`HexagonPacketOptions.Groups` = 15) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
 
 ### Tensor order
