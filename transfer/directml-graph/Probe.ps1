@@ -18,26 +18,27 @@ function Try-Form([string]$Name,[uint[]]$Size,[int]$Axis,[scriptblock]$Build,[Co
 }
 $gates=[ordered]@{ 'a sig b (right)'={ param($a,$b) $a*(Sig $b) }; 'b sig b'={ param($a,$b) $b*(Sig $b) }; 'a sig a'={ param($a,$b) $a*(Sig $a) }; 'b sig a'={ param($a,$b) $b*(Sig $a) }; 'a'={ param($a,$b) $a }; 'b'={ param($a,$b) $b }; 'a b'={ param($a,$b) $a*$b }; 'a a'={ param($a,$b) $a*$a }; 'b b'={ param($a,$b) $b*$b }; 'a+b'={ param($a,$b) $a+$b }; 'b+b'={ param($a,$b) 2*$b };'a-b'={ param($a,$b) $a-$b };'b-a'={ param($a,$b) $b-$a };'0'={ param($a,$b) 0 } }
 $s=[uint[]](1,8,6,10)
-Try-Form 'split, both out' $s 1 { param($g,$x) $g.Split($x,2,1) } $gates
-Try-Form 'slice, both out' $s 1 { param($g,$x) $g.Slice($x,1,0,4); $g.Slice($x,1,4,4) } $gates
-Try-Form 'split, a*sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[0],$g.Sigmoid($t[1])) } $gates
-Try-Form 'split, sig(b)*a' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($g.Sigmoid($t[1]),$t[0]) } $gates
-Try-Form 'split, b*sig(a)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[1],$g.Sigmoid($t[0])) } $gates
-Try-Form 'split, a*b' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[0],$t[1]) } $gates
-Try-Form 'split, a+b' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Add($t[0],$t[1]) } $gates
-Try-Form 'split, a-b' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Subtract($t[0],$t[1]) } $gates
-Try-Form 'split, copies, a*sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $a=$g.Permute($t[0],$t[0].Spec.Sizes,$null); $b=$g.Permute($t[1],$t[1].Spec.Sizes,$null); $g.Mul($a,$g.Sigmoid($b)) } $gates
-Try-Form 'split of a sum, a*sig(b)' $s 1 { param($g,$x) $t=$g.Split($g.LinearScale($x,1,0),2,1); $g.Mul($t[0],$g.Sigmoid($t[1])) } $gates
-Try-Form 'split, a*sig(b), and a, b out' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[0],$g.Sigmoid($t[1])); $t[0]; $t[1] } $gates
-Try-Form 'split axis 3, a*sig(b)' ([uint[]](1,1,6,16)) 3 { param($g,$x) $t=$g.Split($x,2,3); $g.Mul($t[0],$g.Sigmoid($t[1])) } $gates
-Try-Form 'split axis 2, a*sig(b)' ([uint[]](1,1,16,6)) 2 { param($g,$x) $t=$g.Split($x,2,2); $g.Mul($t[0],$g.Sigmoid($t[1])) } $gates
-Try-Form 'split big, a*sig(b)' ([uint[]](1,16,64,64)) 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[0],$g.Sigmoid($t[1])) } $gates
-Try-Form 'split, only the second' $s 1 { param($g,$x) $g.Split($x,2,1)[1] } $gates
-Try-Form 'split, sig(b) alone' $s 1 { param($g,$x) $g.Sigmoid($g.Split($x,2,1)[1]) } ([ordered]@{ 'sig b (right)'={ param($a,$b) Sig $b }; 'sig a'={ param($a,$b) Sig $a } })
-Try-Form 'split, sig(a) and sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Sigmoid($t[0]); $g.Sigmoid($t[1]) } ([ordered]@{ 'sig b'={ param($a,$b) Sig $b }; 'sig a'={ param($a,$b) Sig $a } })
-Try-Form 'split, a and sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $t[0]; $g.Sigmoid($t[1]) } ($gates+([ordered]@{ 'sig b'={ param($a,$b) Sig $b }; 'sig a'={ param($a,$b) Sig $a } }))
-Try-Form 'two splits, a from one, b from the other' $s 1 { param($g,$x) $g.Mul($g.Split($x,2,1)[0],$g.Sigmoid($g.Split($x,2,1)[1])) } $gates
-Try-Form 'split order b,a: a first added' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $q=$g.Sigmoid($t[1]); $r=$g.LinearScale($t[0],1,0); $g.Mul($r,$q) } $gates
-Try-Form 'split in 4, parts 0 and 2' $s 1 { param($g,$x) $t=$g.Split($x,4,1); $g.Join([DmlTensorRef[]]@($g.Mul($t[0],$g.Sigmoid($t[2])),$g.Mul($t[1],$g.Sigmoid($t[3]))),1) } $gates
-Try-Form 'split with strides said, a*sig(b)' $s 1 { param($g,$x) $o=[uint[]](1,4,6,10); $st=[DmlGraph]::Packed($o); $p=$g.Ctx.Arena.Alloc(32); $specs=[DmlTensorSpec[]]@(0,1 | ForEach-Object { $q=[DmlGraph]::MakeSpec(1,0,$o,$st); $g.WriteTensorDescAt([IntPtr]::Add($p,16*$_),$q); $q }); $d=$g.Ctx.Arena.Alloc(32); [NativeArena]::WP($d,0,$g.AllocTensorDesc($x.Spec)); [NativeArena]::W32($d,8,2); [NativeArena]::WP($d,16,$p); [NativeArena]::W32($d,24,1); $t=$g.AddNode(62,$d,[DmlTensorRef[]]@($x),$specs); $g.Mul($t[0],$g.Sigmoid($t[1])) } $gates
-Try-Form 'slice, a*sig(b)' $s 1 { param($g,$x) $g.Mul($g.Slice($x,1,0,4),$g.Sigmoid($g.Slice($x,1,4,4))) } $gates
+function Erf($X){ $z=[Math]::Abs($X); $t=1/(1+0.3275911*$z); $e=1-((((1.061405429*$t-1.453152027)*$t+1.421413741)*$t-0.284496736)*$t+0.254829592)*$t*[Math]::Exp(-$z*$z); $X -lt 0 ? -$e : $e }
+function Gel($v){ $v*0.5*(1+(Erf ($v/[Math]::Sqrt(2)))) }
+function Four($f){ [ordered]@{ 'a f(b) (right)'={ param($a,$b) $a*(& $f $b) }.GetNewClosure(); 'b f(b)'={ param($a,$b) $b*(& $f $b) }.GetNewClosure(); 'a f(a)'={ param($a,$b) $a*(& $f $a) }.GetNewClosure() } }
+$one=@{}
+$rules=[ordered]@{
+  'sigmoid'=@{ G={ param($g,$t) $g.Sigmoid($t) }; F={ param($v) 1/(1+[Math]::Exp(-$v)) } }
+  'tanh'=@{ G={ param($g,$t) $g.Tanh($t) }; F={ param($v) [Math]::Tanh($v) } }
+  'relu'=@{ G={ param($g,$t) $g.Relu($t) }; F={ param($v) [Math]::Max(0.0,$v) } }
+  'line 2b+1'=@{ G={ param($g,$t) $g.LinearScale($t,2,1) }; F={ param($v) 2*$v+1 } }
+  'root of b+3'=@{ G={ param($g,$t) $g.SquareRoot($t,1,3) }; F={ param($v) [Math]::Sqrt($v+3) } }
+  'sigmoid of 1.7b'=@{ G={ param($g,$t) $g.Sigmoid($g.LinearScale($t,1.7,0)) }; F={ param($v) 1/(1+[Math]::Exp(-1.7*$v)) } }
+  'gelu as erf'=@{ G={ param($g,$t) $g.Gelu($t) }; F={ param($v) $z=[Math]::Abs($v)/[Math]::Sqrt(2); $q=1/(1+0.3275911*$z); $e=1-((((1.061405429*$q-1.453152027)*$q+1.421413741)*$q-0.284496736)*$q+0.254829592)*$q*[Math]::Exp(-$z*$z); $v*0.5*(1+($v -lt 0 ? -$e : $e)) } }
+  'gelu own operator'=@{ G={ param($g,$t) $g.Call('ACTIVATION_GELU',[DmlTensorRef[]]@($t),[uint[][]]@(,$t.Spec.Sizes),@{})[0] }; F={ param($v) $z=[Math]::Abs($v)/[Math]::Sqrt(2); $q=1/(1+0.3275911*$z); $e=1-((((1.061405429*$q-1.453152027)*$q+1.421413741)*$q-0.284496736)*$q+0.254829592)*$q*[Math]::Exp(-$z*$z); $v*0.5*(1+($v -lt 0 ? -$e : $e)) } }
+}
+$s=[uint[]](1,8,6,10)
+foreach($r in $rules.Keys){ $q=$rules[$r]
+  Try-Form "a times $r, by split" $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[0],(& $q.G $g $t[1])) } (Four $q.F)
+  Try-Form "a times $r, by slice" $s 1 { param($g,$x) $g.Mul($g.Slice($x,1,0,4),(& $q.G $g $g.Slice($x,1,4,4))) } (Four $q.F) }
+$q=$rules['sigmoid']
+Try-Form 'split, promised alignment 0' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $m=$g.Mul($t[0],$g.Sigmoid($t[1])); foreach($n in $g.Nodes){ $fields=$g.Map.Fields[[int]$n.OpType]; foreach($f in $fields){ if($f.Kind -eq 'Tensor'){ $td=[NativeArena]::RP($n.OpDescPtr,$f.Offset); if($td -ne [IntPtr]::Zero){ [NativeArena]::W32([NativeArena]::RP($td,8),40,0) } }elseif($f.Kind -eq 'Tensors'){ $b=[NativeArena]::RP($n.OpDescPtr,$f.Offset); 0,1 | ForEach-Object { [NativeArena]::W32([NativeArena]::RP($b,16*$_+8),40,0) } } } }; $m } (Four $q.F)
+Try-Form 'split, driver kernels off' $s 1 { param($g,$x) $g.ExecutionFlags=2; $t=$g.Split($x,2,1); $g.Mul($t[0],$g.Sigmoid($t[1])) } (Four $q.F)
+Try-Form 'split, sum in place of product: a+sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Add($t[0],$g.Sigmoid($t[1])) } ([ordered]@{ 'a+sig b (right)'={ param($a,$b) $a+1/(1+[Math]::Exp(-$b)) }; 'b+sig b'={ param($a,$b) $b+1/(1+[Math]::Exp(-$b)) } })
+Try-Form 'split, copy of a only, a*sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($g.Permute($t[0],$t[0].Spec.Sizes,$null),$g.Sigmoid($t[1])) } (Four $q.F)
+Try-Form 'unequal halves: 3 and 5 channels cut to 3' ([uint[]](1,6,6,10)) 1 { param($g,$x) $o=[uint[][]]@([uint[]](1,3,6,10),[uint[]](1,1,6,10),[uint[]](1,2,6,10)); $t=$g.Call('SPLIT',[DmlTensorRef[]]@($x),$o,@{Axis=1}); $g.Mul($t[0],$g.Sigmoid($g.Join([DmlTensorRef[]]@($t[1],$t[2]),1))) } (Four $q.F)
