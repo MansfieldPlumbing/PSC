@@ -86,7 +86,7 @@ $has=Get-Command $Qemu -CommandType Application -ErrorAction Ignore; $has=[bool]
 if(!$has){
     foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::GeluScaled('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
         [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),
-        [NormKernels]::Moments('k',2),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'))){ $null=Get-Code $steps }
+        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'))){ $null=Get-Code $steps }
     Write-Warning "$Qemu is not here. Every kernel makes legal words, but whether they are right was NOT checked."; exit 2
 }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
@@ -190,10 +190,17 @@ $bins=[int[]]::new(2*24*64);for([int]$n=0;$n -lt $bins.Length;$n++){ $bins[$n]=$
 $y=ConvertFrom-Tiles $run.Data[2] 128 64;for([int]$l=0;$l -lt 4;$l++){ for([int]$n=0;$n -lt 8;$n++){ foreach($c in 0,1){ foreach($i in 0,1){ for([int]$f=0;$f -lt 32;$f++){ $worst=[Math]::Max($worst,[Math]::Abs($y[(32*$l+$f),(4*$n+2*$c+$i)]-$bins[1536*$c+64*(4*$l+$n)+32*$i+$f]*$gain)) } } } } };Write-Worst 'spectrum lines to tiles' $worst 0.6 $run 64 'vector'
 $small=New-Rows 64 32 30000;$run=Invoke-Kernel ([LayoutKernels]::LinesOut('lines',12)) @((ConvertTo-Tiles $small),[byte[]]::new(3072),(New-Bytes 128 @(@(0,(20000*65537)),@(4,9),@(8,(256+512*77)))),(New-Bytes 128 @(,@(0,256))));$got=Get-Ints $run.Data[1];[double]$worst=0
 for([int]$s=0;$s -lt 24;$s++){ for([int]$f=0;$f -lt 32;$f++){ $worst=[Math]::Max($worst,[Math]::Abs($got[32*$s+$f]-($small[$f,$s]*20000/512+77))) } };Write-Worst 'a tile to spectra' $worst 0.51 $run 24 'vector'
+$some=Invoke-Kernel ([LayoutKernels]::LinesOut('some',4,8)) @((ConvertTo-Tiles $small),[byte[]]::new(1024),(New-Bytes 128 @(@(0,(20000*65537)),@(4,9),@(8,(256+512*77)))),(New-Bytes 128 @(,@(0,256))));$part=Get-Ints $some.Data[1];[double]$worst=0
+for([int]$n=0;$n -lt 256;$n++){ $worst=[Math]::Max($worst,[Math]::Abs($part[$n]-$got[512+$n])) };Write-Worst 'a tile to spectra, signals 8 to 11 only' $worst 0 $some 8 'vector'
 foreach($signals in 8,4){ $run=Invoke-Kernel ([LayoutKernels]::PhasesOut('phases',$signals)) @((ConvertTo-Tiles $small),[byte[]]::new(1024*$signals),(New-Bytes 128 @(@(0,(20000*65537)),@(4,3),@(8,(4+8*77)))),(New-Bytes 128 @(@(0,2),@(4,2048),@(8,1024))));$got=Get-Ints $run.Data[1];[double]$worst=0
     for([int]$s=0;$s -lt $signals;$s++){ for([int]$n=0;$n -lt 256;$n++){ $worst=[Math]::Max($worst,[Math]::Abs($got[256*$s+$n]-($small[($n -shr 2),(4*$s+($n -band 3))]*20000/8+77))) } };Write-Worst "four phases to sound, $signals signals" $worst 0 $run ($signals*8) 'vector' }
 $in=[int[]]::new(1024);for([int]$n=0;$n -lt 1024;$n++){ $in[$n]=$random.Next(-3000000,3000000) };$run=Invoke-Kernel ([LayoutKernels]::Pcm('pcm')) @((Get-Bytes $in),(New-Bytes 128 @(@(0,4),@(4,6),@(8,2048),@(12,2048))),[byte[]]::new(512)) @(@(0,0),@(0,1024),@(1,0),@(2,0));$got=[int16[]]::new(256);[Buffer]::BlockCopy($run.Data[2],0,$got,0,512);[double]$worst=0
 for([int]$n=0;$n -lt 128;$n++){ foreach($c in 0,1){ $worst=[Math]::Max($worst,[Math]::Abs($got[2*$n+$c]-[Math]::Clamp(($in[256*$c+$n]+$in[512+256*$c+$n+2])/64.0,-32768.0,32767.0))) } };Write-Worst 'two branches to stereo PCM' $worst 0.51 $run 4 '64 numbers'
+}
+# --- The largest value of each of three lines, a tile of two blocks each. The largest stands anywhere, and one line's is -32,768.
+& {
+$x=New-Rows 96 64 9000;foreach($p in @(5,40,-20011),@(37,3,31003),@(95,63,-32768)){ $x[$p[0],$p[1]]=$p[2] };$run=Invoke-Kernel ([NormKernels]::LinePeaks('peaks')) @((ConvertTo-Tiles $x),[byte[]]::new(384),(New-Bytes 128 @(@(0,3),@(4,2))));$got=[int16[]]::new(192);[Buffer]::BlockCopy($run.Data[1],0,$got,0,384);[double]$worst=0
+for([int]$n=0;$n -lt 192;$n++){ $worst=[Math]::Max($worst,[Math]::Abs($got[$n]-@(20011,31003,32767)[[Math]::Floor($n/64)])) };Write-Worst 'largest value of a line' $worst 0 $run 96 'vector'
 }
 # --- A norm over all rows and channels: its sums, its numbers, and the way back. 96 rows of 64 channels, of which channels 4 to 19 of each 32 count.
 & {

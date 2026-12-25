@@ -61,6 +61,15 @@ class NormKernels {
         $k.R3('vadd-w',4,4,24); $k.R3('vasr-w',4,4,4); $k.R3('vshuffe-h',4,4,4); $k.R3('vsub-w',5,5,6); $k.R3('vadd-w',5,5,23); $k.Store('vstore',4,1,0); $k.Store('vstore',5,12,0)
         $k.I('addi',3,3,384); $k.R3('add',1,1,15); $k.R3('add',12,12,15); $k.Op('endloop0'); $k.Leave(); return $k.Steps.ToArray()
     }
+    # The largest value of each line, whatever its sign, to choose the line's step from while the program runs. A line is some tiles, blank rows included.
+    # r0 = tiles, r1 = where to, a vector for each line with the answer in every 16-bit lane, r2 = record: 0 lines, 4 tile blocks in a line (tiles x blocks)
+    static [hashtable[]] LinePeaks([string]$Name){
+        $k=[StepList]::new($Name); $k.Load('load',8,2,0); $k.Load('load',9,2,4); $k.I('asl-i',9,9,3); foreach($n in 0..5){ $k.Imm(2+$n,2 -shl $n) }; $k.Imm(10,0x80008000L); $k.R2('vsplat',31,10)
+        $k.Loop(1,8,'line'); $k.R3('vxor',0,0,0); $k.R3('vxor',1,1,1); $k.Loop(0,9,'pair')
+        foreach($q in 0,1){ $k.Load('vload',2+$q,0,128*$q); $k.R3('vxor',2+$q,2+$q,31); $k.R2('vabs-h-sat',2+$q,2+$q); $k.R3('vmax-h',$q,$q,2+$q) }; $k.I('addi',0,0,256); $k.Op('endloop0')
+        $k.R3('vmax-h',0,0,1); foreach($r in 2..7){ $k.Align(1,0,0,$r); $k.R3('vmax-h',0,0,1) }     # each lane sees 1, 2, 4 .. 32 lanes further round
+        $k.Store('vstore',0,1,0); $k.I('addi',1,1,128); $k.Op('endloop1'); $k.Op('return'); return $k.Steps.ToArray()
+    }
     # The way back from a norm: y = x sigma + mean, x in 16 bits, as a gain under 2^15 and a shift that all numbers share.
     # r0 = the record where NormNumbers left mean and 1 / sigma, r1 = where to: 0 gain (twice, int16), 4 shift, 8 offset with half of the shift's unit
     # r2 = record: 0 steps of the result in one of x for sigma = 1, 4 steps of the result in one of the mean (floats)

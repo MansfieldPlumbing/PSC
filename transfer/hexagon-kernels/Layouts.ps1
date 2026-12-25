@@ -116,12 +116,15 @@ class LayoutKernels {
     # ---- Sound out ----
     # One line's tile back to spectra: lanes 2 s and 2 s + 1 are real and imaginary part of signal s. r0 = tile, r1 = signal 0's bin, r2 = BackNumbers' answer,
     # r3 = record: 0 bytes from a signal to the next, 4 signals, 16 at most
-    static [hashtable[]] LinesOut([string]$Name,[int]$Signals){
+    # First: the first of them, where memory holds only some of the signals at a time.
+    static [hashtable[]] LinesOut([string]$Name,[int]$Signals){ return [LayoutKernels]::LinesOut($Name,$Signals,0) }
+    static [hashtable[]] LinesOut([string]$Name,[int]$Signals,[int]$First){
+        if($Signals -lt 1 -or $First -lt 0 -or $First+$Signals -gt 16){ throw [ArgumentOutOfRangeException]::new('First') }
         $k=[StepList]::new($Name); [LayoutKernels]::TurnConstants($k); $k.Imm(8,0x80008000L); $k.R2('vsplat',31,8); $k.I('addi',9,0,1024)
         foreach($v in 0..15){ $k.Load('vload',$v,$v -lt 8 ? 0 : 9,128*($v -band 7)); $k.R3('vxor',$v,$v,31) }
         [LayoutKernels]::Rounds($k)
         $k.Load('load',10,2,0); $k.Load('load',11,2,4); $k.Load('load',12,2,8); $k.Load('load',13,3,0); $k.R2('vsplat',30,10); $k.R2('vsplat',29,12)
-        foreach($v in 0..($Signals-1)){ $k.Align(17,$v,$v,5); $k.Shuffle(18,17,$v,6); $k.R3('vmpy-ww-h-h',20,18,30); foreach($w in 20,21){ $k.R3('vadd-w',$w,$w,29); $k.R3('vasr-w',$w,$w,11) }
+        foreach($v in $First..($First+$Signals-1)){ $k.Align(17,$v,$v,5); $k.Shuffle(18,17,$v,6); $k.R3('vmpy-ww-h-h',20,18,30); foreach($w in 20,21){ $k.R3('vadd-w',$w,$w,29); $k.R3('vasr-w',$w,$w,11) }
             $k.Store('vstore',20,1,0); $k.Store('vstore',21,1,128); $k.R3('add',1,1,13) }
         $k.Op('return'); return $k.Steps.ToArray()
     }
