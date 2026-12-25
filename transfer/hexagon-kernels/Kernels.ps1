@@ -386,6 +386,30 @@ class VectorKernels {
         $k.I('addi',0,0,256); $k.I('addi',1,1,256); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
 
+    # ---- Mish for values of any size ----
+    #   mish(x) = x tanh(ln(1 + e^x)) = max(x, 0) - |x| r, with an r for each sign from a table
+    # r0 = x, r1 = y in the same steps (may be r0), r2 = record: 0 blocks of 2,048 bytes; 4 and 8 places up and down that take |x| to 1,024 = 1; 12 the largest |x| that
+    # this may be done to; at 128 MishTable. Below -8 the answer is 0.
+    static [byte[]] MishTable(){
+        $bytes=[byte[]]::new(512)                                                                  # 64 straight pieces over 0 .. 8 for x above 0, 64 for x below: values, then rises, Q15
+        $part={ param([double]$a,[int]$below) [double]$e=[Math]::Tanh([Math]::Log(1+[Math]::Exp($below ? -$a : $a))); if($a -ge 8){ 0.0 }elseif($below){ $e }else{ 1-$e } }
+        for([int]$n=0;$n -lt 128;$n++){ [int]$m=$n -band 63; [int]$below=$n -shr 6; [double]$y0=& $part ($m/8.0) $below; [double]$y1=& $part (($m+1)/8.0) $below; [double]$mid=(& $part (($m+0.5)/8.0) $below)-($y0+$y1)/2
+            [int]$at=128*$below+($m -lt 32 ? 4*$m : 4*($m-32)+2); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y0+$mid/2))).CopyTo($bytes,$at); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y1-$y0))).CopyTo($bytes,256+$at) }
+        return $bytes
+    }
+    static [hashtable[]] Mish([string]$Name){
+        $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',6,2,12); $k.R2('vsplat-h',30,6); $k.Imm(6,127); $k.R2('vsplat-h',29,6); $k.Load('load',11,2,4); $k.Load('load',12,2,8)
+        foreach($v in 0..3){ $k.Load('vload',25+$v,2,128+128*$v) }; $k.R3('vxor',24,24,24); $k.Imm(6,64); $k.R2('vsplat-h',23,6); $k.Load('load',3,2,0); $k.I('asl-i',3,3,3)
+        $k.I('addi',13,0,0); $k.I('addi',14,1,0); $k.I('addi',15,3,0); foreach($n in 0..7){ $k.Imm($n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Imm(10,15); $k.Loop(0,15,'two')
+        foreach($q in 0,1){ $k.Load('vload',$q,13,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',12+$q,$q); $k.R3('vmin-h',2+$q,12+$q,30); $k.R3('vasl-h',2+$q,2+$q,11); $k.R3('vasr-h',2+$q,2+$q,12)
+            $k.R3('vasr-h',4+$q,2+$q,8); $k.R3('vasr-h',6+$q,$q,10); $k.R3('vand',6+$q,6+$q,23); $k.R3('vor',4+$q,4+$q,6+$q); $k.R3('vand',2+$q,2+$q,29); $k.R3('vasl-h',2+$q,2+$q,9) }
+        $k.R3('vshuffe-b',4,5,4)
+        foreach($n in 0..7){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,25+($n -shr 2),$n); $k.Look($op,10,4,27+($n -shr 2),$n) }
+        foreach($q in 0,1){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,12+$q)
+            $k.R3('vmax-h',$q,$q,24); $k.R3('vsub-h',$q,$q,2+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,14,128*$q) }
+        $k.I('addi',13,13,256); $k.I('addi',14,14,256); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
+    }
+
     # ---- Scale and add ----
     #   y = (x gain + other its gain + offset) >> shift for each channel, saturated: a layer scale with its residual, or a norm's last step
     # r0 = x, r1 = the other, r2 = record: 0 tiles, 4 blocks, 8 shift; 128 + 512 b: gain, the other's gain (int16, each channel twice, magnitudes
