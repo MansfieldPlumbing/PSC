@@ -12,7 +12,7 @@ foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
     if(!(Test-Path -LiteralPath "$folder/$faculty.dll")){ $null=New-Item -ItemType Directory -Force -Path $folder; $null=& (Get-Process -Id $PID).Path -NoProfile -File $Psc -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder; if($LASTEXITCODE){ throw "PSC did not build $faculty." } }
     $library=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
 }
-foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Rows'){ . (Join-Path $PSScriptRoot "$part.ps1") }
+foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows'){ . (Join-Path $PSScriptRoot "$part.ps1") }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
 # Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps. Rows.ps1 also asks for 16, products of bytes.
@@ -316,6 +316,33 @@ $alone=Invoke-Program $line $given;$run=Invoke-Program $plan $given;[int]$differ
 Write-Worst 'calls that ran before what they need' $wrong 0 $alone 400 'call';Write-Worst 'a program of six threads' $differ 0 $alone 400 'call'
 if($same -gt 24576){ $script:failed++;'FAIL the program changed too little to tell' }
 '     {0} calls, {1} waits; {2:0.0} times as fast as one thread by the costs' -f $calls.Length,$plan.Waits,(($calls|Measure-Object Cost -Sum).Sum/[Linq.Enumerable]::Max($plan.End))
+}
+# --- A small network through the builder: 64 channels by 50 rows, a convolution with kernel 3 at distance 5, Snake, a sum, leaky ReLU and a transposed convolution of stride 3 to 40 channels.
+# The calls run in the order that the plan starts them, which is not the order they were written in, each kernel in QEMU and the matrix steps in the stand-in.
+& {
+[int]$rows=50;$draw={ param([int]$n,[double]$size) $v=[double[]]::new($n);for([int]$k=0;$k -lt $n;$k++){ $v[$k]=$size*(Get-Normal) };,$v };$weights={ param([int]$k,[int]$in,[int]$out,[double]$size) $w=[double[,,]]::new($k,$in,$out);for([int]$a=0;$a -lt $k;$a++){ for([int]$i=0;$i -lt $in;$i++){ for([int]$o=0;$o -lt $out;$o++){ $w[$a,$i,$o]=$size*(Get-Normal) } } };,$w }
+$convolve={ param([double[,]]$x,[double[,,]]$w,[double[]]$bias,[int]$first,[int]$shift) [int]$n=$x.GetLength(0);[int]$out=$w.GetLength(2);$y=[double[,]]::new($n,$out);for([int]$r=0;$r -lt $n;$r++){ for([int]$o=0;$o -lt $out;$o++){ [double]$e=$bias[$o];for([int]$k=0;$k -lt $w.GetLength(0);$k++){ [int]$from=$r+$first+$k*$shift;if($from -ge 0 -and $from -lt $n){ for([int]$i=0;$i -lt $w.GetLength(1);$i++){ $e+=$x[$from,$i]*$w[$k,$i,$o] } } };$y[$r,$o]=$e } };,$y }
+$steps={ param([double[,]]$x) $s=[double[]]::new($x.GetLength(1));for([int]$c=0;$c -lt $s.Length;$c++){ [double]$top=0;for([int]$r=0;$r -lt $x.GetLength(0);$r++){ $top=[Math]::Max($top,[Math]::Abs($x[$r,$c])) };$s[$c]=1.2*$top/32767 };,$s }
+$x=[double[,]]::new($rows,64);for([int]$r=0;$r -lt $rows;$r++){ for([int]$c=0;$c -lt 64;$c++){ $x[$r,$c]=0.3*(Get-Normal) } };$w=& $weights 3 64 64 0.1;$bias=& $draw 64 0.05;$a=& $draw 64 1;for([int]$c=0;$c -lt 64;$c++){ if([Math]::Abs($a[$c]) -lt 0.05){ $a[$c]=0.05 } };$up=& $weights 6 64 40 0.05;$bias2=& $draw 40 0.02
+$y=& $convolve $x $w $bias -5 5;$z=[double[,]]::new($rows,64);$sum=[double[,]]::new($rows,64);$leaky=[double[,]]::new($rows,64);for([int]$r=0;$r -lt $rows;$r++){ for([int]$c=0;$c -lt 64;$c++){ $z[$r,$c]=$y[$r,$c]+[Math]::Pow([Math]::Sin($a[$c]*$y[$r,$c]),2)/$a[$c];$sum[$r,$c]=$z[$r,$c]+$x[$r,$c];$leaky[$r,$c]=[Math]::Max($sum[$r,$c],0.1*$sum[$r,$c]) } }
+$wide=[double[,]]::new(3*$rows,40);$phases=@(foreach($p in 0..2){ $one=[double[,,]]::new(2,64,40);foreach($t in 0,1){ for([int]$i=0;$i -lt 64;$i++){ for([int]$o=0;$o -lt 40;$o++){ $one[$t,$i,$o]=$up[(3*(1-$t)+$p),$i,$o] } } };$part=& $convolve $leaky $one $bias2 -1 1;for([int]$r=0;$r -lt $rows;$r++){ for([int]$o=0;$o -lt 40;$o++){ $wide[(3*$r+$p),$o]=$part[$r,$o] } };,$one })
+$sx=& $steps $x;$sy=& $steps $y;$sz=& $steps $z;$ss=& $steps $sum;$sw=& $steps $wide;$ratio={ param([double[]]$p,[double[]]$q) $g=[double[]]::new($p.Length);for([int]$c=0;$c -lt $g.Length;$c++){ $g[$c]=$p[$c]/$q[$c] };,$g }
+$padded=[double[,]]::new(128,64);for([int]$r=0;$r -lt $rows;$r++){ for([int]$c=0;$c -lt 64;$c++){ $padded[(32+$r),$c]=$x[$r,$c]/$sx[$c] } }
+$b=[ProgramBuilder]::new($library,1MB,163840,12,2);[long]$given=$b.Give((ConvertTo-Tiles $padded));[long]$far=$b.KeepTensor(2,2);[long]$mark=$b.Mark();[long]$near=$b.Take(16384)+4096;$b.Copy($given,($near-4096),16384);[long]$t1=$b.Tensor(2,2,$true)
+$b.Convolution('first',$near,2,$w,$bias,-5,5,$sx,$sy,$t1);$b.Blank($t1,$rows,2,2);$sz=$b.Snake($t1,$t1,2,$a,$sy,$sz);$b.Add($t1,$near,$t1,2,(& $ratio $sz $ss),(& $ratio $sx $ss));$b.LeakyRelu($t1,$t1,4,0.1);$b.Blank($t1,$rows,2,2);$b.Copy($t1,$far,8192);$b.Back($mark)
+[long]$near=$b.Take(16384)+4096;$b.Copy(($far-4096),($near-4096),16384);[long]$apart=$b.Tensor(6,2,$false);[long]$joined=$b.Tensor(6,2,$false);foreach($p in 0..2){ $b.Convolution("up $p",$near,2,$phases[$p],$bias2,-1,1,$ss,$sw,($apart+8192*$p)) };$b.JoinRows($apart,$joined,3,2,2);$b.CopyRow($joined,4,2,2);[long]$answer=$b.Keep(24576);$b.Copy($joined,$answer,24576);$b.ReleaseTensor($far,2)
+for([int]$o=0;$o -lt 40;$o++){ $wide[2,$o]=$wide[4,$o] };$plan=[ProgramPlan]::Create($b.Calls.ToArray(),4,100)
+[long[]]$base=0,2048,0,0,0;$base[2]=($base[1]+$b.Given.Length+2047) -band -2048;$base[3]=($base[2]+$b.Room+2047) -band -2048;$base[4]=$base[3]+$b.Fast;$memory=[byte[]]::new($base[4]+$b.Records.Length);$random.NextBytes($memory);$b.Given.ToArray().CopyTo($memory,$base[1]);$b.Records.ToArray().CopyTo($memory,$base[4]);$unit=[MatrixUnit]::new($memory);[int]$spent=0
+foreach($i in (0..($plan.Calls.Length-1)|Sort-Object{ $plan.Start[$_] },{ -$_ })){ $call=$plan.Calls[$i];$at=[long[]]@(for([int]$q=0;$q -lt $call.Values.Length;$q++){ $base[$call.Memories[$q]]+$call.Values[$q] });$made=$b.Routines[$call.Routine]
+    if($call.Unit -eq 'Copy'){ [Buffer]::BlockCopy($memory,$at[1],$memory,$at[0],$at[2]) }elseif($call.Unit -eq 'Matrix'){ $unit.Call($catalog,$matrix::Build($catalog,'step',$made),$at) }
+    else{ $run=Invoke-Kernel $made @(,$memory) @(for([int]$q=0;$q -lt $at.Length;$q++){ if($call.Memories[$q]){ ,@(0,$at[$q]) }else{ $at[$q] } });$run.Data[0].CopyTo($memory,0);$spent+=$run.Packets } }
+$got=ConvertFrom-Tiles $memory[($base[2]+($answer -band 0xFFFFFFFFFFL))..($base[2]+($answer -band 0xFFFFFFFFFFL)+24575)] (3*$rows) 40;[double]$signal=0;[double]$noise=0;for([int]$r=0;$r -lt 3*$rows;$r++){ for([int]$o=0;$o -lt 40;$o++){ $signal+=$wide[$r,$o]*$wide[$r,$o];$noise+=[Math]::Pow($got[$r,$o]*$sw[$o]-$wide[$r,$o],2) } }
+Write-Result 'a small network, built as a program' $signal $noise 60 ([pscustomobject]@{Packets=$spent;Instructions=0}) 1 'network'
+'     {0} calls, {1:0} KB of tensors in fast memory, {2:0} packets expected' -f $plan.Calls.Length,($b.FastUsed/1024),$b.Packets
+# Pages of fast memory: a tensor that would lie across two is moved, and a matrix step that would read across is refused, also where only the tile past the end is over
+$b=[ProgramBuilder]::new($library,1MB,163840,12,2);$b.Page=65536;$null=$b.Take(61440);[long]$place=$b.Take(16384);[int]$moved=($place -band 0xFFFFFFFFFFL) -eq 65536;[int]$refused=0;[int]$passed=0
+foreach($from in 53248,57344,61440){ try{ $b.Convolution("at $from",(3*[ProgramBuilder]::Memory+$from),2,$phases[0],$bias2,0,1,$ss,$sw,$place);$passed++ }catch{ if("$_" -like '*across a page*'){ $refused++ }else{ throw } } }
+if(!$moved -or $refused -ne 2 -or $passed -ne 1){ $script:failed++;"FAIL pages of fast memory: moved $moved, refused $refused of 2" }else{ 'PASS pages of fast memory: a tensor moved whole into the next, 2 matrix steps across refused' }
 }
 # --- One row at a time, for a language model's tokens. The records hold addresses, so the tests put them there.
 & {
