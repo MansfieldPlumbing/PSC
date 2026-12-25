@@ -46260,6 +46260,17 @@ function Read-Primary{
             if($maybe){$node=New-Maybe $reader $node}
             continue
         }
+        if($null -eq $reader.Program -and $reader.Form[$at] -eq 1058 -and $reader.Form[$at+1] -eq 4 -and $reader.From[$at] -eq $reader.From[$at-1]+$reader.Size[$at-1]){
+            # The type in front is a value of its own.
+            [ScriptNode]$through=New-Node 'Through' $node.From 0
+            $through.First=$node
+            $reader.At=$at+1
+            $through.Name=Get-Word $reader
+            $reader.At=$at+2
+            if($reader.Form[$at+2] -eq 40 -and $reader.From[$at+2] -eq $reader.From[$at+1]+$reader.Size[$at+1]){$through.Value=1L;$through.Second=Read-Given $reader}
+            $node=Complete-Node $reader $through
+            continue
+        }
         if($reader.Form[$at] -ne 46 -or $reader.From[$at] -ne $reader.From[$at-1]+$reader.Size[$at-1]){break}
         if($reader.Form[$at+1] -eq 46 -and $reader.From[$at+1] -eq $reader.From[$at]+1){break}
         $reader.At=$at+1
@@ -54365,6 +54376,11 @@ function Add-Site{
     $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $kept
     $null=Add-Kind $draft
     if($named -ne 0){$null=Add-Step $draft 'jmp' 0 0 0L 5 $slow}
+    if(Test-Front $work 'Through'){
+        # The object of a type is the only one, so where it stands says which type that is.
+        if($work.Length -gt 7){$site.Way=1}
+        $null=Add-Step $draft 'load64-stack' 2 2 0L 2 $kept
+    }
     if($work -ceq 'Run'){
         # Blocks are all of one class. Which one it is says its number.
         $null=Add-Constant $draft 1 $shell.BlockKind
@@ -54417,6 +54433,46 @@ function Add-Thrown{
     $raise.First=New-Held $draft $node (New-Type ([ScriptTypeReferenceKind]::Text))
     $null=Add-Throw $draft $raise
     return Add-Step $draft 'label' 0 0 0L 4 $fine
+}
+function Add-Through{
+    # $type::Member and $type::Method(values): the type is known only while this runs.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    [ScriptTypeReference]$object=New-ClrType 'object'
+    if(-not $draft.Shell.Core){return Set-DraftFault $draft $node 'A type in a variable needs the core library of .NET.'}
+    [int]$base=$draft.Depth
+    $null=Convert-Kind $draft $node (Add-Expression $draft $node.First) $object ''
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Settle $draft
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+    [int]$kept=Keep-Value $draft
+    [ScriptNode]$first=$null
+    [ScriptNode]$last=$null
+    [ScriptNode]$value=$node.Second
+    while($null -ne $value){
+        [ScriptTypeReference]$given=Add-Expression $draft $value.First
+        if($draft.Fault.Length -ne 0){return $null}
+        $last=New-Argument $last (New-Held $draft $value.First $given)
+        if($null -eq $first){$first=$last}
+        $value=$value.Next
+    }
+    [int]$fails=Add-Exit $draft 24 $node
+    # A type without such a member has nothing there, as anywhere in PowerShell.
+    [int]$none=$fails
+    if($node.Value -eq 0L){$none=New-Label $draft}
+    [string]$work='Through'
+    if($node.Value -ne 0L){$work='Through()'}
+    $null=Add-Site $draft $node $kept $work $node.Name $first $fails $none
+    if($node.Value -eq 0L){
+        [int]$done=New-Label $draft
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $none
+        $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    }
+    $draft.Depth=$base
+    return $object
 }
 function Add-Far{
     # A member or a method of [object], whose class is known only while this runs. $values are the kept values of a method, or
@@ -60689,6 +60745,7 @@ function Add-Expression{
         return Add-Block $draft $node
     }
     if($kind -ceq 'Run'){return Add-Run $draft $node}
+    if($kind -ceq 'Through'){return Add-Through $draft $node}
     if($kind -ceq 'Text'){$null=Add-Literal $draft $node $node.Name;return New-Type ([ScriptTypeReferenceKind]::Text)}
     if($kind -ceq 'Member' -and $null -ne $draft.Shell.Boxes -and $draft.Shell.Core -and $node.Name -eq 'PSObject'){
         # What PowerShell knows about any object.
@@ -75001,6 +75058,83 @@ function Add-RunCode{
     }
     return 0L-(Get-TextPlace $shell $draft.Fault)
 }
+function Get-ThroughCode{
+    # The code of a site for this type: [Math], when $type::Max(1,2) asks through a variable. What is no type asks its own class.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[ScriptSite]$site,[long]$object)
+    [ScriptTypeReference]$type=$null
+    [long]$key=$object
+    if([ScriptLoose]::TypesThere.ContainsKey($object)){$type=Get-HandledType $shell $object}
+    else{
+        [long]$word=(Read-Word $shell $object) -shr 32
+        $key=-2L-$word
+        if(($word -band 255L) -eq 1L -and $shell.Boxes[[int]($word -shr 8)] -eq 0L){$type=$shell.Definitions[[int]($word -shr 8)].Type}else{$type=Get-ThingType $shell $object}
+    }
+    for([int]$i=0;$i -lt $site.Count;$i++){
+        if($site.Known[$i] -eq $key){
+            $site.Last[0]=$key;$site.Last[1]=$site.Codes[$i]
+            return $site.Codes[$i]
+        }
+    }
+    [int]$count=$site.Types.Length
+    [ScriptFunction]$function=[ScriptFunction]::new()
+    $function.Name='::'+$site.Name;$function.At=$shell.Used;$function.Text='';$function.Source=''
+    $shell.Used=$shell.Used+16
+    [ScriptTypeReference]$object1=New-ClrType 'object'
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $draft.Return=$object1;$draft.Source='';$draft.Own=$function;$draft.Method=$true;$draft.ParameterCount=$count+1
+    $draft.Whole=New-Node 'Function' 0 0
+    [ScriptNode]$self=New-Node 'Variable' 0 0
+    $self.Name='#this'
+    $null=Add-Name $draft $self $object1 1
+    [ScriptNode]$first=$null
+    [ScriptNode]$last=$null
+    for([int]$i=0;$i -lt $count;$i++){
+        [ScriptNode]$value=New-Node 'Variable' 0 0
+        $value.Name='#value'+(Get-NumberText ([long]($i+1)))
+        $null=Add-Name $draft $value $site.Types[$i] ($i+2)
+        $last=New-Argument $last $value
+        if($null -eq $first){$first=$last}
+    }
+    [bool]$new=$site.Way -ne 0 -and (Test-Word $site.Name 'new')
+    [ScriptNode]$ask=New-Node 'Cell' 0 0
+    $ask.Name=$site.Name;$ask.Type=$type
+    if($site.Way -ne 0){$ask.Form='Shared';$ask.Second=$first}
+    if($new){
+        $ask.Form='NewObject';$ask.Name=''
+        if(Test-List $type){$ask.Second=$null;if($count -eq 1){$ask.First=$first.First}else{$null=Set-DraftFault $draft $ask 'An array is made from its length.'}}
+    }
+    elseif(-not (Test-Definition $type) -and -not (Test-Enum $type)){
+        # A number, a text or an array has the static methods of its class in .NET.
+        [ScriptTypeReference]$behind=Get-CoreClass $shell (Get-CoreName $type)
+        if($null -ne $behind){$ask.Type=$behind}
+    }
+    if($draft.Fault.Length -eq 0){
+        [ScriptTypeReference]$gives=Add-Expression $draft $ask
+        if($draft.Fault.Length -eq 0){
+            if($site.Way -ne 0 -and (Test-Type $gives ([ScriptTypeReferenceKind]::NoReferent))){$null=Add-Constant $draft 0 $shell.Nothing}
+            else{$null=Convert-Kind $draft $draft.Whole $gives $object1 ''}
+        }
+    }
+    $shell.Stay=1
+    if($site.Way -eq 0 -and $draft.Fault.EndsWith(' has no static member '+$site.Name+' here.',[StringComparison]::Ordinal)){return 1L}
+    if($draft.Fault.Length -ne 0){return 0L-(Get-TextPlace $shell $draft.Fault)}
+    $null=Add-Leaving $draft
+    if((Add-Body $shell $draft $function) -eq 0){return 0L-(Get-TextPlace $shell 'There is no room for more code.')}
+    [long]$code=$shell.Space+[long]$function.At
+    [int]$many=$site.Count
+    if($many -eq $site.Known.Length){
+        [long[]]$known=[long[]]::new(2*$many)
+        [long[]]$codes=[long[]]::new(2*$many)
+        for([int]$i=0;$i -lt $many;$i++){$known[$i]=$site.Known[$i];$codes[$i]=$site.Codes[$i]}
+        $site.Known=$known;$site.Codes=$codes
+    }
+    $site.Known[$many]=$key;$site.Codes[$many]=$code
+    $site.Count=$many+1
+    $site.Last[0]=$key;$site.Last[1]=$code
+    $null=Set-Floor
+    return $code
+}
 function Invoke-SiteService{
     # The code of a site for the class of this object. 1 says that it has no such member, 2 that it is of no class, and below zero
     # stands a text that says what is wrong.
@@ -75009,6 +75143,7 @@ function Invoke-SiteService{
     [ScriptShell]$shell=[ScriptLoose]::Shell
     [ScriptSite]$site=$shell.Sites[$number]
     if($site.Work -ceq 'Run'){return Get-RunCode $shell $site $object}
+    if($site.Work -ceq 'Through' -or $site.Work -ceq 'Through()'){return Get-ThroughCode $shell $site $object}
     [long]$word=(Read-Word $shell $object) -shr 32
     [ScriptTypeReference]$type=$null
     [bool]$basic=($word -band 255L) -ne 1L
