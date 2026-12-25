@@ -57106,6 +57106,21 @@ function Add-EnumCall{
         $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
         return New-Type ([ScriptTypeReferenceKind]::Bool)
     }
+    if($draft.Shell.Core){
+        # Its class has the others, for the number in a box.
+        [ScriptTypeReference]$class=Get-CoreClass $draft.Shell 'System.Enum'
+        if($null -ne (Find-Method (Get-Definition $draft.Shell $class) 'Method' $call.Name $count)){
+            $null=Add-Box $draft $node $type
+            [int]$boxed=Keep-Value $draft
+            [ScriptNode]$ask=New-Node 'Invoke' $call.From $call.Size
+            $ask.Name=$call.Name;$ask.Second=$call.Second
+            $ask.First=New-Node 'Held' $node.From $node.Size
+            $ask.First.Type=$class;$ask.First.Value=[long]$boxed
+            [ScriptTypeReference]$given=Add-Invoke $draft $node $ask $null
+            $draft.Depth=$boxed
+            return $given
+        }
+    }
     return Set-DraftFault $draft $node ((Get-TypeWord $type)+' has no method '+$call.Name+' here yet.')
 }
 function Convert-Place{
@@ -57308,7 +57323,7 @@ function Add-Widened{
         $null=Add-Object $draft $node $callee.Return
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$until)
     }
-    if($callee.Slot -ne 0 -and -not $plain){$null=Add-Dispatch $draft ([int]$reach.Method.Value) $base $callee.Parameters.Length}
+    if($callee.Slot -ne 0 -and -not $plain -and $definition.Name -cne 'System.Enum'){$null=Add-Dispatch $draft ([int]$reach.Method.Value) $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node ([int]$reach.Method.Value) $base $callee.Parameters.Length}
     $draft.Depth=$level
     if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
@@ -57783,6 +57798,8 @@ function Add-Invoke{
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$until)
     }
     if($straight -and $callee.Straight -ne 0){$place=$callee.Straight-1}
+    # No enum has another method in the place of one of its class, and a number in a box has no table of a class.
+    if($definition.Name -ceq 'System.Enum'){$plain=$true}
     if($callee.Slot -ne 0 -and -not $plain){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
     $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return $callee.ParameterTypes $until
@@ -74529,13 +74546,16 @@ function Invoke-SiteService{
         # A number, a text or an array has the members of its class in .NET, but its length and its count are known.
         if(-not $shell.Core -or $site.Work -ceq 'Put' -or $site.Name -eq 'Length' -or $site.Name -eq 'Count'){return 2L}
         $type=Get-ThingType $shell $object
-        if(Test-Enum $type){return 2L}
+        # An enum answers for its members and its text itself, and has the methods of its class.
+        if((Test-Enum $type) -and (-not ($site.Work -ceq 'Invoke') -or $site.Types.Length -eq 0)){return 2L}
     }
     [long]$code=0L
     for([int]$i=0;$i -lt $site.Count;$i++){if($site.Known[$i] -eq $word){$code=$site.Codes[$i]}}
     if($code -eq 0L){
         if($basic){
-            [ScriptTypeReference]$class=Get-CoreClass $shell (Get-CoreName $type)
+            [string]$title='System.Enum'
+            if(-not (Test-Enum $type)){$title=Get-CoreName $type}
+            [ScriptTypeReference]$class=Get-CoreClass $shell $title
             if($null -eq $class){return 2L}
             $code=Add-SiteCode $shell $site (Get-Definition $shell $class) $type
         }
@@ -79614,7 +79634,8 @@ function Add-CilType{
         [int]$number=0
         while($names[$number] -cne $name){$number++}
         [int]$second=-1
-        if($count -ge 2){$second=$base+1}else{$null=Add-Remembered $draft (1+$number) $known}
+        # Only a type keeps answers. An enum is asked for its own.
+        if($count -ge 2){$second=$base+1}elseif(-not ((Get-TypeWord $first) -ceq 'System.Enum')){$null=Add-Remembered $draft (1+$number) $known}
         $null=Add-ObjectWork $draft $node 'type' $base $second (0-$number-1)
         if($name -ceq 'GetTypeCode' -or $name -ceq 'InternalGetCorElementType' -or $name -ceq 'GetCorElementTypeOfElementType'){$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
         if($name -ceq 'ToString' -or $name -ceq 'FullName' -or $name -ceq 'Name' -or $name -ceq 'Namespace'){$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
