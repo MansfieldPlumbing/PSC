@@ -21,9 +21,10 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | A convolution doesn't fit in VTCM. What now? | [A dilated convolution in tiles](#a-dilated-convolution-in-tiles) below, then techniques.md sections 6 and 7 |
 | Dilation, 3 by 3 images, any other taps? | [16 bits by 16 bits](#16-bits-by-16-bits-on-the-matrix-unit) below: the taps are data |
 | Stride 4, or a transposed convolution? | `SplitPhases` or `JoinPhases` in [Layouts.ps1](Layouts.ps1), around a plain convolution |
-| 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`; others' ways in techniques.md section 8 |
+| 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`, with `Fourth` where `FourthFits`; others' ways in techniques.md section 8 |
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
+| How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
 | How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1); a matrix step with `[MatrixUnit]::Call` |
@@ -50,7 +51,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 
 | Kernel | Parameters | Exactness | Packets |
 |---|---|---:|---:|
-| `JoinPlanes`: a matrix step's bytes to 16 bits | with a scale for each lane, or not | exact sum of the three windows | 8.0 a vector, 8.4 with scales |
+| `JoinPlanes`: a matrix step's bytes to 16 bits | with a scale for each lane, or not; the fourth product, or not | exact sum of the three windows, or of all four products | 8.0 a vector, 8.4 with scales; 0.7 more for the fourth |
 | `LiveWeights`: a live tensor as weights, and its sums | none | exact, up to 32,639 | 5.8 a vector |
 | `LiveTables`: the column tables of live weights | none | as the matrix step | 34 for 32 outputs |
 | `ShareNumbers`: `gain / sum` of a softmax as a scale | none | 6 in 100,000 | 630 for 32 outputs |
@@ -70,7 +71,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
 - The FFT was run at every size from 128 to 16,384 points, both ways: 125 to 150 dB. The test runs three of them.
-- LLVM 18's V73 assembler accepts every packet, 4,669 in 49 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
+- LLVM 18's V73 assembler accepts every packet, 4,835 in 55 built forms of these kernels. That is with #91; the packer before it put a `vsplat` beside a multiply that needs both pipes, in `FramesOut`, and QEMU ran it all the same.
 - Packets are from PSC with all four groups of its planner (`HexagonPacketOptions.Groups` = 15) and the issue records that #85 added. Before #85 the inverse FFT took 257,210.
 
 ### Tensor order
@@ -117,7 +118,7 @@ Laying the live weights out costs little: 5.8 packets a vector with `LiveWeights
 
 ## 16 bits by 16 bits on the matrix unit
 
-The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a channel's 32 rows at once. So one multiply by the weights' high bytes gives two of the four products and one by their low bytes the other two: **two multiplies, not four.** The three products that count leave as windows of 16 bits, six byte planes in all, and `JoinPlanes` adds them.
+The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a channel's 32 rows at once. So one multiply by the weights' high bytes gives two of the four products and one by their low bytes the other two: **two multiplies, not four.** The three larger products leave as windows of 16 bits, six byte planes in all, and `JoinPlanes` adds them. The fourth, low bytes by low bytes, comes along unasked in the same planes.
 
 1. `[MatrixNumbers]::Tables` splits weights and sets each output's scale. It does it ahead of time; `LiveWeights` and `LiveTables` do it as the model runs.
 2. `[MatrixNumbers]::Kernel` is a `HexagonMatrixKernel`. Its taps are data, so kernel 1, a dilated kernel 3 and a 3 by 3 image are the same code: `[HexagonTap]::Line`, `[HexagonTap]::Image`.
@@ -127,9 +128,24 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 
 - **Scales go by output.** An output's step has to be at least 1/32 of its largest weight times the step of the input.
 - **Leave room above.** The first window is cut at 16 bits before the other two are added, so a result past the end of the range can land a few hundred steps short of it.
+- **Add the fourth product where it fits.** `JoinPlanes` does with `Fourth`, and `[MatrixNumbers]::FourthFits` says whether it may. It matters where rows are quiet or results have fine steps: 46.1 dB in the test and not 34.6. A whole model went from 36.0 to 39.0 dB on one input and from 39.2 to 42.4 on another. **It must be rounded:** cut off instead, it left half a step in every result, and that took back more than half of the gain.
 - **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
 
 `MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. **It was not compared with Qualcomm's simulator or a phone**, and scales outside the ones that Kokoroku uses are an untested reading.
+
+## Many calls as one program
+
+A model is a few hundred thousand calls of a few dozen kernels. V73 runs four vector threads, one matrix unit and copies side by side, and deciding who does what while it runs costs time and locks. [Programs.ps1](Programs.ps1) decides ahead of time.
+
+1. Write each call as a `ProgramCall`: the unit it needs, its arguments, **the bytes it reads and writes**, and what it costs in any unit. A kernel's comment says which bytes; include its record and what it uses as scratch.
+2. `[ProgramPlan]::Create` finds which calls must keep their order, and gives each thread a list of its own. Whoever is free takes the earliest call that can start, and none further ahead than a limit that you give, so that places in VTCM aren't asked for too early.
+3. `Encode` writes the lists, 32 bytes an entry. `[ProgramKernels]::Walk` goes through one on the chip. It takes no lock: `Tell` writes how far a thread is, `Wait` looks at that number. A wait that an earlier one already covers is left out.
+
+At the end of a run all threads wait for each other, so the same lists can run again. Starting the threads, their stacks and their right to the vector or matrix unit are the caller's.
+
+- **In the test**, 200 random calls over 24 tensors on six threads leave the same bytes as one thread, twice over, and 50 random orders that the waits allow never run a call before what it needs. With some waits taken out, both checks fail.
+- **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** No phone has run it.
+- **Split long vector calls** into a few of 2,000 packets or more. Four threads can't share one call, and the unsplit model came out 1.7 times slower by the costs.
 
 ## A dilated convolution in tiles
 
@@ -169,6 +185,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Matrix.ps1](Matrix.ps1) | `MatrixNumbers` and `MatrixKernels`: 16 by 16 bits, weights made ahead or live |
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
+| [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
