@@ -1,0 +1,59 @@
+name: DirectML
+
+# The DirectML graph builder on Windows, with Microsoft's own DirectML and software renderer: every operator's answers against sums
+# done in PowerShell, then the measuring script on one operator and on joined graphs, for whether it runs and not for its times. Runs when these folders change, and by hand. The machine has no graphics card, so this says nothing about one.
+on:
+  pull_request:
+    paths: ['transfer/directml-graph/**', 'transfer/directml-map/**', 'transfer/directml-measure/**', '.github/workflows/directml.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: directml-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  POWERSHELL: 7.7.1
+  POWERSHELL_TELEMETRY_OPTOUT: 1
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  windows:
+    name: DirectML on Windows
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'pwsh.zip'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/PowerShell-$env:POWERSHELL-win-x64.zip" -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip).Hash -ine '8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48') { throw 'The PowerShell download has the wrong hash.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          $folder | Out-File $env:GITHUB_PATH -Append
+
+      - name: The graph builder
+        run: |
+          ./transfer/directml-graph/Test-DirectML.ps1 -Software 2>&1 | Tee-Object -Variable said
+          if ($LASTEXITCODE) { throw "It ended with $LASTEXITCODE." }
+          @('### DirectML on Windows', '```') + @($said | ForEach-Object { "$_" }) + '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: The measuring script
+        run: |
+          . ./transfer/directml-graph/DirectML.ps1
+          $software = ([D3D12Context]::Cards() | Where-Object { $_.IsSoftware() } | Select-Object -First 1).Index
+          ./transfer/directml-measure/Measure-DirectML.ps1 -AdapterIndex $software -Only joined,ACTIVATION_RELU -Rounds 3 -Clock 'a processor, no card' -SaveTo "$env:RUNNER_TEMP/measured.csv" 6>&1 | Tee-Object -Variable said
+          if ($LASTEXITCODE) { throw "It ended with $LASTEXITCODE." }
+          $rows = Import-Csv "$env:RUNNER_TEMP/measured.csv"; $bad = @($rows | Group-Object Test, Way | ForEach-Object { $_.Group[-1] } | Where-Object { $_.Status -ne 'ok' -or $_.Answers -like 'WRONG*' })
+          @('### The measuring script', '```') + @($said | ForEach-Object { "$_" }) + '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          if ($bad) { throw "Not right: $($bad.Test -join ', ')" }
