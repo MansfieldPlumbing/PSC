@@ -59698,7 +59698,7 @@ function Add-Expression{
     [string]$kind=$node.Form
     if($kind -ceq 'Number'){$null=Add-Constant $draft 0 $node.Value;return $node.Type}
     if(Test-Caught $draft $node){
-        if($null -eq $draft.Failed){return Add-Message $draft $node}
+        if($draft.Failed.Length -eq 0){return Add-Message $draft $node}
         [ScriptNode]$record=New-Node 'Variable' $node.From $node.Size
         $record.Name=$draft.Failed
         return Add-Expression $draft $record
