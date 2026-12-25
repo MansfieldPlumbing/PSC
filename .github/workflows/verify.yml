@@ -158,9 +158,10 @@ jobs:
           if (!$expected) { throw "Verify stopped somewhere unexpected: $stop" }
           if (!$ran) { throw 'The native program check did not run.' }
 
-  # The Protobuf and Onnx faculties: every byte of a model kept, on models that the test writes itself.
+  # The faculties that read model files: ONNX with every byte kept, safetensors and GGUF, on files that the tests write
+  # themselves.
   onnx:
-    name: ONNX models
+    name: Model files
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -181,8 +182,9 @@ jobs:
       - name: Build the faculties and read models
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($faculty in 'HandleTable', 'ScriptType', 'Sha256', 'Protobuf', 'Onnx') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory "$env:RUNNER_TEMP/onnx" }
-          ./.github/onnx/Test-Onnx.ps1 -Directory "$env:RUNNER_TEMP/onnx"
+          foreach ($faculty in 'HandleTable', 'ScriptType', 'Sha256', 'ByteSource', 'Protobuf', 'Tensor', 'Onnx', 'Json', 'Safetensors', 'Gguf') { $null = & ./PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory "$env:RUNNER_TEMP/models" }
+          ./.github/onnx/Test-Onnx.ps1 -Directory "$env:RUNNER_TEMP/models"
+          ./.github/models/Test-Models.ps1 -Directory "$env:RUNNER_TEMP/models"
 
   guard:
     name: Guard against main

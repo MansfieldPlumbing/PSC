@@ -181,8 +181,13 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | AndroidSpeechPeer | Dex |
 | Sha256 | — |
 | Rsa | Sha256 |
-| Protobuf | HandleTable, ScriptType, Sha256 |
-| Onnx | HandleTable, ScriptType, Sha256, Protobuf |
+| ByteSource | Sha256 |
+| Protobuf | HandleTable, ScriptType, Sha256, ByteSource |
+| Tensor | HandleTable, ScriptType, Sha256, ByteSource |
+| Onnx | HandleTable, ScriptType, Sha256, ByteSource, Protobuf, Tensor |
+| Json | Sha256, ByteSource |
+| Safetensors | HandleTable, ScriptType, Sha256, ByteSource, Tensor, Json |
+| Gguf | HandleTable, ScriptType, Sha256, ByteSource, Tensor |
 | Settings | — |
 | SettingsReader | Settings |
 | Adb | — |
