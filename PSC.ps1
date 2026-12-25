@@ -13445,6 +13445,8 @@ class ScriptShell{
     [int]$Scripts
     # Whether there are any, and the call of one that Invoke-Opener is asked to compile, with the type of its answer.
     [bool]$HasScripts
+    # Whether this process runs on Windows. $Windows says whom a program is written for.
+    [bool]$OnWindows
     # The names of the functions that files of TypeScript brought.
     [Collections.Generic.List[string]]$Brought
     [ScriptDraft]$AskDraft
@@ -41621,6 +41623,13 @@ function Get-PscNativeClockRate{
     param()
     return 1L
 }
+function Find-PscNativeImport{
+    # Realized by the compiler for Windows: where a function of a library stands, by the place of its name in bytes. Without a library
+    # the name is the one of a library, which is opened. The answer is 0 when there is none, and on every other system.
+    [OutputType([long])]
+    param([long]$library,[long]$name)
+    return 0L
+}
 function Wait-PscNativeTime{
     # Realized by the compiler: do nothing for so many milliseconds.
     [OutputType([int])]
@@ -63090,7 +63099,7 @@ function Get-WindowsNames{
     # What a program for Windows asks of kernel32.dll. The place in this list is the place in the table that Windows fills.
     [OutputType([string])]
     param()
-    return 'CloseHandle CreateFileW ExitProcess FlushInstructionCache GetConsoleOutputCP GetLastError GetStdHandle MultiByteToWideChar QueryPerformanceCounter QueryPerformanceFrequency ReadFile SetConsoleOutputCP Sleep VirtualAlloc VirtualProtect WriteFile'
+    return 'CloseHandle CreateFileW ExitProcess FlushInstructionCache GetConsoleOutputCP GetLastError GetProcAddress GetStdHandle LoadLibraryA MultiByteToWideChar QueryPerformanceCounter QueryPerformanceFrequency ReadFile SetConsoleOutputCP Sleep VirtualAlloc VirtualProtect WriteFile'
 }
 
 function Get-WindowsName{
@@ -64498,6 +64507,22 @@ function Get-WindowsEdge{
         $null=Add-Room $draft 1 40
         $null=Add-Import $draft $asked
         $null=Add-Step $draft 'load64-stack' 0 0 40L 0 0
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Find-PscNativeImport'){
+        $null=Open-Call $draft 32
+        $null=Add-Handed $draft 1 0
+        $null=Add-Handed $draft 2 1
+        $null=Add-Step $draft 'test64' 1 1 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $again
+        $null=Add-Step $draft 'mov64' 1 2 0L 0 0
+        $null=Add-Import $draft 'LoadLibraryA'
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $again
+        $null=Add-Import $draft 'GetProcAddress'
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
         $null=Close-Call $draft
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
         return $draft
@@ -75877,6 +75902,35 @@ function Get-BeginPiece{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Open-WindowsThreads{
+    # On Windows one thread runs, so nobody lets go and nobody waits. Locks and the way to functions of Windows are the same as elsewhere.
+    [OutputType([ScriptThreads])]
+    param([ScriptShell]$shell,[ScriptThreads]$threads)
+    [ScriptDraft]$back=New-Draft $shell $false
+    $null=Add-Step $back 'ret' 0 0 0L 0 0
+    [int]$none=Add-Piece $shell $back
+    $threads.Leave=$none;$threads.Enter=$none;$threads.Turn=$none;$threads.Listen=$none
+    $threads.Head=Add-LabeledPiece $shell (Get-HeadPiece $shell)
+    $threads.Again=Add-LabeledPiece $shell (Get-AgainPiece $shell)
+    $threads.Begin=Add-LabeledPiece $shell (Get-BeginPiece $shell)
+    [int[]]$ways=[int[]]::new(32)
+    for([int]$i=0;$i -lt 16;$i++){
+        $ways[$i]=Add-LabeledPiece $shell (Get-WindowsCrossing $shell $i)
+        $ways[$i+16]=$ways[$i]
+    }
+    $threads.Ways=$ways
+    # Windows keeps 40 bytes behind gs free for the program: where this thread is kept. See Get-DoorPiece.
+    [ScriptDraft]$ask=New-Draft $shell $false
+    $null=Add-Constant $ask 0 $threads.Own[5]
+    $null=Add-Step $ask 'load64-gs' 1 0 48L 0 0
+    $null=Add-Memory $ask 'store64-base' 0 1 40
+    $null=Add-Step $ask 'ret' 0 0 0L 0 0
+    [long[]]$found=[long[]]::new(1)
+    $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $ask)) $found $found
+    $shell.Stay=1
+    $null=Set-Floor
+    return $threads
+}
 function Open-Threads{
     # The code that lets go and comes back. It stands on pages of its own: a thread may wait inside of it while another one writes code
     # elsewhere, and a page that is written cannot run meanwhile.
@@ -75884,6 +75938,7 @@ function Open-Threads{
     param([ScriptShell]$shell)
     [ScriptThreads]$threads=[ScriptLoose]::Threads
     if($threads.Leave -ne 0 -or $shell.Windows){return $threads}
+    if($shell.OnWindows){return Open-WindowsThreads $shell $threads}
     # What stands behind r15 and at the start of the stack.
     [ScriptDraft]$ask=New-Draft $shell $false
     $null=Add-Memory $ask 'store64-base' 15 6 16
@@ -75952,6 +76007,8 @@ function Add-Opener{
     [ScriptDefinition[]]$definitions=[ScriptDefinition[]]::new(32768)
     for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){$definitions[$i]=$shell.Definitions[$i]}
     $shell.Functions=$functions;$shell.Definitions=$definitions
+    # The clock of Linux counts billionths, and that of Windows never does.
+    $shell.OnWindows=(Get-PscNativeClockRate) -ne 1000000000L
     $null=New-Threads $shell
     $null=Open-Threads $shell
     [ScriptLoose]::LastError=[ScriptLoose]::Threads.OwnAt+16L
@@ -77344,6 +77401,63 @@ function Add-Taking{
     $null=Add-Memory $way 'load64-base' 9 7 64
     return Add-Memory $way 'load64-base' 7 7 24
 }
+function Open-ForeignWindows{
+    # The way to libraries of Windows, whose loader is part of every process. A function takes its first four values in rcx, rdx, r8 and
+    # r9, or in xmm0 to 3 at the same places, wants 32 bytes of the stack for itself, and finds the others above those.
+    [OutputType([ScriptForeign])]
+    param([ScriptShell]$shell,[ScriptForeign]$foreign)
+    # The address and six values, from behind the first word of an array in rdi.
+    [ScriptDraft]$way=New-Draft $shell $false
+    $null=Add-Step $way 'push' 6 0 0L 0 0
+    $null=Add-Step $way 'push' 5 0 0L 0 0
+    $null=Add-Step $way 'mov64' 5 4 0L 0 0
+    $null=Add-Step $way 'movimm64s' 0 0 (-16L) 0 0
+    $null=Add-Step $way 'and64' 4 0 0L 0 0
+    foreach($word in 64,56){
+        $null=Add-Memory $way 'load64-base' 0 7 $word
+        $null=Add-Step $way 'push' 0 0 0L 0 0
+    }
+    $null=Add-Step $way 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Memory $way 'load64-base' 0 7 16
+    $null=Add-Memory $way 'load64-base' 1 7 24
+    $null=Add-Memory $way 'load64-base' 2 7 32
+    $null=Add-Memory $way 'load64-base' 8 7 40
+    $null=Add-Memory $way 'load64-base' 9 7 48
+    $null=Add-Step $way 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $way 'mov64' 4 5 0L 0 0
+    $null=Add-Step $way 'pop' 5 0 0L 0 0
+    $null=Add-Step $way 'pop' 6 0 0L 0 0
+    $null=Add-Memory $way 'store64-base' 0 6 16
+    $null=Add-Step $way 'ret' 0 0 0L 0 0
+    [int]$place=Add-Piece $shell $way
+    $foreign.Calling=$shell.Space+[long]$place
+    $null=Open-Threads $shell
+    $shell.Stay=1
+    $null=Set-Floor
+    return $foreign
+}
+function Get-WindowsCrossing{
+    # Call the function in rax with so many pairs of values on the stack behind the first four, the first of them where r10 says.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell,[int]$pairs)
+    [ScriptThreads]$threads=[ScriptLoose]::Threads
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $null=Add-Hold $draft
+    $null=Add-Step $draft 'movimm64s' 11 0 (-16L) 0 0
+    $null=Add-Step $draft 'and64' 4 11 0L 0 0
+    for([int]$i=2*$pairs-1;$i -ge 0;$i--){
+        $null=Add-Memory $draft 'load64-base' 11 10 (8*$i)
+        $null=Add-Step $draft 'push' 11 0 0L 0 0
+    }
+    # Windows may call back, and finds what belongs to this thread there.
+    $null=Add-Constant $draft 11 $threads.OwnAt
+    $null=Add-Memory $draft 'store64-base' 15 11 48
+    $null=Add-Memory $draft 'store64-base' 14 11 56
+    $null=Add-Step $draft 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Unhold $draft
+    return $draft
+}
 function Open-Foreign{
     # The way to libraries of the system. PSC stands on its own and needs none. When an assembly asks for one, the loader of the
     # system is started inside of this process, as Linux starts it for any other program. It is told of a program that needs the C
@@ -77355,6 +77469,7 @@ function Open-Foreign{
     $foreign.Fault='';$foreign.Libraries=[Collections.Generic.Dictionary[string,long]]::new()
     [ScriptLoose]::Foreign=$foreign
     if($shell.Windows){$foreign.Fault='it calls a library of the system, which is not ready on Windows';return $foreign}
+    if($shell.OnWindows){return Open-ForeignWindows $shell $foreign}
     $null=Open-Threads $shell
     [ScriptDraft]$way=New-Draft $shell $false
     $null=Add-Step $way 'push' 6 0 0L 0 0
@@ -77524,8 +77639,19 @@ function Find-Library{
     [ScriptForeign]$foreign=[ScriptLoose]::Foreign
     if($foreign.Libraries.ContainsKey($name)){return $foreign.Libraries[$name]}
     [int]$cut=$from.Path.Length
-    while($cut -gt 0){if([int]$from.Path[$cut-1] -eq 47){break};$cut=$cut-1}
+    while($cut -gt 0){if([int]$from.Path[$cut-1] -eq 47 -or [int]$from.Path[$cut-1] -eq 92){break};$cut=$cut-1}
     [string]$folder=Get-Part $from.Path 0 $cut
+    if([ScriptLoose]::Shell.OnWindows){
+        # Beside the assembly first, then wherever Windows looks.
+        [long[]]$bytes=New-CText ($folder+$name)
+        [long]$taken=Find-PscNativeImport 0L ((Get-Place ([ScriptLoose]::Shell) $bytes)+16L)
+        if($taken -eq 0L){
+            $bytes=New-CText $name
+            $taken=Find-PscNativeImport 0L ((Get-Place ([ScriptLoose]::Shell) $bytes)+16L)
+        }
+        $foreign.Libraries.Add($name,$taken)
+        return $taken
+    }
     if($cut -ne 0 -and [int]$folder[0] -ne 47){$folder='./'+$folder}
     if($cut -eq 0){$folder='./'}
     [string[]]$ways=[string[]]@(($folder+$name+'.so'),($folder+'lib'+$name+'.so'),($folder+$name),($name+'.so'),('lib'+$name+'.so'),$name)
@@ -77605,7 +77731,17 @@ function Add-ForeignBody{
     [long]$at=Get-PscNativeMark
     [long[]]$words=[long[]]::new(($name.Length -shr 1)+8)
     $null=Set-Text $words 0 $name
-    [long]$code=Invoke-Asked $foreign.Calling $foreign.Find $holder ($at+16L) 0L 0L 0L 0L
+    [long]$code=0L
+    if($shell.OnWindows){
+        [long[]]$letters=New-CText $name
+        $code=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+        # A function that takes texts has one name for each way to write them.
+        if($code -eq 0L){
+            $letters=New-CText ($name+'W')
+            $code=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+        }
+    }
+    else{$code=Invoke-Asked $foreign.Calling $foreign.Find $holder ($at+16L) 0L 0L 0L 0L}
     if($code -eq 0L){$null=Set-DraftFault $draft $node ($library+' has no '+$name);return 0}
     if($rest -gt $draft.Out){$draft.Out=$rest}
     for([int]$i=0;$i -lt $count;$i++){
