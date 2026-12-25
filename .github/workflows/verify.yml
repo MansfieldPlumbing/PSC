@@ -7317,6 +7317,40 @@ jobs:
           wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/arguments.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 129
 
+          # Errors that do not end a script: what a command says about a missing file, what -ErrorAction and $ErrorActionPreference
+          # make of it, and what $? and $Error hold then.
+          cat > self/net/missing.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Get-Item /nope; 'on'
+          function f{Get-Content /nope/x;'goes on'}
+          f
+          try{Get-Item /nope}catch{'not here'}
+          try{Get-Item /nope -ErrorAction Stop}catch{"here: $_"}
+          Get-Item /nope;$?
+          Get-Item /nope -EA SilentlyContinue;$?
+          $e=Get-Item /nope -EA Ignore;$null -eq $e
+          '/nope','/tmp' | Get-Item -EA SilentlyContinue | % FullName
+          function g{[CmdletBinding()]param() Get-Item /nope;'after'}
+          g
+          try{g -ErrorAction Stop}catch{'stopped'}
+          $ErrorActionPreference='Stop'
+          try{Get-Item /nope;'no'}catch{'stop now'}
+          try{Remove-Item /nope -EA SilentlyContinue;'fine'}catch{'no'}
+          $ErrorActionPreference='Continue'
+          $n=$Error.Count;Get-Item /nope -EA SilentlyContinue;$Error.Count-$n
+          Get-Item /nope -EA Ignore;$Error.Count-$n
+          "$($Error[0])"
+          Get-Process nosuch -EA SilentlyContinue;'p'
+          if(Get-Command nosuch -EA SilentlyContinue){'yes'}else{'none'}
+          if(-not (Get-Item /nope -EA SilentlyContinue)){'missing'}
+          New-Item -ItemType Directory /tmp -EA SilentlyContinue;$?
+          gci /nope -EA SilentlyContinue | % Name
+          Get-Item /nope 2>$null;'quiet'
+          PS
+          said="$(cd self; ./runspace < net/missing.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/missing.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 19
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
