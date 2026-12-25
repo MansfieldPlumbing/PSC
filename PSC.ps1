@@ -46895,7 +46895,7 @@ function Read-Call{
     if($null -eq $reader.Program){
         # A function that a file of TypeScript brought keeps its name.
         [bool]$brought=$false
-        if($null -ne $reader.Prompt){if($null -ne $reader.Prompt.Brought){$brought=$reader.Prompt.Brought.Contains($node.Name)}}
+        if($null -ne $reader.Prompt){if($null -ne $reader.Prompt.Brought){$brought=Test-Listed $reader.Prompt.Brought $node.Name}}
         if(-not $brought){$node.Name=Get-StageName $node.Name}
     }
     $reader.Piped=$false
@@ -66870,7 +66870,7 @@ function Get-ToldMembers{
             else{$line=Get-ToldLine $function ($of+$name) (-not $shared) $called}
             if($shared){if($kind -ceq 'Method'){$kind='StaticMethod'}else{$kind='StaticProperty'}}
             $line=$kind+'|'+$name+'|'+$line
-            if(-not $lines.Contains($line)){$lines.Add($line)}
+            if(-not (Test-Listed $lines $line)){$lines.Add($line)}
         }
         $taken=$taken.Above
     }
@@ -66881,7 +66881,7 @@ function Get-ToldMembers{
             while($null -ne $at){
                 if($at.Form -ceq 'Method' -and [int]$at.Name[0] -ne 46){
                     [string]$own='Method|'+$at.Name+'|'+(Get-ToldLine $shell.Functions[[int]$at.Value] $at.Name $true $null)
-                    if(-not $lines.Contains($own)){$lines.Add($own)}
+                    if(-not (Test-Listed $lines $own)){$lines.Add($own)}
                 }
                 $at=$at.Next
             }
@@ -66895,6 +66895,13 @@ function Get-ToldMembers{
     }
     return ,$lines.ToArray()
 }
+function Test-Listed{
+    # Whether this row has the text, letter for letter.
+    [OutputType([bool])]
+    param([Collections.Generic.List[string]]$row,[string]$text)
+    for([int]$i=0;$i -lt $row.Count;$i++){if($row[$i] -ceq $text){return $true}}
+    return $false
+}
 function Get-Told{
     # What the prompt can say about an object, a file or itself, as texts.
     [OutputType([ScriptLoose])]
@@ -66907,7 +66914,7 @@ function Get-Told{
         for([int]$i=0;$i -lt $shell.FunctionCount;$i++){
             [ScriptFunction]$one=$shell.Functions[$i]
             if($one.Name.Length -eq 0 -or $null -ne $one.Method){continue}
-            if([int]$one.Name[0] -eq 35 -or $typed.Contains($one.Name)){continue}
+            if([int]$one.Name[0] -eq 35 -or (Test-Listed $typed $one.Name)){continue}
             if((Get-CommandText $one.Name).Length -eq 0){$typed.Add($one.Name)}
         }
         $told=$typed.ToArray()
