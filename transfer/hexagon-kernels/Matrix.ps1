@@ -42,13 +42,13 @@ class MatrixKernels {
     static [hashtable[]] JoinPlanes([string]$Name,[bool]$Scale){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); if($Scale){ $k.Load('vload',30,2,128) }
         $k.Load('load',10,2,0); $k.Load('load',11,2,4); $k.Load('load',12,2,8); $k.Load('load',13,2,12); $k.I('addi',12,12,-2048); $k.I('addi',13,13,-2048)
-        $k.I('addi',3,0,0); foreach($p in 0..4){ $k.R3('add',4+$p,3+$p,11) }; $k.Imm(9,8)
-        $k.Loop(1,10,'block'); $k.Loop(0,9,'two')
-        foreach($q in 0,1){ foreach($p in 0..5){ $k.Load('vload',8*$q+$p,3+$p,128*$q) } }
-        foreach($q in 0,1){ [int]$v=8*$q; $k.R3('vshuffo-b',$v,$v,$v+1); $k.R3('vshuffe-b',$v+2,$v+2,$v+3); $k.R3('vshuffo-b',$v+4,$v+4,$v+5)
+        $k.I('addi',3,0,0); foreach($p in 0..4){ $k.R3('add',4+$p,3+$p,11) }; $k.Imm(9,4)
+        $k.Loop(1,10,'block'); $k.Loop(0,9,'four')
+        foreach($q in 0..3){ foreach($p in 0..5){ $k.Load('vload',6*$q+$p,3+$p,128*$q) } }           # four vectors at a time: a load in each packet, and the sums fit beside them
+        foreach($q in 0..3){ [int]$v=6*$q; $k.R3('vshuffo-b',$v,$v,$v+1); $k.R3('vshuffe-b',$v+2,$v+2,$v+3); $k.R3('vshuffo-b',$v+4,$v+4,$v+5)
             $k.R3('vxor',$v,$v,31); $k.R3('vadd-h',$v+2,$v+2,$v+4); $k.R3('vadd-h-sat',$v,$v,$v+2); if($Scale){ $k.R3('vmpy-h-rnd-sat',$v,$v,30) }
             $k.R3('vxor',$v,$v,31); $k.Store('vstore',$v,1,128*$q) }
-        foreach($p in 0..5){ $k.I('addi',3+$p,3+$p,256) }; $k.I('addi',1,1,256); $k.Op('endloop0')
+        foreach($p in 0..5){ $k.I('addi',3+$p,3+$p,512) }; $k.I('addi',1,1,512); $k.Op('endloop0')
         foreach($p in 0..5){ $k.R3('add',3+$p,3+$p,12) }; $k.R3('add',1,1,13); $k.Op('endloop1'); $k.Op('return'); return $k.Steps.ToArray()
     }
     # A live tensor as weights. Rows are inputs, channels outputs; 32 outputs of a group of 64. Values above 32,639 are cut: V is signed.
