@@ -27,6 +27,17 @@ class LayoutKernels {
     }
     # r0 = first vector, r1 = how many: all zero, for signed numbers
     static [hashtable[]] Zeros([string]$Name){ $k=[StepList]::new($Name); $k.R3('vxor',0,0,0); $k.Loop(0,1,'one'); $k.Store('vstore',0,0,0); $k.I('addi',0,0,128); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray() }
+    # Picks rows of a table that lies in memory row by row, such as the word table of a text model, and lays them into tiles.
+    # r0 = the first tile, r1 = the table, r2 = record: 0 tiles, 4 channels / 64, 8 bytes from a row of the table to the next, r3 = which rows, 32 numbers of 4 bytes for each tile.
+    # The table is 16-bit, biased like the tiles, each row at a multiple of 128 bytes. A list that ends inside a tile is filled up with any row; BlankLines and BlankOdd clear what is too much.
+    static [hashtable[]] Gather([string]$Name){
+        $k=[StepList]::new($Name); $k.Load('load',4,2,0); $k.Load('load',5,2,4); $k.Load('load',6,2,8); $k.I('asl-i',8,5,12); $k.I('addi',8,8,-2048); $k.Imm(7,-2)
+        $k.Label('tile'); $k.Imm(9,16); $k.Loop(1,9,'pair'); $k.Load('load',10,3,0); $k.Load('load',11,3,4); $k.I('addi',3,3,8); $k.R3('mpyi',10,10,6); $k.R3('mpyi',11,11,6)
+        $k.R3('add',10,1,10); $k.R3('add',11,1,11); $k.I('addi',12,0,0); $k.I('addi',13,0,2048); $k.Loop(0,5,'channels')
+        $k.Load('vload',0,10,0); $k.Load('vload',1,11,0); $k.Shuffle(2,1,0,7); $k.Store('vstore',2,12,0); $k.Store('vstore',3,13,0)          # the first row in the low halves, the second in the high ones
+        $k.I('addi',10,10,128); $k.I('addi',11,11,128); $k.I('addi',12,12,4096); $k.I('addi',13,13,4096); $k.Op('endloop0'); $k.I('addi',0,0,128); $k.Op('endloop1')
+        $k.R3('add',0,0,8); $k.Until(4,'tile'); $k.Op('return'); return $k.Steps.ToArray()
+    }
     # Half tiles from one place to another, one block wide, when a line's rows start in the middle of a tile.
     # r0 = x, r1 = y, r2 = record: 0 half tiles, 4 and 8 bytes from a tile to the next, 12 and 16: 1 = start in the middle
     static [hashtable[]] MoveHalves([string]$Name){

@@ -116,7 +116,7 @@ tanh,1,function,,"the normglu kernel with a tanh table, over -4 .. 4"
 sigmoid,1,function,,the normglu kernel with its own sigmoid table
 layer-norm,1,rownorm,,"mean, spread, gain and offset, row by row"
 softmax,1,softmax-rows,,along each row
-gather,1,cpu-gather,,the phone's CPU copies the rows into tiles
+gather,1,gather,,the rows from memory straight into tiles
 g-linear,1,matmul,,"rows by columns; the weights are turned once, when loading"
 g-product,1,matmul,,one matrix at a time
 g-product-turned,1,matmul-batch,,"a batch, the second side turned, with a scale"

@@ -24,6 +24,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`; others' ways in techniques.md section 8 |
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
+| Rows of a word table by their numbers? | `Gather` |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
 | How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1); a matrix step with `[MatrixUnit]::Call` |
@@ -57,6 +58,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `Moments`: sums for a mean and a variance | blocks | exact | 6.3 a vector |
 | `LinePeaks`: the largest value of each line, to choose its step from while running | none | exact | 3.7 a vector |
 | `NormNumbers`: sums to gains and offsets | mean known, or not | gains 6 in 100,000, offsets 1 in 1,000,000 of the largest | 254 for 96 channels, 8 for each further block of sums |
+| `Gather`: rows of a table in memory into tiles, by number | none | exact | 4.3 a vector |
 | `BackNumbers`: the way back from a norm | none | 4 in 100,000 | 57 |
 | `SplitPhases`, `JoinPhases`: every fourth row, and back | none | exact | 3.4 a vector |
 | `StereoIn`: sound to a convolution of kernel 8, stride 4 | none | exact | 40.9 for 64 samples |
