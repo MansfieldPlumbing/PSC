@@ -6084,6 +6084,691 @@ jobs:
           wants="$(cd self; pwsh -NoProfile -Command '. ./net/wide.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 78
 
+          # Everyday PowerShell, line by line: commands on objects, files, syntax, and a mix that people type.
+          cat > self/net/commands.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $d=[System.Collections.Specialized.OrderedDictionary]::new();$d.Add('b',1);$d.Add('a',2);$d.Keys
+          $d.b
+          [System.Text.Json.JsonSerializer].Name
+          [System.Diagnostics.Process]::GetCurrentProcess().Id -gt 0
+          [regex]::new('a').IsMatch('cat')
+          'cat' -match 'a'
+          [System.Diagnostics.Stopwatch]::StartNew().IsRunning
+          $m=1..5 | Measure-Object -Sum -Average -Maximum -Minimum
+          $m.Count
+          $m.Sum
+          $m.Average
+          $m.Maximum
+          $m.Minimum
+          (1..5 | Measure-Object).Count
+          $w='b','a','bb','a'
+          $g=$w | Group-Object
+          $g.Count
+          $g | ForEach-Object{"$($_.Name)=$($_.Count)"}
+          $g=$w | Group-Object Length
+          $g | ForEach-Object{"$($_.Name)=$($_.Count) $($_.Group)"}
+          $g=1..10 | Group-Object {$_%3}
+          $g | ForEach-Object{"$($_.Name)=$($_.Count) $($_.Group)"}
+          ($w | Measure-Object Length -Sum).Sum
+          1,1,2,2,1 | Get-Unique
+          Join-Path '/a/b' 'c'
+          Split-Path '/a/b/c.txt'
+          Split-Path '/a/b/c.txt' -Leaf
+          Split-Path '/a/b/c.txt' -Extension
+          Split-Path '/a/b/c.txt' -LeafBase
+          Write-Output 5
+          1,2 | Write-Output
+          Write-Output 'a' 
+          $h=1..4 | Group-Object {$_%2} -AsHashTable
+          $h.Count
+          $w='pear','fig','apple','fig','plum'
+          $w | Group-Object | Sort-Object Count -Descending | Select-Object -First 1 | % Name
+          $w | Group-Object {$_.Length} | % {"$($_.Name): $($_.Group -join ',')"}
+          $r=$w | Measure-Object -Property Length -Sum -Average -Maximum -Minimum
+          "$($r.Count) $($r.Sum) $($r.Average) $($r.Maximum) $($r.Minimum) $($r.Property)"
+          $r=$w | Measure-Object -Maximum -Minimum
+          "$($r.Maximum) $($r.Minimum)"
+          $e=@() | Measure-Object -Sum;"$($e.Count) [$($e.Sum)]"
+          $w | Tee-Object -Variable kept | % Length
+          $kept.Count
+          $w | Get-Unique | % ToUpper
+          3,1,2 | Sort-Object | Tee-Object -Variable s2 | Out-Null;"$s2"
+          (Get-Random -Maximum 5) -lt 5
+          $t=Get-Date;$t.GetType().Name
+          (Get-Date -Year 2024 -Month 2 -Day 3).DayOfWeek
+          Get-Date -Date '2024-02-03' -Format 'yyyy-MM-dd'
+          1..3 | Write-Output | Measure-Object | % Count
+          echo hi there
+          New-TimeSpan -Seconds 90 | % TotalMinutes
+          Resolve-Path / | % Path
+          Test-Path /etc/passwd
+          Test-Path /nope
+          (Get-Content /etc/hostname).Length -gt 0
+          Get-Content /etc/passwd -TotalCount 1
+          1..10 | Select-Object -Skip 2 -First 3
+          'a,b','c,d' | % {$_.Split(',')} | Join-String -Separator '-'
+          function RR($x){[Math]::Round($x)}
+          RR 2.6
+          RR 3
+          RR ([decimal]2.7)
+          function M($a,$b){[Math]::Max($a,$b)}
+          M 3 4
+          (M 3 4).GetType().Name
+          function P($x){[IO.Path]::GetFileNameWithoutExtension($x)}
+          P '/a/b.txt'
+          function S($x){$t=[Text.StringBuilder]::new();$null=$t.Append($x);$null=$t.Append($x);$t.ToString()}
+          S 5
+          S 'q'
+          S ([char]'z')
+          S 1.5
+          S $true
+          S $null
+          function I($s,$x){"$s".IndexOf($x)}
+          I 'hello' 'l'
+          I 'hello' ([char]'o')
+          function J($x){[string]::Join(',',$x)}
+          J (1,2,3)
+          J ('a','b')
+          J 5
+          function C($x){[Convert]::ToString($x)}
+          C 5
+          C 2.5
+          C $true
+          function A($x){[Math]::Abs($x)}
+          A -5
+          A -2.5
+          [Math]::Round((2.567|%{$_}),2)
+          function V($x){[Version]::new($x)}
+          "$(V '1.2')"
+          function W($x){[BitConverter]::GetBytes($x).Length}
+          W 5
+          W 5.0
+          W ([long]5)
+          $x=1,2,3;$x -is [string[]]
+          $x -is [object[]]
+          function T($x){$x -is [string[]];$x -is [object[]];$x -is [Collections.Generic.IEnumerable[string]]}
+          T (1,2,3)
+          T ('a','b')
+          T 5
+          function U($x){[string]::Join(',',[object[]]$x)}
+          U 5
+          U (1,2,3)
+          function U1($x){[string]::Join(',',[string[]]$x)}
+          U1 (1,2)
+          U1 5
+          function a{param([Alias("LiteralPath","PSPath")][string]$Path)"<$Path>"};a -LiteralPath x;a -Path y;a z
+          function a{param([Parameter(Mandatory,Position=0)][Alias("n")][int]$Num)$Num+1};a -n 4
+          function b{param([Parameter(ValueFromPipelineByPropertyName)][string]$Name,[Parameter(ValueFromPipelineByPropertyName)][Alias("Len")][int]$Length)process{"[$Name $Length]"}}
+          [pscustomobject]@{Name="q";Length=4},[pscustomobject]@{Name="r";Len=5}|b
+          function c1{param([Parameter(ValueFromPipeline,ValueFromPipelineByPropertyName)][Alias('FullName')][string]$Path)process{"[$Path]"}};'x','y'|c1
+          Get-Item /tmp|c1
+          function d1{$args.Count;"$args"};d1 1 2 3
+          d1
+          d1 (1,2)
+          d1 5
+          function e1{param($a)$a;"rest $args"};e1 1 2 3
+          e1 1
+          function g1{$s=0;foreach($q in $args){$s+=$q};$s};g1 1 2 3.5
+          & {param($q)"$q|$args"} 1 2 3
+          function h1{param([switch]$v,$n)"$v $n $($args.Count)"};h1 -v 3 4 5
+          function i1{param([Alias('p','q')]$x,[Alias('z')][switch]$w)"$x $w"};i1 -p 1 -z;i1 -q 2
+          function j1{if($args.Count -eq 0){'none'}else{$args[0]}};j1;j1 7
+          function k1{param([Parameter(Mandatory)]$x)"$x"};k1 3
+          PS
+          said="$(cd self; ./runspace < net/commands.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/commands.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 142
+
+          cat > self/net/files.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $d='/tmp/pt';[void][IO.Directory]::CreateDirectory($d)
+          Set-Content -Path /tmp/pt/a.txt -Value 'one','two'
+          Get-Content /tmp/pt/a.txt
+          Add-Content /tmp/pt/a.txt 'three'
+          (Get-Content /tmp/pt/a.txt).Count
+          'x','y' | Set-Content /tmp/pt/b.txt
+          Get-Content /tmp/pt/b.txt -Raw
+          1..3 | Out-File /tmp/pt/c.txt
+          Get-Content /tmp/pt/c.txt
+          (Get-ChildItem /tmp/pt).Count
+          Get-ChildItem /tmp/pt | % Name
+          Get-ChildItem /tmp/pt -Filter '*.txt' | % BaseName
+          (Get-Item /tmp/pt/a.txt).Length
+          Remove-Item /tmp/pt/a.txt
+          Test-Path /tmp/pt/a.txt
+          Copy-Item /tmp/pt/b.txt /tmp/pt/d.txt
+          Test-Path /tmp/pt/d.txt
+          Test-Path /tmp/pt/e.txt
+          $null=New-Item -ItemType Directory /tmp/pt/sub -Force
+          Test-Path /tmp/pt/sub
+          $null=New-Item /tmp/pt/n.txt -Value 'hey' -Force
+          Get-Content /tmp/pt/n.txt
+          Remove-Item /tmp/pt/sub -Recurse
+          $c="a,b`n1,x`n2,'y'" | ConvertFrom-Csv
+          $c.Count
+          $c[1].b
+          [pscustomobject]@{a=1;b='q"r'} | ConvertTo-Csv
+          $c | Export-Csv /tmp/pt/o.csv
+          (Import-Csv /tmp/pt/o.csv)[0].a
+          "$(Get-Location)" -ne ''
+          $x=1,2,3;Compare-Object $x (2,3,4) | % {"$($_.InputObject) $($_.SideIndicator)"}
+          Get-Variable x | % Name
+          Set-Variable -Name zz -Value 9;$zz
+          $ErrorActionPreference
+          $PSVersionTable.PSVersion.Major
+          $PWD.Path -ne ''
+          $HOME
+          $PID -gt 0
+          $env:HOME
+          try{Get-Content /tmp/nope -ErrorAction Stop}catch{'caught'}
+          Get-Content /tmp/nope -ErrorAction SilentlyContinue
+          Write-Host 'a' 'b' -Separator '-'
+          Write-Host 'nn' -NoNewline;Write-Host 'mm'
+          Get-Command Get-Date | % Name
+          (Get-Command -Name Get-Date).CommandType
+          Invoke-Expression '1+2'
+          & {param($a) $a*2} 4
+          . {5}
+          $sb={param($q) $q+1};& $sb 3
+          $sb.Invoke(4)
+          function Get-X{[CmdletBinding()]param([Parameter(Mandatory)][string]$Name,[ValidateSet('a','b')]$K='a')"$Name $K"};Get-X -Name n
+          $p=@{Name='sp';K='b'};Get-X @p
+          $ar=@('pos');Get-X @ar
+          [math]::Round(2.567,2)
+          [math]::Max(3,7)
+          [int]'42'+1
+          '5'+3
+          5+'3'
+          'ab'*2
+          @(1,2)+3
+          @{a=1}+@{b=2} | % Count
+          1,2,3 | ForEach-Object -Begin {$s=0} -Process {$s+=$_} -End {$s}
+          "a`tb"
+          @"
+          here $x
+          "@
+          '{0}-{1}' -f 'a','b'
+          "$($x.Count) items"
+          [string]::Join(',',$x)
+          $x.ForEach({$_*2})
+          $x.Where({$_ -gt 1})
+          do{$i++}until($i -ge 3);$i
+          for($i=0;$i -lt 2;$i++){$i}
+          :outer foreach($i in 1..3){foreach($j in 1..3){if($j -eq 2){continue outer};"$i$j"}}
+          switch(3){1{'one'}{$_ -gt 2}{'big'}default{'none'}}
+          [enum]::GetNames([DayOfWeek])[0]
+          Get-Process -Id $PID | % Id | % {$_ -eq $PID}
+          $null=New-Item /tmp/pt3 -ItemType Directory -Force;'a','b' | Set-Content /tmp/pt3/a.txt;'c' | Set-Content /tmp/pt3/b.txt;$null=New-Item /tmp/pt3/sub -ItemType Directory -Force;'d' | Set-Content /tmp/pt3/sub/d.txt
+          Get-Item /tmp/pt3/a.txt,/tmp/pt3/b.txt | % Name
+          Get-Item /tmp/pt3/*.txt | % Name
+          (Get-Content /tmp/pt3/*.txt) -join ','
+          Get-Content -LiteralPath /tmp/pt3/a.txt -First 1
+          Get-ChildItem /tmp/pt3/*.txt | % Name
+          Get-ChildItem /tmp/pt3,/tmp/pt3/sub -File | % Name
+          Get-ChildItem /tmp/pt3 -Recurse -Filter *.txt | % Name
+          Test-Path /tmp/pt3/*.txt
+          Test-Path /tmp/pt3/*.zip
+          Test-Path /tmp/pt3/a.txt,/tmp/nope
+          Copy-Item /tmp/pt3/*.txt /tmp/pt3/sub;(Get-ChildItem /tmp/pt3/sub).Count
+          Get-ChildItem /tmp/pt3/sub | Get-Content
+          Get-ChildItem /tmp/pt3 -File | Remove-Item;(Get-ChildItem /tmp/pt3).Name
+          Remove-Item /tmp/pt3/sub/[ab].txt;(Get-ChildItem /tmp/pt3/sub).Name
+          Remove-Item /tmp/pt3 -Recurse;Test-Path /tmp/pt3
+          Remove-Item /tmp/pt -Recurse
+          PS
+          said="$(cd self; ./runspace < net/files.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/files.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 106
+
+          cat > self/net/syntax.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          'cat' -match 'a'
+          'cat' -match 'x'
+          '2024-12-24' -match '(\d+)-(\d+)'
+          $Matches[1]
+          $Matches[0]
+          'key=val' -match '(?<k>\w+)=(?<v>\w+)'
+          $Matches.k
+          $Matches['v']
+          'cat' -notmatch 'a'
+          'Cat' -cmatch 'c'
+          'a1b22' -replace '\d+','#'
+          'John Smith' -replace '(\w+) (\w+)','$2 $1'
+          'abc' -replace 'b'
+          'a,b;c' -split '[,;]'
+          ('a b  c' -split '\s+').Count
+          'a-b-c' -split '-',2
+          -split ' a b  c '
+          'apple','bob','avocado' -match '^a'
+          ('x1','y2' -replace '\d','') -join ''
+          if('abc' -match 'b'){"hit $($Matches[0])"}
+          'a','b' -contains 'B'
+          switch -regex ('abc'){'^a'{'starts'};'c$'{'ends'}}
+          switch -wildcard ('abc'){'a*'{'w'};'z*'{'no'}}
+          'abc' | Where-Object {$_ -match 'b'}
+          'abc','xyz' | Where-Object {$_ -notmatch 'b'}
+          'aXbxc' -csplit 'x'
+          'Hello' -creplace 'h','J'
+          'a.b.c'.Split('.')[-1]
+          'x' -like 'X*'
+          [regex]::Matches('a1b2','\d') | % Value
+          [regex]::Replace('abc','b','z')
+          $s='one two';$s -match 'two' | Out-Null;$Matches[0]
+          ($x=5)
+          $y=($x=6)+1;"$x $y"
+          "{0:N2}" -f 3.14159
+          5 -in 1..10
+          $a,$b=1,2;"$a $b"
+          $a,$b=$b,$a;"$a $b"
+          $arr=1,2,3;$arr+=4;$arr.Count
+          $arr[-1]
+          $arr[1..2]
+          $arr[0,2]
+          @(1,2,3)[-2]
+          $ErrorActionPreference='Continue'
+          try{1/0}catch{$_.Exception.Message}
+          try{Get-Item /nope -ErrorAction Stop}catch{"caught"}
+          $Error.Clear();$Error.Count
+          function a{param([string]$x,[int]$y)$PSBoundParameters.ContainsKey('x');$PSBoundParameters.Count};a;a 3;a -y 2 -x q
+          function b{param($p,$q)"$p-$q"};function c{param($p,$q)b @PSBoundParameters};c 1 2
+          4/2
+          (4/2).GetType().Name
+          5/2
+          7%4
+          (10/5)+1
+          [int](7/2)
+          $a=10;$a/=4;$a
+          6/3*2
+          $x=9;($x/3).GetType().Name
+          [math]::Round(2.5)
+          "{0:N2}" -f (10/4)
+          1..10 | ? {$_ % 3 -eq 0} | % {$_/3}
+          $h=[ordered]@{a=1};$h.b=2;$h.Keys -join ','
+          $s='abc';$s[0];$s[-1];$s[0..1] -join ''
+          $arr=1..5;$arr[1..3] -join ',';$arr[-2..-1] -join ','
+          'a,b;c' -split '[,;]'
+          @(1,2,3).Where({$_ -gt 1})
+          @(1,2,3).ForEach({$_*2})
+          $d=Get-Date '2024-03-05';$d.ToString('yyyy-MM-dd');$d.AddDays(1).DayOfWeek
+          [datetime]::Parse('2024-01-02').Year
+          Get-Date '2024-03-05' -Format 'dd/MM'
+          $t=[timespan]::FromMinutes(90);"$t"
+          switch -Regex ('abc','xyz'){'^a'{"A $_"}'z$'{"Z $_"}}
+          switch -Wildcard ('file.txt'){'*.txt'{'text'}default{'other'}}
+          switch(3){{$_ -gt 2}{'big'}3{'three'}}
+          do{$i++}while($i -lt 5);$i
+          do{$j++}until($j -ge 3);$j
+          for($i=0;$i -lt 3;$i++){if($i -eq 1){continue};$i}
+          $null -eq $undefined
+          [string]::IsNullOrEmpty('')
+          'abc'.ToUpper().Substring(1)
+          'it''s'
+          "$(1+2) $($h.a)"
+          [char]65
+          [int][char]'a'
+          0x1F
+          1kb+1mb
+          1e3
+          [convert]::ToString(255,2)
+          [Convert]::ToInt32('ff',16)
+          $b=$true;-not $b;!$b
+          1,2,3 -contains 2;2 -in 1,2;5 -notin 1,2
+          'abc' -like 'a*';'abc' -cmatch 'B'
+          $x=if($true){'y'}else{'n'};$x
+          $y=foreach($i in 1..3){$i*2};$y -join ' '
+          function f{return 1,2,3};(f).Count
+          function g([int]$n){if($n -le 1){1}else{$n*(g ($n-1))}};g 10
+          $sb={param($x)$x*2};& $sb 4;$sb.Invoke(5)
+          Invoke-Command -ScriptBlock {param($a)$a+1} -ArgumentList 4
+          Get-Variable x -ValueOnly
+          '{0} {1:d3} {2:x}' -f 'a',5,255
+          [regex]::Matches('a1b22','\d+') | % Value
+          [regex]::Replace('abc','b','X')
+          $m=[regex]::Match('k=v','(\w)=(\w)');$m.Groups[2].Value
+          'x' * 3;@(1,2)*2
+          $q=[System.Collections.Queue]::new();$q.Enqueue(1);$q.Count
+          $st=[System.Collections.Generic.Stack[int]]::new();$st.Push(4);$st.Pop()
+          $hs=[System.Collections.Generic.HashSet[string]]::new();$hs.Add('a');$hs.Add('a')
+          $dict=[System.Collections.Generic.Dictionary[string,int]]::new();$dict['k']=5;$dict['k'];$dict.ContainsKey('z')
+          [Environment]::NewLine.Length
+          "$([guid]::Empty)"
+          [System.IO.Path]::Combine('a','b')
+          (Get-Date).Year -gt 2000
+          Measure-Command {1+1} | % {$_.TotalSeconds -lt 5}
+          1..5 | measure -Sum -Average | % {"$($_.Sum) $($_.Average)"}
+          1..5 | select -Skip 1 -First 2
+          'a','b' | % {$i=0}{$i++}{$i}
+          $ErrorActionPreference='Continue'
+          $Error.Clear()
+          try{throw 'x'}catch{$e=$_;$e.Exception.Message;"$e";$e.FullyQualifiedErrorId;$e.GetType().Name}
+          try{throw 'x'}catch{Write-Host "got $_";$_.ToString()}
+          $Error.Count;$Error[0].Exception.Message;"$($Error[-1])"
+          function t1{try{throw 'a'}catch{throw}};try{t1}catch{"outer $_"}
+          function t2{try{throw [ArgumentException]::new('bad')}catch{throw $_}};try{t2}catch [ArgumentException]{"arg $($_.Exception.Message)"}
+          $ErrorActionPreference='Stop';try{Get-Item /nope}catch{'caught'};$ErrorActionPreference='Continue'
+          try{throw 'x'}catch{$_ | % {"p $_"}}
+          $r=try{throw 'q'}catch{$_};$r.Exception.Message
+          try{'a'.Nope()}catch{'no method'}
+          $PSItem -eq $null
+          1..2 | % {$PSItem*2}
+          PS
+          said="$(cd self; ./runspace < net/syntax.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/syntax.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 176
+
+          cat > self/net/everyday.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $text=@"
+          line one
+          line two
+          "@
+          $text.Split("`n").Count
+          $csv="a,b`n1,2`n3,4" | ConvertFrom-Csv;$csv | % {$_.a}
+          ($csv | Where-Object b -gt 2).a
+          $csv | Sort-Object {[int]$_.b} -Descending | % b
+          $j='{"a":[1,2,{"b":null}],"c":true}' | ConvertFrom-Json;$j.a.Count;$j.c;$null -eq $j.a[2].b
+          [pscustomobject]@{n='a';v=1.5},[pscustomobject]@{n='b';v=2} | ConvertTo-Json -Compress
+          '{"d":"2024-01-01"}' | ConvertFrom-Json | % {$_.d.GetType().Name}
+          1..3 | ForEach-Object -Begin{$s=0} -Process{$s+=$_} -End{$s}
+          1..10 | Group-Object {$_ % 2} | % {"$($_.Name):$($_.Count)"}
+          'a','b','a' | Group-Object -NoElement | % {"$($_.Name) $($_.Count)"}
+          'x=1','y=2' | % {$k,$v=$_ -split '=';"$k->$v"}
+          $a,$b=1,2;$a,$b=$b,$a;"$a $b"
+          $first,$rest=1..4;"$rest"
+          $o=[pscustomobject]@{a=1};$o | Add-Member -NotePropertyName z -NotePropertyValue 5;$o.z
+          $o.PSObject.Properties | % {"$($_.Name)=$($_.Value)"}
+          $o.PSObject.Properties.Name -join ','
+          $h=@{a=1;b=2};foreach($k in $h.Keys | sort){"$k $($h[$k])"}
+          $h.ContainsKey('a');$h.Remove('a');$h.Count
+          $h2=@{};1..3 | % {$h2["k$_"]=$_};($h2.Values | measure -Sum).Sum
+          $list=[System.Collections.Generic.List[int]]::new();$list.AddRange([int[]](1,2,3));$list.RemoveAt(0);$list -join ','
+          [System.Collections.ArrayList]$al=1,2,3;$null=$al.Add(4);$al.Count
+          $s=[System.Text.StringBuilder]::new();[void]$s.Append('a').AppendLine('b');$s.Length
+          "{0,5}|{0,-5}|" -f 'ab'
+          "{0:yyyy}" -f [datetime]'2024-01-01'
+          '{0:P1}' -f 0.256
+          '{0:#,##0}' -f 1234567
+          (1234.5).ToString('N1')
+          [math]::Pow(2,10);[math]::Sqrt(16);[math]::PI.ToString('F3')
+          'abc'.PadLeft(5,'.');'abc'.Contains('b');'a b c'.Split(' ').Length
+          'Hello World' -replace 'o','0' -replace 'W(\w)','<$1>'
+          '2024-05-06' -match '(\d+)-(\d+)';$Matches[1]
+          if('abc' -match '(?<x>b)'){$Matches.x}
+          'a1','b2','c' -match '\d'
+          $str='The quick brown';($str -split ' ' | % {$_.Substring(0,1)}) -join ''
+          [string]::Format('{0}-{1}',1,2)
+          [string]::Join('|',@('a','b'))
+          -join ('a','b')
+          ,1 -is [array]
+          (,(1,2)).Count
+          @().Count;@($null).Count
+          $arr=@();$arr+=1;$arr+=2;$arr.Count
+          $m2=@((1,2),(3,4));$m2[1][0]
+          1..3 -join '+'
+          [int]'42'+1;'5'+1;5+'1'
+          '10' -eq 10;10 -eq '10';'a' -eq 'A'
+          $true+1;[int]$true
+          [bool]'';[bool]'a';[bool]0;[bool]@()
+          !'x'
+          1 -shl 4;0xFF -band 0x0F;-bnot 0;5 -bxor 1
+          "tab`tq";'no`tq'
+          "$($null)x"
+          "a$('b')c$(1..3)"
+          $env:HOME.Length -gt 0
+          $env:PSCT='q';$env:PSCT
+          [System.IO.File]::Exists('/etc/passwd')
+          Split-Path /a/b/c.txt;Split-Path /a/b/c.txt -Leaf
+          [System.IO.Path]::GetExtension('a.tar.gz')
+          Join-Path /a b
+          $i=0;while($true){$i++;if($i -gt 3){break}};$i
+          $r=1..5 | Where-Object {$_ -gt 3};$r.GetType().Name
+          $z=1..1 | % {$_};$z.GetType().Name
+          [enum]::GetNames([DayOfWeek]).Count
+          [DayOfWeek]'Monday' -eq 1;[DayOfWeek]::Friday.value__
+          [datetime]'2024-02-28' | % {$_.AddDays(2).ToString('MM-dd')}
+          ((Get-Date '2024-03-01')-(Get-Date '2024-02-01')).Days
+          New-TimeSpan -Start '2024-01-01' -End '2024-01-03' | % Days
+          [uri]'http://a.b/c?d=1' | % {$_.Host;$_.Query}
+          [version]'1.10' -gt [version]'1.9'
+          [byte[]](1,2,3) -join ' '
+          [System.Text.Encoding]::UTF8.GetBytes('hé').Length
+          [Convert]::ToBase64String([byte[]](1,2,3))
+          [char[]]'abc' -join ','
+          'c','a' | Sort-Object | Select-Object -First 1
+          1..5 | Select-Object -Last 2
+          1..5 | Select-Object -Index 0,2
+          @{a=1} | % {$_.a}
+          Get-Random -Minimum 5 -Maximum 6
+          'abc' | Out-String | % {$_.Trim()}
+          'a' | Tee-Object -Variable tt;$tt
+          1,2,3 | Measure-Object -Maximum -Minimum | % {"$($_.Maximum) $($_.Minimum)"}
+          'one two' | Measure-Object -Word | % Words
+          Compare-Object (1,2,3) (2,3,4) | % {"$($_.InputObject)$($_.SideIndicator)"}
+          function Add2{param([int]$a=1,[int]$b=2)$a+$b};Add2;Add2 5;Add2 -b 5;Add2 -a 1 -b 1
+          function Pp{process{$_*2}};1,2 | Pp
+          filter Dbl{$_*2};3 | Dbl
+          $f={$args[0]+$args[1]};& $f 1 2
+          $c={param($n)$n;$n+1};(& $c 1).Count
+          function Rr{return};$null -eq (Rr)
+          function Nn{[CmdletBinding()]param([ValidateSet('a','b')][string]$m='a')$m};Nn -m b
+          $x=5;function Gg{$x=6;$x};Gg;$x
+          $x=5;function Ss{$script:x=7};Ss;$x
+          $ht=@{a=1;b=@{c=2}};$ht.b.c;$ht['b']['c']
+          $ht.d=4;$ht.Count
+          [ordered]@{z=1;a=2} | % {$_.Keys -join ','}
+          $t1=[System.Tuple]::Create(1,'a');$t1.Item2
+          [System.Linq.Enumerable]::Range(1,3) -join ','
+          [System.Linq.Enumerable]::Sum([int[]](1,2,3))
+          $sw=[System.Diagnostics.Stopwatch]::StartNew();$sw.Stop();$sw.ElapsedMilliseconds -lt 1000
+          $null ?? 'd';$nn ??= 3;$nn
+          1 -eq 1 ? 'y' : 'n'
+          [System.Collections.Generic.List[int]]$l=1,2,3;$l.Count
+          $l2=[System.Collections.Generic.List[string]]('a','b');$l2.Count;$l2.GetType().Name
+          $hs=[System.Collections.Generic.HashSet[string]]@('a','a','b');$hs.Count
+          $hs2=[System.Collections.Generic.HashSet[string]]::new([string[]]('a','b'));$hs2.Count
+          $al=[System.Collections.ArrayList]@(1,2);$al.Add(5);$al.Count
+          $al2=[System.Collections.ArrayList]::new((1,2,3));$al2.Count
+          $d1=Get-Date '2024-03-01';$d2=Get-Date '2024-02-01';($d1-$d2).TotalDays;$d1 -gt $d2;$d1 -eq $d1;$d2 -lt $d1
+          $ts=New-TimeSpan -Days 1;($d1+$ts).Day;($d1-$ts).Day;($ts+$ts).Days
+          [timespan]'01:00:00' -lt [timespan]'02:00:00'
+          [bigint]5+3;[bigint]::Pow(2,70);$b=[bigint]7;$b*$b
+          [decimal]1.1+2;[decimal]$q=5;$q/2;($q/2).GetType().Name
+          ($o|Get-Member -MemberType NoteProperty).Name
+          $arr=$null;${arr}?[0];'k'
+          $s=[pscustomobject]@{c=[pscustomobject]@{d=4}};$s.c.d;$s.c.e;$s.x.y
+          @([pscustomobject]@{n=1},[pscustomobject]@{n=2}).n -join ','
+          (Get-Item /etc/passwd,/etc/group).Name -join ','
+          [ipaddress]'127.0.0.1' | % {$_.ToString()}
+          [System.Net.Dns] -ne $null
+          [regex]$r='\d+';$r.IsMatch('a1')
+          $r.Match('ab12').Value
+          $sb=[scriptblock]::Create('1+1');& $sb
+          [array]$ar=5;$ar.Count;$ar.GetType().Name
+          [string[]]$sa=1,2;$sa[0].GetType().Name
+          [int[]]$ia='1','2';$ia[1]+1
+          [hashtable]$hh=@{a=1};$hh.a
+          [ordered]@{b=1}|%{$_.GetType().Name}
+          [char]$ch='x';$ch;[int]$ch
+          [math]::Round(2.567,2);[math]::Round(2.5,[MidpointRounding]::AwayFromZero)
+          [long]5000000000;5000000000;2147483647+1;[int]::MaxValue
+          0.1+0.2;1/3;1e-5;1.0;100000000000000000000
+          [double]::NaN;[double]::PositiveInfinity;-1.5e10
+          10..1 -join '';'a'..'e' -join ''
+          1..0
+          '{0}' -f $null;"[$(@())]"
+          "$(@(1,2))";"$(@{a=1})"
+          "${env:HOME}".Length -gt 0;"$env:HOME/x".EndsWith('/x')
+          "`$x `"q`"";"a""b"
+          "$o"
+          "$o.a"
+          "[$o]" ;"$($s.c)"
+          (1..3).ForEach{$_+1} -join ','
+          (1..3).Where{$_ -gt 1} -join ','
+          $zz=[pscustomobject]@{a='q'};${zz}?.a?.ToUpper();${zz}?.b?.ToUpper();'e'
+          $a=@([pscustomobject]@{n=1;s='x'},[pscustomobject]@{n=2;s='yy'});$a.n -join ','
+          $a.s.ToUpper() -join ','
+          $a.s.Length
+          $a.Count
+          $f=Get-Item /etc/passwd,/etc/group;$f.Name -join ','
+          $f.Exists -join ','
+          ('a','bc').ToUpper() -join ','
+          ('a','bc').PadLeft(3) -join ','
+          $d=@{a=1;b=2};$d.nope -eq $null;$d.a
+          $o=[pscustomobject]@{a=1;b='x'};$o.PSObject.Properties.Name -join ','
+          'abc'.nope -eq $null
+          @(1,2).nope -eq $null
+          @($a[0]).n
+          $a.s[1]
+          $a[1].s.Length
+          [DayOfWeek].GetEnumValues() -join ','
+          [enum]::GetValues([DayOfWeek]).Count
+          (1..3 | % {[pscustomobject]@{v=$_}}).v -join ','
+          ($a | Where-Object n -gt 1).s
+          $a.Where({$_.n -eq 2}).s
+          $a.ForEach({$_.n}) -join ','
+          $v=@([version]'1.2',[version]'1.10',[version]'1.3');($v|Sort-Object -Descending)|%{"$_"}
+          ($v|Sort-Object)|%{"$_"}
+          $d=@([datetime]'2024-03-01',[datetime]'2023-01-01');$d|Sort-Object|%{$_.Year}
+          @([timespan]::FromHours(3),[timespan]::FromMinutes(5))|Sort-Object|%{"$_"}
+          @([guid]'b0000000-0000-0000-0000-000000000000',[guid]'a0000000-0000-0000-0000-000000000000')|Sort-Object|%{"$_"}
+          @('b10','B2','a')|Sort-Object
+          @($true,$false)|Sort-Object
+          @([pscustomobject]@{v=[version]'2.0'},[pscustomobject]@{v=[version]'1.0'})|Sort-Object v|%{"$($_.v)"}
+          @([DayOfWeek]'Friday',[DayOfWeek]'Monday')|Sort-Object
+          ($v|Measure-Object -Maximum).Maximum.ToString()
+          $v[0] -lt $v[1]
+          [version]'1.2' -eq [version]'1.2'
+          ($v|Sort-Object -Unique).Count
+          $d[0]-$d[1]|%{$_.Days}
+          $d[0] -gt '2024-01-01'
+          @($null,'a',$null)|Sort-Object|Measure-Object|% Count
+          [Environment]::Is64BitProcess
+          $p=[System.Diagnostics.ProcessStartInfo]::new('/bin/echo','hi');$p.FileName
+          $ErrorActionPreference='Continue';$ErrorActionPreference
+          try{throw 'x'}catch{$_.FullyQualifiedErrorId}
+          $o.PSObject.Properties.Name -join ','
+          (1,2,3).ForEach({$_*2}) -join ','
+          $o|Add-Member -NotePropertyName z -NotePropertyValue 5 -PassThru|% z
+          $h=[ordered]@{};$h.x=1;$h.y=2;$h.Keys -join ','
+          $h|ConvertTo-Json -Compress
+          '{"a":[1,2,{"b":null}]}'|ConvertFrom-Json|ConvertTo-Json -Compress -Depth 5
+          $s=[System.Text.StringBuilder]::new();$null=$s.Append('a').AppendLine('b');$s.ToString().Trim()
+          [math]::Round(2.567,2)
+          '{0:N2} {1:x} {2,5}|' -f 1234.5,255,'ab'
+          "$(Get-Date -Year 2024 -Month 1 -Day 2 -Format 'yyyy-MM-dd')"
+          (Get-Date '2024-02-29').AddYears(1).ToString('yyyy-MM-dd')
+          1kb,2mb -join ','
+          switch -Regex ('abc'){'^a'{"A"};'c$'{"C"}}
+          switch -Wildcard ('abc'){'a*'{"A";break};default{"D"}}
+          $a,$b,$c=1,2,3,4;"$a $b $c"
+          'abc' -match '(?<x>b)';$matches.x
+          'a1b22' -replace '\d+',{"<$($_.Value)>"}
+          'one two' -split ' ',2|select -Last 1
+          [regex]::Matches('a1b2','\d').Value -join ','
+          @{a=1}.GetEnumerator()|%{"$($_.Key)=$($_.Value)"}
+          -join('a','b')
+          !$true
+          -not 0
+          1..3|ForEach-Object -Begin{$t=0} -Process{$t+=$_} -End{$t}
+          $sb={param($q) $q*2};& $sb 4
+          $sb.Invoke(5)
+          function k{[CmdletBinding()]param([Parameter(ValueFromPipeline)]$v)process{$v+1}};1,2|k
+          function u{param([ValidateSet('a','b')]$m)$m};try{u 'c'}catch{'bad'}
+          function w{param([switch]$f)"$f"};w -f
+          $args.Count
+          "a`tb"
+          @'
+          raw $x
+          '@
+          [string]::Join('-',1,2)
+          [enum]::GetNames([DayOfWeek]).Count
+          [System.IO.Path]::GetExtension('a.txt')
+          Test-Path /etc
+          [convert]::ToString(10,2)
+          0x1F
+          1e3
+          5 -band 3
+          'x' * 3
+          ,1+2
+          @(1,2)+3|measure|% Count
+          PS
+          said="$(cd self; ./runspace < net/everyday.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/everyday.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 318
+
+          # What the screen shows when nothing says how: tables, lists, groups and members. Each line is formatted alone, as at a
+          # prompt, 120 wide.
+          cat > self/net/shown.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          class Pt{[int]$X;[string]$Tag;Pt([int]$x){$this.X=$x;$this.Tag='t'*$x}}
+          [Pt]::new(3)
+          1..3|%{[Pt]::new($_)}
+          1..2|%{[Pt]::new($_);"s$_"}
+          @{a=1;bcd='x'}
+          [pscustomobject]@{a=1;b='x'}
+          1..2|%{[pscustomobject]@{a=$_;b=$_*1.5}}
+          [pscustomobject]@{a=1;b=2;c=3;d=4;e=5}
+          1..2|%{@{a=$_}}
+          $w='pear','fig','apple','fig','plum'
+          $w | Measure-Object
+          $w | Measure-Object Length -Sum -Average
+          $w | Group-Object
+          $w | Group-Object Length
+          $w | Select-Object Length
+          $w | Select-Object -Property Length,@{n='Up';e={$_.ToUpper()}}
+          [ordered]@{b=1;a=2.5;c=1,2,3;d='x'}
+          $o=[pscustomobject]@{Name='Bob';Age=5;Tags='a','b'}
+          $o
+          $o,$o
+          $o | Format-List
+          $o | Format-Table Name
+          $o | Select-Object Name,Age
+          $o.Name
+          "$o"
+          $o | Format-Table -HideTableHeaders
+          $o | Select-Object *
+          $o | Select-Object * -ExcludeProperty Age
+          $o | Select-Object -ExpandProperty Tags
+          [version]'1.2.3'
+          [guid]'00000000-0000-0000-0000-000000000001'
+          [timespan]::FromSeconds(90)
+          [datetime]'2024-02-03 04:05:06'
+          [System.DayOfWeek]::Monday
+          1.5
+          $true
+          $null
+          'a','b'
+          [int]
+          [string],[int]
+          ($o | Out-String -Width 120).Length
+          $o.PSObject.Properties | % Name
+          [pscustomobject]@{a=$true;b=[datetime]'2024-02-03';c=$null;d=1.23456}
+          [pscustomobject]@{long='x'*200;b=2}
+          [pscustomobject]@{a=1},[pscustomobject]@{b=2}
+          @{}
+          ,@(1,2)
+          [char]65
+          5kb
+          function y{foreach($i in 1,2){$o=[Version]'1.2';$o}}
+          y
+          function w{'a';1..3;[Version]'1.2';'b';,(1,2)}
+          w
+          function v{param($n)if($n){[pscustomobject]@{a=1;b='x'};[pscustomobject]@{a=2;b='yy'};'t'}}
+          v 1
+          get-alias -definition Get-ChildItem
+          gcm v
+          Get-Command v,w | % Name
+          [pscustomobject]@{a=1;b='x'} | gm 
+          class Zz{[int]$a;[string]M([int]$q){return 'x'}}
+          [Zz]::new()|gm 
+          "abc"|gm -Name Trim*,L*
+          Get-Item /tmp|gm -Name Base*,Mode,Name
+          [Version]'1.2'|gm -MemberType Property
+          PS
+          said="$(cd self; ./runspace < net/shown.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d' | sed 's/ *$//; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '$PSStyle.OutputRendering="PlainText"; foreach($line in Get-Content net/shown.ps1){. ([scriptblock]::Create($line)) | Out-String -Stream -Width 120}' | sed 's/ *$//; /^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 223
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
