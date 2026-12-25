@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1 and Matrix.ps1 against the exact answer in double precision, and says what it cost.
+# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1 and Pictures.ps1 against the exact answer in double precision, and says what it cost.
 #   pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 # The kernels run in QEMU's user mode (qemu-hexagon -cpu v73, version 8.2 or later), in a small Linux program that PSC's own encoder writes. QEMU
 # counts packets, not cycles, and knows no matrix unit, no VTCM and no DMA; the matrix
@@ -13,6 +13,7 @@ foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
     $library=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
 }
 foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs'){ . (Join-Path $PSScriptRoot "$part.ps1") }
+. (Join-Path $PSScriptRoot 'Pictures.ps1')
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
 # Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps.
@@ -87,6 +88,7 @@ if(!$has){
     foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
         [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),
         [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::JoinPlanes('k',$false,$true),[MatrixKernels]::JoinPlanes('k',$true,$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
+    foreach($steps in @([PictureKernels]::MapRows('k'),[PictureKernels]::SetRows('k'),[PictureKernels]::MomentsApart('k'),[PictureKernels]::GroupNumbers('k'),[PictureKernels]::Product('k'))){ $null=Get-Code $steps }
     Write-Warning "$Qemu is not here. Every kernel makes legal words, but whether they are right was NOT checked."; exit 2
 }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
@@ -229,6 +231,42 @@ foreach($known in $false,$true){ $run=$known ? (Invoke-Kernel ([NormKernels]::No
     $got=(Get-Ints $run.Data[1])+(Get-Ints $run.Data[2])[40,41];$also=(Get-Ints $cut.Data[1])+(Get-Ints $cut.Data[2])[40,41];for([int]$c=0;$c -lt $got.Length;$c++){ if($got[$c] -ne $also[$c]){ $differ++ } } }
 Write-Worst 'a norm from sums in one piece or 2,500' $differ 0 $cut 5000 'block'
 $run=Invoke-Kernel ([NormKernels]::BackNumbers('back')) @($kept,[byte[]]::new(128),(New-Bytes 128 @(@(0,[float]0.7),@(4,[float]3))));$got=Get-Ints $run.Data[1];[double]$unit=[Math]::Pow(2,$got[1]);[double]$e=0.7*$sigma;Write-Worst 'back from a norm, parts of 100,000' (1e5*[Math]::Max([Math]::Abs(($got[0] -band 65535)/$unit-$e)/$e,[Math]::Abs(($got[2]-$unit/2)/$unit-3*$mean)/[Math]::Abs(3*$mean))) 7 $run 1 'norm'
+}
+# --- Pictures: rows from anywhere to anywhere, and rows set to given numbers.
+& {
+$x=New-Rows 160 64 32768;$from=[int[]]::new(96);for([int]$r=0;$r -lt 96;$r++){ $from[$r]=$random.Next(160) };$at={ param([int]$row) ($row -shr 5)*4096+(($row -band 31) -shr 1)*128 }
+$words=[Collections.Generic.List[object]]::new();$words.Add(@(0,48));$words.Add(@(4,2));foreach($v in 0..47){ foreach($odd in 0,1){ [int]$row=$from[2*$v+$odd];$words.Add(@((128+12*$v+4*$odd),((& $at $row)+16*($row -band 1)))) };$words.Add(@((136+12*$v),(& $at (2*$v)))) }
+$run=Invoke-Kernel ([PictureKernels]::MapRows('rows')) @((ConvertTo-Tiles $x),[byte[]]::new(12288),(New-Bytes 768 $words));$want=[double[,]]::new(96,64);for([int]$r=0;$r -lt 96;$r++){ for([int]$c=0;$c -lt 64;$c++){ $want[$r,$c]=$x[$from[$r],$c] } };Write-Worst 'rows from anywhere' (Get-Differences $run.Data[1] $want) 0 $run 96 'vector'
+$values=[int[]]::new(64);$both=[uint32[]]::new(64);for([int]$c=0;$c -lt 64;$c++){ $values[$c]=$random.Next(-30000,30000);$both[$c]=[uint32](65537L*($values[$c]+32768)) };$want=$x.Clone();$stay=[ordered]@{}
+foreach($row in 3,8,9,64,77,130,131){ for([int]$c=0;$c -lt 64;$c++){ $want[$row,$c]=$values[$c] };[string]$key=& $at $row;[long]$mask=$stay.Contains($key) ? $stay[$key] : 4294967295L;$stay[$key]=$mask -band ($row -band 1 ? 65535L : 4294901760L) }
+$words=@(@(0,[int]$stay.Count),@(4,2),@(8,128));[int]$n=128;foreach($key in $stay.Keys){ $words+=,@($n,[int]$key);$words+=,@(($n+4),[uint32]$stay[$key]);$n+=8 }
+$run=Invoke-Kernel ([PictureKernels]::SetRows('set')) @((ConvertTo-Tiles $x),(Get-Bytes $both),(New-Bytes 256 $words));Write-Worst 'some rows set to given numbers' (Get-Differences $run.Data[0] $want) 0 $run (2*$stay.Count) 'vector'
+}
+# --- A group norm of 4 groups of 15 channels, which end where no block does. The first 25 channels have steps of one size and the others of another. Every 65th row is blank.
+& {
+[int]$rows=520;[int]$channels=60;$unit=[double[]]::new($channels);$gain=[double[]]::new($channels);$offset=[double[]]::new($channels);$x=[double[,]]::new($rows,$channels);[double]$out=0.0005;[int]$count=15*512
+for([int]$c=0;$c -lt $channels;$c++){ $unit[$c]=($c -lt 25 ? 0.0004 : 0.0009)*(0.5+0.5*$random.NextDouble());$gain[$c]=0.8*(Get-Normal);$offset[$c]=0.5*(Get-Normal);[double]$spread=0.2+1.8*$random.NextDouble();[double]$mean=Get-Normal
+    for([int]$r=0;$r -lt $rows;$r++){ if($r%65 -ne 64){ $x[$r,$c]=[Math]::Clamp([Math]::Round(($mean+$spread*(Get-Normal))/$unit[$c]),-32768,32767) } } }
+$in=ConvertTo-Tiles $x;[int]$tiles=17;$run=Invoke-Kernel ([PictureKernels]::MomentsApart('sums')) @($in,[byte[]]::new(1024),(New-Bytes 128 @(@(0,2),@(4,$tiles),@(8,4096))));$sums=$run.Data[1];$got=Get-Ints $sums;[double]$worst=0
+for([int]$c=0;$c -lt $channels;$c++){ $sum=[long[]]::new(4);for([int]$r=0;$r -lt $rows;$r++){ [int]$v=$x[$r,$c];[int]$a=$v -shr 8;[int]$b=$v -band 255;$sum[0]+=$v;$sum[1]+=$a*$a;$sum[2]+=$a*$b;$sum[3]+=$b*$b };for([int]$q=0;$q -lt 4;$q++){ $worst=[Math]::Max($worst,[Math]::Abs($got[128*($c -shr 5)+32*$q+($c -band 31)]-$sum[$q])) } };Write-Worst 'sums of tiles that lie apart' $worst 0 $run (32*$tiles) 'vector'
+$numbers=[float[]]::new(4*$channels);for([int]$c=0;$c -lt $channels;$c++){ $numbers[4*$c]=$unit[$c];$numbers[4*$c+1]=$gain[$c]*$unit[$c]/$out;$numbers[4*$c+2]=$offset[$c]/$out;$numbers[4*$c+3]=$gain[$c]/$out }
+$record=[byte[]]::new(1152);(New-Bytes 8 @(@(0,$tiles),@(4,2))).CopyTo($record,0);$run=Invoke-Kernel ([PictureKernels]::GroupNumbers('group')) @($sums,$record,(New-Bytes 128 @(@(0,4),@(4,15),@(8,[float](1/$count)),@(12,[float]1e-5),@(16,-120))),(Get-Bytes $numbers)) @(@(0,0),@(1,128),@(2,0),@(3,0))
+$add=Invoke-Kernel ([VectorKernels]::ScaleAdd('add')) @($in,$run.Data[1],[byte[]]::new($in.Length)) @(@(0,0),@(0,0),@(1,0),@(2,0));$y=ConvertFrom-Tiles $add.Data[2] $rows $channels;[double]$signal=0;[double]$noise=0
+for([int]$g=0;$g -lt 4;$g++){ [double]$sum=0;[double]$square=0;for([int]$c=15*$g;$c -lt 15*$g+15;$c++){ for([int]$r=0;$r -lt $rows;$r++){ [double]$v=$x[$r,$c]*$unit[$c];$sum+=$v;$square+=$v*$v } };[double]$mean=$sum/$count;[double]$sigma=[Math]::Sqrt($square/$count-$mean*$mean+1e-5)
+    for([int]$c=15*$g;$c -lt 15*$g+15;$c++){ for([int]$r=0;$r -lt $rows;$r++){ if($r%65 -ne 64){ [double]$e=[Math]::Clamp((($x[$r,$c]*$unit[$c]-$mean)/$sigma*$gain[$c]+$offset[$c])/$out,-32768,32767);$signal+=$e*$e;$noise+=($y[$r,$c]-$e)*($y[$r,$c]-$e) } } } };Write-Result 'a group norm by groups of 15' $signal $noise 50 $run $channels 'channel'
+}
+# --- Two tensors multiplied, every channel with a shift of its own.
+& {
+$a=New-Rows 64 64 32768;$b=New-Rows 64 64 32768;$shift=[int[]]::new(64);for([int]$c=0;$c -lt 64;$c++){ $shift[$c]=$random.Next(6,20) }
+$record=[byte[]]::new(128+1024);[BitConverter]::GetBytes(4).CopyTo($record,0);foreach($n in 0..3){ for([int]$c=0;$c -lt 32;$c++){ [int]$s=$shift[32*($n -band 1)+$c];[BitConverter]::GetBytes($s).CopyTo($record,128+256*$n+4*$c);[BitConverter]::GetBytes(1 -shl ($s-1)).CopyTo($record,256+256*$n+4*$c) } }
+$one=ConvertTo-Tiles $a;$run=Invoke-Kernel ([PictureKernels]::Product('product')) @($one,(ConvertTo-Tiles $b),$record,[byte[]]::new($one.Length));$want=[double[,]]::new(64,64);for([int]$r=0;$r -lt 64;$r++){ for([int]$c=0;$c -lt 64;$c++){ $want[$r,$c]=[Math]::Clamp(([int]$a[$r,$c]*[int]$b[$r,$c]+(1 -shl ($shift[$c]-1))) -shr $shift[$c],-32768,32767) } };Write-Worst 'two tensors multiplied' (Get-Differences $run.Data[3] $want) 0 $run 64 'vector'
+}
+# --- SiLU: GeluScaled with a table of its own. x in steps of 2^(e-15) and y in half of them, so x may use half of 16 bits.
+& {
+foreach($e in 3,4){ $x=[double[,]]::new(64,64);for([int]$n=0;$n -lt 4096;$n++){ $x[($n -shr 6),($n -band 63)]=[Math]::Round((($n-2048)*4+$random.Next(4))*2) };[int]$k=$e-6
+    $record=[byte[]]::new(384);(New-Bytes 16 @(@(0,4),@(4,[Math]::Max($k,0)),@(8,[Math]::Max(-$k,0)),@(12,[int][Math]::Min(32767,8191*[Math]::Pow(2,-$k))))).CopyTo($record,0);[PictureKernels]::SiluTable().CopyTo($record,128)
+    $in=ConvertTo-Tiles $x;$run=Invoke-Kernel ([VectorKernels]::GeluScaled('silu')) @($in,[byte[]]::new($in.Length),$record);$y=ConvertFrom-Tiles $run.Data[1] 64 64;[double]$signal=0;[double]$noise=0;[double]$unit=[Math]::Pow(2,$e-15)
+    for([int]$r=0;$r -lt 64;$r++){ for([int]$c=0;$c -lt 64;$c++){ [double]$v=$x[$r,$c]*$unit;[double]$want=2*$v/(1+[Math]::Exp(-$v))/$unit;$signal+=$want*$want;$noise+=($y[$r,$c]-$want)*($y[$r,$c]-$want) } };Write-Result "SiLU up to $([Math]::Pow(2,$e-1))" $signal $noise 68 $run 64 'vector' }
 }
 # --- 16-bit data by 16-bit weights: PSC's matrix kernel in MatrixUnit, its planes to 16 bits in QEMU, against the exact sum. Both weight planes and all six output planes are used.
 [type]$tap=$library.GetType('HexagonTap',$true);[type]$matrix=$library.GetType('HexagonMatrixBuilder',$true)

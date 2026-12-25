@@ -17,6 +17,9 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | Group norm, GLU, layer scale and the residual in one pass? | `NormGlu`, with `SigmoidTable` |
 | Where do a norm's gains and offsets come from? | `Moments`, then `NormNumbers`, in [Norms.ps1](Norms.ps1); `BackNumbers` undoes a norm |
 | Rows into channels? | `Transpose` |
+| How do I lay out an image, and scale it up or down? | [Pictures](#pictures) below, then `MapRows` in [Pictures.ps1](Pictures.ps1) |
+| A group norm with real groups? | `MomentsApart`, `GroupNumbers`, then `ScaleAdd` |
+| SiLU? | `GeluScaled` with `[PictureKernels]::SiluTable` |
 | `y = a x + b z + c` for each channel, saturated? | `ScaleAdd` |
 | A convolution doesn't fit in VTCM. What now? | [A dilated convolution in tiles](#a-dilated-convolution-in-tiles) below, then techniques.md sections 6 and 7 |
 | Dilation, 3 by 3 images, any other taps? | [16 bits by 16 bits](#16-bits-by-16-bits-on-the-matrix-unit) below: the taps are data |
@@ -67,6 +70,12 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | none; signals and the first of them | within half a step | 10.6 and 6.0 a vector |
 | `Pcm`: two branches added, to 16-bit stereo | none | within half a step | 16.3 for 64 numbers |
 | `Fill`, `Zeros`, `BlankLines`, `BlankOdd`, `MoveHalves` | none | exact | 2 to 10 a vector |
+| `MapRows`: rows from anywhere to anywhere | none, a table in the record | exact | 8.6 a vector with 2 blocks, fewer with more |
+| `SetRows`: some rows set to given numbers | none, a table in the record | exact | 9.9 a vector |
+| `MomentsApart`: `Moments` of tiles that lie apart | none, sizes in the record | exact | 5.8 a vector |
+| `GroupNumbers`: sums to gains and offsets, by groups of any size | none, sizes in the record | 68.9 dB after `ScaleAdd` | 56 a channel |
+| `Product`: two tensors multiplied, a shift for each channel | none | exact | 11.9 a vector |
+| `GeluScaled` with the table of SiLU | none, sizes and scale in the record | 71.9 and 81.6 dB, up to 4 and up to 8 | 14.8 a vector |
 
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
@@ -158,6 +167,19 @@ A residual layer of 48 channels by 85,995 rows: convolution with kernel 3 and di
 
 Result: 72.7 dB after the dilated convolution, 64.8 dB at the end of the layer. The convolutions and the numbers between the passes were stood in for by C, as above, and so were the copies that DMA would do.
 
+## Pictures
+
+A picture is one long line of rows here, so that the kernels above work on it as they are. Pixel (i, j) is row `i S + j` with `S` = width + 1: one blank row stands between lines, and `S + 1` blank rows before the first and after the last.
+
+- **A 3 by 3 convolution is nine taps** at `y S + x` rows. Taps past the end of a line read the blank row, which is the zero padding that such networks have. `[HexagonTap]::Image` makes them.
+- **`SetRows` blanks the blank rows again** after a norm, whose offsets would fill them. It also puts a mark into a row, which is how rows are kept out of attention: a large number in a channel that no head uses, where every query holds a negative one.
+- **Scaling up by 2, and picking the phases of a stride of 2**, are `MapRows` with a table made ahead of time.
+- **A group norm's groups needn't fit blocks.** With 320, 640 or 960 channels in 32 groups most of them don't. `GroupNumbers` works channel by channel, and every channel may have a step of its own, so two tensors joined side by side need no copy.
+- **SiLU wants a step for each block of 32 channels**, not one for the tensor. In single layers of the network below that was worth 9 dB.
+- **The last product of a gated layer wants a shift for each channel.** That is `Product`.
+
+They were used on the U-Net of a public picture model, Stable Diffusion 1.5 for inpainting with a four-step LoRA: 46 layers, with every matrix step on the stand-in and the kernels in QEMU. Over a whole job of four steps at 512 by 512, noise at the output of a step was 57, 46, 45 and 37 dB below the 32-bit model's result, the errors of the steps before included. The finished picture was 39 dB from the 32-bit one where it was painted. That run added the matrix step's fourth product to every result, as `JoinPlanes` with `Fourth` does, but cut off where `JoinPlanes` rounds. The model's own code isn't here.
+
 ## A whole model
 
 All of these ran in one chain, Demucs v4 with six stems: 7.8 seconds of stereo sound in, six stereo stems out, two branches of convolutions, a transformer of five layers in each, and both FFTs. Every step was one of these kernels, in QEMU, with a C copy of the stand-in for the matrix unit.
@@ -186,6 +208,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
+| [Pictures.ps1](Pictures.ps1) | `PictureKernels`: row moves, group norms by groups, products, SiLU |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
