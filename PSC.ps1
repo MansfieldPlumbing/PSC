@@ -13650,6 +13650,8 @@ class ScriptDraft{
     [string]$Grown
     # Whether what comes next goes into a whole number, and needs no room for more.
     [bool]$Bound
+    # The type of the place that the division which comes next is for, or $null.
+    [ScriptTypeReference]$Wants
     [string[]]$Early
     [int]$EarlyCount
     [int]$ScopeCount
@@ -50812,6 +50814,16 @@ function Convert-Kind{
         return Add-Step $draft 'label' 0 0 0L 4 $right
     }
     if((Test-Object $from) -and -not (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){$null=Set-DraftFault $draft $node ('object cannot become '+(Get-TypeWord $to)+' here yet.');return 0}
+    if((Test-Definition $from) -and $draft.Shell.Core -and $null -ne $draft.Shell.Boxes){if((Test-Number $to) -and (Get-Definition $draft.Shell $from).Name -ceq 'System.Decimal'){
+        # Halfway goes to the even one, and what does not fit is an error, as .NET converts.
+        [int]$under=$draft.Depth
+        [ScriptNode]$turns=New-Node 'Call' $node.From $node.Size
+        $turns.Name='ConvertFrom-PscDecimal';$turns.First=New-Argument $null (New-Held $draft $node $from)
+        $null=New-Argument $turns.First (New-Word $node (Get-TypeWord $to))
+        [ScriptTypeReference]$turned=Add-Call $draft $turns
+        $draft.Depth=$under
+        return Convert-Kind $draft $node $turned $to ''
+    }}
     if(Test-Definition $from){
         if((Test-Type $to ([ScriptTypeReferenceKind]::Text)) -and (Test-Pattern $draft.Shell $from 'PscNativeException')){
             [int]$depth=$draft.Depth
@@ -51054,6 +51066,45 @@ function Add-DoubleBinary{
     return New-Type ([ScriptTypeReferenceKind]::Bool)
 }
 
+function Add-WholeDivision{
+    # Whole numbers in rax and rcx, for a place that says which kind of number it takes. A quotient with nothing left over
+    # gets there as the whole number it is, however large. Otherwise PowerShell has a double, and that is converted.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$want)
+    [bool]$point=Test-Type $want ([ScriptTypeReferenceKind]::F64)
+    [int]$zero=Add-Exit $draft 2 $node
+    [int]$usual=New-Label $draft
+    [int]$rest=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Step $draft 'test64' 1 0 0L 0 0
+    $null=Add-Step $draft 'jz' 0 0 0L 5 $zero
+    $null=Add-Step $draft 'cvtsi2sd64' 0 0 0L 0 0
+    $null=Add-Step $draft 'cvtsi2sd64' 1 1 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 2 0 (-1L) 0 0
+    $null=Add-Step $draft 'cmp64' 1 2 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $usual
+    # By -1: the processor would refuse the lowest value, which has no counterpart.
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+    $null=Add-Step $draft 'sub64' 0 2 0L 0 0
+    $null=Add-Step $draft 'jo' 0 0 0L 5 $rest
+    if($point){$null=Add-Step $draft 'cvtsi2sd64' 0 0 0L 0 0;$null=Add-Step $draft 'movq-from-sd' 0 0 0L 0 0}
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $usual
+    $null=Add-Step $draft 'idiv64-rcx' 0 0 0L 0 0
+    $null=Add-Step $draft 'test64' 2 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $rest
+    if($point){$null=Add-Step $draft 'cvtsi2sd64' 0 0 0L 0 0;$null=Add-Step $draft 'movq-from-sd' 0 0 0L 0 0}
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $rest
+    $null=Add-Step $draft 'divsd' 0 1 0L 0 0
+    $null=Add-Step $draft 'movq-from-sd' 0 0 0L 0 0
+    [ScriptTypeReference]$gives=New-Type ([ScriptTypeReferenceKind]::I64)
+    if($point){$gives=New-Type ([ScriptTypeReferenceKind]::F64)}
+    $null=Convert-Kind $draft $node (New-Type ([ScriptTypeReferenceKind]::F64)) $gives ''
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    return $gives
+}
 function Add-Division{
     # Whole numbers in rax and rcx. PowerShell answers a whole number when nothing is left over and a double otherwise.
     # The kind has to be known before it runs, so here it is a double, and a whole result that would be written
@@ -53274,6 +53325,9 @@ function Add-Wanted{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$want)
     if((Test-List $want) -and $node.Form -ceq 'List'){return Add-List $draft $node $want}
+    if($node.Form -ceq 'Binary' -and $node.Name -ceq 'div' -and $null -ne $want){
+        if((Test-Whole $want) -or (Test-Type $want ([ScriptTypeReferenceKind]::F64)) -or (Test-Small $want)){$draft.Wants=$want}
+    }
     if($null -ne $want -and ($node.Form -ceq 'Cell' -or $node.Form -ceq 'Member')){if(Test-Pattern $draft.Shell $want 'Delegate'){return Add-Delegate $draft $node $want}}
     return Add-Expression $draft $node
 }
@@ -55596,6 +55650,8 @@ function Add-Binary{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [string]$name=$node.Name
+    [ScriptTypeReference]$wants=$draft.Wants
+    $draft.Wants=$null
     if($name -ceq 'range'){return Add-Range $draft $node}
     if($null -ne $draft.Shell.Boxes){
         if($name -ceq 'join'){return Add-Joined $draft $node $node.First $node.Second}
@@ -55700,7 +55756,10 @@ function Add-Binary{
     }
     if($draft.Fault.Length -ne 0){return $null}
     # Where the two sides are of kinds that PowerShell first brings together, the service does that.
-    [bool]$mixed=(Test-List $right) -or (Test-Type $right ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $right ([ScriptTypeReferenceKind]::Text)) -or (Test-Type $right ([ScriptTypeReferenceKind]::NoReferent)) -or ((Test-Type $left ([ScriptTypeReferenceKind]::Bool)) -ne (Test-Type $right ([ScriptTypeReferenceKind]::Bool)))
+    [bool]$large=$false
+    if($name -ceq 'div' -and $null -eq $wants){$large=((Test-Type $left ([ScriptTypeReferenceKind]::I64)) -or (Test-Type $right ([ScriptTypeReferenceKind]::I64))) -and (Test-Whole $left) -and (Test-Whole $right)}
+    if($name -ceq 'div' -or $name -ceq 'rem' -or $name -ceq 'mul'){if((Test-Type $left ([ScriptTypeReferenceKind]::U64)) -or (Test-Type $right ([ScriptTypeReferenceKind]::U64))){$large=$true}}
+    [bool]$mixed=$large -or (Test-List $right) -or (Test-Type $right ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $right ([ScriptTypeReferenceKind]::Text)) -or (Test-Type $right ([ScriptTypeReferenceKind]::NoReferent)) -or ((Test-Type $left ([ScriptTypeReferenceKind]::Bool)) -ne (Test-Type $right ([ScriptTypeReferenceKind]::Bool)))
     if(((Test-Object $right) -or $mixed) -and $null -ne $draft.Shell.Boxes){
         # The values know what they are, and both are here already.
         [int]$level=$draft.Depth
@@ -55817,6 +55876,7 @@ function Add-Binary{
         if($wide){return New-Type ([ScriptTypeReferenceKind]::I64)}
         return New-Type ([ScriptTypeReferenceKind]::I32)
     }
+    if($name -ceq 'div' -and $wide -and $null -ne $wants){return Add-WholeDivision $draft $node $wants}
     if($name -ceq 'div'){return Add-Division $draft $node $wide}
     if($name -ceq 'rem'){
         [int]$zero=Add-Exit $draft 2 $node
@@ -56380,6 +56440,17 @@ end{
 begin{$t=[System.Text.StringBuilder]::new();$null=$t.Append($InputObject)}
 process{if($null -ne $_){$null=$t.Append("$_").Append([char]10)}}
 end{$r=[PscJsonReader]::new();$r.Text=$t.ToString();$r.Hash=$AsHashtable;$x=$r.Read();$r.Skip();if($r.At -lt $r.Text.Length){$r.Fail()};if($NoEnumerate){,$x}else{$x}}}'}
+    if($name -eq 'ConvertFrom-PscDecimal'){return 'function ConvertFrom-PscDecimal{param([decimal]$Value,[string]$To)
+if($To -eq ''int''){return [Convert]::ToInt32($Value)}
+if($To -eq ''long''){return [Convert]::ToInt64($Value)}
+if($To -eq ''ulong''){return [Convert]::ToUInt64($Value)}
+if($To -eq ''uint''){return [Convert]::ToUInt32($Value)}
+if($To -eq ''byte''){return [Convert]::ToByte($Value)}
+if($To -eq ''sbyte''){return [Convert]::ToSByte($Value)}
+if($To -eq ''short''){return [Convert]::ToInt16($Value)}
+if($To -eq ''ushort''){return [Convert]::ToUInt16($Value)}
+if($To -eq ''float''){return [Convert]::ToSingle($Value)}
+return [Convert]::ToDouble($Value)}'}
     if($name -eq 'ConvertTo-Csv'){return 'function ConvertTo-Csv{param([object]$InputObject,[string]$Delimiter='','',[switch]$NoTypeInformation,[switch]$IncludeTypeInformation,[switch]$NoHeader,[string]$UseQuotes=''Always'')
 begin{$names=$null}
 process{
