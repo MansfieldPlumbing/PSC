@@ -62401,11 +62401,11 @@ function Add-Failure{
 }
 
 function Write-Literal{
-    # A text among code: length, kind, all bytes, then its units.
+    # A text among code: length, kind, all bytes, its units, and a zero that its length leaves out.
     [OutputType([int])]
     param([byte[]]$code,[int]$to,[string]$text)
     [byte[]]$length=[BitConverter]::GetBytes($text.Length)
-    [byte[]]$all=[BitConverter]::GetBytes(16+2*$text.Length)
+    [byte[]]$all=[BitConverter]::GetBytes(18+2*$text.Length)
     [Array]::Copy($length,0,$code,$to,4)
     $code[$to+4]=10
     [Array]::Copy($all,0,$code,$to+8,4)
@@ -62565,7 +62565,7 @@ function Complete-Draft{
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){
         $offset=(($offset+7) -shr 3) -shl 3
         $literals[$i]=$offset
-        $offset=$offset+16+2*$draft.Literals[$i].Length
+        $offset=$offset+18+2*$draft.Literals[$i].Length
     }
     # A turn of other threads: a call and a jump back, five bytes each.
     [int]$turn=$offset
@@ -63026,7 +63026,7 @@ function Get-Steps{
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){
         $size=(($size+7) -shr 3) -shl 3
         $texts[$i]=$size
-        $size=$size+16+2*$draft.Literals[$i].Length
+        $size=$size+18+2*$draft.Literals[$i].Length
     }
     [byte[]]$code=[byte[]]::new($size)
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){$null=Write-Literal $code $texts[$i] $draft.Literals[$i]}
@@ -63572,7 +63572,10 @@ function Get-Maker{
     $null=Add-Step $draft 'mov64' 8 7 0L 0 0
     $null=Add-Step $draft 'movimm32' 9 0 ([long]$size) 0 0
     $null=Add-Step $draft 'imul64' 9 7 0L 0 0
-    $null=Add-Step $draft 'add64-imm8' 9 0 23L 0 0
+    # A text and an array of letters end with a zero that their length leaves out: Windows reads up to it.
+    [long]$more=23L
+    if($size -eq 2){$more=25L}
+    $null=Add-Step $draft 'add64-imm8' 9 0 $more 0 0
     $null=Add-Step $draft 'movimm64s' 0 0 (-8L) 0 0
     $null=Add-Step $draft 'and64' 9 0 0L 0 0
     $null=Add-Step $draft 'label' 0 0 0L 4 $again
@@ -83689,8 +83692,9 @@ function New-PscLinuxX64Array([int]$Cells=0){
     Add-PscX64IrStep $plan 'sub-rsp32' -Immediate 32
     Add-PscX64IrStep $plan 'cmp32-imm' 7 -Immediate 0x10000000;Add-PscX64IrStep $plan 'jae' -Target 1
     Add-PscX64IrStep $plan 'store32-stack' 0 7 0;Add-PscX64IrStep $plan 'store32-stack' 0 2 4
-    # Bytes, rounded up so that every array starts on eight.
-    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
+    # Bytes, rounded up so that every array starts on eight. Elements of two bytes are letters, and a zero stands behind the last.
+    Add-PscX64IrStep $plan 'movimm32' 1 -Immediate 2;Add-PscX64IrStep $plan 'and64' 1 6
+    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64' 6 1;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
     Add-PscX64IrStep $plan 'movimm64s' 0 -Immediate -8;Add-PscX64IrStep $plan 'and64' 6 0;Add-PscX64IrStep $plan 'store64-stack' 0 6 8
     Add-PscX64IrStep $plan 'lea-data' 8 -Storage;Add-PscX64IrBase $plan 'load64-base' 8 8 0;Add-PscX64IrStep $plan 'test64' 8;Add-PscX64IrStep $plan 'jnz' -Target 2
     # mmap(0, 16 GiB, read and write, private, anonymous and unreserved, -1, 0)
@@ -83884,7 +83888,8 @@ function New-PscWindowsX64Array([int]$Cells=0){
     Add-PscX64IrStep $plan 'sub-rsp32' -Immediate 56
     Add-PscX64IrStep $plan 'cmp32-imm' 7 -Immediate 0x10000000;Add-PscX64IrStep $plan 'jae' -Target 1
     Add-PscX64IrStep $plan 'store32-stack' 0 7 32;Add-PscX64IrStep $plan 'store32-stack' 0 2 36
-    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
+    Add-PscX64IrStep $plan 'movimm32' 1 -Immediate 2;Add-PscX64IrStep $plan 'and64' 1 6
+    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64' 6 1;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
     Add-PscX64IrStep $plan 'movimm64s' 0 -Immediate -8;Add-PscX64IrStep $plan 'and64' 6 0;Add-PscX64IrStep $plan 'store64-stack' 0 6 40
     Add-PscX64IrStep $plan 'lea-data' 8 -Storage;Add-PscX64IrBase $plan 'load64-base' 8 8 0;Add-PscX64IrStep $plan 'test64' 8;Add-PscX64IrStep $plan 'jnz' -Target 2
     # VirtualAlloc(0, 16 GiB, reserve, read and write), then the first MiB of it is committed.
