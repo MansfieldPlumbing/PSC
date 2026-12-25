@@ -86,7 +86,7 @@ $has=Get-Command $Qemu -CommandType Application -ErrorAction Ignore; $has=[bool]
 if(!$has){
     foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
         [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),
-        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
+        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::JoinPlanes('k',$false,$true),[MatrixKernels]::JoinPlanes('k',$true,$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
     Write-Warning "$Qemu is not here. Every kernel makes legal words, but whether they are right was NOT checked."; exit 2
 }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
@@ -237,17 +237,22 @@ function Invoke-Matrix([byte[]]$X,[int]$From,[object]$Taps,[int]$InputBlocks,[in
     [int]$one=2048*$Tiles*$Groups*2;[int]$w=($X.Length+2047) -band -2048;[int]$t=$w+$Panels.Length;[int]$p=($t+$Tables.Length+2047) -band -2048;$memory=[byte[]]::new($p+6*$one);$X.CopyTo($memory,0);$Panels.CopyTo($memory,$w);$Tables.CopyTo($memory,$t)
     $unit=[MatrixUnit]::new($memory);$unit.Call($catalog,$matrix::Build($catalog,'step',[MatrixNumbers]::Kernel($library,$InputBlocks,$Groups,$Taps,$one,$Halves)),[long[]]@($From,$From,$w,$t,$Tiles,$p));,$memory[$p..($p+6*$one-1)]
 }
-function Test-Matrix([string]$Name,[object]$Taps,[int[]]$Shifts,[int]$In,[int]$Out,[int]$Halo,[double]$Size,[double]$Least){
-    [int]$rows=64;$x=[double[,]]::new($rows+64*$Halo,$In);for([int]$r=0;$r -lt $x.GetLength(0);$r++){ for([int]$c=0;$c -lt $In;$c++){ $x[$r,$c]=[Math]::Round([Math]::Clamp(6000*(Get-Normal),-32000,32000)) } }
+function Test-Matrix([string]$Name,[object]$Taps,[int[]]$Shifts,[int]$In,[int]$Out,[int]$Halo,[double]$Size,[double]$Least,[int]$Loud=6000,[switch]$Fourth){
+    [int]$rows=64;$x=[double[,]]::new($rows+64*$Halo,$In);for([int]$r=0;$r -lt $x.GetLength(0);$r++){ for([int]$c=0;$c -lt $In;$c++){ $x[$r,$c]=[Math]::Round([Math]::Clamp($Loud*(Get-Normal),-32000,32000)) } }
     $w=[double[,,]]::new($Shifts.Length,$In,$Out);$b=[double[]]::new($Out);for([int]$o=0;$o -lt $Out;$o++){ [double]$scale=$Size*[Math]::Pow(4,$random.NextDouble());$b[$o]=500*(Get-Normal);for([int]$k=0;$k -lt $Shifts.Length;$k++){ for([int]$i=0;$i -lt $In;$i++){ $w[$k,$i,$o]=$scale*(Get-Normal) } } }
+    if($Fourth -and ![MatrixNumbers]::FourthFits($w)){ $script:failed++;"FAIL the fourth product should fit in: $Name" }
     [int]$groups=($Out+63) -shr 6;[int]$halves=$Out -le 32 ? 1 : 2;[int]$blocks=($In+31) -shr 5;$made=[MatrixNumbers]::Tables($w,$b);$planes=Invoke-Matrix (ConvertTo-Tiles $x) (2048*$Halo*$blocks) $Taps $blocks $groups $halves 2 $made[0] $made[1];[int]$one=8192*$groups
-    $run=Invoke-Kernel ([MatrixKernels]::JoinPlanes('join',$false)) @($planes,[byte[]]::new(2048*$groups*$halves*2),(New-Bytes 128 @(@(0,(2*$groups*$halves)),@(4,$one),@(8,(2048*(3-$halves))),@(12,2048))));$y=ConvertFrom-Tiles $run.Data[1] $rows $Out;[double]$signal=0;[double]$noise=0
+    $run=Invoke-Kernel ([MatrixKernels]::JoinPlanes('join',$false,$Fourth)) @($planes,[byte[]]::new(2048*$groups*$halves*2),(New-Bytes 128 @(@(0,(2*$groups*$halves)),@(4,$one),@(8,(2048*(3-$halves))),@(12,2048))));$y=ConvertFrom-Tiles $run.Data[1] $rows $Out;[double]$signal=0;[double]$noise=0
     for([int]$r=0;$r -lt $rows;$r++){ for([int]$o=0;$o -lt $Out;$o++){ [double]$e=$b[$o];for([int]$k=0;$k -lt $Shifts.Length;$k++){ [int]$from=$r+32*$Halo+$Shifts[$k];for([int]$i=0;$i -lt $In;$i++){ $e+=$x[$from,$i]*$w[$k,$i,$o] } };$e=[Math]::Clamp($e,-32768,32767);$signal+=$e*$e;$noise+=($y[$r,$o]-$e)*($y[$r,$o]-$e) } }
     Write-Result $Name $signal $noise $Least $run (2*$groups*$halves*16) 'vector of the join'
 }
 Test-Matrix '16 by 16 bits, kernel 1' $tap::Line(1,1,0) @(,0) 96 64 0 0.03 72
 Test-Matrix '16 by 16 bits, kernel 3, distance 5' $tap::Line(3,5,0) @(-5,0,5) 64 32 1 0.02 72
 Test-Matrix '16 by 16 bits, 3 by 3 image' $tap::Image(3,3,1) @(-33,-32,-31,-1,0,1,31,32,33) 32 64 2 0.015 70
+# Quiet rows and results in fine steps: the product of the low bytes counts. Without it, and with it.
+Test-Matrix 'a quiet signal, three products' $tap::Line(1,1,0) @(,0) 96 64 0 0.6 25 -Loud 40
+Test-Matrix 'a quiet signal, all four' $tap::Line(1,1,0) @(,0) 96 64 0 0.6 42 -Loud 40 -Fourth
+& { $w=[double[,,]]::new(1,3456,1);foreach($most in 0.4,30){ for([int]$i=0;$i -lt 3456;$i++){ $w[0,$i,0]=$most*(2*$random.NextDouble()-1) };if([MatrixNumbers]::FourthFits($w) -ne ($most -lt 1)){ $script:failed++;"FAIL whether the fourth product fits, weights up to $most" } } }
 # --- Both inputs live: 64 rows of 96 by a tensor of 96 rows and 32 outputs, each output with a share of its own for a scale, as attention's second product has it.
 & {
 $x=[double[,]]::new(64,96);$z=[double[,]]::new(96,32);for([int]$i=0;$i -lt 96;$i++){ for([int]$r=0;$r -lt 64;$r++){ $x[$r,$i]=[Math]::Round([Math]::Clamp(6000*(Get-Normal),-32000,32000)) };for([int]$o=0;$o -lt 32;$o++){ $z[$i,$o]=[Math]::Round([Math]::Clamp(3000*(Get-Normal),-32000,32000)) } }
