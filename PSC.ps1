@@ -12706,6 +12706,8 @@ class ScriptDefinition{
     [ScriptTypeReference]$Above
     # In units of four bytes.
     [int]$Extent
+    # A value of it stands on a multiple of so many bytes inside of others, or on one of eight where this says nothing.
+    [int]$Grain
     # How many values of its one member stand there in a row, where that is more than one. .NET calls that an inline array.
     [int]$Repeat
     # What it can do: Method, Static and Maker constructs joined by Next. Value is the place of the function behind one.
@@ -13445,6 +13447,8 @@ class ScriptShell{
     [int]$Scripts
     # Whether there are any, and the call of one that Invoke-Opener is asked to compile, with the type of its answer.
     [bool]$HasScripts
+    # Whether this process runs on Windows. $Windows says whom a program is written for.
+    [bool]$OnWindows
     # The names of the functions that files of TypeScript brought.
     [Collections.Generic.List[string]]$Brought
     [ScriptDraft]$AskDraft
@@ -41621,6 +41625,13 @@ function Get-PscNativeClockRate{
     param()
     return 1L
 }
+function Find-PscNativeImport{
+    # Realized by the compiler for Windows: where a function of a library stands, by the place of its name in bytes. Without a library
+    # the name is the one of a library, which is opened. The answer is 0 when there is none, and on every other system.
+    [OutputType([long])]
+    param([long]$library,[long]$name)
+    return 0L
+}
 function Wait-PscNativeTime{
     # Realized by the compiler: do nothing for so many milliseconds.
     [OutputType([int])]
@@ -46820,7 +46831,14 @@ function Get-ShortNames{
     [OutputType([string[]])]
     param()
     [string[]]$names=Split-Line '? Where-Object % ForEach-Object cd Set-Location chdir Set-Location clc Clear-Content copy Copy-Item cpi Copy-Item del Remove-Item dir Get-ChildItem echo Write-Output epcsv Export-Csv erase Remove-Item fl Format-List foreach ForEach-Object ft Format-Table gal Get-Alias gc Get-Content gci Get-ChildItem gcm Get-Command gi Get-Item gl Get-Location gm Get-Member gps Get-Process group Group-Object gu Get-Unique gv Get-Variable iex Invoke-Expression ipcsv Import-Csv measure Measure-Object mi Move-Item move Move-Item ni New-Item nv New-Variable pwd Get-Location rd Remove-Item ren Rename-Item ri Remove-Item rni Rename-Item rvpa Resolve-Path select Select-Object set Set-Variable sl Set-Location sv Set-Variable type Get-Content where Where-Object write Write-Output tee Tee-Object sort Sort-Object sleep Start-Sleep compare Compare-Object diff Compare-Object'
-    return ,$names
+    if($null -eq [ScriptLoose]::Shell){return ,$names}
+    if(-not [ScriptLoose]::Shell.OnWindows){return ,$names}
+    # Names that are programs elsewhere belong to PowerShell on Windows.
+    [string[]]$more=Split-Line 'cat Get-Content cp Copy-Item ls Get-ChildItem mv Move-Item ps Get-Process rm Remove-Item rmdir Remove-Item'
+    [string[]]$all=[string[]]::new($names.Length+$more.Length)
+    for([int]$i=0;$i -lt $names.Length;$i++){$all[$i]=$names[$i]}
+    for([int]$i=0;$i -lt $more.Length;$i++){$all[$names.Length+$i]=$more[$i]}
+    return ,$all
 }
 function Get-StageName{
     # The whole name of a command, for its short ones.
@@ -46906,6 +46924,13 @@ function Find-File{
     if((Invoke-Opener $shell (-6)) -eq 1){return $shell.Sought}
     return ''
 }
+function Get-ProgramEnds{
+    # What the name of a program on Windows may end in. One that has an end already is taken as it is.
+    [OutputType([string[]])]
+    param([string]$name)
+    for([int]$i=0;$i -lt $name.Length;$i++){if([int]$name[$i] -eq 46){return ,[string[]]@('','.exe','.cmd','.bat','.com')}}
+    return ,[string[]]@('.com','.exe','.bat','.cmd')
+}
 function Find-InPath{
     # Where a program of this name stands, along PATH, or nothing.
     [OutputType([string])]
@@ -46913,11 +46938,19 @@ function Find-InPath{
     [string]$path=Get-Environ 'PATH'
     if($path.Length -eq 0){return ''}
     [int]$from=0
+    # Windows has another mark between two folders, and looks for a program by what its name may end in.
+    [bool]$windows=[ScriptLoose]::Shell.OnWindows
+    [int]$mark=58
+    [string]$slash='/'
+    [string[]]$ends=[string[]]@('')
+    if($windows){$mark=59;$slash='\';$ends=Get-ProgramEnds $name}
     for([int]$i=0;$i -le $path.Length;$i++){
-        if($i -lt $path.Length){if([int]$path[$i] -ne 58){continue}}
+        if($i -lt $path.Length){if([int]$path[$i] -ne $mark){continue}}
         if($i -gt $from){
-            [string]$file=(Get-Part $path $from ($i-$from))+'/'+$name
-            if([IO.File]::Exists($file)){return $file}
+            for([int]$k=0;$k -lt $ends.Length;$k++){
+                [string]$file=(Get-Part $path $from ($i-$from))+$slash+$name+$ends[$k]
+                if([IO.File]::Exists($file)){return $file}
+            }
         }
         $from=$i+1
     }
@@ -46935,6 +46968,7 @@ function Find-Program{
     if($null -ne $shell.Brought){if(Test-Listed $shell.Brought $name){return ''}}
     if(-not ((Get-StageName $name) -ceq $name)){
         # On Linux PowerShell leaves these short names to the programs.
+        if($shell.OnWindows){return ''}
         [string[]]$left=Split-Line 'sort sleep tee diff write compare'
         [bool]$leaves=$false
         for([int]$i=0;$i -lt $left.Length;$i++){if($name -eq $left[$i]){$leaves=$true}}
@@ -47358,7 +47392,10 @@ function Read-Outside{
     [int]$kind=Get-Kind $reader
     [int]$from=$reader.From[$at]
     [string]$text=$reader.Text
-    if($kind -eq 4){
+    # C:\folder\program.
+    [bool]$drive=$false
+    if($reader.Prompt.OnWindows -and $kind -eq 4){$drive=(Get-Unit $text ($from+1)) -eq 58 -and ((Get-Unit $text ($from+2)) -eq 92 -or (Get-Unit $text ($from+2)) -eq 47)}
+    if($kind -eq 4 -and -not $drive){
         [string]$name=Get-Word $reader
         # A value in a name, like g++ or a.out, goes with it.
         [int]$end=$from+$reader.Size[$at]
@@ -47379,6 +47416,11 @@ function Read-Outside{
     [bool]$begins=$kind -eq 47 -and -not (Test-WordEnd $text ($from+1) $text.Length)
     if($kind -eq 46){$begins=$next -eq 47 -or ($next -eq 46 -and (Get-Unit $text ($from+2)) -eq 47)}
     if($kind -eq 126){$begins=$next -eq 47}
+    if($reader.Prompt.OnWindows){
+        if($kind -eq 46 -and -not $begins){$begins=$next -eq 92 -or ($next -eq 46 -and (Get-Unit $text ($from+2)) -eq 92)}
+        if($kind -eq 126 -and -not $begins){$begins=$next -eq 92}
+        if($drive){$begins=$true}
+    }
     if(-not $begins){return $null}
     [ScriptNode]$first=Read-ProgramWord $reader $from $reader.From[$reader.Count-1]
     if($null -eq $first){return $null}
@@ -50618,6 +50660,8 @@ function Set-Referring{
     [ScriptDefinition]$definition=Get-Definition $shell $type
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         [ScriptTypeReference]$held=$definition.Members[$i].ResultReference
+        # What stands on no multiple of eight has none in it. See Set-Packed.
+        if($definition.Places[$i] -lt 0){continue}
         if(Test-Struct $held){$null=Set-Referring $shell $held $marks ($from+$definition.Places[$i]);continue}
         if(Test-Reference $held){$marks[$from+$definition.Places[$i]]=1}
     }
@@ -55519,6 +55563,7 @@ end{
 }}'}
     if($name -eq 'Find-PscPaths'){return 'function Find-PscPaths{param([string]$Path)
 if($Path.StartsWith(''~'')){$Path=Get-PscPath $Path}
+if([OperatingSystem]::IsWindows()){return $Path}
 if($Path.IndexOf(''*'') -lt 0 -and $Path.IndexOf(''?'') -lt 0 -and $Path.IndexOf(''['') -lt 0){return $Path}
 $roots=[System.Collections.Generic.List[string]]::new();$roots.Add('''')
 $parts=$Path.Split([char]47)
@@ -55579,7 +55624,8 @@ if($got.Count -eq 0 -and $null -eq $Definition){foreach($n in $Name){if(-not $n.
 $got | Sort-Object Name}'}
     if($name -eq 'Get-ChildItem'){return 'function Get-ChildItem{param([Alias(''LiteralPath'',''PSPath'')][object[]]$Path=@(''.''),[string]$Filter=''*'',[string[]]$Include,[string[]]$Exclude,[switch]$Recurse,[switch]$File,[switch]$Directory,[switch]$Force,[switch]$Hidden,[switch]$Name,[int]$Depth=-1)
 foreach($given in $Path){
-[string]$text="$given";if($given -is [System.IO.FileSystemInfo]){$text=$given.FullName}
+[string]$text="$given";if($text.StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){Get-PscAround $text;continue}
+if($given -is [System.IO.FileSystemInfo]){$text=$given.FullName}
 $full=[System.IO.Path]::GetFullPath((Get-PscPath $text));$mask=$Filter
 if($full.Contains(''*'') -or $full.Contains(''?'')){$mask=[System.IO.Path]::GetFileName($full);$full=[System.IO.Path]::GetDirectoryName($full)}
 if([System.IO.File]::Exists($full)){[System.IO.FileInfo]::new($full);continue}
@@ -55655,6 +55701,7 @@ if($Format -ne ''''){return $d.ToString($Format,[System.Globalization.CultureInf
 return $d}'}
     if($name -eq 'Get-Item'){return 'function Get-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[switch]$Force)
 process{
+ if("$Path".StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){return Get-PscAround "$Path"}
  foreach($full in (Get-PscFiles $Path)){
   if([System.IO.Directory]::Exists($full)){[System.IO.DirectoryInfo]::new($full)}
   elseif([System.IO.File]::Exists($full)){[System.IO.FileInfo]::new($full)}
@@ -55704,6 +55751,13 @@ foreach($p in ([System.Diagnostics.Process]::GetProcesses() | Sort-Object Proces
  if(-not $ok){foreach($n in $Name){if($p.ProcessName -like $n){$ok=$true}}}
  if($ok){$p}
 }}'}
+    if($name -eq 'Get-PscAround'){return 'function Get-PscAround{param([string]$Path)
+if(-not $Path.StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){return $null}
+$n=$Path.Substring(4).TrimStart(''/'').TrimStart(''\'');if($n -eq ''''){$n=''*''}
+$all=[Environment]::GetEnvironmentVariables();$f=[System.Collections.Generic.List[object]]::new()
+foreach($k in @($all.Keys | Sort-Object)){if($k -like $n){$f.Add([System.Collections.DictionaryEntry]::new($k,$all[$k]))}}
+if($f.Count -eq 0 -and -not $n.Contains(''*'')){throw "Cannot find path ''Env:/$n'' because it does not exist."}
+return $f}'}
     if($name -eq 'Get-PscAsked'){return 'function Get-PscAsked{param([object]$x,[object]$ask)
 if($ask -is [scriptblock]){try{$v=$x | ForEach-Object $ask}catch{$v=$null};return ,$v}
 [string]$name=$ask
@@ -55717,7 +55771,7 @@ if($name -eq ''Error''){return ,[PscErrors]::All}
 if($name -eq ''?''){return (Get-PscTold ''went'' $null)[0] -eq ''True''}
 if($name -eq ''LASTEXITCODE''){return [PscErrors]::Code}
 if($name -eq ''PID''){return [Environment]::ProcessId}
-if($name -eq ''HOME''){return [Environment]::GetEnvironmentVariable(''HOME'')}
+if($name -eq ''HOME''){return Get-PscHome}
 if($name -eq ''PWD''){return Get-Location}
 if($name -eq ''ErrorActionPreference'' -or $name -eq ''WarningPreference'' -or $name -eq ''ProgressPreference''){return ''Continue''}
 if($name -eq ''VerbosePreference'' -or $name -eq ''DebugPreference'' -or $name -eq ''InformationPreference''){return ''SilentlyContinue''}
@@ -55818,6 +55872,7 @@ foreach($one in $Path){
  }
  foreach($f in $found){$f}
 }}'}
+    if($name -eq 'Get-PscHome'){return 'function Get-PscHome{$h=''HOME'';if([OperatingSystem]::IsWindows()){$h=''USERPROFILE''};return [Environment]::GetEnvironmentVariable($h)}'}
     if($name -eq 'Get-PscKind'){return 'function Get-PscKind{param([object]$x)
 if($x -is [System.IO.FileSystemInfo]){return ''FileSystem''}
 return $x.GetType().Name}'}
@@ -55833,8 +55888,8 @@ if($null -eq $x){return ,[object[]]@()}
 if($x -is [PSCustomObject]){return ,$x.PscNames.ToArray()}
 return ,(Get-PscNames $x)}'}
     if($name -eq 'Get-PscPath'){return 'function Get-PscPath{param([string]$Path)
-if($Path -eq ''~''){return [Environment]::GetEnvironmentVariable(''HOME'')}
-if($Path.StartsWith(''~/'')){return [Environment]::GetEnvironmentVariable(''HOME'')+$Path.Substring(1)}
+if($Path -eq ''~''){return Get-PscHome}
+if($Path.StartsWith(''~/'') -or ($Path.StartsWith(''~\'') -and [OperatingSystem]::IsWindows())){return (Get-PscHome)+$Path.Substring(1)}
 return $Path}'}
     if($name -eq 'Get-PscRanks'){return 'function Get-PscRanks{param([object]$keys)
 [int]$n=$keys.Length;$order=[int[]]::new($n);$spare=[int[]]::new($n)
@@ -55985,8 +56040,8 @@ end{
  if($o -eq ''take''){
   $t=[string]$told[1]
   if($t.Length -gt 0){
-   if($t.EndsWith([Environment]::NewLine)){$t=$t.Substring(0,$t.Length-1)}
-   foreach($line in $t.Split([char]10)){$line}
+   if($t.EndsWith([Environment]::NewLine)){$t=$t.Substring(0,$t.Length-[Environment]::NewLine.Length)}
+   foreach($line in $t.Split([char]10)){if([Environment]::NewLine.Length -eq 2){$line.TrimEnd([char]13)}else{$line}}
   }
  }
  if($told[2] -ne ''''){throw $told[2]}
@@ -56342,6 +56397,7 @@ end{
 }'}
     if($name -eq 'Remove-Item'){return 'function Remove-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[switch]$Recurse,[switch]$Force)
 process{
+ if("$Path".StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){foreach($e in @(Get-PscAround "$Path")){[Environment]::SetEnvironmentVariable($e.Key,$null)};return}
  foreach($p in (Get-PscFiles $Path)){
   if([System.IO.File]::Exists($p)){[System.IO.File]::Delete($p)}
   elseif([System.IO.Directory]::Exists($p)){[System.IO.Directory]::Delete($p,[bool]$Recurse)}
@@ -56403,6 +56459,9 @@ end{if($Last -ge 0){for([int]$i=[Math]::Max(0,$rows.Count-$Last);$i -lt $rows.Co
 begin{$t=[System.Text.StringBuilder]::new()}
 process{foreach($one in $Value){$null=$t.Append("$one");if(-not $NoNewline){$null=$t.Append([Environment]::NewLine)}}}
 end{[System.IO.File]::WriteAllText((Get-PscPath $Path),$t.ToString())}}'}
+    if($name -eq 'Set-Item'){return 'function Set-Item{param([Alias(''LiteralPath'',''PSPath'')][string]$Path,$Value,[switch]$Force)
+if($Path.StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){[Environment]::SetEnvironmentVariable($Path.Substring(4).TrimStart(''/'').TrimStart(''\''),"$Value");return}
+throw "Set-Item sets only the environment here yet, as in Set-Item env:NAME value."}'}
     if($name -eq 'Set-Location'){return 'function Set-Location{param([string]$Path=''~'',[switch]$PassThru)[System.IO.Directory]::SetCurrentDirectory((Get-PscPath $Path));if($PassThru){Get-Location}}'}
     if($name -eq 'Show-PscFormat'){return 'function Show-PscFormat{param([object]$f)
 Close-PscScreen
@@ -56558,6 +56617,7 @@ foreach($row in [PscScreen]::Rows){Write-PscRow $row}
     if($name -eq 'Test-Path'){return 'function Test-Path{param([Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[string]$PathType=''Any'')
 foreach($one in $Path){
  $some=$false
+ if("$one".StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){try{$some=@(Get-PscAround "$one").Count -ne 0}catch{};$some;continue}
  foreach($p in (Get-PscFiles $one)){if(($PathType -ne ''Container'' -and [System.IO.File]::Exists($p)) -or ($PathType -ne ''Leaf'' -and [System.IO.Directory]::Exists($p))){$some=$true}}
  $some
 }}'}
@@ -56618,7 +56678,7 @@ function Get-CommandNames{
     # The commands that anybody may name.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('Add-Content','Add-Member','Clear-Content','Compare-Object','ConvertFrom-Csv','ConvertFrom-Json','ConvertTo-Csv','ConvertTo-Json','Copy-Item','Export-Csv','ForEach-Object','Format-List','Format-Table','Get-Alias','Get-ChildItem','Get-Command','Get-Content','Get-Date','Get-Item','Get-Location','Get-Member','Get-Process','Get-Random','Get-Unique','Get-Variable','Group-Object','Import-Csv','Invoke-Command','Invoke-Expression','Join-Path','Join-String','Measure-Command','Measure-Object','Move-Item','New-Guid','New-Item','New-TimeSpan','New-Variable','Out-File','Out-String','Remove-Item','Rename-Item','Resolve-Path','Select-Object','Set-Content','Set-Location','Set-Variable','Sort-Object','Split-Path','Start-Sleep','Tee-Object','Test-Path','Where-Object','Write-Debug','Write-Error','Write-Host','Write-Information','Write-Output','Write-Verbose','Write-Warning')
+    [string[]]$names=[string[]]@('Add-Content','Add-Member','Clear-Content','Compare-Object','ConvertFrom-Csv','ConvertFrom-Json','ConvertTo-Csv','ConvertTo-Json','Copy-Item','Export-Csv','ForEach-Object','Format-List','Format-Table','Get-Alias','Get-ChildItem','Get-Command','Get-Content','Get-Date','Get-Item','Get-Location','Get-Member','Get-Process','Get-Random','Get-Unique','Get-Variable','Group-Object','Import-Csv','Invoke-Command','Invoke-Expression','Join-Path','Join-String','Measure-Command','Measure-Object','Move-Item','New-Guid','New-Item','New-TimeSpan','New-Variable','Out-File','Out-String','Remove-Item','Rename-Item','Resolve-Path','Select-Object','Set-Content','Set-Item','Set-Location','Set-Variable','Sort-Object','Split-Path','Start-Sleep','Tee-Object','Test-Path','Where-Object','Write-Debug','Write-Error','Write-Host','Write-Information','Write-Output','Write-Verbose','Write-Warning')
     return ,$names
 }
 function Find-Function{
@@ -57093,6 +57153,21 @@ function Add-EnumCall{
         $null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0
         return New-Type ([ScriptTypeReferenceKind]::Bool)
     }
+    if($draft.Shell.Core){
+        # Its class has the others, for the number in a box.
+        [ScriptTypeReference]$class=Get-CoreClass $draft.Shell 'System.Enum'
+        if($null -ne (Find-Method (Get-Definition $draft.Shell $class) 'Method' $call.Name $count)){
+            $null=Add-Box $draft $node $type
+            [int]$boxed=Keep-Value $draft
+            [ScriptNode]$ask=New-Node 'Invoke' $call.From $call.Size
+            $ask.Name=$call.Name;$ask.Second=$call.Second
+            $ask.First=New-Node 'Held' $node.From $node.Size
+            $ask.First.Type=$class;$ask.First.Value=[long]$boxed
+            [ScriptTypeReference]$given=Add-Invoke $draft $node $ask $null
+            $draft.Depth=$boxed
+            return $given
+        }
+    }
     return Set-DraftFault $draft $node ((Get-TypeWord $type)+' has no method '+$call.Name+' here yet.')
 }
 function Convert-Place{
@@ -57295,7 +57370,7 @@ function Add-Widened{
         $null=Add-Object $draft $node $callee.Return
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$until)
     }
-    if($callee.Slot -ne 0 -and -not $plain){$null=Add-Dispatch $draft ([int]$reach.Method.Value) $base $callee.Parameters.Length}
+    if($callee.Slot -ne 0 -and -not $plain -and $definition.Name -cne 'System.Enum'){$null=Add-Dispatch $draft ([int]$reach.Method.Value) $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node ([int]$reach.Method.Value) $base $callee.Parameters.Length}
     $draft.Depth=$level
     if(Test-Type $callee.Return ([ScriptTypeReferenceKind]::NoValue)){$null=Add-Step $draft 'xor32' 0 0 0L 0 0;return New-Type ([ScriptTypeReferenceKind]::NoReferent)}
@@ -57770,6 +57845,8 @@ function Add-Invoke{
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$until)
     }
     if($straight -and $callee.Straight -ne 0){$place=$callee.Straight-1}
+    # No enum has another method in the place of one of its class, and a number in a box has no table of a class.
+    if($definition.Name -ceq 'System.Enum'){$plain=$true}
     if($callee.Slot -ne 0 -and -not $plain){$null=Add-Dispatch $draft $place $base $callee.Parameters.Length}
     else{$null=Add-Enter $draft $node $place $base $callee.Parameters.Length}
     $null=Add-Back $draft $node $call.Second ($base+$from) ($base+$callee.Parameters.Length) $callee.Return $callee.ParameterTypes $until
@@ -62401,11 +62478,11 @@ function Add-Failure{
 }
 
 function Write-Literal{
-    # A text among code: length, kind, all bytes, then its units.
+    # A text among code: length, kind, all bytes, its units, and a zero that its length leaves out.
     [OutputType([int])]
     param([byte[]]$code,[int]$to,[string]$text)
     [byte[]]$length=[BitConverter]::GetBytes($text.Length)
-    [byte[]]$all=[BitConverter]::GetBytes(16+2*$text.Length)
+    [byte[]]$all=[BitConverter]::GetBytes(18+2*$text.Length)
     [Array]::Copy($length,0,$code,$to,4)
     $code[$to+4]=10
     [Array]::Copy($all,0,$code,$to+8,4)
@@ -62565,7 +62642,7 @@ function Complete-Draft{
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){
         $offset=(($offset+7) -shr 3) -shl 3
         $literals[$i]=$offset
-        $offset=$offset+16+2*$draft.Literals[$i].Length
+        $offset=$offset+18+2*$draft.Literals[$i].Length
     }
     # A turn of other threads: a call and a jump back, five bytes each.
     [int]$turn=$offset
@@ -63026,7 +63103,7 @@ function Get-Steps{
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){
         $size=(($size+7) -shr 3) -shl 3
         $texts[$i]=$size
-        $size=$size+16+2*$draft.Literals[$i].Length
+        $size=$size+18+2*$draft.Literals[$i].Length
     }
     [byte[]]$code=[byte[]]::new($size)
     for([int]$i=0;$i -lt $draft.LiteralCount;$i++){$null=Write-Literal $code $texts[$i] $draft.Literals[$i]}
@@ -63090,7 +63167,7 @@ function Get-WindowsNames{
     # What a program for Windows asks of kernel32.dll. The place in this list is the place in the table that Windows fills.
     [OutputType([string])]
     param()
-    return 'CloseHandle CreateFileW ExitProcess FlushInstructionCache GetConsoleOutputCP GetLastError GetStdHandle MultiByteToWideChar QueryPerformanceCounter QueryPerformanceFrequency ReadFile SetConsoleOutputCP Sleep VirtualAlloc VirtualProtect WriteFile'
+    return 'CloseHandle CreateFileW ExitProcess FlushInstructionCache GetConsoleOutputCP GetLastError GetProcAddress GetStdHandle LoadLibraryA MultiByteToWideChar QueryPerformanceCounter QueryPerformanceFrequency ReadFile SetConsoleOutputCP Sleep VirtualAlloc VirtualProtect WriteFile'
 }
 
 function Get-WindowsName{
@@ -63572,7 +63649,10 @@ function Get-Maker{
     $null=Add-Step $draft 'mov64' 8 7 0L 0 0
     $null=Add-Step $draft 'movimm32' 9 0 ([long]$size) 0 0
     $null=Add-Step $draft 'imul64' 9 7 0L 0 0
-    $null=Add-Step $draft 'add64-imm8' 9 0 23L 0 0
+    # A text and an array of letters end with a zero that their length leaves out: Windows reads up to it.
+    [long]$more=23L
+    if($size -eq 2){$more=25L}
+    $null=Add-Step $draft 'add64-imm8' 9 0 $more 0 0
     $null=Add-Step $draft 'movimm64s' 0 0 (-8L) 0 0
     $null=Add-Step $draft 'and64' 9 0 0L 0 0
     $null=Add-Step $draft 'label' 0 0 0L 4 $again
@@ -64495,6 +64575,22 @@ function Get-WindowsEdge{
         $null=Add-Room $draft 1 40
         $null=Add-Import $draft $asked
         $null=Add-Step $draft 'load64-stack' 0 0 40L 0 0
+        $null=Close-Call $draft
+        $null=Add-Step $draft 'ret' 0 0 0L 0 0
+        return $draft
+    }
+    if($name -eq 'Find-PscNativeImport'){
+        $null=Open-Call $draft 32
+        $null=Add-Handed $draft 1 0
+        $null=Add-Handed $draft 2 1
+        $null=Add-Step $draft 'test64' 1 1 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $again
+        $null=Add-Step $draft 'mov64' 1 2 0L 0 0
+        $null=Add-Import $draft 'LoadLibraryA'
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $again
+        $null=Add-Import $draft 'GetProcAddress'
+        $null=Add-Step $draft 'label' 0 0 0L 4 $done
         $null=Close-Call $draft
         $null=Add-Step $draft 'ret' 0 0 0L 0 0
         return $draft
@@ -67727,11 +67823,199 @@ function Get-Around{
     [int]$count=0
     for([int]$i=0;$i -lt $names.Length;$i++){
         # Some may have been taken away.
-        if(-not [ScriptLoose]::Environ.ContainsKey($names[$i])){continue}
+        if(-not [ScriptLoose]::Environ.ContainsKey((Get-EnvironKey $names[$i]))){continue}
         $places[$count]=(Get-Place $shell (New-CText ($names[$i]+'='+[ScriptLoose]::Environ[$names[$i]])))+16L
         $count=$count+1
     }
     return ,$places
+}
+function Invoke-Wide{
+    # Call a function of Windows by its name, with up to ten values.
+    [OutputType([long])]
+    param([string]$name,[long[]]$values)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [ScriptForeign]$foreign=Open-Foreign $shell
+    [long[]]$library=New-CText 'kernel32.dll'
+    [long[]]$letters=New-CText $name
+    [long]$holder=Find-PscNativeImport 0L ((Get-Place $shell $library)+16L)
+    [long[]]$ask=[long[]]::new(12)
+    [long[]]$answer=[long[]]::new(1)
+    $ask[0]=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+    if($ask[0] -eq 0L){return 0L}
+    for([int]$i=0;$i -lt $values.Length;$i++){$ask[$i+1]=$values[$i]}
+    $null=Invoke-PscNativeCode $foreign.Calling $ask $answer
+    return $answer[0]
+}
+function Join-Given{
+    # The values of a program as the one line that Windows hands over: what has a blank or a quote in it stands in quotes, a quote gets
+    # a \ in front, and each \ in front of a quote stands twice.
+    [OutputType([string])]
+    param([ScriptLoose[]]$items,[int]$from)
+    [string]$line=''
+    for([int]$i=$from;$i -lt $items.Length;$i++){
+        [string]$one=$items[$i].Text
+        [bool]$quote=$one.Length -eq 0
+        for([int]$k=0;$k -lt $one.Length;$k++){if([int]$one[$k] -eq 32 -or [int]$one[$k] -eq 9 -or [int]$one[$k] -eq 34){$quote=$true}}
+        if($i -ne $from){$line=$line+' '}
+        if(-not $quote){$line=$line+$one;continue}
+        [char[]]$made=[char[]]::new(2*$one.Length+2)
+        [int]$size=1
+        [int]$slashes=0
+        $made[0]=[char]34
+        for([int]$k=0;$k -le $one.Length;$k++){
+            [int]$unit=34
+            if($k -lt $one.Length){$unit=[int]$one[$k]}
+            if($unit -eq 92){$slashes=$slashes+1}
+            else{
+                # In front of the last quote they count too.
+                if($unit -eq 34){
+                    for([int]$n=0;$n -lt $slashes;$n++){$made[$size]=[char]92;$size=$size+1}
+                    if($k -lt $one.Length){$made[$size]=[char]92;$size=$size+1}
+                }
+                $slashes=0
+            }
+            $made[$size]=[char]$unit;$size=$size+1
+        }
+        [char[]]$all=[char[]]::new($size)
+        [Array]::Copy($made,0,$all,0,$size)
+        $line=$line+[string]::new($all)
+    }
+    return $line
+}
+function Open-WindowsAim{
+    # What Open-Aim does, on Windows.
+    [OutputType([long])]
+    param([ScriptShell]$shell,[string]$aim,[long]$rights)
+    [string]$path='NUL'
+    # Written, by whoever else likes too, made new or left as it is.
+    [long]$how=1073741824L
+    [long]$made=2L
+    if($aim.Length -gt 5){if((Get-Part $aim 0 5) -ceq 'file '){$path=Get-Part $aim 5 ($aim.Length-5)}}
+    if($aim.Length -gt 4){if((Get-Part $aim 0 4) -ceq 'add '){$path=Get-Part $aim 4 ($aim.Length-4);$how=4L;$made=4L}}
+    [long[]]$values=[long[]]::new(7)
+    $values[0]=(Get-TextPlace $shell $path)+16L;$values[1]=$how;$values[2]=3L;$values[3]=$rights;$values[4]=$made;$values[5]=128L
+    return Invoke-Wide 'CreateFileW' $values
+}
+function Invoke-WindowsProgram{
+    # What Invoke-Program does, on Windows.
+    [OutputType([string[]])]
+    param([ScriptShell]$shell,[ScriptLoose[]]$items)
+    [string[]]$told=[string[]]::new(3)
+    $told[0]='126';$told[1]='';$told[2]=''
+    # Whoever starts from here gets the handles that say so: 24 bytes, no other rights, yes.
+    [long[]]$gives=[long[]]::new(3)
+    $gives[0]=24L;$gives[2]=1L
+    [long]$rights=(Get-Place $shell $gives)+16L
+    [long[]]$pipe=[long[]]::new(4)
+    [long]$at=(Get-Place $shell $pipe)+16L
+    [long]$reads=0L
+    if($null -ne $items[1].Text){
+        # A pipe with room for all of it.
+        [byte[]]$bytes=Get-Utf8 $items[1].Text
+        [int]$size=$bytes.Length-1
+        [long[]]$words=New-CWords $bytes $size
+        $null=Invoke-Outer 'CreatePipe' $at ($at+8L) $rights ([long]($size+4096)) 0L 0L
+        $reads=$pipe[0]
+        [long]$put=0L
+        while($put -lt $size){
+            $null=Invoke-Outer 'WriteFile' $pipe[1] ((Get-Place $shell $words)+16L+$put) ([long]$size-$put) ($at+16L) 0L 0L
+            [long]$wrote=$pipe[2] -band 4294967295L
+            if($wrote -eq 0L){break}
+            $put=$put+$wrote
+        }
+        $null=Invoke-Outer 'CloseHandle' $pipe[1] 0L 0L 0L 0L 0L
+    }
+    [long]$source=$reads
+    if($reads -eq 0L){$source=Invoke-Outer 'GetStdHandle' (-10L) 0L 0L 0L 0L 0L;$null=Invoke-Outer 'SetHandleInformation' $source 1L 1L 0L 0L 0L}
+    [long]$out=0L
+    [long]$errors=0L
+    [long]$ear=0L
+    [bool]$takes=$items[2].Text -ceq 'take'
+    [bool]$shows=$items[2].Text -ceq 'show'
+    if($takes){
+        $null=Invoke-Outer 'CreatePipe' $at ($at+8L) $rights 65536L 0L 0L
+        $ear=$pipe[0];$out=$pipe[1]
+        # This end is for the prompt alone.
+        $null=Invoke-Outer 'SetHandleInformation' $ear 1L 0L 0L 0L 0L
+    }
+    elseif($shows){$out=Invoke-Outer 'GetStdHandle' (-11L) 0L 0L 0L 0L 0L;$null=Invoke-Outer 'SetHandleInformation' $out 1L 1L 0L 0L 0L}
+    else{$out=Open-WindowsAim $shell $items[2].Text $rights}
+    [bool]$apart=$false
+    if($items[3].Text -ceq 'join'){$errors=$out}
+    elseif($items[3].Text -ceq 'show'){$errors=Invoke-Outer 'GetStdHandle' (-12L) 0L 0L 0L 0L 0L;$null=Invoke-Outer 'SetHandleInformation' $errors 1L 1L 0L 0L 0L}
+    else{$errors=Open-WindowsAim $shell $items[3].Text $rights;$apart=$true}
+    if($out -eq -1L -or $errors -eq -1L){$told[0]='1';$told[2]='The file for this output cannot be opened.';return ,$told}
+    # 104 bytes that say where the program reads and writes.
+    [long[]]$start=[long[]]::new(13)
+    $start[0]=104L;$start[7]=256L -shl 32;$start[10]=$source;$start[11]=$out;$start[12]=$errors
+    [long[]]$made=[long[]]::new(3)
+    [string]$path=$items[0].Text
+    [long]$title=(Get-TextPlace $shell $path)+16L
+    [string]$line=Join-Given $items 4
+    if($path.Length -gt 4){
+        [string]$end=Get-Part $path ($path.Length-4) 4
+        # Windows itself looks for whoever runs these.
+        if($end -eq '.bat' -or $end -eq '.cmd'){
+            $title=0L
+            [ScriptLoose[]]$whole=[ScriptLoose[]]::new($items.Length-4)
+            for([int]$i=4;$i -lt $items.Length;$i++){$whole[$i-4]=$items[$i]}
+            $whole[0]=New-LooseText $path
+            $line=Join-Given $whole 0
+        }
+    }
+    [long[]]$values=[long[]]::new(10)
+    $values[0]=$title;$values[1]=(Get-TextPlace $shell $line)+16L;$values[4]=1L
+    $values[8]=(Get-Place $shell $start)+16L;$values[9]=(Get-Place $shell $made)+16L
+    [long]$began=(Invoke-Wide 'CreateProcessW' $values) -band 4294967295L
+    if($takes){$null=Invoke-Outer 'CloseHandle' $out 0L 0L 0L 0L 0L}
+    elseif(-not $shows){$null=Invoke-Outer 'CloseHandle' $out 0L 0L 0L 0L 0L}
+    if($reads -ne 0L){$null=Invoke-Outer 'CloseHandle' $reads 0L 0L 0L 0L 0L}
+    if($apart){$null=Invoke-Outer 'CloseHandle' $errors 0L 0L 0L 0L 0L}
+    if($began -eq 0L){
+        if($takes){$null=Invoke-Outer 'CloseHandle' $ear 0L 0L 0L 0L 0L}
+        $told[2]='No program can be started here.'
+        return ,$told
+    }
+    # Ctrl+C is for the program alone while it runs.
+    $null=Invoke-Outer 'SetConsoleCtrlHandler' 0L 1L 0L 0L 0L 0L
+    if($takes){
+        [long[]]$room=[long[]]::new(8192)
+        [long]$to=(Get-Place $shell $room)+16L
+        [byte[]]$all=[byte[]]::new(65536)
+        [int]$held=0
+        while($true){
+            $pipe[2]=0L
+            $null=Invoke-Outer 'ReadFile' $ear $to 65536L ($at+16L) 0L 0L
+            [int]$came=[int]($pipe[2] -band 4294967295L)
+            if($came -eq 0){break}
+            $all=Add-Came $all $held $room $came
+            $held=$held+$came
+        }
+        $null=Invoke-Outer 'CloseHandle' $ear 0L 0L 0L 0L 0L
+        $told[1]=ConvertFrom-Loosely $all $held
+    }
+    $null=Invoke-Outer 'WaitForSingleObject' $made[0] 4294967295L 0L 0L 0L 0L
+    $null=Invoke-Outer 'GetExitCodeProcess' $made[0] ($at+16L) 0L 0L 0L 0L
+    $null=Invoke-Outer 'CloseHandle' $made[0] 0L 0L 0L 0L 0L
+    $null=Invoke-Outer 'CloseHandle' $made[1] 0L 0L 0L 0L 0L
+    $null=Invoke-Outer 'SetConsoleCtrlHandler' 0L 0L 0L 0L 0L 0L
+    [long]$code=$pipe[2] -band 4294967295L
+    if($code -gt 2147483647L){$code=$code-4294967296L}
+    $told[0]=Get-NumberText $code
+    [ScriptLoose]::Lost=$code -ne 0L
+    return ,$told
+}
+function Add-Came{
+    # What was read so far, with so many more bytes behind it.
+    [OutputType([byte[]])]
+    param([byte[]]$all,[int]$held,[long[]]$room,[int]$came)
+    if($held+$came -gt $all.Length){
+        [byte[]]$larger=[byte[]]::new(2*$all.Length+$came)
+        for([int]$i=0;$i -lt $held;$i++){$larger[$i]=$all[$i]}
+        $all=$larger
+    }
+    for([int]$i=0;$i -lt $came;$i++){$all[$held+$i]=[byte](($room[$i -shr 3] -shr (8*($i -band 7))) -band 255L)}
+    return ,$all
 }
 function Invoke-Program{
     # Run a program and wait for it: its path, what it reads or nothing, where its output and its errors go, and its values, its own
@@ -67739,6 +68023,7 @@ function Invoke-Program{
     # way, and file and add name a file. The answer is its exit code, its output, and what went wrong.
     [OutputType([string[]])]
     param([ScriptShell]$shell,[ScriptLoose[]]$items)
+    if($shell.OnWindows){return ,(Invoke-WindowsProgram $shell $items)}
     [string[]]$told=[string[]]::new(3)
     $told[0]='126';$told[1]='';$told[2]=''
     [ScriptForeign]$foreign=Open-Foreign $shell
@@ -67822,12 +68107,7 @@ function Invoke-Program{
                 [long]$came=Invoke-Asked $way 0L $ear $to 65536L 0L 0L 0L
                 if($came -eq -4L){continue}
                 if($came -le 0L){break}
-                if($held+[int]$came -gt $all.Length){
-                    [byte[]]$larger=[byte[]]::new(2*$all.Length+[int]$came)
-                    for([int]$i=0;$i -lt $held;$i++){$larger[$i]=$all[$i]}
-                    $all=$larger
-                }
-                for([int]$i=0;$i -lt [int]$came;$i++){$all[$held+$i]=[byte](($room[$i -shr 3] -shr (8*($i -band 7))) -band 255L)}
+                $all=Add-Came $all $held $room ([int]$came)
                 $held=$held+[int]$came
             }
             $null=Invoke-Asked $way 3L $ear 0L 0L 0L 0L 0L
@@ -68018,14 +68298,75 @@ function Read-BlockText{
     $null=Set-Floor
     return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$number)
 }
+function Read-Around{
+    # The environment as Windows keeps it: NAME=value as units of two bytes, each with a zero behind it, and one more at the end.
+    [OutputType([int])]
+    param()
+    [long]$at=Invoke-Outer 'GetEnvironmentStringsW' 0L 0L 0L 0L 0L 0L
+    [long]$from=$at
+    while((Read-PscNativeLong $at) -band 65535L){
+        [long]$end=$at
+        [long]$equals=0L
+        [long]$unit=(Read-PscNativeLong $end) -band 65535L
+        while($unit -ne 0L){
+            if($unit -eq 61L -and $equals -eq 0L -and $end -ne $at){$equals=$end}
+            $end=$end+2L
+            $unit=(Read-PscNativeLong $end) -band 65535L
+        }
+        # A name with = in front holds the folder of a drive. PowerShell does not show those.
+        if($equals -ne 0L -and ((Read-PscNativeLong $at) -band 65535L) -ne 61L){
+            [string]$name=Read-Units16 $at $equals
+            [ScriptLoose]::Called.Add($name)
+            [ScriptLoose]::Environ[(Get-EnvironKey $name)]=Read-Units16 ($equals+2L) $end
+        }
+        $at=$end+2L
+    }
+    $null=Invoke-Outer 'FreeEnvironmentStringsW' $from 0L 0L 0L 0L 0L
+    return [ScriptLoose]::Called.Count
+}
+function Read-Units16{
+    # The text between two places.
+    [OutputType([string])]
+    param([long]$from,[long]$to)
+    [char[]]$units=[char[]]::new([int](($to-$from) -shr 1))
+    for([int]$i=0;$i -lt $units.Length;$i++){$units[$i]=[char][int]((Read-PscNativeLong ($from+2L*$i)) -band 65535L)}
+    return [string]::new($units)
+}
+function Get-EnvironKey{
+    # Windows takes a name in any casing.
+    [OutputType([string])]
+    param([string]$name)
+    if(-not [ScriptLoose]::Shell.OnWindows){return $name}
+    [char[]]$units=[char[]]::new($name.Length)
+    for([int]$i=0;$i -lt $units.Length;$i++){
+        [int]$unit=[int]$name[$i]
+        if($unit -ge 97 -and $unit -le 122){$unit=$unit-32}
+        $units[$i]=[char]$unit
+    }
+    return [string]::new($units)
+}
+function Invoke-Outer{
+    # Call a function of Windows by its name.
+    [OutputType([long])]
+    param([string]$name,[long]$a,[long]$b,[long]$c,[long]$d,[long]$e,[long]$f)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [ScriptForeign]$foreign=Open-Foreign $shell
+    [long[]]$library=New-CText 'kernel32.dll'
+    [long[]]$letters=New-CText $name
+    [long]$holder=Find-PscNativeImport 0L ((Get-Place $shell $library)+16L)
+    [long]$code=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+    if($code -eq 0L){return 0L}
+    return Invoke-Asked $foreign.Calling $code $a $b $c $d $e $f
+}
 function Get-Environ{
-    # What the environment has under this name, or nothing. It is read once, and changes stay in this process.
+    # What the environment has under this name, or nothing. It is read once, and this process changes it.
     [OutputType([string])]
     param([string]$name)
     if($null -eq [ScriptLoose]::Environ){
         [ScriptLoose]::Environ=[Collections.Generic.Dictionary[string,string]]::new()
         [ScriptLoose]::Called=[Collections.Generic.List[string]]::new()
-        if([IO.File]::Exists('/proc/self/environ')){
+        if([ScriptLoose]::Shell.OnWindows){$null=Read-Around}
+        elseif([IO.File]::Exists('/proc/self/environ')){
             [byte[]]$bytes=[IO.File]::ReadAllBytes('/proc/self/environ')
             [int]$from=0
             [int]$equals=-1
@@ -68041,7 +68382,8 @@ function Get-Environ{
         }
         $null=Set-Floor
     }
-    if([ScriptLoose]::Environ.ContainsKey($name)){return [ScriptLoose]::Environ[$name]}
+    [string]$key=Get-EnvironKey $name
+    if([ScriptLoose]::Environ.ContainsKey($key)){return [ScriptLoose]::Environ[$key]}
     return $null
 }
 function Read-Fact{
@@ -68077,7 +68419,7 @@ function Get-RuntimeAsks{
         'Q:RuntimeMethodHandle_ConstructInstantiation','Q:RuntimeMethodHandle_IsCAVisibleFromDecoratedType','Q:RuntimeMethodHandle_GetFunctionPointer','Q:RuntimeMethodHandle_GetMethodInstantiation','Q:RuntimeMethodHandle_GetStubIfNeededSlow','Q:RuntimeMethodHandle_StripMethodInstantiation','Q:RuntimeMethodHandle_GetTypicalMethodDefinition',
         'F:GetUtf8NameInternal','F:GetAttributes','F:GetApproxDeclaringMethodTable','F:IsFastPathSupported','F:GetInstanceFieldOffset','F:GetStaticFieldAddress','F:GetToken','F:GetStaticFieldForGenericType','F:AcquiresContextFromThis',
         'I:GetMetadataImport','I:GetDefaultValue','I:GetUserString','I:GetName','I:GetNamespace','I:GetEventProps','I:GetFieldDefProps','I:GetPropertyProps','I:GetParentToken','I:GetParamDefProps','I:GetGenericParamProps','I:GetScopeProps','I:GetSigOfMethodDef','I:GetSignatureFromToken','I:GetMemberRefProps','I:GetCustomAttributeProps','I:GetClassLayout','I:GetSigOfFieldDef','I:GetFieldMarshal','I:IsValidToken','Q:MetadataImport_Enum',
-        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField')
+        'tree','script','Q:ModuleHandle_GetDynamicMethod','Q:CustomAttribute_CreateCustomAttributeInstance','Q:CustomAttribute_CreatePropertyOrFieldData','Q:CustomAttribute_ParseAttributeUsageAttribute','Q:RuntimeMethodHandle_InvokeMethod','E:BindToMethodInfo','E:GetInvokeMethod','D:GetDynamicMethodsModule','Q:Signature_Init','Q:Signature_AreEqual','Q:ModuleHandle_ResolveType','Q:ModuleHandle_ResolveMethod','Q:ModuleHandle_ResolveField','T:get_HasTypeEquivalence','Q:ThreadNative_GetApartmentState','Q:ThreadNative_CheckForPendingInterrupt','Q:GetEnvironmentStringsW','Q:FreeEnvironmentStringsW')
     return ,$names
 }
 function Find-RuntimeAsk{
@@ -69696,6 +70038,8 @@ function Get-TypeAnswer{
         'R:ContainsGenericVariables' {$yes=Test-Unfilled $shell $type}
         'H:get_IsTypeDesc' {$yes=$kind -eq 15 -or $kind -eq 16 -or $kind -eq 19 -or $kind -eq 30}
         'T:get_IsCollectible' {$yes=$false}
+        # That is for types of COM alone.
+        'T:get_HasTypeEquivalence' {$yes=$false}
         'T:get_HasDefaultConstructor' {$yes=(Find-Starter $shell $type) -gt 1L}
         'R:IsGenericVariable' {$yes=$kind -eq 19 -or $kind -eq 30}
         'R:CompareCanonicalHandles' {$yes=$a[0] -eq $a[1]}
@@ -69905,9 +70249,7 @@ function Read-Standing{
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         [string]$one=$definition.Members[$i].Name
         if($one -cne $name -and $one -cne '.'+$name){continue}
-        [ScriptNode]$member=New-Node 'Member' 0 0
-        $member.Form='Member';$member.Type=$type
-        return Read-PscNativeLong ($place+16L+[long]($definition.Places[$i]*(Get-ItemWidth (Get-Width $member $definition.Members[$i].ResultReference))))
+        return Read-PscNativeLong ($place+16L+(Get-MemberBytes $definition $i))
     }
     return 0L
 }
@@ -69994,6 +70336,16 @@ function Get-MethodAnswer{
     if($yes){return 1L}
     return 0L
 }
+function Get-MemberBytes{
+    # How many bytes a member stands behind the first one of such an object. See Add-MemberPlace.
+    [OutputType([long])]
+    param([ScriptDefinition]$definition,[int]$at)
+    [int]$place=$definition.Places[$at]
+    if($place -lt 0){return [long](-1-$place)}
+    [ScriptNode]$node=New-Node 'Member' 0 0
+    $node.Form='Member';$node.Type=$definition.Type
+    return [long]$place*[long](Get-ItemWidth (Get-Width $node $definition.Members[$at].ResultReference))
+}
 function Get-FieldOffset{
     # How far a member stands behind the first in an object of its class.
     [OutputType([long])]
@@ -70004,9 +70356,7 @@ function Get-FieldOffset{
     [string]$wanted=$member.Class.Fields[$member.At]
     for([int]$i=0;$i -lt $holder.Members.Length;$i++){
         if($holder.Members[$i].Name -cne $wanted){continue}
-        [ScriptNode]$node=New-Node 'Member' 0 0
-        $node.Form='Member';$node.Type=$holder.Type
-        return [long]($holder.Places[$i]*(Get-ItemWidth (Get-Width $node $holder.Members[$i].ResultReference)))
+        return Get-MemberBytes $holder $i
     }
     throw [NotSupportedException]::new($holder.Name+'.'+$wanted+' has no place here.')
 }
@@ -70883,14 +71233,29 @@ function Get-SignatureAnswer{
         [ScriptDefinition]$maybe=Get-Definition $shell (Get-HandledType $shell $a[0])
         [long]$held=0L
         for([int]$i=0;$i -lt $maybe.Members.Length;$i++){
-            [ScriptNode]$part=New-Node 'Member' 0 0
-            $part.Form='Member';$part.Type=$maybe.Type
-            [long]$stands=$a[1]+[long]($maybe.Places[$i]*(Get-ItemWidth (Get-Width $part $maybe.Members[$i].ResultReference)))
+            [long]$stands=$a[1]+(Get-MemberBytes $maybe $i)
             if($maybe.Members[$i].Name -cin 'hasValue','.hasValue'){if(((Read-PscNativeLong $stands) -band 255L) -eq 0L){return 0L}}
             else{$held=New-BoxAt $shell $maybe.Members[$i].ResultReference $stands}
         }
         return $held
     }
+    if($name -ceq 'Q:GetEnvironmentStringsW'){
+        # As Windows has it, which .NET asks for in the same way on every system.
+        $null=Get-Environ 'PATH'
+        [string]$all=''
+        [string]$zero=[string]::new([char[]]::new(1))
+        [string[]]$titles=[ScriptLoose]::Called.ToArray()
+        for([int]$i=0;$i -lt $titles.Length;$i++){
+            if([ScriptLoose]::Environ.ContainsKey($titles[$i])){$all=$all+$titles[$i]+'='+[ScriptLoose]::Environ[$titles[$i]]+$zero}
+        }
+        return (Get-TextPlace $shell ($all+$zero))+16L
+    }
+    # Nobody interrupts a thread here.
+    if($name -ceq 'Q:ThreadNative_CheckForPendingInterrupt'){return 0L}
+    # It goes with everything else that nobody refers to.
+    if($name -ceq 'Q:FreeEnvironmentStringsW'){return 1L}
+    # A thread that nobody asked for anything else runs beside others: MTA.
+    if($name -ceq 'Q:ThreadNative_GetApartmentState'){return 1L}
     # Every object of .NET that has such a handle keeps it in a member of its own.
     if($name -ceq 'N:GetValue'){$null=Write-PscNativeLong $a[1] (Get-StubHandle $shell $a[0]);return 0L}
     if($name -ceq 'D:GetDynamicMethodsModule'){return Get-ModuleObject (Find-Core $shell)}
@@ -71804,10 +72169,17 @@ function Invoke-ObjectWork{
         # Nothing, or a text with nothing in it, takes the variable away.
         $null=Get-Environ $left.Text
         $shell.Stay=1
-        if([ScriptLoose]::Environ.ContainsKey($left.Text)){$null=[ScriptLoose]::Environ.Remove($left.Text)}
+        [string]$key=Get-EnvironKey $left.Text
+        if([ScriptLoose]::Environ.ContainsKey($key)){$null=[ScriptLoose]::Environ.Remove($key)}
+        if($shell.OnWindows){
+            # What starts from here, and the library of Windows itself, ask Windows for it.
+            [long]$value=0L
+            if($null -ne $right.Text){if($right.Text.Length -ne 0){$value=(Get-TextPlace $shell $right.Text)+16L}}
+            $null=Invoke-Outer 'SetEnvironmentVariableW' ((Get-TextPlace $shell $left.Text)+16L) $value 0L 0L 0L 0L
+        }
         if($null -ne $right.Text){if($right.Text.Length -ne 0){
             [string]$title=Get-Part $left.Text 0 $left.Text.Length
-            [ScriptLoose]::Environ.Add($title,(Get-Part $right.Text 0 $right.Text.Length))
+            [ScriptLoose]::Environ.Add((Get-Part $key 0 $key.Length),(Get-Part $right.Text 0 $right.Text.Length))
             if(-not (Test-Listed ([ScriptLoose]::Called) $title)){[ScriptLoose]::Called.Add($title)}
         }}
         $null=Set-Floor
@@ -72300,7 +72672,13 @@ function ConvertTo-LooseKind{
     [OutputType([ScriptLoose])]
     param([ScriptLoose]$value,[ScriptTypeReferenceKind]$kind)
     if($kind -eq [ScriptTypeReferenceKind]::Bool){return New-LooseTruth (Test-LooseTrue $value)}
-    if($kind -eq [ScriptTypeReferenceKind]::Char){return New-LooseFault 'This value does not fit its type.'}
+    if($kind -eq [ScriptTypeReferenceKind]::Char){
+        if($value.Kind -eq $kind){return $value}
+        # A text of one letter is that letter, and a number is the one that it stands for.
+        if($value.Kind -eq [ScriptTypeReferenceKind]::Text){if($null -ne $value.Text){if($value.Text.Length -eq 1){return New-Loose $kind ([long][int]$value.Text[0])}}}
+        elseif($value.Kind -eq [ScriptTypeReferenceKind]::I32 -and $value.Bits -ge 0L -and $value.Bits -le 65535L){return New-Loose $kind $value.Bits}
+        return New-LooseFault 'This value does not fit its type.'
+    }
     if($kind -eq [ScriptTypeReferenceKind]::F32){if($value.Kind -eq $kind){return $value};return New-LooseFault 'This value does not become a float here yet.'}
     [ScriptLoose]$number=ConvertTo-LooseNumber $value
     if($null -ne $number.Fault -or $number.Kind -eq $kind){return $number}
@@ -72718,7 +73096,7 @@ function Read-Needs{
         try{
             [PscCliMemberOperand]$sign=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x06000000 -bor $row))
 
-            if($sign.Parameters.Length -gt 15){$null=Add-Missing $needs $own 'more than 15 values'}
+            if($sign.Parameters.Length -gt 16){$null=Add-Missing $needs $own 'more than 16 values'}
             $null=Add-TypeNeed $needs $own $sign.Type
             foreach($part in $sign.Parameters){$null=Add-TypeNeed $needs $own $part}
         }catch{$null=Add-Missing $needs $own (Get-NeedText $_.Exception.Message)}
@@ -74108,11 +74486,20 @@ function Invoke-FarService{
         $shell.Stay=1
         [string]$file=$shell.Sought
         [bool]$apart=$false
-        for([int]$i=0;$i -lt $file.Length;$i++){if([int]$file[$i] -eq 47){$apart=$true}}
+        for([int]$i=0;$i -lt $file.Length;$i++){if([int]$file[$i] -eq 47 -or ($shell.OnWindows -and [int]$file[$i] -eq 92)){$apart=$true}}
+        [string]$root='HOME'
+        if($shell.OnWindows){$root='USERPROFILE'}
         if(-not $apart){$file=Find-InPath $file}
-        elseif([int]$file[0] -eq 126){$file=(Get-Environ 'HOME')+(Get-Part $file 1 ($file.Length-1))}
+        elseif([int]$file[0] -eq 126){$file=(Get-Environ $root)+(Get-Part $file 1 ($file.Length-1))}
         if($file.Length -eq 0){return 0}
-        if(-not [IO.File]::Exists($file)){return 0}
+        if(-not [IO.File]::Exists($file)){
+            if(-not $shell.OnWindows){return 0}
+            [string[]]$ends=Get-ProgramEnds $file
+            [string]$whole=''
+            for([int]$i=0;$i -lt $ends.Length -and $whole.Length -eq 0;$i++){if([IO.File]::Exists($file+$ends[$i])){$whole=$file+$ends[$i]}}
+            if($whole.Length -eq 0){return 0}
+            $file=$whole
+        }
         $shell.Sought=$file
         $answer[0]=1L
         return 1
@@ -74493,13 +74880,16 @@ function Invoke-SiteService{
         # A number, a text or an array has the members of its class in .NET, but its length and its count are known.
         if(-not $shell.Core -or $site.Work -ceq 'Put' -or $site.Name -eq 'Length' -or $site.Name -eq 'Count'){return 2L}
         $type=Get-ThingType $shell $object
-        if(Test-Enum $type){return 2L}
+        # An enum answers for its members and its text itself, and has the methods of its class.
+        if((Test-Enum $type) -and (-not ($site.Work -ceq 'Invoke') -or $site.Types.Length -eq 0)){return 2L}
     }
     [long]$code=0L
     for([int]$i=0;$i -lt $site.Count;$i++){if($site.Known[$i] -eq $word){$code=$site.Codes[$i]}}
     if($code -eq 0L){
         if($basic){
-            [ScriptTypeReference]$class=Get-CoreClass $shell (Get-CoreName $type)
+            [string]$title='System.Enum'
+            if(-not (Test-Enum $type)){$title=Get-CoreName $type}
+            [ScriptTypeReference]$class=Get-CoreClass $shell $title
             if($null -eq $class){return 2L}
             $code=Add-SiteCode $shell $site (Get-Definition $shell $class) $type
         }
@@ -74725,6 +75115,31 @@ function Get-GivePiece{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Find-WindowsCode{
+    # Where a function of Windows starts, or 0.
+    [OutputType([long])]
+    param([string]$library,[string]$name)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [long[]]$file=New-CText $library
+    [long[]]$letters=New-CText $name
+    [long]$holder=Find-PscNativeImport 0L ((Get-Place $shell $file)+16L)
+    if($holder -eq 0L){return 0L}
+    return Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+}
+function Add-Aligned32{
+    # Call a function of Windows whose values stand in their registers, from wherever the stack is. Only rax changes of what it keeps.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[long]$code)
+    $null=Add-Step $draft 'push' 5 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 5 4 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 0 0 (-16L) 0 0
+    $null=Add-Step $draft 'and64' 4 0 0L 0 0
+    $null=Add-Step $draft 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Constant $draft 0 $code
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 4 5 0L 0 0
+    return Add-Step $draft 'pop' 5 0 0L 0 0
+}
 function Get-ShelfPiece{
     # An array with as many longs as rax says, with nothing in them, or 0 when there is no more room. See Add-Shelf.
     [OutputType([ScriptDraft])]
@@ -74736,6 +75151,8 @@ function Get-ShelfPiece{
     [int]$done=New-Label $draft
     [long]$kind=(1L -shl 32)*[long]6
     if($null -ne $shell.Boxes){$kind=(1L -shl 32)*[long](Get-ListKind $shell $type)}
+    [int]$start=New-Label $draft
+    $null=Add-Step $draft 'label' 0 0 0L 4 $start
     $null=Add-Step $draft 'mov64' 6 0 0L 0 0
     # What the program has behind r15 stands kept behind ours: the next free place, and the end of all.
     $null=Add-Memory $draft 'load64-base' 9 15 40
@@ -74776,6 +75193,32 @@ function Get-ShelfPiece{
     $null=Add-Step $draft 'label' 0 0 0L 4 $done
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     $null=Add-Step $draft 'label' 0 0 0L 4 $full
+    if($shell.OnWindows){
+        # The end is only the end of what Windows was asked for so far. Ask for what is missing in whole MiB and begin again.
+        # See Add-Commit, which does the same for the arrays of the program. VirtualAlloc(the end, how much, commit, read and write)
+        [int]$short=New-Label $draft
+        $null=Add-Step $draft 'mov64' 8 1 0L 0 0
+        $null=Add-Step $draft 'sub64' 8 2 0L 0 0
+        $null=Add-Constant $draft 0 1048575L
+        $null=Add-Step $draft 'add64' 8 0 0L 0 0
+        $null=Add-Constant $draft 0 (-1048576L)
+        $null=Add-Step $draft 'and64' 8 0 0L 0 0
+        $null=Add-Step $draft 'mov64' 1 2 0L 0 0
+        $null=Add-Step $draft 'mov64' 2 8 0L 0 0
+        foreach($register in 11,10,9,2){$null=Add-Step $draft 'push' $register 0 0L 0 0}
+        $null=Add-Constant $draft 8 4096L
+        $null=Add-Constant $draft 9 4L
+        $null=Add-Aligned32 $draft (Find-WindowsCode 'kernel32.dll' 'VirtualAlloc')
+        foreach($register in 2,9,10,11){$null=Add-Step $draft 'pop' $register 0 0L 0 0}
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $short
+        $null=Add-Memory $draft 'load64-base' 1 9 8
+        $null=Add-Step $draft 'add64' 1 2 0L 0 0
+        $null=Add-Memory $draft 'store64-base' 1 9 8
+        $null=Add-Step $draft 'mov64' 0 6 0L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $start
+        $null=Add-Step $draft 'label' 0 0 0L 4 $short
+    }
     $null=Add-Step $draft 'xor32' 0 0 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
@@ -75874,6 +76317,35 @@ function Get-BeginPiece{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Open-WindowsThreads{
+    # On Windows one thread runs, so nobody lets go and nobody waits. Locks and the way to functions of Windows are the same as elsewhere.
+    [OutputType([ScriptThreads])]
+    param([ScriptShell]$shell,[ScriptThreads]$threads)
+    [ScriptDraft]$back=New-Draft $shell $false
+    $null=Add-Step $back 'ret' 0 0 0L 0 0
+    [int]$none=Add-Piece $shell $back
+    $threads.Leave=$none;$threads.Enter=$none;$threads.Turn=$none;$threads.Listen=$none
+    $threads.Head=Add-LabeledPiece $shell (Get-HeadPiece $shell)
+    $threads.Again=Add-LabeledPiece $shell (Get-AgainPiece $shell)
+    $threads.Begin=Add-LabeledPiece $shell (Get-BeginPiece $shell)
+    [int[]]$ways=[int[]]::new(32)
+    for([int]$i=0;$i -lt 16;$i++){
+        $ways[$i]=Add-LabeledPiece $shell (Get-WindowsCrossing $shell $i)
+        $ways[$i+16]=$ways[$i]
+    }
+    $threads.Ways=$ways
+    # Windows keeps 40 bytes behind gs free for the program: where this thread is kept. See Get-DoorPiece.
+    [ScriptDraft]$ask=New-Draft $shell $false
+    $null=Add-Constant $ask 0 $threads.Own[5]
+    $null=Add-Step $ask 'load64-gs' 1 0 48L 0 0
+    $null=Add-Memory $ask 'store64-base' 0 1 40
+    $null=Add-Step $ask 'ret' 0 0 0L 0 0
+    [long[]]$found=[long[]]::new(1)
+    $null=Invoke-PscNativeCode ($shell.Space+[long](Add-Piece $shell $ask)) $found $found
+    $shell.Stay=1
+    $null=Set-Floor
+    return $threads
+}
 function Open-Threads{
     # The code that lets go and comes back. It stands on pages of its own: a thread may wait inside of it while another one writes code
     # elsewhere, and a page that is written cannot run meanwhile.
@@ -75881,6 +76353,7 @@ function Open-Threads{
     param([ScriptShell]$shell)
     [ScriptThreads]$threads=[ScriptLoose]::Threads
     if($threads.Leave -ne 0 -or $shell.Windows){return $threads}
+    if($shell.OnWindows){return Open-WindowsThreads $shell $threads}
     # What stands behind r15 and at the start of the stack.
     [ScriptDraft]$ask=New-Draft $shell $false
     $null=Add-Memory $ask 'store64-base' 15 6 16
@@ -75949,6 +76422,8 @@ function Add-Opener{
     [ScriptDefinition[]]$definitions=[ScriptDefinition[]]::new(32768)
     for([int]$i=0;$i -lt $shell.DefinitionCount;$i++){$definitions[$i]=$shell.Definitions[$i]}
     $shell.Functions=$functions;$shell.Definitions=$definitions
+    # The clock of Linux counts billionths, and that of Windows never does.
+    $shell.OnWindows=(Get-PscNativeClockRate) -ne 1000000000L
     $null=New-Threads $shell
     $null=Open-Threads $shell
     [ScriptLoose]::LastError=[ScriptLoose]::Threads.OwnAt+16L
@@ -76550,7 +77025,8 @@ function Get-Repeat{
 }
 function Set-Packed{
     # Where .NET has the members of a structure: each on a multiple of its own size, or where it says itself. Code that sees one
-    # structure as another, or as bytes, relies on that. Values of several members inside one keep whole longs to themselves.
+    # structure as another, or as bytes, relies on that. A value of several members inside stands as one alone does, and keeps
+    # whole longs to itself when it refers to something.
     # Whatever cannot stand so keeps the places it has.
     [OutputType([bool])]
     param([ScriptTaken]$taken)
@@ -76564,13 +77040,19 @@ function Set-Packed{
     [int]$end=0
     [int]$widest=1
     [int]$k=0
+    [bool]$whole=$true
     for([int]$i=0;$i -lt $taken.Type.Fields.Length;$i++){
         if(($taken.Type.Fields[$i].Attributes -band [Reflection.FieldAttributes]::Static) -ne 0){continue}
         if($null -eq $taken.FieldTypes[$i]){return $false}
         [ScriptTypeReference]$type=Get-Under $taken.FieldTypes[$i]
         [int]$size=8
         [int]$step=8
-        if(Test-Struct $type){$size=8*(Get-Longs $type)}else{$size=Get-ItemWidth $type;$step=$size}
+        if(Test-Struct $type){
+            $size=8*(Get-Longs $type)
+            [ScriptDefinition]$inner=Get-Definition $taken.From.Shell $type
+            if($inner.Grain -ne 0){$step=$inner.Grain;$size=Get-RowBytes $type}
+        }
+        else{$size=Get-ItemWidth $type;$step=$size}
         if($step -gt $widest){$widest=$step}
         if($stated){
             $at=(Get-Metadata $taken.From).GetFieldDefinition([Reflection.Metadata.Ecma335.MetadataTokens]::FieldDefinitionHandle($taken.FirstField+$i)).GetOffset()
@@ -76581,7 +77063,11 @@ function Set-Packed{
             }
         }
         else{$at=($at+$step-1)-(($at+$step-1) % $step)}
-        if(($at % $step) -eq 0){$places[$k]=[int]($at/$step)}else{$places[$k]=-1-$at}
+        [int]$unit=$step
+        if(Test-Struct $type){$unit=8}
+        if($unit -eq 8 -and (Test-Reference $type)){$whole=$false}
+        if(Test-Struct $type){if($inner.Grain -eq 0){$whole=$false}}
+        if(($at % $unit) -eq 0){$places[$k]=[int]($at/$unit)}else{$places[$k]=-1-$at}
         $at=$at+$size
         if($at -gt $end){$end=$at}
         $k++
@@ -76590,6 +77076,7 @@ function Set-Packed{
     if($layout.Size -gt $end){$end=$layout.Size}
     $definition.Places=$places
     $definition.Type.Definition.Packed=$true
+    if($whole){$definition.Grain=$widest}
     $definition.Type.Definition.StorageExtent=($end+3) -shr 2
     if(($end -band 7) -ne 0){$definition.Type.Definition.OddBytes=$end}
     $definition.Extent=2*(Get-Longs $definition.Type)
@@ -76819,7 +77306,9 @@ function Test-Filled{
     param([ScriptAssembly]$from,[PscCilInstruction]$step,[PscCilInstruction]$next)
     if($step.Opcode.Name -cne 'ldtoken' -or $next.Opcode.Name -cne 'call'){return $false}
     [int]$token=Get-CilNumber $next
-    if(((Get-CilNumber $step) -shr 24) -ne 4 -or ($token -shr 24) -ne 10){return $false}
+    if(((Get-CilNumber $step) -shr 24) -ne 4){return $false}
+    # The core library calls its own.
+    if(($token -shr 24) -ne 10 -and -not (($token -shr 24) -eq 6 -and $from.Core)){return $false}
     try{
         [PscCliMemberOperand]$member=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($token))
         return $member.Name -ceq 'InitializeArray' -and (Get-NetReference $from $member.Owner) -ceq 'System.Runtime.CompilerServices.RuntimeHelpers'
@@ -77322,7 +77811,8 @@ function Invoke-Asked{
     # Run one of the ways out with its values.
     [OutputType([long])]
     param([long]$way,[long]$what,[long]$a,[long]$b,[long]$c,[long]$d,[long]$e,[long]$f)
-    [long[]]$ask=[long[]]::new(8)
+    # Windows takes up to ten values this way. See Open-ForeignWindows.
+    [long[]]$ask=[long[]]::new(12)
     [long[]]$answer=[long[]]::new(1)
     $ask[0]=$what;$ask[1]=$a;$ask[2]=$b;$ask[3]=$c;$ask[4]=$d;$ask[5]=$e;$ask[6]=$f
     $null=Invoke-PscNativeCode $way $ask $answer
@@ -77341,6 +77831,63 @@ function Add-Taking{
     $null=Add-Memory $way 'load64-base' 9 7 64
     return Add-Memory $way 'load64-base' 7 7 24
 }
+function Open-ForeignWindows{
+    # The way to libraries of Windows, whose loader is part of every process. A function takes its first four values in rcx, rdx, r8 and
+    # r9, or in xmm0 to 3 at the same places, wants 32 bytes of the stack for itself, and finds the others above those.
+    [OutputType([ScriptForeign])]
+    param([ScriptShell]$shell,[ScriptForeign]$foreign)
+    # The address and ten values, from behind the first word of an array in rdi.
+    [ScriptDraft]$way=New-Draft $shell $false
+    $null=Add-Step $way 'push' 6 0 0L 0 0
+    $null=Add-Step $way 'push' 5 0 0L 0 0
+    $null=Add-Step $way 'mov64' 5 4 0L 0 0
+    $null=Add-Step $way 'movimm64s' 0 0 (-16L) 0 0
+    $null=Add-Step $way 'and64' 4 0 0L 0 0
+    foreach($word in 96,88,80,72,64,56){
+        $null=Add-Memory $way 'load64-base' 0 7 $word
+        $null=Add-Step $way 'push' 0 0 0L 0 0
+    }
+    $null=Add-Step $way 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Memory $way 'load64-base' 0 7 16
+    $null=Add-Memory $way 'load64-base' 1 7 24
+    $null=Add-Memory $way 'load64-base' 2 7 32
+    $null=Add-Memory $way 'load64-base' 8 7 40
+    $null=Add-Memory $way 'load64-base' 9 7 48
+    $null=Add-Step $way 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $way 'mov64' 4 5 0L 0 0
+    $null=Add-Step $way 'pop' 5 0 0L 0 0
+    $null=Add-Step $way 'pop' 6 0 0L 0 0
+    $null=Add-Memory $way 'store64-base' 0 6 16
+    $null=Add-Step $way 'ret' 0 0 0L 0 0
+    [int]$place=Add-Piece $shell $way
+    $foreign.Calling=$shell.Space+[long]$place
+    $null=Open-Threads $shell
+    $shell.Stay=1
+    $null=Set-Floor
+    return $foreign
+}
+function Get-WindowsCrossing{
+    # Call the function in rax with so many pairs of values on the stack behind the first four, the first of them where r10 says.
+    [OutputType([ScriptDraft])]
+    param([ScriptShell]$shell,[int]$pairs)
+    [ScriptThreads]$threads=[ScriptLoose]::Threads
+    [ScriptDraft]$draft=New-Draft $shell $false
+    $null=Add-Hold $draft
+    $null=Add-Step $draft 'movimm64s' 11 0 (-16L) 0 0
+    $null=Add-Step $draft 'and64' 4 11 0L 0 0
+    for([int]$i=2*$pairs-1;$i -ge 0;$i--){
+        $null=Add-Memory $draft 'load64-base' 11 10 (8*$i)
+        $null=Add-Step $draft 'push' 11 0 0L 0 0
+    }
+    # Windows may call back, and finds what belongs to this thread there.
+    $null=Add-Constant $draft 11 $threads.OwnAt
+    $null=Add-Memory $draft 'store64-base' 15 11 48
+    $null=Add-Memory $draft 'store64-base' 14 11 56
+    $null=Add-Step $draft 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Unhold $draft
+    return $draft
+}
 function Open-Foreign{
     # The way to libraries of the system. PSC stands on its own and needs none. When an assembly asks for one, the loader of the
     # system is started inside of this process, as Linux starts it for any other program. It is told of a program that needs the C
@@ -77352,6 +77899,7 @@ function Open-Foreign{
     $foreign.Fault='';$foreign.Libraries=[Collections.Generic.Dictionary[string,long]]::new()
     [ScriptLoose]::Foreign=$foreign
     if($shell.Windows){$foreign.Fault='it calls a library of the system, which is not ready on Windows';return $foreign}
+    if($shell.OnWindows){return Open-ForeignWindows $shell $foreign}
     $null=Open-Threads $shell
     [ScriptDraft]$way=New-Draft $shell $false
     $null=Add-Step $way 'push' 6 0 0L 0 0
@@ -77521,8 +78069,19 @@ function Find-Library{
     [ScriptForeign]$foreign=[ScriptLoose]::Foreign
     if($foreign.Libraries.ContainsKey($name)){return $foreign.Libraries[$name]}
     [int]$cut=$from.Path.Length
-    while($cut -gt 0){if([int]$from.Path[$cut-1] -eq 47){break};$cut=$cut-1}
+    while($cut -gt 0){if([int]$from.Path[$cut-1] -eq 47 -or [int]$from.Path[$cut-1] -eq 92){break};$cut=$cut-1}
     [string]$folder=Get-Part $from.Path 0 $cut
+    if([ScriptLoose]::Shell.OnWindows){
+        # Beside the assembly first, then wherever Windows looks.
+        [long[]]$bytes=New-CText ($folder+$name)
+        [long]$taken=Find-PscNativeImport 0L ((Get-Place ([ScriptLoose]::Shell) $bytes)+16L)
+        if($taken -eq 0L){
+            $bytes=New-CText $name
+            $taken=Find-PscNativeImport 0L ((Get-Place ([ScriptLoose]::Shell) $bytes)+16L)
+        }
+        $foreign.Libraries.Add($name,$taken)
+        return $taken
+    }
     if($cut -ne 0 -and [int]$folder[0] -ne 47){$folder='./'+$folder}
     if($cut -eq 0){$folder='./'}
     [string[]]$ways=[string[]]@(($folder+$name+'.so'),($folder+'lib'+$name+'.so'),($folder+$name),($name+'.so'),('lib'+$name+'.so'),$name)
@@ -77555,72 +78114,64 @@ function Test-Curve{
     if(-not $scope.Class.From.Core -or ($scope.Class.Definition.Name -cne 'System.Math' -and $scope.Class.Definition.Name -cne 'System.MathF')){return $false}
     return $method.Name -cin 'Sin','Cos','Tan','Asin','Acos','Atan','Atan2','Sinh','Cosh','Tanh','Asinh','Acosh','Atanh','Exp','Log','Log2','Log10','Pow','Cbrt','SinCos','FusedMultiplyAdd'
 }
-function Add-ForeignBody{
-    # A method whose code stands in a library of the system. Numbers and addresses go over as they are, six in registers and eight
-    # of the ones with a point, and the rest on the stack. Anything else .NET would turn into something first, and is refused here.
-    [OutputType([int])]
-    param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
-    [ScriptShell]$shell=$draft.Shell
-    [Reflection.Metadata.MetadataReader]$metadata=Get-Metadata $scope.Class.From
-    [string]$name=''
-    [string]$library='libm.so.6'
-    if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -eq 0){
-        [char[]]$small=[char[]]::new($method.Name.Length)
-        for([int]$k=0;$k -lt $small.Length;$k++){$small[$k]=[char]([int]$method.Name[$k] -bor 32)}
-        $name=[string]::new($small)
-        if($name -ceq 'fusedmultiplyadd'){$name='fma'}
-        if($scope.Class.Definition.Name -ceq 'System.MathF'){$name=$name+'f'}
-    }
-    else{
-    $import=$metadata.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method.MetadataToken)).GetImport()
-    $name=$metadata.GetString($import.Name)
-    $library=$metadata.GetString($metadata.GetModuleReference($import.Module).Name)
-    }
-    if($library -ceq 'QCall'){$null=Set-DraftFault $draft $node ('it asks CoreCLR itself for '+$name);return 0}
-    [int]$count=$draft.ParameterCount
-    # Which way each one goes: up to 5 in a register, from 16 on in one for numbers with a point, and from 32 on the stack.
-    [int[]]$ways=[int[]]::new($count)
+function Get-ForeignWays{
+    # Which way each value goes to C: up to 5 in a register, from 16 on in one for numbers with a point, and from 32 on the stack. The
+    # last one says how many go there.
+    [OutputType([int[]])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$name,[ScriptTypeReference[]]$types,[int]$count)
+    [int[]]$ways=[int[]]::new($count+1)
     [int]$plain=0
     [int]$points=0
     [int]$rest=0
     for([int]$i=0;$i -lt $count;$i++){
-        [ScriptTypeReference]$type=Get-Under $draft.Types[$i]
-        if((Test-Reference $type) -or (Test-Struct $type)){$null=Set-DraftFault $draft $node ('it hands '+$name+' an object, which .NET would turn into something first');return 0}
+        [ScriptTypeReference]$type=Get-Under $types[$i]
+        if((Test-Reference $type) -or (Test-Struct $type)){$null=Set-DraftFault $draft $node ('it hands '+$name+' an object, which .NET would turn into something first')}
         [bool]$point=(Test-Type $type ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64))
-        if($point -and $points -lt 8){$ways[$i]=16+$points;$points++}
+        if($draft.Shell.OnWindows){
+            # Its place alone says where it goes there.
+            $ways[$i]=$i
+            if($point){$ways[$i]=16+$i}
+            if($i -gt 3){$ways[$i]=32+$rest;$rest++}
+        }
+        elseif($point -and $points -lt 8){$ways[$i]=16+$points;$points++}
         elseif(-not $point -and $plain -lt 6){$ways[$i]=$plain;$plain++}
         else{$ways[$i]=32+$rest;$rest++}
     }
-    [ScriptTypeReference]$gives=Get-Under $draft.Return
-    [bool]$none=Test-Type $gives ([ScriptTypeReferenceKind]::NoValue)
-    if(-not $none -and ((Test-Reference $gives) -or (Test-Struct $gives) -or $draft.Own.Fills)){$null=Set-DraftFault $draft $node ($name+' gives back an object, which .NET would make first');return 0}
-    if($rest -gt 30){$null=Set-DraftFault $draft $node 'it hands over too many values';return 0}
-    [ScriptForeign]$foreign=Open-Foreign $shell
-    if($foreign.Fault.Length -ne 0){$null=Set-DraftFault $draft $node $foreign.Fault;return 0}
-    [long]$holder=Find-Library $scope.Class.From $library
-    if($holder -eq 0L){$null=Set-DraftFault $draft $node ('there is no library '+$library+' here');return 0}
-    [long]$at=Get-PscNativeMark
-    [long[]]$words=[long[]]::new(($name.Length -shr 1)+8)
-    $null=Set-Text $words 0 $name
-    [long]$code=Invoke-Asked $foreign.Calling $foreign.Find $holder ($at+16L) 0L 0L 0L 0L
-    if($code -eq 0L){$null=Set-DraftFault $draft $node ($library+' has no '+$name);return 0}
+    if($rest -gt 30){$null=Set-DraftFault $draft $node 'it hands over too many values'}
+    $ways[$count]=$rest
+    return $ways
+}
+function Add-ForeignHand{
+    # Call a function of C and leave what it gives in rax. The values are variables of the method, or stand at a base of the frame. So
+    # does the address, behind them, when it is not known yet.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int[]]$ways,[int]$base,[long]$code,[int]$way,[ScriptTypeReference]$gives)
+    [int]$count=$ways.Length-1
+    [int]$rest=$ways[$count]
     if($rest -gt $draft.Out){$draft.Out=$rest}
     for([int]$i=0;$i -lt $count;$i++){
         if($ways[$i] -lt 32){continue}
-        $null=Add-Variable $draft 'load64-stack' 0 $i
+        if($base -lt 0){$null=Add-Variable $draft 'load64-stack' 0 $i}else{$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)}
         $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*($ways[$i]-32))) 0 0
     }
     [int[]]$registers=[int[]]@(7,6,2,1,8,9)
+    if($draft.Shell.OnWindows){$registers=[int[]]@(1,2,8,9,0,0)}
     for([int]$i=0;$i -lt $count;$i++){
-        if($ways[$i] -lt 16){$null=Add-Variable $draft 'load64-stack' $registers[$ways[$i]] $i}
-        elseif($ways[$i] -lt 32){
-            $null=Add-Variable $draft 'load64-stack' 0 $i
-            $null=Add-Step $draft 'movq-to-sd' ($ways[$i]-16) 0 0L 0 0
-        }
+        if($ways[$i] -ge 32){continue}
+        [int]$register=0
+        if($ways[$i] -lt 16){$register=$registers[$ways[$i]]}
+        if($base -lt 0){$null=Add-Variable $draft 'load64-stack' $register $i}else{$null=Add-Step $draft 'load64-stack' $register $register 0L 2 ($base+$i)}
+        if($ways[$i] -ge 16){$null=Add-Step $draft 'movq-to-sd' ($ways[$i]-16) 0 0L 0 0}
     }
     $null=Add-Step $draft 'mov64' 10 4 0L 0 0
-    $null=Add-Constant $draft 0 $code
-    $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft (Get-Crossing $shell $scope.Class.From $method.MetadataToken (($rest+1) -shr 1)) 0)
+    if($code -ne 0L){$null=Add-Constant $draft 0 $code}
+    else{
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$count)
+        # Without the bit of Add-CilEntry.
+        $null=Add-Step $draft 'movimm64s' 11 0 (-2L) 0 0
+        $null=Add-Step $draft 'and64' 0 11 0L 0 0
+    }
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $way 0)
     [ScriptTypeReferenceKind]$kind=$gives.Kind
     if($kind -eq [ScriptTypeReferenceKind]::NoValue){$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
     elseif($kind -eq [ScriptTypeReferenceKind]::I32){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
@@ -77638,6 +78189,58 @@ function Add-ForeignBody{
         $null=Add-Step $draft 'movq-from-sd' 0 0 0L 0 0
         if($kind -eq [ScriptTypeReferenceKind]::F32){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
     }
+    return 1
+}
+function Add-ForeignBody{
+    # A method whose code stands in a library of the system. Numbers and addresses go over as they are, six in registers and eight
+    # of the ones with a point, and the rest on the stack. Anything else .NET would turn into something first, and is refused here.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[ScriptScope]$scope,[PscCliMethodDeclaration]$method,[ScriptNode]$node)
+    [ScriptShell]$shell=$draft.Shell
+    [Reflection.Metadata.MetadataReader]$metadata=Get-Metadata $scope.Class.From
+    [string]$name=''
+    [string]$library='libm.so.6'
+    if($shell.OnWindows){$library='ucrtbase.dll'}
+    if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -eq 0){
+        [char[]]$small=[char[]]::new($method.Name.Length)
+        for([int]$k=0;$k -lt $small.Length;$k++){$small[$k]=[char]([int]$method.Name[$k] -bor 32)}
+        $name=[string]::new($small)
+        if($name -ceq 'fusedmultiplyadd'){$name='fma'}
+        if($scope.Class.Definition.Name -ceq 'System.MathF'){$name=$name+'f'}
+    }
+    else{
+    $import=$metadata.GetMethodDefinition([Reflection.Metadata.MethodDefinitionHandle][Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle($method.MetadataToken)).GetImport()
+    $name=$metadata.GetString($import.Name)
+    $library=$metadata.GetString($metadata.GetModuleReference($import.Module).Name)
+    }
+    if($library -ceq 'QCall'){$null=Set-DraftFault $draft $node ('it asks CoreCLR itself for '+$name);return 0}
+    [int]$count=$draft.ParameterCount
+    [int[]]$ways=Get-ForeignWays $draft $node $name $draft.Types $count
+    if($draft.Fault.Length -ne 0){return 0}
+    [ScriptTypeReference]$gives=Get-Under $draft.Return
+    [bool]$none=Test-Type $gives ([ScriptTypeReferenceKind]::NoValue)
+    if(-not $none -and ((Test-Reference $gives) -or (Test-Struct $gives) -or $draft.Own.Fills)){$null=Set-DraftFault $draft $node ($name+' gives back an object, which .NET would make first');return 0}
+
+    [ScriptForeign]$foreign=Open-Foreign $shell
+    if($foreign.Fault.Length -ne 0){$null=Set-DraftFault $draft $node $foreign.Fault;return 0}
+    [long]$holder=Find-Library $scope.Class.From $library
+    if($holder -eq 0L){$null=Set-DraftFault $draft $node ('there is no library '+$library+' here');return 0}
+    [long]$at=Get-PscNativeMark
+    [long[]]$words=[long[]]::new(($name.Length -shr 1)+8)
+    $null=Set-Text $words 0 $name
+    [long]$code=0L
+    if($shell.OnWindows){
+        [long[]]$letters=New-CText $name
+        $code=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+        # A function that takes texts has one name for each way to write them.
+        if($code -eq 0L){
+            $letters=New-CText ($name+'W')
+            $code=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+        }
+    }
+    else{$code=Invoke-Asked $foreign.Calling $foreign.Find $holder ($at+16L) 0L 0L 0L 0L}
+    if($code -eq 0L){$null=Set-DraftFault $draft $node ($library+' has no '+$name);return 0}
+    $null=Add-ForeignHand $draft $ways (-1) $code (Get-Crossing $shell $scope.Class.From $method.MetadataToken (($ways[$count]+1) -shr 1)) $gives
     return Add-Leaving $draft
 }
 function Add-Cil{
@@ -78378,7 +78981,7 @@ function Add-CilPlace{
         $null=Get-Definition $draft.Shell $held
         $null=Get-Value $draft $node $stack 0 1
         $stack.Count=$stack.Count-1
-        $null=Add-Blank $draft (Get-Longs $held)
+        $null=Add-Blank $draft $held
         return 1
     }
     if($writes){$null=Use-Value $draft $node $stack 2 1 $held}
@@ -78887,11 +79490,28 @@ function Close-Shelf{
     return 0
 }
 function Add-Blank{
-    # Make so many longs of the place in rax zero.
+    # Make a value of this type zero, whose place is in rax, and nothing behind it.
     [OutputType([int])]
-    param([ScriptDraft]$draft,[int]$longs)
+    param([ScriptDraft]$draft,[ScriptTypeReference]$type)
+    [int]$longs=Get-Longs $type
+    [int]$odd=$type.Definition.OddBytes
+    if($odd -ne 0){$longs=$odd -shr 3}
     $null=Add-Step $draft 'xor32' 2 2 0L 0 0
     for([int]$i=0;$i -lt $longs;$i++){$null=Add-Memory $draft 'store64-base' 2 0 (16+8*$i)}
+    if($odd -eq 0){return $longs}
+    [int]$at=8*$longs
+    [int]$size=4
+    while($size -gt 0){
+        if($odd-$at -ge $size){
+            $null=Add-Constant $draft 1 ([long]($at -shr (Get-Shift $size)))
+            [string]$op='store32-element'
+            if($size -eq 2){$op='store16-element'}
+            if($size -eq 1){$op='store8-element'}
+            $null=Add-Step $draft $op 0 2 0L 0 0
+            $at=$at+$size
+        }
+        $size=$size -shr 1
+    }
     return $longs
 }
 function Get-RowBytes{
@@ -79404,7 +80024,8 @@ function Add-CilType{
         [int]$number=0
         while($names[$number] -cne $name){$number++}
         [int]$second=-1
-        if($count -ge 2){$second=$base+1}else{$null=Add-Remembered $draft (1+$number) $known}
+        # Only a type keeps answers. An enum is asked for its own.
+        if($count -ge 2){$second=$base+1}elseif(-not ((Get-TypeWord $first) -ceq 'System.Enum')){$null=Add-Remembered $draft (1+$number) $known}
         $null=Add-ObjectWork $draft $node 'type' $base $second (0-$number-1)
         if($name -ceq 'GetTypeCode' -or $name -ceq 'InternalGetCorElementType' -or $name -ceq 'GetCorElementTypeOfElementType'){$answer=New-Type ([ScriptTypeReferenceKind]::I32)}
         if($name -ceq 'ToString' -or $name -ceq 'FullName' -or $name -ceq 'Name' -or $name -ceq 'Namespace'){$answer=New-Type ([ScriptTypeReferenceKind]::Text)}
@@ -80487,6 +81108,7 @@ function Add-CilHand{
     [int]$count=$shape.Parameters.Length
     [int]$own=0
     if($shape.CallingConvention.IsInstance){$own=1}
+    [bool]$foreign=([int]$shape.CallingConvention.RawValue -band 15) -ne 0
     if($stack.Count -lt $count+$own+1){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
     [int]$base=$stack.Base+$stack.Count-1-$count-$own
     for([int]$i=0;$i -lt $count;$i++){
@@ -80495,6 +81117,22 @@ function Add-CilHand{
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$own+$i)
     }
     $draft.Depth=$stack.Base+$stack.Count
+    if($foreign){
+        # A function of C, or a door that this one opened for C. See Get-DoorPiece.
+        [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new($count)
+        for([int]$i=0;$i -lt $count;$i++){$types[$i]=Get-AcquiredType $scope $shape.Parameters[$i]}
+        [int[]]$ways=Get-ForeignWays $draft $node 'C' $types $count
+        if($draft.Fault.Length -ne 0){return 0}
+        [ScriptForeign]$open=Open-Foreign $draft.Shell
+        if($open.Fault.Length -ne 0){$null=Set-DraftFault $draft $node $open.Fault;return 0}
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$count)
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-ForeignHand $draft $ways $base 0L ([ScriptLoose]::Threads.Ways[($ways[$count]+1) -shr 1]) (Get-Under $return)
+        $stack.Count=$base-$stack.Base
+        if(Test-Type $return ([ScriptTypeReferenceKind]::NoValue)){return 1}
+        return Add-Value $draft $node $stack $return
+    }
     [bool]$fills=Test-Struct $return
     [int]$many=$count+$own
     [int]$code=$base+$many
@@ -80530,9 +81168,7 @@ function Find-Offset{
     [ScriptDefinition]$definition=Get-Definition $shell $type
     for([int]$i=0;$i -lt $definition.Members.Length;$i++){
         if($definition.Members[$i].Name -cne $name -and $definition.Members[$i].Name -cne '.'+$name){continue}
-        [ScriptNode]$member=New-Node 'Member' 0 0
-        $member.Form='Member';$member.Type=$type
-        return 16+$definition.Places[$i]*(Get-ItemWidth (Get-Width $member $definition.Members[$i].ResultReference))
+        return 16+[int](Get-MemberBytes $definition $i)
     }
     return 0
 }
@@ -81378,7 +82014,7 @@ function Add-CilCall{
         $null=Add-ShelfRoom $draft (Get-Longs $filled)
         $room=$draft.Shelf.Longs-(Get-Longs $filled)
         if($fresh){
-            $null=Add-Blank $draft (Get-Longs $filled)
+            $null=Add-Blank $draft $filled
             $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $base
         }
         else{$null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$count)}
@@ -83689,8 +84325,9 @@ function New-PscLinuxX64Array([int]$Cells=0){
     Add-PscX64IrStep $plan 'sub-rsp32' -Immediate 32
     Add-PscX64IrStep $plan 'cmp32-imm' 7 -Immediate 0x10000000;Add-PscX64IrStep $plan 'jae' -Target 1
     Add-PscX64IrStep $plan 'store32-stack' 0 7 0;Add-PscX64IrStep $plan 'store32-stack' 0 2 4
-    # Bytes, rounded up so that every array starts on eight.
-    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
+    # Bytes, rounded up so that every array starts on eight. Elements of two bytes are letters, and a zero stands behind the last.
+    Add-PscX64IrStep $plan 'movimm32' 1 -Immediate 2;Add-PscX64IrStep $plan 'and64' 1 6
+    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64' 6 1;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
     Add-PscX64IrStep $plan 'movimm64s' 0 -Immediate -8;Add-PscX64IrStep $plan 'and64' 6 0;Add-PscX64IrStep $plan 'store64-stack' 0 6 8
     Add-PscX64IrStep $plan 'lea-data' 8 -Storage;Add-PscX64IrBase $plan 'load64-base' 8 8 0;Add-PscX64IrStep $plan 'test64' 8;Add-PscX64IrStep $plan 'jnz' -Target 2
     # mmap(0, 16 GiB, read and write, private, anonymous and unreserved, -1, 0)
@@ -83884,7 +84521,8 @@ function New-PscWindowsX64Array([int]$Cells=0){
     Add-PscX64IrStep $plan 'sub-rsp32' -Immediate 56
     Add-PscX64IrStep $plan 'cmp32-imm' 7 -Immediate 0x10000000;Add-PscX64IrStep $plan 'jae' -Target 1
     Add-PscX64IrStep $plan 'store32-stack' 0 7 32;Add-PscX64IrStep $plan 'store32-stack' 0 2 36
-    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
+    Add-PscX64IrStep $plan 'movimm32' 1 -Immediate 2;Add-PscX64IrStep $plan 'and64' 1 6
+    Add-PscX64IrStep $plan 'mov32' 7 7;Add-PscX64IrStep $plan 'mov32' 6 6;Add-PscX64IrStep $plan 'imul64' 6 7;Add-PscX64IrStep $plan 'add64' 6 1;Add-PscX64IrStep $plan 'add64-imm8' 6 -Immediate 23
     Add-PscX64IrStep $plan 'movimm64s' 0 -Immediate -8;Add-PscX64IrStep $plan 'and64' 6 0;Add-PscX64IrStep $plan 'store64-stack' 0 6 40
     Add-PscX64IrStep $plan 'lea-data' 8 -Storage;Add-PscX64IrBase $plan 'load64-base' 8 8 0;Add-PscX64IrStep $plan 'test64' 8;Add-PscX64IrStep $plan 'jnz' -Target 2
     # VirtualAlloc(0, 16 GiB, reserve, read and write), then the first MiB of it is committed.

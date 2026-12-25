@@ -2185,11 +2185,11 @@ jobs:
           G 'a'
           G
           function H($x,$y=2){$x}
-          function Cat([string]$a,$b){$a+$b}
-          Cat 'x' 5
-          Cat 'x' 2.5
-          Cat 5 5
-          Cat 'x'
+          function Glue([string]$a,$b){$a+$b}
+          Glue 'x' 5
+          Glue 'x' 2.5
+          Glue 5 5
+          Glue 'x'
           function Max2($a,$b){if($a -gt $b){$a}else{$b}}
           Max2 3 9
           Max2 2.5 1
@@ -7191,6 +7191,12 @@ jobs:
           echo "$said"
           wants="$(cd self; time pwsh -NoProfile -Command '. ./net/nuget.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 32
+      - name: Pack the runspace for Windows and what it is compared by
+        shell: bash
+        run: |
+          set -e
+          echo "Save-Program 'Start-Runspace' 'PSC.ps1' 'self/windows/runspace.exe'" | self/fourth/psc
+          mkdir -p self/windows/net; cp self/net/*.ps1 self/net/*.dll self/net/*.txt self/net/*.ts self/windows/net/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: psc-self
@@ -7216,6 +7222,14 @@ jobs:
         with:
           name: psc-self
           path: self/linux
+      - name: Get the pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'pwsh.zip'; $folder = Join-Path $env:RUNNER_TEMP 'pwsh'
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:POWERSHELL/PowerShell-$env:POWERSHELL-win-x64.zip" -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip).Hash -ine '8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48') { throw 'The PowerShell download has the wrong hash.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          $folder | Out-File $env:GITHUB_PATH -Append
       - name: Let each psc.exe build the next
         run: |
           $ErrorActionPreference = 'Stop'
@@ -7239,6 +7253,42 @@ jobs:
           }
           $global:LASTEXITCODE = 0
           "### psc.exe builds itself: $($hashes[0])" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+      - name: Compare the runspace on Windows with the PowerShell of this machine
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          Set-Location self/linux
+          # The assemblies of this PowerShell, and the ones that the sessions bring along beside them.
+          foreach ($folder in 'net/sys', 'net/cor') {
+              $null = New-Item -ItemType Directory $folder
+              Copy-Item "$PSHOME/*.dll" $folder
+          }
+          foreach ($name in 'Core1', 'Core2', 'Threads', 'Waits', 'Grids', 'Picks') { Copy-Item "net/$name.dll" net/sys }
+          Copy-Item net/*.dll net/cor
+          # What the sessions read on Linux stands here too.
+          foreach ($name in 'passwd', 'group', 'hostname') { $null = New-Item -Force "/etc/$name" -Value "root:x:0`nuser:x:1`n" }
+          $null = New-Item -ItemType Directory -Force /tmp
+          # The runspace writes numbers without the habits of a country, so PowerShell does the same here. 25.6 % and an
+          # infinity sign in en-US are still to come.
+          $env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = '1'
+          $failed = @(); $lines = 0
+          foreach ($name in 'everyday', 'syntax', 'commands', 'files', 'errors', 'untyped', 'totals', 'enums', 'classes', 'blocks', 'pipes', 'statements', 'numbers', 'words', 'dynamic', 'members', 'core') {
+              Remove-Item /tmp/pt -Recurse -Force -ErrorAction Ignore
+              $clock = [Diagnostics.Stopwatch]::StartNew()
+              # Without the prompt, and without what it says about a function or a class that was typed.
+              $said = @(cmd /c "runspace.exe < net\$name.ps1 2>&1" | ForEach-Object { $_ -replace '^(PSC> |  >> )*' } | Where-Object { $_ -and $_ -notmatch ' {.*}  [0-9]* bytes$| -> [^ ]*  [0-9]* bytes$| stays out: |^[ >]*[A-Z][A-Za-z0-9]* { .* }$' })
+              $took = $clock.Elapsed.TotalSeconds; $clock.Restart()
+              Remove-Item /tmp/pt -Recurse -Force -ErrorAction Ignore
+              $wants = @(pwsh -NoProfile -Command ". ./net/$name.ps1" | Where-Object { $_ })
+              $differ = @(Compare-Object $wants $said -SyncWindow 200 -CaseSensitive)
+              "$name $($wants.Count) lines, $($differ.Count) differ; $($took.ToString('n1')) s, PowerShell $($clock.Elapsed.TotalSeconds.ToString('n1')) s"
+              $lines += $wants.Count
+              if ($differ.Count) { $failed += $name; $differ | Select-Object -First 30 | ForEach-Object { "  $($_.SideIndicator) $($_.InputObject)" } }
+          }
+          Set-Location ../..
+          if ($failed.Count) { throw "These sessions say something else than PowerShell: $($failed -join ', ')" }
+          "### The runspace on Windows: $lines lines as the PowerShell of this machine has them" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          $global:LASTEXITCODE = 0
       - name: Let the Windows debugger walk the stack
         run: |
           $ErrorActionPreference = 'Stop'
