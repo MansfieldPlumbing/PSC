@@ -58633,7 +58633,13 @@ function Get-WholePath{
     param([ScriptShell]$shell,[string]$path)
     [int]$first=[int]$path[0]
     [bool]$whole=$first -eq 47
-    if($shell.OnWindows){$whole=$first -eq 92 -or (Get-Unit $path 1) -eq 58}
+    # \x and /x start at the root of the drive that the current folder is on.
+    [bool]$drive=$shell.OnWindows -and ($first -eq 92 -or $first -eq 47) -and (Get-Unit $path 1) -ne 92 -and (Get-Unit $path 1) -ne 47
+    if($shell.OnWindows){$whole=$first -eq 92 -or $first -eq 47 -or (Get-Unit $path 1) -eq 58}
+    if($drive){
+        $null=Invoke-Opener $shell (-7)
+        if((Get-Unit $shell.Sought 1) -eq 58){$path=(Get-Part $shell.Sought 0 2)+$path}
+    }
     if($first -eq 126){
         if((Find-File $shell $path).Length -ne 0){$path=$shell.Sought}
         $whole=$true
