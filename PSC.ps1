@@ -12753,6 +12753,20 @@ class ScriptDefinition{
     [ScriptNode]$Hidden
 }
 
+class ScriptHome{
+    # A script that came from a file: its path, its text, and what its functions and its own variables have behind their names, which
+    # keeps them apart from those of anybody else. What it takes in with a point shares all of that.
+    [string]$Path
+    [string]$Text
+    [string]$Tag
+    # The function that it is when it is called, or nothing.
+    [string]$Name
+    [Collections.Generic.List[string]]$Names
+    [Collections.Generic.List[string]]$Shared
+    [Collections.Generic.List[ScriptHome]]$Parts
+    # Whether exit stands where a return would not do.
+    [bool]$Leaves
+}
 class ScriptReader{
     [string]$Text
     # A token is a kind and its place. 1 ends a statement, 2 variable, 3 number, 4 word, 5 word after a dash, 6 text in quotes; a mark is its character.
@@ -12786,6 +12800,11 @@ class ScriptReader{
     [ScriptShell]$Program
     # The prompt that this is typed at, when it has assemblies.
     [ScriptShell]$Prompt
+    # The script that this text belongs to, and whether what stands here is the script itself, not one of its functions.
+    [ScriptHome]$Home
+    [bool]$Top
+    # Whether the parameters that were read last have a [Parameter()] or stand behind [CmdletBinding()].
+    [bool]$Strict
     # Where the reading of a program and its values goes on, and a command that has to follow because of a >.
     [int]$Spot
     [ScriptNode]$Into
@@ -13311,6 +13330,8 @@ class ScriptSite{
     [int]$Way
     [ScriptShape]$Shape
     [string[]]$Given
+    # What the functions of the script around this have behind their names.
+    [string]$Tag
     # The class of the last object as its first word has it, and where the code for that starts.
     [long[]]$Last
     # The same for every class that came by.
@@ -13476,6 +13497,12 @@ class ScriptShell{
     # How deep the stack goes below the front of a library or a program.
     [int]$Room
     [int]$Used
+    # The functions that get new code because one that they call has a new contract.
+    [Collections.Generic.List[int]]$Renewing
+    # The scripts that came from files.
+    [Collections.Generic.List[ScriptHome]]$Homes
+    # The one whose point is asked about, or -1.
+    [int]$HomeAt
 }
 
 class ScriptShelf{
@@ -43717,11 +43744,23 @@ function Test-Scope{
     [string]$word=Get-Part $text $from ($end-$from)
     return (Test-Word $word 'script') -or (Test-Word $word 'global') -or (Test-Word $word 'local') -or (Test-Word $word 'private') -or (Test-Word $word 'variable') -or (Test-Word $word 'env')
 }
+function Test-Among{
+    # Whether a script has a name among these, large or small.
+    [OutputType([bool])]
+    param([Collections.Generic.List[string]]$names,[string]$name)
+    if($null -eq $names){return $false}
+    for([int]$i=0;$i -lt $names.Count;$i++){if($names[$i] -eq $name){return $true}}
+    return $false
+}
 function Get-PlainName{
     # The name of a variable without its braces. One of the prompt itself has a $ in front, whatever else has that name, and one
     # of the environment keeps its env:.
     [OutputType([string])]
-    param([string]$name)
+    param([ScriptReader]$reader,[string]$name)
+    [string]$tag=''
+    if($null -ne $reader.Home){$tag=$reader.Home.Tag}
+    # At the top of a script a name that its functions reach with $script: is that one.
+    if($reader.Top){if(Test-Among $reader.Home.Shared $name){return '$'+$name+$tag}}
     if([int]$name[0] -eq 123){$name=Get-Part $name 1 ($name.Length-2)}
     [int]$at=0
     while($at -lt $name.Length -and [int]$name[$at] -ne 58){$at=$at+1}
@@ -43729,7 +43768,8 @@ function Get-PlainName{
     if(-not (Test-Scope $name 0 $at)){return $name}
     [string]$scope=Get-Part $name 0 $at
     [string]$own=Get-Part $name ($at+1) ($name.Length-$at-1)
-    if((Test-Word $scope 'script') -or (Test-Word $scope 'global')){return '$'+$own}
+    if(Test-Word $scope 'script'){return '$'+$own+$tag}
+    if(Test-Word $scope 'global'){return '$'+$own}
     if(Test-Word $scope 'env'){return 'env:'+$own}
     return $own
 }
@@ -43738,7 +43778,11 @@ function New-Named{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[string]$name,[int]$from,[int]$size)
     [ScriptNode]$node=New-Node 'Variable' $from $size
-    $node.Name=Get-PlainName $name
+    $node.Name=Get-PlainName $reader $name
+    if($null -ne $reader.Home){
+        [string]$stands=Get-ScriptPlace $reader.Home $node.Name
+        if($stands.Length -ne 0){$node.Form='Text';$node.Name=$stands;return $node}
+    }
     if($node.Name.Length -gt 4 -and $null -eq $reader.Program){if([int]$node.Name[3] -eq 58 -and (Test-Word (Get-Part $node.Name 0 3) 'env')){return New-Environment $reader $node $null}}
     if($null -ne $reader.Prompt -and (Test-Word $node.Name 'Matches')){$node.Form='Call';$node.Name='Get-PscMatches';return $node}
     $null=Set-Constant $node
@@ -44426,6 +44470,7 @@ function Read-Attributes{
         $reader.At=$reader.At+1
         [string]$name=Get-Word $reader
         [bool]$parameter=Test-Word $name 'Parameter'
+        if($parameter -or (Test-Word $name 'CmdletBinding')){$reader.Strict=$true}
         if($null -eq $holds -and -not (Test-Word $name 'CmdletBinding')){$reader.At=$reader.At-1;return 0}
         if(-not $parameter -and -not (Test-Word $name 'CmdletBinding') -and -not (Test-Word $name 'Alias') -and -not (Test-Word $name 'AllowNull') -and -not (Test-Word $name 'AllowEmptyString') -and -not (Test-Word $name 'AllowEmptyCollection') -and -not (Test-Word $name 'SupportsWildcards')){
             [bool]$checks=$name -eq 'ValidateSet' -or $name -eq 'ValidateRange' -or $name -eq 'ValidateNotNull' -or $name -eq 'ValidateNotNullOrEmpty' -or $name -eq 'ValidatePattern' -or $name -eq 'ValidateLength' -or $name -eq 'ValidateCount' -or $name -eq 'ValidateScript'
@@ -46921,7 +46966,7 @@ function Read-Inside{
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[int]$from,[int]$end)
     [ScriptReader]$part=Open-Part $reader.Text $from $end $false
-    $part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount;$part.Program=$reader.Program;$part.Prompt=$reader.Prompt;$part.Item=$reader.Item;$part.Key=$reader.Key
+    $part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount;$part.Program=$reader.Program;$part.Prompt=$reader.Prompt;$part.Home=$reader.Home;$part.Top=$reader.Top;$part.Item=$reader.Item;$part.Key=$reader.Key
     [ScriptNode]$node=New-Node 'Text' $from 0
     if($part.Fault.Length -eq 0){
         $null=Skip-Lines $part
@@ -47731,19 +47776,105 @@ function Test-ScriptName{
     # Whether this value is a text that names a script.
     [OutputType([bool])]
     param([ScriptNode]$node)
-    if(-not ($node.Form -ceq 'Text') -or $node.Name.Length -lt 5){return $false}
-    return (Get-Part $node.Name ($node.Name.Length-4) 4) -eq '.ps1'
+    return $node.Form -ceq 'Text' -and (Test-ScriptPath $node.Name)
 }
 function New-ScriptRun{
     # What & or a point runs is known only once this runs: a block, the name of a function, or a script.
     [OutputType([ScriptNode])]
     param([ScriptNode]$value,[long]$way)
     [ScriptNode]$node=New-Node 'Run' $value.From $value.Size
-    $node.Value=$way
+    $node.Value=$way;$node.Second=$value
+    if($way -ne 2L){return $node}
     $node.Second=New-Node 'Call' $value.From $value.Size
     $node.Second.Name='Get-PscRunnable'
     $node.Second.First=New-Argument $null $value
     return $node
+}
+function Get-Fixed{
+    # The text that this value is wherever it runs, as "$PSScriptRoot/a.ps1" in a script is one, or nothing.
+    [OutputType([string])]
+    param([ScriptNode]$node)
+    if($null -eq $node){return $null}
+    if($node.Form -ceq 'Text'){
+        # A one in front says that there is a ~ in it.
+        if($node.Name.Length -ne 0){if([int]$node.Name[0] -eq 1){return Get-Part $node.Name 1 ($node.Name.Length-1)}}
+        return $node.Name
+    }
+    if($node.Form -ceq 'Cast'){if(Test-Type $node.Type ([ScriptTypeReferenceKind]::Text)){return Get-Fixed $node.First}}
+    if($node.Form -ceq 'Binary' -and $node.Name -ceq 'add'){
+        [string]$left=Get-Fixed $node.First
+        if($null -eq $left){return $null}
+        [string]$right=Get-Fixed $node.Second
+        if($null -eq $right){return $null}
+        return $left+$right
+    }
+    if($node.Form -ceq 'Call' -and $node.Name -eq 'Join-Path'){
+        [string]$whole=$null
+        [ScriptNode]$argument=$node.First
+        while($null -ne $argument){
+            [string]$part=Get-Fixed $argument.First
+            if($null -eq $part){return $null}
+            if($argument.Name.Length -ne 0 -and -not (Test-Word $argument.Name 'Path') -and -not (Test-Word $argument.Name 'ChildPath')){return $null}
+            if($null -eq $whole){$whole=$part}else{$whole=$whole+'/'+$part}
+            $argument=$argument.Next
+        }
+        return $whole
+    }
+    return $null
+}
+function Set-Stand{
+    # Everything in this construct counts as standing at one place, as it came from another text.
+    [OutputType([int])]
+    param([ScriptNode]$node,[int]$from,[int]$size)
+    while($null -ne $node){
+        $node.From=$from;$node.Size=$size
+        if($null -ne $node.First){$null=Set-Stand $node.First $from $size}
+        if($null -ne $node.Second){$null=Set-Stand $node.Second $from $size}
+        if($null -ne $node.Third){$null=Set-Stand $node.Third $from $size}
+        if($null -ne $node.Fourth){$null=Set-Stand $node.Fourth $from $size}
+        $node=$node.Next
+    }
+    return 1
+}
+function Read-Taken{
+    # The block that a script is when a point takes it in, or nothing. Its place is known as this is read.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[string]$path,[int]$from,[int]$size)
+    [ScriptShell]$shell=$reader.Prompt
+    $shell.HomeAt=-1
+    if($null -ne $reader.Home){for([int]$i=0;$i -lt $shell.Homes.Count;$i++){if([object]::ReferenceEquals($shell.Homes[$i],$reader.Home)){$shell.HomeAt=$i}}}
+    $shell.Sought=$path
+    [int]$found=Invoke-Opener $shell (-8)
+    if($found -le 0){return $null}
+    [ScriptHome]$script=$shell.Homes[$found-1]
+    [string]$mark="`n#psc:file "+(Get-NumberText ([long]($found-1)))
+    if($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
+    [string]$text=$script.Text
+    if((Test-Mentions $text 'class ') -or (Test-Mentions $text 'enum ')){$text=Get-Part (Add-ScriptClasses $shell ($text+$mark)) 0 $script.Text.Length}
+    [string]$whole='{'+$text+"`n}"+$mark
+    [ScriptReader]$inner=Open-Part $whole 0 $whole.Length $true
+    $inner.Definitions=$shell.Definitions;$inner.DefinitionCount=$shell.DefinitionCount
+    $inner.Prompt=$shell;$inner.Home=$script;$inner.Top=$reader.Top;$inner.Blocks=$reader.Blocks
+    [ScriptNode]$block=$null
+    if($inner.Fault.Length -eq 0){$block=Read-Script $inner}
+    if($inner.Fault.Length -ne 0){
+        $null=Write-Fault $inner.Fault $whole $inner.FaultAt $inner.FaultSize
+        return Set-Fault $reader 'This script cannot be read.'
+    }
+    if($shell.DefinitionCount -lt $inner.DefinitionCount){$shell.DefinitionCount=$inner.DefinitionCount}
+    $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
+    if($inner.Objects){$reader.Objects=$true}
+    $null=Set-Stand $block $from $size
+    return $block
+}
+function Read-RunPath{
+    # What stands behind & or a point when it is a path, or any other value than a block or a word.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader)
+    if(Test-PathStart $reader){return Read-ProgramWord $reader $reader.From[$reader.At] $reader.From[$reader.Count-1]}
+    [int]$kind=Get-Kind $reader
+    if($kind -eq 2 -or $kind -eq 6 -or $kind -eq 40){return Read-Primary $reader}
+    return $null
 }
 function Test-PathStart{
     # Whether a path without quotes begins here: ./a, ../a, /a, ~/a, $folder/a or C:\a.
@@ -47778,23 +47909,36 @@ function Read-Run{
     $reader.At=$reader.At+1
     [bool]$core=$false
     if($null -eq $reader.Program -and $null -ne $reader.Prompt){$core=$reader.Prompt.Core -and $null -ne $reader.Prompt.Boxes}
-    [int]$from=$reader.From[$reader.At]
-    if($core -and (Test-PathStart $reader)){
-        [ScriptNode]$path=Read-ProgramWord $reader $from $reader.From[$reader.Count-1]
-        if($null -eq $path){return $null}
-        if($path.Form -ceq 'Text'){if([int]$path.Name[0] -eq 1){$path.Name=Get-Part $path.Name 1 ($path.Name.Length-1)}}
-        if($path.Form -ceq 'Text' -and -not (Test-ScriptName $path)){return Read-Program $reader (Find-File $reader.Prompt $path.Name) $path $reader.Spot $false}
-        return Read-Arguments $reader (New-ScriptRun $path $node.Value) $false
+    if($core){
+        [bool]$plain=Test-PathStart $reader
+        $node.Second=Read-RunPath $reader
+        if($reader.Fault.Length -ne 0){return $null}
+        if($null -ne $node.Second){
+            [string]$fixed=Get-Fixed $node.Second
+            if($null -ne $fixed){
+                if(Test-ScriptPath $fixed){
+                    if($node.Value -eq 1L){$node.Form='Call';$node.Name=$fixed;$node.Second=$null;$node.Value=0L;return Read-Arguments $reader $node $false}
+                    [ScriptNode]$block=Read-Taken $reader $fixed $node.From ($reader.From[$reader.At-1]+$reader.Size[$reader.At-1]-$node.From)
+                    if($reader.Fault.Length -ne 0){return $null}
+                    if($null -ne $block){$node.Second=$block;return Read-Arguments $reader $node $false}
+                    return Read-Arguments $reader (New-ScriptRun $node.Second 2L) $false
+                }
+                if($plain){return Read-Program $reader (Find-File $reader.Prompt $fixed) $node.Second $reader.Spot $false}
+                $node.Second=New-Word $node.Second $fixed
+            }
+            else{return Read-Arguments $reader (New-ScriptRun $node.Second $node.Value) $false}
+        }
     }
-    if((Get-Kind $reader) -eq 123){
-        $reader.Own=$node.Value -eq 1L
-        $node.Second=Read-Script $reader
+    if($null -eq $node.Second){
+        if((Get-Kind $reader) -eq 123){
+            $reader.Own=$node.Value -eq 1L
+            $node.Second=Read-Script $reader
+        }
+        elseif((Get-Kind $reader) -eq 4){$node.Second=Read-Piece $reader}
+        else{$node.Second=Read-Primary $reader}
     }
-    elseif((Get-Kind $reader) -eq 4){$node.Second=Read-Piece $reader}
-    else{$node.Second=Read-Primary $reader}
     if($reader.Fault.Length -ne 0){return $null}
-    if($core -and ((Test-ScriptName $node.Second) -or -not ($node.Second.Form -ceq 'Text' -or $node.Second.Form -ceq 'Script'))){return Read-Arguments $reader (New-ScriptRun $node.Second $node.Value) $false}
-    if($node.Second.Form -ceq 'Text'){$node.Form='Call';$node.Name=$node.Second.Name;$node.Second=$null;$node.Value=0L}
+    if($node.Second.Form -ceq 'Text'){$node.Form='Call';$node.Name=Get-HomeName $reader $node.Second.Name;$node.Second=$null;$node.Value=0L}
     return Read-Arguments $reader $node $false
 }
 function Find-File{
@@ -48033,7 +48177,7 @@ function Read-ProgramWord{
     if($paths){$quoted=[string]::new([char[]]@([char]1))+$quoted}
     $quoted='"'+$quoted+'"'
     [ScriptReader]$inner=Open-Part $quoted 0 $quoted.Length $false
-    $inner.Prompt=$reader.Prompt;$inner.Definitions=$reader.Definitions;$inner.DefinitionCount=$reader.DefinitionCount
+    $inner.Prompt=$reader.Prompt;$inner.Home=$reader.Home;$inner.Top=$reader.Top;$inner.Definitions=$reader.Definitions;$inner.DefinitionCount=$reader.DefinitionCount
     [ScriptNode]$word=Read-Primary $inner
     if($inner.Fault.Length -ne 0){return Set-Fault $reader $inner.Fault}
     $word.From=$from;$word.Size=$i-$from
@@ -48138,6 +48282,22 @@ function Read-Program{
     $call.Size=$at-$call.From
     return $call
 }
+function Get-HomeName{
+    # What a function of this name is called here: one of the script itself is meant before any other.
+    [OutputType([string])]
+    param([ScriptReader]$reader,[string]$name)
+    if($null -eq $reader.Home){return $name}
+    if($null -eq $reader.Home.Names -or $reader.Home.Tag.Length -eq 0){return $name}
+    if(Test-Among $reader.Home.Names $name){return $name+$reader.Home.Tag}
+    return $name
+}
+function Get-Shown{
+    # The name of a function as it was written.
+    [OutputType([string])]
+    param([string]$name)
+    for([int]$i=0;$i -lt $name.Length;$i++){if([int]$name[$i] -eq 10){return Get-Part $name 0 $i}}
+    return $name
+}
 function Read-Call{
     # A function by name and its arguments. An argument is one value; anything longer stands in parentheses.
     [OutputType([ScriptNode])]
@@ -48152,7 +48312,11 @@ function Read-Call{
         if(-not $brought){$node.Name=Get-StageName $node.Name}
     }
     $reader.Piped=$false
-    if($null -eq $reader.Program -and (Test-Word $node.Name 'exit')){$node.Name='Exit-PscHost'}
+    if($null -eq $reader.Program -and (Test-Word $node.Name 'exit')){
+        $node.Name='Exit-PscHost'
+        if($null -ne $reader.Home){if($reader.Home.Tag.Length -ne 0){$node.Name='Exit-PscScript';$reader.Home.Leaves=$true}}
+    }
+    $node.Name=Get-HomeName $reader $node.Name
     if((Test-Keyword $node.Name)){return Set-Fault $reader 'This word is not ready yet here.'}
     $reader.At=$reader.At+1
     [ScriptNode]$read=Read-Arguments $reader $node $piped
@@ -48218,7 +48382,7 @@ function Read-Arguments{
         if($kind -eq 1066 -and $null -eq $reader.Program){
             $argument.First=New-Node 'Splat' $reader.From[$at] $reader.Size[$at]
             $argument.First.First=New-Node 'Variable' $reader.From[$at] $reader.Size[$at]
-            $argument.First.First.Name=Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1)
+            $argument.First.First.Name=Get-PlainName $reader (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
             $argument.Size=$reader.Size[$at]
             $reader.At=$at+1
             if($null -eq $last){$node.First=$argument}else{$last.Next=$argument}
@@ -48310,7 +48474,12 @@ function Read-Outside{
         $file=$first.Name
         if([int]$file[0] -eq 1){$file=Get-Part $file 1 ($file.Length-1);$first.Name=$file}
 
-        if(Test-ScriptName $first){$reader.Piped=$false;return Read-Arguments $reader (New-ScriptRun $first 1L) $piped}
+        if(Test-ScriptName $first){
+            [ScriptNode]$script=New-Node 'Call' $from $first.Size
+            $script.Name=$file
+            $reader.Piped=$false
+            return Read-Arguments $reader $script $piped
+        }
         [string]$there=Find-File $reader.Prompt $file
         if($there.Length -eq 0){return Set-Fault $reader ('There is no program '+$file+'.')}
         $file=$there
@@ -48544,7 +48713,7 @@ function Read-Assignment{
         if($reader.Form[$at+2] -eq 63 -and $reader.Form[$at+3] -eq 61 -and $reader.From[$at+3] -eq $reader.From[$at+1]+2){
             # $x??=value gives it one only when it has none.
             [ScriptNode]$filled=New-Node 'Assign' $from 0
-            $filled.Name=Get-PlainName (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
+            $filled.Name=Get-PlainName $reader (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
             [ScriptNode]$either=New-Node 'Coalesce' $from 0
             $either.First=Read-Primary $reader
             $reader.At=$at+4
@@ -48557,7 +48726,7 @@ function Read-Assignment{
     if($mark -ne 61 -and $mark -ne 1043 -and $mark -ne 1045 -and $mark -lt 2000){return Read-Value $reader}
     [ScriptNode]$node=New-Node 'Assign' $from 0
     $node.Type=$type
-    $node.Name=Get-PlainName (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
+    $node.Name=Get-PlainName $reader (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
     [bool]$around=$false
     if($node.Name.Length -gt 4 -and $null -eq $reader.Program){$around=[int]$node.Name[3] -eq 58 -and (Test-Word (Get-Part $node.Name 0 3) 'env')}
     if((Test-Word $node.Name 'true') -or (Test-Word $node.Name 'false')){return Set-Fault $reader 'This name is a constant.'}
@@ -48825,7 +48994,7 @@ function Read-Several{
     }
     for([int]$i=0;$i -lt $count;$i++){
         [int]$at=$start+2*$i
-        [string]$name=Get-PlainName (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
+        [string]$name=Get-PlainName $reader (Get-Part $reader.Text ($reader.From[$at]+1) ($reader.Size[$at]-1))
         if((Test-Word $name 'true') -or (Test-Word $name 'false')){return Set-Fault $reader 'This name is a constant.'}
         $last.Next=New-Setting $items[$i] $name $reader.From[$at] $reader.Size[$at]
         $last=$last.Next
@@ -49077,8 +49246,20 @@ function New-Definition{
     $makes.Name='null';$makes.First=New-Node 'Call' $node.From $node.Size
     $makes.First.Name='Get-PscTold'
     $makes.First.First=New-Argument $null (New-Word $node 'define')
-    $null=New-Argument $makes.First.First (New-Word $node ((Get-Part $reader.Text $node.From $node.Size)+(Get-ScriptMark $reader.Text)))
+    $null=New-Argument $makes.First.First (New-Word $node ((Get-Part $reader.Text $node.From $node.Size)+(Get-ScriptMark $reader)))
     return $makes
+}
+function Get-NamedEach{
+    # foreach with a variable of the script or the prompt, which gets each value from one of its own.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$each)
+    if($null -eq $each){return $null}
+    [string]$name=Get-PlainName $reader $each.Name
+    if([int]$name[0] -ne 36){return $each}
+    $each.Name='.e'+(Get-NumberText ([long]$each.From))
+    [ScriptNode]$sets=New-Setting (New-Mention $each.Name $each.From $each.Size) $name $each.From $each.Size
+    $sets.Next=$each.Second;$each.Second=$sets
+    return $each
 }
 function Read-Statement{
     [OutputType([ScriptNode])]
@@ -49092,7 +49273,10 @@ function Read-Statement{
     [int]$from=$reader.From[$reader.At]
     [string]$word=Get-Word $reader
     if($null -eq $reader.Program){if((Test-Word $word 'function') -or (Test-Word $word 'filter')){
+        [bool]$top=$reader.Top
+        $reader.Top=$false
         [ScriptNode]$inner=Read-Function $reader
+        $reader.Top=$top
         if($null -eq $inner){return $null}
         return New-Definition $reader $inner
     }}
@@ -49127,6 +49311,7 @@ function Read-Statement{
         if(-not (Read-Mark $reader 41 'A ) belongs here.')){return $null}
         $null=Skip-Lines $reader
         $each.Second=Read-Block $reader
+        if($null -eq $reader.Program){return Get-NamedEach $reader (Complete-Node $reader $each)}
         return Complete-Node $reader $each
     }
     if(Test-Word $word 'return'){
@@ -49141,6 +49326,19 @@ function Read-Statement{
             $result.First=Read-Unary $reader
         }else{$result.First=Read-Value $reader}
         return Complete-Node $reader $result
+    }
+    if($reader.Top -and $reader.Blocks -eq 0 -and (Test-Word $word 'exit')){
+        # A script ends here and says how it went.
+        [ScriptNode]$ends=New-Node 'GiveBack' $from 4
+        [ScriptNode]$says=New-Node 'Number' $from 4
+        $says.Type=New-Type ([ScriptTypeReferenceKind]::I32)
+        $reader.At=$reader.At+1
+        [int]$behind=Get-Kind $reader
+        if($behind -ne 0 -and $behind -ne 1 -and $behind -ne 125){$says=Read-Value $reader}
+        if($reader.Fault.Length -ne 0){return $null}
+        [ScriptNode]$sets=New-Setting $says '$LASTEXITCODE' $from 4
+        $sets.Next=$ends
+        return $sets
     }
     if(Test-Word $word 'try'){return Read-Try $reader}
     if(Test-Word $word 'throw'){
@@ -49300,6 +49498,35 @@ function Add-Others{
     if($null -eq $last){$function.First=$parameter}else{$last.Next=$parameter}
     return 1
 }
+function Get-LeftOut{
+    # The statements of a script, one of whose functions may end it.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$statements)
+    if(-not $reader.Top -or $null -eq $statements){return $statements}
+    if(-not $reader.Home.Leaves){return $statements}
+    [ScriptReader]$part=Open-Text 'try{}catch{if($_.Exception.Message -cne ''psc: this script leaves''){throw}}'
+    $part.Prompt=$reader.Prompt;$part.Definitions=$reader.Definitions;$part.DefinitionCount=$reader.DefinitionCount
+    [ScriptNode]$whole=Read-Try $part
+    $null=Set-Stand $whole $statements.From $statements.Size
+    $whole.First=$statements
+    return $whole
+}
+function Get-Starts{
+    # What comes in front of the statements: the checks of the parameters, and in a script its own variables, which start with nothing or
+    # with what a parameter of that name was given.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$parameters,[ScriptNode]$statements)
+    [ScriptNode]$first=$statements
+    if($reader.Top){for([int]$i=0;$i -lt $reader.Home.Shared.Count;$i++){
+        [string]$name=$reader.Home.Shared[$i]
+        [ScriptNode]$value=New-Node 'None' 0 0
+        [ScriptNode]$parameter=$parameters
+        while($null -ne $parameter){if($parameter.Name -eq $name){$value=New-Mention $parameter.Name 0 0};$parameter=$parameter.Next}
+        [ScriptNode]$sets=New-Setting $value ('$'+$name+$reader.Home.Tag) 0 0
+        $sets.Next=$first;$first=$sets
+    }}
+    return Get-Checks $parameters $first
+}
 function Read-Function{
     # function Name{ [OutputType([int])] param([int]$a,[long]$b) statements }
     [OutputType([ScriptNode])]
@@ -49315,7 +49542,7 @@ function Read-Function{
                 # Its values come one by one, and $_ is the one of the moment. Without any it works once.
                 $node.Third=Read-Phases $reader
                 if($null -eq $node.Third){return $null}
-                [ScriptNode]$starts=Get-Checks $node.First $null
+                [ScriptNode]$starts=Get-Starts $reader $node.First $null
                 if($null -ne $starts){
                     [ScriptNode]$begin=Find-Option $node.Third 'Begin' 9
                     if($null -eq $begin){$begin=New-Node 'Script' $node.From 0;$null=Add-Phase $node.Third 'Begin' $begin}
@@ -49335,10 +49562,10 @@ function Read-Function{
     $reader.Form[$body]=123
     $reader.At=$body
     $node.Second=Read-Block $reader
-    if($null -eq $reader.Program -and $null -ne $node.Second){$node.Second=Get-Checks $node.First $node.Second}
+    if($null -eq $reader.Program -and $null -ne $node.Second){$node.Second=Get-Starts $reader $node.First (Get-LeftOut $reader $node.Second)}
     if($null -eq $reader.Program -and $null -ne $node.Second){$null=Add-Others $node;$null=Add-BoundNames $node}
     $reader.Form[$body]=$kind
-    if($reader.Objects){$node.Value=1L}
+    if($reader.Objects){$node.Value=$node.Value -bor 1L}
     if($null -eq $reader.Program -and $null -ne $node.Second){$node.Third=New-Received $node.First $node.Second $null}
     if($filter){
         [ScriptNode]$each=New-Node 'Script' $node.From 0
@@ -49359,6 +49586,16 @@ function Read-Contract{
     if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A function name belongs here.'}
     $node.Name=Get-Word $reader
     $reader.At=$reader.At+1
+    if((Get-Kind $reader) -eq 58 -and $null -eq $reader.Program -and (Test-Scope $node.Name 0 $node.Name.Length)){
+        # function global:Name.
+        $reader.At=$reader.At+1
+        if((Get-Kind $reader) -ne 4){return Set-Fault $reader 'A function name belongs here.'}
+        if(Test-Word $node.Name 'global'){$node.Value=2L}
+        $node.Name=Get-Word $reader
+        $reader.At=$reader.At+1
+    }
+    [bool]$strict=$reader.Strict
+    $reader.Strict=$false
     # The parameters stand behind the name, or in param below.
     if((Get-Kind $reader) -eq 40){
         $node.First=Read-Parameters $reader
@@ -49391,6 +49628,8 @@ function Read-Contract{
         if($reader.Fault.Length -ne 0){return $null}
     }
     if($reader.Fault.Length -ne 0){return $null}
+    if($reader.Strict){$node.Fourth=New-Node 'Strict' $node.From 0}
+    $reader.Strict=$strict
     # In a program that is all there is to know, and the text is the whole of it.
     if($null -ne $reader.Program){$node.Size=$reader.Text.Length-$node.From}
     return $node
@@ -50006,17 +50245,11 @@ function Add-Global{
     [OutputType([int])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     [int]$base=$draft.Depth
-    [string]$stands=Get-ScriptPlace $draft.Source $node.Name
-    if($stands.Length -ne 0){
-        [ScriptNode]$known=New-Node 'Variable' $node.From $node.Size
-        $known.Name='#'
-        $null=Add-Literal $draft $node $stands
-        [int]$kept=Add-Name $draft $known (New-ClrType 'object') 0
-        $null=Add-Variable $draft 'store64-stack' 0 $kept
-        return $kept
-    }
     $null=Add-Free $draft $node.Name
-    $null=Add-Literal $draft $node $node.Name
+    [string]$tag=''
+    [ScriptHome]$script=Get-Home $draft.Shell $draft.Source
+    if($null -ne $script){if($null -ne $script.Shared){if(Test-Among $script.Shared $node.Name){$tag=$script.Tag}}}
+    $null=Add-Literal $draft $node ($node.Name+$tag)
     [int]$name=Keep-Value $draft
     $null=Add-ObjectWork $draft $node 'global' $name (-1) (-1)
     if($null -ne $draft.Shell.Boxes -and $draft.Shell.Core -and (Test-Automatic $node.Name)){
@@ -53353,7 +53586,7 @@ function Open-Scope{
     [string[]]$names=[string[]]::new($count)
     $parameter=$parameters
     for([int]$i=0;$i -lt $count;$i++){$all[$i]=$parameter;$names[$i]=$parameter.Name;$parameter=$parameter.Next}
-    if((Set-Flags $draft $call.First $parameters) -eq 0){return $scope}
+    if((Set-Flags $draft $call.First $parameters $false) -eq 0){return $scope}
     [ScriptNode]$argument=$call.First
     while($null -ne $argument){
         if($argument.Name.Length -ne 0){
@@ -54848,12 +55081,28 @@ function Add-Left{
     $draft.Depth=$base
     return Add-Step $draft 'label' 0 0 0L 4 $none
 }
+function Test-Handing{
+    # Whether what this leaves can go on one by one: a function that does so, or one that is known only as this runs.
+    [OutputType([bool])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -eq $draft.Shell.Boxes){return $false}
+    if($node.Form -ceq 'Run'){return -not ($node.Second.Form -ceq 'Script')}
+    if(-not ($node.Form -ceq 'Call')){return $false}
+    if(Test-Leaving $draft $node){return $true}
+    if($null -eq $draft.Own -or -not $draft.Shell.Core -or $node.Name -eq 'Write-Host' -or ([int]$node.Name[0] -eq 71 -and ($node.Name -ceq 'Get-PscTold' -or $node.Name -ceq 'Get-PscGlobal' -or $node.Name -ceq 'Get-PscNames'))){return $false}
+    if($draft.Own.Name -eq $node.Name){return $false}
+    if(Test-ScriptPath $node.Name){return $true}
+    if((Find-Function $draft.Shell $node.Name) -ge 0 -or $draft.Shell.HasScripts){return $false}
+    return $null -eq (New-Outside $draft.Shell $node)
+}
 function Test-Leaving{
     # Whether this calls a function that hands on what it leaves.
     [OutputType([bool])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
     if($null -eq $draft.Shell.Boxes -or -not ($node.Form -ceq 'Call')){return $false}
     if($null -ne $draft.Own){if($draft.Own.Name -eq $node.Name){return $draft.Leaves}}
+    # Another script runs by its path, which is looked up then.
+    if($null -ne $draft.Own){if(Test-ScriptPath $node.Name){return $false}}
     [int]$place=Find-Function $draft.Shell $node.Name
     if($place -lt 0){return $false}
     return $draft.Shell.Functions[$place].Leaves
@@ -55056,6 +55305,8 @@ function Add-Run{
         return Add-Pipe $draft $pipe 'gather'
     }
     [ScriptShell]$shell=$draft.Shell
+    [bool]$direct=$draft.Direct
+    $draft.Direct=$false;$draft.Raw=$false
     [int]$level=$draft.Depth
     $null=Convert-Kind $draft $node.Second (Add-Expression $draft $node.Second) $object ''
     if($draft.Fault.Length -ne 0){return $null}
@@ -55071,7 +55322,10 @@ function Add-Run{
     [ScriptNode]$argument=$node.First
     while($null -ne $argument){
         $names[$count]=$argument.Name
-        [ScriptTypeReference]$type=Add-Expression $draft $argument.First
+        [ScriptNode]$value=$argument.First
+        # What @ hands on is taken apart once it is known who runs.
+        if($value.Form -ceq 'Splat'){$names[$count]='@';$value=$value.First}
+        [ScriptTypeReference]$type=Add-Expression $draft $value
         if($draft.Fault.Length -ne 0){return $null}
         if((Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)) -or (Test-Struct $type)){
             if(Test-Struct $type){$null=Add-Copied $draft $type}else{$null=Convert-Kind $draft $argument $type $object ''}
@@ -55087,8 +55341,12 @@ function Add-Run{
     if($draft.Fault.Length -ne 0){return $null}
     $null=Add-Site $draft $node $kept 'Run' '&' $first $none $none
     [ScriptSite]$site=$shell.Sites[$shell.SiteCount-1]
+    $site.Tag=''
+    [ScriptHome]$script=Get-Home $shell $draft.Source
+    if($null -ne $script){$site.Tag=$script.Tag}
     $site.Way=[int]$node.Value;$site.Shape=$shape;$site.Given=$names
     if($draft.Line -and $null -eq $draft.Scope){$site.Way=$site.Way+4}
+    if($direct){$site.Way=$site.Way+8}
     $draft.Depth=$level
     return $object
 }
@@ -56283,7 +56541,7 @@ function Add-Command{
         if($reader.Fault.Length -ne 0){break}
         if($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
         if($node.Form -ceq 'Class'){$null=Add-Class $shell $text $node}
-        else{$shell.Adding=$name;$null=Add-Function $shell $text $node;$shell.Adding=$before}
+        else{$shell.Adding=$name;$node.Fourth=New-Node 'Strict' 0 0;$null=Add-Function $shell $text $node;$shell.Adding=$before}
         $reader.DefinitionCount=$shell.DefinitionCount
     }
     if($reader.Fault.Length -ne 0){$null=Write-Fault $reader.Fault $text $reader.FaultAt $reader.FaultSize}
@@ -56459,7 +56717,8 @@ foreach($one in @($left)){
 if($many){return ,$all.ToArray()}
 return $all[0]}'}
     if($name -eq 'ErrorRecord'){return 'class ErrorRecord{[object]$Exception;[object]$TargetObject;[string]$CategoryInfo='''';[string]$FullyQualifiedErrorId='''';[object]$ErrorDetails;[object]$InvocationInfo;[string]$ScriptStackTrace='''';[string]ToString(){return $this.Exception.Message}}'}
-    if($name -eq 'Exit-PscHost'){return 'function Exit-PscHost{param([int]$code=0)[Environment]::Exit($code)}'}
+    if($name -eq 'Exit-PscHost'){return 'function Exit-PscHost{param([object]$code=0)$null=Get-PscTold ''leave'' ([int]$code)}'}
+    if($name -eq 'Exit-PscScript'){return 'function Exit-PscScript{param([object]$code=0)$global:LASTEXITCODE=[int]$code;throw ''psc: this script leaves''}'}
     if($name -eq 'Export-Csv'){return 'function Export-Csv{param([string]$Path,[string]$Delimiter='','',[switch]$NoTypeInformation,[switch]$Append,[switch]$Force,[object]$Encoding,[string]$UseQuotes=''Always'')
 begin{$rows=[System.Collections.Generic.List[object]]::new()}
 process{$rows.Add($_)}
@@ -56819,17 +57078,11 @@ for([int]$i=0;$i -lt $n;$i++){
  $ranks[$order[$i]]=$rank
 }
 return ,$ranks}'}
-    if($name -eq 'Get-PscRunnable'){return 'class PscScripts{static [System.Collections.Generic.Dictionary[string,object]]$Known=[System.Collections.Generic.Dictionary[string,object]]::new()}
-function Get-PscRunnable{param([object]$x)
+    if($name -eq 'Get-PscRunnable'){return 'function Get-PscRunnable{param([object]$x)
 if($x -isnot [string] -or -not $x.EndsWith(''.ps1'',[StringComparison]::OrdinalIgnoreCase)){return $x}
-$p=[System.IO.Path]::GetFullPath((Get-PscPath $x))
-if(-not [System.IO.File]::Exists($p)){throw "The term ''$x'' is not recognized as a name of a cmdlet, function, script file, or executable program."}
-$key="$p $([System.IO.File]::GetLastWriteTimeUtc($p).Ticks)"
-if([PscScripts]::Known.ContainsKey($key)){return [PscScripts]::Known[$key]}
-$t=[System.IO.File]::ReadAllText($p).Replace("`r`n","`n")
-$b=[scriptblock]::Create("$t`n#psc:file $p")
-[PscScripts]::Known[$key]=$b
-return $b}'}
+$t=Get-PscTold ''home'' $x
+if($t.Count -eq 0){throw "The term ''$x'' is not recognized as a name of a cmdlet, function, script file, or executable program."}
+return [scriptblock]::Create($t[0])}'}
     if($name -eq 'Get-PscSelf'){return 'class PscProperty{[string]$MemberType=''NoteProperty'';[bool]$IsSettable=$true;[bool]$IsGettable=$true;[object]$Value;[string]$TypeNameOfValue;[string]$Name;[bool]$IsInstance=$true}
 class PscSelf{[object]$BaseObject;[object[]]$Properties;[string[]]$TypeNames}
 function Get-PscSelf{param([object]$x)
@@ -57598,11 +57851,19 @@ function Get-CommandNames{
     [string[]]$names=[string[]]@('Add-Content','Add-Member','Clear-Content','Compare-Object','ConvertFrom-Csv','ConvertFrom-Json','ConvertTo-Csv','ConvertTo-Json','Copy-Item','Export-Csv','ForEach-Object','Format-List','Format-Table','Get-Alias','Get-ChildItem','Get-Command','Get-Content','Get-Date','Get-Item','Get-Location','Get-Member','Get-Process','Get-Random','Get-Unique','Get-Variable','Group-Object','Import-Csv','Invoke-Command','Invoke-Expression','Join-Path','Join-String','Measure-Command','Measure-Object','Move-Item','New-Guid','New-Item','New-TimeSpan','New-Variable','Out-File','Out-String','Remove-Item','Rename-Item','Resolve-Path','Select-Object','Set-Content','Set-Item','Set-Location','Set-Variable','Sort-Object','Split-Path','Start-Sleep','Tee-Object','Test-Path','Where-Object','Write-Debug','Write-Error','Write-Host','Write-Information','Write-Output','Write-Verbose','Write-Warning')
     return ,$names
 }
+function Test-ScriptPath{
+    # Whether this names a script.
+    [OutputType([bool])]
+    param([string]$name)
+    if($name.Length -lt 5){return $false}
+    return (Get-Part $name ($name.Length-4) 4) -eq '.ps1'
+}
 function Find-Function{
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$name)
     # A class typed again has new methods of the same names, so the newest counts.
     for([int]$i=$shell.FunctionCount-1;$i -ge 0;$i--){if($shell.Functions[$i].Name -eq $name){return $i}}
+    if($null -ne $shell.Boxes -and $shell.Core){if(Test-ScriptPath $name){$shell.Sought=$name;return (Invoke-Opener $shell (-7))-1}}
     # A program brings in what is named.
     if($null -ne $shell.Sources){if(Add-Known $shell $name $false){return $shell.FunctionCount-1}}
     # PowerShell's own commands come along when they are first named.
@@ -59083,7 +59344,7 @@ function Find-Alias{
 function Set-Flags{
     # A switch takes no value of what stands behind it, and any other name wants one.
     [OutputType([int])]
-    param([ScriptDraft]$draft,[ScriptNode]$first,[ScriptNode]$parameters)
+    param([ScriptDraft]$draft,[ScriptNode]$first,[ScriptNode]$parameters,[bool]$simple)
     [int]$count=0
     $null=Open-Splats $draft $first $parameters
     [ScriptNode]$parameter=$parameters
@@ -59099,6 +59360,16 @@ function Set-Flags{
             if($at -lt 0){
                 [string]$whole=Find-Alias $parameters $argument.Name
                 if($whole.Length -ne 0){$argument.Name=$whole;$at=Find-Given $names $count $whole}
+            }
+            if($at -lt 0 -and $simple){
+                # Without [CmdletBinding()] a name that is no parameter is one more value, and so is what stands behind it.
+                if($argument.Value -eq 0L){
+                    [ScriptNode]$behind=New-Node 'Argument' $argument.First.From $argument.First.Size
+                    $behind.Name='';$behind.First=$argument.First;$behind.Next=$argument.Next
+                    $argument.Next=$behind
+                }
+                $argument.First=New-Word $argument ('-'+$argument.Name)
+                $argument.Name='';$argument.Value=0L
             }
             if($at -ge 0){
                 if($marks[$at] -ne 2L){if($argument.Value -eq 1L){$null=Set-DraftFault $draft $argument ('The parameter '+$argument.Name+' wants a value.');return 0}}
@@ -60874,6 +61145,34 @@ function New-Outside{
     $null=New-Argument $call.First $list
     return $call
 }
+function New-Late{
+    # A call of what is found by its name only as this runs.
+    [OutputType([ScriptNode])]
+    param([ScriptNode]$node)
+    [ScriptNode]$late=New-Node 'Run' $node.From $node.Size
+    $late.Value=1L;$late.Second=New-Word $node $node.Name;$late.First=$node.First
+    return $late
+}
+function Get-Mentioned{
+    # What an argument is, for a message: a word as it is, and anything else as it was written.
+    [OutputType([string])]
+    param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($node.Form -ceq 'Text'){return $node.Name}
+    if($node.From -lt 0 -or $node.From+$node.Size -gt $draft.Source.Length){return ''}
+    return Get-Part $draft.Source $node.From $node.Size
+}
+function Add-CallFault{
+    # A call that cannot be made. At the prompt that is an error of the moment when it runs, as in PowerShell.
+    [OutputType([ScriptTypeReference])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$why)
+    if($null -eq $draft.Shell.Boxes -or -not $draft.Shell.Core){return Set-DraftFault $draft $node $why}
+    [ScriptNode]$raise=New-Node 'Raise' $node.From $node.Size
+    $raise.First=New-Word $node $why
+    $null=Add-Throw $draft $raise
+    if($draft.Fault.Length -ne 0){return $null}
+    $null=Add-Constant $draft 0 $draft.Shell.Nothing
+    return New-ClrType 'object'
+}
 function Add-Call{
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
@@ -60936,6 +61235,8 @@ function Add-Call{
     }
     [ScriptFunction]$callee=$null
     [int]$place=-1
+    # A script is looked at again each time that it runs, unless this runs now.
+    if($null -ne $shell.Boxes -and $null -ne $draft.Own){if(Test-ScriptPath $node.Name){$draft.Direct=$direct;return Add-Run $draft (New-Late $node)}}
     if($null -ne $draft.Own){if($draft.Own.Name -eq $node.Name){$callee=$draft.Own;$place=$draft.OwnPlace}}
     if($null -eq $callee){
         $place=Find-Function $shell $node.Name
@@ -60947,11 +61248,9 @@ function Add-Call{
             }
             [ScriptNode]$program=New-Outside $shell $node
             if($null -ne $program){return Add-Call $draft $program}
-            if($null -ne $shell.Boxes -and $null -ne $draft.Own){
+            if($null -ne $shell.Boxes -and ($null -ne $draft.Own -or $shell.Core)){
                 # Somebody may define it before this runs.
-                [ScriptNode]$late=New-Node 'Run' $node.From $node.Size
-                $late.Value=1L;$late.Second=New-Word $node $node.Name;$late.First=$node.First
-                return Add-Run $draft $late
+                $draft.Direct=$direct;return Add-Run $draft (New-Late $node)
             }
             return Set-DraftFault $draft $node ('There is no function '+$node.Name+'.')
         }
@@ -60967,7 +61266,7 @@ function Add-Call{
     if($draft.Depth -gt $draft.Kept){$draft.Kept=$draft.Depth}
     [int[]]$flags=[int[]]::new(18)
     if($null -ne $callee.Body){$flags=Get-Flags $callee.Body.First 18}
-    if($null -ne $callee.Body){if((Set-Flags $draft $node.First $callee.Body.First) -eq 0){return $null}}
+    if($null -ne $callee.Body){if((Set-Flags $draft $node.First $callee.Body.First ($null -eq $callee.Body.Fourth)) -eq 0){return $null}}
     if($null -ne $callee.Body -and $null -ne $callee.Body.First){if((Get-Last $callee.Body.First).Name -ceq 'PSBoundParameters' -and -not (Test-Given $node.First 'PSBoundParameters')){
         [ScriptNode]$bound=New-Argument $null (New-Word $node (Get-Bound $node.First $callee.Body.First))
         $bound.Name='PSBoundParameters';$bound.Value=3L
@@ -60977,7 +61276,7 @@ function Add-Call{
     while($null -ne $argument){
         if($argument.Name.Length -ne 0){
             [int]$named=Find-Given $callee.Parameters $count $argument.Name
-            if($named -lt 0){return Set-DraftFault $draft $argument ($callee.Name+' has no parameter '+$argument.Name+'.')}
+            if($named -lt 0){$draft.Depth=$base;return Add-CallFault $draft $argument ('A parameter cannot be found that matches parameter name '''+$argument.Name+'''.')}
             if($filled[$named] -ne 0){return Set-DraftFault $draft $argument 'This parameter already has a value.'}
             $filled[$named]=1
         }
@@ -60990,7 +61289,15 @@ function Add-Call{
         if($argument.Name.Length -ne 0){$at=Find-Given $callee.Parameters $count $argument.Name}
         else{
             while($free -lt $count -and ($filled[$free] -ne 0 -or $flags[$free] -ne 0)){$free=$free+1}
-            if($free -eq $count){return Set-DraftFault $draft $argument ($callee.Name+' takes no more values.')}
+            if($free -eq $count){
+                if($null -eq $callee.Body){return Set-DraftFault $draft $argument ((Get-Shown $callee.Name)+' takes no more values.')}
+                if($null -ne $callee.Body.Fourth){return Add-CallFault $draft $argument ('A positional parameter cannot be found that accepts argument '''+(Get-Mentioned $draft $argument.First)+'''.')}
+                # Nobody looks at it.
+                $null=Add-Expression $draft $argument.First
+                if($draft.Fault.Length -ne 0){return $null}
+                $argument=$argument.Next
+                continue
+            }
             $at=$free
             $filled[$at]=1
         }
@@ -61021,7 +61328,7 @@ function Add-Call{
             $filled[$i]=1
         }
     }
-    for([int]$i=0;$i -lt $count;$i++){if($filled[$i] -eq 0){return Set-DraftFault $draft $node ($callee.Name+' needs a value for '+$callee.Parameters[$i]+'.')}}
+    for([int]$i=0;$i -lt $count;$i++){if($filled[$i] -eq 0){return Set-DraftFault $draft $node ((Get-Shown $callee.Name)+' needs a value for '+$callee.Parameters[$i]+'.')}}
     if($null -ne $shell.Boxes){
         [string[]]$asks=$callee.Free
         [bool]$runs=$callee.Runs
@@ -62118,7 +62425,7 @@ function Add-Statement{
         [bool]$empty=$draft.Maker -or (Test-Type $draft.Return ([ScriptTypeReferenceKind]::NoValue))
         if($draft.Leaves){
             if($null -ne $node.First){
-                $draft.Direct=$node.Name.Length -eq 0 -and (Test-Leaving $draft $node.First)
+                $draft.Direct=$node.Name.Length -eq 0 -and (Test-Handing $draft $node.First)
                 [ScriptTypeReference]$last=Add-Expression $draft $node.First
                 if($draft.Fault.Length -ne 0){return 1}
                 if(-not (Test-Type $last ([ScriptTypeReferenceKind]::NoReferent)) -or $node.First.Form -ceq 'None'){$null=Add-Left $draft $node $last ($node.Name.Length -ne 0)}
@@ -62127,7 +62434,7 @@ function Add-Statement{
             $null=Add-Leaving $draft
             return 1
         }
-        if($draft.Open -and $null -ne $node.First){if($node.Name.Length -ne 0 -or (Test-Leaving $draft $node.First)){$null=Set-Looser $draft $node '>' 'This leaves values one by one.';return 1}}
+        if($draft.Open -and $null -ne $node.First){if($node.Name.Length -ne 0 -or (Test-Handing $draft $node.First)){$null=Set-Looser $draft $node '>' 'This leaves values one by one.';return 1}}
         if($null -eq $node.First -and $draft.Open -and (Test-Object $draft.Return)){
             $null=Add-Constant $draft 0 $draft.Shell.Nothing
             $null=Add-Leaving $draft
@@ -62245,7 +62552,7 @@ function Add-Statement{
     if($kind -ceq 'Call'){if($node.Name -eq 'Write-Host'){$null=Add-Write $draft $node;return 0}}
     if($null -ne $draft.Flow -and -not ($kind -ceq 'GiveBack')){return Add-Flowing $draft $node $false}
     if($draft.Line -and -not ($kind -ceq 'GiveBack')){
-        $draft.Direct=Test-Leaving $draft $node
+        $draft.Direct=Test-Handing $draft $node
         # A program whose output nobody takes writes on the screen itself.
         if($kind -ceq 'Call' -and $node.Name -ceq 'Invoke-PscProgram'){if($null -eq (Find-Option $node 'Shown' 99)){$null=Add-Detail $node 'Shown' $null}}
         [ScriptTypeReference]$left=Add-Expression $draft $node
@@ -62254,8 +62561,8 @@ function Add-Statement{
     }
     # A method drops what a statement leaves, and a method that returns nothing leaves nothing anywhere.
     if($draft.Open -or $draft.Method -or $kind -ceq 'Invoke' -or $kind -ceq 'Shared' -or $kind -ceq 'Call' -or $kind -ceq 'Foreign' -or $kind -ceq 'Run'){
-        if($draft.Open -and -not $draft.Leaves -and ((Test-Leaving $draft $node) -or ($kind -ceq 'List' -and $node.Name -ceq 'comma'))){$null=Set-Looser $draft $node '>' 'This leaves values one by one.';return 0}
-        $draft.Direct=$draft.Leaves -and (Test-Leaving $draft $node)
+        if($draft.Open -and -not $draft.Leaves -and ((Test-Handing $draft $node) -or ($kind -ceq 'List' -and $node.Name -ceq 'comma'))){$null=Set-Looser $draft $node '>' 'This leaves values one by one.';return 0}
+        $draft.Direct=$draft.Leaves -and (Test-Handing $draft $node)
         [ScriptTypeReference]$rest=Add-Expression $draft $node
         if($draft.Method -or ((Test-Type $rest ([ScriptTypeReferenceKind]::NoReferent)) -and -not ($kind -ceq 'None')) -or $draft.Fault.Length -ne 0){return 0}
         if($draft.Leaves){$null=Add-Left $draft $node $rest $false;return 0}
@@ -66857,6 +67164,14 @@ function Add-Defaults{
     }
     return 1
 }
+function Test-Renewing{
+    # Whether this function gets new code further up already.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[int]$place)
+    if($null -eq $shell.Renewing){$shell.Renewing=[Collections.Generic.List[int]]::new()}
+    for([int]$i=0;$i -lt $shell.Renewing.Count;$i++){if($shell.Renewing[$i] -eq $place){return $true}}
+    return $false
+}
 function Add-Function{
     # Compile a definition and give it a place. A later definition of the same name takes over from the earlier one:
     # its callers keep their code and are led on.
@@ -66870,7 +67185,7 @@ function Add-Function{
     $shell.Outer=$null;$shell.Way=0
     $draft.Open=$null -eq $node.Type -and $null -ne $shell.Boxes
     [ScriptFunction]$own=[ScriptFunction]::new()
-    $own.Name=$node.Name;$own.Return=$node.Type;$own.Text=Get-Part $text $node.From $node.Size;$own.Objects=$node.Value -ne 0L
+    $own.Name=$node.Name;$own.Return=$node.Type;$own.Text=Get-Part $text $node.From $node.Size;$own.Objects=($node.Value -band 1L) -ne 0L
     [int]$count=0
     [ScriptNode]$parameter=$node.First
     while($null -ne $parameter){$count=$count+1;$parameter=$parameter.Next}
@@ -66913,11 +67228,16 @@ function Add-Function{
     for([int]$i=0;$i -lt $draft.FreeCount;$i++){$own.Free[$i]=$draft.Free[$i]}
     $own.Calls=[int[]]::new($draft.CallCount)
     for([int]$i=0;$i -lt $draft.CallCount;$i++){$own.Calls[$i]=$draft.Calls[$i]}
+    # With a new contract the callers need new code too. What runs right now ends with the old one.
+    [bool]$apart=$false
     [string]$callers=Find-Callers $shell $place
     if(-not $new){
         if($callers.Length -ne 0 -and -not (Test-Held $shell $place) -and -not (Test-SameContract $shell.Functions[$place] $own)){
-            [Console]::WriteLine($callers+' calls '+(Get-Contract $shell.Functions[$place])+'. A new contract needs a new name.')
-            return 0
+            if($null -eq $shell.Boxes){
+                [Console]::WriteLine($callers+' calls '+(Get-Contract $shell.Functions[$place])+'. A new contract needs a new name.')
+                return 0
+            }
+            $apart=$true
         }
     }
     # Places in the source count from the start of the definition from here on.
@@ -66932,19 +67252,30 @@ function Add-Function{
     if(-not $new){
         [ScriptFunction]$old=$shell.Functions[$place]
         $own.Revision=$old.Revision+1
-        [PscNativeInstruction]$lead=[PscNativeInstruction]::new()
-        $lead.Op='jmp'
-        [byte[]]$jump=[PscNativeEncoding]::X64($lead,[long]($at-$old.At-5))
-        # An earlier definition leads to the newest one through each that came between.
-        $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $old.At $jump
+        if(-not $apart){
+            [PscNativeInstruction]$lead=[PscNativeInstruction]::new()
+            $lead.Op='jmp'
+            [byte[]]$jump=[PscNativeEncoding]::X64($lead,[long]($at-$old.At-5))
+            # An earlier definition leads to the newest one through each that came between.
+            $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $old.At $jump
+        }
     }
     $shell.Functions[$place]=$own
     if([int]$own.Name[0] -ne 35 -and -not $shell.Quiet){[Console]::WriteLine((Get-Contract $own)+'  '+(Get-NumberText ([long]$code.Length))+' bytes')}
     # Whoever took in the statements of the earlier definition takes in these.
     if(-not $new){for([int]$i=0;$i -lt $shell.FunctionCount;$i++){
         [ScriptFunction]$holder=$shell.Functions[$i]
-        if($i -eq $place -or -not $holder.Holds){continue}
-        for([int]$k=0;$k -lt $holder.Calls.Length;$k++){if($holder.Calls[$k] -eq $place){$null=Add-Function $shell $holder.Source $holder.Body;break}}
+        if($i -eq $place -or -not ($holder.Holds -or $apart) -or $null -eq $holder.Body){continue}
+        if($apart){if(Test-Renewing $shell $i){continue}}
+        for([int]$k=0;$k -lt $holder.Calls.Length;$k++){if($holder.Calls[$k] -eq $place){
+            [bool]$quiet=$shell.Quiet
+            $shell.Quiet=$true
+            if($apart){$shell.Renewing.Add($i)}
+            $null=Add-Function $shell $holder.Source $holder.Body
+            if($apart){$shell.Renewing.RemoveAt($shell.Renewing.Count-1)}
+            $shell.Quiet=$quiet
+            break
+        }}
     }}
     return 1
 }
@@ -69078,34 +69409,207 @@ function ConvertFrom-Loosely{
     return [string]::new($units)
 }
 function Get-ScriptMark{
-    # The last line of a text that came from a file, which names the file. Any other text has none.
+    # The last line of a text of a script, by which Get-Home finds the script again.
     [OutputType([string])]
-    param([string]$text)
-    [string]$mark="`n#psc:file "
-    [int]$at=$text.Length-$mark.Length
-    while($at -ge 0){
-        if([int]$text[$at] -eq 10 -and [int]$text[$at+1] -eq 35){if((Get-Part $text $at $mark.Length) -ceq $mark){break}}
-        $at=$at-1
-    }
-    if($at -lt 0){return ''}
-    [int]$end=$at+1
-    while($end -lt $text.Length -and [int]$text[$end] -ne 10){$end=$end+1}
-    return Get-Part $text $at ($end-$at)
+    param([ScriptReader]$reader)
+    if($null -eq $reader.Home -or $null -eq $reader.Prompt){return ''}
+    for([int]$i=0;$i -lt $reader.Prompt.Homes.Count;$i++){if([object]::ReferenceEquals($reader.Prompt.Homes[$i],$reader.Home)){return "`n#psc:file "+(Get-NumberText ([long]$i))}}
+    return ''
 }
 function Get-ScriptPlace{
-    # What $PSCommandPath and $PSScriptRoot are in this text, or nothing.
+    # What $PSCommandPath and $PSScriptRoot are in a script, or nothing.
     [OutputType([string])]
-    param([string]$text,[string]$name)
+    param([ScriptHome]$script,[string]$name)
     [bool]$folder=$name -eq 'PSScriptRoot'
     if(-not $folder -and -not ($name -eq 'PSCommandPath')){return ''}
-    [string]$mark=Get-ScriptMark $text
-    if($mark.Length -lt 11){return ''}
-    [string]$path=Get-Part $mark 11 ($mark.Length-11)
+    [string]$path=$script.Path
     if(-not $folder){return $path}
     [int]$end=$path.Length-1
     while($end -gt 0 -and [int]$path[$end] -ne 47 -and [int]$path[$end] -ne 92){$end=$end-1}
     if($end -eq 0 -or [int]$path[$end-1] -eq 58){$end=$end+1}
     return Get-Part $path 0 $end
+}
+function Get-Home{
+    # The script that this text belongs to, by its last line, or nothing.
+    [OutputType([ScriptHome])]
+    param([ScriptShell]$shell,[string]$text)
+    if($null -eq $shell.Homes){return $null}
+    [int]$at=$text.Length-1
+    [int]$number=0
+    [int]$scale=1
+    while($at -gt 10 -and $scale -lt 100000000){
+        if(-not (Test-Digit ([int]$text[$at]))){break}
+        $number=$number+$scale*([int]$text[$at]-48);$scale=$scale*10;$at=$at-1
+    }
+    if($scale -eq 1 -or $at -lt 10 -or $number -ge $shell.Homes.Count){return $null}
+    if(-not ((Get-Part $text ($at-10) 11) -ceq "`n#psc:file ")){return $null}
+    return $shell.Homes[$number]
+}
+function Get-WholePath{
+    # Where a file stands, from the root on, without . and .. in it.
+    [OutputType([string])]
+    param([ScriptShell]$shell,[string]$path)
+    [long[]]$room=[long[]]::new(4096)
+    [ScriptForeign]$foreign=Open-Foreign $shell
+    if($shell.OnWindows){
+        if([int]$path[0] -eq 126){$path=(Get-Environ 'USERPROFILE')+(Get-Part $path 1 ($path.Length-1))}
+        [long[]]$name=[long[]]::new(($path.Length -shr 2)+2)
+        for([int]$i=0;$i -lt $path.Length;$i++){$name[$i -shr 2]=$name[$i -shr 2] -bor (([long][int]$path[$i]) -shl (16*($i -band 3)))}
+        [long]$to=(Get-Place $shell $room)+16L
+        [long]$units=Invoke-Outer 'GetFullPathNameW' ((Get-Place $shell $name)+16L) 16000L $to 0L 0L 0L
+        if($units -le 0L -or $units -ge 16000L){return $path}
+        return Read-Units16 $to ($to+2L*$units)
+    }
+    if([int]$path[0] -eq 126){$path=(Get-Environ 'HOME')+(Get-Part $path 1 ($path.Length-1))}
+    if([int]$path[0] -ne 47){
+        [long]$size=Invoke-Asked $foreign.Asking 79L ((Get-Place $shell $room)+16L) 32000L 0L 0L 0L 0L
+        if($size -le 1L){return $path}
+        [byte[]]$bytes=[byte[]]::new([int]$size-1)
+        for([int]$i=0;$i -lt $bytes.Length;$i++){$bytes[$i]=[byte][int](($room[$i -shr 3] -shr (8*($i -band 7))) -band 255L)}
+        $path=(ConvertFrom-Utf8 $bytes 0 $bytes.Length $false)+'/'+$path
+    }
+    [Collections.Generic.List[string]]$parts=[Collections.Generic.List[string]]::new()
+    [int]$from=0
+    for([int]$i=0;$i -le $path.Length;$i++){
+        if($i -lt $path.Length){if([int]$path[$i] -ne 47){continue}}
+        [string]$part=Get-Part $path $from ($i-$from)
+        $from=$i+1
+        if($part.Length -eq 0 -or $part -ceq '.'){continue}
+        if($part -ceq '..'){if($parts.Count -ne 0){$parts.RemoveAt($parts.Count-1)};continue}
+        $parts.Add($part)
+    }
+    [string]$whole=''
+    for([int]$i=0;$i -lt $parts.Count;$i++){$whole=$whole+'/'+$parts[$i]}
+    return $whole
+}
+function New-Home{
+    # A script as its file has it now, or nothing. With another in front of it, it is a part of that one.
+    [OutputType([ScriptHome])]
+    param([ScriptShell]$shell,[string]$path,[ScriptHome]$front)
+    [string]$text=$null
+    if([IO.File]::Exists($path)){$text=Read-File $path}
+    if($null -eq $text){return $null}
+    if($null -eq $shell.Homes){$shell.Homes=[Collections.Generic.List[ScriptHome]]::new()}
+    [ScriptHome]$script=[ScriptHome]::new()
+    $script.Path=$path;$script.Text=$text;$script.Tag='';$script.Name=''
+    if($null -ne $front){$script.Tag=$front.Tag;$script.Names=$front.Names;$script.Shared=$front.Shared;$script.Parts=$front.Parts;$script.Parts.Add($script)}
+    $shell.Homes.Add($script)
+    return $script
+}
+function Find-HomeNames{
+    # The functions that a script defines anywhere, the names behind $script:, and the same of each file that it takes in with a point.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[ScriptHome]$script)
+    [ScriptReader]$reader=Open-Part $script.Text 0 $script.Text.Length $true
+    if($reader.Fault.Length -ne 0){return 0}
+    $reader.Prompt=$shell;$reader.Home=$script;$reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
+    [int]$count=$reader.Count-1
+    for([int]$i=0;$i -lt $count;$i++){
+        [int]$kind=$reader.Form[$i]
+        if($kind -eq 4 -and $reader.Form[$i+1] -eq 4){
+            $reader.At=$i
+            if($reader.Size[$i] -ne 8 -and $reader.Size[$i] -ne 6){continue}
+            if(-not ((Test-Word (Get-Word $reader) 'function') -or (Test-Word (Get-Word $reader) 'filter'))){continue}
+            $reader.At=$i+1
+            if($reader.Form[$i+2] -eq 58){if(Test-Word (Get-Word $reader) 'global'){continue};$reader.At=$i+3}
+            [string]$name=Get-Word $reader
+            if(-not (Test-Among $script.Names $name)){$script.Names.Add($name)}
+            continue
+        }
+        if($kind -eq 2 -and $reader.Size[$i] -gt 8){
+            if(-not ((Get-Part $script.Text ($reader.From[$i]+1) 7) -eq 'script:')){continue}
+            [string]$name=Get-Part $script.Text ($reader.From[$i]+8) ($reader.Size[$i]-8)
+            if(-not (Test-Among $script.Shared $name)){$script.Shared.Add($name)}
+            continue
+        }
+        if($kind -ne 46 -or $reader.From[$i+1] -lt $reader.From[$i]+2){continue}
+        if($i -gt 0){if($reader.Form[$i-1] -ne 1 -and $reader.Form[$i-1] -ne 123 -and $reader.Form[$i-1] -ne 61){continue}}
+        $reader.At=$i+1
+        [string]$path=Get-Fixed (Read-RunPath $reader)
+        $reader.Fault='';$reader.Open=0
+        if($null -eq $path){continue}
+        if(-not (Test-ScriptPath $path)){continue}
+        $path=Get-WholePath $shell $path
+        [bool]$known=$false
+        for([int]$k=0;$k -lt $script.Parts.Count;$k++){if($script.Parts[$k].Path -ceq $path){$known=$true}}
+        if($known){continue}
+        [ScriptHome]$part=New-Home $shell $path $script
+        if($null -ne $part){$null=Find-HomeNames $shell $part}
+    }
+    return 1
+}
+function Find-ScriptPart{
+    # The script that a point takes in: a part of the one around it, or a new one that shares everything with the prompt.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$named,[ScriptHome]$front)
+    [string]$path=Get-WholePath $shell $named
+    if($null -ne $front){if($null -ne $front.Parts){
+        for([int]$i=0;$i -lt $shell.Homes.Count;$i++){if([object]::ReferenceEquals($shell.Homes[$i].Parts,$front.Parts) -and $shell.Homes[$i].Path -ceq $path){return $i}}
+    }}
+    if($null -eq (New-Home $shell $path $null)){return -1}
+    return $shell.Homes.Count-1
+}
+function Import-Script{
+    # The function that a script is for whoever calls it by its path, or -1. Its text is read each time, and one that is as it was
+    # keeps its function.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$named)
+    [string]$path=Get-WholePath $shell $named
+    if($null -ne $shell.Homes){for([int]$i=$shell.Homes.Count-1;$i -ge 0;$i--){
+        [ScriptHome]$old=$shell.Homes[$i]
+        if($old.Name.Length -eq 0 -or -not ($old.Path -ceq $path)){continue}
+        [bool]$same=$true
+        for([int]$k=0;$k -lt $old.Parts.Count -and $same;$k++){
+            [string]$now=$null
+            if([IO.File]::Exists($old.Parts[$k].Path)){$now=Read-File $old.Parts[$k].Path}
+            if($null -eq $now){$same=$false}elseif(-not ($now -ceq $old.Parts[$k].Text)){$same=$false}
+        }
+        if($same){for([int]$k=$shell.FunctionCount-1;$k -ge 0;$k--){if($shell.Functions[$k].Name -ceq $old.Name){return $k}}}
+        break
+    }}
+    [ScriptHome]$script=New-Home $shell $path $null
+    if($null -eq $script){return -1}
+    [string]$number=Get-NumberText ([long]($shell.Homes.Count-1))
+    $script.Tag="`n"+$number
+    $script.Names=[Collections.Generic.List[string]]::new();$script.Shared=[Collections.Generic.List[string]]::new();$script.Parts=[Collections.Generic.List[ScriptHome]]::new()
+    $script.Parts.Add($script)
+    $null=Find-HomeNames $shell $script
+    $script.Name=$path+$script.Tag
+    [string]$mark="`n#psc:file "+$number
+    [string]$text=$script.Text
+    if((Test-Mentions $text 'class ') -or (Test-Mentions $text 'enum ')){
+        $text=Add-ScriptClasses $shell ($text+$mark)
+        $text=Get-Part $text 0 $script.Text.Length
+    }
+    $text='function Script{'+$text+"`n}"+$mark
+    [ScriptReader]$reader=Open-Part $text 0 $text.Length $true
+    $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
+    $reader.Prompt=$shell;$reader.Home=$script;$reader.Top=$true
+    [ScriptNode]$node=$null
+    if($reader.Fault.Length -eq 0){$node=Read-Function $reader}
+    if($reader.Fault.Length -ne 0){$null=Write-Fault $reader.Fault $text $reader.FaultAt $reader.FaultSize;return -1}
+    if($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
+    $node.Name=$script.Name
+    [bool]$quiet=$shell.Quiet
+    $shell.Quiet=$true;$shell.Stay=1
+    [int]$made=Add-Function $shell $text $node
+    $shell.Quiet=$quiet
+    if($made -eq 0){return -1}
+    for([int]$k=$shell.FunctionCount-1;$k -ge 0;$k--){if($shell.Functions[$k].Name -ceq $script.Name){return $k}}
+    return -1
+}
+function Test-SameText{
+    # Whether a script defines a function again that it has already, as it does each time that it runs.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptReader]$reader,[ScriptNode]$node)
+    if($null -eq $reader.Home -or ($node.Value -band 2L) -ne 0L){return $false}
+    [string]$name=Get-HomeName $reader $node.Name
+    if($name.Length -eq $node.Name.Length){return $false}
+    for([int]$i=$shell.FunctionCount-1;$i -ge 0;$i--){
+        if($shell.Functions[$i].Name -ne $name){continue}
+        return $shell.Functions[$i].Text -ceq (Get-Part $reader.Text $node.From $node.Size)
+    }
+    return $false
 }
 function Add-Definitions{
     # Compile the functions of this text, which some code defines while it runs.
@@ -69116,13 +69620,15 @@ function Add-Definitions{
     [ScriptReader]$reader=Open-Part $text 0 $text.Length $true
     $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
     if($shell.AssemblyCount -ne 0){$reader.Prompt=$shell}
+    $reader.Home=Get-Home $shell $text
     while($reader.Fault.Length -eq 0){
         $null=Skip-Lines $reader
         if((Get-Kind $reader) -eq 0){break}
         [ScriptNode]$node=Read-Line $reader
         if($reader.Fault.Length -ne 0){break}
         if($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
-        if($node.Form -ceq 'Function'){$null=Add-Function $shell $text $node}
+        if($node.Form -ceq 'Function'){if(Test-SameText $shell $reader $node){continue}}
+        if($node.Form -ceq 'Function'){if(($node.Value -band 2L) -eq 0L){$node.Name=Get-HomeName $reader $node.Name};$null=Add-Function $shell $text $node}
         $reader.DefinitionCount=$shell.DefinitionCount
     }
     if($reader.Fault.Length -ne 0){$null=Write-Fault $reader.Fault $text $reader.FaultAt $reader.FaultSize}
@@ -69137,6 +69643,7 @@ function Add-ScriptClasses{
     if($reader.Fault.Length -ne 0){return $text}
     $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
     if($shell.AssemblyCount -ne 0){$reader.Prompt=$shell}
+    $reader.Home=Get-Home $shell $text
     [bool]$quiet=$shell.Quiet
     [char[]]$rest=[char[]]::new($text.Length)
     for([int]$i=0;$i -lt $rest.Length;$i++){$rest[$i]=$text[$i]}
@@ -69182,6 +69689,15 @@ function Add-ScriptClasses{
     $shell.Quiet=$quiet
     return [string]::new($rest)
 }
+function Exit-Shell{
+    # This process ends here.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[long]$code)
+    [ScriptForeign]$foreign=Open-Foreign $shell
+    if($shell.OnWindows){$null=Invoke-Outer 'ExitProcess' ($code -band 4294967295L) 0L 0L 0L 0L 0L}
+    else{$null=Invoke-Asked $foreign.Asking 231L ($code -band 255L) 0L 0L 0L 0L 0L}
+    return 0
+}
 function Get-Told{
     # What the prompt can say about an object, a file or itself, as texts.
     [OutputType([ScriptLoose])]
@@ -69202,6 +69718,12 @@ function Get-Told{
     if($what -ceq 'aliases'){$told=Get-ShortNames}
     if($what -ceq 'command'){if((Get-CommandText $about.Text).Length -ne 0){$told=[string[]]::new(1);$told[0]=$about.Text}}
     if($what -ceq 'commands'){$told=Get-CommandNames}
+    if($what -ceq 'home'){
+        # A script for [scriptblock]::Create, whose functions and variables are those of whoever runs it.
+        [ScriptHome]$script=New-Home $shell (Get-WholePath $shell $about.Text) $null
+        if($null -ne $script){$told=[string[]]::new(1);$told[0]=$script.Text+"`n#psc:file "+(Get-NumberText ([long]($shell.Homes.Count-1)))}
+    }
+    if($what -ceq 'leave'){$null=Exit-Shell $shell $about.Bits}
     if($what -ceq 'define'){$null=Add-Definitions $shell $about.Text}
     if($what -ceq 'run'){$told=Invoke-Program $shell (Get-LooseItems $shell $about)}
     if($what -ceq 'went'){
@@ -69236,7 +69758,9 @@ function Get-Told{
 function Get-Global{
     # What a variable of the prompt holds now.
     [OutputType([ScriptLoose])]
-    param([ScriptShell]$shell,[string]$name)
+    param([ScriptShell]$shell,[string]$asked)
+    # A name of a script has the mark of that script behind it. The frames on the way have it as it was written.
+    [string]$name=Get-Shown $asked
     # First whoever called, and whoever called that one. The prompt is the last.
     if($null -ne $shell.Around){
         [long]$record=$shell.Around[1]
@@ -69255,7 +69779,10 @@ function Get-Global{
             $record=Read-Word $shell $record
         }
     }
-    [int]$held=Find-Name $shell.Names $shell.NameCount $name
+    [int]$held=-1
+    if($asked.Length -ne $name.Length){$held=Find-Name $shell.Names $shell.NameCount $asked}
+    if($held -ge 0){if($shell.Values[256+$held] -eq 0L){$held=-1}}
+    if($held -lt 0){$held=Find-Name $shell.Names $shell.NameCount $name}
     if($held -lt 0){return New-Loose ([ScriptTypeReferenceKind]::NoReferent) 0L}
     [long]$word=$shell.Values[$held]
     [ScriptTypeReference]$type=$shell.Types[$held]
@@ -69328,7 +69855,7 @@ function Test-Wild{
     }
     return $at -eq $text.Length
 }
-function Test-Holds{
+function Test-Mentions{
     # Whether these small letters stand somewhere in the text, large or small.
     [OutputType([bool])]
     param([string]$text,[string]$part)
@@ -69350,10 +69877,11 @@ function Read-BlockText{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$text)
     [string]$rest=$text
-    if((Test-Holds $text 'class ') -or (Test-Holds $text 'enum ')){$rest=Add-ScriptClasses $shell $text}
+    if((Test-Mentions $text 'class ') -or (Test-Mentions $text 'enum ')){$rest=Add-ScriptClasses $shell $text}
     [ScriptReader]$reader=Open-Text ('{'+$rest+"`n}")
     $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
     if($shell.AssemblyCount -ne 0){$reader.Prompt=$shell}
+    $reader.Home=Get-Home $shell $text
     $reader.Own=$true
     [ScriptNode]$script=Read-Script $reader
     if($reader.Fault.Length -ne 0){return New-LooseFault $reader.Fault}
@@ -75593,6 +76121,20 @@ function Invoke-FarService{
         $answer[0]=1L
         return 1
     }
+    if($ask[0] -eq -7L){
+        # See Find-Function.
+        $shell.Stay=1
+        $answer[0]=[long]((Import-Script $shell $shell.Sought)+1)
+        return 1
+    }
+    if($ask[0] -eq -8L){
+        # See Read-Taken.
+        $shell.Stay=1
+        [ScriptHome]$front=$null
+        if($shell.HomeAt -ge 0){$front=$shell.Homes[$shell.HomeAt]}
+        $answer[0]=[long]((Find-ScriptPart $shell $shell.Sought $front)+1)
+        return 1
+    }
     if($ask[0] -eq -2L){
         if(Find-Reach $shell $shell.Reach){$answer[0]=1L}
         $shell.Stay=1
@@ -75792,9 +76334,13 @@ function Get-RunCode{
     else{
         [ScriptLoose]$thing=Read-Loose $shell $object
         if($null -eq $thing.Text){return 0L-(Get-TextPlace $shell 'What & runs is a script block or the name of a function.')}
-        $place=Find-Function $shell $thing.Text
-        if($place -lt 0){$place=Add-Outside $shell (Get-Part $thing.Text 0 $thing.Text.Length)}
-        if($place -lt 0){return 0L-(Get-TextPlace $shell ('There is no function '+$thing.Text+'.'))}
+        [string]$called=Get-Part $thing.Text 0 $thing.Text.Length
+        [string]$shown=Get-Shown $called
+        if($site.Tag.Length -ne 0 -and $shown.Length -eq $called.Length -and -not (Test-ScriptPath $called)){$place=Find-Function $shell ($called+$site.Tag)}
+        if($place -lt 0){$place=Find-Function $shell $called}
+        if($place -lt 0 -and $shown.Length -ne $called.Length){$place=Find-Function $shell $shown}
+        if($place -lt 0 -and -not (Test-ScriptPath $shown)){$place=Add-Outside $shell $shown}
+        if($place -lt 0){return 0L-(Get-TextPlace $shell ("The term '"+$shown+"' is not recognized as a name of a cmdlet, function, script file, or executable program.`nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again."))}
         $key=-2L-[long]$place
     }
     [long]$code=0L
@@ -75855,7 +76401,7 @@ function Get-BlockPlace{
     [bool]$own=$false
     while($null -ne $parameter){
         [ScriptNode]$copy=New-Node 'Parameter' $parameter.From $parameter.Size
-        $copy.Name=$parameter.Name;$copy.Type=$parameter.Type;$copy.First=$parameter.First
+        $copy.Name=$parameter.Name;$copy.Type=$parameter.Type;$copy.First=$parameter.First;$copy.Value=$parameter.Value;$copy.Fourth=$parameter.Fourth
         if($copy.Name -eq 'args'){$own=$true}
         if($null -eq $last){$node.First=$copy}else{$last.Next=$copy}
         $last=$copy
@@ -75870,7 +76416,7 @@ function Get-BlockPlace{
     [ScriptNode]$outer=New-Node 'Parameter' $script.From $script.Size
     $outer.Name='#outer';$outer.Type=New-Type ([ScriptTypeReferenceKind]::I64)
     if($null -eq $last){$node.First=$outer}else{$last.Next=$outer}
-    $shell.Outer=$shape;$shell.Way=$site.Way
+    $shell.Outer=$shape;$shell.Way=$site.Way -band 7
     if(-not [object]::ReferenceEquals($shape,$site.Shape)){$shell.Way=1}
     [int]$done=Add-Function $shell $shell.BlockTexts[$block] $node
     $shell.Outer=$null;$shell.Way=0
@@ -75918,11 +76464,17 @@ function Add-RunCode{
     [ScriptNode]$end=$null
     $many.Value=1L
     # A named one takes its place, so the others have one less.
-    for([int]$i=0;$i -lt $count;$i++){if($site.Given[$i].Length -ne 0){$room=$room-1}}
+    for([int]$i=0;$i -lt $count;$i++){if($site.Given[$i].Length -ne 0 -and -not ($site.Given[$i] -ceq '@')){$room=$room-1}}
     for([int]$i=0;$i -lt $count;$i++){
         [ScriptNode]$value=New-Node 'Variable' 0 0
         $value.Name='#v'+(Get-NumberText ([long]($i+1)))
         $null=Add-Name $draft $value $site.Types[$i] ($i+2)
+        if($site.Given[$i] -ceq '@'){
+            [ScriptNode]$apart=New-Node 'Splat' 0 0
+            $apart.First=$value
+            $last=New-Argument $last $apart
+            continue
+        }
         if($site.Given[$i].Length -eq 0){
             if($room -le 0 -and $outer){$end=Add-Item $many $end $value;continue}
             $room=$room-1
@@ -75952,6 +76504,8 @@ function Add-RunCode{
         $argument.Name='#outer'
     }
     $call.First=$head.Next
+    # Where nobody gathers it, each value goes on as it comes.
+    $draft.Direct=($site.Way -band 8) -ne 0 -and $callee.Leaves
     [ScriptTypeReference]$type=Add-Call $draft $call
     if($draft.Fault.Length -eq 0){
         if(Test-Type $type ([ScriptTypeReferenceKind]::NoReferent)){$null=Add-Constant $draft 0 $shell.Nothing}
