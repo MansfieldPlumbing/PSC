@@ -6814,6 +6814,79 @@ jobs:
           wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/totals.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 69
 
+          # Programs that stand in PATH, what they are given, where their output goes, and && and ||.
+          cat > self/net/programs.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          uname -s
+          $x=/bin/echo a b;$x
+          /bin/echo "a b" 'c d' e,f $HOME.Length
+          $n=5;/bin/echo -n$n "x$n" x$n (1+2) $(3+4)
+          /bin/echo --foo=bar --n="a b" 'it''s'
+          $a='p','q r';/bin/echo $a
+          'b','a','c'|/usr/bin/sort
+          1..3|/usr/bin/wc -l
+          /bin/false;$LASTEXITCODE;$?
+          /bin/true;$LASTEXITCODE;$?
+          /bin/true && 'yes'
+          /bin/false && 'no'
+          /bin/false || 'other'
+          /bin/true || 'no'
+          'a' && 'b' && 'c'
+          $r=/bin/ls /nope 2>$null;$LASTEXITCODE
+          $r=/bin/ls /nope 2>&1;"$r"
+          /bin/echo hi > /tmp/pg1;Get-Content /tmp/pg1
+          /bin/echo ho >> /tmp/pg1;Get-Content /tmp/pg1
+          'z' > /tmp/pg1;'y' >> /tmp/pg1;Get-Content /tmp/pg1
+          /bin/cat /tmp/pg1 | select -First 1
+          (/bin/cat /tmp/pg1).Count
+          foreach($l in /bin/cat /tmp/pg1){"[$l]"}
+          function pg($q){/bin/echo "got $q"};pg 7
+          $v=pg 8;$v.Length
+          if(/bin/echo x){'t'}
+          sh -c 'exit 3';$LASTEXITCODE
+          sh -c 'echo $0 $1' a 'b c'
+          'abc'|sh -c 'cat; echo end'
+          printf 'a\nb\n'|%{"<$_>"}
+          $env:PGX='val';sh -c 'echo $PGX'
+          /bin/echo *.nope
+          cd /usr;/bin/echo b*n
+          cd /tmp;pwd|% Path
+          /bin/echo ~ | %{$_ -eq $HOME}
+          grep -c root /etc/passwd
+          'x=1','y=2'|grep y
+          head -n 1 /etc/passwd|cut -d: -f1
+          echo 'cmdlet' | tr a-z A-Z
+          which sh|%{$_.EndsWith('sh')}
+          & '/bin/echo' amp
+          $e='/bin/echo';& $e dyn 1
+          git --version|%{$_.StartsWith('git version')}
+          test 1 -eq 1;$?
+          /bin/echo a;/bin/echo b
+          [int](/bin/echo 42)+1
+          /bin/echo a#b
+          /bin/echo a #b
+          /bin/echo ''|measure|% Count
+          /bin/echo 'a"b' "c'd"
+          $h=@{k='v'};/bin/echo $h.k "$($h.k)!"
+          Get-Item /nope 2>$null;'after'
+          expr 3 + 4
+          date +%Y|%{$_.Length}
+          $j=/bin/echo '{"a":5}'|ConvertFrom-Json;$j.a
+          env | grep PGX
+          seq 1 5 | Measure-Object -Sum | % Sum
+          "a" > /tmp/zz1; Get-Content /tmp/zz1
+          "b" >> /tmp/zz1; (Get-Content /tmp/zz1).Count
+          1..2 | % {$_} > /tmp/zz1; Get-Content /tmp/zz1
+          "a" && "b"
+          "a" || "b"
+          Get-Item /nope 2>$null
+          Write-Output x 2>&1
+          cd /;$PWD.Path
+          PS
+          said="$(cd self; ./runspace < net/programs.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/programs.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 76
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
