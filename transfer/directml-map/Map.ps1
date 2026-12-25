@@ -73,6 +73,7 @@ class DmlCall {
 
     static [long[]] Size([string]$Text){ if(!$Text){ return $null }; return [long[]]$Text.Split('x') }
     static [long[][]] Sizes([string]$Text){ $parts=$Text.Split(' '); $all=[long[][]]::new($parts.Length); for([int]$k=0;$k -lt $parts.Length;$k++){ $all[$k]=[DmlCall]::Size($parts[$k]) }; return $all }
+    static [string] Digits([int]$Bits){ return [BitConverter]::Int32BitsToSingle($Bits).ToString([cultureinfo]::InvariantCulture) }   # all of them: PowerShell's own way stops at seven
     static [long] Many([long[]]$Size){ [long]$all=1; foreach($one in $Size){ $all*=$one }; return $all }
     static [DmlCall] FromRow([psobject]$Row){
         $c=[DmlCall]::new(); $c.Graph=$Row.Graph; $c.Node=[int]$Row.Node; $c.Op=[int]$Row.Op; $c.Name=$Row.Name; $c.Type=[int]$Row.Type
@@ -155,11 +156,12 @@ class DmlMap {
     [Collections.Generic.Dictionary[string,Collections.Generic.List[DmlSlot]]]$Patterns=[Collections.Generic.Dictionary[string,Collections.Generic.List[DmlSlot]]]::new()
     [Collections.Generic.Dictionary[string,Collections.Generic.List[DmlStep]]]$Steps=[Collections.Generic.Dictionary[string,Collections.Generic.List[DmlStep]]]::new()
     [DmlTarget[]]$Targets; [DmlKernel[]]$Kernels; [DmlLowering[]]$Lowerings; [DmlMeasured[]]$Measured
+    hidden [Collections.Generic.Dictionary[string,DmlOperator]]$ByName=[Collections.Generic.Dictionary[string,DmlOperator]]::new()
     hidden [Collections.Generic.Dictionary[string,DmlKernel]]$KernelAt=[Collections.Generic.Dictionary[string,DmlKernel]]::new()
 
     static [DmlMap] Open([string]$Folder){
         $m=[DmlMap]::new(); $m.Folder=(Resolve-Path -LiteralPath $Folder).Path
-        foreach($one in [DmlOperator[]]$m.Rows('operators')){ $m.Operators[$one.Op]=$one }
+        foreach($one in [DmlOperator[]]$m.Rows('operators')){ $m.Operators[$one.Op]=$one; $m.ByName[$one.Name.Substring('DML_OPERATOR_'.Length)]=$one }
         foreach($one in [DmlField[]]$m.Rows('fields')){ if(!$m.Fields.ContainsKey($one.Op)){ $m.Fields[$one.Op]=[Collections.Generic.List[DmlField]]::new() }; $m.Fields[$one.Op].Add($one) }
         foreach($one in [DmlSlot[]]$m.Rows('patterns')){ $one.Clauses=[DmlClause]::Read($one.When); if(!$m.Patterns.ContainsKey($one.Pattern)){ $m.Patterns[$one.Pattern]=[Collections.Generic.List[DmlSlot]]::new() }; $m.Patterns[$one.Pattern].Add($one) }
         foreach($one in [DmlStep[]]$m.Rows('steps')){ $one.Clauses=[DmlClause]::Read($one.When); if(!$m.Steps.ContainsKey($one.Lowering)){ $m.Steps[$one.Lowering]=[Collections.Generic.List[DmlStep]]::new() }; $m.Steps[$one.Lowering].Add($one) }
@@ -169,6 +171,8 @@ class DmlMap {
         return $m
     }
     hidden [object[]] Rows([string]$Table){ return @(Import-Csv -LiteralPath (Join-Path $this.Folder "$Table.csv")) }
+    # An operator by its name, with or without DML_OPERATOR_.
+    [DmlOperator] Named([string]$Name){ $one=$null; if($this.ByName.TryGetValue($Name.StartsWith('DML_OPERATOR_') ? $Name.Substring('DML_OPERATOR_'.Length) : $Name,[ref]$one)){ return $one }; throw [ArgumentException]::new("DirectML has no operator '$Name' in this map.") }
     [DmlTarget] Target([string]$Name){ foreach($one in $this.Targets){ if($one.Target -eq $Name){ return $one } }; throw [ArgumentException]::new("There is no target '$Name'. There are $($this.Targets.Target -join ', ').") }
     # A kernel on a target, or the one its whole family shares.
     [DmlKernel] Kernel([string]$Name,[DmlTarget]$Chip){ $one=$null; if(!$this.KernelAt.TryGetValue("$Name $($Chip.Target)",[ref]$one)){ $null=$this.KernelAt.TryGetValue("$Name $($Chip.Family)",[ref]$one) }; return $one }
@@ -193,10 +197,10 @@ class DmlMap {
                     $there=[Runtime.InteropServices.Marshal]::ReadIntPtr($at); if($there -eq [IntPtr]::Zero){ continue }
                     if(!$list -and !$pair){ $c.Settings[$field.Field]=$this.Operators[[Runtime.InteropServices.Marshal]::ReadInt32($there)].Name.Substring('DML_OPERATOR_'.Length); continue }
                     [bool]$real=$pair -or $field.Kind -eq 'FLOAT[]'; $all=[string[]]::new($pair ? 2 : $counts[$field.CountField])
-                    for([int]$k=0;$k -lt $all.Length;$k++){ [int]$v=[Runtime.InteropServices.Marshal]::ReadInt32($there,4*$k); $all[$k]=$real ? "$([BitConverter]::Int32BitsToSingle($v))" : "$v" }
+                    for([int]$k=0;$k -lt $all.Length;$k++){ [int]$v=[Runtime.InteropServices.Marshal]::ReadInt32($there,4*$k); $all[$k]=$real ? [DmlCall]::Digits($v) : "$v" }
                     $c.Settings[$field.Field]=$all -join ','; continue
                 }
-                [int]$value=[Runtime.InteropServices.Marshal]::ReadInt32($at); if($field.Kind -eq 'FLOAT'){ $c.Settings[$field.Field]="$([BitConverter]::Int32BitsToSingle($value))" }else{ $counts[$field.Field]=$value; $c.Settings[$field.Field]="$value" }
+                [int]$value=[Runtime.InteropServices.Marshal]::ReadInt32($at); if($field.Kind -eq 'FLOAT'){ $c.Settings[$field.Field]=[DmlCall]::Digits($value) }else{ $counts[$field.Field]=$value; $c.Settings[$field.Field]="$value" }
             }
             $c.Role=$roles.ToArray(); [int]$many=$node.Inputs.Length; $c.From=[DmlSource[]]::new($many); $c.In=[long[][]]::new($many); $c.Strides=[long[][]]::new($many); $c.Out=[long[][]]::new($node.Outputs.Length)
             for([int]$k=0;$k -lt $many;$k++){
