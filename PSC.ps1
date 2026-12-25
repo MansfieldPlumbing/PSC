@@ -55764,7 +55764,7 @@ if($name -eq ''Error''){return ,[PscErrors]::All}
 if($name -eq ''?''){return (Get-PscTold ''went'' $null)[0] -eq ''True''}
 if($name -eq ''LASTEXITCODE''){return [PscErrors]::Code}
 if($name -eq ''PID''){return [Environment]::ProcessId}
-if($name -eq ''HOME''){$h=''HOME'';if([OperatingSystem]::IsWindows()){$h=''USERPROFILE''};return [Environment]::GetEnvironmentVariable($h)}
+if($name -eq ''HOME''){return Get-PscHome}
 if($name -eq ''PWD''){return Get-Location}
 if($name -eq ''ErrorActionPreference'' -or $name -eq ''WarningPreference'' -or $name -eq ''ProgressPreference''){return ''Continue''}
 if($name -eq ''VerbosePreference'' -or $name -eq ''DebugPreference'' -or $name -eq ''InformationPreference''){return ''SilentlyContinue''}
@@ -55865,6 +55865,7 @@ foreach($one in $Path){
  }
  foreach($f in $found){$f}
 }}'}
+    if($name -eq 'Get-PscHome'){return 'function Get-PscHome{$h=''HOME'';if([OperatingSystem]::IsWindows()){$h=''USERPROFILE''};return [Environment]::GetEnvironmentVariable($h)}'}
     if($name -eq 'Get-PscKind'){return 'function Get-PscKind{param([object]$x)
 if($x -is [System.IO.FileSystemInfo]){return ''FileSystem''}
 return $x.GetType().Name}'}
@@ -55880,8 +55881,8 @@ if($null -eq $x){return ,[object[]]@()}
 if($x -is [PSCustomObject]){return ,$x.PscNames.ToArray()}
 return ,(Get-PscNames $x)}'}
     if($name -eq 'Get-PscPath'){return 'function Get-PscPath{param([string]$Path)
-if($Path -eq ''~''){return Get-PscAutomatic ''HOME''}
-if($Path.StartsWith(''~/'') -or ($Path.StartsWith(''~\'') -and [OperatingSystem]::IsWindows())){return (Get-PscAutomatic ''HOME'')+$Path.Substring(1)}
+if($Path -eq ''~''){return Get-PscHome}
+if($Path.StartsWith(''~/'') -or ($Path.StartsWith(''~\'') -and [OperatingSystem]::IsWindows())){return (Get-PscHome)+$Path.Substring(1)}
 return $Path}'}
     if($name -eq 'Get-PscRanks'){return 'function Get-PscRanks{param([object]$keys)
 [int]$n=$keys.Length;$order=[int[]]::new($n);$spare=[int[]]::new($n)
