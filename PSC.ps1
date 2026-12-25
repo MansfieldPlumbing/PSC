@@ -48490,22 +48490,34 @@ function Read-Call{
     }
     return $read
 }
+function Test-Careful{
+    # Whether this command says for itself what -ErrorAction asks for. See Write-PscFault.
+    [OutputType([bool])]
+    param([string]$name)
+    if($name -eq 'Get-Item' -or $name -eq 'Get-ChildItem' -or $name -eq 'Get-Content' -or $name -eq 'Remove-Item' -or $name -eq 'Copy-Item'){return $true}
+    if($name -eq 'Move-Item' -or $name -eq 'Rename-Item' -or $name -eq 'New-Item' -or $name -eq 'Resolve-Path' -or $name -eq 'Set-Location'){return $true}
+    return $name -eq 'Get-Command' -or $name -eq 'Get-Process'
+}
 function Read-Common{
-    # The parameters that every command of PowerShell takes. What says SilentlyContinue or Ignore goes on past an error.
+    # The parameters that every command of PowerShell takes. What says SilentlyContinue or Ignore goes on past an error, and what says
+    # Stop runs where every error stops it.
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader,[ScriptNode]$node,[bool]$piped)
     [bool]$mute=$false
     [string]$tells=''
+    [string]$worth='Continue'
+    [bool]$careful=Test-Careful $node.Name
     [ScriptNode]$before=$null
     [ScriptNode]$argument=$node.First
     while($null -ne $argument){
         [string]$name=$argument.Name
-        if($name -eq 'ErrorAction' -or $name -eq 'EA' -or $name -eq 'WarningAction' -or $name -eq 'WA' -or $name -eq 'InformationAction' -or $name -eq 'ProgressAction'){
-            if(($name -eq 'ErrorAction' -or $name -eq 'EA') -and $argument.First.Form -ceq 'Text'){$mute=$argument.First.Name -eq 'SilentlyContinue' -or $argument.First.Name -eq 'Ignore'}
+        if($careful -and ($name -eq 'ErrorAction' -or $name -eq 'EA')){$argument.Name='ErrorAction';$before=$argument}
+        elseif($name -eq 'ErrorAction' -or $name -eq 'EA' -or $name -eq 'WarningAction' -or $name -eq 'WA' -or $name -eq 'InformationAction' -or $name -eq 'ProgressAction'){
+            if(($name -eq 'ErrorAction' -or $name -eq 'EA') -and $argument.First.Form -ceq 'Text'){$mute=$argument.First.Name -eq 'SilentlyContinue' -or $argument.First.Name -eq 'Ignore';if($argument.First.Name -eq 'Stop'){$tells='ErrorActionPreference';$worth='Stop'}}
             if($null -eq $before){$node.First=$argument.Next}else{$before.Next=$argument.Next}
         }
         elseif(($name -eq 'Verbose' -or $name -eq 'Debug')){
-            $tells=$name+'Preference'
+            $tells=$name+'Preference';$worth='Continue'
             if($null -eq $before){$node.First=$argument.Next}else{$before.Next=$argument.Next}
         }
         else{$before=$argument}
@@ -48514,7 +48526,7 @@ function Read-Common{
     if($tells.Length -ne 0 -and -not $piped){
         # The command runs in a block of its own, where the preference is another one.
         [ScriptNode]$says=New-Node 'Assign' $node.From $node.Size
-        $says.Name=$tells;$says.First=New-Word $node 'Continue';$says.Next=$node
+        $says.Name=$tells;$says.First=New-Word $node $worth;$says.Next=$node
         $node=New-Here $reader $says $node.From
         $node.Value=1L
     }
@@ -57360,9 +57372,10 @@ if($null -eq $from -or $from -isnot [System.Collections.IDictionary]){return $fr
 $o=[PSCustomObject]::new()
 foreach($k in $from.Keys){$o.PscSet([string]$k,$from[$k])}
 return $o}'}
-    if($name -eq 'Copy-Item'){return 'function Copy-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[string]$Destination=''.'',[switch]$Recurse,[switch]$Force)
+    if($name -eq 'Copy-Item'){return 'function Copy-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[string]$Destination=''.'',[switch]$Recurse,[switch]$Force,[string]$ErrorAction)
 process{
  foreach($p in (Get-PscFiles $Path)){
+  try{
   $to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
   if([System.IO.Directory]::Exists($to)){$to=Join-Path $to ([System.IO.Path]::GetFileName($p))}
   if([System.IO.File]::Exists($p)){[System.IO.File]::Copy($p,$to,$true)}
@@ -57373,7 +57386,8 @@ process{
     foreach($f in [System.IO.Directory]::GetFiles($p,''*'',[System.IO.SearchOption]::AllDirectories)){[System.IO.File]::Copy($f,$to+$f.Substring($p.Length),$true)}
    }
   }
-  else{throw "Cannot find path ''$p'' because it does not exist."}
+  else{Write-PscFault ''Copy-Item'' "Cannot find path ''$p'' because it does not exist." $ErrorAction}
+ }catch{Write-PscFault ''Copy-Item'' $_.Exception.Message $ErrorAction}
  }
 }}'}
     if($name -eq 'Edit-PscMatch'){return 'function Edit-PscMatch{param([object]$left,[object]$pattern,[bool]$case)
@@ -57496,14 +57510,14 @@ for([int]$i=0;$i -lt $all.Length;$i+=2){
 }
 if($got.Count -eq 0 -and $null -eq $Definition){foreach($n in $Name){if(-not $n.Contains(''*'')){throw "This command cannot find a matching alias because an alias with the name ''$n'' does not exist."}}}
 $got | Sort-Object Name}'}
-    if($name -eq 'Get-ChildItem'){return 'function Get-ChildItem{param([Alias(''LiteralPath'',''PSPath'')][object[]]$Path=@(''.''),[string]$Filter=''*'',[string[]]$Include,[string[]]$Exclude,[switch]$Recurse,[switch]$File,[switch]$Directory,[switch]$Force,[switch]$Hidden,[switch]$Name,[int]$Depth=-1)
+    if($name -eq 'Get-ChildItem'){return 'function Get-ChildItem{param([Alias(''LiteralPath'',''PSPath'')][object[]]$Path=@(''.''),[string]$Filter=''*'',[string[]]$Include,[string[]]$Exclude,[switch]$Recurse,[switch]$File,[switch]$Directory,[switch]$Force,[switch]$Hidden,[switch]$Name,[int]$Depth=-1,[string]$ErrorAction)
 foreach($given in $Path){
 [string]$text="$given";if($text.StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){Get-PscAround $text;continue}
 if($given -is [System.IO.FileSystemInfo]){$text=$given.FullName}
 $full=[System.IO.Path]::GetFullPath((Get-PscPath $text));$mask=$Filter
 if($full.Contains(''*'') -or $full.Contains(''?'')){$mask=[System.IO.Path]::GetFileName($full);$full=[System.IO.Path]::GetDirectoryName($full)}
 if([System.IO.File]::Exists($full)){[System.IO.FileInfo]::new($full);continue}
-if(-not [System.IO.Directory]::Exists($full)){throw "Cannot find path ''$full'' because it does not exist."}
+if(-not [System.IO.Directory]::Exists($full)){Write-PscFault ''Get-ChildItem'' "Cannot find path ''$full'' because it does not exist." $ErrorAction;continue}
 $open=[System.Collections.Generic.List[object]]::new();$open.Add($full)
 $levels=[System.Collections.Generic.List[object]]::new();$levels.Add(0)
 [int]$at=0
@@ -57529,7 +57543,7 @@ while($at -lt $open.Count){
 }
 }}'}
     if($name -eq 'Get-Command'){return 'class CommandInfo{[string]$Name;[string]$CommandType;[string]$DisplayName;[string]$Version='''';[string]$Source='''';[string]$Definition='''';[string]$Verb='''';[string]$Noun='''';[string]$ModuleName='''';[string]ToString(){return $this.Name}}
-function Get-Command{param([string[]]$Name,[object]$CommandType,[string]$Verb,[string]$Noun,[switch]$All,[object]$Module)
+function Get-Command{param([string[]]$Name,[object]$CommandType,[string]$Verb,[string]$Noun,[switch]$All,[object]$Module,[string]$ErrorAction)
 $found=[System.Collections.Generic.List[object]]::new();$want=$Name;if($null -eq $want){$want=@(''*'')}
 $typed=Get-PscTold ''functions'' $null;$built=Get-PscTold ''commands'' $null;$short=Get-PscTold ''aliases'' $null
 foreach($n in $want){
@@ -57537,7 +57551,7 @@ foreach($n in $want){
  for([int]$i=0;$i -lt $short.Length;$i+=2){if($short[$i] -like $n){$c=[CommandInfo]::new();$c.Name=$short[$i];$c.CommandType=''Alias'';$c.Definition=$short[$i+1];$c.DisplayName=$short[$i]+'' -> ''+$short[$i+1];$found.Add($c)}}
  foreach($f in $typed){if($f -like $n){$c=[CommandInfo]::new();$c.Name=$f;$c.CommandType=''Function'';$c.DisplayName=$f;$found.Add($c)}}
  foreach($f in $built){if($f -like $n){$c=[CommandInfo]::new();$c.Name=$f;$c.CommandType=''Cmdlet'';$c.DisplayName=$f;$c.Version=''7.0.0.0'';$c.Source=''PSC'';$c.ModuleName=''PSC'';$found.Add($c)}}
- if($found.Count -eq $before -and -not $n.Contains(''*'')){throw "The term ''$n'' is not recognized as a name of a cmdlet, function, script file, or executable program."}
+ if($found.Count -eq $before -and -not $n.Contains(''*'')){Write-PscFault ''Get-Command'' "The term ''$n'' is not recognized as a name of a cmdlet, function, script file, or executable program." $ErrorAction;continue}
 }
 foreach($c in $found){
  $at=$c.Name.IndexOf(''-'');if($at -gt 0){$c.Verb=$c.Name.Substring(0,$at);$c.Noun=$c.Name.Substring($at+1)}
@@ -57546,10 +57560,10 @@ foreach($c in $found){
  if($null -ne $CommandType -and "$CommandType" -ne $c.CommandType -and "$CommandType" -ne ''All''){continue}
  $c
 }}'}
-    if($name -eq 'Get-Content'){return 'function Get-Content{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[Alias(''First'',''Head'')][int]$TotalCount=-1,[Alias(''Last'')][int]$Tail=-1,[switch]$Raw,[object]$Encoding,[switch]$AsByteStream)
+    if($name -eq 'Get-Content'){return 'function Get-Content{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[Alias(''First'',''Head'')][int]$TotalCount=-1,[Alias(''Last'')][int]$Tail=-1,[switch]$Raw,[object]$Encoding,[switch]$AsByteStream,[string]$ErrorAction)
 process{
  foreach($p in (Get-PscFiles $Path)){
-  if(-not [System.IO.File]::Exists($p)){throw "Cannot find path ''$p'' because it does not exist."}
+  if(-not [System.IO.File]::Exists($p)){Write-PscFault ''Get-Content'' "Cannot find path ''$p'' because it does not exist." $ErrorAction;continue}
   if($AsByteStream){[System.IO.File]::ReadAllBytes($p)}
   elseif($Raw){[System.IO.File]::ReadAllText($p)}
   else{
@@ -57573,13 +57587,13 @@ if($Second -ge 0){$d=$d.AddSeconds($Second-$d.Second)}
 if($AsUTC){$d=$d.ToUniversalTime()}
 if($Format -ne ''''){return $d.ToString($Format,[System.Globalization.CultureInfo]::CurrentCulture)}
 return $d}'}
-    if($name -eq 'Get-Item'){return 'function Get-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[switch]$Force)
+    if($name -eq 'Get-Item'){return 'function Get-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')][object[]]$Path,[switch]$Force,[string]$ErrorAction)
 process{
  if("$Path".StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){return Get-PscAround "$Path"}
  foreach($full in (Get-PscFiles $Path)){
   if([System.IO.Directory]::Exists($full)){[System.IO.DirectoryInfo]::new($full)}
   elseif([System.IO.File]::Exists($full)){[System.IO.FileInfo]::new($full)}
-  else{throw "Cannot find path ''$full'' because it does not exist."}
+  else{Write-PscFault ''Get-Item'' "Cannot find path ''$full'' because it does not exist." $ErrorAction}
  }
 }}'}
     if($name -eq 'Get-Location'){return 'function Get-Location{$p=[PathInfo]::new();$p.Path=[System.IO.Directory]::GetCurrentDirectory();return $p}'}
@@ -57618,12 +57632,14 @@ $sorted=@($keys | Sort-Object)
 if($null -eq $Name){foreach($k in $sorted){$by[$k]}}
 else{foreach($n in $Name){foreach($k in $sorted){if($by[$k].Name -like $n){$by[$k]}}}}
 }}'}
-    if($name -eq 'Get-Process'){return 'function Get-Process{param([string[]]$Name,[int]$Id=-1)
-if($Id -ge 0){return [System.Diagnostics.Process]::GetProcessById($Id)}
-foreach($p in ([System.Diagnostics.Process]::GetProcesses() | Sort-Object ProcessName,Id)){
- $ok=$null -eq $Name
- if(-not $ok){foreach($n in $Name){if($p.ProcessName -like $n){$ok=$true}}}
- if($ok){$p}
+    if($name -eq 'Get-Process'){return 'function Get-Process{param([string[]]$Name,[int[]]$Id,[string]$ErrorAction)
+if($null -ne $Id){foreach($i in $Id){$p=$null;try{$p=[System.Diagnostics.Process]::GetProcessById($i)}catch{};if($null -eq $p){Write-PscFault ''Get-Process'' "Cannot find a process with the process identifier $i." $ErrorAction}else{$p}};return}
+$all=@([System.Diagnostics.Process]::GetProcesses() | Sort-Object ProcessName,Id)
+if($null -eq $Name){foreach($p in $all){$p};return}
+foreach($n in $Name){
+ $any=$n.Contains(''*'') -or $n.Contains(''?'')
+ foreach($p in $all){if($p.ProcessName -like $n){$any=$true;$p}}
+ if(-not $any){Write-PscFault ''Get-Process'' "Cannot find a process with the name `"$n`". Verify the process name and call the cmdlet again." $ErrorAction}
 }}'}
     if($name -eq 'Get-PscAround'){return 'function Get-PscAround{param([string]$Path)
 if(-not $Path.StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){return $null}
@@ -58016,25 +58032,27 @@ end{
   $all
  }
 }}'}
-    if($name -eq 'Move-Item'){return 'function Move-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[string]$Destination,[switch]$Force)
+    if($name -eq 'Move-Item'){return 'function Move-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[string]$Destination,[switch]$Force,[string]$ErrorAction)
 process{
  foreach($p in (Get-PscFiles $Path)){
+  try{
   $to=[System.IO.Path]::GetFullPath((Get-PscPath $Destination))
   if([System.IO.Directory]::Exists($to)){$to=Join-Path $to ([System.IO.Path]::GetFileName($p))}
   if([System.IO.File]::Exists($p)){[System.IO.File]::Move($p,$to,[bool]$Force)}
   elseif([System.IO.Directory]::Exists($p)){[System.IO.Directory]::Move($p,$to)}
-  else{throw "Cannot find path ''$p'' because it does not exist."}
+  else{Write-PscFault ''Move-Item'' "Cannot find path ''$p'' because it does not exist." $ErrorAction}
+ }catch{Write-PscFault ''Move-Item'' $_.Exception.Message $ErrorAction}
  }
 }}'}
     if($name -eq 'New-Guid'){return 'function New-Guid{return [Guid]::NewGuid()}'}
-    if($name -eq 'New-Item'){return 'function New-Item{param([string]$Path=''.'',[string]$Name='''',[string]$ItemType=''File'',[object]$Value,[switch]$Force)
+    if($name -eq 'New-Item'){return 'function New-Item{param([string]$Path=''.'',[string]$Name='''',[string]$ItemType=''File'',[object]$Value,[switch]$Force,[string]$ErrorAction)
 $p=Get-PscPath $Path;if($Name -ne ''''){$p=Join-Path $p $Name}
 $p=[System.IO.Path]::GetFullPath($p)
 if($ItemType -eq ''Directory''){
- if([System.IO.Directory]::Exists($p) -and -not $Force){throw "An item with the specified name $p already exists."}
+ if([System.IO.Directory]::Exists($p) -and -not $Force){Write-PscFault ''New-Item'' "An item with the specified name $p already exists." $ErrorAction;return}
  return [System.IO.Directory]::CreateDirectory($p)
 }
-if([System.IO.File]::Exists($p) -and -not $Force){throw "The file ''$p'' already exists."}
+if([System.IO.File]::Exists($p) -and -not $Force){Write-PscFault ''New-Item'' "The file ''$p'' already exists." $ErrorAction;return}
 if($Force){$null=[System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($p))}
 [System.IO.File]::WriteAllText($p,"$Value")
 return [System.IO.FileInfo]::new($p)}'}
@@ -58282,21 +58300,23 @@ end{
  static [System.Text.StringBuilder]$Text
  static [void]Line([string]$line){if($null -ne [PscScreen]::Text){$null=[PscScreen]::Text.Append($line).Append([Environment]::NewLine)}else{Write-Host $line}}
 }'}
-    if($name -eq 'Remove-Item'){return 'function Remove-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[switch]$Recurse,[switch]$Force)
+    if($name -eq 'Remove-Item'){return 'function Remove-Item{param([Parameter(ValueFromPipeline)][Alias(''LiteralPath'',''PSPath'')]$Path,[switch]$Recurse,[switch]$Force,[string]$ErrorAction)
 process{
  if("$Path".StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){foreach($e in @(Get-PscAround "$Path")){[Environment]::SetEnvironmentVariable($e.Key,$null)};return}
  foreach($p in (Get-PscFiles $Path)){
+  try{
   if([System.IO.File]::Exists($p)){[System.IO.File]::Delete($p)}
   elseif([System.IO.Directory]::Exists($p)){[System.IO.Directory]::Delete($p,[bool]$Recurse)}
-  else{throw "Cannot find path ''$p'' because it does not exist."}
+  else{Write-PscFault ''Remove-Item'' "Cannot find path ''$p'' because it does not exist." $ErrorAction}
+ }catch{Write-PscFault ''Remove-Item'' $_.Exception.Message $ErrorAction}
  }
 }}'}
-    if($name -eq 'Rename-Item'){return 'function Rename-Item{param([string]$Path,[string]$NewName,[switch]$Force)
+    if($name -eq 'Rename-Item'){return 'function Rename-Item{param([string]$Path,[string]$NewName,[switch]$Force,[string]$ErrorAction)
 $p=[System.IO.Path]::GetFullPath((Get-PscPath $Path))
-Move-Item $p (Join-Path ([System.IO.Path]::GetDirectoryName($p)) $NewName) -Force:$Force}'}
-    if($name -eq 'Resolve-Path'){return 'function Resolve-Path{param([Alias(''LiteralPath'',''PSPath'')][string]$Path)
+Move-Item $p (Join-Path ([System.IO.Path]::GetDirectoryName($p)) $NewName) -Force:$Force -ErrorAction $ErrorAction}'}
+    if($name -eq 'Resolve-Path'){return 'function Resolve-Path{param([Alias(''LiteralPath'',''PSPath'')][string]$Path,[string]$ErrorAction)
 $p=[PathInfo]::new();$p.Path=[System.IO.Path]::GetFullPath((Get-PscPath $Path))
-if(-not [System.IO.File]::Exists($p.Path) -and -not [System.IO.Directory]::Exists($p.Path)){throw "Cannot find path ''$($p.Path)'' because it does not exist."}
+if(-not [System.IO.File]::Exists($p.Path) -and -not [System.IO.Directory]::Exists($p.Path)){Write-PscFault ''Resolve-Path'' "Cannot find path ''$($p.Path)'' because it does not exist." $ErrorAction;return}
 return $p}'}
     if($name -eq 'Select-PscAsks'){return 'function Select-PscAsks{param([object]$first,[object[]]$given)
 $heads=[System.Collections.Generic.List[object]]::new();$asks=[System.Collections.Generic.List[object]]::new()
@@ -58381,7 +58401,10 @@ end{[System.IO.File]::WriteAllText((Get-PscPath $Path),$t.ToString())}}'}
     if($name -eq 'Set-Item'){return 'function Set-Item{param([Alias(''LiteralPath'',''PSPath'')][string]$Path,$Value,[switch]$Force)
 if($Path.StartsWith(''env:'',[StringComparison]::OrdinalIgnoreCase)){[Environment]::SetEnvironmentVariable($Path.Substring(4).TrimStart(''/'').TrimStart(''\''),"$Value");return}
 throw "Set-Item sets only the environment here yet, as in Set-Item env:NAME value."}'}
-    if($name -eq 'Set-Location'){return 'function Set-Location{param([string]$Path=''~'',[switch]$PassThru)[System.IO.Directory]::SetCurrentDirectory((Get-PscPath $Path));if($PassThru){Get-Location}}'}
+    if($name -eq 'Set-Location'){return 'function Set-Location{param([Alias(''LiteralPath'',''PSPath'')][string]$Path=''~'',[switch]$PassThru,[string]$ErrorAction)
+$p=[System.IO.Path]::GetFullPath((Get-PscPath $Path))
+if(-not [System.IO.Directory]::Exists($p)){Write-PscFault ''Set-Location'' "Cannot find path ''$p'' because it does not exist." $ErrorAction;return}
+[System.IO.Directory]::SetCurrentDirectory($p);if($PassThru){Get-Location}}'}
     if($name -eq 'Set-PscProperties'){return 'function Set-PscProperties{param([object]$Object,[object]$Table)
 foreach($k in $Table.Keys){$Object.$k=$Table[$k]}
 return ,$Object}'}
@@ -58598,6 +58621,14 @@ if($ErrorActionPreference -eq ''SilentlyContinue'' -or $ErrorActionPreference -e
 [Console]::Out.Flush();[Console]::Error.WriteLine(''Write-Error: ''+$Message)}'}
     if($name -eq 'Write-Information'){return 'function Write-Information{param([object]$MessageData,[object]$Tags)if($InformationPreference -eq ''Continue''){Write-Host "$MessageData"}}'}
     if($name -eq 'Write-Output'){return 'function Write-Output{param([Parameter(ValueFromPipeline,ValueFromRemainingArguments)]$InputObject,[switch]$NoEnumerate)process{if($NoEnumerate){,$InputObject}else{$InputObject}}}'}
+    if($name -eq 'Write-PscFault'){return 'function Write-PscFault{param([string]$command,[string]$message,[string]$how)
+if($how -eq ''''){$how="$ErrorActionPreference"}
+if($how -eq ''Stop'' -or $how -eq ''1''){throw $message}
+$null=Get-PscTold ''went'' $false
+if($how -eq ''Ignore'' -or $how -eq ''4''){return}
+$null=New-PscError $message
+if($how -eq ''SilentlyContinue'' -or $how -eq ''0''){return}
+[Console]::Out.Flush();[Console]::Error.WriteLine($command+'': ''+$message)}'}
     if($name -eq 'Write-PscHost'){return 'function Write-PscHost{param([Parameter(ValueFromRemainingArguments)]$Object,[object]$Separator='' '',[object]$ForegroundColor,[object]$BackgroundColor,[switch]$NoNewline)
 [string]$t='''';$n=0
 if($Object -is [System.Collections.IEnumerable] -and $Object -isnot [string]){foreach($one in $Object){if($n -ne 0){$t+="$Separator"};$t+="$one";$n++}}else{$t="$Object"}
