@@ -7272,7 +7272,7 @@ jobs:
           # infinity sign in en-US are still to come.
           $env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = '1'
           $failed = @(); $lines = 0
-          foreach ($name in 'everyday', 'syntax', 'commands', 'files', 'errors', 'untyped', 'totals', 'enums', 'classes', 'blocks', 'pipes', 'statements', 'numbers', 'words', 'dynamic', 'members', 'core') {
+          foreach ($name in 'everyday', 'syntax', 'commands', 'files', 'errors', 'untyped', 'totals', 'enums', 'classes', 'blocks', 'pipes', 'statements', 'numbers', 'words', 'dynamic', 'members', 'core', 'threads', 'waits') {
               Remove-Item /tmp/pt -Recurse -Force -ErrorAction Ignore
               $clock = [Diagnostics.Stopwatch]::StartNew()
               # Without the prompt, and without what it says about a function or a class that was typed.
