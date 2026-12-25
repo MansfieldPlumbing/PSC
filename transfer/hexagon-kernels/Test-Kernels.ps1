@@ -12,7 +12,7 @@ foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
     if(!(Test-Path -LiteralPath "$folder/$faculty.dll")){ $null=New-Item -ItemType Directory -Force -Path $folder; $null=& (Get-Process -Id $PID).Path -NoProfile -File $Psc -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder; if($LASTEXITCODE){ throw "PSC did not build $faculty." } }
     $library=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
 }
-foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit'){ . (Join-Path $PSScriptRoot "$part.ps1") }
+foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs'){ . (Join-Path $PSScriptRoot "$part.ps1") }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
 # Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps.
@@ -86,7 +86,7 @@ $has=Get-Command $Qemu -CommandType Application -ErrorAction Ignore; $has=[bool]
 if(!$has){
     foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[VectorKernels]::Snake('k'),[VectorKernels]::LeakyRelu('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
         [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),[LayoutKernels]::JoinRows('k',2),[LayoutKernels]::JoinRows('k',5),[LayoutKernels]::JoinRows('k',8),[LayoutKernels]::CopyRow('k'),
-        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'))){ $null=Get-Code $steps }
+        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::JoinPlanes('k',$false,$true),[MatrixKernels]::JoinPlanes('k',$true,$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
     Write-Warning "$Qemu is not here. Every kernel makes legal words, but whether they are right was NOT checked."; exit 2
 }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
@@ -237,17 +237,22 @@ function Invoke-Matrix([byte[]]$X,[int]$From,[object]$Taps,[int]$InputBlocks,[in
     [int]$one=2048*$Tiles*$Groups*2;[int]$w=($X.Length+2047) -band -2048;[int]$t=$w+$Panels.Length;[int]$p=($t+$Tables.Length+2047) -band -2048;$memory=[byte[]]::new($p+6*$one);$X.CopyTo($memory,0);$Panels.CopyTo($memory,$w);$Tables.CopyTo($memory,$t)
     $unit=[MatrixUnit]::new($memory);$unit.Call($catalog,$matrix::Build($catalog,'step',[MatrixNumbers]::Kernel($library,$InputBlocks,$Groups,$Taps,$one,$Halves)),[long[]]@($From,$From,$w,$t,$Tiles,$p));,$memory[$p..($p+6*$one-1)]
 }
-function Test-Matrix([string]$Name,[object]$Taps,[int[]]$Shifts,[int]$In,[int]$Out,[int]$Halo,[double]$Size,[double]$Least){
-    [int]$rows=64;$x=[double[,]]::new($rows+64*$Halo,$In);for([int]$r=0;$r -lt $x.GetLength(0);$r++){ for([int]$c=0;$c -lt $In;$c++){ $x[$r,$c]=[Math]::Round([Math]::Clamp(6000*(Get-Normal),-32000,32000)) } }
+function Test-Matrix([string]$Name,[object]$Taps,[int[]]$Shifts,[int]$In,[int]$Out,[int]$Halo,[double]$Size,[double]$Least,[int]$Loud=6000,[switch]$Fourth){
+    [int]$rows=64;$x=[double[,]]::new($rows+64*$Halo,$In);for([int]$r=0;$r -lt $x.GetLength(0);$r++){ for([int]$c=0;$c -lt $In;$c++){ $x[$r,$c]=[Math]::Round([Math]::Clamp($Loud*(Get-Normal),-32000,32000)) } }
     $w=[double[,,]]::new($Shifts.Length,$In,$Out);$b=[double[]]::new($Out);for([int]$o=0;$o -lt $Out;$o++){ [double]$scale=$Size*[Math]::Pow(4,$random.NextDouble());$b[$o]=500*(Get-Normal);for([int]$k=0;$k -lt $Shifts.Length;$k++){ for([int]$i=0;$i -lt $In;$i++){ $w[$k,$i,$o]=$scale*(Get-Normal) } } }
+    if($Fourth -and ![MatrixNumbers]::FourthFits($w)){ $script:failed++;"FAIL the fourth product should fit in: $Name" }
     [int]$groups=($Out+63) -shr 6;[int]$halves=$Out -le 32 ? 1 : 2;[int]$blocks=($In+31) -shr 5;$made=[MatrixNumbers]::Tables($w,$b);$planes=Invoke-Matrix (ConvertTo-Tiles $x) (2048*$Halo*$blocks) $Taps $blocks $groups $halves 2 $made[0] $made[1];[int]$one=8192*$groups
-    $run=Invoke-Kernel ([MatrixKernels]::JoinPlanes('join',$false)) @($planes,[byte[]]::new(2048*$groups*$halves*2),(New-Bytes 128 @(@(0,(2*$groups*$halves)),@(4,$one),@(8,(2048*(3-$halves))),@(12,2048))));$y=ConvertFrom-Tiles $run.Data[1] $rows $Out;[double]$signal=0;[double]$noise=0
+    $run=Invoke-Kernel ([MatrixKernels]::JoinPlanes('join',$false,$Fourth)) @($planes,[byte[]]::new(2048*$groups*$halves*2),(New-Bytes 128 @(@(0,(2*$groups*$halves)),@(4,$one),@(8,(2048*(3-$halves))),@(12,2048))));$y=ConvertFrom-Tiles $run.Data[1] $rows $Out;[double]$signal=0;[double]$noise=0
     for([int]$r=0;$r -lt $rows;$r++){ for([int]$o=0;$o -lt $Out;$o++){ [double]$e=$b[$o];for([int]$k=0;$k -lt $Shifts.Length;$k++){ [int]$from=$r+32*$Halo+$Shifts[$k];for([int]$i=0;$i -lt $In;$i++){ $e+=$x[$from,$i]*$w[$k,$i,$o] } };$e=[Math]::Clamp($e,-32768,32767);$signal+=$e*$e;$noise+=($y[$r,$o]-$e)*($y[$r,$o]-$e) } }
     Write-Result $Name $signal $noise $Least $run (2*$groups*$halves*16) 'vector of the join'
 }
 Test-Matrix '16 by 16 bits, kernel 1' $tap::Line(1,1,0) @(,0) 96 64 0 0.03 72
 Test-Matrix '16 by 16 bits, kernel 3, distance 5' $tap::Line(3,5,0) @(-5,0,5) 64 32 1 0.02 72
 Test-Matrix '16 by 16 bits, 3 by 3 image' $tap::Image(3,3,1) @(-33,-32,-31,-1,0,1,31,32,33) 32 64 2 0.015 70
+# Quiet rows and results in fine steps: the product of the low bytes counts. Without it, and with it.
+Test-Matrix 'a quiet signal, three products' $tap::Line(1,1,0) @(,0) 96 64 0 0.6 25 -Loud 40
+Test-Matrix 'a quiet signal, all four' $tap::Line(1,1,0) @(,0) 96 64 0 0.6 42 -Loud 40 -Fourth
+& { $w=[double[,,]]::new(1,3456,1);foreach($most in 0.4,30){ for([int]$i=0;$i -lt 3456;$i++){ $w[0,$i,0]=$most*(2*$random.NextDouble()-1) };if([MatrixNumbers]::FourthFits($w) -ne ($most -lt 1)){ $script:failed++;"FAIL whether the fourth product fits, weights up to $most" } } }
 # --- Both inputs live: 64 rows of 96 by a tensor of 96 rows and 32 outputs, each output with a share of its own for a scale, as attention's second product has it.
 & {
 $x=[double[,]]::new(64,96);$z=[double[,]]::new(96,32);for([int]$i=0;$i -lt 96;$i++){ for([int]$r=0;$r -lt 64;$r++){ $x[$r,$i]=[Math]::Round([Math]::Clamp(6000*(Get-Normal),-32000,32000)) };for([int]$o=0;$o -lt 32;$o++){ $z[$i,$o]=[Math]::Round([Math]::Clamp(3000*(Get-Normal),-32000,32000)) } }
@@ -277,5 +282,38 @@ foreach($phases in 2,3,5,8){ $phase=New-Rows (64*$phases) 64 32768;$want=[double
     $from=ConvertTo-Tiles $phase;$to=[byte[]]::new($from.Length);foreach($b in 0,1){ $run=Invoke-Kernel ([LayoutKernels]::JoinRows('rows',$phases)) @($from,$to,(New-Bytes 128 @(@(0,2),@(4,4096),@(8,4096),@(12,8192)))) @(@(0,(2048*$b)),@(1,(2048*$b)),@(2,0));$to=$run.Data[1] }
     Write-Worst "rows out of $phases phases" (Get-Differences $to $want) 0 $run (32*$phases) 'vector' }
 $want=$x.Clone();for([int]$c=0;$c -lt 64;$c++){ $want[32,$c]=$x[2,$c] };$run=Invoke-Kernel ([LayoutKernels]::CopyRow('row')) @($tiles,(New-Bytes 128 @(@(0,2),@(4,2048)))) @(@(0,128),@(0,4096),@(1,0));Write-Worst 'one row over another' (Get-Differences $run.Data[0] $want) 0 $run 2 'vector'
+}
+# --- Many calls as one program: 200 random calls over 24 tensors, for the matrix unit's thread, four vector threads and one for copies, against the same calls one after the other, twice over.
+function Invoke-Program([ProgramPlan]$Plan,[byte[]]$Given){
+    [int]$threads=$Plan.Lists.Length;[long]$base=0x101000;[long]$data=0x1000080;$labels=$null;[byte[]]$image=$null
+    foreach($pass in 0,1){                                                       # the first pass only finds where the routines are
+        $s=[StepList]::new('all');$s.Enter();$s.I('addi',16,0,0)
+        for([int]$t=1;$t -lt $threads;$t++){ $s.Imm(0,0x50F00);$s.Imm(1,$data+53376+4096*($t+1)-64);foreach($r in 2..5){ $s.Imm($r,0) };$s.Imm(6,220);$s.Steps.Add(@{Op='trap0';i=1});$s.Imm(7,0);$s.R3('eq',0,0,7);$s.Steps.Add(@{Op='jump-p';u=0;Label="all_thread$t"}) }   # Linux's clone
+        $s.I('addi',0,16,0);$s.Imm(14,$base+$labels.walk);$s.Steps.Add(@{Op='callr';s=14});$s.Leave()
+        for([int]$t=1;$t -lt $threads;$t++){ $s.Label("thread$t");$s.I('addi',0,16,128*$t);$s.Imm(14,$base+$labels.walk);$s.Steps.Add(@{Op='callr';s=14});$s.Imm(0,0);$s.Imm(6,93);$s.Steps.Add(@{Op='trap0';i=1}) }
+        $parts=[Collections.Generic.List[hashtable]]::new($s.Steps);foreach($one in @{walk=[ProgramKernels]::Walk('walk')},@{tell=[ProgramKernels]::Tell('tell')},@{wait=[ProgramKernels]::Wait('wait',[hashtable[]]@(@{Op='lo';x=6;i=124},@{Op='hi';x=6;i=0},@{Op='trap0';i=1}))},@{add=[VectorKernels]::ScaleAdd('add')},@{copy=[ProgramKernels]::CopyVectors('copy')}){ foreach($n in $one.Keys){ $parts.Add(@{Op='label';Name=$n});$parts.AddRange([hashtable[]]$one[$n]) } }
+        $list=$packets::Group($catalog,$step::FromTables($catalog,[object[]]$parts.ToArray()),$option::Create(4,15,$true));$labels=$layoutOf::Create($catalog,$list).Labels
+    }
+    foreach($c in $Plan.Calls){ $c.Routine=$c.Unit -eq 'Copy' ? $labels.copy : $labels.add };$lists=$Plan.Encode($labels.wait,$labels.tell);[long]$at=$Given.Length;$all=[byte[]]::new($Given.Length+($lists|Measure-Object Length -Sum).Sum);$Given.CopyTo($all,0)
+    for([int]$t=0;$t -lt $threads;$t++){ $lists[$t].CopyTo($all,$at);(New-Bytes 24 @(@(0,[uint32]($data+$at)),@(4,$Plan.Lists[$t].Count),@(8,[uint32]($data+768)),@(12,[uint32]$base),@(16,2),@(20,$Plan.Turn))).CopyTo($all,128*$t);$at+=$lists[$t].Length }
+    $words=@(,@(0,0))+@(foreach($m in @(1,4224),@(2,28800),@(3,1664),@(7,896)){ ,@((4*$m[0]),[uint32]($data+$m[1])) });# The memories: 1 and 2 twelve tensors each, 3 four records for ScaleAdd, 7 the progress.
+    (New-Bytes 32 $words).CopyTo($all,768)
+    Invoke-Kernel $parts.ToArray() @(,$all)
+}
+& {
+$given=[byte[]]::new(77952);for([int]$n=2112;$n -lt 26688;$n++){ [BitConverter]::GetBytes([uint16]($random.Next(-9000,9000)+32768)).CopyTo($given,2*$n) }
+foreach($q in 0..3){ (New-Bytes 12 @(@(0,1),@(4,1),@(8,14))).CopyTo($given,1664+640*$q);foreach($c in 0..31){ [int]$at=1664+640*$q+128+4*$c;[int16]$u=$random.Next(5000,12000);[int16]$v=$random.Next(-12000,-5000);foreach($half in 0,2){ [BitConverter]::GetBytes($u).CopyTo($given,$at+$half);[BitConverter]::GetBytes($v).CopyTo($given,$at+128+$half) };[BitConverter]::GetBytes($random.Next(-9000000,9000000)).CopyTo($given,$at+256) } }
+$calls=[ProgramCall[]]@(foreach($n in 1..200){ [int]$kind=$random.Next(10);[long]$x=2048*$random.Next(12);[long]$z=2048*$random.Next(12);[long]$y=2048*$random.Next(12);[int]$m=1+$random.Next(2);[long]$r=640*$random.Next(4)
+    if($kind -lt 3){ [ProgramCall]::new('Copy',0,((3-$m),$m,0),($y,$x,16),@([ProgramSpan]::new($m,$x,2048)),@([ProgramSpan]::new(3-$m,$y,2048)),$random.Next(50,150)) }
+    else{ [ProgramCall]::new(($kind -lt 5 ? 'Matrix' : 'Vector'),0,($m,1,3,1),($x,$z,$r,$y),@([ProgramSpan]::new($m,$x,2048),[ProgramSpan]::new(1,$z,2048),[ProgramSpan]::new(3,$r,640)),@([ProgramSpan]::new(1,$y,2048)),$random.Next(100,400)) } })
+$plan=[ProgramPlan]::Create($calls,4,100);$line=[ProgramPlan]::new();$line.Calls=$calls;$line.Turn=201;$line.Lists=@(,[Collections.Generic.List[ProgramEntry]]@(foreach($n in 0..199){ [ProgramEntry]::new('Call',$n,$n+1) }))
+# Any order that the waits allow must keep every call behind the ones that it needs: 50 random ones.
+[int]$wrong=0;foreach($try in 1..50){ $next=[int[]]::new(6);$told=[int[]]::new(6);$ran=[bool[]]::new(200);[int]$left=($plan.Lists|Measure-Object Count -Sum).Sum
+    while($left){ $can=@(foreach($t in 0..5){ if($next[$t] -lt $plan.Lists[$t].Count){ $e=$plan.Lists[$t][$next[$t]];if($e.Kind -ne 'Wait' -or $told[$e.Of] -ge $e.Count){ $t } } });if(!$can.Count){ $wrong+=$left;break }
+        [int]$t=$can[$random.Next($can.Count)];$e=$plan.Lists[$t][$next[$t]++];$left--;if($e.Kind -eq 'Tell'){ $told[$t]=$e.Count }elseif($e.Kind -eq 'Call'){ foreach($j in $plan.Before[$e.Of]){ if(!$ran[$j]){ $wrong++ } };$ran[$e.Of]=$true } } }
+$alone=Invoke-Program $line $given;$run=Invoke-Program $plan $given;[int]$differ=0;[int]$same=0;for([int]$n=4224;$n -lt 53376;$n++){ if($run.Data[0][$n] -ne $alone.Data[0][$n]){ $differ++ };if($alone.Data[0][$n] -eq $given[$n]){ $same++ } }
+Write-Worst 'calls that ran before what they need' $wrong 0 $alone 400 'call';Write-Worst 'a program of six threads' $differ 0 $alone 400 'call'
+if($same -gt 24576){ $script:failed++;'FAIL the program changed too little to tell' }
+'     {0} calls, {1} waits; {2:0.0} times as fast as one thread by the costs' -f $calls.Length,$plan.Waits,(($calls|Measure-Object Cost -Sum).Sum/[Linq.Enumerable]::Max($plan.End))
 }
 if($script:failed){ throw "$($script:failed) kernels are not exact enough." }
