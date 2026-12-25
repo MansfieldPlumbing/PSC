@@ -4,8 +4,9 @@
 #   Answers: each method runs in DirectML and is compared with sums done here, one operator to a graph and then all joined. Needs Windows.
 #     pwsh -NoProfile -File transfer/directml-graph/Test-DirectML.ps1 [-Software] [-AdapterIndex 1]
 # -Software takes Microsoft's software renderer, which every Windows has. Without a number the card with the most memory is taken.
+# -Vulkan runs the same graphs, with the same answers to reach, by ../spirv-kernels instead of DirectML: on Windows, Linux or a phone.
 # Ends with 2, not 0, where there is no DirectML: then the answers are NOT checked.
-param([int]$AdapterIndex=-1,[switch]$Software)
+param([int]$AdapterIndex=-1,[switch]$Software,[switch]$Vulkan)
 $ErrorActionPreference='Stop'; Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'DirectML.ps1')
 $script:wrong=0
@@ -40,16 +41,21 @@ $g=[DmlGraph]::new($paper,$map); $two=$g.Call('SPLIT',[DmlTensorRef[]]@($g.Input
 Test-That $said.Contains('mixes the two up') "refused: $said"
 $g=[DmlGraph]::new($paper,$map); $x=$g.Input('x',(1,8,4,4),1); $two=$g.Split($x,2,1); $null=$g.Mul($two[0],$g.Sigmoid($two[1])); $null=$g.Silu($two[0]); $two=$g.Call('SPLIT',[DmlTensorRef[]]@($x),$halves,@{ Axis=1 }); $null=$g.Mul($two[0],$g.Tanh($two[1])); $g.CheckGates()
 Test-That $true 'not refused: the same gate by Split, x times its own sigmoid, and SPLIT with tanh'
-$paper.Arena.Dispose()
+if(!$Vulkan){ $paper.Arena.Dispose() }
 if($script:wrong){ throw "$($script:wrong) checks of the descriptions failed." }
 
 # --- Answers.
-if(!$IsWindows){ Write-Warning 'DirectML is part of Windows. The answers were NOT checked.'; exit 2 }
-$cards=[D3D12Context]::Cards(); foreach($one in $cards){ "     $($one.Index)  $($one.Name)$($one.IsSoftware() ? ', software' : '')" }
-if($Software){ $AdapterIndex=($cards | Where-Object { $_.IsSoftware() } | Select-Object -First 1).Index }
-$ctx=[D3D12Context]::new($AdapterIndex)
-$file=[Diagnostics.Process]::GetCurrentProcess().Modules | Where-Object ModuleName -eq 'DirectML.dll' | Select-Object -First 1
-"On $($ctx.AdapterInfo.Name) with DirectML $($file ? $file.FileVersionInfo.ProductVersion : 'unknown'), $([Runtime.InteropServices.RuntimeInformation]::OSDescription), PowerShell $($PSVersionTable.PSVersion)"
+if($Vulkan){
+    foreach($one in 'Kernels.ps1','Vulkan.ps1'){ . (Join-Path $PSScriptRoot "../spirv-kernels/$one") }; $chip=[VulkanDevice]::new($AdapterIndex); $ctx=$paper; $with="Vulkan $($chip.Chip.Version)"; $on=$chip.Chip.Name
+}else{
+    if(!$IsWindows){ Write-Warning 'DirectML is part of Windows. The answers were NOT checked.'; exit 2 }
+    $cards=[D3D12Context]::Cards(); foreach($one in $cards){ "     $($one.Index)  $($one.Name)$($one.IsSoftware() ? ', software' : '')" }
+    if($Software){ $AdapterIndex=($cards | Where-Object { $_.IsSoftware() } | Select-Object -First 1).Index }
+    $ctx=[D3D12Context]::new($AdapterIndex); $on=$ctx.AdapterInfo.Name
+    $file=[Diagnostics.Process]::GetCurrentProcess().Modules | Where-Object ModuleName -eq 'DirectML.dll' | Select-Object -First 1; $with="DirectML $($file ? $file.FileVersionInfo.ProductVersion : 'unknown')"
+}
+function New-Run([DmlGraph]$Graph,[Collections.Generic.Dictionary[string,byte[]]]$Weights){ return $Vulkan ? [VulkanGraph]::new($chip,$Graph,$Weights) : $Graph.Compile($Weights) }
+"On $on with $with, $([Runtime.InteropServices.RuntimeInformation]::OSDescription), PowerShell $($PSVersionTable.PSVersion)"
 
 # Four axes of plain numbers, and the sums done slowly.
 class Block {
@@ -99,6 +105,7 @@ $cases=[ordered]@{
     'SPLIT, second'     = @{ G={ $g.Call('SPLIT',[DmlTensorRef[]]@($a.x),$halfSizes,@{ Axis=1 })[1] }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,($c+4),$h,$w)] }) }
     'Gate by Split'     = @{ G={ $two=$g.Split($a.x,2,1); $g.Mul($two[0],$g.Sigmoid($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)]*(Get-Sigmoid $x.V[$x.At($n,($c+4),$h,$w)]) }) }
     'SPLIT with GELU'   = @{ G={ $two=$g.Call('SPLIT',[DmlTensorRef[]]@($a.x),$halfSizes,@{ Axis=1 }); $g.Mul($two[0],$g.Gelu($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) [double]$v=$x.V[$x.At($n,($c+4),$h,$w)]; $x.V[$x.At($n,$c,$h,$w)]*$v*(1+(Get-Erf ($v/[Math]::Sqrt(2))))/2 }) }
+    'GELU gate by Split' = @{ G={ $two=$g.Split($a.x,2,1); $g.Mul($two[0],$g.Gelu($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) [double]$v=$x.V[$x.At($n,($c+4),$h,$w)]; $x.V[$x.At($n,$c,$h,$w)]*$v*(1+(Get-Erf ($v/[Math]::Sqrt(2))))/2 }) }
     'Join'              = @{ G={ $g.Join([DmlTensorRef[]]@($a.x,$a.y),1) }; W=[Block]::Of((1,16,6,10),{ param($n,$c,$h,$w) $c -lt 8 ? $x.V[$x.At($n,$c,$h,$w)] : $y.V[$y.At($n,($c-8),$h,$w)] }) }
     'Pad, zeros'        = @{ G={ $g.Pad($a.x,3,2,1,0) }; W=[Block]::Of((1,8,6,13),{ param($n,$c,$h,$w) $w -ge 2 -and $w -lt 12 ? $x.V[$x.At($n,$c,$h,($w-2))] : 0 }) }
     'Pad, mirrored'     = @{ G={ $g.Pad($a.x,3,3,2,2) }; W=[Block]::Of((1,8,6,15),{ param($n,$c,$h,$w) [int]$at=[Math]::Abs($w-3); if($at -gt 9){ $at=18-$at }; $x.V[$x.At($n,$c,$h,$at)] }) }
@@ -118,7 +125,7 @@ $cases=[ordered]@{
 }
 $live=[ordered]@{ x=$x; y=$y; rows=$rows; keys=$keys; flat=$flat }; $kept=@{ gain=$gain; shift=$shift; line=$line; lineShift=$lineShift; dense=$dense; denseShift=$denseShift; table=$table; tap3=$tap3; bias5=$bias5; tapUneven=$tapUneven; tapBack=$tapBack }
 [byte[]]$picks=[byte[]]::new(20); [Buffer]::BlockCopy([uint[]]$pick,0,$picks,0,20)
-foreach($type in 1,2){ foreach($flags in $type -eq 1 ? (0,2) : (1,3)){
+foreach($type in 1,2){ foreach($flags in $Vulkan ? 0 : $type -eq 1 ? (0,2) : (1,3)){
     $weights=[Collections.Generic.Dictionary[string,byte[]]]::new(); foreach($one in $kept.GetEnumerator()){ $weights[$one.Key]=$one.Value.Bytes($type) }
     $feed=[Collections.Generic.Dictionary[string,byte[]]]::new(); foreach($one in $live.GetEnumerator()){ $feed[$one.Key]=$one.Value.Bytes($type) }; $feed['pick']=$picks
     function New-Graph { $g=[DmlGraph]::new($ctx,$map); $g.ExecutionFlags=$flags; $g }
@@ -128,18 +135,19 @@ foreach($type in 1,2){ foreach($flags in $type -eq 1 ? (0,2) : (1,3)){
     function Get-Off([byte[]]$Got,[Block]$Want){ [double]$signal=0;[double]$noise=0; for([int]$i=0;$i -lt $Want.V.Length;$i++){ [double]$have=$type -eq 1 ? [BitConverter]::ToSingle($Got,4*$i) : [double][BitConverter]::ToHalf($Got,2*$i); $signal+=$Want.V[$i]*$Want.V[$i]; $noise+=($have-$Want.V[$i])*($have-$Want.V[$i]) }; return [Math]::Sqrt($noise/$signal) }
     foreach($name in $cases.Keys){
         $g=New-Graph; $a=New-Inputs $g "$($cases[$name].G)"
-        try{ $out=& $cases[$name].G; $g.Outputs.Add($out); $run=$g.Compile($weights); $run.Run($feed); $got=$run.ReadOutput(0); $run.Dispose() }catch{ $refused.Add("$name ($($_.Exception.Message))"); continue }
+        try{ $out=& $cases[$name].G; $g.Outputs.Add($out); $run=New-Run $g $weights; $run.Run($feed); $got=$run.ReadOutput(0); $run.Dispose() }catch{ $refused.Add("$name ($($_.Exception.Message))"); continue }
         $want=$cases[$name].W; if("$($out.Spec.Sizes)" -ne "$($want.Size)"){ $far.Add("$name has sizes $($out.Spec.Sizes), not $($want.Size)"); continue }
         [double]$off=Get-Off $got $want; if(!($off -le $most)){ $far.Add("$name off by $($off.ToString('P3'))") }elseif($off -gt $worst){ $worst=$off; $worstName=$name }
     }
-    $how="$($type -eq 1 ? 32 : 16)-bit, driver's kernels $($flags -band 2 ? 'off' : 'allowed')"; foreach($one in @($refused)+@($far)){ "     $one" }
+    $how="$($type -eq 1 ? 32 : 16)-bit$($Vulkan ? '' : ", driver's kernels $($flags -band 2 ? 'off' : 'allowed')")"; foreach($one in @($refused)+@($far)){ "     $one" }
     Test-That ($refused.Count+$far.Count -eq 0) "$how`: $($cases.Count-$refused.Count-$far.Count) of $($cases.Count) alone, worst $worstName at $($worst.ToString('P4'))"
     # All in one graph, which gives DirectML the most to plan and to reuse.
     $g=New-Graph; $a=New-Inputs $g "$($cases.Values.G)"
-    foreach($name in $cases.Keys){ $g.Outputs.Add((& $cases[$name].G)) }; $run=$g.Compile($weights); $run.Run($feed); $far=[Collections.Generic.List[string]]::new(); [int]$k=0
+    foreach($name in $cases.Keys){ $g.Outputs.Add((& $cases[$name].G)) }; $run=New-Run $g $weights; $run.Run($feed); $far=[Collections.Generic.List[string]]::new(); [int]$k=0
     foreach($name in $cases.Keys){ [double]$off=Get-Off $run.ReadOutput($k++) $cases[$name].W; if(!($off -le $most)){ $far.Add("$name off by $($off.ToString('P3'))") } }; $run.Dispose()
     foreach($one in $far){ "     $one" }; Test-That ($far.Count -eq 0) "$how`: $($cases.Count-$far.Count) of $($cases.Count) in one graph of $($g.Nodes.Count) operators"
 } }
+if($Vulkan){ $chip.Dispose(); $paper.Arena.Dispose(); if($script:wrong){ throw "$($script:wrong) checks failed." }; exit 0 }
 # The fault itself, which CheckGates keeps out. This only says what this DirectML does.
 $type=1; $flags=0; $g=New-Graph; $g.AllowGates=$true; $two=$g.Call('SPLIT',[DmlTensorRef[]]@($g.Input('x',(1,8,6,10),1)),$halfSizes,@{ Axis=1 }); $g.Outputs.Add($g.Mul($two[0],$g.Sigmoid($two[1])))
 $feed=[Collections.Generic.Dictionary[string,byte[]]]::new(); $feed['x']=$x.Bytes(1); $run=$g.Compile($weights); $run.Run($feed); $got=$run.ReadOutput(0); $run.Dispose()
