@@ -80,6 +80,8 @@ foreach ($part in 'Trace', 'Work', 'Checks') { . (Join-Path $PSScriptRoot "$part
 # ==============================================================================
 
 $Only = @($Only | ForEach-Object { $_.Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$parts = @('forms', 'joined', 'operators', 'graph') + @(Import-Csv -LiteralPath (Join-Path $PSScriptRoot 'cases.csv') | ForEach-Object Kind | Select-Object -Unique)
+foreach ($one in $Only) { if ($parts -notcontains $one) { throw "There is no part '$one'. There are $($parts -join ', ')." } }
 if (-not $SaveTo -and $AdapterIndex -ge 0) { $SaveTo = Join-Path $PSScriptRoot "directml-results-card$AdapterIndex.csv" }
 if ($Trace) {
     $tracePath = $SaveTo ? [System.IO.Path]::ChangeExtension($SaveTo, $null).TrimEnd('.') + '-trace.csv' : (Join-Path $PSScriptRoot 'directml-results-trace.csv')

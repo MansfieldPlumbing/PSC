@@ -52,7 +52,7 @@ jobs:
         run: |
           . ./transfer/directml-graph/DirectML.ps1
           $software = ([D3D12Context]::Cards() | Where-Object { $_.IsSoftware() } | Select-Object -First 1).Index
-          ./transfer/directml-measure/Measure-DirectML.ps1 -AdapterIndex $software -Only joined,RELU -Rounds 3 -Clock 'a processor, no card' -SaveTo "$env:RUNNER_TEMP/measured.csv" 6>&1 | Tee-Object -Variable said
+          ./transfer/directml-measure/Measure-DirectML.ps1 -AdapterIndex $software -Only joined,ACTIVATION_RELU -Rounds 3 -Clock 'a processor, no card' -SaveTo "$env:RUNNER_TEMP/measured.csv" 6>&1 | Tee-Object -Variable said
           if ($LASTEXITCODE) { throw "It ended with $LASTEXITCODE." }
           $rows = Import-Csv "$env:RUNNER_TEMP/measured.csv"; $bad = @($rows | Group-Object Test, Way | ForEach-Object { $_.Group[-1] } | Where-Object { $_.Status -ne 'ok' -or $_.Answers -like 'WRONG*' })
           @('### The measuring script', '```') + @($said | ForEach-Object { "$_" }) + '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append
