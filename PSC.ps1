@@ -28344,6 +28344,15 @@ $script:ExpressionNewMethod = [Linq.Expressions.Expression].GetMethod(
 $script:IntegralTypes = [Type[]]@([int], [long], [short], [sbyte], [byte], [ushort], [uint], [ulong])
 $script:FloatingTypes = [Type[]]@([double], [single])
 
+function ConvertTo-WantedQuotient {
+    # A division of whole numbers in a place whose type is known. An integral type gets the whole quotient, which no Double
+    # stands between, and a floating one the Double. $null for any other expression and any other type.
+    param([Parameter(Mandatory)][Linq.Expressions.Expression] $Expression, [Parameter(Mandatory)][Type] $Type)
+    if ($Expression -isnot [Linq.Expressions.MethodCallExpression] -or $Expression.Method.Name -cne 'Quotient' -or $Expression.Method.DeclaringType.Name -cne 'PowerShellSemantics') { return $null }
+    $name = if ($Type -in $script:IntegralTypes) { 'WholeQuotient' } elseif ($Type -in [double], [single]) { 'DoubleQuotient' } else { return $null }
+    $operand = $Expression.Arguments[0].Type
+    ConvertTo-PowerShellType -Expression ([Linq.Expressions.Expression]::Call((Get-PscSemanticsMethod -Name $name -ParameterTypes ($operand, $operand)), $Expression.Arguments)) -Type $Type
+}
 function ConvertTo-PowerShellType {
     <#
     .SYNOPSIS
@@ -28366,6 +28375,8 @@ function ConvertTo-PowerShellType {
         [Parameter(Mandatory)][Type] $Type
     )
     $from = $Expression.Type
+    $quotient = ConvertTo-WantedQuotient -Expression $Expression -Type $Type
+    if ($null -ne $quotient) { return $quotient }
     if ($from -eq $Type) { return $Expression }
     if ($Type.IsEnum -and $from -eq [string]) {
         if ($Expression -is [Linq.Expressions.ConstantExpression]) {
@@ -28583,7 +28594,16 @@ function New-PowerShellArithmetic {
         ([System.Management.Automation.Language.TokenKind]::Plus)     { if ($integral) { return [Linq.Expressions.Expression]::AddChecked($Left, $Right) }; return [Linq.Expressions.Expression]::Add($Left, $Right) }
         ([System.Management.Automation.Language.TokenKind]::Minus)    { if ($integral) { return [Linq.Expressions.Expression]::SubtractChecked($Left, $Right) }; return [Linq.Expressions.Expression]::Subtract($Left, $Right) }
         ([System.Management.Automation.Language.TokenKind]::Multiply) { if ($integral) { return [Linq.Expressions.Expression]::MultiplyChecked($Left, $Right) }; return [Linq.Expressions.Expression]::Multiply($Left, $Right) }
-        ([System.Management.Automation.Language.TokenKind]::Rem)      { return [Linq.Expressions.Expression]::Modulo($Left, $Right) }
+        ([System.Management.Automation.Language.TokenKind]::Rem) {
+            if ($Left.Type -notin [int], [long] -or ($Right -is [Linq.Expressions.ConstantExpression] -and $Right.Value -ne -1)) { return [Linq.Expressions.Expression]::Modulo($Left, $Right) }
+            # -1 divides every number, and leaves 0. The processor fails on the smallest one, whose quotient is too large.
+            $divided = [Linq.Expressions.Expression]::Variable($Left.Type, 'divided')
+            $divisor = [Linq.Expressions.Expression]::Variable($Right.Type, 'divisor')
+            return [Linq.Expressions.Expression]::Block($Left.Type, [Linq.Expressions.ParameterExpression[]]@($divided, $divisor), [Linq.Expressions.Expression[]]@(
+                [Linq.Expressions.Expression]::Assign($divided, $Left), [Linq.Expressions.Expression]::Assign($divisor, $Right),
+                [Linq.Expressions.Expression]::Condition([Linq.Expressions.Expression]::Equal($divisor, [Linq.Expressions.Expression]::Convert([Linq.Expressions.Expression]::Constant(-1), $Right.Type)),
+                    [Linq.Expressions.Expression]::Default($Left.Type), [Linq.Expressions.Expression]::Modulo($divided, $divisor))))
+        }
         ([System.Management.Automation.Language.TokenKind]::Divide) {
             if (-not $integral) { return [Linq.Expressions.Expression]::Divide($Left, $Right) }
             # PowerShellSemantics.Quotient: the integer quotient when exact, the Double quotient otherwise.
@@ -29041,6 +29061,8 @@ function Convert-AstExpressionAs {
     $quotient = ConvertTo-IntegralQuotient -Node $Node -Type $Type -Scope $Scope
     if ($null -ne $quotient) { return $quotient }
     $value = Convert-AstExpression -Node $Node -Scope $Scope
+    $quotient = ConvertTo-WantedQuotient -Expression $value -Type $Type
+    if ($null -ne $quotient) { return $quotient }
     if ($value.Type -eq $Type) { return $value }
     # $null to a reference type stays $null, except to [string]: PowerShell converts it to '' at every typed site
     # (return, argument, typed variable, property, array element and cast; measured on SMA).
@@ -29981,7 +30003,8 @@ function Add-PscDefaultArguments {
     for([int]$i=0;$i -lt $parameters.Length;$i++){
         [type]$target=$parameters[$i].ParameterType
         [Linq.Expressions.Expression]$value=$Arguments[$i]
-        if($target.IsByRef -or $value.Type -eq $target){continue}
+        if($target.IsByRef){continue}
+        if($value.Type -eq $target){$Arguments[$i]=ConvertTo-PowerShellType -Expression $value -Type $target;continue}
         if($i -eq $parameters.Length-1 -and $target.IsSZArray -and $parameters[$i].IsDefined([ParamArrayAttribute],$false)){
             if($value -is [Linq.Expressions.ConstantExpression] -and $null -eq $value.Value){$Arguments[$i]=[Linq.Expressions.Expression]::Constant($null,$target);continue}
             if($target.IsAssignableFrom($value.Type)){$Arguments[$i]=[Linq.Expressions.Expression]::Convert($value,$target);continue}
@@ -30113,10 +30136,36 @@ class PowerShellSemantics {
         return $quotient
     }
 
+    # [long]($dividend / $divisor): the integer quotient itself when nothing is left over, however large it is. Otherwise
+    # PowerShell has a Double by then, and rounds that. Int64.MinValue / -1 is a Double as well, too large for an Int64.
+    static [long] WholeQuotient([long] $dividend, [long] $divisor) {
+        if ($divisor -eq -1) {
+            if ($dividend -eq [long]::MinValue) { return [Convert]::ToInt64(0.0 - [double]$dividend) }
+            return 0 - $dividend
+        }
+        [long] $quotient = [Math]::DivRem($dividend, $divisor).Item1
+        if ($dividend - $quotient * $divisor -eq 0) { return $quotient }
+        return [Convert]::ToInt64([double]$dividend / [double]$divisor)
+    }
+
+    # A quotient whose type nothing around it says is a Double here, while PowerShell has an Int64 when nothing is left
+    # over. The two are one number unless it has more than 53 digits of two, and then this says so.
+    static [double] Quotient([long] $dividend, [long] $divisor) {
+        [double] $quotient = [PowerShellSemantics]::DoubleQuotient($dividend, $divisor)
+        if (($quotient -gt 9007199254740992.0 -or $quotient -lt -9007199254740992.0) -and -not ($divisor -eq -1 -and $dividend -eq [long]::MinValue)) {
+            [long] $whole = [PowerShellSemantics]::WholeQuotient($dividend, $divisor)
+            if ($divisor -eq -1 -or $dividend % $divisor -eq 0) {
+                while (($whole -band 1) -eq 0) { $whole = $whole -shr 1 }
+                if ($whole -gt 9007199254740992 -or $whole -lt -9007199254740992) { throw [ArithmeticException]::new('This whole quotient has more digits than a double holds. Say [long]( ) around the division to keep it.') }
+            }
+        }
+        return $quotient
+    }
+
     # $dividend / $divisor for integral operands, as a Double: an exact quotient is the integer quotient, as SMA gives
     # it (0 / -1 is +0, where IEEE 0.0 / -1.0 is -0); otherwise the Double quotient. -1 divides every integer, and
     # 0.0 - $dividend is that quotient without Int64.MinValue / -1 overflowing. A zero divisor throws.
-    static [double] Quotient([long] $dividend, [long] $divisor) {
+    static [double] DoubleQuotient([long] $dividend, [long] $divisor) {
         if ($divisor -eq -1) { return 0.0 - [double]$dividend }
         [long] $quotient = [Math]::DivRem($dividend, $divisor).Item1
         if ($dividend - $quotient * $divisor -eq 0) { return [double]$quotient }
@@ -30236,7 +30285,25 @@ class PowerShellSemantics {
         return $output
     }
 
+    static [uint64] WholeQuotient([uint64] $dividend, [uint64] $divisor) {
+        [uint64] $quotient = [Math]::DivRem($dividend, $divisor).Item1
+        if ($dividend - $quotient * $divisor -eq [uint64]0) { return $quotient }
+        return [Convert]::ToUInt64([double]$dividend / [double]$divisor)
+    }
+
     static [double] Quotient([uint64] $dividend, [uint64] $divisor) {
+        [double] $quotient = [PowerShellSemantics]::DoubleQuotient($dividend, $divisor)
+        if ($quotient -gt 9007199254740992.0) {
+            [uint64] $whole = [Math]::DivRem($dividend, $divisor).Item1
+            if ($dividend % $divisor -eq [uint64]0) {
+                while (($whole -band [uint64]1) -eq [uint64]0) { $whole = $whole -shr 1 }
+                if ($whole -gt [uint64]9007199254740992) { throw [ArithmeticException]::new('This whole quotient has more digits than a double holds. Say [uint64]( ) around the division to keep it.') }
+            }
+        }
+        return $quotient
+    }
+
+    static [double] DoubleQuotient([uint64] $dividend, [uint64] $divisor) {
         [uint64] $quotient = [Math]::DivRem($dividend, $divisor).Item1
         if ($dividend - $quotient * $divisor -eq [uint64]0) { return [double]$quotient }
         return [double]$dividend / [double]$divisor

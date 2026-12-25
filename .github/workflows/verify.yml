@@ -140,6 +140,9 @@ jobs:
           $null = New-Item -ItemType Directory $folder; tar -xzf $archive -C $folder; chmod +x "$folder/pwsh"
           $folder | Out-File $env:GITHUB_PATH -Append
 
+      - name: Divide whole numbers as PowerShell does
+        run: ./.github/numbers/Test-Division.ps1
+
       - name: Verify up to the Windows-only part
         run: |
           $ErrorActionPreference = 'Stop'
