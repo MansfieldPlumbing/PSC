@@ -12773,6 +12773,12 @@ class ScriptReader{
     # The name of a type that is not here, until somebody asks for it, and whether this text has any.
     [string]$Lost
     [bool]$Missed
+    # The script file that this is, or nothing at the prompt. Then the functions that stand inside the one that is read now, joined by
+    # Next, and all that were read whole, which whoever runs the text has to define. See Set-Within.
+    [string]$File
+    [ScriptNode]$Inner
+    [ScriptNode[]]$Made
+    [int]$MadeCount
 }
 
 class ScriptFunction{
@@ -13378,6 +13384,8 @@ class ScriptShell{
     [bool]$Quiet
     # Whether a definition is compiled that nobody calls yet, and the name that was found nowhere. See Add-Function.
     [bool]$Defining
+    # How many functions with others inside there were, so that each gives those names of their own.
+    [int]$Units
     [string]$Unsure
     # Whether a table on the screen is still open: 1 while it takes objects, 2 when a text came in between.
     [long[]]$Screen
@@ -48376,6 +48384,7 @@ function Read-Statement{
     [int]$from=$reader.From[$reader.At]
     [string]$word=Get-Word $reader
     if(Test-Word $word 'if'){return Read-If $reader}
+    if($null -ne $reader.Prompt){if($reader.Prompt.Core -and ((Test-Word $word 'function') -or (Test-Word $word 'filter') -or ($null -ne $reader.File -and ((Test-Word $word 'class') -or (Test-Word $word 'enum'))))){return Read-Within $reader $word}}
     if(Test-Word $word 'for'){return Read-For $reader}
     if(Test-Word $word 'while'){
         [ScriptNode]$loop=New-Node 'While' $from 0
@@ -48579,11 +48588,192 @@ function Add-Others{
     if($null -eq $last){$function.First=$parameter}else{$last.Next=$parameter}
     return 1
 }
+function Test-Mentions{
+    # Whether one of these functions names a variable that is no parameter of its own.
+    [OutputType([bool])]
+    param([ScriptReader]$reader,[int]$from,[string]$name)
+    for([int]$i=$from;$i -lt $reader.MadeCount;$i++){
+        [ScriptNode]$one=$reader.Made[$i]
+        if($one.Form -cne 'Function' -or (Test-ParameterNamed $one.First $name)){continue}
+        if((Test-Names $one.First $name) -or (Test-Names $one.Second $name) -or (Test-Names $one.Third $name)){return $true}
+    }
+    return $false
+}
+function Test-ParameterNamed{
+    [OutputType([bool])]
+    param([ScriptNode]$parameters,[string]$name)
+    while($null -ne $parameters){
+        if($parameters.Form -ceq 'Parameter' -and $parameters.Name -eq $name){return $true}
+        $parameters=$parameters.Next
+    }
+    return $false
+}
+function Find-Captured{
+    # A variable that these statements give a value and a function inside them names, or an empty text.
+    [OutputType([string])]
+    param([ScriptReader]$reader,[ScriptNode]$node,[int]$from)
+    while($null -ne $node){
+        if(($node.Form -ceq 'Assign' -or $node.Form -ceq 'ForEach') -and $node.Name.Length -ne 0){
+            [int]$first=[int]$node.Name[0]
+            if((Test-Letter $first) -and (Test-Mentions $reader $from $node.Name)){return $node.Name}
+        }
+        [string]$found=Find-Captured $reader $node.First $from
+        if($found.Length -eq 0){$found=Find-Captured $reader $node.Second $from}
+        if($found.Length -eq 0){$found=Find-Captured $reader $node.Third $from}
+        if($found.Length -eq 0){$found=Find-Captured $reader $node.Fourth $from}
+        if($found.Length -ne 0){return $found}
+        $node=$node.Next
+    }
+    return ''
+}
+function Set-VariableName{
+    # Every mention of a variable gets another name. A block with a parameter of the old name keeps it.
+    [OutputType([int])]
+    param([ScriptNode]$node,[string]$old,[string]$new)
+    while($null -ne $node){
+        if($node.Form -ceq 'Script' -and (Test-ParameterNamed $node.Second $old)){$node=$node.Next;continue}
+        if($node.Name -eq $old){
+            if($node.Form -ceq 'Variable' -or $node.Form -ceq 'Assign'){$node.Name=$new}
+            elseif($node.Form -ceq 'ForEach'){
+                # The loop keeps a variable of its own, and hands each value on first.
+                $node.Name='.each'+(Get-NumberText ([long]$node.From))
+                [ScriptNode]$hands=New-Setting (New-Mention $node.Name $node.From 1) $new $node.From 1
+                $hands.Next=$node.Second
+                $node.Second=$hands
+            }
+        }
+        $null=Set-VariableName $node.First $old $new
+        $null=Set-VariableName $node.Second $old $new
+        $null=Set-VariableName $node.Third $old $new
+        $null=Set-VariableName $node.Fourth $old $new
+        $node=$node.Next
+    }
+    return 0
+}
+function Set-CallName{
+    [OutputType([int])]
+    param([ScriptNode]$node,[string]$old,[string]$new)
+    while($null -ne $node){
+        if($node.Form -ceq 'Call' -and $node.Name -eq $old){$node.Name=$new}
+        $null=Set-CallName $node.First $old $new
+        $null=Set-CallName $node.Second $old $new
+        $null=Set-CallName $node.Third $old $new
+        $null=Set-CallName $node.Fourth $old $new
+        $node=$node.Next
+    }
+    return 0
+}
+function Add-Made{
+    [OutputType([int])]
+    param([ScriptReader]$reader,[ScriptNode]$node)
+    if($null -eq $reader.Made){$reader.Made=[ScriptNode[]]::new(16)}
+    if($reader.MadeCount -eq $reader.Made.Length){
+        [ScriptNode[]]$more=[ScriptNode[]]::new(2*$reader.MadeCount)
+        for([int]$i=0;$i -lt $reader.MadeCount;$i++){$more[$i]=$reader.Made[$i]}
+        $reader.Made=$more
+    }
+    $reader.Made[$reader.MadeCount]=$node
+    $reader.MadeCount=$reader.MadeCount+1
+    return 1
+}
+function Set-Captured{
+    # A variable of this function that others inside it name becomes one of the prompt, under a name that nobody else has. In PowerShell
+    # those see what their caller has, and this is the one place where all of them find it.
+    [OutputType([int])]
+    param([ScriptReader]$reader,[ScriptNode]$owner,[int]$from,[string]$name,[string]$mark)
+    [string]$plain=$name+$mark
+    $null=Set-VariableName $owner.Second $name ('$'+$plain)
+    $null=Set-VariableName $owner.Third $name ('$'+$plain)
+    for([int]$i=$from;$i -lt $reader.MadeCount;$i++){
+        [ScriptNode]$one=$reader.Made[$i]
+        if($one.Form -cne 'Function' -or (Test-ParameterNamed $one.First $name)){continue}
+        $null=Set-VariableName $one.First $name $plain
+        $null=Set-VariableName $one.Second $name $plain
+        $null=Set-VariableName $one.Third $name $plain
+    }
+    return 0
+}
+function Set-Within{
+    # The functions inside another one are known to it and to each other alone. Each gets a name that nobody else has, and is defined
+    # before the one around it runs.
+    [OutputType([int])]
+    param([ScriptReader]$reader,[ScriptNode]$owner,[int]$from)
+    [ScriptNode]$inner=$reader.Inner
+    $reader.Inner=$null
+    if($null -eq $inner){return 0}
+    [ScriptShell]$shell=$reader.Prompt
+    $shell.Units=$shell.Units+1
+    [string]$mark='@'+(Get-NumberText ([long]$shell.Units))
+    [ScriptNode]$one=$inner
+    while($null -ne $one){
+        [ScriptNode]$after=$one.Next
+        $one.Next=$null
+        $null=Add-Made $reader $one
+        $one=$after
+    }
+    for([int]$i=$from;$i -lt $reader.MadeCount;$i++){
+        [ScriptNode]$named=$reader.Made[$i]
+        if($named.Form -cne 'Function'){continue}
+        [bool]$own=$true
+        for([int]$c=0;$c -lt $named.Name.Length;$c++){if([int]$named.Name[$c] -eq 64){$own=$false}}
+        if(-not $own){continue}
+        [string]$old=$named.Name
+        [string]$new=$old+$mark
+        $null=Set-CallName $owner.First $old $new
+        $null=Set-CallName $owner.Second $old $new
+        $null=Set-CallName $owner.Third $old $new
+        for([int]$k=$from;$k -lt $reader.MadeCount;$k++){
+            $null=Set-CallName $reader.Made[$k].First $old $new
+            $null=Set-CallName $reader.Made[$k].Second $old $new
+            $null=Set-CallName $reader.Made[$k].Third $old $new
+            if($reader.Made[$k].Form -ceq 'Function' -and $reader.Made[$k].Name -eq $old){$reader.Made[$k].Name=$new}
+        }
+    }
+    [ScriptNode]$parameter=$owner.First
+    while($null -ne $parameter){
+        if((Test-Letter ([int]$parameter.Name[0])) -and (Test-Mentions $reader $from $parameter.Name)){
+            [string]$given=$parameter.Name
+            $null=Set-Captured $reader $owner $from $given $mark
+            [ScriptNode]$hands=New-Setting (New-Mention $given $owner.From 1) ('$'+$given+$mark) $owner.From 1
+            $hands.Next=$owner.Second
+            $owner.Second=$hands
+        }
+        $parameter=$parameter.Next
+    }
+    while($true){
+        [string]$name=Find-Captured $reader $owner.Second $from
+        if($name.Length -eq 0){break}
+        $null=Set-Captured $reader $owner $from $name $mark
+    }
+    return 0
+}
+function Read-Within{
+    # A function, a class or an enum among the statements of a function or a script.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[string]$word)
+    [ScriptNode]$outer=$reader.Inner
+    [int]$from=$reader.From[$reader.At]
+    [int]$blocks=$reader.Blocks
+    [bool]$apart=$reader.Apart
+    [bool]$objects=$reader.Objects
+    $reader.Inner=$null;$reader.Blocks=0;$reader.Apart=$false
+    [ScriptNode]$node=$null
+    if(Test-Word $word 'class'){$node=Read-Class $reader}
+    elseif(Test-Word $word 'enum'){$node=Read-Enum $reader $false}
+    else{$node=Read-Function $reader}
+    $reader.Inner=$outer;$reader.Blocks=$blocks;$reader.Apart=$apart;$reader.Objects=$objects
+    if($null -eq $node){return $null}
+    if($node.Form -cne 'Function'){$null=Add-Made $reader $node}
+    elseif($null -eq $outer){$reader.Inner=$node}
+    else{[ScriptNode]$end=Get-Last $outer;$end.Next=$node}
+    return New-Node 'Nothing' $from 1
+}
 function Read-Function{
     # function Name{ [OutputType([int])] param([int]$a,[long]$b) statements }
     [OutputType([ScriptNode])]
     param([ScriptReader]$reader)
     [bool]$filter=Test-Word (Get-Word $reader) 'filter'
+    [int]$made=$reader.MadeCount
     [ScriptNode]$node=Read-Contract $reader
     if($null -eq $node){return $null}
     if($null -eq $reader.Program){
@@ -48604,6 +48794,7 @@ function Read-Function{
                 }
                 $node.Second=New-Once $node.Third
                 $node.Third=New-Received $node.First $node.Second $node.Third
+                if($null -ne $reader.Inner){$null=Set-Within $reader $node $made}
                 return Complete-Node $reader $node
             }
         }
@@ -48634,6 +48825,7 @@ function Read-Function{
         $null=Add-Phase $node.Third 'Process' $each
         $node.Second=New-Once $node.Third
     }
+    if($null -ne $reader.Inner -and $null -ne $node.Second){$null=Set-Within $reader $node $made}
     return Complete-Node $reader $node
 }
 function Read-Contract{
@@ -84386,6 +84578,21 @@ function Test-AsksWent{
     if($node.Form -ceq 'Variable' -and $node.Name -ceq '?'){return $true}
     return (Test-Names $node.First '?') -or (Test-Names $node.Second '?') -or (Test-Names $node.Third '?') -or (Test-Names $node.Fourth '?')
 }
+function Add-MadeOnes{
+    # Define what the text has inside its functions. See Set-Within.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$text,[ScriptReader]$reader)
+    if($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
+    for([int]$i=0;$i -lt $reader.MadeCount;$i++){
+        [ScriptNode]$one=$reader.Made[$i]
+        $shell.Stay=1
+        if($one.Form -ceq 'Class'){if((Add-Class $shell $text $one) -eq 0){return 0}}
+        elseif($one.Form -ceq 'Enum'){$null=Add-Enum $shell $one}
+        else{$null=Add-Waiting $shell $text $one $false}
+    }
+    $reader.MadeCount=0
+    return 1
+}
 function Invoke-Text{
     # Everything in a complete text, in order. The answer is 0 when the text wants more lines.
     [OutputType([int])]
@@ -84412,12 +84619,14 @@ function Invoke-Text{
             continue
         }
         $reader.Missed=$false
+        [int]$made=$reader.MadeCount
         [int]$starts=$reader.From[$reader.At]
         [ScriptNode]$node=Read-Line $reader
         if($reader.Fault.Length -ne 0){break}
         if($reader.Missed){
             # It names a type that is not here, which something in front of it may bring. So it is read again when it comes to that.
             [int]$behind=$reader.At-1
+            $reader.MadeCount=$made
             $node=New-Node 'Later' $starts ($reader.From[$behind]+$reader.Size[$behind]-$starts)
         }
         $last.Next=$node;$last=$node
@@ -84433,6 +84642,7 @@ function Invoke-Text{
     # What the text defines is known only once all of it could be read.
     if($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
     if($shell.DefinitionCount -ne $defined){$shell.Stay=1}
+    if((Add-MadeOnes $shell $text $reader) -eq 0){return 1}
     [ScriptNode]$at=$first.Next
     [string]$whole=$text
     [ScriptNode]$rest=$null
@@ -84448,6 +84658,7 @@ function Invoke-Text{
             if($again.Fault.Length -ne 0){$null=Write-Fault $again.Fault $text $again.FaultAt $again.FaultSize;return 1}
             if($shell.DefinitionCount -lt $again.DefinitionCount){$shell.DefinitionCount=$again.DefinitionCount}
             $missed=$again.Missed
+            if((Add-MadeOnes $shell $text $again) -eq 0){return 1}
         }
         while($true){
         if($at.Form -ceq 'Class' -or $at.Form -ceq 'Function' -or $at.Form -ceq 'Enum'){$shell.Stay=1}
