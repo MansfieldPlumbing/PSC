@@ -282,7 +282,9 @@ class VectorKernels {
     # Down the lanes, for scores on their side: rows are keys, channels are 32 queries, one block wide. No sum crosses lanes, and the division is
     # left to the matrix step that uses the powers. r0 = scores, r1 = powers 2^(score - largest), signed, just under 16,384 = 1 (may be r0),
     # r2 = record: 0 tiles, 4 gain (float); 128 scratch     r3 = 32 int32: gain / sum of a query's powers, Q31
-    static [hashtable[]] SoftmaxDown([string]$Name){
+    # Doubles: scores in steps 2 or 4 times as large, for heads whose scores pass 64; they are doubled once the largest is taken off.
+    static [hashtable[]] SoftmaxDown([string]$Name){ return [VectorKernels]::SoftmaxDown($Name,0) }
+    static [hashtable[]] SoftmaxDown([string]$Name,[int]$Doubles){
         $k=[StepList]::new($Name); $k.Enter()
         $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',17,2,0); $k.I('asl-i',17,17,2)
         [VectorKernels]::PowerConstants($k,32767); $k.Imm(12,0x00010001L); $k.Imm(8,9); $k.Imm(10,6); $k.Imm(7,2)
@@ -295,6 +297,7 @@ class VectorKernels {
         [int[]]$each=0,3,6,9; $k.I('addi',11,0,0); $k.I('addi',15,1,0); $k.Loop(0,17,'power')
         foreach($q in $each){ $k.Load('vload',$q,11,[int](128*$q/3)) }
         foreach($q in $each){ $k.R3('vxor',$q,$q,31); $k.R3('vadd-h-sat',$q,$q,23) }
+        for([int]$n=0;$n -lt $Doubles;$n++){ foreach($q in $each){ $k.R3('vadd-h-sat',$q,$q,$q) } }
         foreach($q in $each){ $k.R3('vasr-h',$q+1,$q,8); $k.R3('vasl-h',$q+2,$q,10) }
         foreach($q in $each){ $k.R3('vxor',$q+1,$q+1,28); $k.R3('vand',$q+2,$q+2,30); $k.R3('vmin-h',$q+1,$q+1,29) }
         foreach($q in $each){ $k.R3('vmpy-h-rnd-sat',$q,$q+2,24); $k.R3('vasr-hv',$q+1,27,$q+1) }
@@ -354,6 +357,30 @@ class VectorKernels {
         foreach($n in 0..3){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,28,4+$n); $k.Look($op,10,4,27,4+$n) }
         foreach($q in 0,1){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vasr-h',2+$q,2+$q,10)
             $k.R3('vmax-h',$q,$q,26); $k.R3('vadd-h-sat',$q,$q,$q); $k.R3('vsub-h',$q,$q,2+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,1,128*$q) }
+        $k.I('addi',0,0,256); $k.I('addi',1,1,256); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
+    }
+
+    # ---- GELU for values of any size ----
+    #   gelu(x) = max(x, 0) - t (1 - Phi(t)), t = |x|. The table holds 2 (1 - Phi), not the product, so small values keep their precision.
+    # r0 = x, r1 = y in half of x's steps (may be r0), r2 = record: 0 blocks of 2,048 bytes; 4 and 8 places up and down that take |x| to 2,048 = 1; 12 the
+    # largest |x| that this may be done to; at 128 GeluScaledTable
+    static [byte[]] GeluScaledTable(){
+        $bytes=[byte[]]::new(256)                                                                  # 64 straight pieces over 0 .. 4: value and rise, Q15
+        for([int]$n=0;$n -lt 64;$n++){ [double[]]$y=foreach($a in ($n/16.0),(($n+0.5)/16.0),(($n+1)/16.0)){ $a -eq 0 ? 1.0 : 2*[VectorKernels]::GeluHump($a)/$a }
+            [int]$at=$n -lt 32 ? 4*$n : 4*($n-32)+2; [double]$mid=$y[1]-($y[0]+$y[2])/2
+            [BitConverter]::GetBytes([int16][Math]::Min(32767,[Math]::Round(32768*($y[0]+$mid/2)))).CopyTo($bytes,$at); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y[2]-$y[0]))).CopyTo($bytes,128+$at) }
+        return $bytes
+    }
+    static [hashtable[]] GeluScaled([string]$Name){
+        $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',6,2,12); $k.R2('vsplat-h',30,6); $k.Imm(6,127); $k.R2('vsplat-h',29,6); $k.Load('load',11,2,4); $k.Load('load',12,2,8)
+        $k.Load('vload',28,2,128); $k.Load('vload',27,2,256); $k.R3('vxor',26,26,26); $k.Load('load',3,2,0); $k.I('asl-i',3,3,3)
+        foreach($n in 0..3){ $k.Imm(4+$n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Loop(0,3,'two')
+        foreach($q in 0,1){ $k.Load('vload',$q,0,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',12+$q,$q); $k.R3('vmin-h',2+$q,12+$q,30); $k.R3('vasl-h',2+$q,2+$q,11); $k.R3('vasr-h',2+$q,2+$q,12)
+            $k.R3('vasr-h',4+$q,2+$q,8); $k.R3('vand',2+$q,2+$q,29); $k.R3('vasl-h',2+$q,2+$q,9) }
+        $k.R3('vshuffe-b',4,5,4)
+        foreach($n in 0..3){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,28,4+$n); $k.Look($op,10,4,27,4+$n) }
+        foreach($q in 0,1){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,12+$q)
+            $k.R3('vmax-h',$q,$q,26); $k.R3('vsub-h',2+$q,$q,2+$q); $k.R3('vadd-h-sat',$q,$q,2+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,1,128*$q) }
         $k.I('addi',0,0,256); $k.I('addi',1,1,256); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
 
