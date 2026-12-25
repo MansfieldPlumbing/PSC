@@ -73088,7 +73088,7 @@ function Read-Needs{
         try{
             [PscCliMemberOperand]$sign=[PscCliAcquisition]::Member((Get-Metadata $from),[Reflection.Metadata.Ecma335.MetadataTokens]::EntityHandle(0x06000000 -bor $row))
 
-            if($sign.Parameters.Length -gt 15){$null=Add-Missing $needs $own 'more than 15 values'}
+            if($sign.Parameters.Length -gt 16){$null=Add-Missing $needs $own 'more than 16 values'}
             $null=Add-TypeNeed $needs $own $sign.Type
             foreach($part in $sign.Parameters){$null=Add-TypeNeed $needs $own $part}
         }catch{$null=Add-Missing $needs $own (Get-NeedText $_.Exception.Message)}
