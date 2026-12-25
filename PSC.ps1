@@ -78309,11 +78309,11 @@ function Find-Library{
     while($cut -gt 0){if([int]$from.Path[$cut-1] -eq 47 -or [int]$from.Path[$cut-1] -eq 92){break};$cut=$cut-1}
     [string]$folder=Get-Part $from.Path 0 $cut
     if([ScriptLoose]::Shell.OnWindows){
-        # Beside the assembly first, then wherever Windows looks.
-        [long[]]$bytes=New-CText ($folder+$name)
-        [long]$taken=Find-PscNativeImport 0L ((Get-Place ([ScriptLoose]::Shell) $bytes)+16L)
-        if($taken -eq 0L){
-            $bytes=New-CText $name
+        # Beside the assembly first, then wherever Windows looks. Windows adds .dll itself only to a name without any point.
+        [string[]]$names=[string[]]@(($folder+$name),($folder+$name+'.dll'),$name,($name+'.dll'))
+        [long]$taken=0L
+        for([int]$i=0;$i -lt $names.Length -and $taken -eq 0L;$i++){
+            [long[]]$bytes=New-CText $names[$i]
             $taken=Find-PscNativeImport 0L ((Get-Place ([ScriptLoose]::Shell) $bytes)+16L)
         }
         $foreign.Libraries.Add($name,$taken)
