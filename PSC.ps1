@@ -67085,7 +67085,8 @@ function Test-Listed{
     # Whether this row has the text, letter for letter.
     [OutputType([bool])]
     param([Collections.Generic.List[string]]$row,[string]$text)
-    for([int]$i=0;$i -lt $row.Count;$i++){if($row[$i] -ceq $text){return $true}}
+    [string[]]$all=$row.ToArray()
+    for([int]$i=0;$i -lt $all.Length;$i++){if($all[$i] -ceq $text){return $true}}
     return $false
 }
 function Get-Told{
