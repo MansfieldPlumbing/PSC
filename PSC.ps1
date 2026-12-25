@@ -46831,7 +46831,14 @@ function Get-ShortNames{
     [OutputType([string[]])]
     param()
     [string[]]$names=Split-Line '? Where-Object % ForEach-Object cd Set-Location chdir Set-Location clc Clear-Content copy Copy-Item cpi Copy-Item del Remove-Item dir Get-ChildItem echo Write-Output epcsv Export-Csv erase Remove-Item fl Format-List foreach ForEach-Object ft Format-Table gal Get-Alias gc Get-Content gci Get-ChildItem gcm Get-Command gi Get-Item gl Get-Location gm Get-Member gps Get-Process group Group-Object gu Get-Unique gv Get-Variable iex Invoke-Expression ipcsv Import-Csv measure Measure-Object mi Move-Item move Move-Item ni New-Item nv New-Variable pwd Get-Location rd Remove-Item ren Rename-Item ri Remove-Item rni Rename-Item rvpa Resolve-Path select Select-Object set Set-Variable sl Set-Location sv Set-Variable type Get-Content where Where-Object write Write-Output tee Tee-Object sort Sort-Object sleep Start-Sleep compare Compare-Object diff Compare-Object'
-    return ,$names
+    if($null -eq [ScriptLoose]::Shell){return ,$names}
+    if(-not [ScriptLoose]::Shell.OnWindows){return ,$names}
+    # Names that are programs elsewhere belong to PowerShell on Windows.
+    [string[]]$more=Split-Line 'cat Get-Content cp Copy-Item ls Get-ChildItem mv Move-Item ps Get-Process rm Remove-Item rmdir Remove-Item'
+    [string[]]$all=[string[]]::new($names.Length+$more.Length)
+    for([int]$i=0;$i -lt $names.Length;$i++){$all[$i]=$names[$i]}
+    for([int]$i=0;$i -lt $more.Length;$i++){$all[$names.Length+$i]=$more[$i]}
+    return ,$all
 }
 function Get-StageName{
     # The whole name of a command, for its short ones.
