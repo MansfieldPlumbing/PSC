@@ -45,9 +45,11 @@ On Windows any call can stay with DirectML. The DirectX 12 rows are for replacin
 | Form | What happens | Use instead | In the kept graphs |
 |---|---|---|---:|
 | SOFTMAX with sizes N,1,1,W | refused with 0x80070057 on a Radeon Pro V340L, DirectML 1.15.4 | the same bytes as 1,1,N,W | 56 |
-| one operator gives a and b, such as SPLIT; then a sigmoid(b) | gives b sigmoid(b), without an error: on that card, on a P2000 and on Microsoft's software renderer, DirectML 1.15.4 and 1.15.6 | two SLICEs | 48 |
+| one operator gives a and b, such as SPLIT; then a sigmoid(b) | gives b sigmoid(b), without an error: on that card, on a P2000 and on Microsoft's software renderer. DirectML 1.8.2, 1.10.1 and 1.12.1 are right; 1.13.1, 1.14.2, 1.15.0, 1.15.4 and 1.15.6 are wrong | two SLICEs | 48 |
 
-**The second one is narrow.** On the software renderer it happens with a sigmoid and a product, whichever half is the gate, whichever axis, and with the driver's kernels off. It does not happen with tanh, RELU, a square root, a scaled sigmoid or GELU in the sigmoid's place, with a sum in the product's, with two SPLITs, or with a copy between. Each half read alone is right. So the graph's wiring reaches DirectML as meant, and it looks as if DirectML has a shortcut for x sigmoid(x) that checks that both come from the same operator and not from the same output. That is a conclusion from outside; nobody looked inside DirectML.
+**The second one is narrow.** On the software renderer it happens with a sigmoid and a product, whichever half is the gate, whichever axis, and with the driver's kernels off. It does not happen with tanh, RELU, a square root, a scaled sigmoid or GELU in the sigmoid's place, with a sum in the product's, with two SPLITs, or with a copy between. Each half read alone is right. So the graph's wiring reaches DirectML as meant, and it looks as if DirectML has a shortcut for x sigmoid(x) that checks that both come from the same operator and not from the same output. Its own operator for x sigmoid(x), SWISH, came with 1.13. That is a conclusion from outside, reached twice apart; nobody looked inside DirectML, and Microsoft hasn't confirmed it.
+
+**Two SLICEs are right** with every gate tried on 1.15.6: sigmoid, a scaled sigmoid, tanh, RELU, a line, a square root and GELU.
 
 ```powershell
 $map.Trouble($map.Graph('Demucs')) | Group-Object { $_.What.Form }     # which calls of a graph take such a form
