@@ -68402,6 +68402,22 @@ function Get-Environ{
     if([ScriptLoose]::Environ.ContainsKey($key)){return [ScriptLoose]::Environ[$key]}
     return $null
 }
+function Get-MemoryFacts{
+    # How many bytes of memory this machine has, and how many of them are free or can be had at once.
+    [OutputType([long[]])]
+    param([ScriptShell]$shell)
+    if($shell.OnWindows){
+        [ScriptForeign]$foreign=Open-Foreign $shell
+        # GlobalMemoryStatusEx fills in 64 bytes, and wants to read their number in the first place.
+        [long[]]$words=[long[]]::new(9)
+        $words[0]=64L
+        $null=Invoke-Asked $foreign.Calling (Find-WindowsCode 'kernel32.dll' 'GlobalMemoryStatusEx') ((Get-Place $shell $words)+16L) 0L 0L 0L 0L 0L
+        return ,([long[]]@($words[1],$words[2]))
+    }
+    # Linux writes them as text, in kilobytes.
+    [byte[]]$facts=[IO.File]::ReadAllBytes('/proc/meminfo')
+    return ,([long[]]@((1024L*(Read-Fact $facts 'MemTotal:')),(1024L*(Read-Fact $facts 'MemAvailable:'))))
+}
 function Read-Fact{
     # The number behind this word in a file of Linux, or 0.
     [OutputType([long])]
@@ -71932,11 +71948,11 @@ function Invoke-ObjectWork{
         return $keeper
     }
     if($name -ceq 'memoryinfo'){
-        # How much memory this machine has, how much of it is taken, and how much of that is ours. Linux counts in kilobytes.
+        # How much memory this machine has, how much of it is taken, and how much of that is ours.
         [ScriptTypeReference]$info=Get-ThingType $shell $left.Place
-        [byte[]]$facts=[IO.File]::ReadAllBytes('/proc/meminfo')
-        [long]$installed=1024L*(Read-Fact $facts 'MemTotal:')
-        [long]$usable=1024L*(Read-Fact $facts 'MemAvailable:')
+        [long[]]$memory=Get-MemoryFacts $shell
+        [long]$installed=$memory[0]
+        [long]$usable=$memory[1]
         $null=Set-Standing $shell $info $left.Place '_totalAvailableMemoryBytes' $installed
         $null=Set-Standing $shell $info $left.Place '_highMemoryLoadThresholdBytes' ($installed-($installed -shr 3))
         $null=Set-Standing $shell $info $left.Place '_memoryLoadBytes' ($installed-$usable)
