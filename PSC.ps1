@@ -77684,6 +77684,83 @@ function Test-Curve{
     if(-not $scope.Class.From.Core -or ($scope.Class.Definition.Name -cne 'System.Math' -and $scope.Class.Definition.Name -cne 'System.MathF')){return $false}
     return $method.Name -cin 'Sin','Cos','Tan','Asin','Acos','Atan','Atan2','Sinh','Cosh','Tanh','Asinh','Acosh','Atanh','Exp','Log','Log2','Log10','Pow','Cbrt','SinCos','FusedMultiplyAdd'
 }
+function Get-ForeignWays{
+    # Which way each value goes to C: up to 5 in a register, from 16 on in one for numbers with a point, and from 32 on the stack. The
+    # last one says how many go there.
+    [OutputType([int[]])]
+    param([ScriptDraft]$draft,[ScriptNode]$node,[string]$name,[ScriptTypeReference[]]$types,[int]$count)
+    [int[]]$ways=[int[]]::new($count+1)
+    [int]$plain=0
+    [int]$points=0
+    [int]$rest=0
+    for([int]$i=0;$i -lt $count;$i++){
+        [ScriptTypeReference]$type=Get-Under $types[$i]
+        if((Test-Reference $type) -or (Test-Struct $type)){$null=Set-DraftFault $draft $node ('it hands '+$name+' an object, which .NET would turn into something first')}
+        [bool]$point=(Test-Type $type ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64))
+        if($draft.Shell.OnWindows){
+            # Its place alone says where it goes there.
+            $ways[$i]=$i
+            if($point){$ways[$i]=16+$i}
+            if($i -gt 3){$ways[$i]=32+$rest;$rest++}
+        }
+        elseif($point -and $points -lt 8){$ways[$i]=16+$points;$points++}
+        elseif(-not $point -and $plain -lt 6){$ways[$i]=$plain;$plain++}
+        else{$ways[$i]=32+$rest;$rest++}
+    }
+    if($rest -gt 30){$null=Set-DraftFault $draft $node 'it hands over too many values'}
+    $ways[$count]=$rest
+    return $ways
+}
+function Add-ForeignHand{
+    # Call a function of C and leave what it gives in rax. The values are variables of the method, or stand at a base of the frame. So
+    # does the address, behind them, when it is not known yet.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[int[]]$ways,[int]$base,[long]$code,[int]$way,[ScriptTypeReference]$gives)
+    [int]$count=$ways.Length-1
+    [int]$rest=$ways[$count]
+    if($rest -gt $draft.Out){$draft.Out=$rest}
+    for([int]$i=0;$i -lt $count;$i++){
+        if($ways[$i] -lt 32){continue}
+        if($base -lt 0){$null=Add-Variable $draft 'load64-stack' 0 $i}else{$null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$i)}
+        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*($ways[$i]-32))) 0 0
+    }
+    [int[]]$registers=[int[]]@(7,6,2,1,8,9)
+    if($draft.Shell.OnWindows){$registers=[int[]]@(1,2,8,9,0,0)}
+    for([int]$i=0;$i -lt $count;$i++){
+        if($ways[$i] -ge 32){continue}
+        [int]$register=0
+        if($ways[$i] -lt 16){$register=$registers[$ways[$i]]}
+        if($base -lt 0){$null=Add-Variable $draft 'load64-stack' $register $i}else{$null=Add-Step $draft 'load64-stack' $register $register 0L 2 ($base+$i)}
+        if($ways[$i] -ge 16){$null=Add-Step $draft 'movq-to-sd' ($ways[$i]-16) 0 0L 0 0}
+    }
+    $null=Add-Step $draft 'mov64' 10 4 0L 0 0
+    if($code -ne 0L){$null=Add-Constant $draft 0 $code}
+    else{
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$count)
+        # Without the bit of Add-CilEntry.
+        $null=Add-Step $draft 'movimm64s' 11 0 (-2L) 0 0
+        $null=Add-Step $draft 'and64' 0 11 0L 0 0
+    }
+    $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft $way 0)
+    [ScriptTypeReferenceKind]$kind=$gives.Kind
+    if($kind -eq [ScriptTypeReferenceKind]::NoValue){$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
+    elseif($kind -eq [ScriptTypeReferenceKind]::I32){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
+    elseif($kind -eq [ScriptTypeReferenceKind]::U32){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
+    elseif($kind -eq [ScriptTypeReferenceKind]::U8 -or $kind -eq [ScriptTypeReferenceKind]::Bool){$null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0}
+    elseif($kind -eq [ScriptTypeReferenceKind]::U16 -or $kind -eq [ScriptTypeReferenceKind]::Char){$null=Add-Step $draft 'movzx-eax-ax' 0 0 0L 0 0}
+    elseif($kind -eq [ScriptTypeReferenceKind]::I8 -or $kind -eq [ScriptTypeReferenceKind]::I16){
+        [long]$by=48L
+        if($kind -eq [ScriptTypeReferenceKind]::I8){$by=56L}
+        $null=Add-Constant $draft 1 $by
+        $null=Add-Step $draft 'shl64-cl' 0 0 0L 0 0
+        $null=Add-Step $draft 'sar64-cl' 0 0 0L 0 0
+    }
+    elseif($kind -eq [ScriptTypeReferenceKind]::F64 -or $kind -eq [ScriptTypeReferenceKind]::F32){
+        $null=Add-Step $draft 'movq-from-sd' 0 0 0L 0 0
+        if($kind -eq [ScriptTypeReferenceKind]::F32){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
+    }
+    return 1
+}
 function Add-ForeignBody{
     # A method whose code stands in a library of the system. Numbers and addresses go over as they are, six in registers and eight
     # of the ones with a point, and the rest on the stack. Anything else .NET would turn into something first, and is refused here.
@@ -77693,6 +77770,7 @@ function Add-ForeignBody{
     [Reflection.Metadata.MetadataReader]$metadata=Get-Metadata $scope.Class.From
     [string]$name=''
     [string]$library='libm.so.6'
+    if($shell.OnWindows){$library='ucrtbase.dll'}
     if(($method.Attributes -band [Reflection.MethodAttributes]::PinvokeImpl) -eq 0){
         [char[]]$small=[char[]]::new($method.Name.Length)
         for([int]$k=0;$k -lt $small.Length;$k++){$small[$k]=[char]([int]$method.Name[$k] -bor 32)}
@@ -77707,23 +77785,12 @@ function Add-ForeignBody{
     }
     if($library -ceq 'QCall'){$null=Set-DraftFault $draft $node ('it asks CoreCLR itself for '+$name);return 0}
     [int]$count=$draft.ParameterCount
-    # Which way each one goes: up to 5 in a register, from 16 on in one for numbers with a point, and from 32 on the stack.
-    [int[]]$ways=[int[]]::new($count)
-    [int]$plain=0
-    [int]$points=0
-    [int]$rest=0
-    for([int]$i=0;$i -lt $count;$i++){
-        [ScriptTypeReference]$type=Get-Under $draft.Types[$i]
-        if((Test-Reference $type) -or (Test-Struct $type)){$null=Set-DraftFault $draft $node ('it hands '+$name+' an object, which .NET would turn into something first');return 0}
-        [bool]$point=(Test-Type $type ([ScriptTypeReferenceKind]::F32)) -or (Test-Type $type ([ScriptTypeReferenceKind]::F64))
-        if($point -and $points -lt 8){$ways[$i]=16+$points;$points++}
-        elseif(-not $point -and $plain -lt 6){$ways[$i]=$plain;$plain++}
-        else{$ways[$i]=32+$rest;$rest++}
-    }
+    [int[]]$ways=Get-ForeignWays $draft $node $name $draft.Types $count
+    if($draft.Fault.Length -ne 0){return 0}
     [ScriptTypeReference]$gives=Get-Under $draft.Return
     [bool]$none=Test-Type $gives ([ScriptTypeReferenceKind]::NoValue)
     if(-not $none -and ((Test-Reference $gives) -or (Test-Struct $gives) -or $draft.Own.Fills)){$null=Set-DraftFault $draft $node ($name+' gives back an object, which .NET would make first');return 0}
-    if($rest -gt 30){$null=Set-DraftFault $draft $node 'it hands over too many values';return 0}
+
     [ScriptForeign]$foreign=Open-Foreign $shell
     if($foreign.Fault.Length -ne 0){$null=Set-DraftFault $draft $node $foreign.Fault;return 0}
     [long]$holder=Find-Library $scope.Class.From $library
@@ -77743,40 +77810,7 @@ function Add-ForeignBody{
     }
     else{$code=Invoke-Asked $foreign.Calling $foreign.Find $holder ($at+16L) 0L 0L 0L 0L}
     if($code -eq 0L){$null=Set-DraftFault $draft $node ($library+' has no '+$name);return 0}
-    if($rest -gt $draft.Out){$draft.Out=$rest}
-    for([int]$i=0;$i -lt $count;$i++){
-        if($ways[$i] -lt 32){continue}
-        $null=Add-Variable $draft 'load64-stack' 0 $i
-        $null=Add-Step $draft 'store64-stack' 0 0 ([long](8*($ways[$i]-32))) 0 0
-    }
-    [int[]]$registers=[int[]]@(7,6,2,1,8,9)
-    for([int]$i=0;$i -lt $count;$i++){
-        if($ways[$i] -lt 16){$null=Add-Variable $draft 'load64-stack' $registers[$ways[$i]] $i}
-        elseif($ways[$i] -lt 32){
-            $null=Add-Variable $draft 'load64-stack' 0 $i
-            $null=Add-Step $draft 'movq-to-sd' ($ways[$i]-16) 0 0L 0 0
-        }
-    }
-    $null=Add-Step $draft 'mov64' 10 4 0L 0 0
-    $null=Add-Constant $draft 0 $code
-    $null=Add-Step $draft 'call-rel' 0 0 0L 8 (Get-Service $draft (Get-Crossing $shell $scope.Class.From $method.MetadataToken (($rest+1) -shr 1)) 0)
-    [ScriptTypeReferenceKind]$kind=$gives.Kind
-    if($kind -eq [ScriptTypeReferenceKind]::NoValue){$null=Add-Step $draft 'xor32' 0 0 0L 0 0}
-    elseif($kind -eq [ScriptTypeReferenceKind]::I32){$null=Add-Step $draft 'movsxd' 0 0 0L 0 0}
-    elseif($kind -eq [ScriptTypeReferenceKind]::U32){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
-    elseif($kind -eq [ScriptTypeReferenceKind]::U8 -or $kind -eq [ScriptTypeReferenceKind]::Bool){$null=Add-Step $draft 'movzx-eax-al' 0 0 0L 0 0}
-    elseif($kind -eq [ScriptTypeReferenceKind]::U16 -or $kind -eq [ScriptTypeReferenceKind]::Char){$null=Add-Step $draft 'movzx-eax-ax' 0 0 0L 0 0}
-    elseif($kind -eq [ScriptTypeReferenceKind]::I8 -or $kind -eq [ScriptTypeReferenceKind]::I16){
-        [long]$by=48L
-        if($kind -eq [ScriptTypeReferenceKind]::I8){$by=56L}
-        $null=Add-Constant $draft 1 $by
-        $null=Add-Step $draft 'shl64-cl' 0 0 0L 0 0
-        $null=Add-Step $draft 'sar64-cl' 0 0 0L 0 0
-    }
-    elseif($kind -eq [ScriptTypeReferenceKind]::F64 -or $kind -eq [ScriptTypeReferenceKind]::F32){
-        $null=Add-Step $draft 'movq-from-sd' 0 0 0L 0 0
-        if($kind -eq [ScriptTypeReferenceKind]::F32){$null=Add-Step $draft 'mov32' 0 0 0L 0 0}
-    }
+    $null=Add-ForeignHand $draft $ways (-1) $code (Get-Crossing $shell $scope.Class.From $method.MetadataToken (($ways[$count]+1) -shr 1)) $gives
     return Add-Leaving $draft
 }
 function Add-Cil{
@@ -80626,6 +80660,7 @@ function Add-CilHand{
     [int]$count=$shape.Parameters.Length
     [int]$own=0
     if($shape.CallingConvention.IsInstance){$own=1}
+    [bool]$foreign=([int]$shape.CallingConvention.RawValue -band 15) -ne 0
     if($stack.Count -lt $count+$own+1){$null=Set-DraftFault $draft $node 'it takes more values than it has';return 0}
     [int]$base=$stack.Base+$stack.Count-1-$count-$own
     for([int]$i=0;$i -lt $count;$i++){
@@ -80634,6 +80669,22 @@ function Add-CilHand{
         $null=Add-Step $draft 'store64-stack' 0 0 0L 2 ($base+$own+$i)
     }
     $draft.Depth=$stack.Base+$stack.Count
+    if($foreign){
+        # A function of C, or a door that this one opened for C. See Get-DoorPiece.
+        [ScriptTypeReference[]]$types=[ScriptTypeReference[]]::new($count)
+        for([int]$i=0;$i -lt $count;$i++){$types[$i]=Get-AcquiredType $scope $shape.Parameters[$i]}
+        [int[]]$ways=Get-ForeignWays $draft $node 'C' $types $count
+        if($draft.Fault.Length -ne 0){return 0}
+        [ScriptForeign]$open=Open-Foreign $draft.Shell
+        if($open.Fault.Length -ne 0){$null=Set-DraftFault $draft $node $open.Fault;return 0}
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 ($base+$count)
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 (Add-Exit $draft 12 $node)
+        $null=Add-ForeignHand $draft $ways $base 0L ([ScriptLoose]::Threads.Ways[($ways[$count]+1) -shr 1]) (Get-Under $return)
+        $stack.Count=$base-$stack.Base
+        if(Test-Type $return ([ScriptTypeReferenceKind]::NoValue)){return 1}
+        return Add-Value $draft $node $stack $return
+    }
     [bool]$fills=Test-Struct $return
     [int]$many=$count+$own
     [int]$code=$base+$many
