@@ -48,8 +48,8 @@ class DmlClause {
 # One call of a group. In says where its inputs come from: "s2" the group's second call, "s2.1" that call's second output, "i1.0" whatever feeds the first call's first input.
 class DmlSlot { [string]$Pattern; [int]$Slot; [int]$Op; [string]$In; [string]$When; [string]$Leaves; hidden [DmlClause[]]$Clauses }
 class DmlLowering { [string]$Lowering; [string]$Family; [string]$Takes; [int]$Rank; [string]$When; [string]$Memory; [string]$Note; hidden [DmlClause[]]$Clauses; hidden [int]$Op=-1 }
-# What a real card did with a form of a call. Sure says whether that repeats. Takes is one operator, a group from patterns.csv, or graph for whole graphs.
-class DmlMeasured { [string]$Form; [string]$Takes; [string]$When; [string]$Result; [string]$Instead; [string]$Sure; [string]$Card; [string]$DirectML; [string]$Day; [string]$From; hidden [DmlClause[]]$Clauses; hidden [int]$Op=-1 }
+# What DirectML did with a form of a call. Sure is measured, or unconfirmed until it repeats. Takes is one operator, a group from patterns.csv, or graph for whole graphs.
+class DmlMeasured { [string]$Form; [string]$Takes; [string]$When; [string]$Result; [string]$Instead; [string]$Sure; [string]$Where; [string]$DirectML; [string]$Day; [string]$From; hidden [DmlClause[]]$Clauses; hidden [int]$Op=-1 }
 class DmlTrouble { [DmlMeasured]$What; [string]$Graph; [DmlCall[]]$Calls; [string] ToString(){ return "$($this.Graph) $($this.Calls.Node -join ','), $($this.What.Sure): $($this.What.Result)" } }
 class DmlStep { [string]$Lowering; [int]$Step; [string]$Kernel; [string]$When; [string]$Does; hidden [DmlClause[]]$Clauses }
 
@@ -253,7 +253,7 @@ class DmlMap {
         }
         return $graphs
     }
-    # The calls of a graph that take a form which a real card refused or got wrong. measured.csv says on which card and with which DirectML.
+    # The calls of a graph that take a form which DirectML refused or got wrong. measured.csv says where, and which DirectML.
     [DmlTrouble[]] Trouble([DmlCall[]]$Calls){
         $all=[Collections.Generic.List[DmlTrouble]]::new()
         foreach($nodes in $this.ByGraph($Calls,$this.Target('directx12')).Values){ foreach($what in $this.Measured){

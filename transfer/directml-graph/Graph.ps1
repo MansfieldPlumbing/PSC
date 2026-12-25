@@ -243,7 +243,8 @@ class DmlGraph {
     # left out. Settings go by the names in DirectML's description; counts are worked out; an optional one may be missing, another may not.
     [DmlTensorRef[]] Call([string] $name, [DmlTensorRef[]] $inputs, [uint[][]] $outSizes, [hashtable] $settings) { return $this.Call($name, $inputs, $outSizes, $settings, $inputs[0].Spec.DataType) }
     [DmlTensorRef[]] Call([string] $name, [DmlTensorRef[]] $inputs, [uint[][]] $outSizes, [hashtable] $settings, [uint] $outType) {
-        $operator = $this.Map.Named($name); $fields = $this.Map.Fields[$operator.Op]; $a = $this.Ctx.Arena; $d = $a.Alloc([Math]::Max(8, $operator.Bytes))
+        $operator = $this.Map.Named($name); $fields = $null; if (-not $this.Map.Fields.TryGetValue($operator.Op, [ref]$fields)) { throw [NotSupportedException]::new("The map knows $name but not its fields.") }
+        $a = $this.Ctx.Arena; $d = $a.Alloc([Math]::Max(8, $operator.Bytes))
         $outs = [DmlTensorSpec[]]::new($outSizes.Length); for ($k = 0; $k -lt $outs.Length; $k++) { $outs[$k] = [DmlGraph]::MakeSpec($outType, [uint]0, $outSizes[$k], $null) }
         $counts = [System.Collections.Generic.Dictionary[string, int]]::new(); $given = [System.Collections.Generic.HashSet[string]]::new([string[]]@($settings.Keys)); $in = 0; $out = 0
         foreach ($f in $fields) {
@@ -319,9 +320,11 @@ class DmlGraph {
         $sizes = [uint[]]$x.Spec.Sizes.Clone(); $sizes[$axis] = $size; $at = [uint[]]::new($sizes.Length); $at[$axis] = $from; $step = [uint[]]::new($sizes.Length); [Array]::Fill($step, [uint]1)
         return $this.Call('SLICE', [DmlTensorRef[]]@($x), [uint[][]]@(, $sizes), @{ Offsets = $at; Sizes = $sizes; Strides = $step })[0]
     }
+    # Equal parts, each cut out by a SLICE of its own. DirectML's SPLIT is there through Call; CheckGates says when it can't be used.
     [DmlTensorRef[]] Split([DmlTensorRef] $x, [int] $count, [uint] $axis) {
-        $part = [uint[]]$x.Spec.Sizes.Clone(); $part[$axis] = [uint]($part[$axis] / $count); $all = [uint[][]]::new($count); for ($i = 0; $i -lt $count; $i++) { $all[$i] = $part }
-        return $this.Call('SPLIT', [DmlTensorRef[]]@($x), $all, @{ Axis = $axis })
+        $size = $x.Spec.Sizes[$axis]; if ($size % $count) { throw $this.Where("$size doesn't divide into $count parts.") }; [uint] $part = $size / $count
+        $all = [DmlTensorRef[]]::new($count); for ($i = 0; $i -lt $count; $i++) { $all[$i] = $this.Slice($x, $axis, $i * $part, $part) }
+        return $all
     }
     [DmlTensorRef] Join([DmlTensorRef[]] $tensors, [uint] $axis) {
         $sizes = [uint[]]$tensors[0].Spec.Sizes.Clone(); $sizes[$axis] = 0; foreach ($one in $tensors) { $sizes[$axis] += $one.Spec.Sizes[$axis] }
@@ -405,6 +408,22 @@ class DmlGraph {
         $ctxMerged = $this.Permute($ctx4, [uint[]]@(1, $qLen, [uint]$heads, $headDim), [uint[]]@(($qLen * $qDim), $headDim, ($qLen * $headDim), 1))
         $ctxFlat = $this.View($ctxMerged, [uint[]]@(1, 1, $qLen, [uint]$qDim))
         return $this.Linear($ctxFlat, "$prefix.out_proj.weight", $(if ($outBias) { "$prefix.out_proj.bias" } else { $null }), [uint]$qDim, [uint]$qDim)
+    }
+
+    # DirectML gives b * sigmoid(b) for a * sigmoid(b) when a and b are two outputs of one operator, such as the halves of a SPLIT, and says
+    # nothing. It happens with SIGMOID and MULTIPLY alone, so it looks like its shortcut for x * sigmoid(x), taken because the operator is the
+    # same and without looking at which output. Seen with DirectML 1.15.4 and 1.15.6, on two cards and on the software renderer.
+    [void] CheckGates() {
+        foreach ($n in $this.Nodes) {
+            if ($n.OpType -ne 24) { continue }                                       # ELEMENT_WISE_MULTIPLY
+            foreach ($pair in (0, 1), (1, 0)) {
+                $a = $n.Inputs[$pair[0]]; $s = $n.Inputs[$pair[1]]; if ($a.ProducerNodeIndex -lt 0 -or $s.ProducerNodeIndex -lt 0) { continue }
+                $gate = $this.Nodes[$s.ProducerNodeIndex]; if ($gate.OpType -ne 47) { continue }; $b = $gate.Inputs[0]      # ACTIVATION_SIGMOID
+                if ($b.ProducerNodeIndex -eq $a.ProducerNodeIndex -and $b.ProducerOutputIndex -ne $a.ProducerOutputIndex) {
+                    throw [NotSupportedException]::new("Operator $($n.Index)$($n.Label ? " in $($n.Label)" : '') multiplies one output of operator $($a.ProducerNodeIndex) by the sigmoid of another. DirectML mixes the two up. Cut each part out with Slice, or use Split.")
+                }
+            }
+        }
     }
 
     [DmlBindingProps] QueryBindingProperties([IntPtr] $dispatchable) {
@@ -503,7 +522,10 @@ class DmlGraph {
         return $graphDesc
     }
 
+    [bool] $AllowGates = $false     # true leaves CheckGates out, to see whether a DirectML still has the fault
+
     [CompiledDmlGraph] Compile([System.Collections.Generic.Dictionary[string, byte[]]] $weights) {
+        if (-not $this.AllowGates) { $this.CheckGates() }
         $arena = $this.Ctx.Arena
         $dml = $this.Ctx.DmlDevice1
         $ops = [IntPtr[]]::new($this.Nodes.Count)

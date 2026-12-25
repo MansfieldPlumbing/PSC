@@ -35,6 +35,11 @@ Test-That ("$($g.Nodes[0].Slots)" -eq '0' -and "$($g.Nodes[3].Slots)" -eq '0 2')
 foreach($bad in @{ N='SLICE'; S=@{ Offsets=0,0; Sizes=1,1 }; W='needs Strides' },@{ N='ACTIVATION_RELU'; S=@{ Alpha=1 }; W='has no Alpha' },@{ N='RELU'; S=@{}; W='no operator' }){
     [string]$said=''; try{ $null=$g.Call($bad.N,[DmlTensorRef[]]@($x),[uint[][]]@(,[uint[]]@(1,8,4,4)),$bad.S) }catch{ $said=$_.Exception.Message }; Test-That $said.Contains($bad.W) "refused: $said"
 }
+$halves=[uint[][]]@([uint[]]@(1,4,4,4),[uint[]]@(1,4,4,4)); [string]$said=''
+$g=[DmlGraph]::new($paper,$map); $two=$g.Call('SPLIT',[DmlTensorRef[]]@($g.Input('x',(1,8,4,4),1)),$halves,@{ Axis=1 }); $null=$g.Mul($g.Sigmoid($two[1]),$two[0]); try{ $g.CheckGates() }catch{ $said=$_.Exception.Message }
+Test-That $said.Contains('mixes the two up') "refused: $said"
+$g=[DmlGraph]::new($paper,$map); $x=$g.Input('x',(1,8,4,4),1); $two=$g.Split($x,2,1); $null=$g.Mul($two[0],$g.Sigmoid($two[1])); $null=$g.Silu($two[0]); $two=$g.Call('SPLIT',[DmlTensorRef[]]@($x),$halves,@{ Axis=1 }); $null=$g.Mul($two[0],$g.Tanh($two[1])); $g.CheckGates()
+Test-That $true 'not refused: the same gate by Split, x times its own sigmoid, and SPLIT with tanh'
 $paper.Arena.Dispose()
 if($script:wrong){ throw "$($script:wrong) checks of the descriptions failed." }
 
@@ -74,7 +79,7 @@ function Get-Convolution([Block]$X,[Block]$W,[Block]$B,[int[]]$Stride,[int[]]$Di
 $x=[Block]::Random((1,8,6,10),1); $y=[Block]::Random((1,8,6,10),2); $gain=[Block]::Random((1,8,1,1),3); $shift=[Block]::Random((1,8,1,1),4); $rows=[Block]::Random((1,4,7,16),5); $keys=[Block]::Random((1,4,9,16),6)
 $line=[Block]::Random((1,1,1,10),7); $lineShift=[Block]::Random((1,1,1,10),8); $flat=[Block]::Random((1,1,12,32),9); $dense=[Block]::Random((1,1,20,32),10); $denseShift=[Block]::Random((1,1,1,20),11); $table=[Block]::Random((1,1,30,16),12)
 $tap3=[Block]::Random((5,8,3,3),13); $bias5=[Block]::Random((1,5,1,1),14); $tapUneven=[Block]::Random((5,8,1,4),15); $tapBack=[Block]::Random((8,5,4,2),16)
-$pick=17,0,29,4,4
+$pick=17,0,29,4,4; $halfSizes=[uint[][]]@([uint[]]@(1,4,6,10),[uint[]]@(1,4,6,10))
 $cases=[ordered]@{
     'Add'               = @{ G={ $g.Add($a.x,$a.y) }; W=[Block]::Of($x.Size,{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)]+$y.V[$y.At($n,$c,$h,$w)] }) }
     'Add, repeated'     = @{ G={ $g.Add($a.x,$g.Weight('shift',(1,8,1,1),$type)) }; W=[Block]::Of($x.Size,{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)]+$shift.V[$c] }) }
@@ -90,10 +95,10 @@ $cases=[ordered]@{
     'Gelu'              = @{ G={ $g.Gelu($a.x) }; W=[Block]::Of($x.Size,{ param($n,$c,$h,$w) [double]$v=$x.V[$x.At($n,$c,$h,$w)]; $v*(1+(Get-Erf ($v/[Math]::Sqrt(2))))/2 }) }
     'Transpose'         = @{ G={ $g.Transpose($a.x,(0,2,3,1)) }; W=[Block]::Of((1,6,10,8),{ param($n,$c,$h,$w) $x.V[$x.At($n,$w,$c,$h)] }) }
     'Slice'             = @{ G={ $g.Slice($a.x,2,1,4) }; W=[Block]::Of((1,8,4,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,($h+1),$w)] }) }
-    'Split, first'      = @{ G={ $g.Split($a.x,2,1)[0] }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)] }) }
-    'Split, second'     = @{ G={ $g.Split($a.x,2,1)[1] }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,($c+4),$h,$w)] }) }
+    'SPLIT, first'      = @{ G={ $g.Call('SPLIT',[DmlTensorRef[]]@($a.x),$halfSizes,@{ Axis=1 })[0] }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)] }) }
+    'SPLIT, second'     = @{ G={ $g.Call('SPLIT',[DmlTensorRef[]]@($a.x),$halfSizes,@{ Axis=1 })[1] }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,($c+4),$h,$w)] }) }
     'Gate by Split'     = @{ G={ $two=$g.Split($a.x,2,1); $g.Mul($two[0],$g.Sigmoid($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)]*(Get-Sigmoid $x.V[$x.At($n,($c+4),$h,$w)]) }) }
-    'Gate by Slice'     = @{ G={ $g.Mul($g.Slice($a.x,1,0,4),$g.Sigmoid($g.Slice($a.x,1,4,4))) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) $x.V[$x.At($n,$c,$h,$w)]*(Get-Sigmoid $x.V[$x.At($n,($c+4),$h,$w)]) }) }
+    'SPLIT with GELU'   = @{ G={ $two=$g.Call('SPLIT',[DmlTensorRef[]]@($a.x),$halfSizes,@{ Axis=1 }); $g.Mul($two[0],$g.Gelu($two[1])) }; W=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) [double]$v=$x.V[$x.At($n,($c+4),$h,$w)]; $x.V[$x.At($n,$c,$h,$w)]*$v*(1+(Get-Erf ($v/[Math]::Sqrt(2))))/2 }) }
     'Join'              = @{ G={ $g.Join([DmlTensorRef[]]@($a.x,$a.y),1) }; W=[Block]::Of((1,16,6,10),{ param($n,$c,$h,$w) $c -lt 8 ? $x.V[$x.At($n,$c,$h,$w)] : $y.V[$y.At($n,($c-8),$h,$w)] }) }
     'Pad, zeros'        = @{ G={ $g.Pad($a.x,3,2,1,0) }; W=[Block]::Of((1,8,6,13),{ param($n,$c,$h,$w) $w -ge 2 -and $w -lt 12 ? $x.V[$x.At($n,$c,$h,($w-2))] : 0 }) }
     'Pad, mirrored'     = @{ G={ $g.Pad($a.x,3,3,2,2) }; W=[Block]::Of((1,8,6,15),{ param($n,$c,$h,$w) [int]$at=[Math]::Abs($w-3); if($at -gt 9){ $at=18-$at }; $x.V[$x.At($n,$c,$h,$at)] }) }
@@ -135,5 +140,10 @@ foreach($type in 1,2){ foreach($flags in $type -eq 1 ? (0,2) : (1,3)){
     foreach($name in $cases.Keys){ [double]$off=Get-Off $run.ReadOutput($k++) $cases[$name].W; if(!($off -le $most)){ $far.Add("$name off by $($off.ToString('P3'))") } }; $run.Dispose()
     foreach($one in $far){ "     $one" }; Test-That ($far.Count -eq 0) "$how`: $($cases.Count-$far.Count) of $($cases.Count) in one graph of $($g.Nodes.Count) operators"
 } }
+# The fault itself, which CheckGates keeps out. This only says what this DirectML does.
+$type=1; $flags=0; $g=New-Graph; $g.AllowGates=$true; $two=$g.Call('SPLIT',[DmlTensorRef[]]@($g.Input('x',(1,8,6,10),1)),$halfSizes,@{ Axis=1 }); $g.Outputs.Add($g.Mul($two[0],$g.Sigmoid($two[1])))
+$feed=[Collections.Generic.Dictionary[string,byte[]]]::new(); $feed['x']=$x.Bytes(1); $run=$g.Compile($weights); $run.Run($feed); $got=$run.ReadOutput(0); $run.Dispose()
+$mixed=[Block]::Of((1,4,6,10),{ param($n,$c,$h,$w) [double]$v=$x.V[$x.At($n,($c+4),$h,$w)]; $v*(Get-Sigmoid $v) })
+"NOTE One SPLIT, then a times sigmoid(b): this DirectML gives $((Get-Off $got $cases['Gate by Split'].W) -lt 0.00002 ? 'the right answer' : (Get-Off $got $mixed) -lt 0.00002 ? 'b times sigmoid(b)' : 'something else')"
 $ctx.Dispose()
 if($script:wrong){ throw "$($script:wrong) checks failed." }

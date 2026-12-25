@@ -38,20 +38,19 @@ One kernel is left to write for Hexagon: `cpu-gather`, which picks the rows of S
 
 On Windows any call can stay with DirectML. The DirectX 12 rows are for replacing it where a shader of our own is faster. A graphics driver may also have kernels of its own, called meta commands, that DirectML uses by itself. They are not in the tables, because which ones exist has to be asked on each card.
 
-## What a real card did
+## What DirectML really did
 
-`measured.csv` keeps what a card did with a form of a call, with the card and DirectML's version. So far that is one card, a Radeon Pro V340L (Vega 10) with DirectML 1.15.4, run by the owner on December 24, 2026.
+`measured.csv` keeps the forms of a call that DirectML refused or got wrong, where, and with which version.
 
-| Form | What happened | Use instead | How sure | In the kept graphs |
-|---|---|---|---|---:|
-| SOFTMAX with sizes N,1,1,W | refused with 0x80070057 | the same bytes as 1,1,N,W | measured | 56 |
-| SPLIT, then a sigmoid(b) | gave b sigmoid(b), without an error | two SLICEs | **unconfirmed** | 48 |
-| many calls in one graph | NaN | | **unconfirmed** | |
+| Form | What happens | Use instead | In the kept graphs |
+|---|---|---|---:|
+| SOFTMAX with sizes N,1,1,W | refused with 0x80070057 on a Radeon Pro V340L, DirectML 1.15.4 | the same bytes as 1,1,N,W | 56 |
+| one operator gives a and b, such as SPLIT; then a sigmoid(b) | gives b sigmoid(b), without an error: on that card, on a P2000 and on Microsoft's software renderer, DirectML 1.15.4 and 1.15.6 | two SLICEs | 48 |
 
-**The card was unsteady that day.** Under a power table of the owner's own it gave different answers to the same work whenever there was no pause between pieces, and right ones, the same to the last bit, at about 300 MHz. So its wrong answers say nothing about DirectML until they repeat on the original table. A refusal is different: no sums were done.
+**The second one is narrow.** On the software renderer it happens with a sigmoid and a product, whichever half is the gate, whichever axis, and with the driver's kernels off. It does not happen with tanh, RELU, a square root, a scaled sigmoid or GELU in the sigmoid's place, with a sum in the product's, with two SPLITs, or with a copy between. Each half read alone is right. So the graph's wiring reaches DirectML as meant, and it looks as if DirectML has a shortcut for x sigmoid(x) that checks that both come from the same operator and not from the same output. That is a conclusion from outside; nobody looked inside DirectML.
 
 ```powershell
-$map.Trouble($map.Graph('Demucs')) | Group-Object { $_.What.Form }, { $_.What.Sure }     # which calls of a graph take such a form
+$map.Trouble($map.Graph('Demucs')) | Group-Object { $_.What.Form }     # which calls of a graph take such a form
 ```
 
 `Trouble` also takes a graph that a program has just described, through `Read`. The kept graphs are recordings from before this was known, so they still have the old forms.
@@ -67,7 +66,7 @@ $map.Trouble($map.Graph('Demucs')) | Group-Object { $_.What.Form }, { $_.What.Su
 | `kernels.csv` | a kernel on a target: where it is, what it needs, what its status rests on | `Kernel`, `Target` |
 | `targets.csv` | a chip and the road to it | `Target`, `Family` |
 | `graphs/*.csv` | one call of a kept model: shapes, strides, settings and where its inputs come from | `Op` |
-| `measured.csv` | a form of a call that a real card refused or got wrong, what to write instead, and how sure that is | `Takes` |
+| `measured.csv` | a form of a call that DirectML refused or got wrong, and what to write instead | `Takes` |
 | `formats.csv`, `layouts.csv`, `traps.csv`, `sources.csv` | for people: weight formats, tensor orders, 17 places where a word-for-word swap goes wrong, sources and licences | |
 
 When a kernel is finished, change its `Status` in `kernels.csv`; every count follows. A target's row in `kernels.csv` names the target or its whole family.

@@ -24,7 +24,7 @@ $run = $g.Compile($weights); $run.Run($feed)
 $run.Dispose(); $ctx.Dispose()
 ```
 
-- **Any operator, by name.** `$g.Call('CUMULATIVE_SUMMATION', $x, $sizes, @{ Axis = 3; AxisDirection = 0; HasExclusiveSum = 0 })` takes every operator in [the map](../directml-map/README.md) with DirectML's own names for its settings. A wrong or missing setting is refused by name. `Add`, `Convolve`, `Gemm`, `LayerNorm` and the other methods are short ways to say the common ones.
+- **Any operator, by name.** `$g.Call('CUMULATIVE_SUMMATION', $x, $sizes, @{ Axis = 3; AxisDirection = 0; HasExclusiveSum = 0 })` takes the operators that [the map](../directml-map/README.md) has fields for, all up to number 156, with DirectML's own names for its settings. A wrong or missing setting is refused by name. `Add`, `Convolve`, `Gemm`, `LayerNorm` and the other methods are short ways to say the common ones.
 - **`$g.Label`** is the step you are writing. An error from DirectML names it.
 - **`$g.ExecutionFlags`**: 1 lets DirectML drop to 16 bits, 2 turns the driver's own kernels off.
 - **Which calls does another chip have a kernel for?** `$map.Plan($map.Read($g, 'mine'), 'hexagon-v73-8mb')`.
@@ -39,7 +39,10 @@ $run.Dispose(); $ctx.Dispose()
 
 There is one place that writes an operator's description: `Call`, from the offsets in the map's `fields.csv`. `$map.Read` reads descriptions back by the same table, for any program's graph.
 
-Softmax goes in with sizes 1,1,N,W, because a Radeon Pro V340L with DirectML 1.15.4 refuses N,1,1,W. `Split` is DirectML's own SPLIT. `Slice` cuts one part out. [What a real card did](../directml-map/README.md#what-a-real-card-did) has both.
+Two things are done for you, both explained in [the map](../directml-map/README.md#what-directml-really-did):
+
+- Softmax goes in with sizes 1,1,N,W, because a Radeon Pro V340L with DirectML 1.15.4 refuses N,1,1,W.
+- `Split` cuts each part out with a SLICE. A graph that multiplies one output of an operator by the sigmoid of another is refused before it is compiled, because DirectML answers it wrongly and says nothing.
 
 ## Check it
 
