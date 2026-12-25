@@ -60247,20 +60247,45 @@ function Open-Splats{
         [ScriptNode]$before=$first
         while($before -ne $argument){if($before.Name.Length -eq 0){$place--};$before=$before.Next}
         [ScriptNode]$parameter=$parameters
+        # $args says which of its words were names of parameters: -Filter x goes on as one.
+        [bool]$worded=$given.Form -ceq 'Variable' -and $given.Name -eq 'args'
+        [string]$asked='Test-PscSplat'
+        [string]$takes='Get-PscSplat'
+        [string]$names=''
+        [string]$bare=''
+        if($worded){
+            $asked='Test-PscNamed';$takes='Get-PscNamed'
+            while($null -ne $parameter){
+                if(-not (Test-Given $first $parameter.Name) -and -not (Test-Given $behind $parameter.Name)){
+                    if($names.Length -ne 0){$names=$names+' '}
+                    $names=$names+$parameter.Name
+                    if($parameter.Value -eq 2L){if($bare.Length -ne 0){$bare=$bare+' '};$bare=$bare+$parameter.Name}
+                }
+                $parameter=$parameter.Next
+            }
+            $parameter=$parameters
+        }
+        [int]$taken=0-$place
         while($null -ne $parameter){
             [int]$at=$place
-            if($parameter.Value -ne 2L){$place++}
-            if($at -lt 0 -or (Test-Given $first $parameter.Name) -or (Test-Given $behind $parameter.Name)){$parameter=$parameter.Next;continue}
+            if((Test-Given $first $parameter.Name) -or (Test-Given $behind $parameter.Name)){$parameter=$parameter.Next;continue}
             if($parameter.Value -eq 2L){$at=-1}
+            else{
+                $place++
+                if($at -lt 0){$parameter=$parameter.Next;continue}
+            }
+            if($worded){$at=$taken}
             [ScriptNode]$choice=New-Node 'Choose' $argument.From $argument.Size
             $choice.First=New-Node 'Call' $argument.From $argument.Size
-            $choice.First.Name='Test-PscSplat';$choice.First.First=New-Argument $null $given
+            $choice.First.Name=$asked;$choice.First.First=New-Argument $null $given
             [ScriptNode]$asks=New-Argument $choice.First.First (New-Word $argument $parameter.Name)
             $asks=New-Argument $asks (New-Figure $argument $at)
+            if($worded){$asks=New-Argument $asks (New-Word $argument $names);$asks=New-Argument $asks (New-Word $argument $bare)}
             $choice.Second=New-Node 'Call' $argument.From $argument.Size
-            $choice.Second.Name='Get-PscSplat';$choice.Second.First=New-Argument $null (Copy-Node $given $argument.From $argument.Size)
+            $choice.Second.Name=$takes;$choice.Second.First=New-Argument $null (Copy-Node $given $argument.From $argument.Size)
             $asks=New-Argument $choice.Second.First (New-Word $argument $parameter.Name)
             $asks=New-Argument $asks (New-Figure $argument $at)
+            if($worded){$asks=New-Argument $asks (New-Word $argument $names);$asks=New-Argument $asks (New-Word $argument $bare)}
             if($null -eq $parameter.First){$choice.Third=New-Node 'None' $argument.From $argument.Size}
             else{$choice.Third=Copy-Node $parameter.First $argument.From $argument.Size}
             [ScriptNode]$put=$argument
@@ -62689,7 +62714,7 @@ function Test-Extra{
     [OutputType([bool])]
     param([ScriptDefinition]$definition,[string]$name)
     [string]$class=$definition.Name
-    if($class -ceq 'System.IO.FileInfo' -or $class -ceq 'System.IO.DirectoryInfo'){return $name -eq 'BaseName' -or $name -eq 'Mode' -or $name -eq 'UnixMode'}
+    if($class -ceq 'System.IO.FileInfo' -or $class -ceq 'System.IO.DirectoryInfo'){return $name -eq 'BaseName' -or $name -eq 'Mode' -or $name -eq 'UnixMode' -or $name -eq 'PSIsContainer' -or $name -eq 'PSChildName' -or $name -eq 'PSPath'}
     if($class -ceq 'System.Diagnostics.Process'){return (Test-Word $name 'Name') -or $name -eq 'CPU' -or $name -eq 'WS' -or $name -eq 'PM' -or $name -eq 'VM' -or $name -eq 'NPM' -or $name -eq 'SI' -or $name -eq 'Handles' -or $name -eq 'Path'}
     if($class -ceq 'System.Collections.DictionaryEntry'){return Test-Word $name 'Name'}
     if($class -ceq 'System.DateTime'){return Test-Word $name 'DateTime'}
@@ -86510,6 +86535,19 @@ function Test-Threads{
     if($words[7] -eq 0L){$words[2]=0L}
     return $true
 }
+function Invoke-Carefully{
+    # The text as Invoke-Text runs it. A fault of the compiler itself ends this text and not the prompt.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$text)
+    [bool]$quiet=$shell.Quiet
+    try{return Invoke-Text $shell $text}
+    catch{
+        [Console]::WriteLine('PSC itself failed while it compiled this. '+$_.Exception.Message)
+        $shell.Quiet=$quiet;$shell.Stay=1;$shell.Defining=$false;$shell.Unsure='';$shell.Adding='';$shell.Script=''
+        $shell.Outer=$null;$shell.Way=0
+    }
+    return 1
+}
 function Invoke-Prompt{
     # Line after line until there are no more, or until one asks for something that the program around the prompt sees to.
     # Then the answer is 1.
@@ -86528,7 +86566,7 @@ function Invoke-Prompt{
         # An empty line gives up on an unfinished one.
         if($more -and $line.Length -eq 0){$more=$false;$text='';continue}
         if($more){$text=$text+"`n"+$line}else{$text=$line}
-        $more=(Invoke-Text $shell $text) -eq 0
+        $more=(Invoke-Carefully $shell $text) -eq 0
         if(-not $more){
             $text=''
             if(Test-Threads){$shell.Stay=1}
