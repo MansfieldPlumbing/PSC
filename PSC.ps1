@@ -75107,6 +75107,31 @@ function Get-GivePiece{
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
 }
+function Find-WindowsCode{
+    # Where a function of Windows starts, or 0.
+    [OutputType([long])]
+    param([string]$library,[string]$name)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [long[]]$file=New-CText $library
+    [long[]]$letters=New-CText $name
+    [long]$holder=Find-PscNativeImport 0L ((Get-Place $shell $file)+16L)
+    if($holder -eq 0L){return 0L}
+    return Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+}
+function Add-Aligned32{
+    # Call a function of Windows whose values stand in their registers, from wherever the stack is. Only rax changes of what it keeps.
+    [OutputType([int])]
+    param([ScriptDraft]$draft,[long]$code)
+    $null=Add-Step $draft 'push' 5 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 5 4 0L 0 0
+    $null=Add-Step $draft 'movimm64s' 0 0 (-16L) 0 0
+    $null=Add-Step $draft 'and64' 4 0 0L 0 0
+    $null=Add-Step $draft 'sub-rsp32' 0 0 32L 0 0
+    $null=Add-Constant $draft 0 $code
+    $null=Add-Step $draft 'call-reg' 0 0 0L 0 0
+    $null=Add-Step $draft 'mov64' 4 5 0L 0 0
+    return Add-Step $draft 'pop' 5 0 0L 0 0
+}
 function Get-ShelfPiece{
     # An array with as many longs as rax says, with nothing in them, or 0 when there is no more room. See Add-Shelf.
     [OutputType([ScriptDraft])]
@@ -75118,6 +75143,8 @@ function Get-ShelfPiece{
     [int]$done=New-Label $draft
     [long]$kind=(1L -shl 32)*[long]6
     if($null -ne $shell.Boxes){$kind=(1L -shl 32)*[long](Get-ListKind $shell $type)}
+    [int]$start=New-Label $draft
+    $null=Add-Step $draft 'label' 0 0 0L 4 $start
     $null=Add-Step $draft 'mov64' 6 0 0L 0 0
     # What the program has behind r15 stands kept behind ours: the next free place, and the end of all.
     $null=Add-Memory $draft 'load64-base' 9 15 40
@@ -75158,6 +75185,32 @@ function Get-ShelfPiece{
     $null=Add-Step $draft 'label' 0 0 0L 4 $done
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     $null=Add-Step $draft 'label' 0 0 0L 4 $full
+    if($shell.OnWindows){
+        # The end is only the end of what Windows was asked for so far. Ask for what is missing in whole MiB and begin again.
+        # See Add-Commit, which does the same for the arrays of the program. VirtualAlloc(the end, how much, commit, read and write)
+        [int]$short=New-Label $draft
+        $null=Add-Step $draft 'mov64' 8 1 0L 0 0
+        $null=Add-Step $draft 'sub64' 8 2 0L 0 0
+        $null=Add-Constant $draft 0 1048575L
+        $null=Add-Step $draft 'add64' 8 0 0L 0 0
+        $null=Add-Constant $draft 0 (-1048576L)
+        $null=Add-Step $draft 'and64' 8 0 0L 0 0
+        $null=Add-Step $draft 'mov64' 1 2 0L 0 0
+        $null=Add-Step $draft 'mov64' 2 8 0L 0 0
+        foreach($register in 11,10,9,2){$null=Add-Step $draft 'push' $register 0 0L 0 0}
+        $null=Add-Constant $draft 8 4096L
+        $null=Add-Constant $draft 9 4L
+        $null=Add-Aligned32 $draft (Find-WindowsCode 'kernel32.dll' 'VirtualAlloc')
+        foreach($register in 2,9,10,11){$null=Add-Step $draft 'pop' $register 0 0L 0 0}
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $short
+        $null=Add-Memory $draft 'load64-base' 1 9 8
+        $null=Add-Step $draft 'add64' 1 2 0L 0 0
+        $null=Add-Memory $draft 'store64-base' 1 9 8
+        $null=Add-Step $draft 'mov64' 0 6 0L 0 0
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $start
+        $null=Add-Step $draft 'label' 0 0 0L 4 $short
+    }
     $null=Add-Step $draft 'xor32' 0 0 0L 0 0
     $null=Add-Step $draft 'ret' 0 0 0L 0 0
     return $draft
