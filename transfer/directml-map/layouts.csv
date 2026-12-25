@@ -1,0 +1,7 @@
+Layout,Family,UsedBy,What,From
+rows and channels in tiles,hexagon,nearly every kernel,"32 rows by 32 channels a tile, 16-bit numbers stored with 32,768 added, two rows woven in each 128-byte vector, so a tile is 2 KB. Rows are positions: pixels along a line, frames, or tokens. Tiles of one position follow each other across the channels","An image [1, C, H, W] and a sequence [1, 1, H W, C] become the same bytes, so the permutes between them cost nothing"
+image lines,hexagon,"matrix-taps, matrix-conv with taps","The same tiles, each image line starting a tile of its own, one blank tile between lines where a filter reaches along the line","Lines of 8, 16 or 336 leave blank rows at their end. They are blanked again before a filter reads them, and masked in attention"
+byte planes,hexagon,"matrix-conv, matrix-taps","High and low bytes of 16-bit data in tiles of their own, for the matrix unit",plane-combine joins them; many kernels write them directly
+weight tiles,hexagon,"matrix-conv, matrix-taps, live-weights","32 inputs by 32 outputs a tile, for each tap",Made once when loading. DirectML keeps weights as outputs by inputs (by taps)
+frames in lanes,hexagon,"rfft, irfft","One vector holds the same sample or bin of 32 frames, 32-bit",spectrum-lines moves between this and tiles
+DirectML's own,gpu,every shader,"Sizes and strides as DirectML has them, row after row",Nothing to do: strides go to the shader as constants

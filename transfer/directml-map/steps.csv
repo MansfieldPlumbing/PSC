@@ -1,0 +1,146 @@
+Lowering,Step,Kernel,When,Does
+stft,1,stft-in,,"cuts the wave into 32 frames at a time, mirrors the ends, multiplies by the window"
+stft,2,rfft,,"real transform of 4,096 points, 32 frames at once"
+stft,3,spectrum-lines,,turns 32-bit bins of 32 frames into 16-bit lines of tiles
+istft,1,spectrum-lines,,16-bit lines of tiles into 32-bit bins of 32 frames
+istft,2,irfft,,"inverse real transform, 32 frames at once"
+istft,3,istft-out,,"window, overlap and add, with 32-bit sums"
+whole-norm,1,moments,,"sum and sum of squares, for each channel, over all rows"
+whole-norm,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+whole-norm,3,affine,,gain and offset
+whole-norm-2,1,moments,,"sum and sum of squares, for each channel, over all rows"
+whole-norm-2,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+whole-norm-2,3,affine,,gain and offset
+one-group-norm-glu-add,1,moments,,"sum and sum of squares, for each channel, over all rows"
+one-group-norm-glu-add,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+one-group-norm-glu-add,3,normglu,,"scale and offset, GLU, layer scale and add in one pass"
+one-group-norm-gelu,1,moments,,"sum and sum of squares, for each channel, over all rows"
+one-group-norm-gelu,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+one-group-norm-gelu,3,affine,,gain and offset
+one-group-norm-gelu,4,gelu,,"x times the bell's sum, from a table"
+one-group-norm,1,moments,,"sum and sum of squares, for each channel, over all rows"
+one-group-norm,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+one-group-norm,3,affine,,gain and offset
+time-add-group-norm-silu,1,moments,,"sum and sum of squares, for each channel, over all rows"
+time-add-group-norm-silu,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+time-add-group-norm-silu,3,affine,,gain and offset
+time-add-group-norm-silu,4,silu,,the gelu kernel with SiLU's table
+group-norm-silu,1,moments,,"sum and sum of squares, for each channel, over all rows"
+group-norm-silu,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+group-norm-silu,3,affine,,gain and offset
+group-norm-silu,4,silu,,the gelu kernel with SiLU's table
+group-norm,1,moments,,"sum and sum of squares, for each channel, over all rows"
+group-norm,2,norm-numbers,,turns the sums into a gain and an offset for each channel
+group-norm,3,affine,,gain and offset
+geglu,1,gelu,,"on the second half, in place"
+geglu,2,multiply,,the normglu kernel with a straight line for a table
+glu,1,glu,,the normglu kernel with gains of 1 and a blank tensor to add to
+quickgelu,1,quickgelu,,the gelu kernel with x sigmoid(1.702 x)'s table
+gelu,1,gelu,,"x times the bell's sum, from a table"
+silu,1,silu,,the gelu kernel with SiLU's table
+attention-masked,1,dma-copy,KVBytes>FastRoom,"K and V of one head don't fit together, so blocks of keys come and go"
+attention-masked,2,live-weights,,"32 queries at a time, laid out as the matrix unit's weights"
+attention-masked,3,matrix-conv,,K's rows times them: scores with keys down and queries across. The output scale holds 1 / sqrt(d) and log2(e)
+attention-masked,4,scaleadd,,"adds the mask: the caller's own, and the lowest score for the blank rows that pad the keys"
+attention-masked,5,softmax-columns,,2^(score - largest) down each column; 1 / sum is kept for the last step
+attention-masked,6,transpose,,"V turned, so that keys are its channels"
+attention-masked,7,live-weights,,"the powers, laid out as weights"
+attention-masked,8,matrix-conv,,"V times the powers, with 1 / sum in the output scale"
+attention-masked,9,scaleadd,Cols>2048,"adds the parts of 2,048 keys each, or of each block of keys"
+attention-masked,10,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+attention-masked,11,transpose,,back to queries down
+attention,1,dma-copy,KVBytes>FastRoom,"K and V of one head don't fit together, so blocks of keys come and go"
+attention,2,live-weights,,"32 queries at a time, laid out as the matrix unit's weights"
+attention,3,matrix-conv,,K's rows times them: scores with keys down and queries across. The output scale holds 1 / sqrt(d) and log2(e)
+attention,4,scaleadd,KeyBlank=1,"adds the mask: the caller's own, and the lowest score for the blank rows that pad the keys"
+attention,5,softmax-columns,,2^(score - largest) down each column; 1 / sum is kept for the last step
+attention,6,transpose,,"V turned, so that keys are its channels"
+attention,7,live-weights,,"the powers, laid out as weights"
+attention,8,matrix-conv,,"V times the powers, with 1 / sum in the output scale"
+attention,9,scaleadd,Cols>2048,"adds the parts of 2,048 keys each, or of each block of keys"
+attention,10,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+attention,11,transpose,,back to queries down
+linear,1,matrix-conv,,"kernel 1; rows are positions, the bias goes in the output offsets; more than 2,048 outputs take several calls"
+linear,2,scaleadd,Inner>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+linear,3,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+linear-no-bias,1,matrix-conv,,"kernel 1; rows are positions, the bias goes in the output offsets; more than 2,048 outputs take several calls"
+linear-no-bias,2,scaleadd,Inner>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+linear-no-bias,3,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+scale-add,1,scaleadd,,"y = x gain + residual gain + offset, for each channel"
+level-back,1,norm-numbers,,"the live scale and mean, as a gain and an offset"
+level-back,2,affine,,gain and offset
+conv-point,1,matrix-conv,,kernel 1
+conv-point,2,scaleadd,InC>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+conv-point,3,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-line,1,multiply,InW!%32,"blanks the rows past each line's end, by a mask of ones and zeros, so the filter's edge reads zeros"
+conv-line,2,matrix-conv,,taps along the rows of a line
+conv-line,3,scaleadd,InC>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+conv-line,4,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-line-dilated,1,multiply,InW!%32,"blanks the rows past each line's end, by a mask of ones and zeros, so the filter's edge reads zeros"
+conv-line-dilated,2,matrix-taps,,"taps along the rows, any distance"
+conv-line-dilated,3,scaleadd,InC>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+conv-line-dilated,4,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-line-strided,1,phase-split,,every fourth (or second) row into its own channels
+conv-line-strided,2,matrix-conv,,kernel 3 on the folded rows
+conv-line-strided,3,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-across,1,matrix-taps,,taps that reach other lines
+conv-across,2,scaleadd,InC>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+conv-across,3,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-image,1,multiply,InW!%32,"blanks the rows past each line's end, by a mask of ones and zeros, so the filter's edge reads zeros"
+conv-image,2,matrix-taps,,nine taps: three along each of three lines
+conv-image,3,scaleadd,InC>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+conv-image,4,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-image-strided,1,phase-split,,odd and even pixels into their own channels
+conv-image-strided,2,matrix-taps,,taps on every second line
+conv-image-strided,3,scaleadd,InC>2048,"adds the sums of each 2,048 inputs, the most one call takes"
+conv-image-strided,4,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-back-line,1,multiply,InW!%32,"blanks the rows past each line's end, by a mask of ones and zeros, so the filter's edge reads zeros"
+conv-back-line,2,matrix-conv,,"kernel 3, a set of outputs for each phase"
+conv-back-line,3,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+conv-back-line,4,phase-join,,weaves the phases back into rows
+conv-back-across,1,matrix-taps,,two taps across lines for each output line
+conv-back-across,2,plane-combine,,joins the two byte planes the matrix unit writes into 16-bit numbers
+join-whole,1,dma-copy,,block by block
+upsample-2,1,row-double,,each pixel twice along the line
+upsample-2,2,dma-copy,,each line twice
+add,1,scaleadd,,y = x gain + other gain
+add-table,1,scaleadd,,a fixed table as the second tensor
+add-each,1,affine,,"an offset for each channel, line by line where it changes with the line"
+add-live-each,1,norm-numbers,,turns the sums into a gain and an offset for each channel
+add-live-each,2,affine,,an offset for each channel
+multiply-each,1,affine,,a gain for each channel
+multiply,1,multiply,,the normglu kernel with a straight line for a table
+relu,1,relu,,"max(x, 0)"
+scale,1,affine,,one gain and offset
+tanh,1,function,,"the normglu kernel with a tanh table, over -4 .. 4"
+sigmoid,1,function,,the normglu kernel with its own sigmoid table
+layer-norm,1,rownorm,,"mean, spread, gain and offset, row by row"
+softmax,1,softmax-rows,,along each row
+gather,1,cpu-gather,,the phone's CPU copies the rows into tiles
+g-linear,1,matmul,,"rows by columns; the weights are turned once, when loading"
+g-product,1,matmul,,one matrix at a time
+g-product-turned,1,matmul-batch,,"a batch, the second side turned, with a scale"
+g-conv-point,1,matmul,,weights (outputs by inputs) times channels by pixels
+g-conv-point,2,binary,,the bias
+g-conv,1,conv,,"any kernel, stride, dilation and padding"
+g-conv-back,1,conv-back,,each input spread over its outputs
+g-add,1,binary,,add
+g-multiply,1,binary,,multiply
+g-subtract,1,binary,,subtract
+g-divide,1,binary,,divide
+g-sigmoid,1,unary,,sigmoid
+g-relu,1,unary,,relu
+g-tanh,1,unary,,tanh
+g-erf,1,unary,,erf
+g-square-root,1,unary,,square root
+g-a-x-plus-b,1,unary,,a x + b
+g-norm,1,norm,,"two passes over its axes: sums, then the result"
+g-softmax,1,softmax,,"largest, sum, divide"
+g-reduce,1,reduce,,mean over one axis
+g-permute,1,copy,,strided copy
+g-slice,1,copy,,copy from an offset
+g-pad,1,copy,,copy with zeros or mirrored ends
+g-split,1,copy,,one copy a part
+g-join,1,copy,,one copy a part
+g-upsample,1,copy,,copy with the index divided by 2
+g-gather,1,gather,,row by row

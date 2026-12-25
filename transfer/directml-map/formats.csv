@@ -1,0 +1,6 @@
+Format,Bits,Block,Order,Scale,Zero,BytesAWeight,ReadBy,Source
+16-bit floats,16,,one after the other,none,,2,DirectML; the binary16 calls of both graphs,DirectML reference
+"4 bits, one after the other",4,32,"weight k in byte k / 2, the even one in the low half","a 32-bit float for each block, in a buffer of its own","8, or 4 bits for each block in a third buffer",0.625,gemm_q4.hlsl (any block size); gemm_q4_gemv.hlsl and gemm_q4_tiled.hlsl (32 only),"Subsystem-Research, and ONNX MatMulNBits"
+DirectML UINT4,4,"the program chooses, by the sizes it gives the scales",the same as the row above,"a tensor of its own, for the operator that turns the numbers back",a tensor of its own,0.5 and the scales,DirectML from feature level 6.3. Weights packed for gemm_q4.hlsl have the bytes it wants,"DirectML reference, which gives an example for UINT4 and none for INT4"
+GGUF Q4_0,4,32,byte j holds weight j in the low half and weight 16 + j in the high half,a 16-bit float in front of the 16 bytes of each block,8,0.5625,"nothing here. The order differs from the row above, so its bytes can't go to gemm_q4.hlsl as they are","ggml (MIT); read, not copied"
+8 or 16-bit weight tiles,8 or 16,32 inputs by 32 outputs,"pairs of inputs, for the matrix unit; high and low bytes apart","for each output, on the matrix step",,1 or 2,"matrix-conv, matrix-taps",Kokoroku
