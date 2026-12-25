@@ -25,6 +25,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`, with `Fourth` where `FourthFits`; others' ways in techniques.md section 8 |
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
+| How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
@@ -96,7 +97,7 @@ Tiles of 32 rows, each made of blocks of 32 channels: 2,048 bytes a block, unsig
 pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 ```
 
-It needs PowerShell 7.4 and `qemu-hexagon` 8.2 or later (`qemu-user` on Debian and Ubuntu), and no SDK, compiler or phone. PSC builds its Hexagon faculty the first time, which takes a minute or two; after that the test takes about ten seconds. Without QEMU it only checks that every kernel makes legal words, says so, and ends with 2.
+It needs PowerShell 7.4 and `qemu-hexagon` 8.2 or later (`qemu-user` on Debian and Ubuntu), and no SDK, compiler or phone. PSC builds its Hexagon faculty the first time, which takes a minute or two; after that the test takes about two minutes. Without QEMU it only checks that every kernel makes legal words, says so, and ends with 2.
 
 ## Attention with two live inputs
 
@@ -159,6 +160,29 @@ At the end of a run all threads wait for each other, so the same lists can run a
 - **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** No phone has run it.
 - **Split long vector calls** into a few of 2,000 packets or more. Four threads can't share one call, and the unsplit model came out 1.7 times slower by the costs.
 
+## A network, layer by layer
+
+[Builder.ps1](Builder.ps1) writes those calls for you. A script goes through the layers and says what each one does to which tensor:
+
+```powershell
+$b=[ProgramBuilder]::new($library,8MB,2662KB,64,2)          # fast memory; weights in it; tile blocks in a byte plane; results that can wait
+$y=$b.Tensor(2,2,$true)                                     # 64 rows of 64 channels in fast memory, blank tiles around them
+$b.Convolution('first',$x,2,$weights,$bias,-5,5,$stepX,$stepY,$y); $stepZ=$b.Snake($y,$y,2,$a,$stepY,$stepZ)
+$plan=[ProgramPlan]::Create($b.Calls.ToArray(),4,100)
+```
+
+It finds places in fast memory, copies weights in when they aren't there, cuts long vector work into parts for the threads, keeps each record once and notes the bytes that every call reads and writes. `Names` and `Routines` hold the kernels that the calls need; `Given` and `Records` are the bytes to send along.
+
+- **In the test**: a dilated convolution, Snake, a sum, leaky ReLU and a transposed convolution, 33 calls in an order that the plan allows. 77.4 dB from the same network in floating point.
+- **In a model**, the sound generator below: 16,439 calls and 2.8 MB of tensors in fast memory at most, the rest is weights and results on their way.
+
+### Pages of fast memory
+
+**The matrix unit names two tiles for every read, and both must lie in one page.** That holds also where the second one isn't used. A phone gave pages of 1 MB when none were asked for, and a model that read across one crashed there, which QEMU can't show. In one program 150 of 2,262 matrix steps did.
+
+1. Ask for pages of 4 MB when you ask for fast memory, so that 8 MB is two pages.
+2. Keep every tensor that the matrix unit reads inside one, with the tiles around it. The builder does, and throws where a step would read across.
+
 ## A dilated convolution in tiles
 
 A residual layer of 48 channels by 85,995 rows: convolution with kernel 3 and dilation 2, norm, GELU, convolution with kernel 1, norm with GLU, scale, residual. In one piece it needs far more than 8 MB. In 42 tiles its kernels touch **1.13 MB** at any time.
@@ -184,7 +208,7 @@ All of these ran in one chain, Demucs v4 with six stems: 7.8 seconds of stereo s
 
 A second whole model: a public HiFi-GAN with Snake, a mel spectrogram and its source in, 18 numbers for each short transform out, 17.5 million weights. Three transposed convolutions of strides 8, 5 and 3 and twelve residual stacks of kernels 3, 7 and 11.
 
-- **50 dB and 42.5 dB from the floating-point sound** in two recordings, with one fixed step for each channel, taken from ten others.
+- **50 dB and 42.5 dB from the floating-point sound** in two recordings, with one fixed step for each channel, taken from ten others. With the fourth product the first one comes to 53 dB.
 - **Every kernel works inside 8 MB.** One step up after another, in windows with the rows around that the convolutions reach. The most in use was 6.8 MB, and all 552,978 numbers are the same as with memory anywhere.
 - 60.8 million vector packets and 3.14 million matrix multiplies for 5.1 s of sound.
 - **A step for each channel costs nothing here**: the convolution's weights, Snake's numbers and `ScaleAdd` all have one for each channel anyway.
@@ -209,6 +233,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
+| [Builder.ps1](Builder.ps1) | `ProgramBuilder`: a network's layers written down as calls |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
