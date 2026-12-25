@@ -25,6 +25,8 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
+| How do I run a language model, one token at a time? | [One row at a time](#one-row-at-a-time) below: `RowKernels` in [Rows.ps1](Rows.ps1) |
+| How do I use GGUF's 4-bit weights? | `PanelRows`, then `NibbleRow`; `TableRow` or `HalfRow` for the table of tokens |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
 | How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1); a matrix step with `[MatrixUnit]::Call` |
@@ -168,6 +170,37 @@ All of these ran in one chain, Demucs v4 with six stems: 7.8 seconds of stereo s
 - **Most tensors do well with one fixed step**, twice the largest value seen on other music.
 - **A tensor's edge has to be blank and its inside written.** Zero bytes are -32,768, not zero.
 
+## One row at a time
+
+The matrix unit works on 32 rows at once. A language model that writes a token has one row, so 31 of the 32 would be empty. `RowKernels` does that row on the vector unit alone, and a token then costs mostly the reading of the weights.
+
+Numbers of a row are int32 with one scale for the whole row, held as a float. What goes into a matrix is int8, scaled anew each time so that the row's largest value is 127. Weights keep the numbers of GGUF's Q4_0, 4 bits and a scale for each block of 32, in another order. Keys and values are kept as bytes with a scale for each position.
+
+| Kernel | Exactness | Packets |
+|---|---|---:|
+| `NibbleRow`: a row by 4-bit weights | exact | 16.9 for 2,048 weights |
+| `PanelRows`: GGUF's Q4_0 rows to its panels, in as many bytes | numbers exact, scales rounded to 16 bits | 15.9 a block of 32 |
+| `RowBytes`: a row to bytes, by a weight for each number, with an RMS norm or without | within 1 step of 127 | 46.1 for 64 numbers, 34.9 without |
+| `GateBytes`: SiLU of a row times another row, to bytes | within 1 step of 127 | 49.2 for 64 numbers |
+| `AddScaled`: `x += y f` | within 1 | 19.5 for 64 numbers |
+| `HeadBytes`: heads of 128 to bytes, with norm and rotary positions or without | within 1 step of 127 | 182 a head, 143 without |
+| `KeepKeys`, `KeepValues`, `KeepScales`: one position into the cache | exact | 109, 34 and 15 a head |
+| `HeadScores`: two queries by a head's keys | exact | 64.7 for 32 positions |
+| `Shares`: softmax, times the values' scales, to bytes | within 1 step of 255 | 85.0 for 64 positions |
+| `HeadSum`: values by two rows of shares | a 24-bit scale's error | 17.2 for 8 positions |
+| `TableRow`, `HalfRow`: a token's row out of a Q4_0 or half precision table | within 1 step of 2^-14 | 34.3 a block, 29.0 for 64 numbers |
+| `NextPosition`, `FetchKept`, `Largest` | exact | small |
+
+These need issue set 16, so ask for groups 31: it lets two products of bytes and a load of a register pair share a packet.
+
+**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. No phone has run it yet.
+
+Things to know:
+
+- **Records hold addresses.** The kernels of a layer read counts, scales and sums that others wrote, so a record names where they are.
+- **Weights have to arrive.** At 4.5 bits a weight, 1.4 billion of them are 793 MB a token. Copy them into VTCM ahead of use.
+- **The largest number sets the scale.** A row of the model had a residual of 17,400 beside numbers near 1. RMS norms bring that back, and int32 has room for it.
+
 ## What PSC could still gain
 
 Seen while packing these kernels. Nothing here has been changed.
@@ -185,6 +218,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Matrix.ps1](Matrix.ps1) | `MatrixNumbers` and `MatrixKernels`: 16 by 16 bits, weights made ahead or live |
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
+| [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
 | [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
