@@ -67776,7 +67776,7 @@ function Get-Around{
     [int]$count=0
     for([int]$i=0;$i -lt $names.Length;$i++){
         # Some may have been taken away.
-        if(-not [ScriptLoose]::Environ.ContainsKey($names[$i])){continue}
+        if(-not [ScriptLoose]::Environ.ContainsKey((Get-EnvironKey $names[$i]))){continue}
         $places[$count]=(Get-Place $shell (New-CText ($names[$i]+'='+[ScriptLoose]::Environ[$names[$i]])))+16L
         $count=$count+1
     }
@@ -68067,14 +68067,75 @@ function Read-BlockText{
     $null=Set-Floor
     return New-Loose ([ScriptTypeReferenceKind]::I32) ([long]$number)
 }
+function Read-Around{
+    # The environment as Windows keeps it: NAME=value as units of two bytes, each with a zero behind it, and one more at the end.
+    [OutputType([int])]
+    param()
+    [long]$at=Invoke-Outer 'GetEnvironmentStringsW' 0L 0L 0L 0L 0L 0L
+    [long]$from=$at
+    while((Read-PscNativeLong $at) -band 65535L){
+        [long]$end=$at
+        [long]$equals=0L
+        [long]$unit=(Read-PscNativeLong $end) -band 65535L
+        while($unit -ne 0L){
+            if($unit -eq 61L -and $equals -eq 0L -and $end -ne $at){$equals=$end}
+            $end=$end+2L
+            $unit=(Read-PscNativeLong $end) -band 65535L
+        }
+        # A name with = in front holds the folder of a drive. PowerShell does not show those.
+        if($equals -ne 0L -and ((Read-PscNativeLong $at) -band 65535L) -ne 61L){
+            [string]$name=Read-Units16 $at $equals
+            [ScriptLoose]::Called.Add($name)
+            [ScriptLoose]::Environ[(Get-EnvironKey $name)]=Read-Units16 ($equals+2L) $end
+        }
+        $at=$end+2L
+    }
+    $null=Invoke-Outer 'FreeEnvironmentStringsW' $from 0L 0L 0L 0L 0L
+    return [ScriptLoose]::Called.Count
+}
+function Read-Units16{
+    # The text between two places.
+    [OutputType([string])]
+    param([long]$from,[long]$to)
+    [char[]]$units=[char[]]::new([int](($to-$from) -shr 1))
+    for([int]$i=0;$i -lt $units.Length;$i++){$units[$i]=[char][int]((Read-PscNativeLong ($from+2L*$i)) -band 65535L)}
+    return [string]::new($units)
+}
+function Get-EnvironKey{
+    # Windows takes a name in any casing.
+    [OutputType([string])]
+    param([string]$name)
+    if(-not [ScriptLoose]::Shell.OnWindows){return $name}
+    [char[]]$units=[char[]]::new($name.Length)
+    for([int]$i=0;$i -lt $units.Length;$i++){
+        [int]$unit=[int]$name[$i]
+        if($unit -ge 97 -and $unit -le 122){$unit=$unit-32}
+        $units[$i]=[char]$unit
+    }
+    return [string]::new($units)
+}
+function Invoke-Outer{
+    # Call a function of Windows by its name.
+    [OutputType([long])]
+    param([string]$name,[long]$a,[long]$b,[long]$c,[long]$d,[long]$e,[long]$f)
+    [ScriptShell]$shell=[ScriptLoose]::Shell
+    [ScriptForeign]$foreign=Open-Foreign $shell
+    [long[]]$library=New-CText 'kernel32.dll'
+    [long[]]$letters=New-CText $name
+    [long]$holder=Find-PscNativeImport 0L ((Get-Place $shell $library)+16L)
+    [long]$code=Find-PscNativeImport $holder ((Get-Place $shell $letters)+16L)
+    if($code -eq 0L){return 0L}
+    return Invoke-Asked $foreign.Calling $code $a $b $c $d $e $f
+}
 function Get-Environ{
-    # What the environment has under this name, or nothing. It is read once, and changes stay in this process.
+    # What the environment has under this name, or nothing. It is read once, and this process changes it.
     [OutputType([string])]
     param([string]$name)
     if($null -eq [ScriptLoose]::Environ){
         [ScriptLoose]::Environ=[Collections.Generic.Dictionary[string,string]]::new()
         [ScriptLoose]::Called=[Collections.Generic.List[string]]::new()
-        if([IO.File]::Exists('/proc/self/environ')){
+        if([ScriptLoose]::Shell.OnWindows){$null=Read-Around}
+        elseif([IO.File]::Exists('/proc/self/environ')){
             [byte[]]$bytes=[IO.File]::ReadAllBytes('/proc/self/environ')
             [int]$from=0
             [int]$equals=-1
@@ -68090,7 +68151,8 @@ function Get-Environ{
         }
         $null=Set-Floor
     }
-    if([ScriptLoose]::Environ.ContainsKey($name)){return [ScriptLoose]::Environ[$name]}
+    [string]$key=Get-EnvironKey $name
+    if([ScriptLoose]::Environ.ContainsKey($key)){return [ScriptLoose]::Environ[$key]}
     return $null
 }
 function Read-Fact{
@@ -71857,10 +71919,17 @@ function Invoke-ObjectWork{
         # Nothing, or a text with nothing in it, takes the variable away.
         $null=Get-Environ $left.Text
         $shell.Stay=1
-        if([ScriptLoose]::Environ.ContainsKey($left.Text)){$null=[ScriptLoose]::Environ.Remove($left.Text)}
+        [string]$key=Get-EnvironKey $left.Text
+        if([ScriptLoose]::Environ.ContainsKey($key)){$null=[ScriptLoose]::Environ.Remove($key)}
+        if($shell.OnWindows){
+            # What starts from here, and the library of Windows itself, ask Windows for it.
+            [long]$value=0L
+            if($null -ne $right.Text){if($right.Text.Length -ne 0){$value=(Get-TextPlace $shell $right.Text)+16L}}
+            $null=Invoke-Outer 'SetEnvironmentVariableW' ((Get-TextPlace $shell $left.Text)+16L) $value 0L 0L 0L 0L
+        }
         if($null -ne $right.Text){if($right.Text.Length -ne 0){
             [string]$title=Get-Part $left.Text 0 $left.Text.Length
-            [ScriptLoose]::Environ.Add($title,(Get-Part $right.Text 0 $right.Text.Length))
+            [ScriptLoose]::Environ.Add((Get-Part $key 0 $key.Length),(Get-Part $right.Text 0 $right.Text.Length))
             if(-not (Test-Listed ([ScriptLoose]::Called) $title)){[ScriptLoose]::Called.Add($title)}
         }}
         $null=Set-Floor
