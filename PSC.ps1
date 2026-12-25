@@ -64687,7 +64687,6 @@ function Get-WindowsEdge{
     }
     if($name -eq 'Write-PscNativeCode'){
         [int]$there=New-Label $draft
-        [int]$copy=New-Label $draft
         [int]$fits=New-Label $draft
         $null=Open-Call $draft 64
         $null=Add-Handed $draft 2 1
@@ -64702,23 +64701,13 @@ function Get-WindowsEdge{
         $null=Add-Step $draft 'test64' 0 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
         $null=Add-Step $draft 'store64-stack' 0 0 48L 0 0
-        $null=Add-Step $draft 'jmp' 0 0 0L 5 $copy
         $null=Add-Step $draft 'label' 0 0 0L 4 $there
-        # VirtualProtect(space, room, read and write, what it was)
-        $null=Add-Step $draft 'movimm32' 8 0 4L 0 0
-        $null=Add-Room $draft 9 40
-        $null=Add-Import $draft 'VirtualProtect'
-        $null=Add-Step $draft 'test32' 0 0 0L 0 0
-        $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
-        $null=Add-Step $draft 'label' 0 0 0L 4 $copy
         # The code must end inside the range.
         $null=Add-Handed $draft 6 3
         $null=Add-Memory $draft 'load64-base' 1 6 0
         $null=Add-Step $draft 'mov32' 1 1 0L 0 0
-        $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
         $null=Add-Handed $draft 0 2
-        $null=Add-Step $draft 'load64-stack' 7 7 48L 0 0
-        $null=Add-Step $draft 'add64' 7 0 0L 0 0
+        $null=Add-Step $draft 'mov64' 8 0 0L 0 0
         $null=Add-Step $draft 'add64' 0 1 0L 0 0
         $null=Add-Handed $draft 9 1
         $null=Add-Step $draft 'cmp64' 9 0 0L 0 0
@@ -64726,18 +64715,45 @@ function Get-WindowsEdge{
         $null=Add-Step $draft 'label' 0 0 0L 4 $bad
         $null=Add-Step $draft 'ud2' 0 0 0L 0 0
         $null=Add-Step $draft 'label' 0 0 0L 4 $fits
-        $null=Add-Step $draft 'rep-movsb' 0 0 0L 0 0
-        # VirtualProtect(space, room, read and execute, what it was), then FlushInstructionCache(this process, space, room)
+        # Only the pages that it goes to, because code of others may run on the rest: from the start of the first to the end of the last.
         $null=Add-Step $draft 'load64-stack' 1 1 48L 0 0
-        $null=Add-Handed $draft 2 1
+        $null=Add-Step $draft 'add64' 8 1 0L 0 0
+        $null=Add-Step $draft 'add64' 0 1 0L 0 0
+        $null=Add-Step $draft 'movimm32' 2 0 4095L 0 0
+        $null=Add-Step $draft 'add64' 0 2 0L 0 0
+        $null=Add-Step $draft 'movimm64s' 2 0 (-4096L) 0 0
+        $null=Add-Step $draft 'and64' 8 2 0L 0 0
+        $null=Add-Step $draft 'and64' 0 2 0L 0 0
+        $null=Add-Step $draft 'sub64' 0 8 0L 0 0
+        $null=Add-Step $draft 'store64-stack' 8 8 32L 0 0
+        $null=Add-Step $draft 'store64-stack' 0 0 56L 0 0
+        # VirtualProtect(pages, how much, read and write, what it was)
+        $null=Add-Step $draft 'mov64' 1 8 0L 0 0
+        $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+        $null=Add-Step $draft 'movimm32' 8 0 4L 0 0
+        $null=Add-Room $draft 9 40
+        $null=Add-Import $draft 'VirtualProtect'
+        $null=Add-Step $draft 'test32' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
+        $null=Add-Handed $draft 6 3
+        $null=Add-Memory $draft 'load64-base' 1 6 0
+        $null=Add-Step $draft 'mov32' 1 1 0L 0 0
+        $null=Add-Step $draft 'add64-imm8' 6 0 16L 0 0
+        $null=Add-Handed $draft 0 2
+        $null=Add-Step $draft 'load64-stack' 7 7 48L 0 0
+        $null=Add-Step $draft 'add64' 7 0 0L 0 0
+        $null=Add-Step $draft 'rep-movsb' 0 0 0L 0 0
+        # VirtualProtect(pages, how much, read and execute, what it was), then FlushInstructionCache(this process, pages, how much)
+        $null=Add-Step $draft 'load64-stack' 1 1 32L 0 0
+        $null=Add-Step $draft 'load64-stack' 2 2 56L 0 0
         $null=Add-Step $draft 'movimm32' 8 0 32L 0 0
         $null=Add-Room $draft 9 40
         $null=Add-Import $draft 'VirtualProtect'
         $null=Add-Step $draft 'test32' 0 0 0L 0 0
         $null=Add-Step $draft 'jz' 0 0 0L 5 $bad
         $null=Add-Step $draft 'movimm64s' 1 0 (-1L) 0 0
-        $null=Add-Step $draft 'load64-stack' 2 2 48L 0 0
-        $null=Add-Handed $draft 8 1
+        $null=Add-Step $draft 'load64-stack' 2 2 32L 0 0
+        $null=Add-Step $draft 'load64-stack' 8 8 56L 0 0
         $null=Add-Import $draft 'FlushInstructionCache'
         $null=Add-Step $draft 'load64-stack' 0 0 48L 0 0
         $null=Close-Call $draft
