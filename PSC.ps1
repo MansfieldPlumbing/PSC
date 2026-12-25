@@ -45402,7 +45402,7 @@ function Read-Text{
                     [bool]$brace=$next -eq 123
                     if($brace){$i=$i+1}
                     [int]$name=$i
-                    while((Test-Letter (Get-Unit $text $i)) -or (Test-Digit (Get-Unit $text $i))){$i=$i+1}
+                    while((Test-Letter (Get-Unit $text $i)) -or (Test-Digit (Get-Unit $text $i)) -or ($brace -and (Get-Unit $text $i) -eq 58)){$i=$i+1}
                     [int]$stop=$i
                     [int]$after=Get-Unit $text $i
                     if($brace){if($after -ne 125 -or $stop -eq $name){$after=58}else{$i=$i+1;$after=0}}
@@ -45448,6 +45448,25 @@ function Set-Constant{
     return 0
 }
 
+function New-Maybe{
+    # $it=first; if($null -ne $it){$it.name()} as a value.
+    [OutputType([ScriptNode])]
+    param([ScriptReader]$reader,[ScriptNode]$asks)
+    [string]$name='#maybe'+(Get-NumberText ([long]$asks.From))+'.'+(Get-NumberText ([long]$asks.Size))
+    [ScriptNode]$keeps=New-Node 'Assign' $asks.From $asks.Size
+    $keeps.Name=$name;$keeps.First=$asks.First
+    [ScriptNode]$it=New-Node 'Variable' $asks.From $asks.Size
+    $it.Name=$name
+    $asks.First=$it
+    [ScriptNode]$when=New-Node 'If' $asks.From $asks.Size
+    $when.First=New-Node 'Binary' $asks.From $asks.Size
+    $when.First.Name='ne';$when.First.First=New-Node 'None' $asks.From $asks.Size
+    $when.First.Second=New-Node 'Variable' $asks.From $asks.Size
+    $when.First.Second.Name=$name
+    $when.Second=$asks
+    $keeps.Next=$when
+    return New-Here $reader $keeps $asks.From
+}
 function Read-Primary{
     # One value and the members asked of it.
     [OutputType([ScriptNode])]
@@ -45455,6 +45474,13 @@ function Read-Primary{
     [ScriptNode]$node=Read-Single $reader
     while($reader.Fault.Length -eq 0){
         [int]$at=$reader.At
+        [bool]$maybe=$false
+        if($null -eq $reader.Program -and $reader.Form[$at] -eq 63 -and $reader.From[$at] -eq $reader.From[$at-1]+$reader.Size[$at-1] -and $reader.From[$at+1] -eq $reader.From[$at]+1){
+            # ${a}?.b and ${a}?[0]: nothing where there is nothing to ask.
+            [int]$close=Get-Unit $reader.Text ($reader.From[$at]-1)
+            $maybe=($reader.Form[$at+1] -eq 46 -or $reader.Form[$at+1] -eq 91) -and ($close -eq 125 -or $close -eq 41 -or $close -eq 93 -or $node.Form -ceq 'Member' -or $node.Form -ceq 'Invoke')
+            if($maybe){$at=$at+1;$reader.At=$at}
+        }
         if($reader.Form[$at] -eq 91 -and $reader.From[$at] -eq $reader.From[$at-1]+$reader.Size[$at-1]){
             [ScriptNode]$index=New-Node 'Index' $node.From 0
             $reader.At=$at+1
@@ -45467,6 +45493,7 @@ function Read-Primary{
             $null=Skip-Lines $reader
             if(-not (Read-Mark $reader 93 'A ] belongs here.')){return $null}
             $node=Complete-Node $reader $index
+            if($maybe){$node=New-Maybe $reader $node}
             continue
         }
         if($reader.Form[$at] -ne 46 -or $reader.From[$at] -ne $reader.From[$at-1]+$reader.Size[$at-1]){break}
@@ -45490,7 +45517,14 @@ function Read-Primary{
             $member.Form='Invoke'
             $member.Second=Read-Given $reader
         }
+        elseif($null -eq $reader.Program -and $reader.Form[$at+2] -eq 123 -and $reader.From[$at+2] -eq $reader.From[$at+1]+$reader.Size[$at+1] -and ($member.Name -eq 'Where' -or $member.Name -eq 'ForEach')){
+            # A block may stand right behind these two.
+            $member.Form='Invoke'
+            $member.Second=New-Argument $null (Read-Script $reader)
+            if($reader.Fault.Length -ne 0){return $null}
+        }
         $node=Complete-Node $reader $member
+        if($maybe -and $member.Form -ceq 'Invoke'){$node=New-Maybe $reader $node}
     }
     if($reader.Fault.Length -ne 0){return $null}
     return $node
@@ -48346,6 +48380,12 @@ function Convert-Kind{
     param([ScriptDraft]$draft,[ScriptNode]$node,[ScriptTypeReference]$from,[ScriptTypeReference]$to,[string]$what)
     if($draft.Fault.Length -ne 0 -or (Test-SameType $from $to)){return 0}
     if((Test-List $from) -and (Test-ArrayClass $to)){return 0}
+    if((Test-ArrayClass $from) -and (Test-Object $to)){return 0}
+    # [array] in front of anything makes an array of it.
+    [bool]$arrays=Test-ArrayClass $to
+    if(-not $arrays -and (Test-Definition $to)){$arrays=$to.Definition.Name -ceq 'System.Array'}
+    if($arrays -and (Test-List $from)){return 0}
+    if($arrays -and $null -ne $draft.Shell.Boxes -and -not (Test-ArrayClass $from) -and -not (Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)) -and -not (Test-Definition $from)){return Convert-Kind $draft $node $from (New-ListType (New-ClrType 'object')) $what}
     if($null -ne $draft.Shell.Boxes){
         if((Test-Object $from) -and (Test-Object $to)){return 0}
         if((Test-List $from) -and (Test-Type $to ([ScriptTypeReferenceKind]::Bool))){return Add-Spelled $draft $node $to}
@@ -48482,6 +48522,22 @@ function Convert-Kind{
             $draft.Depth=$depth
             return 1
         }
+    }
+    if((Test-Definition $to) -and (Test-List $from) -and $null -ne $draft.Shell.Boxes -and -not (Test-Interface $to)){
+        [ScriptDefinition]$holder=Get-Definition $draft.Shell $to
+        if($holder.Taken -ne 0){if(Test-Walked $holder){
+            # A collection of .NET that starts with these values.
+            [ScriptTypeReference]$row=New-ListType (New-ClrType 'object')
+            if($null -ne $to.Arguments){if($to.Arguments.Length -eq 1){$row=New-ListType $to.Arguments[0]}}
+            [int]$under=$draft.Depth
+            $null=Convert-Kind $draft $node $from $row ''
+            if($draft.Fault.Length -ne 0){return 0}
+            [ScriptNode]$makes=New-Node 'NewObject' $node.From $node.Size
+            $makes.Type=$to;$makes.Second=New-Argument $null (New-Held $draft $node $row)
+            $null=Add-Invoke $draft $node $makes $to
+            $draft.Depth=$under
+            return 1
+        }}
     }
     if(Test-Definition $to){$null=Set-DraftFault $draft $node ((Get-TypeWord $from)+' cannot become '+(Get-TypeWord $to)+' here.');return 0}
     if((Test-List $from) -and $null -ne $draft.Shell.Boxes -and (Test-Type $to ([ScriptTypeReferenceKind]::Text))){if((Test-Unsigned $from.Element) -or (Test-Enum $from.Element) -or (Test-Object $from.Element)){return Add-ObjectText $draft $node}}
@@ -51921,6 +51977,25 @@ function Add-StageEnd{
         }
         $null=Add-Gotten $draft $stage $flow.List 'cut'
         [int]$all=Keep-Value $draft
+        if($draft.Shell.Core){
+            [int]$order=$keys
+            if($keys -lt 0){$order=$all}
+            [int]$known=New-Label $draft
+            [int]$ranks=$draft.Depth
+            $null=Add-ObjectWork $draft $stage 'alien' $order (-1) (-1)
+            $null=Add-Memory $draft 'load64-base' 0 0 16
+            [int]$strange=Keep-Value $draft
+            if($keys -lt 0){
+                $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+                $keys=Keep-Value $draft
+            }
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $strange
+            $null=Add-Step $draft 'test64' 0 0 0L 0 0
+            $null=Add-Step $draft 'jz' 0 0 0L 5 $known
+            $null=Add-Site $draft $stage $order 'Invoke' '#Sort-PscKeys' $null $known $known
+            $null=Add-Step $draft 'store64-stack' 0 0 0L 2 $keys
+            $null=Add-Step $draft 'label' 0 0 0L 4 $known
+        }
         $null=Add-ObjectWork $draft $stage 'sorted' $all $keys (-1-(Get-SortWays $draft $stage))
         $null=Add-Values $draft $stage
     }
@@ -52234,6 +52309,13 @@ function Add-Range{
     # 1..5 as an array, up or down.
     [OutputType([ScriptTypeReference])]
     param([ScriptDraft]$draft,[ScriptNode]$node)
+    if($null -ne $draft.Shell.Boxes -and $draft.Shell.Core -and $node.First.Form -ceq 'Text' -and $node.Second.Form -ceq 'Text'){if($node.First.Name.Length -eq 1 -and $node.Second.Name.Length -eq 1 -and -not (Test-Digit ([int]$node.First.Name[0]))){
+        # From one letter to another.
+        [ScriptNode]$letters=New-Node 'Call' $node.From $node.Size
+        $letters.Name='Get-PscLetters';$letters.First=New-Argument $null $node.First
+        $null=New-Argument $letters.First $node.Second
+        return Add-Expression $draft $letters
+    }}
     [ScriptTypeReference]$number=New-Type ([ScriptTypeReferenceKind]::I32)
     [ScriptTypeReference]$type=New-ListType $number
     [int]$base=$draft.Depth
@@ -53030,6 +53112,28 @@ function Add-Loose{
     [int]$done=New-Label $draft
     $null=Add-Quick $draft $node $name $one $two $slow $done
     $null=Add-Step $draft 'label' 0 0 0L 4 $slow
+    if($draft.Shell.Core -and $work -lt 13 -and -not ((Test-List $left.Type) -and $left.Form -ceq 'Held')){
+        # An object of a class says itself how it is added to and compared.
+        [int]$plain=New-Label $draft
+        $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $one
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jz' 0 0 0L 5 $plain
+        $null=Add-Kind $draft
+        $null=Add-Constant $draft 1 255L
+        $null=Add-Step $draft 'and64' 1 2 0L 0 0
+        $null=Add-Constant $draft 11 1L
+        $null=Add-Step $draft 'cmp64' 1 11 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $plain
+        $null=Add-ByClass $draft (Get-Place $draft.Shell $draft.Shell.Boxes)
+        $null=Add-Step $draft 'test64' 0 0 0L 0 0
+        $null=Add-Step $draft 'jnz' 0 0 0L 5 $plain
+        [ScriptNode]$other=New-Node 'Held' $node.From $node.Size
+        $other.Type=$object;$other.Value=[long]$two
+        $null=Add-Site $draft $node $one 'Invoke' ('#Solve-PscOperator '+$name) (New-Argument $null $other) $plain $plain
+        if($work -gt 4){$null=Add-Memory $draft 'load64-base' 0 0 16}
+        $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+        $null=Add-Step $draft 'label' 0 0 0L 4 $plain
+    }
     $null=Add-Step $draft 'load64-stack' 2 0 0L 2 $two
     [int]$some=New-Label $draft
     # Whether an array on the left is known to be one. Comparing it gives an array and not a bool.
@@ -53100,6 +53204,13 @@ function Add-Format{
     if($draft.Fault.Length -ne 0){return $null}
     if(-not (Test-List $given)){$null=Convert-Kind $draft $node.Second $given (New-ClrType 'object') '';$given=New-ClrType 'object'}
     if(-not (Test-SameType $given $row)){$null=Convert-Kind $draft $node.Second $given $row ''}
+    # Nothing is one value too.
+    [int]$some=New-Label $draft
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jnz' 0 0 0L 5 $some
+    $null=Add-Constant $draft 0 1L
+    $null=Add-New $draft $node $row
+    $null=Add-Step $draft 'label' 0 0 0L 4 $some
     $null=New-Argument $first (New-Held $draft $node.Second $row)
     [ScriptNode]$call=New-Node 'Shared' $node.From $node.Size
     $call.Name='Format';$call.Second=$first
@@ -53853,6 +53964,17 @@ if(-not $ExcludeDifferent){
  foreach($y in $more){if($PassThru){$y}else{$c=[PscCompared]::new();$c.InputObject=$y;$c.SideIndicator=''=>'';$c}}
  foreach($x in $left){if($PassThru){$x}else{$c=[PscCompared]::new();$c.InputObject=$x;$c.SideIndicator=''<='';$c}}
 }}'}
+    if($name -eq 'Compare-PscThings'){return 'function Compare-PscThings{param([object]$a,[object]$b)
+if($null -eq $a){if($null -eq $b){return 0};return -1}
+if($null -eq $b){return 1}
+if($a -is [string] -or $a -is [int] -or $a -is [long] -or $a -is [double] -or $a -is [bool] -or $a -is [char]){
+ try{if($a -lt $b){return -1};if($a -gt $b){return 1};return 0}catch{return [string]::Compare("$a","$b",[StringComparison]::CurrentCultureIgnoreCase)}
+}
+if($a -is [IComparable]){
+ if($a.GetType() -ne $b.GetType()){$b=ConvertTo-PscLike $a $b}
+ return [int]$a.CompareTo($b)
+}
+return [string]::Compare("$a","$b",[StringComparison]::CurrentCultureIgnoreCase)}'}
     if($name -eq 'ConvertFrom-Csv'){return 'function ConvertFrom-Csv{param([string]$InputObject='''',[string]$Delimiter='','',[string[]]$Header)
 begin{$t=[System.Text.StringBuilder]::new();if($InputObject -ne ''''){$null=$t.Append($InputObject)}}
 process{if($null -ne $_){$null=$t.Append("$_").Append([char]10)}}
@@ -53907,6 +54029,13 @@ end{
  $t=[PscJson]::Text.ToString();[PscJson]::Text=$null
  $t
 }}'}
+    if($name -eq 'ConvertTo-PscLike'){return 'function ConvertTo-PscLike{param([object]$a,[object]$b)
+if($a -is [DateTime]){return [DateTime]::Parse("$b",[System.Globalization.CultureInfo]::InvariantCulture)}
+if($a -is [version]){return [version]::Parse("$b")}
+if($a -is [TimeSpan]){if($b -is [string]){return [TimeSpan]::Parse($b)};return [TimeSpan]::FromTicks([long]$b)}
+if($a -is [guid]){return [guid]::Parse("$b")}
+if($a -is [Enum]){return [Enum]::Parse($a.GetType(),"$b",$true)}
+return $b}'}
     if($name -eq 'ConvertTo-PscObject'){return 'function ConvertTo-PscObject{param([object]$from)
 if($null -eq $from -or $from -isnot [System.Collections.IDictionary]){return $from}
 $o=[PSCustomObject]::new()
@@ -54230,6 +54359,11 @@ foreach($one in $Path){
     if($name -eq 'Get-PscKind'){return 'function Get-PscKind{param([object]$x)
 if($x -is [System.IO.FileSystemInfo]){return ''FileSystem''}
 return $x.GetType().Name}'}
+    if($name -eq 'Get-PscLetters'){return 'function Get-PscLetters{param([string]$from,[string]$to)
+[int]$a=[int][char]$from;[int]$b=[int][char]$to;[int]$way=1;if($b -lt $a){$way=-1}
+$all=[System.Collections.Generic.List[object]]::new()
+while($true){$all.Add([char]$a);if($a -eq $b){break};$a+=$way}
+return ,$all.ToArray()}'}
     if($name -eq 'Get-PscMatches'){return 'function Get-PscMatches{return [PscMatch]::Last}'}
     if($name -eq 'Get-PscMember'){return 'function Get-PscMember($item,$what){if($what -is [scriptblock]){return ($item | ForEach-Object $what)};return $item.$what}'}
     if($name -eq 'Get-PscMemberNames'){return 'function Get-PscMemberNames{param([object]$x)
@@ -54240,6 +54374,28 @@ return ,(Get-PscNames $x)}'}
 if($Path -eq ''~''){return [Environment]::GetEnvironmentVariable(''HOME'')}
 if($Path.StartsWith(''~/'')){return [Environment]::GetEnvironmentVariable(''HOME'')+$Path.Substring(1)}
 return $Path}'}
+    if($name -eq 'Get-PscRanks'){return 'function Get-PscRanks{param([object]$keys)
+[int]$n=$keys.Length;$order=[int[]]::new($n);$spare=[int[]]::new($n)
+for([int]$i=0;$i -lt $n;$i++){$order[$i]=$i}
+for([int]$w=1;$w -lt $n;$w=$w*2){
+ for([int]$lo=0;$lo -lt $n;$lo=$lo+2*$w){
+  [int]$mid=[Math]::Min($lo+$w,$n);[int]$hi=[Math]::Min($lo+2*$w,$n);[int]$i=$lo;[int]$j=$mid;[int]$k=$lo
+  while($k -lt $hi){
+   if($j -ge $hi){$spare[$k]=$order[$i];$i++}
+   elseif($i -ge $mid){$spare[$k]=$order[$j];$j++}
+   elseif((Compare-PscThings $keys[$order[$i]] $keys[$order[$j]]) -le 0){$spare[$k]=$order[$i];$i++}
+   else{$spare[$k]=$order[$j];$j++}
+   $k++
+  }
+ }
+ $t=$order;$order=$spare;$spare=$t
+}
+$ranks=[object[]]::new($n);[int]$rank=0
+for([int]$i=0;$i -lt $n;$i++){
+ if($i -gt 0){if((Compare-PscThings $keys[$order[$i-1]] $keys[$order[$i]]) -ne 0){$rank++}}
+ $ranks[$order[$i]]=$rank
+}
+return ,$ranks}'}
     if($name -eq 'Get-PscSelf'){return 'class PscProperty{[string]$MemberType=''NoteProperty'';[bool]$IsSettable=$true;[bool]$IsGettable=$true;[object]$Value;[string]$TypeNameOfValue;[string]$Name;[bool]$IsInstance=$true}
 class PscSelf{[object]$BaseObject;[object[]]$Properties;[string[]]$TypeNames}
 function Get-PscSelf{param([object]$x)
@@ -54796,6 +54952,45 @@ if($x -is [PscFormat]){Show-PscFormat $x;return}
 $kind=Get-PscKind $x
 Show-PscRow $x $kind
 }'}
+    if($name -eq 'Solve-PscOperator'){return 'function Solve-PscOperator{param([object]$a,[string]$name,[object]$b)
+if($name -eq ''eq'' -or $name -eq ''ne'' -or $name -eq ''ceq'' -or $name -eq ''cne''){
+ $same=$false
+ if($null -ne $b){
+  if($a.GetType() -eq $b.GetType()){$same=$a.Equals($b)}
+  elseif($a -is [IComparable]){try{$same=$a.Equals((ConvertTo-PscLike $a $b))}catch{}}
+  elseif($b -is [string]){$same="$a" -eq $b}
+ }
+ return $same -eq ($name -eq ''eq'' -or $name -eq ''ceq'')
+}
+if($name -eq ''lt''){return (Compare-PscThings $a $b) -lt 0}
+if($name -eq ''le''){return (Compare-PscThings $a $b) -le 0}
+if($name -eq ''gt''){return (Compare-PscThings $a $b) -gt 0}
+if($name -eq ''ge''){return (Compare-PscThings $a $b) -ge 0}
+if($name -eq ''add'' -and $a -is [System.Collections.IEnumerable] -and $a -isnot [System.Collections.IDictionary]){
+ $all=[System.Collections.Generic.List[object]]::new();foreach($x in $a){$all.Add($x)};foreach($x in $b){$all.Add($x)}
+ return ,$all.ToArray()
+}
+$word=''op_Addition'';if($name -eq ''sub''){$word=''op_Subtraction''}elseif($name -eq ''mul''){$word=''op_Multiply''}elseif($name -eq ''div''){$word=''op_Division''}elseif($name -eq ''rem''){$word=''op_Modulus''}
+$t=$a.GetType()
+if($null -ne $b){
+ $m=$t.GetMethod($word,[type[]]@($t,$b.GetType()))
+ if($null -eq $m -and $b -is [int]){$m=$t.GetMethod($word,[type[]]@($t,[double]));if($null -ne $m){$b=[double]$b}}
+ if($null -eq $m -and $b -is [string]){$b=ConvertTo-PscLike $a $b;$m=$t.GetMethod($word,[type[]]@($t,$b.GetType()))}
+ if($null -eq $m){$m=$t.GetMethod($word,[type[]]@($t,$t));if($null -ne $m){$b=ConvertTo-PscLike $a $b}}
+ if($null -ne $m){return $m.Invoke($null,[object[]]@($a,$b))}
+}
+throw "Method invocation failed because [$t] does not contain a method named ''$word''."}'}
+    if($name -eq 'Sort-PscKeys'){return 'function Sort-PscKeys{param([object]$keys)
+[int]$n=$keys.Length;$wide=0
+foreach($k in $keys){if($k -is [object[]]){$wide=$k.Length;break}}
+if($wide -eq 0){return ,(Get-PscRanks $keys)}
+$out=[object[]]::new($n);for([int]$i=0;$i -lt $n;$i++){$out[$i]=[object[]]::new($wide)}
+for([int]$c=0;$c -lt $wide;$c++){
+ $one=[object[]]::new($n);for([int]$i=0;$i -lt $n;$i++){$k=$keys[$i];$one[$i]=$k[$c]}
+ $ranks=Get-PscRanks $one
+ for([int]$i=0;$i -lt $n;$i++){$row=$out[$i];$row[$c]=$ranks[$i]}
+}
+return ,$out}'}
     if($name -eq 'Split-Path'){return 'function Split-Path{param([string]$Path,[switch]$Parent,[switch]$Leaf,[switch]$Extension,[switch]$LeafBase,[switch]$Qualifier,[switch]$NoQualifier,[switch]$IsAbsolute)
 if($IsAbsolute){return [System.IO.Path]::IsPathRooted($Path)}
 $mark=[string][System.IO.Path]::DirectorySeparatorChar
@@ -55997,6 +56192,19 @@ function Add-Invoke{
     }
     if($null -eq $method){
         $method=Find-Method $definition $kind $name (-1)
+        if($null -eq $method -and $kind -ceq 'Method' -and $null -ne $shell.Boxes -and $shell.Core){if(Test-Walked $definition){
+            # Each thing in it has this method.
+            $draft.Depth=$level
+            $null=Add-Step $draft 'load64-stack' 0 0 0L 2 $base
+            [int]$stand=Keep-Value $draft
+            [ScriptNode]$every=New-Node 'Invoke' $call.From $call.Size
+            $every.Name=$name;$every.Second=$call.Second
+            $every.First=New-Node 'Held' $call.From $call.Size
+            $every.First.Type=New-ClrType 'object';$every.First.Value=[long]$stand
+            [ScriptTypeReference]$gives=Add-Invoke $draft $node $every $null
+            $draft.Depth=$level
+            return $gives
+        }}
         if($null -eq $method){
             if($kind -ceq 'Maker'){return Set-DraftFault $draft $node ($definition.Name+' has no constructor that takes values.')}
             return Set-DraftFault $draft $node ($definition.Name+' has no method '+$name+'.')
@@ -58827,6 +59035,14 @@ function Add-Expression{
                 $draft.Depth=$below
                 return $given
             }
+            if($null -ne $draft.Shell.Boxes -and $draft.Shell.Core -and $definition.Taken -ne 0){if((Find-Field $definition.Members $definition.Members.Length $node.Name) -lt 0 -and (Test-Walked $definition)){
+                # Each thing in it has this member.
+                [int]$beneath=$draft.Depth
+                [int]$stand=Keep-Value $draft
+                [ScriptTypeReference]$every=Add-Far $draft $node $stand $node.Name $false $null
+                $draft.Depth=$beneath
+                return $every
+            }}
             [int]$member=Find-Member $draft $node
             if($member -lt 0){return $null}
             [int]$none=Add-Exit $draft 12 $node.First
@@ -65342,7 +65558,7 @@ function Get-ObjectWorks{
     # What the service does beside operators and casts, by the number that follows theirs.
     [OutputType([string[]])]
     param()
-    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers','inquire','named','sized','members','told','whole')
+    [string[]]$names=[string[]]@('at','put','all','flat','again','many','size','text','one','leave','out','array','each','show','of','join','clone','whose','type','blank','hold','words','fresh','enumwords','moduleof','enumbox','starter','newrow','rowat','rowput','alike','sameunder','ofelement','grow','trim','cut','last','sorted','global','among','typeof','isa','walks','joined','likes','blockof','environ','putenviron','itemwidth','newthread','startthread','lockof','memoryinfo','aside','refers','inquire','named','sized','members','told','whole','alien')
     return ,$names
 }
 function ConvertTo-LooseArray{
@@ -69526,6 +69742,15 @@ function Get-MirrorMethod{
     $method.GenericArity=$one.GetGenericParameters().Count
     return $method
 }
+function Test-Alien{
+    # Whether this is an object of a class, and no number, text or array.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[ScriptLoose]$value)
+    if($value.Kind -eq [ScriptTypeReferenceKind]::NoReferent -or $value.Kind -eq [ScriptTypeReferenceKind]::Text -or $value.Place -eq 0L -or (Test-LooseList $value)){return $false}
+    [long]$word=(Read-Word $shell $value.Place) -shr 32
+    if(($word -band 255L) -ne 1L){return $false}
+    return $shell.Boxes[[int]($word -shr 8)] -eq 0L
+}
 function Invoke-ObjectWork{
     [OutputType([ScriptLoose])]
     param([ScriptShell]$shell,[string]$name,[ScriptLoose]$left,[ScriptLoose]$right,[long]$third)
@@ -69703,6 +69928,19 @@ function Invoke-ObjectWork{
     }
     if($name -ceq 'global'){return Get-Global $shell $left.Text}
     if($name -ceq 'told'){return Get-Told $shell $left.Text $right}
+    if($name -ceq 'alien'){
+        # Whether one of these keys is an object of a class, which nothing here can put in order.
+        [bool]$strange=$false
+        [ScriptLoose[]]$rows=Get-LooseItems $shell $left
+        for([int]$i=0;$i -lt $rows.Length -and -not $strange;$i++){
+            if(Test-LooseList $rows[$i]){
+                [ScriptLoose[]]$inner=Get-LooseItems $shell $rows[$i]
+                for([int]$k=0;$k -lt $inner.Length;$k++){if(Test-Alien $shell $inner[$k]){$strange=$true}}
+            }
+            elseif(Test-Alien $shell $rows[$i]){$strange=$true}
+        }
+        return New-LooseTruth $strange
+    }
     if($name -ceq 'whole'){
         # What a division of whole numbers gave: a whole number where nothing is left over.
         [double]$quotient=[BitConverter]::Int64BitsToDouble($left.Bits)
@@ -72491,6 +72729,10 @@ function Add-SiteCode{
     [bool]$key=$false
     [bool]$text=$false
     [bool]$more=$false
+    # What a collection lacks, each thing in it is asked for.
+    [bool]$every=$false
+    [bool]$walks=$shell.Core -and -not (Test-Type $basic ([ScriptTypeReferenceKind]::Text))
+    if($walks){$walks=Test-Walked $definition}
     [bool]$held=(Find-Field $definition.Members $definition.Members.Length $site.Name) -ge 0
     if($null -ne $basic -and $site.Name -eq 'GetType'){$held=$false}
     elseif($site.Name.StartsWith('#S',[StringComparison]::Ordinal)){$held=$false}
@@ -72500,9 +72742,9 @@ function Add-SiteCode{
         [bool]$able=$null -ne (Find-Method $definition 'Method' $site.Name (-1))
         # A class of the prompt that says nothing about its text is called by its name.
         if(-not $able -and $definition.Taken -eq 0 -and $count -eq 0 -and (Test-Word $site.Name 'ToString')){$text=$true}
-        elseif(-not $able){return 1L}
+        elseif(-not $able){if(-not $walks -or $site.Name.StartsWith('get_',[StringComparison]::Ordinal) -or $site.Name.StartsWith('set_',[StringComparison]::Ordinal)){return 1L};$every=$true}
     }
-    elseif($site.Work -ceq 'Member'){if(-not $held -and $null -eq (Find-Method $definition 'Method' ('get_'+$site.Name) 0)){if(Test-Keyed $definition){$key=$true}elseif($shell.Core -and (Test-Extra $definition $site.Name)){$more=$true}else{return 1L}}}
+    elseif($site.Work -ceq 'Member'){if(-not $held -and $null -eq (Find-Method $definition 'Method' ('get_'+$site.Name) 0)){if(Test-Keyed $definition){$key=$true}elseif($shell.Core -and (Test-Extra $definition $site.Name)){$more=$true}elseif($walks -and -not $site.Name.StartsWith('Psc',[StringComparison]::Ordinal)){$every=$true}else{return 1L}}}
     elseif(-not $held -and $null -eq (Find-Method $definition 'Method' ('set_'+$site.Name) 1)){if(-not (Test-Keyed $definition)){return 1L};$key=$true}
     [ScriptFunction]$function=[ScriptFunction]::new()
     $function.Name=$definition.Name+'.'+$site.Name;$function.At=$shell.Used;$function.Text='';$function.Source=''
@@ -72537,15 +72779,57 @@ function Add-SiteCode{
         # One of the commands that write on the screen, for an object of this class.
         $ask=New-Node 'Call' 0 0
         $ask.Name=Get-Part $site.Name 1 ($site.Name.Length-1)
-        if($ask.Name.StartsWith('Show-',[StringComparison]::Ordinal)){$ask.First=New-Argument $null $which}
+        [int]$gap=-1
+        for([int]$i=0;$i -lt $ask.Name.Length;$i++){if([int]$ask.Name[$i] -eq 32){$gap=$i}}
+        if($gap -gt 0){
+            # Solve-PscOperator lt: the word stands between the two sides.
+            [string]$verb=Get-Part $ask.Name ($gap+1) ($ask.Name.Length-$gap-1)
+            $ask.Name=Get-Part $ask.Name 0 $gap
+            $ask.First=New-Argument $null $which
+            [ScriptNode]$says=New-Argument $ask.First (New-Word $ask $verb)
+            $says.Next=$first
+        }
+        elseif(-not $ask.Name.StartsWith('Step-',[StringComparison]::Ordinal)){$ask.First=New-Argument $null $which}
+        if($gap -gt 0 -or $ask.Name.StartsWith('Sort-',[StringComparison]::Ordinal)){$null=Convert-Kind $draft $draft.Whole (Add-Expression $draft $ask) $object ''}
+        else{
         $null=Add-Expression $draft $ask
         $null=Add-Step $draft 'xor32' 0 0 0L 0 0
+        }
     }
     elseif($more){
         [ScriptNode]$extra=New-Node 'Call' 0 0
         $extra.Name='Get-PscExtra';$extra.First=New-Argument $null $which
         $null=New-Argument $extra.First (New-Word $extra $site.Name)
         $null=Convert-Kind $draft $draft.Whole (Add-Expression $draft $extra) $object ''
+    }
+    elseif($every){
+        # foreach($one in $this){$one.Name} as a value.
+        [ScriptNode]$each=New-Node 'ForEach' 0 0
+        $each.Name='#one';$each.First=$which
+        [ScriptNode]$one=New-Node 'Variable' 0 0
+        $one.Name='#one'
+        $each.Second=$ask
+        $ask.First=$one
+        if($site.Work -cne 'Member'){$ask.Form='Invoke';$ask.Second=$first}
+        else{
+            # One that lacks it, or has nothing there, adds nothing.
+            [ScriptNode]$takes=New-Node 'Assign' 0 0
+            $takes.Name='#has';$takes.First=$ask
+            [ScriptNode]$has=New-Node 'Variable' 0 0
+            $has.Name='#has'
+            [ScriptNode]$when=New-Node 'If' 0 0
+            $when.First=New-Node 'Binary' 0 0
+            $when.First.Name='ne';$when.First.First=New-Node 'None' 0 0;$when.First.Second=$has
+            $when.Second=New-Node 'Variable' 0 0
+            $when.Second.Name='#has'
+            $takes.Next=$when
+            $each.Second=$takes
+        }
+        [ScriptNode]$script=New-Node 'Script' 0 0
+        $script.First=$each;$script.Name=''
+        [ScriptNode]$run=New-Node 'Run' 0 0
+        $run.Value=2L;$run.Second=$script
+        $null=Convert-Kind $draft $draft.Whole (Add-Expression $draft $run) $object ''
     }
     elseif($text){
         $null=Add-Literal $draft $draft.Whole $definition.Name
