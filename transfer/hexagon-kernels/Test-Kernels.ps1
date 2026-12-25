@@ -84,8 +84,8 @@ function New-Rows([int]$Rows,[int]$Channels,[int]$Largest){ $x=[double[,]]::new(
 function Get-Differences([byte[]]$Got,[double[,]]$Want){ $y=ConvertFrom-Tiles $Got $Want.GetLength(0) $Want.GetLength(1);[double]$worst=0;for([int]$r=0;$r -lt $Want.GetLength(0);$r++){ for([int]$c=0;$c -lt $Want.GetLength(1);$c++){ $worst=[Math]::Max($worst,[Math]::Abs($y[$r,$c]-$Want[$r,$c])) } };$worst }
 $has=Get-Command $Qemu -CommandType Application -ErrorAction Ignore; $has=[bool]$has
 if(!$has){
-    foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
-        [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),
+    foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[VectorKernels]::Snake('k'),[VectorKernels]::LeakyRelu('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
+        [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),[LayoutKernels]::JoinRows('k',2),[LayoutKernels]::JoinRows('k',5),[LayoutKernels]::JoinRows('k',8),[LayoutKernels]::CopyRow('k'),
         [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::JoinPlanes('k',$false,$true),[MatrixKernels]::JoinPlanes('k',$true,$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
     Write-Warning "$Qemu is not here. Every kernel makes legal words, but whether they are right was NOT checked."; exit 2
 }
@@ -264,6 +264,24 @@ $run=Invoke-Kernel ([MatrixKernels]::LiveTables('live')) @($sums,[byte[]]::new(3
 $record=$ratio.Clone();(New-Bytes 16 @(@(0,2),@(4,8192),@(8,4096),@(12,2048))).CopyTo($record,0);$run=Invoke-Kernel ([MatrixKernels]::JoinPlanes('join',$true)) @($planes,[byte[]]::new(4096),$record);$y=ConvertFrom-Tiles $run.Data[1] 64 32;$signal=0;$noise=0
 for([int]$r=0;$r -lt 64;$r++){ for([int]$o=0;$o -lt 32;$o++){ [double]$e=0;for([int]$i=0;$i -lt 96;$i++){ $e+=$x[$r,$i]*$z[$i,$o] };$e*=$share[$o]/2147483648/16384;$signal+=$e*$e;$noise+=($y[$r,$o]-$e)*($y[$r,$o]-$e) } };Write-Result 'a product of two live tensors' $signal $noise 55 $run 32 'vector of the join'
 '     its column tables: {0} packets for 32 outputs' -f $laid.Packets
+}
+# --- Snake, with an a of its own for each of 64 channels, a fifth of them negative; and leaky ReLU.
+& {
+foreach($case in @(6,2e-4,2.5e-4,22),@(40,1e-4,1e-4,22),@(1.5,2e-4,2.5e-4,28),@(0.02,1e-4,1e-4,28)){ $most,$in,$out,$bits=$case; $x=[double[,]]::new(96,64);for([int]$r=0;$r -lt 96;$r++){ for([int]$c=0;$c -lt 64;$c++){ $x[$r,$c]=[Math]::Clamp([Math]::Round(8000*(Get-Normal)),-32768,32767) } }
+    $a=[double[]]::new(64);$numbers=[int[]]::new(128);for([int]$c=0;$c -lt 64;$c++){ $a[$c]=$most*(0.05+0.95*$random.NextDouble())*($c%5 ? 1 : -1);$pair=[VectorKernels]::SnakeNumbers($a[$c],$in,$out,$bits);$numbers[(64*($c -shr 5)+$c%32)]=$pair[0];$numbers[(64*($c -shr 5)+32+$c%32)]=$pair[1] }
+    $record=(New-Bytes 128 @(@(0,3),@(4,2),@(8,($bits-16)),@(12,(29-$bits))))+(Get-Bytes $numbers);$run=Invoke-Kernel ([VectorKernels]::Snake('snake')) @((ConvertTo-Tiles $x),[byte[]]::new(12288),$record);$y=ConvertFrom-Tiles $run.Data[1] 96 64;[double]$signal=0;[double]$noise=0
+    for([int]$r=0;$r -lt 96;$r++){ for([int]$c=0;$c -lt 64;$c++){ [double]$v=$x[$r,$c]*$in;[double]$w=$v+[Math]::Pow([Math]::Sin($a[$c]*$v),2)/$a[$c];if([Math]::Abs($w/$out) -lt 32767){ $signal+=$w*$w;$noise+=[Math]::Pow($y[$r,$c]*$out-$w,2) } } }
+    Write-Result "Snake, a up to $most, $bits bits" $signal $noise 78 $run 96 'vector' }
+$x=New-Rows 64 32 32768;$want=[double[,]]::new(64,32);for([int]$r=0;$r -lt 64;$r++){ for([int]$c=0;$c -lt 32;$c++){ $want[$r,$c]=[Math]::Max($x[$r,$c],$x[$r,$c]*3277/32768) } }
+$run=Invoke-Kernel ([VectorKernels]::LeakyRelu('leaky')) @((ConvertTo-Tiles $x),[byte[]]::new(4096),(New-Bytes 128 @(@(0,2),@(4,3277))));Write-Worst 'leaky ReLU, slope 0.1' (Get-Differences $run.Data[1] $want) 0.5 $run 32 'vector'
+}
+& {
+$x=New-Rows 160 64 32768;$tiles=ConvertTo-Tiles $x
+# Rows out of any number of phases, in two blocks of 32 channels, and one row over another.
+foreach($phases in 2,3,5,8){ $phase=New-Rows (64*$phases) 64 32768;$want=[double[,]]::new(64*$phases,64);for([int]$f=0;$f -lt $phases;$f++){ for([int]$t=0;$t -lt 64;$t++){ for([int]$c=0;$c -lt 64;$c++){ $want[($t*$phases+$f),$c]=$phase[(64*$f+$t),$c] } } }
+    $from=ConvertTo-Tiles $phase;$to=[byte[]]::new($from.Length);foreach($b in 0,1){ $run=Invoke-Kernel ([LayoutKernels]::JoinRows('rows',$phases)) @($from,$to,(New-Bytes 128 @(@(0,2),@(4,4096),@(8,4096),@(12,8192)))) @(@(0,(2048*$b)),@(1,(2048*$b)),@(2,0));$to=$run.Data[1] }
+    Write-Worst "rows out of $phases phases" (Get-Differences $to $want) 0 $run (32*$phases) 'vector' }
+$want=$x.Clone();for([int]$c=0;$c -lt 64;$c++){ $want[32,$c]=$x[2,$c] };$run=Invoke-Kernel ([LayoutKernels]::CopyRow('row')) @($tiles,(New-Bytes 128 @(@(0,2),@(4,2048)))) @(@(0,128),@(0,4096),@(1,0));Write-Worst 'one row over another' (Get-Differences $run.Data[0] $want) 0 $run 2 'vector'
 }
 # --- Many calls as one program: 200 random calls over 24 tensors, for the matrix unit's thread, four vector threads and one for copies, against the same calls one after the other, twice over.
 function Invoke-Program([ProgramPlan]$Plan,[byte[]]$Given){
