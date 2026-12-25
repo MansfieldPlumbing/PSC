@@ -7101,10 +7101,21 @@ jobs:
           [single]$v4=8L/3L;$v4
           [TimeSpan]::FromTicks(100L/3L).Ticks
           [TimeSpan]::FromTicks(9223372036854775806/3).Ticks
+          # A variable that no one gave a type takes what comes: a whole number after a double, and a double after a long.
+          function r1([long]$x,[long]$y){$r=$x;$r=$x/$y;"$r $($r.GetType().Name)"}
+          r1 7 2
+          r1 8 2
+          function r2([int]$x){$r=1.5;$r=$x/2;"$r $($r.GetType().Name)"}
+          r2 4
+          r2 5
+          $r=2.5;$r=8L/2L;"$r $($r.GetType().Name)";$r=7L/2L;"$r $($r.GetType().Name)";$r=[int]6/[int]2;"$r $($r.GetType().Name)"
+          [double][uint64]18446744073709551615
+          [double][uint64]9223372036854775809
+          [double]([uint64]17605470683012705139/[uint64]1)
           PS
           said="$(cd self; ./runspace < net/divide.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
           wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/divide.ps1' | sed '/^$/d')"
-          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 88
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 98
 
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'

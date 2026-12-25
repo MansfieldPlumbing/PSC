@@ -50897,6 +50897,28 @@ function Add-Double{
     $null=Add-Step $draft 'cvtss2sd' 0 0 0L 0 0
     return Add-Step $draft 'movq-from-sd' $register 0 0L 0 0
 }
+function Add-UnsignedDouble{
+    # The number in rax has no sign, and becomes a double. The processor reads one with a sign, so a large one goes in halves.
+    # Its last bit stays in the half, so that the rounding comes out the same.
+    [OutputType([int])]
+    param([ScriptDraft]$draft)
+    [int]$small=New-Label $draft
+    [int]$done=New-Label $draft
+    $null=Add-Step $draft 'test64' 0 0 0L 0 0
+    $null=Add-Step $draft 'jge' 0 0 0L 5 $small
+    $null=Add-Step $draft 'mov64' 2 0 0L 0 0
+    $null=Add-Step $draft 'movimm32' 1 0 1L 0 0
+    $null=Add-Step $draft 'shr64-cl' 0 0 0L 0 0
+    $null=Add-Step $draft 'and64' 2 1 0L 0 0
+    $null=Add-Step $draft 'or64' 0 2 0L 0 0
+    $null=Add-Step $draft 'cvtsi2sd64' 0 0 0L 0 0
+    $null=Add-Step $draft 'addsd' 0 0 0L 0 0
+    $null=Add-Step $draft 'jmp' 0 0 0L 5 $done
+    $null=Add-Step $draft 'label' 0 0 0L 4 $small
+    $null=Add-Step $draft 'cvtsi2sd64' 0 0 0L 0 0
+    $null=Add-Step $draft 'label' 0 0 0L 4 $done
+    return Add-Step $draft 'movq-from-sd' 0 0 0L 0 0
+}
 function Convert-Kind{
     # Turn the value in rax from one type into another. A long that an int cannot hold leaves.
     [OutputType([int])]
@@ -51087,7 +51109,7 @@ function Convert-Kind{
         $null=Add-Step $draft 'xor32' 2 0 0L 0 0
         return Add-TextService $draft $node 10
     }
-    if((Test-Type $from ([ScriptTypeReferenceKind]::U64)) -and (Test-Type $to ([ScriptTypeReferenceKind]::F64))){$null=Add-Fit $draft $node $from (New-Type ([ScriptTypeReferenceKind]::I64))}
+    if((Test-Type $from ([ScriptTypeReferenceKind]::U64)) -and (Test-Type $to ([ScriptTypeReferenceKind]::F64))){return Add-UnsignedDouble $draft}
     if(Test-Type $to ([ScriptTypeReferenceKind]::Text)){
         # The number travels in rcx. The service answers with its text.
         $null=Add-Step $draft 'mov64' 1 0 0L 0 0
@@ -61495,7 +61517,9 @@ function Convert-Held{
     if($draft.Fault.Length -ne 0){return 0}
     [ScriptTypeReference]$to=$draft.Types[$at]
     if($draft.Fixed[$at] -ne 0){return Convert-Given $draft $node $from $to}
-    if(Test-SameType $from $to){return 0}
+    # A quotient that is written as a whole number stays one next to a double.
+    [bool]$apart=$null -ne $draft.Shell.Boxes -and $from.Rank -eq 1 -and $to.Rank -ne 1 -and (Test-Type $from ([ScriptTypeReferenceKind]::F64)) -and (Test-Type $to ([ScriptTypeReferenceKind]::F64))
+    if((Test-SameType $from $to) -and -not $apart){return 0}
     if((Test-Type $from ([ScriptTypeReferenceKind]::NoReferent)) -and ((Test-Type $to ([ScriptTypeReferenceKind]::Text)) -or (Test-List $to) -or (Test-Definition $to))){return 0}
     if((Test-Object $to) -and $null -ne $draft.Shell.Boxes){return Convert-Kind $draft $node $from $to ''}
     if($null -eq $draft.Shell.Boxes -and (Test-Number $from) -and (Test-Number $to) -and ((Test-Type $to ([ScriptTypeReferenceKind]::F64)) -or -not (Test-Type $from ([ScriptTypeReferenceKind]::F64)))){return Convert-Kind $draft $node $from $to ''}
@@ -62195,6 +62219,8 @@ function Add-Assignment{
     [int]$at=Find-Target $draft $node
     [ScriptTypeReference]$want=$node.Type
     if($at -ge 0){$want=$draft.Types[$at]}
+    # A variable without a type of its own takes whatever a division gives, and says nothing about it.
+    if($at -ge 0 -and $null -ne $draft.Shell.Boxes -and $node.First.Form -ceq 'Binary' -and $node.First.Name -ceq 'div'){if($draft.Fixed[$at] -eq 0){$want=$node.Type}}
     $draft.Bound=$false
     if($null -ne $want){if((Test-Type $want ([ScriptTypeReferenceKind]::I32)) -or (Test-Type $want ([ScriptTypeReferenceKind]::I64))){$draft.Bound=$null -ne $node.Type -or $at -lt 0 -or $draft.Fixed[$at] -ne 0}}
     [ScriptTypeReference]$type=Add-Wanted $draft $node.First $want
@@ -66988,7 +67014,7 @@ function Set-Value{
     [int]$at=Find-Name $shell.Names $shell.NameCount $name
     if($at -lt 0){$at=$shell.NameCount;$shell.NameCount=$at+1;$shell.Values[256+$at]=0L}
     if($at -eq $shell.NameCount-1 -and $shell.Values[256+$at] -eq 0L){$shell.Names[$at]=$name;$shell.Types[$at]=$type;$shell.Touched[$at]=2}
-    if(-not (Test-SameType $shell.Types[$at] $type)){$shell.Types[$at]=$type;$shell.Touched[$at]=2}
+    if(-not (Test-SameType $shell.Types[$at] $type) -or ($null -ne $shell.Boxes -and $shell.Fixed[$at] -eq 0 -and $shell.Types[$at].Rank -ne $type.Rank)){$shell.Types[$at]=$type;$shell.Touched[$at]=2}
     if($shell.Touched[$at] -eq 0){$shell.Touched[$at]=1}
     $shell.Values[$at]=$value;$shell.Fixed[$at]=$fixed
     $shell.Values[256+$at]=1L
