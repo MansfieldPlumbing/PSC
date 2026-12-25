@@ -70,7 +70,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `PhasesOut`: a transposed one's result to sound | signals | exact | 5.9 to 7.9 a vector |
 | `FramesIn`: 32 windowed frames for `RealFft` | points, hop | exact | 13.1 for 64 samples |
 | `FramesOut`: window, overlap and add | points, hop | within 2 steps | 14.3 for 64 samples |
-| `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | none; signals and the first of them | within half a step | 10.6 and 6.0 a vector |
+| `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | a gain for each group of lines; signals, the first of them, and many lines in one call | within half a step | 10.6 and 6.0 a vector |
 | `Pcm`: two branches added, to 16-bit stereo | none | within half a step | 16.3 for 64 numbers |
 | `Fill`, `Zeros`, `BlankLines`, `BlankOdd`, `MoveHalves` | none | exact | 2 to 10 a vector |
 
