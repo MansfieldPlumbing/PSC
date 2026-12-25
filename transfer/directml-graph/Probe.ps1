@@ -30,15 +30,17 @@ $rules=[ordered]@{
   'root of b+3'=@{ G={ param($g,$t) $g.SquareRoot($t,1,3) }; F={ param($v) [Math]::Sqrt($v+3) } }
   'sigmoid of 1.7b'=@{ G={ param($g,$t) $g.Sigmoid($g.LinearScale($t,1.7,0)) }; F={ param($v) 1/(1+[Math]::Exp(-1.7*$v)) } }
   'gelu as erf'=@{ G={ param($g,$t) $g.Gelu($t) }; F={ param($v) $z=[Math]::Abs($v)/[Math]::Sqrt(2); $q=1/(1+0.3275911*$z); $e=1-((((1.061405429*$q-1.453152027)*$q+1.421413741)*$q-0.284496736)*$q+0.254829592)*$q*[Math]::Exp(-$z*$z); $v*0.5*(1+($v -lt 0 ? -$e : $e)) } }
-  'gelu own operator'=@{ G={ param($g,$t) $g.Call('ACTIVATION_GELU',[DmlTensorRef[]]@($t),[uint[][]]@(,$t.Spec.Sizes),@{})[0] }; F={ param($v) $z=[Math]::Abs($v)/[Math]::Sqrt(2); $q=1/(1+0.3275911*$z); $e=1-((((1.061405429*$q-1.453152027)*$q+1.421413741)*$q-0.284496736)*$q+0.254829592)*$q*[Math]::Exp(-$z*$z); $v*0.5*(1+($v -lt 0 ? -$e : $e)) } }
 }
 $s=[uint[]](1,8,6,10)
 foreach($r in $rules.Keys){ $q=$rules[$r]
   Try-Form "a times $r, by split" $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[0],(& $q.G $g $t[1])) } (Four $q.F)
   Try-Form "a times $r, by slice" $s 1 { param($g,$x) $g.Mul($g.Slice($x,1,0,4),(& $q.G $g $g.Slice($x,1,4,4))) } (Four $q.F) }
 $q=$rules['sigmoid']
-Try-Form 'split, promised alignment 0' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $m=$g.Mul($t[0],$g.Sigmoid($t[1])); foreach($n in $g.Nodes){ $fields=$g.Map.Fields[[int]$n.OpType]; foreach($f in $fields){ if($f.Kind -eq 'Tensor'){ $td=[NativeArena]::RP($n.OpDescPtr,$f.Offset); if($td -ne [IntPtr]::Zero){ [NativeArena]::W32([NativeArena]::RP($td,8),40,0) } }elseif($f.Kind -eq 'Tensors'){ $b=[NativeArena]::RP($n.OpDescPtr,$f.Offset); 0,1 | ForEach-Object { [NativeArena]::W32([NativeArena]::RP($b,16*$_+8),40,0) } } } }; $m } (Four $q.F)
+Try-Form 'split, promised alignment 0' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $m=$g.Mul($t[0],$g.Sigmoid($t[1])); foreach($n in $g.Nodes){ $fields=$g.Map.Fields[[int]$n.OpType]; foreach($f in $fields){ if($f.Kind -eq 'Tensor'){ $td=[NativeArena]::RP($n.OpDescPtr,$f.Offset); if($td -ne [IntPtr]::Zero){ [NativeArena]::W32([NativeArena]::RP($td,8),40,0) } }elseif($f.Kind -eq 'Tensors'){ $b=[NativeArena]::RP($n.OpDescPtr,$f.Offset); foreach($k in 0,1){ [NativeArena]::W32([NativeArena]::RP($b,16*$k+8),40,0) } } } }; $m } (Four $q.F)
 Try-Form 'split, driver kernels off' $s 1 { param($g,$x) $g.ExecutionFlags=2; $t=$g.Split($x,2,1); $g.Mul($t[0],$g.Sigmoid($t[1])) } (Four $q.F)
 Try-Form 'split, sum in place of product: a+sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Add($t[0],$g.Sigmoid($t[1])) } ([ordered]@{ 'a+sig b (right)'={ param($a,$b) $a+1/(1+[Math]::Exp(-$b)) }; 'b+sig b'={ param($a,$b) $b+1/(1+[Math]::Exp(-$b)) } })
 Try-Form 'split, copy of a only, a*sig(b)' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($g.Permute($t[0],$t[0].Spec.Sizes,$null),$g.Sigmoid($t[1])) } (Four $q.F)
 Try-Form 'unequal halves: 3 and 5 channels cut to 3' ([uint[]](1,6,6,10)) 1 { param($g,$x) $o=[uint[][]]@([uint[]](1,3,6,10),[uint[]](1,1,6,10),[uint[]](1,2,6,10)); $t=$g.Call('SPLIT',[DmlTensorRef[]]@($x),$o,@{Axis=1}); $g.Mul($t[0],$g.Sigmoid($g.Join([DmlTensorRef[]]@($t[1],$t[2]),1))) } (Four $q.F)
+
+Try-Form 'two splits' $s 1 { param($g,$x) $g.Mul($g.Split($x,2,1)[0],$g.Sigmoid($g.Split($x,2,1)[1])) } (Four $q.F)
+Try-Form 'b through 1*b+0 first' $s 1 { param($g,$x) $t=$g.Split($x,2,1); $g.Mul($t[0],$g.Sigmoid($g.LinearScale($t[1],1,0))) } (Four $q.F)
