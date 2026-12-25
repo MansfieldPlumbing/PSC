@@ -12798,6 +12798,11 @@ class ScriptFunction{
     [int]$Revision
     # Whether its text names a class.
     [bool]$Objects
+    # Whether it still has to be compiled: it names something that was not there yet, or something it calls has a new contract. The
+    # first call does it. Busy while that goes on, and Unknown when its text names a type that was not there.
+    [bool]$Waits
+    [bool]$Busy
+    [bool]$Unknown
     # A method keeps its construct, the text it was typed in, and where its class starts there.
     [ScriptNode]$Method
     [string]$Source
@@ -13368,6 +13373,9 @@ class ScriptShell{
     # What the first word of a block says of its class, and whether a definition is made without a word about it.
     [long]$BlockKind
     [bool]$Quiet
+    # Whether a definition is compiled that nobody calls yet, and the name that was found nowhere. See Add-Function.
+    [bool]$Defining
+    [string]$Unsure
     # Whether a table on the screen is still open: 1 while it takes objects, 2 when a text came in between.
     [long[]]$Screen
     # The command that is being compiled for the first time.
@@ -53238,6 +53246,7 @@ function Add-StageStart{
         if($null -ne $stage.First){$null=Set-DraftFault $draft $stage ($stage.Name+' takes only what comes through the | here.')}
         return 0
     }
+    if($stage.Form -ceq 'Call'){if((Find-Function $draft.Shell $stage.Name) -lt 0){$draft.Shell.Unsure=$stage.Name}}
     $null=Set-DraftFault $draft $stage ($stage.Name+' does not work behind a | here yet.')
     return 0
 }
@@ -55523,7 +55532,9 @@ function Add-Command{
     if($text.Length -eq 0){return -1}
     [bool]$quiet=$shell.Quiet
     [string]$before=$shell.Adding
-    $shell.Quiet=$true;$shell.Stay=1
+    [bool]$defining=$shell.Defining
+    [string]$unsure=$shell.Unsure
+    $shell.Quiet=$true;$shell.Stay=1;$shell.Defining=$false
     [ScriptReader]$reader=Open-Text $text
     $reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
     if($shell.AssemblyCount -ne 0){$reader.Prompt=$shell}
@@ -55538,7 +55549,7 @@ function Add-Command{
         $reader.DefinitionCount=$shell.DefinitionCount
     }
     if($reader.Fault.Length -ne 0){$null=Write-Fault $reader.Fault $text $reader.FaultAt $reader.FaultSize}
-    $shell.Quiet=$quiet
+    $shell.Quiet=$quiet;$shell.Defining=$defining;$shell.Unsure=$unsure
     for([int]$i=$shell.FunctionCount-1;$i -ge 0;$i--){if($shell.Functions[$i].Name -eq $name){return $i}}
     return -1
 }
@@ -56838,11 +56849,84 @@ function Get-CommandNames{
     [string[]]$names=[string[]]@('Add-Content','Add-Member','Clear-Content','Compare-Object','ConvertFrom-Csv','ConvertFrom-Json','ConvertTo-Csv','ConvertTo-Json','Copy-Item','Export-Csv','ForEach-Object','Format-List','Format-Table','Get-Alias','Get-ChildItem','Get-Command','Get-Content','Get-Date','Get-Item','Get-Location','Get-Member','Get-Process','Get-Random','Get-Unique','Get-Variable','Group-Object','Import-Csv','Invoke-Command','Invoke-Expression','Join-Path','Join-String','Measure-Command','Measure-Object','Move-Item','New-Guid','New-Item','New-TimeSpan','New-Variable','Out-File','Out-String','Remove-Item','Rename-Item','Resolve-Path','Select-Object','Set-Content','Set-Item','Set-Location','Set-Variable','Sort-Object','Split-Path','Start-Sleep','Tee-Object','Test-Path','Where-Object','Write-Debug','Write-Error','Write-Host','Write-Information','Write-Output','Write-Verbose','Write-Warning')
     return ,$names
 }
-function Find-Function{
+function Find-Seat{
+    # The place of the function with this name, compiled or not, or -1.
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$name)
     # A class typed again has new methods of the same names, so the newest counts.
     for([int]$i=$shell.FunctionCount-1;$i -ge 0;$i--){if($shell.Functions[$i].Name -eq $name){return $i}}
+    return -1
+}
+function Get-Ready{
+    # Compile a function that waited for its first call. -1 while that goes on, and while others are only defined.
+    [OutputType([int])]
+    param([ScriptShell]$shell,[int]$place)
+    [ScriptFunction]$function=$shell.Functions[$place]
+    if($shell.Defining -or $function.Busy){return -1}
+    $function.Busy=$true
+    [bool]$quiet=$shell.Quiet
+    [string]$unsure=$shell.Unsure
+    $shell.Quiet=$true;$shell.Stay=1
+    [string]$text=$function.Source
+    [ScriptNode]$node=$function.Body
+    if($function.Unknown){
+        # The types that it names are read again, since they may be there now.
+        $text=$function.Text
+        [ScriptReader]$reader=Open-Text $text
+        $reader.Prompt=$shell;$reader.Definitions=$shell.Definitions;$reader.DefinitionCount=$shell.DefinitionCount
+        $node=Read-Line $reader
+        if($reader.Fault.Length -ne 0){$null=Write-Fault $reader.Fault $text $reader.FaultAt $reader.FaultSize;$node=$null}
+        elseif($shell.DefinitionCount -lt $reader.DefinitionCount){$shell.DefinitionCount=$reader.DefinitionCount}
+    }
+    [int]$made=0
+    if($null -ne $node){$made=Add-Function $shell $text $node}
+    $shell.Quiet=$quiet;$shell.Unsure=$unsure
+    $function.Busy=$false
+    if($made -eq 0){return -1}
+    return $place
+}
+function Set-ByName{
+    # Every call of this name becomes one that looks for it only when it runs, as & does. The answer is how many there are.
+    [OutputType([int])]
+    param([ScriptNode]$node,[string]$name)
+    [int]$count=0
+    while($null -ne $node){
+        if($node.Form -ceq 'Call' -and $node.Name -eq $name){
+            $node.Form='Run';$node.Value=1L
+            $node.Second=New-Node 'Text' $node.From $node.Size
+            $node.Second.Name=$node.Name
+            $count=$count+1
+        }
+        $count=$count+(Set-ByName $node.First $name)+(Set-ByName $node.Second $name)+(Set-ByName $node.Third $name)+(Set-ByName $node.Fourth $name)
+        $node=$node.Next
+    }
+    return $count
+}
+function Set-Waiting{
+    # Whoever calls this function is compiled again before it runs the next time. False when one of them cannot be.
+    [OutputType([bool])]
+    param([ScriptShell]$shell,[int]$place)
+    [bool]$all=$true
+    for([int]$i=0;$i -lt $shell.FunctionCount;$i++){
+        [ScriptFunction]$caller=$shell.Functions[$i]
+        if($i -eq $place -or $caller.Waits -or $null -eq $caller.Calls){continue}
+        [bool]$calls=$false
+        for([int]$k=0;$k -lt $caller.Calls.Length;$k++){if($caller.Calls[$k] -eq $place){$calls=$true}}
+        if(-not $calls){continue}
+        if($null -eq $caller.Body -or $null -ne $caller.Method){$all=$false;continue}
+        $caller.Waits=$true
+        if(-not (Set-Waiting $shell $i)){$all=$false}
+    }
+    return $all
+}
+function Find-Function{
+    [OutputType([int])]
+    param([ScriptShell]$shell,[string]$name)
+    [int]$seat=Find-Seat $shell $name
+    if($seat -ge 0){
+        if($shell.Functions[$seat].Waits){return Get-Ready $shell $seat}
+        return $seat
+    }
     # A program brings in what is named.
     if($null -ne $shell.Sources){if(Add-Known $shell $name $false){return $shell.FunctionCount-1}}
     # PowerShell's own commands come along when they are first named.
@@ -60187,6 +60271,7 @@ function Add-Call{
             }
             [ScriptNode]$program=New-Outside $shell $node
             if($null -ne $program){return Add-Call $draft $program}
+            $shell.Unsure=$node.Name
             return Set-DraftFault $draft $node ('There is no function '+$node.Name+'.')
         }
         $callee=$shell.Functions[$place]
@@ -66113,9 +66198,11 @@ function Add-Function{
     $own.Defaults=[ScriptNode[]]::new($count)
     if($null -ne $shell.Boxes){$own.Body=$node;$own.Source=$text}
     $own.Parameters=[string[]]::new($count);$own.ParameterTypes=[ScriptTypeReference[]]::new($count)
-    [int]$place=Find-Function $shell $node.Name
+    [int]$place=Find-Seat $shell $node.Name
     [bool]$new=$place -lt 0
     if($new){$place=$shell.FunctionCount;if($place -eq $shell.Functions.Length){$null=Add-Seats $shell};$null=Add-Seat $shell}
+    [bool]$defining=$shell.Defining
+    $shell.Unsure=''
     while($true){
         $draft.Source=$text;$draft.Open=$null -eq $node.Type -and $null -ne $shell.Boxes;$draft.Tail=$true
         $own.Return=$node.Type
@@ -66142,6 +66229,21 @@ function Add-Function{
         if(($draft.Way -band 6) -eq 6){[int]$held=Find-Name $shell.Names $shell.NameCount $draft.Loosen;if($held -ge 0){$null=Set-Loose $shell $held}}
         $draft=Get-Looser $shell $draft
     }
+    [string]$lacks=$shell.Unsure
+    if($null -eq $lacks){$lacks=''}
+    $shell.Unsure=''
+    if($draft.Fault.Length -ne 0 -and $lacks.Length -ne 0 -and $null -ne $shell.Boxes -and $shell.Core){
+        if($defining){
+            # It may be defined further down. Nobody calls this one yet, so it waits.
+            if($new){$null=Remove-Seat $shell $place}
+            return Add-Waiting $shell $text $node $false
+        }
+        # Nothing has this name. What calls it says so when it comes to that.
+        if((Set-ByName $node $lacks) -ne 0){
+            if($new){$null=Remove-Seat $shell $place}
+            return Add-Function $shell $text $node
+        }
+    }
     if($draft.Fault.Length -ne 0){$null=Write-Fault $draft.Fault $text $draft.FaultAt $draft.FaultSize;if($new){$null=Remove-Seat $shell $place};return 0}
     $own.Holds=$draft.Holds;$own.Runs=$draft.Runs
     $own.Free=[string[]]::new($draft.FreeCount)
@@ -66149,8 +66251,13 @@ function Add-Function{
     $own.Calls=[int[]]::new($draft.CallCount)
     for([int]$i=0;$i -lt $draft.CallCount;$i++){$own.Calls[$i]=$draft.Calls[$i]}
     [string]$callers=Find-Callers $shell $place
+    [bool]$same=$new
     if(-not $new){
-        if($callers.Length -ne 0 -and -not (Test-Held $shell $place) -and -not (Test-SameContract $shell.Functions[$place] $own)){
+        $same=$shell.Functions[$place].At -ne 0 -and (Test-SameContract $shell.Functions[$place] $own)
+        # With another contract its callers are compiled again before they run.
+        [bool]$again=$same
+        if(-not $same -and $null -ne $shell.Boxes){$again=Set-Waiting $shell $place}
+        if($callers.Length -ne 0 -and -not $again -and -not (Test-Held $shell $place)){
             [Console]::WriteLine($callers+' calls '+(Get-Contract $shell.Functions[$place])+'. A new contract needs a new name.')
             return 0
         }
@@ -66171,14 +66278,14 @@ function Add-Function{
         $lead.Op='jmp'
         [byte[]]$jump=[PscNativeEncoding]::X64($lead,[long]($at-$old.At-5))
         # An earlier definition leads to the newest one through each that came between.
-        $shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $old.At $jump
+        if($same){$shell.Space=Write-PscNativeCode $shell.Space $shell.SpaceBytes $old.At $jump}
     }
     $shell.Functions[$place]=$own
     if([int]$own.Name[0] -ne 35 -and -not $shell.Quiet){[Console]::WriteLine((Get-Contract $own)+'  '+(Get-NumberText ([long]$code.Length))+' bytes')}
     # Whoever took in the statements of the earlier definition takes in these.
     if(-not $new){for([int]$i=0;$i -lt $shell.FunctionCount;$i++){
         [ScriptFunction]$holder=$shell.Functions[$i]
-        if($i -eq $place -or -not $holder.Holds){continue}
+        if($i -eq $place -or -not $holder.Holds -or $holder.Waits){continue}
         for([int]$k=0;$k -lt $holder.Calls.Length;$k++){if($holder.Calls[$k] -eq $place){$null=Add-Function $shell $holder.Source $holder.Body;break}}
     }}
     return 1
@@ -66614,6 +66721,7 @@ function Invoke-Line{
     [OutputType([int])]
     param([ScriptShell]$shell,[string]$text,[ScriptNode]$node)
     [ScriptDraft]$draft=New-Draft $shell $true
+    $shell.Unsure=''
     [string]$form=$node.Form
     $draft.Wide=$shell.Wide
     [bool]$plain=-not ($form -ceq 'Labeled' -or $form -ceq 'If' -or $form -ceq 'While' -or $form -ceq 'For' -or $form -ceq 'ForEach' -or $form -ceq 'Do' -or $form -ceq 'Switch' -or $form -ceq 'Try' -or $form -ceq 'Pipe' -or $form -ceq 'Run')
@@ -66662,6 +66770,9 @@ function Invoke-Line{
     }
     if($draft.Fault.Length -ne 0){
         $shell.NameCount=$before
+        [string]$lacks=$shell.Unsure
+        $shell.Unsure=''
+        if($null -ne $lacks -and $null -ne $shell.Boxes -and $shell.Core){if($lacks.Length -ne 0){if((Set-ByName $node $lacks) -ne 0){return Invoke-Line $shell $text $node}}}
         $null=Write-Fault $draft.Fault $text $draft.FaultAt $draft.FaultSize
         return 0
     }
@@ -74888,8 +74999,8 @@ function Get-RunCode{
         if($null -eq $thing.Text){return 0L-(Get-TextPlace $shell 'What & runs is a script block or the name of a function.')}
         $place=Find-Function $shell $thing.Text
         if($place -lt 0){$place=Add-Outside $shell (Get-Part $thing.Text 0 $thing.Text.Length)}
-        if($place -lt 0){return 0L-(Get-TextPlace $shell ('There is no function '+$thing.Text+'.'))}
-        $key=-2L-[long]$place
+        if($place -lt 0){return 0L-(Get-TextPlace $shell ('The term '''+$thing.Text+''' is not recognized as a name of a cmdlet, function, script file, or executable program.'+[char]10+'Check the spelling of the name, or if a path was included, verify that the path is correct and try again.'))}
+        $key=-2L-[long]$place-([long]$shell.Functions[$place].Revision -shl 32)
     }
     [long]$code=0L
     for([int]$i=0;$i -lt $site.Count;$i++){if($site.Known[$i] -eq $key){$code=$site.Codes[$i]}}
@@ -84207,7 +84318,11 @@ function Invoke-Text{
     while($null -ne $at){
         if($at.Form -ceq 'Class' -or $at.Form -ceq 'Function' -or $at.Form -ceq 'Enum'){$shell.Stay=1}
         if($at.Form -ceq 'Class'){if((Add-Class $shell $text $at) -eq 0){return 1}}
-        elseif($at.Form -ceq 'Function'){$null=Add-Function $shell $text $at}
+        elseif($at.Form -ceq 'Function'){
+            $shell.Defining=$null -ne $shell.Boxes
+            $null=Add-Function $shell $text $at
+            $shell.Defining=$false
+        }
         elseif($at.Form -ceq 'Enum'){$null=Add-Enum $shell $at}
         else{
             if($at.Form -ceq 'Ask'){if($at.Name.Length -eq 0){$null=Show-Functions $shell}else{$null=Show-Function $shell $at.Name}}
