@@ -6887,6 +6887,121 @@ jobs:
           wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/programs.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 76
 
+          # What may come later, and assignments inside values: functions and types that are named before they are there, new
+          # definitions with other parameters, static members of a type in a variable, counting inside a condition and arrays of
+          # arrays.
+          cat > self/net/later.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $a=$b=0; "$a $b"
+          $h=@{}; $h.x=$h.y=7; "$($h.x) $($h.y)"
+          $i=1; $r=$i++; "$r $i"
+          $i=5; "$(++$i) $i"
+          $i=5; ++$i; --$i; $i
+          $n=0; while($n++ -lt 3){ $n }
+          if($q='abc'){ $q.Length }
+          if(!($q=$null)){ 'none' }
+          $k=1,2,3; $j=0; $k[$j++]; $k[$j++]; $j
+          $k[0]++; $k[0]
+          $x=[int]$y='5'; $x+1; $y.GetType().Name
+          $a=$b=$c='z'; "$a$b$c"
+          function global:G1($p){ $p*2 }; G1 4
+          function G2{ $a=$b=3; $a+$b }; G2
+          function G3{ $i=0; $t=0; while($i++ -lt 5){ if($i -eq 3){continue}; $t+=$i }; $t }; G3
+          function G4($l){ $m=@{}; foreach($w in $l){ $m[$w]++ }; $m['a'] }; G4 'a','b','a'
+          for($i=$j=0;$i -lt 2;$i++){ $j+=2 }; $j
+          $h=@{}; $h.x=if($true){'a'}else{'b'}; $h.x
+          $o=[pscustomobject]@{N=1}; $o.N++; $z=$o.N++; "$z $($o.N)"
+          $s=[Text.StringBuilder]::new(); $null=$s.Append('x'); $w=$v=$s; "$w"
+          $l=[Collections.Generic.List[int]]::new(); $l2=$l3=$l; $l3.Add(3); $l2.Count
+          $p=$q=@(1); $p.GetType().Name; $q.Count
+          $i=3; $i-- ; $i; ($i--); $i; $i--*2
+          $u=-$i--; $u
+          1..3|%{ $c2=0 }{ $c2++; $c2 }
+          $a=@(foreach($e in 1..3){
+            $e*2
+          }); "$a"
+          $a=[int[][]]::new(3); $a.Length; $a[0]=[int[]](1,2); $a[0][1]; $a[1]=@(4,5); $a[1][0]+1
+          $a.GetType().Name
+          $b=[string[][]]@(@('a','b'),@('c')); $b.Count; $b[1][0]; $b[0].Count
+          function J{ $f=[float[][]]::new(2); $f[0]=[float[]]::new(2); $f[0][1]=1.5; $f[0][1]*2 }; J
+          function J2([int[][]]$x){ $s=0; foreach($r in $x){ foreach($c in $r){$s+=$c} }; $s }; J2 @(@(1,2),@(3))
+          [byte[][]]$q=[byte[][]]::new(1); $null -eq $q[0]
+          ' .,!?;:"“”—…()'.Length
+          "it’s".Length
+          $x=@(1,2),@(3,4); $x[1][0]
+          $j=[int[][]]@(@(1,2),@(3,4)); $j[1][1]; $j.Count
+          $z=[Math]; $z::Max(2,3)
+          $z::PI
+          $t=[Text.StringBuilder]; $s=$t::new(); $null=$s.Append('q').Append(4); "$s"
+          foreach($k in [int],[long],[byte]){ $k::MaxValue }
+          $m=@{T=[string]}; $m.T::Join('-',@('a','b'))
+          $v=5; $v::MinValue
+          function F9($k,$a,$b){ $k::Min($a,$b) }; F9 ([Math]) 4 9; F9 ([Math]) 4.5 9.5
+          $l=[int[]]; $l::new(3).Count
+          $z::Nope
+          $e=[DayOfWeek]; $e::Monday
+          class Pt9{
+            static [int]$N=4
+            [int]$X
+            Pt9([int]$x){$this.X=$x}
+            static [Pt9] Make([int]$i){ return [Pt9]::new($i) }
+          }
+          $c=[Pt9]; $c::N; $c::Make(6).X; $c::new(8).X
+          function A1{ B1 3 }
+          function B1($x){ $x*2 }
+          A1
+          function A2{ if($false){ NoSuchThing 3 }; 'ok' }
+          A2
+          function A3{ if($false){ [No.Such]::New() }; 'ok3' }
+          A3
+          function A4{ try{ NoSuchThing 3 }catch{ 'caught' } }
+          A4
+          function A5($x){ if($x -gt 0){ A6 ($x-1) }else{ 'end' } }
+          function A6($x){ if($x -gt 0){ A5 ($x-1) }else{ 'end6' } }
+          A5 5
+          A5 4
+          function B1($x){ $x*10 }
+          A1
+          function B1($x){ $x*2 }
+          function C1{ B1 3 }
+          C1
+          function B1($x){ $x*10 }
+          C1
+          function B1([string]$x){ "s$x" }
+          C1
+          $n='B1'; & $n 4
+          try{ & 'NoSuch' 4 }catch{ "$_" }
+          1..2 | & 'B1'
+          filter Dbl{ $_*2 }
+          1..3 | & 'Dbl'
+          & 'B1' -x 7
+          function A3{ if($false){ [No.Such]::New() }; 'ok3' }
+          A3
+          try{ [No.Such]::New(1,2) }catch{ "$_" }
+          try{ [No.Such]5 }catch{ "$_" }
+          function T1($x){ $x -is [No.Such.Type] }
+          try{ T1 5 }catch{ "$_" }
+          function T3([No.Such]$a){ 'no' }
+          try{ T3 4 }catch{ 'stopped' }
+          if($false){ [No.Such]$v=4 }; 'after'
+          $q=[Collections.Generic.List[int]]::new(); $q.Count
+          function T5{ try{ throw 'x' }catch [No.Such]{ 1 }catch{ 2 } }
+          'end'
+          $t=[int]; 5 -is $t; 'a' -is $t; 'a' -isnot $t; $null -is $t
+          foreach($t in [string],[double]){ 2.5 -is $t }
+          @(1) -is [array]
+          function T2{ [Late1]::new(4).Twice() }
+          class Late1{
+            [int]$N
+            Late1([int]$n){$this.N=$n}
+            [int] Twice(){ return 2*$this.N }
+          }
+          T2
+          PS
+          said="$(cd self; ./runspace < net/later.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/later.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 101
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
