@@ -14,6 +14,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | How do I multiply two live tensors for attention? | [Attention](#attention-with-two-live-inputs) below, then `LiveWeights`, `LiveTables` and `ShareNumbers` in [Matrix.ps1](Matrix.ps1), then techniques.md section 1 |
 | How do I do GELU without floating point? | `Gelu`, with `GeluTable`; `GeluScaled` when the values are far larger or smaller than 1 |
 | Snake or leaky ReLU, as in sound generators? | `Snake`, with `SnakeNumbers`; `LeakyRelu` |
+| Mish? | `Mish`, with `MishTable` |
 | LayerNorm of 16-bit rows? | `LayerNorm` |
 | Group norm, GLU, layer scale and the residual in one pass? | `NormGlu`, with `SigmoidTable` |
 | Where do a norm's gains and offsets come from? | `Moments`, then `NormNumbers`, in [Norms.ps1](Norms.ps1); `BackNumbers` undoes a norm |
@@ -29,6 +30,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
 | How do I run a language model, one token at a time? | [One row at a time](#one-row-at-a-time) below: `RowKernels` in [Rows.ps1](Rows.ps1) |
 | How do I use GGUF's 4-bit weights? | `PanelRows`, then `NibbleRow`; `TableRow` or `HalfRow` for the table of tokens |
+| A model of GPT-2's kind, with LayerNorm, offsets and heads of 64? | `PlainRowKernels` in [PlainRows.ps1](PlainRows.ps1), beside `RowKernels` |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
 | How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1); a matrix step with `[MatrixUnit]::Call` |
@@ -51,6 +53,7 @@ A kernel is a static method that returns step tables. `[HexagonStep]::FromTables
 | `GeluScaled` | none, sizes and scale in the record | within 3 steps of 65,536, for steps from 2^-13 to 2^-8 | not measured alone | 14.5 a vector |
 | `Snake` | none, sizes and the bits of a turn in the record | 82 to 89 dB, with an `a` for each channel from 0.001 to 40 | not measured alone; see below | 16.4 a vector |
 | `LeakyRelu` | none, size and slope in the record | within half a step | not measured alone | 3.2 a vector |
+| `Mish` | none, sizes and scale in the record | 80 to 82 dB over all 65,536 inputs, steps from 2^-13 to 2^-9 | not measured alone | 19.0 a vector |
 | `SoftmaxDown`, doubled | how many times | 68.4 dB, scores in steps twice as large | not measured alone | 0.3 a vector more |
 
 And around the matrix unit, on made-up data. "Whole model" at the end of this page says what they did together on real ones.
@@ -206,6 +209,17 @@ All of these ran in one chain, Demucs v4 with six stems: 7.8 seconds of stereo s
 - **Most tensors do well with one fixed step**, twice the largest value seen on other music.
 - **A tensor's edge has to be blank and its inside written.** Zero bytes are -32,768, not zero.
 
+## A sound generator
+
+A second whole model: a public HiFi-GAN with Snake, a mel spectrogram and its source in, 18 numbers for each short transform out, 17.5 million weights. Three transposed convolutions of strides 8, 5 and 3 and twelve residual stacks of kernels 3, 7 and 11.
+
+- **50 dB and 42.5 dB from the floating-point sound** in two recordings, with one fixed step for each channel, taken from ten others. With the fourth product the first one comes to 53 dB.
+- **Every kernel works inside 8 MB.** One step up after another, in windows with the rows around that the convolutions reach. The most in use was 6.8 MB, and all 552,978 numbers are the same as with memory anywhere.
+- 60.8 million vector packets and 3.14 million matrix multiplies for 5.1 s of sound.
+- **A step for each channel costs nothing here**: the convolution's weights, Snake's numbers and `ScaleAdd` all have one for each channel anyway.
+
+As above: QEMU, with the stand-in for the matrix unit, and no phone.
+
 ## One row at a time
 
 The matrix unit works on 32 rows at once. A language model that writes a token has one row, so 31 of the 32 would be empty. `RowKernels` does that row on the vector unit alone, and a token then costs mostly the reading of the weights.
@@ -226,6 +240,10 @@ Numbers of a row are int32 with one scale for the whole row, held as a float. Wh
 | `HeadSum`: values by two rows of shares | a 24-bit scale's error | 17.2 for 8 positions |
 | `TableRow`, `HalfRow`: a token's row out of a Q4_0 or half precision table | within 1 step of 2^-14 | 34.3 a block, 29.0 for 64 numbers |
 | `NextPosition`, `FetchKept`, `Largest` | exact | small |
+| `NormBytes`: LayerNorm of a row with gains and offsets, to bytes | within 1 step of 127 | 99.3 for 64 numbers |
+| `GeluBytes`: GELU with tanh of a row, to bytes | within 1 step of 127 | 44.9 for 64 numbers |
+| `SplitHeads`, `JoinHeads`: two heads of 64 on one of 128 | exact | 7.5 and 5.4 a head |
+| `Inverse`: 1 / a factor, for the offsets behind a matrix | 1 in a million | 33 |
 
 These need issue set 16, so ask for groups 31: it lets two products of bytes and a load of a register pair share a packet.
 
@@ -236,17 +254,6 @@ Things to know:
 - **Records hold addresses.** The kernels of a layer read counts, scales and sums that others wrote, so a record names where they are.
 - **Weights have to arrive.** At 4.5 bits a weight, 1.4 billion of them are 793 MB a token. Copy them into VTCM ahead of use.
 - **The largest number sets the scale.** A row of the model had a residual of 17,400 beside numbers near 1. RMS norms bring that back, and int32 has room for it.
-
-## A sound generator
-
-A second whole model: a public HiFi-GAN with Snake, a mel spectrogram and its source in, 18 numbers for each short transform out, 17.5 million weights. Three transposed convolutions of strides 8, 5 and 3 and twelve residual stacks of kernels 3, 7 and 11.
-
-- **50 dB and 42.5 dB from the floating-point sound** in two recordings, with one fixed step for each channel, taken from ten others. With the fourth product the first one comes to 53 dB.
-- **Every kernel works inside 8 MB.** One step up after another, in windows with the rows around that the convolutions reach. The most in use was 6.8 MB, and all 552,978 numbers are the same as with memory anywhere.
-- 60.8 million vector packets and 3.14 million matrix multiplies for 5.1 s of sound.
-- **A step for each channel costs nothing here**: the convolution's weights, Snake's numbers and `ScaleAdd` all have one for each channel anyway.
-
-As above: QEMU, with the stand-in for the matrix unit, and no phone.
 
 ## What PSC could still gain
 
@@ -266,6 +273,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
+| [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |
 | [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
 | [Builder.ps1](Builder.ps1) | `ProgramBuilder`: a network's layers written down as calls |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
