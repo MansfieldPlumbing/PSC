@@ -12,12 +12,13 @@ foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
     if(!(Test-Path -LiteralPath "$folder/$faculty.dll")){ $null=New-Item -ItemType Directory -Force -Path $folder; $null=& (Get-Process -Id $PID).Path -NoProfile -File $Psc -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder; if($LASTEXITCODE){ throw "PSC did not build $faculty." } }
     $library=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
 }
-foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder'){ . (Join-Path $PSScriptRoot "$part.ps1") }
+foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows'){ . (Join-Path $PSScriptRoot "$part.ps1") }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
-# Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps.
-function Get-Code([hashtable[]]$Steps,[switch]$Plain){
-    $list=$step::FromTables($catalog,[object[]]$Steps); if(!$Plain){ $list=$packets::Group($catalog,$list,$option::Create(4,15,$true)) }
+# Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps. Rows.ps1 also asks for 16, products of bytes.
+$script:groups=15
+function Get-Code([hashtable[]]$Steps,[switch]$Plain,[int]$Groups=$script:groups){
+    $list=$step::FromTables($catalog,[object[]]$Steps); if(!$Plain){ $list=$packets::Group($catalog,$list,$option::Create(4,$Groups,$true)) }
     $layout=$layoutOf::Create($catalog,$list); $image=[byte[]]::new($layout.Size); $encoder::Encode($encoding,$list,$layout,0L,[Collections.Generic.Dictionary[string,long]]::new(),$image,0); ,$image
 }
 # A program: calls the kernel with the addresses of its data in r0 up, writes QEMU's three counters and the data back, and ends.
@@ -342,5 +343,81 @@ Write-Result 'a small network, built as a program' $signal $noise 60 ([pscustomo
 $b=[ProgramBuilder]::new($library,1MB,163840,12,2);$b.Page=65536;$null=$b.Take(61440);[long]$place=$b.Take(16384);[int]$moved=($place -band 0xFFFFFFFFFFL) -eq 65536;[int]$refused=0;[int]$passed=0
 foreach($from in 53248,57344,61440){ try{ $b.Convolution("at $from",(3*[ProgramBuilder]::Memory+$from),2,$phases[0],$bias2,0,1,$ss,$sw,$place);$passed++ }catch{ if("$_" -like '*across a page*'){ $refused++ }else{ throw } } }
 if(!$moved -or $refused -ne 2 -or $passed -ne 1){ $script:failed++;"FAIL pages of fast memory: moved $moved, refused $refused of 2" }else{ 'PASS pages of fast memory: a tensor moved whole into the next, 2 matrix steps across refused' }
+}
+# --- One row at a time, for a language model's tokens. The records hold addresses, so the tests put them there.
+& {
+$script:groups=31
+function At([byte[][]]$Data){ [long]$end=0x1000000+128;foreach($one in $Data){ $end;$end+=($one.Length+127) -band -128 } }
+function Signed([int]$b){ $b -gt 127 ? $b-256 : $b }
+function Lane([int]$i){ 64*($i -shr 6)+2*($i -band 31)+(($i -shr 5) -band 1) }
+function Float($bytes,[int]$at){ [double][BitConverter]::ToSingle($bytes,$at) }
+# 4-bit weights by a row, exactly.
+[int]$pairs=32;[int]$in=64*$pairs;$x=[int[]]::new($in);$b=[byte[]]::new($in);for([int]$i=0;$i -lt $in;$i++){ $x[$i]=$random.Next(-127,128);$b[$i]=$x[$i] -band 255 }
+$panel=[byte[]]::new(2304*$pairs);$random.NextBytes($panel);$want=[long[]]::new(64);$sum=[int16[]]::new(2*$pairs);for([int]$i=0;$i -lt $in;$i++){ $sum[$i -shr 5]-=8*$x[$i] }
+for([int]$g=0;$g -lt 2;$g++){ for([int]$p=0;$p -lt $pairs;$p++){ [int]$at=1152*($g*$pairs+$p);for([int]$o=0;$o -lt 32;$o++){ foreach($h in 0,1){ [int]$m=$random.Next(-2000,2000);[BitConverter]::GetBytes([int16]$m).CopyTo($panel,$at+1024+4*$o+2*$h);[int]$t=0
+    for([int]$i=0;$i -lt 32;$i++){ [int]$v=$panel[$at+512*$h+128*($i -shr 3)+4*$o+($i -band 3)];$t+=(($i -band 4 ? $v -shr 4 : $v -band 15)-8)*$x[64*$p+32*$h+$i] };$want[32*$g+$o]+=$m*$t } } } }
+$record=[byte[]]::new(128);$data=@($panel,$b,$record,[byte[]]::new(256),(Get-Bytes $sum));$a=At $data;(New-Bytes 12 @(@(0,1),@(4,($pairs/2)),@(8,[int]$a[4]))).CopyTo($record,0)
+$run=Invoke-Kernel ([RowKernels]::NibbleRow('k')) $data;[double]$worst=0;for([int]$o=0;$o -lt 64;$o++){ $worst=[Math]::Max($worst,[Math]::Abs([BitConverter]::ToInt32($run.Data[3],4*$o)-$want[$o])) };Write-Worst '4-bit weights by a row' $worst 0 $run (2*$pairs) '2,048 weights'
+# GGUF's rows to those panels.
+[int]$blocks=8;[int]$row=18*$blocks;$raw=[byte[]]::new($row*32+256);$random.NextBytes($raw);for([int]$n=0;$n -lt 32*$blocks;$n++){ [BitConverter]::GetBytes([uint16](($random.Next(4,9)*1024+$random.Next(1024)) -bor ($random.Next(2)*32768))).CopyTo($raw,18*$n) }
+$run=Invoke-Kernel ([RowKernels]::PanelRows('k')) @($raw,[byte[]]::new($row*32),(New-Bytes 1792 @(@(0,($blocks/2)),@(4,$row),@(8,7))));[int]$wrong=0;[double]$worst=0
+for([int]$o=0;$o -lt 32;$o++){ for([int]$n=0;$n -lt $blocks;$n++){ [int]$at=$o*$row+18*$n;[int]$to=1152*($n -shr 1);$worst=[Math]::Max($worst,[Math]::Abs([BitConverter]::ToInt16($run.Data[1],$to+1024+4*$o+2*($n -band 1))-[double][BitConverter]::ToHalf($raw,$at)*262144))
+    for([int]$i=0;$i -lt 32;$i++){ [int]$v=$i -lt 16 ? $raw[$at+2+$i] -band 15 : $raw[$at+2+$i-16] -shr 4;[int]$g=$run.Data[1][$to+512*($n -band 1)+128*($i -shr 3)+4*$o+($i -band 3)];if(($i -band 4 ? $g -shr 4 : $g -band 15) -ne $v){ $wrong++ } } } }
+Write-Worst 'GGUF rows to panels, numbers' $wrong 0 $run (32*$blocks) 'block';Write-Worst 'GGUF rows to panels, scales' $worst 0.5 $run (32*$blocks) 'block'
+# A row to bytes, with a norm and without: one number far above the rest, one small weight.
+foreach($norm in $false,$true){ [int]$n=2048;$x=[int[]]::new($n);$w=[int16[]]::new($n);for([int]$i=0;$i -lt $n;$i++){ $x[$i]=[int](200000*(Get-Normal));$w[(Lane $i)]=$random.Next(3000,32000) };$x[77]=90000000;$w[(Lane 77)]=700
+    $record=[byte[]]::new(384);$data=@((Get-Bytes $x),[byte[]]::new($n),$record,(Get-Bytes $w),[byte[]]::new(2*$n/32+128),[byte[]]::new(2*$n),[byte[]]::new(128));$a=At $data;(New-Bytes 20 @(@(0,[int]($n/64)),@(4,[int]$a[4]),@(8,[int]$a[5]),@(12,[int]$a[6]),@(16,[float]1))).CopyTo($record,0)
+    $run=Invoke-Kernel ([RowKernels]::RowBytes('k',$norm)) $data;[double]$f=Float $run.Data[6] 0;[double]$square=0;foreach($v in $x){ $square+=[double]$v*$v };[double]$r=$norm ? [Math]::Sqrt($square/$n) : 1;[double]$worst=0;$total=[int[]]::new($n/32)
+    for([int]$i=0;$i -lt $n;$i++){ [int]$g=Signed $run.Data[1][$i];$worst=[Math]::Max($worst,[Math]::Abs($g-$x[$i]*[double]$w[(Lane $i)]/$r/$f));$total[$i -shr 5]-=8*$g };[int]$wrong=0;for([int]$i=0;$i -lt $total.Length;$i++){ if([BitConverter]::ToInt16($run.Data[4],2*$i) -ne $total[$i]){ $wrong++ } }
+    Write-Worst ($norm ? 'RMS norm of a row to bytes' : 'a row to bytes') $worst 1 $run ($n/64) '64 numbers';Write-Worst '  its blocks'' sums' $wrong 0 $run ($n/64) '64 numbers' }
+# SiLU of one row times another.
+[int]$n=1024;$x=[int[]]::new($n);$u=[int[]]::new($n);for([int]$i=0;$i -lt $n;$i++){ $x[$i]=[int](300000*(Get-Normal));$u[$i]=[int](4000000*(Get-Normal)) };$x[3]=5000000;$x[4]=-5000000;$x[5]=0
+$record=[byte[]]::new(640);$data=@((Get-Bytes $x),[byte[]]::new($n),$record,(Get-Bytes $u),[byte[]]::new(2*$n/32+128),[byte[]]::new(2*$n),[byte[]]::new(128),(New-Bytes 128 @(,@(0,[float]0.5))));$a=At $data
+(New-Bytes 28 @(@(0,[int]($n/64)),@(4,[int]$a[4]),@(8,[int]$a[5]),@(12,[int]$a[6]),@(16,[float]3e-7),@(20,[float]0.01024),@(24,[int]$a[7]))).CopyTo($record,0);[RowKernels]::GateTable().CopyTo($record,384)
+$run=Invoke-Kernel ([RowKernels]::GateBytes('k')) $data;[double]$f=Float $run.Data[6] 0;[double]$worst=0;for([int]$i=0;$i -lt $n;$i++){ [double]$v=$x[$i]*1e-5;$worst=[Math]::Max($worst,[Math]::Abs((Signed $run.Data[1][$i])-$v/(1+[Math]::Exp(-$v))*$u[$i]*3e-7/$f)) };Write-Worst 'SiLU of a row times a row, to bytes' $worst 1 $run ($n/64) '64 numbers'
+# x += y f, for factors far apart.
+foreach($f in 0.0007,3.5,900.0){ [int]$n=256;$x=[int[]]::new($n);$u=[int[]]::new($n);for([int]$i=0;$i -lt $n;$i++){ $x[$i]=[int](3e6*(Get-Normal));$u[$i]=[int](1e6/[Math]::Max(1,$f)*(Get-Normal)) }
+    $record=[byte[]]::new(128);$data=@((Get-Bytes $x),(Get-Bytes $u),$record,(New-Bytes 128 @(@(0,[float]0.25),@(4,[float]2))));$a=At $data;(New-Bytes 16 @(@(0,[int]($n/64)),@(4,[int]$a[3]),@(8,[int]($a[3]+4)),@(12,[float]($f*2)))).CopyTo($record,0)
+    $run=Invoke-Kernel ([RowKernels]::AddScaled('k')) $data;[double]$worst=0;for([int]$i=0;$i -lt $n;$i++){ $worst=[Math]::Max($worst,[Math]::Abs([BitConverter]::ToInt32($run.Data[0],4*$i)-($x[$i]+$u[$i]*[double][float]$f))) };Write-Worst "a row times $f, added" $worst 1 $run ($n/64) '64 numbers' }
+# Heads to bytes: queries, keys, values.
+foreach($form in @($true,$false,'queries: norm, turn, bytes'),@($true,$true,'keys: the same, plus 128'),@($false,$true,'values: bytes, plus 128')){ $turned,$kept,$name=$form;[int]$heads=3;[int]$n=128*$heads;$x=[int[]]::new($n);for([int]$i=0;$i -lt $n;$i++){ $x[$i]=[int](1e5*(1+20*[Math]::Floor($i/128))*(Get-Normal)) }
+    $w=[int16[]]::new(128);$gain=[double[]]::new(128);$angle=[int16[]]::new(128);$c=[double[]]::new(64);$s=[double[]]::new(64);for([int]$i=0;$i -lt 128;$i++){ $gain[$i]=$random.Next(3000,32000);$w[(Lane $i)]=$gain[$i] }
+    for([int]$i=0;$i -lt 64;$i++){ [double]$t=1234*[Math]::Pow(1e6,-$i/64);$c[$i]=[Math]::Min(32767,[Math]::Round(32768*[Math]::Cos($t)));$s[$i]=[Math]::Min(32767,[Math]::Round(32768*[Math]::Sin($t)));$angle[(Lane $i)]=$c[$i];$angle[64+(Lane $i)]=$s[$i] }
+    $record=[byte[]]::new(384);$data=@((Get-Bytes $x),[byte[]]::new($n),$record,(Get-Bytes $w),(Get-Bytes $angle),[byte[]]::new(128),[byte[]]::new(128));$a=At $data;(New-Bytes 20 @(@(0,$heads),@(4,[int]$a[4]),@(8,[int]$a[5]),@(12,[int]$a[6]),@(16,[float]0.5))).CopyTo($record,0)
+    $run=Invoke-Kernel ([RowKernels]::HeadBytes('k',$turned,$kept)) $data;[double]$worst=0;[int]$wrong=0
+    foreach($h in 0..($heads-1)){ $e=[double[]]::new(128);[double]$square=0;for([int]$i=0;$i -lt 128;$i++){ $square+=[double]$x[128*$h+$i]*$x[128*$h+$i] };[double]$r=[Math]::Sqrt($square/128);for([int]$i=0;$i -lt 128;$i++){ $e[$i]=$x[128*$h+$i]*0.5*($turned ? $gain[$i]/$r : 1) }
+        if($turned){ for([int]$i=0;$i -lt 64;$i++){ [double]$p=$e[$i];[double]$q=$e[$i+64];$e[$i]=($p*$c[$i]-$q*$s[$i])/32768;$e[$i+64]=($q*$c[$i]+$p*$s[$i])/32768 } };[double]$f=Float $run.Data[5] (4*$h);[int]$t=0
+        for([int]$i=0;$i -lt 128;$i++){ [int]$v=$run.Data[1][128*$h+$i];$v=$kept ? $v-128 : (Signed $v);$t+=$v;$worst=[Math]::Max($worst,[Math]::Abs($v-$e[$i]/$f)) };if($t -ne [BitConverter]::ToInt32($run.Data[6],4*$h)){ $wrong++ } }
+    Write-Worst $name $worst 1 $run $heads 'head of 128';if($wrong){ $script:failed++;"FAIL sums of $name" } }
+# 135 positions kept, then two queries on them: scores and sums exactly, shares by their steps.
+[int]$positions=135;[int]$room=256;$kept=@([byte[]]::new($room*256),[byte[]]::new($room*256));$random.NextBytes($kept[1]);$plain=@([int[]]::new($positions*256),[int[]]::new($positions*256));$look=0,1,2,3,31,32,133,134;[int]$wrong=0
+for([int]$p=0;$p -lt $positions;$p++){ foreach($which in 0,1){ $rowOf=[byte[]]::new(256);for([int]$i=0;$i -lt 256;$i++){ $rowOf[$i]=$random.Next(1,256) }
+    if($p -in $look){ $data=@($rowOf,$kept[$which],(New-Bytes 128 @(@(0,2),@(4,[int]($room*128)),@(12,($p+1)))));[BitConverter]::GetBytes([int]((At $data)[2]+12)).CopyTo($data[2],8);$run=Invoke-Kernel ($which ? [RowKernels]::KeepValues('k') : [RowKernels]::KeepKeys('k')) $data;$kept[$which]=$run.Data[1];if($p -eq 134){ if($which){ $values=$run }else{ $keys=$run } } }
+    for([int]$i=0;$i -lt 256;$i++){ [int]$h=$i -shr 7;[int]$j=$i -band 127;[int]$at=$which ? $h*$room*128+512*($p -shr 2)+128*($j -shr 5)+4*($j -band 31)+($p -band 3) : $h*$room*128+4096*($p -shr 5)+128*($j -shr 2)+4*($p -band 31)+($j -band 3);$plain[$which][256*$p+$i]=$rowOf[$i]-128
+        if($p -in $look){ if($kept[$which][$at] -ne $rowOf[$i]){ $wrong++ } }else{ if($which -and !($p -band 3)){ foreach($q in 1..3){ $kept[1][$at+$q]=0 } };$kept[$which][$at]=$rowOf[$i] } } } }
+Write-Worst 'a position into the keys' $wrong 0 $keys 2 'head';Write-Worst 'a position into the values' $wrong 0 $values 2 'head'
+$ask=[byte[]]::new(256);$random.NextBytes($ask);$qs=[int[]]::new(2);for([int]$i=0;$i -lt 256;$i++){ $qs[$i -shr 7]+=Signed $ask[$i] };$one=[byte[]]::new($room*128);[Array]::Copy($kept[0],$room*128,$one,0,$one.Length)
+$record=[byte[]]::new(128);$data=@($one,$ask,$record,[byte[]]::new(3072),(Get-Bytes $qs));$a=At $data;(New-Bytes 16 @(@(0,[int]($a[2]+12)),@(4,[int]$a[4]),@(8,1024),@(12,$positions))).CopyTo($record,0);$run=Invoke-Kernel ([RowKernels]::HeadScores('k')) $data;$score=$run.Data[3];[int]$wrong=0
+$s=[double[,]]::new(2,$positions);foreach($z in 0,1){ for([int]$p=0;$p -lt $positions;$p++){ [int]$t=0;for([int]$i=0;$i -lt 128;$i++){ $t+=$plain[0][256*$p+128+$i]*(Signed $ask[128*$z+$i]) };$s[$z,$p]=$t;if([BitConverter]::ToInt32($score,1024*$z+4*$p) -ne $t){ $wrong++ } } };Write-Worst 'scores of two queries' $wrong 0 $run ($positions/32) '32 positions'
+$mk=[int16[]]::new(256);$mv=[int16[]]::new(256);$add=[int16[]]::new(256);for([int]$p=0;$p -lt 256;$p++){ $mk[(Lane $p)]=$random.Next(9000,32767);$mv[(Lane $p)]=$random.Next(4000,32767);$add[(Lane $p)]=$p -lt $positions ? 0 : -32768 };$both=[byte[]]::new(512);$total=[int[]]::new(2);$factor=[float[]]::new(2)
+foreach($z in 0,1){ [double]$unit=2.5e-8*(1+20*$z);$record=[byte[]]::new(384);$own=[byte[]]::new(1024);[Buffer]::BlockCopy($score,1024*$z,$own,0,1024);$data=@($own,[byte[]]::new(256),$record,(Get-Bytes $mk),(Get-Bytes $mv),(Get-Bytes $add),[byte[]]::new(512),(New-Bytes 128 @(,@(0,[float]0.03))),[byte[]]::new(128));$a=At $data
+    (New-Bytes 44 @(@(0,[int]($a[2]+40)),@(4,[int]$a[3]),@(8,[int]$a[4]),@(12,[int]$a[5]),@(16,[int]$a[6]),@(20,[int]$a[7]),@(24,[float](65536/([Math]::Log(2)*[Math]::Sqrt(128))*$unit)),@(28,[int]$a[8]),@(32,[float]1e-4),@(36,[int]($a[8]+4)),@(40,$positions))).CopyTo($record,0)
+    $run=Invoke-Kernel ([RowKernels]::Shares('k')) $data;$factor[$z]=Float $run.Data[8] 0;$total[$z]=[BitConverter]::ToInt32($run.Data[8],4);$run.Data[1].CopyTo($both,256*$z);$l=[double[]]::new($positions);for([int]$p=0;$p -lt $positions;$p++){ $l[$p]=$s[$z,$p]*[double][float]0.03*$unit*$mk[(Lane $p)]/[Math]::Sqrt(128) }
+    [double]$top=[Linq.Enumerable]::Max($l);[double]$sum=0;foreach($each in $l){ $sum+=[Math]::Exp($each-$top) };[double]$worst=0;[int]$t=0;for([int]$p=0;$p -lt 256;$p++){ [int]$v=$run.Data[1][$p];$t+=$v;[double]$e=$p -lt $positions ? [Math]::Exp($l[$p]-$top)/$sum*1e-4*$mv[(Lane $p)]/$factor[$z] : 0;$worst=[Math]::Max($worst,[Math]::Abs($v-$e)) }
+    Write-Worst ('softmax times scales, scores {0:0.0} apart' -f ($top-[Linq.Enumerable]::Min($l))) $worst 1 $run 4 '64 positions';if($t -ne $total[$z]){ $script:failed++;'FAIL sum of the shares' } }
+[Array]::Copy($kept[1],$room*128,$one,0,$one.Length);$record=[byte[]]::new(128);$data=@($one,$both,$record,[byte[]]::new(1024),(Get-Bytes $total),(Get-Bytes $factor));$a=At $data;(New-Bytes 24 @(@(0,[int]($a[2]+20)),@(4,[int]$a[4]),@(8,256),@(12,[int]$a[5]),@(16,[float]1e6),@(20,$positions))).CopyTo($record,0)
+# Numbers up to 1.5e8, by a scale of 24 bits.
+$run=Invoke-Kernel ([RowKernels]::HeadSum('k')) $data;[double]$worst=0;foreach($z in 0,1){ for([int]$i=0;$i -lt 128;$i++){ [double]$t=0;for([int]$p=0;$p -lt $positions;$p++){ $t+=[double]$both[256*$z+$p]*$plain[1][256*$p+128+$i] };$worst=[Math]::Max($worst,[Math]::Abs([BitConverter]::ToInt32($run.Data[3],512*$z+4*$i)-$t*$factor[$z]*1e6)) } };Write-Worst 'values by two rows of shares' $worst 9 $run ($positions/8) '8 positions'
+# The small ones around them.
+[int]$p=101;$data=@((Get-Bytes ([float[]](0.5,0.01,3))),[byte[]]::new(1536),(New-Bytes 128 @(@(0,3),@(4,512),@(12,($p+1)))),(New-Bytes 128 @(,@(0,[float]100))),(New-Bytes 128 @(,@(0,[float]200))));[BitConverter]::GetBytes([int]((At $data)[2]+12)).CopyTo($data[2],8);$run=Invoke-Kernel ([RowKernels]::KeepScales('k')) $data
+[int]$wrong=0;foreach($h in 0..2){ if([BitConverter]::ToInt16($run.Data[1],512*$h+2*(Lane $p)) -ne (10000,200,32767)[$h]){ $wrong++ } };Write-Worst 'scales of a position' $wrong 0 $run 3 'head'
+$angles=[byte[]]::new(256*110);$random.NextBytes($angles);$add=[int16[]]::new(256);[Array]::Fill($add,[int16]-32768);$run=Invoke-Kernel ([RowKernels]::NextPosition('k')) @((New-Bytes 128 @(,@(0,$p))),(Get-Bytes $add),$angles,[byte[]]::new(256));[int]$wrong=[BitConverter]::ToInt32($run.Data[0],0) -ne 102
+for([int]$i=0;$i -lt 256;$i++){ if($run.Data[3][$i] -ne $angles[256*$p+$i] -or [BitConverter]::ToInt16($run.Data[1],2*$i) -ne ($i -eq (Lane $p) ? 0 : -32768)){ $wrong++ } };Write-Worst 'the next position' $wrong 0 $run 1 'position'
+$data=@([byte[]]::new(128*$blocks),$raw,(New-Bytes 128 @(,@(0,3))));$a=At $data;$run=Invoke-Kernel ([RowKernels]::TableRow('k')) $data ($a[0],$a[1],$a[2],$blocks);[double]$worst=0
+for([int]$n=0;$n -lt $blocks;$n++){ [int]$at=3*$row+18*$n;[double]$u=[double][BitConverter]::ToHalf($raw,$at)*16384;for([int]$i=0;$i -lt 32;$i++){ [int]$v=$i -lt 16 ? $raw[$at+2+$i] -band 15 : $raw[$at+2+$i-16] -shr 4;$worst=[Math]::Max($worst,[Math]::Abs([BitConverter]::ToInt32($run.Data[0],4*(32*$n+$i))-($v-8)*$u)) } };Write-Worst 'a row of a Q4_0 table' $worst 1 $run $blocks 'block'
+$half=[byte[]]::new(768);$exact=[double[]]::new(384);for([int]$i=0;$i -lt 384;$i++){ $small=[Half]((Get-Normal)*[Math]::Pow(2,$random.Next(-8,3)));$exact[$i]=[double]$small;[BitConverter]::GetBytes($small).CopyTo($half,2*$i) };$data=@([byte[]]::new(512),$half,(New-Bytes 128 @(,@(0,2))));$a=At $data
+$run=Invoke-Kernel ([RowKernels]::HalfRow('k')) $data ($a[0],$a[1],$a[2],2);[double]$worst=0;for([int]$i=0;$i -lt 128;$i++){ $worst=[Math]::Max($worst,[Math]::Abs([BitConverter]::ToInt32($run.Data[0],4*$i)-16384*$exact[256+$i])) };Write-Worst 'a row of a half precision table' $worst 0.5 $run 2 '64 numbers'
+$x=[int[]]::new(256);for([int]$i=0;$i -lt 256;$i++){ $x[$i]=$random.Next(-100000,100000) };$x[177]=$x[200]=100001;$data=@((Get-Bytes $x),[byte[]]::new(128),[byte[]]::new(128));$a=At $data;$run=Invoke-Kernel ([RowKernels]::Largest('k')) $data ($a[0],4,$a[1],$a[2]);Write-Worst 'the place of the largest' ([Math]::Abs([BitConverter]::ToInt32($run.Data[1],0)-177)) 0 $run 4 '64 numbers'
+$script:groups=15
 }
 if($script:failed){ throw "$($script:failed) kernels are not exact enough." }
