@@ -53,7 +53,7 @@ Checked with `Test-Kernels.ps1` or with real activations, in QEMU's V73 user mod
 | One pass for mean and variance in 16-bit integers | **Holds.** 32-bit partial sums are exact |
 | Two Newton steps are enough for 1/sqrt | Three used. It is once a row and doesn't show |
 | Dilation by reading rows at an offset (way B) with a one-tile halo | **The arithmetic holds** in tiles of 64: 72.7 dB on a dilation 2 convolution of 85,995 frames. The matrix unit itself wasn't run |
-| Everything on DMA, threads, clocks, sessions and speed | Not tried |
+| Everything on DMA, threads, clocks, sessions and speed | Not checked claim by claim. Whole programs have since run on a phone with copies and six threads: see the top of README.md |
 
 ## 1. Attention: a matrix product with two live inputs
 
