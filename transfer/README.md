@@ -1,6 +1,8 @@
 # PSC inquiry transfer
 
-All three repositories are under MansfieldPlumbing. The implementation branch in each is `codex/inquiry-transfer`. This separate PSC handoff branch adds receipts only.
+> Dated record, December 20, 2026: a handoff between branches, not the current state. Start at [AGENTS.md](../AGENTS.md), and use each repository's main.
+
+All three repositories are under MansfieldPlumbing. The implementation branch in each is `codex/inquiry-transfer`. This separate PSC handoff branch adds results only.
 
 | Repository | Starting commit | Qualified head |
 |---|---|---|

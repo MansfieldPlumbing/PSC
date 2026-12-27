@@ -2,7 +2,15 @@
 
 HVX kernels for models that are not speech, written for PSC's Hexagon faculty and checked against the exact answer: transforms, activations, norms, attention, the 16-bit matrix step with everything around it, and the ways from sound and spectra to the matrix unit's tiles and back. With them, recipes for attention and for a convolution too large for VTCM, and a report on what other open source projects do on Hexagon.
 
-**None of this has run on a phone.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. The matrix steps ran on a stand-in, [MatrixUnit.ps1](MatrixUnit.ps1). Packet counts say where work is wasted. They don't say how fast a kernel is.
+**What has run on a phone, as of December 27, 2026.** All on one OnePlus 11 (SM8550), as parts of whole programs:
+
+- Demucs v4 with six stems, and Chatterbox's vocoder, on December 25. Both gave the simulator's numbers exactly, on one thread and on six. Demucs was an earlier build, patched by hand to stay inside pages of fast memory. The results are in PowerML's branch `wip/phone-page-fix`, under `docs/results/phone-page-fix-sm8550-20261225`.
+- `NibbleRow`, in a test of memory speed, on December 26: PowerML's `yue2/phone-test`.
+- YuE2's token writer, made of the row kernels, by Scott's notes. The log of that run isn't in any repository.
+
+No time for a single kernel on a phone is recorded, and neither is any run of the kernels that those programs do not use.
+
+**The figures on this page are from the simulator.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. The matrix steps ran on a stand-in, [MatrixUnit.ps1](MatrixUnit.ps1). Packet counts say where work is wasted. They don't say how fast a kernel is.
 
 ## Which piece answers which question
 
@@ -149,7 +157,7 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 - **Add the fourth product where it fits.** `JoinPlanes` does with `Fourth`, and `[MatrixNumbers]::FourthFits` says whether it may. It matters where rows are quiet or results have fine steps: 46.1 dB in the test and not 34.6. A whole model went from 36.0 to 39.0 dB on one input and from 39.2 to 42.4 on another. **It must be rounded:** cut off instead, it left half a step in every result, and that took back more than half of the gain.
 - **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
 
-`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. **It was not compared with Qualcomm's simulator or a phone**, and scales outside the ones that Kokoroku uses are an untested reading.
+`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. On December 25, 2026 two whole models gave the same numbers on a OnePlus 11 as with a C copy of it. **It was not compared with Qualcomm's simulator**, and scales outside the ones that Kokoroku uses are an untested reading.
 
 ## Many calls as one program
 
@@ -162,7 +170,7 @@ A model is a few hundred thousand calls of a few dozen kernels. V73 runs four ve
 At the end of a run all threads wait for each other, so the same lists can run again. Starting the threads, their stacks and their right to the vector or matrix unit are the caller's.
 
 - **In the test**, 200 random calls over 24 tensors on six threads leave the same bytes as one thread, twice over, and 50 random orders that the waits allow never run a call before what it needs. With some waits taken out, both checks fail.
-- **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** No phone has run it.
+- **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** On a OnePlus 11 an earlier build of that model, Demucs, took 384 ms on six threads and 1,026 on one (December 25, 2026).
 - **Split long vector calls** into a few of 2,000 packets or more. Four threads can't share one call, and the unsplit model came out 1.7 times slower by the costs.
 
 ## A network, layer by layer
@@ -218,7 +226,7 @@ A second whole model: a public HiFi-GAN with Snake, a mel spectrogram and its so
 - 60.8 million vector packets and 3.14 million matrix multiplies for 5.1 s of sound.
 - **A step for each channel costs nothing here**: the convolution's weights, Snake's numbers and `ScaleAdd` all have one for each channel anyway.
 
-As above: QEMU, with the stand-in for the matrix unit, and no phone.
+As above, those figures are from QEMU, with the stand-in for the matrix unit. On a OnePlus 11 it gave the same numbers, in 50.2 ms for 5.12 s of sound on six threads (December 25, 2026, best turn of one run, without the last inverse transform).
 
 ## One row at a time
 
@@ -247,7 +255,7 @@ Numbers of a row are int32 with one scale for the whole row, held as a float. Wh
 
 These need issue set 16, so ask for groups 31: it lets two products of bytes and a load of a register pair share a packet.
 
-**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. No phone has run it yet.
+**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. That model is YuE2's token writer. It has run on a OnePlus 11 by Scott's notes, but the log isn't in any repository, so no phone figure is given here.
 
 Things to know:
 
