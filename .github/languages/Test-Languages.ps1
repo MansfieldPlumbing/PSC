@@ -24,6 +24,7 @@ foreach ($search in @(
     $words = foreach ($word in $search.Words) { '-e'; $word }
     $found = @(git -C $root -c core.quotepath=false grep --cached -I -i -c -F @words -- @($search.Files))
     if ($LASTEXITCODE -gt 1) { throw 'git grep failed.' }
+    $global:LASTEXITCODE = 0  # 1 is git grep finding nothing; a caller would read it as a failure
     foreach ($line in $found) {
         $cut = $line.LastIndexOf(':'); $file = $line.Substring(0, $cut); $count = [int]$line.Substring($cut + 1)
         $limit = if ($search.Name -ceq 'C#') { [int]$allowed[$file] } else { 0 }
