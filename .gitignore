@@ -14,3 +14,27 @@ Thumbs.db
 # Disposable PSC development projections.
 /psc-tree/
 /PSC.next.ps1
+
+# C# and Python stay out of git: PowerShell, compiled by PSC, is the only source language here. The repository check
+# fails when a tracked file matches any rule in this file.
+*.cs
+*.csx
+*.csproj
+*.sln
+*.slnx
+*.py
+*.pyw
+*.pyi
+*.pyc
+*.ipynb
+*.cs.[0-9]*
+*.py.[0-9]*
+requirements*.txt
+pyproject.toml
+setup.cfg
+Pipfile*
+poetry.lock
+uv.lock
+
+# Kept on purpose, by exact path: the program that .github/compare measures against.
+!/.github/compare/trees.cs
