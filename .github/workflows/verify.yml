@@ -69,6 +69,15 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $folder
           $folder | Out-File $env:GITHUB_PATH -Append
 
+      - name: Verify generated README
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./PSC.ps1 -Mode Readme
+          if ($LASTEXITCODE) { throw "README generation exited $LASTEXITCODE." }
+          # Ignore only CR in CRLF line endings across checkout platforms.
+          git diff --exit-code --ignore-cr-at-eol -- README.md
+          if ($LASTEXITCODE) { throw 'README.md differs from the generated output.' }
+
       # Verify builds Windows programs with an exact set of Microsoft's files. They can't be in the repository, so they come
       # from Microsoft here. .github/native-aot lists every file with its hash, and PSC.ps1 pins the hash of each list,
       # so a different file stops Verify. When a pin in PSC.ps1 changes, the list and the source here change with it.
