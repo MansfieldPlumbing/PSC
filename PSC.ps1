@@ -1157,22 +1157,145 @@ class PscTreeText {
     }
     static [string] Hash([string]$text){return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([PscTreeText]::Encoding().GetBytes($text)))}
     static [void] Write([string]$path,[string]$text){
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-        [IO.File]::WriteAllText($path,$text,[PscTreeText]::Encoding())
+        [PscTreeText]::PublishBytes($path,[PscTreeText]::Encoding().GetBytes($text))
     }
+    hidden static [Threading.ThreadLocal[Collections.Generic.Stack[Guid]]] $AdmissionStack = [Threading.ThreadLocal[Collections.Generic.Stack[Guid]]]::new()
+    hidden static [void] Admission([string]$scope,[Guid]$id,[byte]$state,[string]$operation,[string]$path,[byte[]]$bytes,[string]$expected){
+        $scope=[PscTreeText]::FullPath($scope)
+        $journal=$scope+'.rem'
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($journal))
+        if([IO.File]::Exists($journal) -and ([IO.File]::GetAttributes($journal) -band [IO.FileAttributes]::ReparsePoint)){throw 'Refusing reparse-point admission journal.'}
+        [IO.FileStream]$stream=$null
+        for($attempt=0;$attempt -lt 300;$attempt++){
+            try{$stream=[IO.FileStream]::new($journal,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None);break}
+            catch [IO.IOException]{if($attempt -eq 299){throw};[Threading.Thread]::Sleep(100)}
+        }
+        try{
+            $reader=[IO.BinaryReader]::new($stream,[Text.Encoding]::UTF8,$true)
+            $writer=[IO.BinaryWriter]::new($stream,[Text.Encoding]::UTF8,$true)
+            $states=[Collections.Generic.Dictionary[Guid,byte]]::new()
+            if($stream.Length -eq 0){$writer.Write([int]0x50534331);$writer.Flush();$stream.Flush($true)}
+            $stream.Position=0
+            if($reader.ReadInt32() -ne 0x50534331){throw 'Invalid PSC admission journal.'}
+            while($stream.Position -lt $stream.Length){
+                $raw=$reader.ReadBytes(16)
+                if($raw.Length -ne 16){throw 'Incomplete PSC admission journal.'}
+                $entry=[Guid]::new($raw);$next=$reader.ReadByte()
+                $null=$reader.ReadInt32();$null=$reader.ReadInt64();$null=$reader.ReadString();$null=$reader.ReadString()
+                if($next -eq 1){
+                    if($states.ContainsKey($entry)){throw 'Duplicate PSC admission.'}
+                    $states.Add($entry,$next)
+                }elseif($next -eq 2 -or $next -eq 3){
+                    if(!$states.ContainsKey($entry) -or $states[$entry] -ne 1){throw 'Invalid PSC admission transition.'}
+                    $states[$entry]=$next
+                }else{throw 'Invalid PSC admission state.'}
+            }
+            if($state -eq 0){
+                $stack=[PscTreeText]::AdmissionStack.Value
+                foreach($entry in $states.GetEnumerator()){
+                    if($entry.Value -eq 3 -or ($entry.Value -eq 1 -and ($null -eq $stack -or !$stack.Contains($entry.Key)))){
+                        throw [InvalidOperationException]::new('PSC publication is suspended by an unresolved admission.')
+                    }
+                }
+                if($operation){[PscTreeText]::Admission($operation,[Guid]::Empty,0,'',$path,$bytes,$expected);return}
+                $path=[PscTreeText]::FullPath($path)
+                if([IO.File]::Exists($path)){
+                    if([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint){throw 'Refusing reparse-point publication.'}
+                    if(!$expected -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($path))) -cne $expected){throw 'PSC publication revision changed.'}
+                }elseif($expected){throw 'PSC publication target disappeared.'}
+                [string]$directory=[IO.Path]::GetDirectoryName($path)
+                [void][IO.Directory]::CreateDirectory($directory)
+                [string]$temporary=[IO.Path]::Combine($directory,[IO.Path]::GetRandomFileName()+'.tmp')
+                [bool]$created=$false
+                try{
+                    [IO.FileStream]$file=[IO.FileStream]::new($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                    $created=$true
+                    try{$file.Write($bytes,0,$bytes.Length);$file.Flush($true)}finally{$file.Dispose()}
+                    [IO.File]::Move($temporary,$path,$true)
+                }finally{if($created -and [IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}
+                return
+            }
+            if($state -eq 1){
+                if($id -eq [Guid]::Empty -or $states.ContainsKey($id)){throw 'Invalid PSC admission identity.'}
+            }elseif($state -eq 2 -or $state -eq 3){
+                $stack=[PscTreeText]::AdmissionStack.Value
+                if($null -eq $stack -or !$stack.Count -or $stack.Peek() -ne $id -or !$states.ContainsKey($id) -or $states[$id] -ne 1){throw 'PSC admission authority is not live.'}
+            }else{throw 'Invalid PSC admission transition.'}
+            $stream.Position=$stream.Length
+            $writer.Write($id.ToByteArray());$writer.Write($state)
+            $writer.Write([Environment]::ProcessId);$writer.Write([DateTime]::UtcNow.Ticks)
+            $writer.Write([string]$operation);$writer.Write([string]$path)
+            $writer.Flush();$stream.Flush($true)
+        }finally{if($null -ne $stream){$stream.Dispose()}}
+    }
+
+
+    hidden static [string] RepositoryScope([string]$path){
+        $directory=[IO.Path]::GetDirectoryName([PscTreeText]::FullPath($path))
+        $current=[IO.DirectoryInfo]::new($directory)
+        $repository=$null
+        while($null -ne $current){
+            $marker=[IO.Path]::Combine($current.FullName,'.git')
+            if([IO.Directory]::Exists($marker) -or [IO.File]::Exists($marker)){$repository=$current.FullName;break}
+            $current=$current.Parent
+        }
+        if(!$repository){return $null}
+        $git=[PscGitExecutable]::Resolve('')
+        $read=[PscGitRead]::Acquire($repository,[string[]]@('rev-parse','--path-format=absolute','--git-common-dir'),$git)
+        if($read.ExitCode -ne 0){throw 'Cannot establish the PSC repository authority scope.'}
+        $common=[PscTreeText]::Encoding().GetString($read.Bytes).TrimEnd([char[]]@(13,10))
+        if(![IO.Path]::IsPathFullyQualified($common) -or $common.IndexOfAny([char[]]@(13,10)) -ge 0 -or ![IO.Directory]::Exists($common)){throw 'Invalid PSC repository authority scope.'}
+        return [IO.Path]::Combine([IO.Path]::GetFullPath($common),'PSC.admission')
+    }
+    hidden static [string] AuthorityScope([string]$scope){
+        $repository=[PscTreeText]::RepositoryScope($scope)
+        if($repository){return $repository}
+        return [PscTreeText]::FullPath($scope)
+    }
+    hidden static [Threading.ThreadLocal[Collections.Generic.Stack[string]]] $AdmissionScopes = [Threading.ThreadLocal[Collections.Generic.Stack[string]]]::new()
+    hidden static [Guid] BeginAdmission([string]$scope,[string]$operation){
+        $id=[Guid]::NewGuid()
+        [PscTreeText]::Admission([PscTreeText]::AuthorityScope($scope),$id,1,$operation,'',$null,'')
+        if($null -eq [PscTreeText]::AdmissionStack.Value){[PscTreeText]::AdmissionStack.Value=[Collections.Generic.Stack[Guid]]::new()}
+        if($null -eq [PscTreeText]::AdmissionScopes.Value){[PscTreeText]::AdmissionScopes.Value=[Collections.Generic.Stack[string]]::new()}
+        [PscTreeText]::AdmissionStack.Value.Push($id)
+        [PscTreeText]::AdmissionScopes.Value.Push([PscTreeText]::FullPath($scope))
+        return $id
+    }
+    hidden static [void] EndAdmission([string]$scope,[Guid]$id,[bool]$suspended){
+        try{
+            $state=if($suspended){[byte]3}else{[byte]2}
+            [PscTreeText]::Admission([PscTreeText]::AuthorityScope($scope),$id,$state,'','',$null,'')
+        }finally{
+            $stack=[PscTreeText]::AdmissionStack.Value
+            if($null -ne $stack -and $stack.Count -and $stack.Peek() -eq $id){
+                $null=$stack.Pop()
+                $null=[PscTreeText]::AdmissionScopes.Value.Pop()
+            }
+        }
+    }
+    hidden static [void] PublishSource([string]$scope,[string]$path,[byte[]]$bytes,[string]$expected){
+        $first=[PscTreeText]::AuthorityScope($scope)
+        $second=[PscTreeText]::RepositoryScope($path)
+        $comparison=if([OperatingSystem]::IsWindows()){[StringComparer]::OrdinalIgnoreCase}else{[StringComparer]::Ordinal}
+        if(!$second -or $comparison.Equals($first,$second)){
+            [PscTreeText]::Admission($first,[Guid]::Empty,0,'',$path,$bytes,$expected)
+        }elseif($comparison.Compare($first,$second) -lt 0){
+            [PscTreeText]::Admission($first,[Guid]::Empty,0,$second,$path,$bytes,$expected)
+        }else{
+            [PscTreeText]::Admission($second,[Guid]::Empty,0,$first,$path,$bytes,$expected)
+        }
+    }
+    
+    
     static [void] PublishBytes([string]$path,[byte[]]$bytes){
-        [string]$full=[PscTreeText]::FullPath($path)
-        [string]$directory=[IO.Path]::GetDirectoryName($full)
-        [void][IO.Directory]::CreateDirectory($directory)
-        [string]$temporary=[IO.Path]::Combine($directory,[IO.Path]::GetRandomFileName()+'.tmp')
-        [bool]$created=$false
-        try {
-            [IO.FileStream]$file=[IO.FileStream]::new($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-            $created=$true
-            try { $file.Write($bytes,0,$bytes.Length); $file.Flush($true) }
-            finally { $file.Dispose() }
-            [IO.File]::Move($temporary,$full,$true)
-        } finally { if($created -and [IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)} }
+        $full=[PscTreeText]::FullPath($path)
+        $scope=$full
+        $scopes=[PscTreeText]::AdmissionScopes.Value
+        if($null -ne $scopes -and $scopes.Count){$scope=$scopes.Peek()}
+        $expected=''
+        if([IO.File]::Exists($full)){$expected=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($full)))}
+        [PscTreeText]::PublishSource($scope,$full,$bytes,$expected)
     }
     static [bool] IsHash([string]$hash){
         if($hash.Length -ne 64){return $false}
@@ -1429,14 +1552,14 @@ function Write-PscSourceTree {
     Assert-PscSourcePlacement $snapshot $path
     $relative=[IO.Path]::GetRelativePath($snapshot.Root,$path)
     if(![IO.Path]::IsPathRooted($relative) -and $relative -ne '..' -and !$relative.StartsWith('..'+[IO.Path]::DirectorySeparatorChar,[StringComparison]::Ordinal)){throw 'Collate destination must be outside the worktree.'}
+    $expected=''
     if([IO.File]::Exists($path)){
         if([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint){throw 'Refusing reparse-point destination.'}
-        $old=[PscTreeText]::Hash([PscTreeText]::Read($path))
-        if($old -ceq $snapshot.SourceSha256){return $snapshot}
-        if($old -cne $snapshot.BaseSha256){throw 'Collate conflict: destination no longer matches the worktree base.'}
+        $expected=[PscTreeText]::Hash([PscTreeText]::Read($path))
+        if($expected -ceq $snapshot.SourceSha256){return $snapshot}
+        if($expected -cne $snapshot.BaseSha256){throw 'Collate conflict: destination no longer matches the worktree base.'}
     }
-    $temp=$path+'.psc-'+[Guid]::NewGuid().ToString('N')
-    try{[PscTreeText]::Write($temp,$snapshot.Source);[IO.File]::Move($temp,$path,$true)}finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+    [PscTreeText]::PublishSource($PSCommandPath,$path,[PscTreeText]::Encoding().GetBytes($snapshot.Source),$expected)
     return $snapshot
 }
 
@@ -24007,16 +24130,16 @@ function Get-SmaLint {
 
 # Applies the edits lint findings carry, file by file, each file written only if SMA parses the result without errors.
 function Edit-SmaLintFinding {
-    
     param([object[]] $findings)
     foreach ($group in @($findings | Where-Object { $_.Edits.Count }) | Group-Object File) {
-        $text = [IO.File]::ReadAllText($group.Name)
+        $text=[PscTreeText]::Read($group.Name)
+        $expected=[PscTreeText]::Hash($text)
         $edits = @($group.Group | ForEach-Object Edits | Sort-Object Start -Descending)
         foreach ($edit in $edits) { $text = $text.Substring(0, $edit.Start) + $edit.Text + $text.Substring($edit.End) }
         $tokens = $errors = $null
         $null = [System.Management.Automation.Language.Parser]::ParseInput($text, $group.Name, [ref]$tokens, [ref]$errors)
         if ($errors.Count) { throw ('{0}: the edited text has {1} parse errors, first at line {2}: {3}' -f $group.Name, $errors.Count, $errors[0].Extent.StartLineNumber, $errors[0].Message) }
-        [IO.File]::WriteAllText($group.Name, $text, [Text.UTF8Encoding]::new($false))
+        [PscTreeText]::PublishSource($PSCommandPath,$group.Name,[PscTreeText]::Encoding().GetBytes($text),$expected)
         [SmaLintEditedFile]@{ File = $group.Name; Edits = $edits.Count }
     }
 }
@@ -36241,7 +36364,7 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
     [string] $SourceExecutionContract = 'PSC realizes SM source; realized execution is SMA-free. File roles do not prohibit execution. Stock pwsh execution is not a compatibility requirement.'
     [PscSemanticIndex] OpenSemanticIndex([string]$root){return [PscSemanticIndex]::new($this.Script,$root)}
     [PscPieceTable] OpenPieceTable([long]$length){return [PscPieceTable]::new($length)}
-    [PscDocument] OpenDocument([string]$path){return [PscDocument]::new($path)}
+    [PscDocument] OpenDocument([string]$path){return [PscDocument]::new($path,$this.Script)}
     [void] DeleteDeclarations([PscDocument]$document,[PscMatch[]]$declarations){
         foreach($declaration in $declarations){[PscApi]::RequireTopLevelDeclaration($declaration)}
         $replacements=[string[]]::new($declarations.Length)
@@ -36458,7 +36581,26 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
     }
 
     [PscOutcome] Invoke([System.Reflection.MethodInfo] $method, [object] $instance, [object[]] $arguments) {
-        return [PscDifferential]::Invoke($method, $instance, $arguments, 0)
+        $operation=$method.DeclaringType.FullName+'.'+$method.Name
+        $admission=[PscTreeText]::BeginAdmission($this.Script,$operation)
+        $ended=$false
+        try{
+            $outcome=[PscDifferential]::Invoke($method,$instance,$arguments,0)
+            $suspended=[PscOutcome]::IsSecurityFailure($outcome.Exception)
+            [PscTreeText]::EndAdmission($this.Script,$admission,$suspended);$ended=$true
+            if($suspended){$outcome.AcquireDefender($outcome.Exception,$operation)}
+            return $outcome
+        }catch{
+            if(!$ended){
+                $suspended=[PscOutcome]::IsSecurityFailure($_.Exception)
+                [PscTreeText]::EndAdmission($this.Script,$admission,$suspended);$ended=$true
+                if($suspended){
+                    $outcome=[PscOutcome]::new();$outcome.Exception=$_.Exception;$outcome.AcquireDefender($_.Exception,$operation)
+                    $_.Exception.Data[[PscOutcome]]=$outcome
+                }
+            }
+            throw
+        }
     }
 
     # SMA running PowerShell code on the given arguments, with strict mode version Latest or off: the reference
@@ -36492,7 +36634,21 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
     }
 
     # The source run by SMA with its native stubs filled just in time, given its parameters by name.
-    [object] Run([System.Management.Automation.Language.ScriptBlockAst] $source, [hashtable] $parameters) { return & $this.Script -Mode Run -SourceAst $source -RunParameters $parameters }
+    [object] Run([System.Management.Automation.Language.ScriptBlockAst] $source, [hashtable] $parameters) {
+        $admission=[PscTreeText]::BeginAdmission($this.Script,'Run')
+        $ended=$false
+        try{return & $this.Script -Mode Run -SourceAst $source -RunParameters $parameters}
+        catch{
+            $failure=$_.Exception
+            $suspended=[PscOutcome]::IsSecurityFailure($failure)
+            [PscTreeText]::EndAdmission($this.Script,$admission,$suspended);$ended=$true
+            if($suspended){
+                $outcome=[PscOutcome]::new();$outcome.Exception=$failure;$outcome.AcquireDefender($failure,'Run')
+                $failure.Data[[PscOutcome]]=$outcome
+            }
+            throw
+        }finally{if(!$ended){[PscTreeText]::EndAdmission($this.Script,$admission,$false)}}
+    }
 
     # A new tree of the same structure, every node constructed again by SMA.
     [System.Management.Automation.Language.ScriptBlockAst] Rebuild([System.Management.Automation.Language.ScriptBlockAst] $source) {
@@ -38911,7 +39067,9 @@ class PscDocument {
     hidden [PscPieceTable] $Table
     hidden [string] $SavedHash
     hidden [Guid] $Identity = [Guid]::NewGuid()
-    PscDocument([string]$path){
+    hidden [string] $AdmissionScope
+    PscDocument([string]$path,[string]$scope){
+        $this.AdmissionScope=[PscTreeText]::FullPath($scope)
         $this.Path=[PscTreeText]::FullPath($path)
         $this.Original=[PscTreeText]::Read($this.Path); $this.Length=$this.Original.Length
         $this.SavedHash=[PscTreeText]::Hash($this.Original);[PscDocument]::IndexBreaks($this.Original,0,$this.OriginalBreaks)
@@ -39005,15 +39163,10 @@ class PscDocument {
     [bool] Redo(){if(!$this.Table.Redo()){return $false};$this.SyncGeometry();return $true}
     [void] Save(){
         $text=$this.Text();$null=$this.CurrentAst()
-        if([PscTreeText]::Hash([PscTreeText]::Read($this.Path)) -cne $this.SavedHash){throw 'Document save conflict: file changed since opening or saving.'}
-        $hash=$this.Digest();if($hash -ceq $this.SavedHash){return}
-        if([IO.File]::GetAttributes($this.Path) -band [IO.FileAttributes]::ReparsePoint){throw 'Refusing reparse-point document.'}
-        $temporary=$this.Path+'.psc-'+[Guid]::NewGuid().ToString('N')
-        try{
-            [PscTreeText]::Write($temporary,$text)
-            if([PscTreeText]::Hash([PscTreeText]::Read($this.Path)) -cne $this.SavedHash){throw 'Document save conflict: file changed while preparing save.'}
-            [IO.File]::Move($temporary,$this.Path,$true);$this.SavedHash=$hash
-        }finally{if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}
+        $hash=$this.Digest()
+        if($hash -ceq $this.SavedHash){return}
+        [PscTreeText]::PublishSource($this.AdmissionScope,$this.Path,[PscTreeText]::Encoding().GetBytes($text),$this.SavedHash)
+        $this.SavedHash=$hash
     }
 }
 
@@ -89461,6 +89614,49 @@ class PscOutcome {
     [System.Exception] $Exception
     [double] $Milliseconds
     [bool] $Finished = $true
+    [bool] $SecurityFailure
+    [string] $Operation
+    [DateTime] $ObservedUtc
+    [int] $ProcessId
+    [string] $DetectionState = 'NotRequested'
+    [string] $ThreatState = 'NotRequested'
+    [Microsoft.Management.Infrastructure.CimInstance[]] $Detections
+    [Microsoft.Management.Infrastructure.CimInstance[]] $Threats
+    [System.Exception] $DetectionError
+    [System.Exception] $ThreatError
+    static [bool] IsSecurityFailure([System.Exception]$failure){
+        $current=$failure
+        while($null -ne $current){
+            if($current -is [System.Management.Automation.PSSecurityException] -or $current -is [System.Security.SecurityException]){return $true}
+            $current=$current.InnerException
+        }
+        return $false
+    }
+    [void] AcquireDefender([System.Exception]$failure,[string]$operation){
+        if(![PscOutcome]::IsSecurityFailure($failure)){return}
+        $this.SecurityFailure=$true;$this.Operation=$operation;$this.ProcessId=[Environment]::ProcessId;$this.ObservedUtc=[DateTime]::UtcNow
+        if(![OperatingSystem]::IsWindows()){$this.DetectionState='Unavailable';$this.ThreatState='Unavailable';return}
+        try{
+            $this.Detections=@(Get-MpThreatDetection -ErrorAction Stop)
+            $this.DetectionState=if($this.Detections.Length){'ObservedUnattributed'}else{'NoRecords'}
+        }catch{
+            $this.DetectionError=$_.Exception
+            $this.DetectionState=if($_.CategoryInfo.Category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]){'AccessDenied'}else{'Unavailable'}
+        }
+        try{
+            $ids=[Collections.Generic.HashSet[long]]::new()
+            foreach($d in $this.Detections){if($null -ne $d.ThreatID){$null=$ids.Add([long]$d.ThreatID)}}
+            $matches=[Collections.Generic.List[Microsoft.Management.Infrastructure.CimInstance]]::new()
+            foreach($t in @(Get-MpThreat -ErrorAction Stop)){
+                if($null -ne $t.ThreatID -and $ids.Contains([long]$t.ThreatID)){$matches.Add($t)}
+            }
+            $this.Threats=$matches.ToArray()
+            $this.ThreatState=if($this.Threats.Length){'MatchingThreatMetadata'}else{'NoMatchingMetadata'}
+        }catch{
+            $this.ThreatError=$_.Exception
+            $this.ThreatState=if($_.CategoryInfo.Category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]){'AccessDenied'}else{'Unavailable'}
+        }
+    }
     [string] ToString() {
         if (-not $this.Finished) { return 'unfinished' }
         if ($null -ne $this.Exception) { return $this.Exception.GetType().Name + ': ' + $this.Exception.Message }
