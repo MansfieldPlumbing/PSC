@@ -124,4 +124,4 @@ Follow parent secret protection, delegation, CI, verified merge, checkout and cl
 
 Prioritize native development entrance, admission, agent toolkit and enforcement before broad acquisition. Scott determines implementation order and vocabulary.
 
-Read relevant portions of `docs/ARCHITECTURE-RESEARCH.md` for historical research and evidence. It is not governing policy or authority to implement proposals, interpret at runtime, bypass, rename or redesign.
+Historical research is not governing policy or authority to implement proposals, interpret at runtime, bypass, rename or redesign.
