@@ -132,6 +132,9 @@ jobs:
           if ($failed.Count -or $stop) { throw 'Verify failed.' }
           if (!$rows.Count) { throw 'Verify reported no checks.' }
 
+      - name: D3D12 diagnostics host checks
+        run: ./scripts/Test-D3D12Diagnostics.ps1
+
   linux:
     name: Native programs on Linux
     runs-on: ubuntu-24.04

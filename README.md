@@ -169,6 +169,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | PacketIssue | — |
 | Hexagon | NativeEncoding, ElfEncoding |
 | AndroidInterop | — |
+| D3D12Diagnostics | — |
 | Surface | — |
 | AndroidSurface | Surface |
 | Terminal | — |
