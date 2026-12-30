@@ -29298,10 +29298,181 @@ function ConvertTo-IntegralQuotient {
     ConvertTo-PowerShellType -Expression $rounded -Type $Type
 }
 
+class PscValueDifference {
+    [string] $Path
+    [string] $Kind
+    [string] $Expected
+    [string] $Actual
+}
+
+# Retains the exact method identities and independent typed input values for replay.
+class PscDifferentialReproducer {
+    [System.Reflection.MethodInfo] $Lowered
+    [System.Reflection.MethodInfo] $Reference
+    [string] $LoweredIdentity
+    [string] $ReferenceIdentity
+    [string] $InputText
+    hidden [object[]] $Inputs
+    [object[]] Arguments(){return [object[]][PscDifferential]::CopyValue($this.Inputs,0)}
+}
+
+class PscDifferentialEvidence {
+    [PscDifferentialReproducer] $Reproducer
+    [PscOutcome] $Lowered
+    [PscOutcome] $Reference
+    [PscRelation] $Relation
+    [PscValueDifference] $Difference
+    [PscValueDifference] $LoweredMutation
+    [PscValueDifference] $ReferenceMutation
+    [object[]] $LoweredArguments
+    [object[]] $ReferenceArguments
+}
+
 # The differential primitives, as one class so that they survive the script's run: once & Invoke-PSC.ps1 returns, its
 # functions are gone and its classes remain, so the API and the instruments reach them the same way. Lowering goes
 # through PSC's own Compile operation, which is reachable from anywhere.
 class PscDifferential {
+    # Evidence accepts immutable scalars and rectangular-free, zero-based arrays.
+    # Copying at every invocation boundary isolates argument mutations.
+    static [object] CopyValue([object]$value,[int]$depth){
+        $seen=[Collections.Generic.HashSet[object]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)
+        return [PscDifferential]::CopyGraph($value,$depth,$seen)
+    }
+    static hidden [object] CopyGraph([object]$value,[int]$depth,[Collections.Generic.HashSet[object]]$seen){
+        if($depth -gt 32){throw [NotSupportedException]::new('Differential value is cyclic or exceeds 32 levels.')}
+        if($null -eq $value){return $null}
+        [type]$type=$value.GetType()
+        if($value -is [Array]){
+            [Array]$array=$value
+            if(!$seen.Add($array)){throw [NotSupportedException]::new('Aliased or cyclic differential arrays are not supported.')}
+            if($array.Rank -ne 1 -or $array.GetLowerBound(0) -ne 0 -or $array.Length -gt 4096){throw [NotSupportedException]::new('Differential arrays must be zero-based, one-dimensional and at most 4096 elements.')}
+            [Array]$copy=[Array]::CreateInstance($type.GetElementType(),$array.Length)
+            for([int]$i=0;$i -lt $array.Length;$i++){$copy.SetValue([PscDifferential]::CopyGraph($array.GetValue($i),$depth+1,$seen),$i)}
+            return $copy
+        }
+        if($value -is [IntPtr] -or $value -is [UIntPtr]){throw [NotSupportedException]::new('Pointer values cannot be reproduced.')}
+        if($type.IsPrimitive -or $type.IsEnum -or $value -is [string] -or $value -is [decimal]){return $value}
+        throw [NotSupportedException]::new('Differential values must be immutable scalars or arrays: '+$type.FullName)
+    }
+    # A culture-independent, exact representation, including floating-point bits
+    # and UTF-16 code units. It is intended for evidence and identity inspection.
+    static hidden [string] DescribeOwned([object]$value){
+        if($null -eq $value){return 'null'}
+        [type]$type=$value.GetType()
+        [string]$name=$type.AssemblyQualifiedName
+        if($value -is [Array]){
+            $parts=[Collections.Generic.List[string]]::new()
+            foreach($item in [Array]$value){$parts.Add([PscDifferential]::DescribeOwned($item))}
+            return $name+'['+[string]::Join(',',$parts)+']'
+        }
+        if($value -is [double]){return $name+':0x'+[BitConverter]::DoubleToInt64Bits([double]$value).ToString('X16',[Globalization.CultureInfo]::InvariantCulture)}
+        if($value -is [float]){return $name+':0x'+[BitConverter]::SingleToInt32Bits([float]$value).ToString('X8',[Globalization.CultureInfo]::InvariantCulture)}
+        if($value -is [decimal]){
+            $parts=[Collections.Generic.List[string]]::new()
+            foreach($word in [decimal]::GetBits([decimal]$value)){$parts.Add($word.ToString('X8',[Globalization.CultureInfo]::InvariantCulture))}
+            return $name+':0x'+[string]::Join('',$parts)
+        }
+        if($value -is [string]){
+            $text=[Text.StringBuilder]::new()
+            foreach($unit in ([string]$value).ToCharArray()){$null=$text.Append(([int]$unit).ToString('X4',[Globalization.CultureInfo]::InvariantCulture))}
+            return $name+':0x'+$text.ToString()
+        }
+        if($value -is [char]){return $name+':0x'+([int][char]$value).ToString('X4',[Globalization.CultureInfo]::InvariantCulture)}
+        if($type.IsEnum){return $name+':'+[Enum]::Format($type,$value,'D')}
+        return $name+':'+[Convert]::ToString($value,[Globalization.CultureInfo]::InvariantCulture)
+    }
+    static [string] DescribeValue([object]$value){
+        return [PscDifferential]::DescribeOwned([PscDifferential]::CopyValue($value,0))
+    }
+    static hidden [PscValueDifference] Difference([string]$path,[string]$kind,[string]$expected,[string]$actual){
+        $difference=[PscValueDifference]::new()
+        $difference.Path=$path;$difference.Kind=$kind;$difference.Expected=$expected;$difference.Actual=$actual
+        return $difference
+    }
+    static hidden [PscValueDifference] DifferenceAt([object]$expected,[object]$actual,[string]$path){
+        if($null -eq $expected -or $null -eq $actual){
+            if($null -eq $expected -and $null -eq $actual){return $null}
+            return [PscDifferential]::Difference($path,'Null',[PscDifferential]::DescribeOwned($expected),[PscDifferential]::DescribeOwned($actual))
+        }
+        if($expected.GetType() -ne $actual.GetType()){
+            return [PscDifferential]::Difference($path,'Type',$expected.GetType().AssemblyQualifiedName,$actual.GetType().AssemblyQualifiedName)
+        }
+        if($expected -is [Array]){
+            [Array]$left=$expected;[Array]$right=$actual
+            if($left.Length -ne $right.Length){return [PscDifferential]::Difference($path,'Length',[string]$left.Length,[string]$right.Length)}
+            for([int]$i=0;$i -lt $left.Length;$i++){
+                [string]$next=$path+'['+$i.ToString([Globalization.CultureInfo]::InvariantCulture)+']'
+                $difference=[PscDifferential]::DifferenceAt($left.GetValue($i),$right.GetValue($i),$next)
+                if($null -ne $difference){return $difference}
+            }
+            return $null
+        }
+        [string]$a=[PscDifferential]::DescribeOwned($expected)
+        [string]$b=[PscDifferential]::DescribeOwned($actual)
+        if(![string]::Equals($a,$b,[StringComparison]::Ordinal)){return [PscDifferential]::Difference($path,'Value',$a,$b)}
+        return $null
+    }
+    static [PscValueDifference] FirstDifference([object]$expected,[object]$actual,[string]$path){
+        return [PscDifferential]::DifferenceAt([PscDifferential]::CopyValue($expected,0),[PscDifferential]::CopyValue($actual,0),$path)
+    }
+    static hidden [string] MethodIdentity([System.Reflection.MethodInfo]$method){
+        return $method.Module.ModuleVersionId.ToString('D')+':'+$method.MetadataToken.ToString('X8',[Globalization.CultureInfo]::InvariantCulture)+':'+$method.DeclaringType.FullName+'.'+$method.ToString()
+    }
+    static hidden [PscOutcome] InvokeOwned([System.Reflection.MethodInfo]$method,[object[]]$arguments){
+        $outcome=[PscOutcome]::new()
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        $value=$null
+        try{$value=$method.Invoke($null,$arguments)}
+        catch{$outcome.Exception=[PscDifferential]::Unwrap($_.Exception)}
+        $outcome.Milliseconds=$clock.Elapsed.TotalMilliseconds
+        if($null -eq $outcome.Exception){$outcome.Value=[PscDifferential]::CopyValue($value,0)}
+        return $outcome
+    }
+    # A synchronous probe for static methods whose only mutable inputs are arrays.
+    # It does not isolate global state or impose a hard timeout.
+    static [PscDifferentialEvidence] Probe([System.Reflection.MethodInfo]$lowered,[System.Reflection.MethodInfo]$reference,[object[]]$arguments){
+        if($null -eq $lowered -or $null -eq $reference -or !$lowered.IsStatic -or !$reference.IsStatic -or $lowered.ContainsGenericParameters -or $reference.ContainsGenericParameters){throw [ArgumentException]::new('Two closed static methods are required.')}
+        $lp=$lowered.GetParameters();$rp=$reference.GetParameters()
+        if($null -eq $arguments){$arguments=[object[]]@()}
+        if($lp.Length -ne $rp.Length -or $lp.Length -ne $arguments.Length){throw [ArgumentException]::new('Method and argument counts must agree.')}
+        for([int]$i=0;$i -lt $lp.Length;$i++){
+            if($lp[$i].ParameterType -ne $rp[$i].ParameterType){throw [ArgumentException]::new('Method parameter types must agree.')}
+        }
+        $e=[PscDifferentialEvidence]::new()
+        $repro=[PscDifferentialReproducer]::new()
+        $repro.Lowered=$lowered;$repro.Reference=$reference
+        $repro.LoweredIdentity=[PscDifferential]::MethodIdentity($lowered)
+        $repro.ReferenceIdentity=[PscDifferential]::MethodIdentity($reference)
+        $repro.Inputs=[object[]][PscDifferential]::CopyValue($arguments,0)
+        $repro.InputText=[PscDifferential]::DescribeOwned($repro.Inputs)
+        $e.Reproducer=$repro
+        [object[]]$referenceArgs=$repro.Arguments()
+        [object[]]$loweredArgs=$repro.Arguments()
+        $e.Reference=[PscDifferential]::InvokeOwned($reference,$referenceArgs)
+        $e.Lowered=[PscDifferential]::InvokeOwned($lowered,$loweredArgs)
+        $e.ReferenceArguments=[object[]][PscDifferential]::CopyValue($referenceArgs,0)
+        $e.LoweredArguments=[object[]][PscDifferential]::CopyValue($loweredArgs,0)
+        $e.ReferenceMutation=[PscDifferential]::DifferenceAt($repro.Inputs,$e.ReferenceArguments,'arguments')
+        $e.LoweredMutation=[PscDifferential]::DifferenceAt($repro.Inputs,$e.LoweredArguments,'arguments')
+        $e.Relation=[PscDifferential]::Compare($e.Lowered,$e.Reference)
+        $rt=if($null -ne $e.Reference.Exception){$e.Reference.Exception.GetType().AssemblyQualifiedName}else{''}
+        $lt=if($null -ne $e.Lowered.Exception){$e.Lowered.Exception.GetType().AssemblyQualifiedName}else{''}
+        if(![string]::Equals($rt,$lt,[StringComparison]::Ordinal)){$e.Difference=[PscDifferential]::Difference('exception','Type',$rt,$lt)}
+        elseif($rt){
+            if(![string]::Equals($e.Reference.Exception.Message,$e.Lowered.Exception.Message,[StringComparison]::Ordinal)){
+                $e.Difference=[PscDifferential]::Difference('exception','Message',$e.Reference.Exception.Message,$e.Lowered.Exception.Message)
+            }
+        }else{$e.Difference=[PscDifferential]::DifferenceAt($e.Reference.Value,$e.Lowered.Value,'result')}
+        if($null -eq $e.Difference){$e.Difference=[PscDifferential]::DifferenceAt($e.ReferenceArguments,$e.LoweredArguments,'arguments')}
+        return $e
+    }
+    static [PscDifferentialEvidence] Replay([PscDifferentialReproducer]$reproducer){
+        if($null -eq $reproducer){throw [ArgumentNullException]::new('reproducer')}
+        if([PscDifferential]::MethodIdentity($reproducer.Lowered) -cne $reproducer.LoweredIdentity -or
+           [PscDifferential]::MethodIdentity($reproducer.Reference) -cne $reproducer.ReferenceIdentity){throw 'Reproducer method identity changed.'}
+        if(![string]::Equals([PscDifferential]::DescribeValue($reproducer.Arguments()),$reproducer.InputText,[StringComparison]::Ordinal)){throw 'Reproducer input changed.'}
+        return [PscDifferential]::Probe($reproducer.Lowered,$reproducer.Reference,$reproducer.Arguments())
+    }
     # Boundary values of a type: its extremes, zero and its neighbours, and for floating point NaN, infinities and -0.
     static [System.Collections.Generic.List[object]] Values([type] $type) {
         $values = [System.Collections.Generic.List[object]]::new()
@@ -37099,6 +37270,17 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
 
     [PscRelation] Compare([PscOutcome] $lowered, [PscOutcome] $reference) {
         return [PscDifferential]::Compare($lowered, $reference)
+    }
+
+    # Strict evidence supplements Compare without changing its relation semantics.
+    [PscValueDifference] FirstDifference([object]$expected,[object]$actual,[string]$path){
+        return [PscDifferential]::FirstDifference($expected,$actual,$path)
+    }
+    [PscDifferentialEvidence] Probe([System.Reflection.MethodInfo]$lowered,[System.Reflection.MethodInfo]$reference,[object[]]$arguments){
+        return [PscDifferential]::Probe($lowered,$reference,$arguments)
+    }
+    [PscDifferentialEvidence] Replay([PscDifferentialReproducer]$reproducer){
+        return [PscDifferential]::Replay($reproducer)
     }
 
     # Boundary values of a type, and every combination of them for a parameter list, up to a limit.

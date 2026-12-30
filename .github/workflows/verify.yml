@@ -138,6 +138,9 @@ jobs:
       - name: D3D12 timing host checks
         run: ./scripts/Test-D3D12Timing.ps1
 
+      - name: Differential evidence host checks
+        run: ./scripts/Test-DifferentialEvidence.ps1
+
   linux:
     name: Native programs on Linux
     runs-on: ubuntu-24.04
