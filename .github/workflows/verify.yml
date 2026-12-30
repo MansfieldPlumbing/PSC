@@ -117,6 +117,9 @@ jobs:
               "$name`: $total files match"
           }
 
+      - name: Verify linked code range receipts
+        run: ./scripts/Test-CodeRangeReceipt.ps1
+
       - name: Verify
         run: |
           $ErrorActionPreference = 'Stop'
