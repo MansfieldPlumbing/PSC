@@ -143,7 +143,7 @@ The purpose of the development environment is to force-multiply agent contributi
 
 ### Governing restrictions
 
-Agents may read AGENTS.md directly. **Use PSC's API for all subsequent inspection, navigation, discovery, modification and verification of PSC.ps1.**
+Agents may read AGENTS.md directly. **Use PSC's API for all subsequent inspection, navigation, discovery, modification and verification of work on PSC's ability to compile its own shell in PSC.ps1.**
 
 - Do not use external file readers, file editors, patch tools, source search tools, direct filesystem source access, arbitrary line slicing, regular expressions, independent AST traversal or text substitution to circumvent PSC.
 - Do not split PSC.ps1 into files, directories, modules, temporary worktrees, source projections or scratch fragments in order to work on it. PSC.ps1 is the canonical single-file implementation.
