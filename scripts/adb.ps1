@@ -1423,6 +1423,7 @@ function Start-AdbServer {
                         if ($null -eq $known -or $known.Count -eq 0) { $known = @(Get-UsbAdbDevices) }
                         try { $device = Select-UsbAdbDevice -Selector ([string]$request.Device) -Devices $known }
                         catch { $known = @(Get-UsbAdbDevices); $device = Select-UsbAdbDevice -Selector ([string]$request.Device) -Devices $known }
+                        $wasCached = $clients.ContainsKey($device.InstanceId)
                         $client = $clients[$device.InstanceId]
                         if ($null -eq $client) {
                             $client = [UsbAdbClient]::new($device)
@@ -1436,9 +1437,16 @@ function Start-AdbServer {
                             }
                         }
                         catch {
-                            # The connection's state is unknown after a failure: drop it and the device list, so
-                            # the next request enumerates and reconnects (after a replug, if the device needs one).
-                            $client.Dispose(); $clients.Remove($device.InstanceId); $known = $null; throw
+                            $client.Dispose(); $clients.Remove($device.InstanceId); $known = $null
+                            if ($wasCached -and $request.Op -notin 'root', 'unroot') {
+                                $known = @(Get-UsbAdbDevices)
+                                $device = Select-UsbAdbDevice -Selector ([string]$request.Device) -Devices $known
+                                $client = [UsbAdbClient]::new($device)
+                                try { $client.Connect() } catch { $client.Dispose(); $known = $null; throw }
+                                $clients[$device.InstanceId] = $client
+                                try { $response = Invoke-AdbClientOperation -Client $client -Request $request -Streams $streams }
+                                catch { $client.Dispose(); $clients.Remove($device.InstanceId); $known = $null; throw }
+                            } else { throw }
                         }
                     }
                 }
@@ -1845,13 +1853,25 @@ echo "TRACE_CLOCK=`$(cat "`$T/trace_clock" 2>/dev/null)"
 echo "BUFFER_KB=`$(cat "`$T/buffer_size_kb" 2>/dev/null)"
 echo "DEV_EPOCH=`$(date +%s.%N 2>/dev/null || date +%s)"
 "@ -replace "`r`n", "`n"
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $hostBefore = [DateTime]::UtcNow.ToString('o')
     $r = Invoke-AdbShellText -Device $Device -Command $cmd
-    $sw.Stop()
     if ($r.ExitCode -ne 0) { throw "Start-AdbTrace failed: $($r.Stderr)" }
     $m = @{}
     foreach ($line in ($r.Stdout -split "`r?`n")) { $eq = $line.IndexOf('='); if ($eq -gt 0) { $m[$line.Substring(0,$eq)] = $line.Substring($eq+1).Trim() } }
+    # Dedicated minimal clock-correlation ping (min RTT of 5 samples) to avoid tracefs setup overhead
+    $bestRttMs = [double]::MaxValue
+    $bestHostUtc = [DateTime]::UtcNow.ToString('o')
+    $bestDevEpoch = $m['DEV_EPOCH']
+    for ($i = 0; $i -lt 5; $i++) {
+        $swPing = [Diagnostics.Stopwatch]::StartNew()
+        $hNow = [DateTime]::UtcNow.ToString('o')
+        $pRes = Invoke-AdbShellText -Device $Device -Command 'date +%s.%N'
+        $swPing.Stop()
+        if ($pRes.ExitCode -eq 0 -and $swPing.Elapsed.TotalMilliseconds -lt $bestRttMs) {
+            $bestRttMs = $swPing.Elapsed.TotalMilliseconds
+            $bestHostUtc = $hNow
+            $bestDevEpoch = $pRes.Stdout.Trim()
+        }
+    }
     [pscustomobject]@{
         Tracing                     = $true
         Instance                    = $m['INSTANCE']
@@ -1859,9 +1879,9 @@ echo "DEV_EPOCH=`$(date +%s.%N 2>/dev/null || date +%s)"
         TraceClock                  = $m['TRACE_CLOCK']
         BufferSizeKb                = $m['BUFFER_KB']
         Events                      = $Events
-        HostTimestampUtc            = $hostBefore
-        DeviceEpoch                 = $m['DEV_EPOCH']
-        CorrelationUncertaintyMs    = [Math]::Round($sw.Elapsed.TotalMilliseconds / 2.0, 3)
+        HostTimestampUtc            = $bestHostUtc
+        DeviceEpoch                 = $bestDevEpoch
+        CorrelationUncertaintyMs    = [Math]::Round($bestRttMs / 2.0, 3)
     }
 }
 
