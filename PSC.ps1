@@ -10199,6 +10199,36 @@ class PscD3D12Message {
     [string] $Description
 }
 
+class PscD3D12DispatchIdentity {
+    [string] $CommandListMarker
+    [uint32] $OperationIndex
+    [Guid] $DispatchId
+    [string] $ShaderSha256
+    [string] $SourceRevision
+    [string] $Operation
+    static [PscD3D12DispatchIdentity] Create([string]$marker,[uint32]$index,[Guid]$id,[string]$shader,[string]$revision,[string]$operation){
+        if([string]::IsNullOrWhiteSpace($marker) -or $marker.Length -gt 1024 -or $id -eq [Guid]::Empty -or
+           [string]::IsNullOrWhiteSpace($operation) -or $operation.Length -gt 256 -or
+           $null -eq $shader -or $shader.Length -ne 64 -or $null -eq $revision -or $revision.Length -notin 40,64){throw 'Invalid dispatch identity'}
+        try{$null=[Convert]::FromHexString($shader);$null=[Convert]::FromHexString($revision)}catch{throw 'Invalid dispatch identity digest'}
+        $item=[PscD3D12DispatchIdentity]::new()
+        $item.CommandListMarker=$marker;$item.OperationIndex=$index;$item.DispatchId=$id
+        $item.ShaderSha256=$shader.ToUpperInvariant();$item.SourceRevision=$revision.ToUpperInvariant();$item.Operation=$operation
+        return $item
+    }
+    [PscD3D12DispatchIdentity] Copy(){
+        return [PscD3D12DispatchIdentity]::Create($this.CommandListMarker,$this.OperationIndex,$this.DispatchId,$this.ShaderSha256,$this.SourceRevision,$this.Operation)
+    }
+}
+
+class PscD3D12BreadcrumbOperation {
+    [uint32] $Index
+    [int] $Opcode
+    [bool] $CompletionKnown
+    [bool] $Completed
+    [PscD3D12DispatchIdentity] $CallerIdentity
+}
+
 class PscD3D12Breadcrumb {
     [string] $CommandList
     [string] $CommandQueue
@@ -10206,6 +10236,11 @@ class PscD3D12Breadcrumb {
     [uint32] $Completed
     [bool] $HasLastOperation
     [int] $LastOperation
+    [bool] $HasCompletionValue
+    [bool] $CompletionValid
+    [bool] $HistoryOverwritten
+    [bool] $HistoryTruncated
+    [Collections.Generic.List[PscD3D12BreadcrumbOperation]] $History = [Collections.Generic.List[PscD3D12BreadcrumbOperation]]::new()
 }
 
 class PscD3D12Allocation {
@@ -10221,6 +10256,7 @@ class PscD3D12Evidence {
     [string] $BreadcrumbStatus = 'Not requested'
     [string] $PageFaultStatus = 'Not requested'
     [long] $StoredMessages
+    [long] $RetrievableMessages
     [long] $DiscardedMessages
     [uint64] $PageFaultAddress
     [bool] $MessagesTruncated
@@ -10230,6 +10266,31 @@ class PscD3D12Evidence {
     [Collections.Generic.List[PscD3D12Breadcrumb]] $Breadcrumbs = [Collections.Generic.List[PscD3D12Breadcrumb]]::new()
     [Collections.Generic.List[PscD3D12Allocation]] $ExistingAllocations = [Collections.Generic.List[PscD3D12Allocation]]::new()
     [Collections.Generic.List[PscD3D12Allocation]] $FreedAllocations = [Collections.Generic.List[PscD3D12Allocation]]::new()
+    [int] Associate([PscD3D12DispatchIdentity[]]$identities){
+        if($null -eq $identities -or $identities.Length -gt 1024){throw 'Invalid dispatch identity set'}
+        $copies=[Collections.Generic.List[PscD3D12DispatchIdentity]]::new()
+        foreach($identity in $identities){
+            if($null -eq $identity){throw 'Null dispatch identity'}
+            $copy=$identity.Copy()
+            foreach($prior in $copies){
+                if([string]::Equals($prior.CommandListMarker,$copy.CommandListMarker,[StringComparison]::Ordinal) -and $prior.OperationIndex -eq $copy.OperationIndex){throw 'Duplicate dispatch association'}
+            }
+            $copies.Add($copy)
+        }
+        foreach($crumb in $this.Breadcrumbs){foreach($op in $crumb.History){$op.CallerIdentity=$null}}
+        [int]$matched=0
+        foreach($identity in $copies){
+            $target=$null;[int]$matches=0
+            foreach($crumb in $this.Breadcrumbs){
+                if([string]::Equals($crumb.CommandList,$identity.CommandListMarker,[StringComparison]::Ordinal)){$target=$crumb;$matches++}
+            }
+            if($matches -ne 1){continue}
+            foreach($op in $target.History){
+                if($op.Index -eq $identity.OperationIndex -and $op.Opcode -in 6,34,42,47){$op.CallerIdentity=$identity.Copy();$matched++;break}
+            }
+        }
+        return $matched
+    }
 }
 
 class PscD3D12Native {
@@ -10399,12 +10460,11 @@ class PscD3D12Device {
         return $result
     }
     static hidden [void] ReadMessages([IntPtr]$queue,[IntPtr]$scratch,[int]$maximum,[PscD3D12Evidence]$e){
-        $e.StoredMessages=[PscD3D12Native]::Count([PscD3D12Native]::Slot($queue,9),$queue)
+        [long]$stored=[PscD3D12Native]::Count([PscD3D12Native]::Slot($queue,8),$queue)
+        [long]$visible=[PscD3D12Native]::Count([PscD3D12Native]::Slot($queue,9),$queue)
         $e.DiscardedMessages=[PscD3D12Native]::Count([PscD3D12Native]::Slot($queue,10),$queue)
-        if($e.StoredMessages -lt 0){throw 'D3D12 message count exceeds supported range'}
-        [long]$total=$e.StoredMessages
-        [long]$first=0
-        if($total -gt $maximum){$first=$total-$maximum;$e.MessagesTruncated=$true}
+        [long]$first=[PscD3D12Device]::MessageWindow($stored,$visible,$maximum,$e)
+        [long]$total=$e.RetrievableMessages
         for([long]$i=$first;$i -lt $total;$i++){
             [Runtime.InteropServices.Marshal]::WriteInt64($scratch,0)
             [PscD3D12Native]::Check([PscD3D12Native]::Message([PscD3D12Native]::Slot($queue,5),$queue,$i,[IntPtr]::Zero,$scratch),'ID3D12InfoQueue::GetMessage(size)')
@@ -10416,6 +10476,13 @@ class PscD3D12Device {
                 $e.Messages.Add([PscD3D12Device]::DecodeMessage($buffer,$size))
             }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)}
         }
+    }
+    static hidden [long] MessageWindow([long]$stored,[long]$visible,[int]$maximum,[PscD3D12Evidence]$e){
+        if($stored -lt 0 -or $visible -lt 0 -or $visible -gt $stored -or $maximum -lt 1 -or $maximum -gt 4096){throw 'Invalid D3D12 message counts'}
+        $e.StoredMessages=$stored;$e.RetrievableMessages=$visible
+        $e.MessagesTruncated=($visible -gt $maximum)
+        if($e.MessagesTruncated){return $visible-$maximum}
+        return 0
     }
     static hidden [void] ReadAllocations([IntPtr]$node,[Collections.Generic.List[PscD3D12Allocation]]$items,[PscD3D12Evidence]$e){
         $seen=[Collections.Generic.HashSet[IntPtr]]::new()
@@ -10438,13 +10505,32 @@ class PscD3D12Device {
             $item.Count=[BitConverter]::ToUInt32([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt32($node,48)),0)
             [IntPtr]$last=[Runtime.InteropServices.Marshal]::ReadIntPtr($node,56)
             [IntPtr]$history=[Runtime.InteropServices.Marshal]::ReadIntPtr($node,64)
+            [long]$count=$item.Count
+            [long]$retained=[Math]::Max(0L,$count-65536L)
+            $item.HistoryOverwritten=($retained -gt 0)
             if($last -ne [IntPtr]::Zero){
+                $item.HasCompletionValue=$true
                 $item.Completed=[BitConverter]::ToUInt32([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt32($last)),0)
-                if($item.Completed -gt 0 -and $item.Completed -le $item.Count -and $history -ne [IntPtr]::Zero){
-                    $item.HasLastOperation=$true
-                    $item.LastOperation=[Runtime.InteropServices.Marshal]::ReadInt32($history,4*[int](([long]$item.Completed-1) % 65536))
+                $item.CompletionValid=([long]$item.Completed -le $count)
+            }
+            [long]$anchor=$count
+            if($item.CompletionValid){$anchor=[long]$item.Completed}
+            [long]$start=[Math]::Max($retained,[Math]::Min([Math]::Max($retained,$count-64L),[Math]::Max($retained,$anchor-32L)))
+            [long]$end=[Math]::Min($count,$start+64L)
+            if($history -ne [IntPtr]::Zero){
+                for([long]$i=$start;$i -lt $end;$i++){
+                    $op=[PscD3D12BreadcrumbOperation]::new()
+                    $op.Index=[uint32]$i
+                    $op.Opcode=[Runtime.InteropServices.Marshal]::ReadInt32($history,[int](4*($i % 65536L)))
+                    $op.CompletionKnown=$item.CompletionValid
+                    $op.Completed=($op.CompletionKnown -and $i -lt [long]$item.Completed)
+                    $item.History.Add($op)
+                    if($item.CompletionValid -and $i -eq ([long]$item.Completed-1L)){
+                        $item.HasLastOperation=$true;$item.LastOperation=$op.Opcode
+                    }
                 }
             }
+            $item.HistoryTruncated=($count -gt $item.History.Count)
             $e.Breadcrumbs.Add($item)
             $node=[Runtime.InteropServices.Marshal]::ReadIntPtr($node,72)
         }
@@ -22873,7 +22959,7 @@ function Get-PscFacultyUnits {
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('Hexagon','HexagonLibrary',@('HexagonRule','HexagonIssue','HexagonTarget','HexagonOperand','HexagonInstruction','HexagonCatalog','HexagonStep','HexagonPacketOptions','HexagonPackets','HexagonLayout','HexagonEncoder','HexagonLibrary','HexagonEffect','HexagonKernelEffects','HexagonReplayThread','HexagonReplay','HexagonSeries','HexagonStore','HexagonWalk','HexagonTap','HexagonSum','HexagonMatrixKernel','HexagonProgram','HexagonMatrixBuilder'),@('NativeEncoding','ElfEncoding'))
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
-    [PscFacultyUnit]::new('D3D12Diagnostics','PscD3D12Device',@('PscD3D12DiagnosticOptions','PscD3D12Message','PscD3D12Breadcrumb','PscD3D12Allocation','PscD3D12Evidence','PscD3D12Native','PscD3D12Device'),@())
+    [PscFacultyUnit]::new('D3D12Diagnostics','PscD3D12Device',@('PscD3D12DiagnosticOptions','PscD3D12Message','PscD3D12DispatchIdentity','PscD3D12BreadcrumbOperation','PscD3D12Breadcrumb','PscD3D12Allocation','PscD3D12Evidence','PscD3D12Native','PscD3D12Device'),@())
     [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
     [PscFacultyUnit]::new('Terminal','ConsoleParser',@('ConsoleStyle','ConsoleCells','ConsoleWidth','ConsoleActionKind','ConsoleAction','ConsoleParser','ConsoleSgr'),@())

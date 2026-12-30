@@ -18,6 +18,7 @@ try{
     $nativeType=$assembly.GetType('PscD3D12Native',$true)
     $deviceType=$assembly.GetType('PscD3D12Device',$true)
     $evidenceType=$assembly.GetType('PscD3D12Evidence',$true)
+    $identityType=$assembly.GetType('PscD3D12DispatchIdentity',$true)
     $options=$optionsType::new()
     if($deviceType::Options($options) -ne 0){throw 'Diagnostics must default to off'}
     $options.GpuValidation=$true
@@ -57,20 +58,42 @@ try{
     }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($node)}
 
     $node=$nativeType::Memory(80)
-    $history=$nativeType::Memory(4)
+    $history=$nativeType::Memory(65536*4)
     $completed=$nativeType::Memory(4)
     $name=[Runtime.InteropServices.Marshal]::StringToHGlobalAnsi('queue')
     try{
+        [Runtime.InteropServices.Marshal]::Copy([byte[]]::new(65536*4),0,$history,65536*4)
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($node,0,$name)
         [Runtime.InteropServices.Marshal]::WriteIntPtr($node,16,$name)
         [Runtime.InteropServices.Marshal]::WriteInt32($node,48,65537)
         [Runtime.InteropServices.Marshal]::WriteIntPtr($node,56,$completed)
         [Runtime.InteropServices.Marshal]::WriteIntPtr($node,64,$history)
         [Runtime.InteropServices.Marshal]::WriteInt32($completed,65537)
-        [Runtime.InteropServices.Marshal]::WriteInt32($history,17)
+        [Runtime.InteropServices.Marshal]::WriteInt32($history,6)
+        [Runtime.InteropServices.Marshal]::WriteInt32($history,4*65535,17)
         $e=$evidenceType::new()
         $null=$read.Invoke($null,[object[]]@($node,$e))
         $crumb=$e.Breadcrumbs[0]
-        if($crumb.CommandQueue -cne 'queue' -or $crumb.Count -ne 65537 -or $crumb.Completed -ne 65537 -or !$crumb.HasLastOperation -or $crumb.LastOperation -ne 17){throw 'Breadcrumb history decoding differs'}
+        if($crumb.CommandQueue -cne 'queue' -or $crumb.Count -ne 65537 -or $crumb.Completed -ne 65537 -or !$crumb.HasLastOperation -or $crumb.LastOperation -ne 6 -or !$crumb.HistoryOverwritten -or !$crumb.HistoryTruncated -or $crumb.History.Count -ne 64 -or $crumb.History[63].Index -ne 65536){throw 'Breadcrumb history decoding differs'}
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($node,0,$name)
+        $ids=[Array]::CreateInstance($identityType,1)
+        $ids.SetValue($identityType::Create('queue',65536,[Guid]::NewGuid(),('a'*64),('b'*40),'PSC dispatch'),0)
+        if($e.Associate($ids) -ne 1 -or $crumb.History[63].CallerIdentity.DispatchId -ne $ids[0].DispatchId){throw 'Caller dispatch association differs'}
+        $e.Breadcrumbs.Add($crumb)
+        if($e.Associate($ids) -ne 0){throw 'Ambiguous command-list marker was admitted'}
+        $e.Breadcrumbs.RemoveAt(1)
+        [Runtime.InteropServices.Marshal]::WriteInt32($completed,1)
+        $wrapped=$evidenceType::new()
+        $null=$read.Invoke($null,[object[]]@($node,$wrapped))
+        if($wrapped.Breadcrumbs[0].HasLastOperation -or !$wrapped.Breadcrumbs[0].CompletionValid -or $wrapped.Breadcrumbs[0].History[0].Index -ne 1){throw 'Overwritten completion was attributed'}
+        [Runtime.InteropServices.Marshal]::WriteInt32($completed,65538)
+        $invalid=$evidenceType::new()
+        $null=$read.Invoke($null,[object[]]@($node,$invalid))
+        if($invalid.Breadcrumbs[0].CompletionValid -or $invalid.Breadcrumbs[0].HasLastOperation -or $invalid.Breadcrumbs[0].History[0].CompletionKnown){throw 'Invalid completion was attributed'}
+        [Runtime.InteropServices.Marshal]::WriteInt32($completed,65536)
+        $beforeWrap=$evidenceType::new()
+        $null=$read.Invoke($null,[object[]]@($node,$beforeWrap))
+        if(!$beforeWrap.Breadcrumbs[0].HasLastOperation -or $beforeWrap.Breadcrumbs[0].LastOperation -ne 17){throw 'Ring boundary was decoded incorrectly'}
         [Runtime.InteropServices.Marshal]::WriteIntPtr($node,0,$name)
         [Runtime.InteropServices.Marshal]::WriteIntPtr($node,8,[IntPtr]::Zero)
         [Runtime.InteropServices.Marshal]::WriteInt32($node,16,5)
@@ -84,6 +107,16 @@ try{
         [Runtime.InteropServices.Marshal]::FreeHGlobal($history)
         [Runtime.InteropServices.Marshal]::FreeHGlobal($node)
     }
+
+    $window=$deviceType.GetMethod('MessageWindow',[Reflection.BindingFlags]'Static,Public,NonPublic')
+    $filtered=$evidenceType::new()
+    $first=$window.Invoke($null,[object[]]@(8L,3L,2,$filtered))
+    if($first -ne 1 -or $filtered.StoredMessages -ne 8 -or $filtered.RetrievableMessages -ne 3 -or !$filtered.MessagesTruncated){throw 'Filtered message window differs'}
+    $first=$window.Invoke($null,[object[]]@(8L,0L,2,$filtered))
+    if($first -ne 0 -or $filtered.MessagesTruncated){throw 'Empty filtered window differs'}
+    $refused=$false
+    try{$null=$window.Invoke($null,[object[]]@(2L,3L,2,$filtered))}catch{$refused=$true}
+    if(!$refused){throw 'Inconsistent filtered count was admitted'}
 
     $closed=$deviceType::new()
     $closed.Dispose()
