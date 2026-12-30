@@ -171,6 +171,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | AndroidInterop | — |
 | D3D12Diagnostics | — |
 | EtwDiagnostics | — |
+| DumpDiagnostics | HandleTable |
 | Surface | — |
 | AndroidSurface | Surface |
 | Terminal | — |
