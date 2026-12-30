@@ -2,7 +2,15 @@
 
 HVX kernels for models that are not speech, written for PSC's Hexagon faculty and checked against the exact answer: transforms, activations, norms, attention, the 16-bit matrix step with everything around it, and the ways from sound and spectra to the matrix unit's tiles and back. With them, recipes for attention and for a convolution too large for VTCM, and a report on what other open source projects do on Hexagon.
 
-**None of this has run on a phone.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. The matrix steps ran on a stand-in, [MatrixUnit.ps1](MatrixUnit.ps1). Packet counts say where work is wasted. They don't say how fast a kernel is.
+**What has run on a phone, as of December 27, 2026.** All on one OnePlus 11 (SM8550), as parts of whole programs:
+
+- Demucs v4 with six stems, and Chatterbox's vocoder, on December 25. Both gave the simulator's numbers exactly, on one thread and on six. Demucs was an earlier build, patched by hand to stay inside pages of fast memory. The results are in PowerML's branch `wip/phone-page-fix`, under `docs/results/phone-page-fix-sm8550-20261225`.
+- `NibbleRow`, in a test of memory speed, on December 26: PowerML's `yue2/phone-test`.
+- YuE2's token writer, made of the row kernels, by Scott's notes. The log of that run isn't in any repository.
+
+No time for a single kernel on a phone is recorded, and neither is any run of the kernels that those programs do not use.
+
+**The figures on this page are from the simulator.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. The matrix steps ran on a stand-in, [MatrixUnit.ps1](MatrixUnit.ps1). Packet counts say where work is wasted. They don't say how fast a kernel is.
 
 ## Which piece answers which question
 
@@ -14,6 +22,7 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | How do I multiply two live tensors for attention? | [Attention](#attention-with-two-live-inputs) below, then `LiveWeights`, `LiveTables` and `ShareNumbers` in [Matrix.ps1](Matrix.ps1), then techniques.md section 1 |
 | How do I do GELU without floating point? | `Gelu`, with `GeluTable`; `GeluScaled` when the values are far larger or smaller than 1 |
 | Snake or leaky ReLU, as in sound generators? | `Snake`, with `SnakeNumbers`; `LeakyRelu` |
+| Mish? | `Mish`, with `MishTable` |
 | LayerNorm of 16-bit rows? | `LayerNorm` |
 | Group norm, GLU, layer scale and the residual in one pass? | `NormGlu`, with `SigmoidTable` |
 | Where do a norm's gains and offsets come from? | `Moments`, then `NormNumbers`, in [Norms.ps1](Norms.ps1); `BackNumbers` undoes a norm |
@@ -27,6 +36,9 @@ HVX kernels for models that are not speech, written for PSC's Hexagon faculty an
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
 | How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
+| How do I run a language model, one token at a time? | [One row at a time](#one-row-at-a-time) below: `RowKernels` in [Rows.ps1](Rows.ps1) |
+| How do I use GGUF's 4-bit weights? | `PanelRows`, then `NibbleRow`; `TableRow` or `HalfRow` for the table of tokens |
+| A model of GPT-2's kind, with LayerNorm, offsets and heads of 64? | `PlainRowKernels` in [PlainRows.ps1](PlainRows.ps1), beside `RowKernels` |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
 | How do I run a kernel with no phone and no SDK? | `Invoke-Kernel` in [Test-Kernels.ps1](Test-Kernels.ps1); a matrix step with `[MatrixUnit]::Call` |
@@ -49,6 +61,7 @@ A kernel is a static method that returns step tables. `[HexagonStep]::FromTables
 | `GeluScaled` | none, sizes and scale in the record | within 3 steps of 65,536, for steps from 2^-13 to 2^-8 | not measured alone | 14.5 a vector |
 | `Snake` | none, sizes and the bits of a turn in the record | 82 to 89 dB, with an `a` for each channel from 0.001 to 40 | not measured alone; see below | 16.4 a vector |
 | `LeakyRelu` | none, size and slope in the record | within half a step | not measured alone | 3.2 a vector |
+| `Mish` | none, sizes and scale in the record | 80 to 82 dB over all 65,536 inputs, steps from 2^-13 to 2^-9 | not measured alone | 19.0 a vector |
 | `SoftmaxDown`, doubled | how many times | 68.4 dB, scores in steps twice as large | not measured alone | 0.3 a vector more |
 
 And around the matrix unit, on made-up data. "Whole model" at the end of this page says what they did together on real ones.
@@ -144,7 +157,7 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 - **Add the fourth product where it fits.** `JoinPlanes` does with `Fourth`, and `[MatrixNumbers]::FourthFits` says whether it may. It matters where rows are quiet or results have fine steps: 46.1 dB in the test and not 34.6. A whole model went from 36.0 to 39.0 dB on one input and from 39.2 to 42.4 on another. **It must be rounded:** cut off instead, it left half a step in every result, and that took back more than half of the gain.
 - **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
 
-`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. **It was not compared with Qualcomm's simulator or a phone**, and scales outside the ones that Kokoroku uses are an untested reading.
+`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. On December 25, 2026 two whole models gave the same numbers on a OnePlus 11 as with a C copy of it. **It was not compared with Qualcomm's simulator**, and scales outside the ones that Kokoroku uses are an untested reading.
 
 ## Many calls as one program
 
@@ -157,7 +170,7 @@ A model is a few hundred thousand calls of a few dozen kernels. V73 runs four ve
 At the end of a run all threads wait for each other, so the same lists can run again. Starting the threads, their stacks and their right to the vector or matrix unit are the caller's.
 
 - **In the test**, 200 random calls over 24 tensors on six threads leave the same bytes as one thread, twice over, and 50 random orders that the waits allow never run a call before what it needs. With some waits taken out, both checks fail.
-- **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** No phone has run it.
+- **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** On a OnePlus 11 an earlier build of that model, Demucs, took 384 ms on six threads and 1,026 on one (December 25, 2026).
 - **Split long vector calls** into a few of 2,000 packets or more. Four threads can't share one call, and the unsplit model came out 1.7 times slower by the costs.
 
 ## A network, layer by layer
@@ -213,7 +226,42 @@ A second whole model: a public HiFi-GAN with Snake, a mel spectrogram and its so
 - 60.8 million vector packets and 3.14 million matrix multiplies for 5.1 s of sound.
 - **A step for each channel costs nothing here**: the convolution's weights, Snake's numbers and `ScaleAdd` all have one for each channel anyway.
 
-As above: QEMU, with the stand-in for the matrix unit, and no phone.
+As above, those figures are from QEMU, with the stand-in for the matrix unit. On a OnePlus 11 it gave the same numbers, in 50.2 ms for 5.12 s of sound on six threads (December 25, 2026, best turn of one run, without the last inverse transform).
+
+## One row at a time
+
+The matrix unit works on 32 rows at once. A language model that writes a token has one row, so 31 of the 32 would be empty. `RowKernels` does that row on the vector unit alone, and a token then costs mostly the reading of the weights.
+
+Numbers of a row are int32 with one scale for the whole row, held as a float. What goes into a matrix is int8, scaled anew each time so that the row's largest value is 127. Weights keep the numbers of GGUF's Q4_0, 4 bits and a scale for each block of 32, in another order. Keys and values are kept as bytes with a scale for each position.
+
+| Kernel | Exactness | Packets |
+|---|---|---:|
+| `NibbleRow`: a row by 4-bit weights | exact | 16.9 for 2,048 weights |
+| `PanelRows`: GGUF's Q4_0 rows to its panels, in as many bytes | numbers exact, scales rounded to 16 bits | 15.9 a block of 32 |
+| `RowBytes`: a row to bytes, by a weight for each number, with an RMS norm or without | within 1 step of 127 | 46.1 for 64 numbers, 34.9 without |
+| `GateBytes`: SiLU of a row times another row, to bytes | within 1 step of 127 | 49.2 for 64 numbers |
+| `AddScaled`: `x += y f` | within 1 | 19.5 for 64 numbers |
+| `HeadBytes`: heads of 128 to bytes, with norm and rotary positions or without | within 1 step of 127 | 182 a head, 143 without |
+| `KeepKeys`, `KeepValues`, `KeepScales`: one position into the cache | exact | 109, 34 and 15 a head |
+| `HeadScores`: two queries by a head's keys | exact | 64.7 for 32 positions |
+| `Shares`: softmax, times the values' scales, to bytes | within 1 step of 255 | 85.0 for 64 positions |
+| `HeadSum`: values by two rows of shares | a 24-bit scale's error | 17.2 for 8 positions |
+| `TableRow`, `HalfRow`: a token's row out of a Q4_0 or half precision table | within 1 step of 2^-14 | 34.3 a block, 29.0 for 64 numbers |
+| `NextPosition`, `FetchKept`, `Largest` | exact | small |
+| `NormBytes`: LayerNorm of a row with gains and offsets, to bytes | within 1 step of 127 | 99.3 for 64 numbers |
+| `GeluBytes`: GELU with tanh of a row, to bytes | within 1 step of 127 | 44.9 for 64 numbers |
+| `SplitHeads`, `JoinHeads`: two heads of 64 on one of 128 | exact | 7.5 and 5.4 a head |
+| `Inverse`: 1 / a factor, for the offsets behind a matrix | 1 in a million | 33 |
+
+These need issue set 16, so ask for groups 31: it lets two products of bytes and a load of a register pair share a packet.
+
+**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. That model is YuE2's token writer. It has run on a OnePlus 11 by Scott's notes, but the log isn't in any repository, so no phone figure is given here.
+
+Things to know:
+
+- **Records hold addresses.** The kernels of a layer read counts, scales and sums that others wrote, so a record names where they are.
+- **Weights have to arrive.** At 4.5 bits a weight, 1.4 billion of them are 793 MB a token. Copy them into VTCM ahead of use.
+- **The largest number sets the scale.** A row of the model had a residual of 17,400 beside numbers near 1. RMS norms bring that back, and int32 has room for it.
 
 ## What PSC could still gain
 
@@ -232,6 +280,8 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Matrix.ps1](Matrix.ps1) | `MatrixNumbers` and `MatrixKernels`: 16 by 16 bits, weights made ahead or live |
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
+| [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
+| [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |
 | [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
 | [Builder.ps1](Builder.ps1) | `ProgramBuilder`: a network's layers written down as calls |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |

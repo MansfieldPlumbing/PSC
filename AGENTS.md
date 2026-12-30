@@ -43,6 +43,10 @@ For an interactive transcript use `$psc.EnterSession($false)`, then `?` for guid
 
 Record the exact commit, host, PowerShell version, bounded question and reproducible calls. Distinguish observed behavior, hypotheses and verified equivalence. Include counterexamples, refusals and untested cases. Identify which work a timing covers, and separate cold acquisition, refresh and retained lookup. A missing toolchain is a blocked check. Never report it as a pass. Preserve user work and remove your own disposable artifacts.
 
+Work is finished when it is committed and pushed. Commit and push as you go. A file in a chat, a zip or a local folder does not count, and the owner does not carry files between agents. If you cannot push, say so at once and name what is unpushed. Do not call it finished.
+
+Anything built from something else records its source and exact version, the SHA-256 of what went in and what came out, and the command in this repository that makes it again. A new agent should be able to pull, run one command and get the same result. Weights, pictures and recordings stay out of the repository. Commit what fetches or makes them, with the SHA-256 to check.
+
 Use `$psc.Verify()` for compiler checks and exercise the changed path separately. When the public surface changes, regenerate `README.md` with `& ./PSC.ps1 -Mode Readme` from the checkout and verify its examples in a fresh host. Keep changes to the generator in PSC.ps1. Do not hand-edit its output.
 
 ## Object Model

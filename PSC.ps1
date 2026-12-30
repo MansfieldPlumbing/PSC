@@ -18981,7 +18981,7 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'dcinva 10100000001sssssPP00000000000000',[HexagonRule]::Plain,4,'dcinva(r{s})','LLVM Hexagon system-inst.s')
         $i=[HexagonCatalog]::Add($c,'allocframe 1010000010011101PP000iiiiiiiiiii',[HexagonRule]::Frame,4,'allocframe(#{Bytes})','SDK 6.4.0.2')
         $i=[HexagonCatalog]::Add($c,'dealloc-return 1001011000011110PP00000000011110',[HexagonRule]::Plain,4,'dealloc_return','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'load-d 10010ii1110sssssPPiiiiiiiiiddddd',[HexagonRule]::Offset,4,'r{d1}:{d} = memd(r{s}+#{Offset})','SDK 6.4.0.2');$i.Scale=8;$i.Min=-8192;$i.Max=8184;$i.Pairs='d';$i.Message='Double word offset out of range or unaligned';$i.PairMessage='Load-d destination register pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'load-d 10010ii1110sssssPPiiiiiiiiiddddd',[HexagonRule]::Offset,4,'r{d1}:{d} = memd(r{s}+#{Offset})','SDK 6.4.0.2');$i.Scale=8;$i.Min=-8192;$i.Max=8184;$i.Pairs='d';$i.Message='Double word offset out of range or unaligned';$i.PairMessage='Load-d destination register pair must be even and 0..30';[HexagonCatalog]::Issue($i,[HexagonIssue]::Load,3,16)
         $i=[HexagonCatalog]::Add($c,'return 01010010100sssssPP--------------',[HexagonRule]::Return,4,'jumpr r31','SDK 6.4.0.2')
         $i=[HexagonCatalog]::Add($c,'dmstart 10100110000sssssPP00000000100000',[HexagonRule]::Plain,4,'dmstart(r{s})','SDK 6.4.0.2 user DMA')
         $i=[HexagonCatalog]::Add($c,'dmlink 10100110000sssssPP0ttttt01000000',[HexagonRule]::Plain,4,'dmlink(r{s},r{t})','SDK 6.4.0.2 user DMA')
@@ -19007,6 +19007,14 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vsetq2 00011001101sssssPP0-----010-11dd',[HexagonRule]::Plain,4,'q{d} = vsetq2(r{s})','V73 HVX PRM p.209')
         $i=[HexagonCatalog]::Add($c,'vstore-q 00101000100sssssPP0uu000000ttttt',[HexagonRule]::Plain,4,'if (q{u}) vmem(r{s}+#0) = v{t}','V73 HVX PRM p.276')
         $i=[HexagonCatalog]::Add($c,'vshuffo-h 00011111010tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.h = vshuffo(v{s}.h,v{t}.h)','V73 HVX PRM p.91');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
+        # One row by bytes or halves of bytes (set 16), as LLVM 18 writes and packs them for V73.
+        $i=[HexagonCatalog]::Add($c,'vrmpy-w-ub-b 00011001000tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vrmpy(v{s}.ub,r{t}.b)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16);$i.MultiplyPipes=1
+        $i=[HexagonCatalog]::Add($c,'vrmpy-acc-w-ub-b 00011001000tttttPP1sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w += vrmpy(v{s}.ub,r{t}.b)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16);$i.MultiplyPipes=1
+        $i=[HexagonCatalog]::Add($c,'vrmpy-acc-uw-ub-ub 00011001000tttttPP1sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.uw += vrmpy(v{s}.ub,r{t}.ub)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16);$i.MultiplyPipes=1
+        $i=[HexagonCatalog]::Add($c,'vdmpy-acc-w-h-h-sat 00011100000tttttPP1sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.w += vdmpy(v{s}.h,v{t}.h):sat','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16)
+        $i=[HexagonCatalog]::Add($c,'vpacke-b 00011111110tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.b = vpacke(v{s}.h,v{t}.h)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,16)
+        # A box of memory into the second cache, ahead of its use: rows (0 to 15), bytes a row (16 to 31), bytes from row to row (32 to 47).
+        $i=[HexagonCatalog]::Add($c,'l2fetch 10100110100sssssPP0ttttt00000000',[HexagonRule]::Pairs,4,'l2fetch(r{s},r{t1}:{t})','LLVM 18.1.3 +hvxv73');$i.Pairs='t';$i.Message='L2 fetch box register pair must be even and 0..30'
         [HexagonCatalog]::Finish($c)
         return $c
     }
@@ -19277,7 +19285,7 @@ class HexagonPackets {
     static [void] Run([HexagonCatalog]$catalog,[HexagonStep[]]$Steps,[int]$first,[int]$n,[HexagonPacketOptions]$Options,[HexagonPackets]$plan){
         if($n -eq 0){return}
         # For each packet its members (four at most) and how many it has of each kind.
-        [int]$room=2*$n+2;[int[]]$size=[int[]]::new($room);[int[]]$tally=[int[]]::new(9*$room);[int[]]$member=[int[]]::new(4*$room);[int[]]$taken=[int[]]::new($room);[int[]]$multiplying=[int[]]::new($room);[int]$packets=0
+        [int]$room=2*$n+2;[int[]]$size=[int[]]::new($room);[int[]]$tally=[int[]]::new(9*$room);[int[]]$member=[int[]]::new(4*$room);[int[]]$taken=[int[]]::new($room);[int[]]$multiplying=[int[]]::new($room);[int[]]$products=[int[]]::new($room);[int]$packets=0
         [int[]]$kindOf=[int[]]::new($n);[int[]]$slotOf=[int[]]::new($n);[int[]]$trial=[int[]]::new(4)
         [int[]]$lastWrite=[int[]]::new(72);[int[]]$lastRead=[int[]]::new(72);[bool[]]$fromVector=[bool[]]::new(72);[int]$lastStore=-1;[int]$lastLoad=-1
         for([int]$k=0;$k -lt 72;$k++){$lastWrite[$k]=-1;$lastRead[$k]=-1}
@@ -19305,10 +19313,13 @@ class HexagonPackets {
             while($true){
                 if($at -ge $packets){$packets=$at+1}
                 [int]$have=$size[$at];[int]$base=9*$at
-                [bool]$fits=$have -lt $Options.Limit -and ($kind -gt 3 -or $tally[$base+$kind] -eq 0)
+                [bool]$single=($Options.Groups -band 16) -ne 0 -and $kind -eq 3 -and $one.MultiplyPipes -eq 1 -and $tally[$base+3] -eq 1 -and $products[$at] -eq 1
+                [bool]$fits=$have -lt $Options.Limit -and ($kind -gt 3 -or $tally[$base+$kind] -eq 0 -or $single)
                 if($fits){
                     [int]$pipes=$tally[$base+4]+$tally[$base+2]+2*$tally[$base+3]
                     if($kind -eq 4 -or $kind -eq 2){$pipes++}elseif($kind -eq 3){$pipes+=2}
+                    # Group 16 counts a multiply of one pipe as one, so two of them can go side by side.
+                    if(($Options.Groups -band 16) -ne 0){$pipes=$tally[$base+4]+$tally[$base+2]+$products[$at];if($kind -eq 4 -or $kind -eq 2){$pipes++}elseif($kind -eq 3){$pipes+=$one.MultiplyPipes}}
                     # There are four vector pipes, two of them for multiplies, and a load or a store takes one beside its memory unit.
                     # The count above gives every multiply both. What one leaves over is only for a load or a store.
                     $fits=$pipes -le 4 -and $taken[$at]+$takes -le 4 -and $multiplying[$at]+$one.MultiplyPipes -le 2
@@ -19331,7 +19342,7 @@ class HexagonPackets {
                 }
                 $at++
             }
-            $taken[$at]=$taken[$at]+$takes;$multiplying[$at]=$multiplying[$at]+$one.MultiplyPipes
+            $taken[$at]=$taken[$at]+$takes;$multiplying[$at]=$multiplying[$at]+$one.MultiplyPipes;if($kind -eq 3){$products[$at]=$products[$at]+$one.MultiplyPipes}
             $size[$at]=$size[$at]+1;$tally[9*$at+$kind]=$tally[9*$at+$kind]+1
             for([int]$k=0;$k -lt $one.Operands.Length;$k++){
                 [HexagonOperand]$operand=$one.Operands[$k];[int]$register=[HexagonPackets]::Number($step,$operand)
