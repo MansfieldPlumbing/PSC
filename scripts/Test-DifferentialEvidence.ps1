@@ -19,6 +19,13 @@ try{
     $negativeZero=[BitConverter]::Int64BitsToDouble([long]::MinValue)
     $difference=$psc.FirstDifference([object[]]@([double]0),[object[]]@($negativeZero),'value')
     if($null -eq $difference -or $difference.Path -cne 'value[0]' -or $difference.Kind -cne 'Value' -or $difference.Expected -ceq $difference.Actual){throw 'Signed-zero difference was lost'}
+    $nanOne=[BitConverter]::Int64BitsToDouble(0x7ff8000000000001L)
+    $nanTwo=[BitConverter]::Int64BitsToDouble(0x7ff8000000000002L)
+    $difference=$psc.FirstDifference($nanOne,$nanTwo,'nan')
+    if($difference.Kind -cne 'Value' -or $difference.Expected -ceq $difference.Actual){throw 'NaN payload difference was lost'}
+    $decimalOne=[decimal]::new([int[]]@(10,0,0,65536))
+    $difference=$psc.FirstDifference($decimalOne,[decimal]1,'decimal')
+    if($difference.Kind -cne 'Value' -or $difference.Expected -ceq $difference.Actual){throw 'Decimal representation difference was lost'}
     $left=[object[]]::new(1);$left[0]=[int[]]@(1,2)
     $right=[object[]]::new(1);$right[0]=[int[]]@(1,3)
     $difference=$psc.FirstDifference($left,$right,'value')
@@ -66,6 +73,10 @@ try{
     $refused=$false
     try{$null=$psc.FirstDifference([IntPtr]::new(1),1,'value')}catch{$refused=$true}
     if(!$refused){throw 'Pointer values were admitted'}
+    $nonzero=[Array]::CreateInstance([int],[int[]]@(2),[int[]]@(1))
+    $refused=$false
+    try{$null=$psc.FirstDifference($nonzero,$nonzero,'value')}catch{$refused=$true}
+    if(!$refused){throw 'Nonzero-bound arrays were admitted'}
     'PASS differential numeric, exception, mutation, replay, equality and refusal checks'
 }finally{
     $resolved=[IO.Path]::GetFullPath($temporary)
