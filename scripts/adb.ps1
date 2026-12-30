@@ -1316,14 +1316,21 @@ function Invoke-AdbClientOperation {
             return @{ Stdout = [string]$r.Stdout; Stderr = [string]$r.Stderr; ExitCode = [int]$r.ExitCode }
         }
         { $_ -in 'root', 'unroot' } {
-            $stream = [AdbStream]::new($Client, "$($Request.Op):")
+            $stream = $null
             $memory = [IO.MemoryStream]::new()
+            $msg = ''
+            $restarting = $false
             try {
-                $stream.CopyTo($memory)
+                $stream = [AdbStream]::new($Client, "$($Request.Op):")
+                try { $stream.CopyTo($memory) } catch { $restarting = $true }
                 $msg = [Text.Encoding]::UTF8.GetString($memory.ToArray()).Trim()
-                return @{ Message = $msg; Restarting = ($msg -match 'restarting adbd'); ExitCode = 0 }
+                if ($msg -match 'restarting adbd' -or ($restarting -and -not $msg)) { $restarting = $true }
+                return @{ Message = $msg; Restarting = $restarting; ExitCode = 0 }
             }
-            finally { $stream.Dispose(); $memory.Dispose() }
+            finally {
+                if ($null -ne $stream) { try { $stream.Dispose() } catch { } }
+                $memory.Dispose()
+            }
         }
         'push' { $Client.PushFile([string]$Request.Path, [string]$Request.Destination); return @{ ExitCode = 0 } }
         'pull' { $Client.PullFile([string]$Request.Source, [string]$Request.Destination); return @{ ExitCode = 0 } }
@@ -1485,6 +1492,17 @@ class DeviceExperimentResult {
     [string]    $Stdout
     [string]    $Stderr
     [string]    $BundleDirectory
+    [string]    $SourceRevision
+    [string]    $DeviceModel
+    [string]    $Soc
+    [string]    $KernelRelease
+    [string]    $BootId
+    [string]    $HostTimestampUtc
+    [string]    $DeviceTimestamp
+    [string]    $TraceClock
+    [long]      $TraceLostEvents
+    [double]    $ClockCorrelationUncertaintyMs
+    [string[]]  $CaptureErrors
 }
 
 function Invoke-AdbShellText {
@@ -1529,8 +1547,11 @@ function Set-AdbUnroot {
 
 function Clear-AdbForensicBaseline {
     <# .SYNOPSIS Clear tombstones, ANRs, and logcat buffers (preserving directories and SELinux labels); optionally save dmesg first. #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param([Alias('s')][string] $Device = '', [string] $BaselineDirectory)
+    if (-not $PSCmdlet.ShouldProcess("device '$Device'", 'Clear /data/tombstones, /data/anr, and logcat -b all')) {
+        return [pscustomobject]@{ Cleared = $false; WhatIf = $true; DmesgBaseline = $null; Output = 'WhatIf: no device files modified.' }
+    }
     $dmesgPath = $null
     if ($BaselineDirectory) {
         [void][IO.Directory]::CreateDirectory($BaselineDirectory)
@@ -1564,16 +1585,24 @@ echo "ID=$(id)"
 echo "MODEL=$(getprop ro.product.model)"
 echo "SOC=$(getprop ro.soc.model)"
 echo "BUILD=$(getprop ro.build.type)"
+echo "FINGERPRINT=$(getprop ro.build.fingerprint)"
+echo "KERNEL=$(uname -r)"
+echo "BOOTID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
 echo "DEBUGGABLE=$(getprop ro.debuggable)"
 echo "SELINUX=$(getenforce 2>/dev/null)"
 echo "FASTRPC_TRACE=$([ -d /sys/kernel/tracing/events/fastrpc ] && echo 1 || echo 0)"
+echo "FASTRPC_EVENTS=$(ls /sys/kernel/tracing/events/fastrpc 2>/dev/null | grep -vE '^(enable|filter)$' | tr '\n' ',')"
+echo "TRACE_CLOCK=$(cat /sys/kernel/tracing/trace_clock 2>/dev/null)"
+echo "TRACE_INSTANCES=$([ -d /sys/kernel/tracing/instances ] && [ -w /sys/kernel/tracing/instances ] && echo 1 || echo 0)"
 echo "DMABUF_SYS=$([ -d /sys/kernel/dmabuf/buffers ] && echo 1 || echo 0)"
+echo "SMMU_BINDINGS=$(ls -d /sys/class/devlink/*msm_fastrpc* 2>/dev/null | wc -l)"
 echo "REMOTEPROC=$(ls -1 /sys/class/remoteproc 2>/dev/null | tr '\n' ',')"
 echo "DEVFREQ=$(ls -1 /sys/class/devfreq 2>/dev/null | tr '\n' ',')"
 echo "THERMAL_ZONES=$(ls -d /sys/class/thermal/thermal_zone* 2>/dev/null | wc -l)"
 echo "SIMPLEPERF=$([ -x /system/bin/simpleperf ] && echo 1 || echo 0)"
 echo "STRACE=$([ -x /system/bin/strace ] && echo 1 || echo 0)"
 echo "ADSP_DEV=$(ls -1 /dev/adsprpc* /dev/cdsprpc* 2>/dev/null | tr '\n' ',')"
+echo "VENDOR_RPC=$(ls -1 /vendor/lib64/*rpc*.so 2>/dev/null | tr '\n' ',')"
 echo "CDSP_TOMBSTONE_DIR=$([ -d /data/vendor/tombstones/rfs/cdsp ] && echo 1 || echo 0)"
 '@ -replace "`r`n", "`n"
     $r = Invoke-AdbShellText -Device $Device -Command $cmd
@@ -1582,23 +1611,40 @@ echo "CDSP_TOMBSTONE_DIR=$([ -d /data/vendor/tombstones/rfs/cdsp ] && echo 1 || 
         $eq = $line.IndexOf('=')
         if ($eq -gt 0) { $map[$line.Substring(0, $eq)] = $line.Substring($eq + 1).Trim() }
     }
+    $frpcEvents = @($map['FASTRPC_EVENTS'] -split ',' | Where-Object { $_ })
     [pscustomobject]@{
-        IsRoot              = ($map['ID'] -match 'uid=0\(root\)')
-        Id                  = $map['ID']
-        Model               = $map['MODEL']
-        Soc                 = $map['SOC']
-        BuildType           = $map['BUILD']
-        Debuggable          = ($map['DEBUGGABLE'] -eq '1')
-        SELinux             = $map['SELINUX']
-        FastRpcTrace        = ($map['FASTRPC_TRACE'] -eq '1')
-        DmaBufSysfs         = ($map['DMABUF_SYS'] -eq '1')
-        RemoteProc          = @($map['REMOTEPROC'] -split ',' | Where-Object { $_ })
-        DevFreq             = @($map['DEVFREQ'] -split ',' | Where-Object { $_ })
-        ThermalZones        = [int]($map['THERMAL_ZONES'])
-        SimplePerf          = ($map['SIMPLEPERF'] -eq '1')
-        Strace              = ($map['STRACE'] -eq '1')
-        FastRpcDevices      = @($map['ADSP_DEV'] -split ',' | Where-Object { $_ })
-        CdspTombstoneDir    = ($map['CDSP_TOMBSTONE_DIR'] -eq '1')
+        IsRoot                  = ($map['ID'] -match 'uid=0\(root\)')
+        Id                      = $map['ID']
+        Model                   = $map['MODEL']
+        Soc                     = $map['SOC']
+        BuildType               = $map['BUILD']
+        BuildFingerprint        = $map['FINGERPRINT']
+        KernelRelease           = $map['KERNEL']
+        BootId                  = $map['BOOTID']
+        Debuggable              = ($map['DEBUGGABLE'] -eq '1')
+        SELinux                 = $map['SELINUX']
+        FastRpcTrace            = ($map['FASTRPC_TRACE'] -eq '1')
+        FastRpcEvents           = $frpcEvents
+        TraceClock              = $map['TRACE_CLOCK']
+        TraceInstancesSupported = ($map['TRACE_INSTANCES'] -eq '1')
+        DmaBufSysfs             = ($map['DMABUF_SYS'] -eq '1')
+        FastRpcSmmuBindings     = [int]($map['SMMU_BINDINGS'])
+        RemoteProc              = @($map['REMOTEPROC'] -split ',' | Where-Object { $_ })
+        DevFreq                 = @($map['DEVFREQ'] -split ',' | Where-Object { $_ })
+        ThermalZones            = [int]($map['THERMAL_ZONES'])
+        SimplePerf              = ($map['SIMPLEPERF'] -eq '1')
+        Strace                  = ($map['STRACE'] -eq '1')
+        FastRpcDevices          = @($map['ADSP_DEV'] -split ',' | Where-Object { $_ })
+        VendorRpcLibs           = @($map['VENDOR_RPC'] -split ',' | Where-Object { $_ })
+        CdspTombstoneDir        = ($map['CDSP_TOMBSTONE_DIR'] -eq '1')
+        Availability            = [ordered]@{
+            FastRpcTrace   = if ($map['FASTRPC_TRACE'] -eq '1') { 'Available' } else { 'Unavailable' }
+            TraceInstances = if ($map['TRACE_INSTANCES'] -eq '1') { 'Available' } else { 'Unavailable' }
+            DmaBufSysfs    = if ($map['DMABUF_SYS'] -eq '1') { 'Available' } else { 'Unavailable' }
+            SimplePerf     = if ($map['SIMPLEPERF'] -eq '1') { 'Available' } else { 'Unavailable' }
+            Strace         = if ($map['STRACE'] -eq '1') { 'Available' } else { 'Unavailable' }
+            DspPmuCycles   = 'Unavailable (requires DSP-side QURT/PMU telemetry)'
+        }
     }
 }
 
@@ -1606,9 +1652,10 @@ function Get-AdbKernelLog {
     <# .SYNOPSIS Read dmesg kernel log with optional regex filter or tail line count. #>
     [CmdletBinding()]
     param([Alias('s')][string] $Device = '', [string] $Filter = '', [int] $Tail = 0)
-    $r = Invoke-AdbShellText -Device $Device -Command 'dmesg'
-    if ($r.ExitCode -ne 0) { throw "dmesg failed (exit $($r.ExitCode)): $($r.Stderr)" }
-    $lines = @($r.Stdout -split "`r?`n" | Where-Object { $_ -ne '' })
+    $res = Invoke-AdbRequest @{ Op = 'exec-out'; Device = $Device; Command = 'dmesg' }
+    if ($res.ExitCode -ne 0) { throw "dmesg failed (exit $($res.ExitCode)): $($res.Error)" }
+    $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$res.Data))
+    $lines = @($text -split "`r?`n" | Where-Object { $_ -ne '' })
     if ($Filter) { $lines = @($lines | Where-Object { $_ -match $Filter }) }
     if ($Tail -gt 0 -and $lines.Count -gt $Tail) { $lines = $lines[($lines.Count - $Tail)..($lines.Count - 1)] }
     $errLines = @($lines | Where-Object { $_ -match 'avc:\s*denied|Out of memory|oom-killer|adsprpc.*err|fastrpc.*err|cdsp.*crash|fatal|BUG:|Kernel panic' })
@@ -1773,29 +1820,77 @@ done | head -n 40
 }
 
 function Start-AdbTrace {
-    <# .SYNOPSIS Enable targeted ftrace events under /sys/kernel/tracing and start recording. #>
+    <# .SYNOPSIS Enable targeted ftrace events in a dedicated tracefs instance (or root tracefs) with clock correlation markers. #>
     [CmdletBinding()]
-    param([Alias('s')][string] $Device = '', [string[]] $Events = @('fastrpc'))
-    $enable = ($Events | ForEach-Object { "echo 1 > /sys/kernel/tracing/events/$_/enable 2>/dev/null || true" }) -join '; '
-    $cmd = "echo 0 > /sys/kernel/tracing/tracing_on; echo > /sys/kernel/tracing/trace; $enable; echo 1 > /sys/kernel/tracing/tracing_on"
+    param([Alias('s')][string] $Device = '', [string[]] $Events = @('fastrpc'), [string] $Instance = '')
+    if (-not $Instance) { $Instance = "psc_$([Guid]::NewGuid().ToString('N').Substring(0,8))" }
+    $enable = ($Events | ForEach-Object { "echo 1 > `"`$T/events/$_/enable`" 2>/dev/null || true" }) -join '; '
+    $cmd = @"
+T="/sys/kernel/tracing/instances/$Instance"
+if mkdir -p "`$T" 2>/dev/null && [ -w "`$T/tracing_on" ]; then
+    INST="$Instance"
+else
+    T="/sys/kernel/tracing"
+    INST=""
+fi
+echo 0 > "`$T/tracing_on"
+echo boot > "`$T/trace_clock" 2>/dev/null || true
+echo > "`$T/trace"
+$enable
+echo 1 > "`$T/tracing_on"
+echo "PSC_TRACE_START" > "`$T/trace_marker" 2>/dev/null || true
+echo "INSTANCE=`$INST"
+echo "TRACE_DIR=`$T"
+echo "TRACE_CLOCK=`$(cat "`$T/trace_clock" 2>/dev/null)"
+echo "BUFFER_KB=`$(cat "`$T/buffer_size_kb" 2>/dev/null)"
+echo "DEV_EPOCH=`$(date +%s.%N 2>/dev/null || date +%s)"
+"@ -replace "`r`n", "`n"
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $hostBefore = [DateTime]::UtcNow.ToString('o')
     $r = Invoke-AdbShellText -Device $Device -Command $cmd
+    $sw.Stop()
     if ($r.ExitCode -ne 0) { throw "Start-AdbTrace failed: $($r.Stderr)" }
-    [pscustomobject]@{ Tracing = $true; Events = $Events }
+    $m = @{}
+    foreach ($line in ($r.Stdout -split "`r?`n")) { $eq = $line.IndexOf('='); if ($eq -gt 0) { $m[$line.Substring(0,$eq)] = $line.Substring($eq+1).Trim() } }
+    [pscustomobject]@{
+        Tracing                     = $true
+        Instance                    = $m['INSTANCE']
+        TraceDirectory              = $m['TRACE_DIR']
+        TraceClock                  = $m['TRACE_CLOCK']
+        BufferSizeKb                = $m['BUFFER_KB']
+        Events                      = $Events
+        HostTimestampUtc            = $hostBefore
+        DeviceEpoch                 = $m['DEV_EPOCH']
+        CorrelationUncertaintyMs    = [Math]::Round($sw.Elapsed.TotalMilliseconds / 2.0, 3)
+    }
 }
 
 function Stop-AdbTrace {
-    <# .SYNOPSIS Stop ftrace recording, disable events, and return or save the trace buffer. #>
+    <# .SYNOPSIS Stop ftrace recording, record overrun/lost-event stats, save trace, and clean up dedicated instance. #>
     [CmdletBinding()]
-    param([Alias('s')][string] $Device = '', [string[]] $Events = @('fastrpc'), [string] $OutPath = '')
-    $disable = ($Events | ForEach-Object { "echo 0 > /sys/kernel/tracing/events/$_/enable 2>/dev/null || true" }) -join '; '
-    $null = Invoke-AdbShellText -Device $Device -Command "echo 0 > /sys/kernel/tracing/tracing_on; $disable"
-    $bytes = [byte[]](Invoke-AdbRequest @{ Op = 'exec-out'; Device = $Device; Command = 'cat /sys/kernel/tracing/trace' } | ForEach-Object { [Convert]::FromBase64String([string]$_.Data) })
+    param([Alias('s')][string] $Device = '', [string[]] $Events = @('fastrpc'), [string] $Instance = '', [string] $OutPath = '')
+    $tDir = if ($Instance) { "/sys/kernel/tracing/instances/$Instance" } else { '/sys/kernel/tracing' }
+    $disable = ($Events | ForEach-Object { "echo 0 > `"$tDir/events/$_/enable`" 2>/dev/null || true" }) -join '; '
+    $metaCmd = @"
+echo "PSC_TRACE_STOP" > "$tDir/trace_marker" 2>/dev/null || true
+echo 0 > "$tDir/tracing_on" 2>/dev/null || true
+$disable
+echo "OVERRUN=`$(cat "$tDir/per_cpu/cpu0/stats" 2>/dev/null | awk '/overrun/{print `$2}' | head -n 1)"
+echo "DEV_EPOCH=`$(date +%s.%N 2>/dev/null || date +%s)"
+"@ -replace "`r`n", "`n"
+    $meta = Invoke-AdbShellText -Device $Device -Command $metaCmd
+    $overrun = 0L
+    if ($meta.Stdout -match 'OVERRUN=(\d+)') { $overrun = [long]$Matches[1] }
+    $bytes = [Convert]::FromBase64String([string](Invoke-AdbRequest @{ Op = 'exec-out'; Device = $Device; Command = "cat $tDir/trace" }).Data)
+    if ($Instance) {
+        $null = Invoke-AdbShellText -Device $Device -Command "rmdir `"/sys/kernel/tracing/instances/$Instance`" 2>/dev/null || true"
+    }
     if ($OutPath) {
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent ([IO.Path]::GetFullPath($OutPath))))
         [IO.File]::WriteAllBytes($OutPath, $bytes)
     }
     $text = [Text.Encoding]::UTF8.GetString($bytes)
-    [pscustomobject]@{ Tracing = $false; Bytes = $bytes.Length; OutPath = $OutPath; Text = $text }
+    [pscustomobject]@{ Tracing = $false; Instance = $Instance; LostEvents = $overrun; Bytes = $bytes.Length; OutPath = $OutPath; Text = $text }
 }
 
 function Save-AdbForensicBundle {
@@ -1850,38 +1945,57 @@ function Invoke-AdbExperiment {
         [switch] $Trace,
         [switch] $SaveBundle
     )
-    $dmaBefore = Get-AdbDmaBuffer -Device $Device
-    $tombBefore = (Get-AdbTombstone -Device $Device).Count
-    $kBefore = (Get-AdbKernelLog -Device $Device).ErrorCount
-    if ($Trace) { [void](Start-AdbTrace -Device $Device) }
+    $captureErrors = [Collections.Generic.List[string]]::new()
+    $caps = $null
+    try { $caps = Get-AdbDeviceCapabilities -Device $Device } catch { $captureErrors.Add("Capabilities: $($_.Exception.Message)") }
+    $dmaBefore = $null; $tombBefore = 0; $kBefore = 0
+    try { $dmaBefore = Get-AdbDmaBuffer -Device $Device } catch { $captureErrors.Add("DmaBefore: $($_.Exception.Message)") }
+    try { $tombBefore = (Get-AdbTombstone -Device $Device).Count } catch { $captureErrors.Add("TombBefore: $($_.Exception.Message)") }
+    try { $kBefore = (Get-AdbKernelLog -Device $Device).ErrorCount } catch { $captureErrors.Add("KernelBefore: $($_.Exception.Message)") }
 
+    $traceInfo = $null
+    if ($Trace) {
+        try { $traceInfo = Start-AdbTrace -Device $Device } catch { $captureErrors.Add("StartTrace: $($_.Exception.Message)") }
+    }
+
+    $hostUtc = [DateTime]::UtcNow.ToString('o')
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $run = Invoke-AdbShellText -Device $Device -Command $Command
     $sw.Stop()
 
     $evidence = [Collections.Generic.List[string]]::new()
-    if ($Trace) {
-        $tracePath = if ($OutDirectory) { Join-Path $OutDirectory 'fastrpc-trace.txt' } else { '' }
-        $tr = Stop-AdbTrace -Device $Device -OutPath $tracePath
-        if ($tr.OutPath) { $evidence.Add($tr.OutPath) }
+    $lostEvents = 0L
+    if ($Trace -and $null -ne $traceInfo) {
+        try {
+            $tracePath = if ($OutDirectory) { Join-Path $OutDirectory 'fastrpc-trace.txt' } else { '' }
+            $tr = Stop-AdbTrace -Device $Device -Instance $traceInfo.Instance -OutPath $tracePath
+            $lostEvents = $tr.LostEvents
+            if ($tr.OutPath) { $evidence.Add($tr.OutPath) }
+        } catch { $captureErrors.Add("StopTrace: $($_.Exception.Message)") }
     }
-    $dmaAfter = Get-AdbDmaBuffer -Device $Device
-    $tombAfter = (Get-AdbTombstone -Device $Device).Count
-    $kAfter = (Get-AdbKernelLog -Device $Device).ErrorCount
-    $mem = Get-AdbMemoryState -Device $Device -Package $Package
+
+    $dmaAfter = $null; $tombAfter = $tombBefore; $kAfter = $kBefore; $mem = $null
+    try { $dmaAfter = Get-AdbDmaBuffer -Device $Device } catch { $captureErrors.Add("DmaAfter: $($_.Exception.Message)") }
+    try { $tombAfter = (Get-AdbTombstone -Device $Device).Count } catch { $captureErrors.Add("TombAfter: $($_.Exception.Message)") }
+    try { $kAfter = (Get-AdbKernelLog -Device $Device).ErrorCount } catch { $captureErrors.Add("KernelAfter: $($_.Exception.Message)") }
+    try { $mem = Get-AdbMemoryState -Device $Device -Package $Package } catch { $captureErrors.Add("Memory: $($_.Exception.Message)") }
 
     $bundleDir = ''
     if ($SaveBundle -or $OutDirectory -or $run.ExitCode -ne 0 -or ($tombAfter -gt $tombBefore)) {
-        $b = Save-AdbForensicBundle -Device $Device -OutDirectory $OutDirectory -Package $Package
-        $bundleDir = $b.BundleDirectory
-        foreach ($ep in $b.EvidencePaths) { $evidence.Add($ep) }
+        try {
+            $b = Save-AdbForensicBundle -Device $Device -OutDirectory $OutDirectory -Package $Package
+            $bundleDir = $b.BundleDirectory
+            foreach ($ep in $b.EvidencePaths) { $evidence.Add($ep) }
+        } catch { $captureErrors.Add("Bundle: $($_.Exception.Message)") }
     }
 
+    $pscRev = try { (git -C (Split-Path -Parent $PSScriptRoot) rev-parse --short HEAD 2>$null).Trim() } catch { '' }
+    $dmaAvail = ($null -ne $dmaBefore -and $null -ne $dmaAfter -and $dmaBefore.Available -and $dmaAfter.Available)
     $res = [DeviceExperimentResult]::new()
     $res.Passed = ($run.ExitCode -eq 0 -and ($tombAfter -le $tombBefore))
     $res.ElapsedMilliseconds = [Math]::Round($sw.Elapsed.TotalMilliseconds, 3)
-    $res.PeakResidentBytes = $mem.PeakResidentBytes
-    $res.DmaBufferDeltaBytes = ($dmaAfter.TotalBytes - $dmaBefore.TotalBytes)
+    $res.PeakResidentBytes = if ($null -ne $mem) { $mem.PeakResidentBytes } else { -1L }
+    $res.DmaBufferDeltaBytes = if ($dmaAvail) { ($dmaAfter.TotalBytes - $dmaBefore.TotalBytes) } else { -1L }
     $res.DdrReadBytes = -1L
     $res.DspActiveCycles = -1L
     $res.DspStallCycles = -1L
@@ -1893,14 +2007,26 @@ function Invoke-AdbExperiment {
     $res.Stdout = [string]$run.Stdout
     $res.Stderr = [string]$run.Stderr
     $res.BundleDirectory = $bundleDir
+    $res.SourceRevision = $pscRev
+    $res.DeviceModel = if ($null -ne $caps) { $caps.Model } else { '' }
+    $res.Soc = if ($null -ne $caps) { $caps.Soc } else { '' }
+    $res.KernelRelease = if ($null -ne $caps) { $caps.KernelRelease } else { '' }
+    $res.BootId = if ($null -ne $caps) { $caps.BootId } else { '' }
+    $res.HostTimestampUtc = $hostUtc
+    $res.DeviceTimestamp = if ($null -ne $traceInfo) { $traceInfo.DeviceEpoch } else { '' }
+    $res.TraceClock = if ($null -ne $traceInfo) { $traceInfo.TraceClock } elseif ($null -ne $caps) { $caps.TraceClock } else { '' }
+    $res.TraceLostEvents = $lostEvents
+    $res.ClockCorrelationUncertaintyMs = if ($null -ne $traceInfo) { $traceInfo.CorrelationUncertaintyMs } else { -1.0 }
+    $res.CaptureErrors = $captureErrors.ToArray()
     $res.Availability = @{
-        PeakResidentBytes   = ($Package -ne '' -and $mem.PeakResidentBytes -gt 0)
-        DmaBufferDeltaBytes = ($dmaBefore.Available -and $dmaAfter.Available)
+        PeakResidentBytes   = ($Package -ne '' -and $null -ne $mem -and $mem.PeakResidentBytes -gt 0)
+        DmaBufferDeltaBytes = $dmaAvail
         DdrReadBytes        = $false
         DspActiveCycles     = $false
         DspStallCycles      = $false
         NativeCrashCount    = $true
         KernelErrorCount    = $true
+        TraceClock          = ($res.TraceClock -ne '')
     }
     $res
 }
