@@ -135,6 +135,9 @@ jobs:
       - name: D3D12 diagnostics host checks
         run: ./scripts/Test-D3D12Diagnostics.ps1
 
+      - name: ETW diagnostics host checks
+        run: ./scripts/Test-EtwDiagnostics.ps1
+
   linux:
     name: Native programs on Linux
     runs-on: ubuntu-24.04

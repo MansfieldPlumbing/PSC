@@ -170,6 +170,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | Hexagon | NativeEncoding, ElfEncoding |
 | AndroidInterop | — |
 | D3D12Diagnostics | — |
+| EtwDiagnostics | — |
 | Surface | — |
 | AndroidSurface | Surface |
 | Terminal | — |
