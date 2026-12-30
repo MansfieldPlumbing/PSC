@@ -135,6 +135,9 @@ jobs:
       - name: D3D12 diagnostics host checks
         run: ./scripts/Test-D3D12Diagnostics.ps1
 
+      - name: D3D12 timing host checks
+        run: ./scripts/Test-D3D12Timing.ps1
+
   linux:
     name: Native programs on Linux
     runs-on: ubuntu-24.04

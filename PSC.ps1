@@ -10233,6 +10233,37 @@ class PscD3D12Evidence {
 }
 
 class PscD3D12Native {
+    [System.Runtime.InteropServices.LibraryImport('dxgi.dll',EntryPoint='CreateDXGIFactory1')]
+    static [int] Factory([IntPtr]$iid,[IntPtr]$result){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] WithInt([IntPtr]$fn,[IntPtr]$self,[int]$value,[IntPtr]$a,[IntPtr]$b){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateDesc([IntPtr]$fn,[IntPtr]$self,[IntPtr]$desc,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] ByLuid([IntPtr]$fn,[IntPtr]$self,[long]$luid,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] MakeList([IntPtr]$fn,[IntPtr]$self,[int]$node,[int]$kind,[IntPtr]$allocator,[IntPtr]$pipeline,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] MakeResource([IntPtr]$fn,[IntPtr]$self,[IntPtr]$heap,[int]$flags,[IntPtr]$desc,[int]$state,[IntPtr]$clear,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] MakeFence([IntPtr]$fn,[IntPtr]$self,[long]$initial,[int]$flags,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] EndTimestamp([IntPtr]$fn,[IntPtr]$self,[IntPtr]$heap,[int]$kind,[int]$index){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Resolve([IntPtr]$fn,[IntPtr]$self,[IntPtr]$heap,[int]$kind,[int]$first,[int]$count,[IntPtr]$destination,[long]$offset){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Execute([IntPtr]$fn,[IntPtr]$self,[int]$count,[IntPtr]$lists){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Signal([IntPtr]$fn,[IntPtr]$self,[IntPtr]$fence,[long]$value){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Unmap([IntPtr]$fn,[IntPtr]$self,[int]$subresource,[IntPtr]$range){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Budget([IntPtr]$fn,[IntPtr]$self,[int]$node,[int]$segment,[IntPtr]$data){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [IntPtr] AdapterLuid([IntPtr]$fn,[IntPtr]$self,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [uint32] NodeCount([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+
     [System.Runtime.InteropServices.LibraryImport('d3d12.dll',EntryPoint='D3D12GetDebugInterface')]
     static [int] DebugInterface([IntPtr]$iid,[IntPtr]$result){throw 'Native import requires lowering'}
     [System.Runtime.InteropServices.LibraryImport('d3d12.dll',EntryPoint='D3D12CreateDevice')]
@@ -10380,6 +10411,16 @@ class PscD3D12Device {
         if($this.Device -eq [IntPtr]::Zero){throw [ObjectDisposedException]::new('PscD3D12Device')}
         return $this.Device
     }
+    # The caller owns the returned COM reference and must release it.
+    [IntPtr] RetainDevice(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            [IntPtr]$nativeDevice=$this.DeviceAddress()
+            # Slot 1 is AddRef. Its signature matches the Release call stub.
+            $null=[PscD3D12Native]::Release([PscD3D12Native]::Slot($nativeDevice,1),$nativeDevice)
+            return $nativeDevice
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
 
     # D3D12_MESSAGE on Windows x64 has a pointer at 16 and a SIZE_T at 24.
     static [PscD3D12Message] DecodeMessage([IntPtr]$buffer,[long]$length){
@@ -10510,6 +10551,265 @@ class PscD3D12Device {
             $this.Device=[IntPtr]::Zero
             [PscD3D12Native]::Drop($nativeDevice)
         }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+}
+
+class PscD3D12TimestampResult {
+    [int] $Node
+    [uint64] $Start
+    [uint64] $End
+    [uint64] $Frequency
+    [uint64] $CalibrationGpu
+    [uint64] $CalibrationCpu
+    [double] $Seconds
+}
+
+class PscD3D12BudgetResult {
+    [int] $Node
+    [int] $Segment
+    [uint64] $Budget
+    [uint64] $CurrentUsage
+    [uint64] $AvailableForReservation
+    [uint64] $CurrentReservation
+}
+
+# One direct queue and one command list, with a pair of bottom-of-pipe timestamps.
+# The caller records its work between Open and Submit. A submitted session retains
+# all resources until its fence completes or the device is removed.
+class PscD3D12Timing {
+    hidden [IntPtr] $Device
+    hidden [IntPtr] $Queue
+    hidden [IntPtr] $Allocator
+    hidden [IntPtr] $List
+    hidden [IntPtr] $Heap
+    hidden [IntPtr] $Readback
+    hidden [IntPtr] $Fence
+    hidden [int] $State
+    hidden [long] $Frequency
+    hidden [long] $CalibrationGpu
+    hidden [long] $CalibrationCpu
+    hidden [int] $Node
+    hidden [object] $Sync = [object]::new()
+
+    static hidden [uint64] Unsigned([long]$value){
+        return [BitConverter]::ToUInt64([BitConverter]::GetBytes($value),0)
+    }
+    static hidden [IntPtr] Create([IntPtr]$device,[int]$slot,[IntPtr]$desc,[string]$id){
+        [IntPtr]$iid=[PscD3D12Native]::Iid($id)
+        [IntPtr]$out=[PscD3D12Native]::Memory(8)
+        try{
+            [PscD3D12Native]::Check([PscD3D12Native]::CreateDesc([PscD3D12Native]::Slot($device,$slot),$device,$desc,$iid,$out),'Create D3D12 object')
+            [IntPtr]$result=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            if($result -eq [IntPtr]::Zero){throw 'D3D12 object is null'}
+            return $result
+        }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($out);[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+    }
+    static hidden [void] Write32([IntPtr]$p,[int]$offset,[int]$value){
+        [Runtime.InteropServices.Marshal]::WriteInt32($p,$offset,$value)
+    }
+    static hidden [void] Write64([IntPtr]$p,[int]$offset,[long]$value){
+        [Runtime.InteropServices.Marshal]::WriteInt64($p,$offset,$value)
+    }
+    static hidden [long] Read64([IntPtr]$p,[int]$offset){
+        return [Runtime.InteropServices.Marshal]::ReadInt64($p,$offset)
+    }
+    static [int] NodeMask([uint32]$count,[int]$node){
+        if($count -lt 1 -or $count -gt 32 -or $node -lt 0 -or $node -ge $count){throw [ArgumentOutOfRangeException]::new('node')}
+        if($count -eq 1){return 0}
+        return 1 -shl $node
+    }
+    static [bool] MayRelease([int]$state,[long]$completed,[bool]$removed){
+        if($state -eq 4){return $removed}
+        if($state -eq 2){return $removed -or $completed -eq 1L}
+        return $true
+    }
+    static [PscD3D12Timing] Open([PscD3D12Device]$owner){
+        return [PscD3D12Timing]::OpenNode($owner,0)
+    }
+    static [PscD3D12Timing] OpenNode([PscD3D12Device]$owner,[int]$node){
+        if($null -eq $owner){throw [ArgumentNullException]::new('owner')}
+        [PscD3D12Timing]$t=[PscD3D12Timing]::new()
+        [IntPtr]$desc=[PscD3D12Native]::Memory(64)
+        [IntPtr]$out=[PscD3D12Native]::Memory(16)
+        [IntPtr]$iid=[IntPtr]::Zero
+        try{
+            $t.Device=$owner.RetainDevice()
+            [uint32]$count=[PscD3D12Native]::NodeCount([PscD3D12Native]::Slot($t.Device,7),$t.Device)
+            [int]$mask=[PscD3D12Timing]::NodeMask($count,$node)
+            $t.Node=$node
+            # D3D12_COMMAND_QUEUE_DESC, DIRECT, default priority.
+            [PscD3D12Timing]::Write32($desc,12,$mask)
+            $t.Queue=[PscD3D12Timing]::Create($t.Device,8,$desc,'0ec870a6-5d7e-4c22-8cfc-5baae07616ed')
+            [PscD3D12Native]::Check([PscD3D12Native]::Output([PscD3D12Native]::Slot($t.Queue,16),$t.Queue,$out),'GetTimestampFrequency')
+            $t.Frequency=[PscD3D12Timing]::Read64($out,0)
+            if($t.Frequency -le 0){throw 'Invalid D3D12 timestamp frequency'}
+            # GetClockCalibration has the same pointer-argument ABI as QueryInterface.
+            [PscD3D12Native]::Check([PscD3D12Native]::Query([PscD3D12Native]::Slot($t.Queue,17),$t.Queue,$out,[IntPtr]::Add($out,8)), 'GetClockCalibration')
+            $t.CalibrationGpu=[PscD3D12Timing]::Read64($out,0)
+            $t.CalibrationCpu=[PscD3D12Timing]::Read64($out,8)
+            [PscD3D12Timing]::Write32($desc,0,1)
+            [PscD3D12Timing]::Write32($desc,4,2)
+            [PscD3D12Timing]::Write32($desc,8,$mask)
+            $t.Heap=[PscD3D12Timing]::Create($t.Device,39,$desc,'0d9658ae-ed45-469e-a61d-970ec583cab4')
+            $iid=[PscD3D12Native]::Iid('6102dee4-af59-4b09-b999-b44d73f09b24')
+            [PscD3D12Native]::Check([PscD3D12Native]::WithInt([PscD3D12Native]::Slot($t.Device,9),$t.Device,0,$iid,$out),'CreateCommandAllocator')
+            $t.Allocator=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            $iid=[PscD3D12Native]::Iid('5b160d0f-ac1b-4185-8ba8-b3ae42a5a455')
+            [PscD3D12Native]::Check([PscD3D12Native]::MakeList([PscD3D12Native]::Slot($t.Device,12),$t.Device,$mask,0,$t.Allocator,[IntPtr]::Zero,$iid,$out),'CreateCommandList')
+            $t.List=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            $iid=[PscD3D12Native]::Iid('0a753dcf-c4d8-4b91-adf6-be5a60d95a76')
+            [PscD3D12Native]::Check([PscD3D12Native]::MakeFence([PscD3D12Native]::Slot($t.Device,36),$t.Device,0L,0,$iid,$out),'CreateFence')
+            $t.Fence=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            # Readback heap properties and buffer resource description.
+            [Runtime.InteropServices.Marshal]::Copy([byte[]]::new(64),0,$desc,64)
+            [PscD3D12Timing]::Write32($desc,0,3)
+            [int]$resourceMask=1
+            if($count -gt 1){$resourceMask=$mask}
+            [PscD3D12Timing]::Write32($desc,12,$resourceMask)
+            [PscD3D12Timing]::Write32($desc,16,$resourceMask)
+            [IntPtr]$resource=[PscD3D12Native]::Memory(56)
+            try{
+                [PscD3D12Timing]::Write32($resource,0,1)
+                [PscD3D12Timing]::Write64($resource,16,16L)
+                [PscD3D12Timing]::Write32($resource,24,1)
+                [PscD3D12Timing]::Write32($resource,28,65537)
+                [PscD3D12Timing]::Write32($resource,36,1)
+                [PscD3D12Timing]::Write32($resource,44,1)
+                $iid=[PscD3D12Native]::Iid('696442be-a72e-4059-bc79-5b5c98040fad')
+                [PscD3D12Native]::Check([PscD3D12Native]::MakeResource([PscD3D12Native]::Slot($t.Device,27),$t.Device,$desc,0,$resource,1024,[IntPtr]::Zero,$iid,$out),'CreateCommittedResource(readback)')
+                $t.Readback=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($resource)}
+            [PscD3D12Native]::EndTimestamp([PscD3D12Native]::Slot($t.List,53),$t.List,$t.Heap,2,0)
+            $t.State=1
+            return $t
+        }catch{$t.Dispose();throw}
+        finally{
+            if($iid -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($desc)
+        }
+    }
+    # Borrowed until Submit or Dispose. The caller coordinates recording and disposal.
+    [IntPtr] CommandListAddress(){
+        if($this.State -ne 1){throw 'Timestamp command list is not recording'}
+        return $this.List
+    }
+    [void] Submit(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -ne 1){throw 'Timestamp session is not recording'}
+            $this.State=3
+            [PscD3D12Native]::EndTimestamp([PscD3D12Native]::Slot($this.List,53),$this.List,$this.Heap,2,1)
+            [PscD3D12Native]::Resolve([PscD3D12Native]::Slot($this.List,54),$this.List,$this.Heap,2,0,2,$this.Readback,0L)
+            [PscD3D12Native]::Check([PscD3D12Native]::Reason([PscD3D12Native]::Slot($this.List,9),$this.List),'Close command list')
+            [IntPtr]$listPtr=[PscD3D12Native]::Memory(8)
+            try{
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($listPtr,$this.List)
+                # If Signal fails after Execute, retain resources until device removal.
+                $this.State=4
+                [PscD3D12Native]::Execute([PscD3D12Native]::Slot($this.Queue,10),$this.Queue,1,$listPtr)
+                [PscD3D12Native]::Check([PscD3D12Native]::Signal([PscD3D12Native]::Slot($this.Queue,14),$this.Queue,$this.Fence,1L),'Signal timestamp fence')
+                $this.State=2
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($listPtr)}
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [PscD3D12TimestampResult] TryRead(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -ne 2){throw 'Timestamp session has not been submitted'}
+            [long]$done=[PscD3D12Native]::Count([PscD3D12Native]::Slot($this.Fence,8),$this.Fence)
+            if($done -eq -1L){throw 'D3D12 device removed before timestamp readback'}
+            if($done -eq 0L){return $null}
+            [IntPtr]$range=[PscD3D12Native]::Memory(16)
+            [IntPtr]$out=[PscD3D12Native]::Memory(8)
+            try{
+                [PscD3D12Timing]::Write64($range,8,16L)
+                [PscD3D12Native]::Check([PscD3D12Native]::WithInt([PscD3D12Native]::Slot($this.Readback,8),$this.Readback,0,$range,$out),'Map timestamp readback')
+                [IntPtr]$data=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+                if($data -eq [IntPtr]::Zero){throw 'Timestamp readback is null'}
+                try{
+                    $result=[PscD3D12TimestampResult]::new()
+                    $result.Node=$this.Node
+                    $result.Start=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($data,0))
+                    $result.End=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($data,8))
+                    $result.Frequency=[PscD3D12Timing]::Unsigned($this.Frequency)
+                    $result.CalibrationGpu=[PscD3D12Timing]::Unsigned($this.CalibrationGpu)
+                    $result.CalibrationCpu=[PscD3D12Timing]::Unsigned($this.CalibrationCpu)
+                    if($result.End -lt $result.Start){throw 'D3D12 timestamp order is invalid'}
+                    $result.Seconds=[double]($result.End-$result.Start)/[double]$result.Frequency
+                    return $result
+                }finally{
+                    [Runtime.InteropServices.Marshal]::WriteInt64($range,8,0L)
+                    [PscD3D12Native]::Unmap([PscD3D12Native]::Slot($this.Readback,9),$this.Readback,0,$range)
+                }
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($out);[Runtime.InteropServices.Marshal]::FreeHGlobal($range)}
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] Dispose(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -eq 2 -or $this.State -eq 4){
+                [long]$done=0L
+                if($this.State -eq 2){$done=[PscD3D12Native]::Count([PscD3D12Native]::Slot($this.Fence,8),$this.Fence)}
+                [bool]$removed=$false
+                if($this.State -eq 4 -or $done -ne 1L){
+                    $removed=[PscD3D12Native]::Reason([PscD3D12Native]::Slot($this.Device,37),$this.Device) -lt 0
+                }
+                if(![PscD3D12Timing]::MayRelease($this.State,$done,$removed)){
+                    throw 'Timestamp work is still in flight; poll before disposal'
+                }
+            }
+            $this.State=0
+            [PscD3D12Native]::Drop($this.Fence);$this.Fence=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Readback);$this.Readback=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.List);$this.List=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Allocator);$this.Allocator=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Heap);$this.Heap=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Queue);$this.Queue=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Device);$this.Device=[IntPtr]::Zero
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    static [PscD3D12BudgetResult] ReadBudget([PscD3D12Device]$owner,[int]$node,[int]$segment){
+        if($null -eq $owner -or $node -lt 0 -or $segment -lt 0 -or $segment -gt 1){throw [ArgumentException]::new('Invalid budget request')}
+        [IntPtr]$nativeDevice=$owner.RetainDevice()
+        [IntPtr]$factory=[IntPtr]::Zero
+        [IntPtr]$adapter=[IntPtr]::Zero
+        [IntPtr]$iid=[IntPtr]::Zero
+        [IntPtr]$out=[IntPtr]::Zero
+        try{
+            [uint32]$count=[PscD3D12Native]::NodeCount([PscD3D12Native]::Slot($nativeDevice,7),$nativeDevice)
+            $null=[PscD3D12Timing]::NodeMask($count,$node)
+            $out=[PscD3D12Native]::Memory(32)
+            $iid=[PscD3D12Native]::Iid('1bc6ea02-ef36-464f-bf0c-21ca39e5168a')
+            [PscD3D12Native]::Check([PscD3D12Native]::Factory($iid,$out),'CreateDXGIFactory1')
+            $factory=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            $iid=[PscD3D12Native]::Iid('645967a4-1392-4310-a798-8053ce3e93fd')
+            # On Windows the COM method returns the LUID through a hidden result pointer.
+            $null=[PscD3D12Native]::AdapterLuid([PscD3D12Native]::Slot($nativeDevice,43),$nativeDevice,$out)
+            [long]$luid=[PscD3D12Timing]::Read64($out,0)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($out,[IntPtr]::Zero)
+            [PscD3D12Native]::Check([PscD3D12Native]::ByLuid([PscD3D12Native]::Slot($factory,26),$factory,$luid,$iid,$out),'EnumAdapterByLuid')
+            $adapter=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            if($adapter -eq [IntPtr]::Zero){throw 'DXGI adapter is null'}
+            [PscD3D12Native]::Check([PscD3D12Native]::Budget([PscD3D12Native]::Slot($adapter,14),$adapter,$node,$segment,$out),'QueryVideoMemoryInfo')
+            $result=[PscD3D12BudgetResult]::new()
+            $result.Node=$node;$result.Segment=$segment
+            $result.Budget=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,0))
+            $result.CurrentUsage=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,8))
+            $result.AvailableForReservation=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,16))
+            $result.CurrentReservation=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,24))
+            return $result
+        }finally{
+            [PscD3D12Native]::Drop($adapter)
+            [PscD3D12Native]::Drop($factory)
+            [PscD3D12Native]::Drop($nativeDevice)
+            if($iid -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+            if($out -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($out)}
+        }
     }
 }
 
@@ -22873,7 +23173,7 @@ function Get-PscFacultyUnits {
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('Hexagon','HexagonLibrary',@('HexagonRule','HexagonIssue','HexagonTarget','HexagonOperand','HexagonInstruction','HexagonCatalog','HexagonStep','HexagonPacketOptions','HexagonPackets','HexagonLayout','HexagonEncoder','HexagonLibrary','HexagonEffect','HexagonKernelEffects','HexagonReplayThread','HexagonReplay','HexagonSeries','HexagonStore','HexagonWalk','HexagonTap','HexagonSum','HexagonMatrixKernel','HexagonProgram','HexagonMatrixBuilder'),@('NativeEncoding','ElfEncoding'))
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
-    [PscFacultyUnit]::new('D3D12Diagnostics','PscD3D12Device',@('PscD3D12DiagnosticOptions','PscD3D12Message','PscD3D12Breadcrumb','PscD3D12Allocation','PscD3D12Evidence','PscD3D12Native','PscD3D12Device'),@())
+    [PscFacultyUnit]::new('D3D12Diagnostics','PscD3D12Device',@('PscD3D12DiagnosticOptions','PscD3D12Message','PscD3D12Breadcrumb','PscD3D12Allocation','PscD3D12Evidence','PscD3D12Native','PscD3D12Device','PscD3D12TimestampResult','PscD3D12BudgetResult','PscD3D12Timing'),@())
     [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
     [PscFacultyUnit]::new('Terminal','ConsoleParser',@('ConsoleStyle','ConsoleCells','ConsoleWidth','ConsoleActionKind','ConsoleAction','ConsoleParser','ConsoleSgr'),@())

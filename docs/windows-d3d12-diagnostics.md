@@ -15,3 +15,15 @@ Set `DebugLayer`, `GpuValidation`, and `Dred` explicitly. GPU validation require
 Run `./scripts/Test-D3D12Diagnostics.ps1` for the host checks. On Windows x64, run `./scripts/Test-D3D12Diagnostics.ps1 -Device` in a fresh process to exercise device creation and InfoQueue. Add `-GpuValidation` to exercise GPU validation when the Windows Graphics Tools debug layer is installed. These checks do not establish hardware identity, execute a GPU workload, or verify removed-device DRED output. The host checks run in the Windows verification job without requiring a GPU.
 
 The COM identifiers, vtable positions and Windows x64 layouts were checked against the Windows SDK 10.0.26100.0 headers `d3d12.h` and `d3d12sdklayers.h`. See Microsoft's [debug layer guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-d3d12-debug-layer-gpu-based-validation) and [DRED guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/use-dred).
+
+## Timestamp queries and memory budgets
+
+`PscD3D12Timing.Open(owner)` retains the device and creates a direct queue, command list, two timestamp queries, a readback buffer and a fence on node 0. Use `OpenNode(owner, node)` to select a linked-adapter node. Record the work to measure through the borrowed `CommandListAddress()` pointer. `Submit()` ends the second timestamp, resolves the queries, closes and executes the list, and signals the fence. Poll `TryRead()` until it returns a result. Dispose the session after completion. Disposal refuses to release submitted resources while their fence is pending. Coordinate recording, submission and disposal externally.
+
+The caller must keep any resources referenced by its recorded commands alive until the fence completes. If signaling fails after execution, the session retains its resources until device removal because completion cannot be established. Disposal refuses while that condition remains.
+
+The result contains raw GPU start and end ticks, queue frequency, elapsed seconds, and a GPU/CPU calibration pair. The CPU value is a Windows performance-counter tick and uses the existing PSC native clock rate. Calibration is approximate and can drift while the GPU is idle. The session owns a separate direct queue, so it measures only work recorded on its list. It does not measure work submitted elsewhere or include host setup and transfer time.
+
+`PscD3D12Timing.ReadBudget(owner, node, segment)` resolves the device's adapter by LUID and queries `IDXGIAdapter3` for the specified node and segment. Segment 0 is local and 1 is nonlocal. Budget, current usage, available reservation and current reservation are bytes for the process. Values can change between calls.
+
+Run `./scripts/Test-D3D12Timing.ps1` for host state checks. Add `-Device` in a fresh Windows x64 process to test an empty command list, timestamp readback, calibration and both budget segments. This is a functional smoke test and does not establish dispatch performance or hardware identity.
