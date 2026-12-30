@@ -104,8 +104,11 @@ class LayoutKernels {
     }
     # Eight lines of the spectrum as the channels of one: row = frame, lane 4 n + 2 channel + (0 real, 1 imaginary) of line 4 l - 2 + n.
     # r0 = left's bin 4 l - 2 (32 frames, int32 real then imaginary), r1 = right's, r2 = record: 0 blocks down (l), 4 bytes from one to the next in y, 8 gain Q31     r3 = y
-    static [hashtable[]] LinesIn([string]$Name){
-        $k=[StepList]::new($Name); [LayoutKernels]::TurnConstants($k); $k.Load('load',12,2,0); $k.Load('load',13,2,4); $k.Load('load',4,2,8); $k.Loop(1,12,'line'); $k.R2('vsplat',31,4)
+    # OwnGains: each l has a gain of its own, one int32 after another from byte 128 of the record.
+    static [hashtable[]] LinesIn([string]$Name){ return [LayoutKernels]::LinesIn($Name,$false) }
+    static [hashtable[]] LinesIn([string]$Name,[bool]$OwnGains){
+        $k=[StepList]::new($Name); [LayoutKernels]::TurnConstants($k); $k.Load('load',12,2,0); $k.Load('load',13,2,4); if(!$OwnGains){ $k.Load('load',4,2,8) }else{ $k.I('addi',2,2,128) }
+        $k.Loop(1,12,'line'); if($OwnGains){ $k.Load('load',4,2,0); $k.I('addi',2,2,4) }; $k.R2('vsplat',31,4)
         foreach($n in 0..7){ foreach($c in 0,1){ $k.Load('vload',16,$c,0); $k.Load('vload',17,$c,128); $k.I('addi',$c,$c,256); $k.Multiply(18,16,31); $k.Multiply(19,17,31); $k.R3('vsat-h-w',2*$n+$c,19,18) } }
         [LayoutKernels]::Rounds($k)
         $k.Imm(8,0x80008000L); $k.R2('vsplat',31,8); $k.I('addi',11,3,1024)
@@ -117,15 +120,20 @@ class LayoutKernels {
     # One line's tile back to spectra: lanes 2 s and 2 s + 1 are real and imaginary part of signal s. r0 = tile, r1 = signal 0's bin, r2 = BackNumbers' answer,
     # r3 = record: 0 bytes from a signal to the next, 4 signals, 16 at most
     # First: the first of them, where memory holds only some of the signals at a time.
-    static [hashtable[]] LinesOut([string]$Name,[int]$Signals){ return [LayoutKernels]::LinesOut($Name,$Signals,0) }
-    static [hashtable[]] LinesOut([string]$Name,[int]$Signals,[int]$First){
+    # Down: many lines in one call, a tile each, bin after bin. The record then also has 4 lines, and from byte 128 an int32 a line: how many bytes behind r2 its answer lies.
+    static [hashtable[]] LinesOut([string]$Name,[int]$Signals){ return [LayoutKernels]::LinesOut($Name,$Signals,0,$false) }
+    static [hashtable[]] LinesOut([string]$Name,[int]$Signals,[int]$First){ return [LayoutKernels]::LinesOut($Name,$Signals,$First,$false) }
+    static [hashtable[]] LinesOut([string]$Name,[int]$Signals,[int]$First,[bool]$Down){
         if($Signals -lt 1 -or $First -lt 0 -or $First+$Signals -gt 16){ throw [ArgumentOutOfRangeException]::new('First') }
-        $k=[StepList]::new($Name); [LayoutKernels]::TurnConstants($k); $k.Imm(8,0x80008000L); $k.R2('vsplat',31,8); $k.I('addi',9,0,1024)
+        $k=[StepList]::new($Name); [LayoutKernels]::TurnConstants($k); $k.Load('load',13,3,0)
+        if($Down){ $k.Load('load',12,3,4); $k.I('addi',4,2,0); $k.I('addi',3,3,128); $k.Loop(1,12,'line'); $k.Load('load',10,3,0); $k.I('addi',3,3,4); $k.R3('add',2,4,10); $k.I('addi',15,1,256) }
+        $k.Imm(8,0x80008000L); $k.R2('vsplat',31,8); $k.I('addi',9,0,1024)
         foreach($v in 0..15){ $k.Load('vload',$v,$v -lt 8 ? 0 : 9,128*($v -band 7)); $k.R3('vxor',$v,$v,31) }
         [LayoutKernels]::Rounds($k)
-        $k.Load('load',10,2,0); $k.Load('load',11,2,4); $k.Load('load',12,2,8); $k.Load('load',13,3,0); $k.R2('vsplat',30,10); $k.R2('vsplat',29,12)
+        $k.Load('load',10,2,0); $k.Load('load',11,2,4); $k.Load('load',12,2,8); $k.R2('vsplat',30,10); $k.R2('vsplat',29,12)
         foreach($v in $First..($First+$Signals-1)){ $k.Align(17,$v,$v,5); $k.Shuffle(18,17,$v,6); $k.R3('vmpy-ww-h-h',20,18,30); foreach($w in 20,21){ $k.R3('vadd-w',$w,$w,29); $k.R3('vasr-w',$w,$w,11) }
             $k.Store('vstore',20,1,0); $k.Store('vstore',21,1,128); $k.R3('add',1,1,13) }
+        if($Down){ $k.I('addi',0,0,2048); $k.I('addi',1,15,0); $k.Op('endloop1') }
         $k.Op('return'); return $k.Steps.ToArray()
     }
     # 32 frames of Points samples from RealFft, windowed and added where they belong, Hop samples apart. Points and Hop are whole multiples of 32.
