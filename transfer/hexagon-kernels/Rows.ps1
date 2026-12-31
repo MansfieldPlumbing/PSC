@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Vector kernels for one row at a time: what a language model does for each token that it writes. See Kernels.ps1 for StepList.
+# Vector kernels for one row at a time: what a language model does for each token that it writes. StepList is PSC's, in its HexagonExecution faculty.
 # The matrix unit works on 32 rows at once and would do 31 empty ones here, so this is all vector unit, and a token costs mostly the reading of weights.
 #
 # Numbers of a row are int32 with one scale for the whole row, held by the caller as a float. What goes into a matrix is int8, scaled so that the

@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Norms over whole tensors: their sums, and the sums into gains and offsets that ScaleAdd or NormGlu of Kernels.ps1 apply. The sums are of whole numbers;
-# the handful of numbers that a norm has once are scalar floats. See Kernels.ps1 for StepList and the tiles. Test-Kernels.ps1 checks all of them.
+# the handful of numbers that a norm has once are scalar floats. See Kernels.ps1 for the tiles; StepList is PSC's, in its HexagonExecution faculty. Test-Kernels.ps1 checks all of them.
 class NormKernels {
     # Sums of a tensor's channels, for a mean and a variance. A step of x is 256 a + b, a signed and b not, so that no product passes 16 bits.
     # r0 = x, tiles of Blocks blocks, r1 = record, 512 bytes a block: 32 int32 each of sum x, a a, a b, b b; added to what is there. r2 = tiles, 1,000 at most: longer

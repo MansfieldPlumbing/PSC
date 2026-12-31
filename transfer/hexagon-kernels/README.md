@@ -35,12 +35,12 @@ No time for a single kernel on a phone is recorded, and neither is any run of th
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
 | How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
-| How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
-| What runs those lists on the chip, and what if a thread hangs? | [The job that runs the lists](#the-job-that-runs-the-lists) below: `StepRunner` in [Runner.ps1](Runner.ps1) |
+| How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
+| What runs those lists on the chip, and what if a thread hangs? | [The job that runs the lists](#the-job-that-runs-the-lists) below: `StepRunner` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
 | How do I run a language model, one token at a time? | [One row at a time](#one-row-at-a-time) below: `RowKernels` in [Rows.ps1](Rows.ps1) |
 | How do I use GGUF's 4-bit weights? | `PanelRows`, then `NibbleRow`; `TableRow` or `HalfRow` for the table of tokens |
-| Ternary weights with a step size for each 128, as in Prism's PTQ1_0? | [Ternary weights](#ternary-weights) below: `TernaryKernels` in [Ternary.ps1](Ternary.ps1) |
-| How do I get more vector steps into a packet? | `Weave` in [Kernels.ps1](Kernels.ps1) orders straight-line steps and hands out their registers |
+| Ternary weights with a step size for each 128, as in Prism's PTQ1_0? | [Ternary weights](#ternary-weights) below: `TernaryKernels` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
+| How do I get more vector steps into a packet? | `Weave` in [PSC's HexagonExecution faculty](../../PSC.ps1) orders straight-line steps and hands out their registers |
 | A model of GPT-2's kind, with LayerNorm, offsets and heads of 64? | `PlainRowKernels` in [PlainRows.ps1](PlainRows.ps1), beside `RowKernels` |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
@@ -107,6 +107,22 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 
 Tiles of 32 rows, each made of blocks of 32 channels: 2,048 bytes a block, unsigned 16-bit with 32,768 for zero, two rows a vector. Word lane `j` is channel `j`, with the even row in its low half and the odd row in its high half. It is the order that the matrix unit reads and writes as two byte planes. The FFT has an order of its own, 32 signals side by side.
 
+## Load the kernels
+
+`StepList`, `Weave`, `ProgramPlan`, `ProgramKernels`, `StepRunner` and `TernaryKernels` are compiled, in PSC's HexagonExecution faculty. The scripts here use them as types, so the faculty has to be loaded before a script is:
+
+```powershell
+$folder='faculties'; $null=New-Item -ItemType Directory -Force $folder
+foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon','HexagonExecution'){
+    $null=& pwsh -NoProfile -File PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder      # once for each version of PSC.ps1
+    $null=[Reflection.Assembly]::LoadFrom((Resolve-Path "$folder/$faculty.dll").Path)
+}
+. transfer/hexagon-kernels/Kernels.ps1
+[VectorKernels]::Gelu('gelu').Count
+```
+
+Code written for the old files loses `Programs.ps1`, `Runner.ps1` and `Ternary.ps1` from its list of scripts, and gains the loop above. The names, their arguments and the bytes they make are the same: `Test-Kernels.ps1 -Digest` compares them.
+
 ## Run the test
 
 ```powershell
@@ -164,7 +180,7 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 
 ## Many calls as one program
 
-A model is a few hundred thousand calls of a few dozen kernels. V73 runs four vector threads, one matrix unit and copies side by side, and deciding who does what while it runs costs time and locks. [Programs.ps1](Programs.ps1) decides ahead of time.
+A model is a few hundred thousand calls of a few dozen kernels. V73 runs four vector threads, one matrix unit and copies side by side, and deciding who does what while it runs costs time and locks. [PSC's HexagonExecution faculty](../../PSC.ps1) decides ahead of time.
 
 1. Write each call as a `ProgramCall`: the unit it needs, its arguments, **the bytes it reads and writes**, and what it costs in any unit. A kernel's comment says which bytes; include its record and what it uses as scratch.
 2. `[ProgramPlan]::Create` finds which calls must keep their order, and gives each thread a list of its own. Whoever is free takes the earliest call that can start, and none further ahead than a limit that you give, so that places in VTCM aren't asked for too early.
@@ -178,7 +194,7 @@ At the end of a run all threads wait for each other, so the same lists can run a
 
 ## The job that runs the lists
 
-`StepRunner` in [Runner.ps1](Runner.ps1) is the whole job around the lists: it starts the threads, gives each its lock on the vector registers, walks the lists, copies by DMA, keeps the times and joins the
+`StepRunner` in [PSC's HexagonExecution faculty](../../PSC.ps1) is the whole job around the lists: it starts the threads, gives each its lock on the vector registers, walks the lists, copies by DMA, keeps the times and joins the
 threads again. Models bring lists, kernels and sizes, and no job code of their own.
 
 - **Phases.** A phase is a list for each thread and how many turns to go through it. How many rows a step works on is the list's matter, so one phase can carry a block of rows of a prompt through every layer
@@ -311,15 +327,14 @@ Seen while packing these kernels. Nothing here has been changed.
 
 | File | |
 |---|---|
-| [Kernels.ps1](Kernels.ps1) | `StepList`, which writes steps, and `VectorKernels` |
+| [Kernels.ps1](Kernels.ps1) | `VectorKernels`, which uses PSC's `StepList` and `Weave` |
 | [Matrix.ps1](Matrix.ps1) | `MatrixNumbers` and `MatrixKernels`: 16 by 16 bits, weights made ahead or live |
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
 | [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |
-| [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
 | [Builder.ps1](Builder.ps1) | `ProgramBuilder`: a network's layers written down as calls |
-| [Runner.ps1](Runner.ps1) | `StepRunner`: the job that runs the lists on several threads |
+| [PSC.ps1](../../PSC.ps1) | `HexagonExecution`: step construction, vector scheduling, `ProgramPlan`, `ProgramKernels`, `StepRunner` and `TernaryKernels` |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |

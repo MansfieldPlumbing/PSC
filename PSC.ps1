@@ -8830,6 +8830,463 @@ class PscDeclarationScope {
     # depends on this exact source revision and its realized CLR types.
     [Collections.Generic.Dictionary[System.Management.Automation.Language.FunctionMemberAst,type]] $FunctionOutputTypes = [Collections.Generic.Dictionary[System.Management.Automation.Language.FunctionMemberAst,type]]::new()
 }
+# Writes steps. Names of operations and fields are those of PSC's catalog.
+class StepList {
+    [Collections.Generic.List[hashtable]]$Steps=[Collections.Generic.List[hashtable]]::new()
+    [string]$Name
+    StepList([string]$name){ $this.Name=$name }
+    [void] Imm([int]$r,[long]$v){ $u=[long]($v -band 0xffffffffL); $this.Steps.Add(@{Op='lo';x=$r;i=($u -band 65535)}); $this.Steps.Add(@{Op='hi';x=$r;i=($u -shr 16)}) }
+    [void] Float([int]$r,[double]$v){ $this.Imm($r,[BitConverter]::SingleToUInt32Bits([float]$v)) }
+    [void] R3([string]$op,[int]$d,[int]$a,[int]$b){ $this.Steps.Add(@{Op=$op;d=$d;s=$a;t=$b}) }
+    [void] R2([string]$op,[int]$d,[int]$a){ $this.Steps.Add(@{Op=$op;d=$d;s=$a}) }
+    [void] I([string]$op,[int]$d,[int]$a,[long]$i){ $this.Steps.Add(@{Op=$op;d=$d;s=$a;i=$i}) }
+    [void] Shuffle([int]$d,[int]$a,[int]$b,[int]$r){ $this.Steps.Add(@{Op='vshuff';d=$d;s=$a;t=$b;r=$r}) }
+    [void] Align([int]$d,[int]$a,[int]$b,[int]$r){ $this.Steps.Add(@{Op='valign';d=$d;s=$a;t=$b;r=$r}) }
+    [void] Look([string]$op,[int]$d,[int]$a,[int]$v,[int]$x){ $this.Steps.Add(@{Op=$op;d=$d;s=$a;v=$v;x=$x}) }
+    [void] Load([string]$op,[int]$d,[int]$at,[int]$offset){ $this.Steps.Add(@{Op=$op;d=$d;s=$at;Offset=$offset}) }
+    [void] Store([string]$op,[int]$t,[int]$at,[int]$offset){ $this.Steps.Add(@{Op=$op;s=$at;t=$t;Offset=$offset}) }
+    [void] Op([string]$op){ $this.Steps.Add(@{Op=$op}) }
+    [void] Label([string]$n){ $this.Steps.Add(@{Op='label';Name="$($this.Name)_$n"}) }
+    [void] Loop([int]$n,[int]$count,[string]$to){ $this.Steps.Add(@{Op="loop$n-r";s=$count;Label="$($this.Name)_$to"}); $this.Label($to) }
+    # Counts r{r} down and goes back while it is above 0; r14 is lost.
+    [void] Until([int]$r,[string]$to){ $this.I('addi',$r,$r,-1); $this.Imm(14,0); $this.Steps.Add(@{Op='gtu';d=0;s=$r;t=14}); $this.Steps.Add(@{Op='jump-p';u=0;Label="$($this.Name)_$to"}) }
+    # Keeps r16 to r27, which belong to the caller.
+    [void] Enter(){ $this.Steps.Add(@{Op='allocframe';Bytes=48}); for([int]$k=0;$k -le 5;$k++){  $this.Store('store-d',16+2*$k,29,8*$k) } }
+    [void] Leave(){ for([int]$k=0;$k -le 5;$k++){  $this.Load('load-d',16+2*$k,29,8*$k) }; $this.Op('dealloc-return') }
+    # A complex number is two vectors, v{n} and v{n+1}.
+    [void] LoadPair([int]$d,[int]$at){ $this.Load('vload',$d,$at,0); $this.Load('vload',$d+1,$at,128) }
+    [void] StorePair([int]$at,[int]$t){ $this.Store('vstore',$t,$at,0); $this.Store('vstore',$t+1,$at,128) }
+    # v{d} = v{a} v{b}, Q31, rounded.
+    [void] Multiply([int]$d,[int]$a,[int]$b){ $this.R3('vmpye-w-uh',$d,$a,$b); $this.R3('vmpyo-acc-w-h-rnd-sat-shift',$d,$a,$b) }
+    # Complex product of v{a} and v{w} in v{d}; v{d+2}, v{d+3} are lost.
+    [void] Turn([int]$d,[int]$a,[int]$w){
+        $this.Multiply($d,$a,$w); $this.Multiply($d+2,$a+1,$w+1); $this.Multiply($d+1,$a,$w+1); $this.Multiply($d+3,$a+1,$w)
+        $this.R3('vsub-w',$d,$d,$d+2); $this.R3('vadd-w',$d+1,$d+1,$d+3)
+    }
+    # One complex constant from r{from} into every lane of v{to}, v{to+1}; r8, r9 are lost.
+    [void] Spread([int]$from,[int]$offset,[int]$to){ $this.Load('load',8,$from,$offset); $this.Load('load',9,$from,$offset+4); $this.R2('vsplat',$to,8); $this.R2('vsplat',$to+1,9) }
+    # Gains of two rows, floats in r{g}, r{g+1}, as one vector of 16-bit pairs v{v} and shifts in r{k}, r{k+1}: gain = mantissa / 2^shift. Leaves the
+    # mantissas as floats in r{g}, r{g+1} and 2^shift in r{f}, r{f+1}. r14, r15 and v{v+1} are lost.
+    [void] Gains([int]$g,[int]$k,[int]$f,[int]$v){
+        for([int]$q=0;$q -le 1;$q++){
+            $this.I('lsr-i',14,$g+$q,23); $this.Imm(15,141); $this.R3('sub',$k+$q,15,14)
+            $this.I('addi',14,$k+$q,127); $this.I('asl-i',$f+$q,14,23); $this.R3('sfmpy',$g+$q,$g+$q,$f+$q)
+            $this.R2('conv-sf2w-chop',14+$q,$g+$q); $this.R2('vsplat-h',$v+$q,14+$q)
+        }
+        $this.R3('vshuffe-h',$v,$v+1,$v)
+    }
+    # r{y} = 1 / sqrt(r{x}) by a guess and three Newton steps; r{x} becomes half of itself, r{t} is lost. half and three hold 0.5 and 1.5.
+    [void] InverseRoot([int]$y,[int]$x,[int]$t,[int]$half,[int]$three){
+        $this.R3('sfmpy',$x,$x,$half)
+        for([int]$n=0;$n -le 2;$n++){  $this.R3('sfmpy',$t,$y,$y); $this.R3('sfmpy',$t,$t,$x); $this.R3('sfsub',$t,$three,$t); $this.R3('sfmpy',$y,$y,$t) }
+    }
+}
+# Puts the steps of straight-line vector code in an order that fills packets, and gives them registers. PSC's packer keeps the registers it is given, so when many short
+# chains share few registers, how they were given out decides how many of them can overlap. Values are numbers from 100 up; New gives one, and a pair is a value and the next.
+# It goes packet by packet and takes the oldest multiplies that fit, then loads and stores, then the rest, by the packer's own rules: four steps and four pipes, two pipes for multiplies, one shift or lookup, one
+# access to memory, and a result ready one packet later, or two for a multiply, a shift or a lookup.
+enum WeaveKind { Any; Memory; Multiply; Shift }
+class WeaveStep {
+    [hashtable]$Step
+    [int[]]$Reads
+    [int]$Writes=-1
+    [bool]$Pair
+    [int]$Pipes=1
+    [WeaveKind]$Kind
+    [bool]$Done
+}
+class Weave {
+    [Collections.Generic.List[WeaveStep]]$Steps=[Collections.Generic.List[WeaveStep]]::new()
+    [int]$Next=100
+    [int]$Packets
+    [int] New(){ $this.Next+=2;return $this.Next-2 }
+    # The step's fields as in StepList, with values or fixed registers.
+    [void] Add([hashtable]$step,[int]$writes,[int[]]$reads){
+        [WeaveStep]$w=[WeaveStep]::new()
+        $w.Step=$step;$w.Writes=$writes;$w.Reads=$reads
+        [string]$op=[string]$step['Op']
+        $w.Pair=($op.StartsWith('vmpy') -and $op.Contains('-ww-')) -or $op.StartsWith('vmpy-hh-')
+        if($op -ceq 'vload' -or $op -ceq 'vstore'){$w.Kind=[WeaveKind]::Memory}
+        elseif($op.StartsWith('vmpy') -or $op.StartsWith('vrmpy') -or $op.StartsWith('vdmpy')){
+            $w.Kind=[WeaveKind]::Multiply
+            if($op.StartsWith('vrmpy') -or $op -ceq 'vmpy-h-rnd-sat'){$w.Pipes=1}else{$w.Pipes=2}
+        }
+        elseif($op.StartsWith('vasl') -or $op.StartsWith('vasr') -or $op.StartsWith('vlsr') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke')){$w.Kind=[WeaveKind]::Shift}
+        else{$w.Kind=[WeaveKind]::Any}
+        $this.Steps.Add($w)
+    }
+    [int] Load([int]$at,[int]$offset){[int]$d=$this.New();$this.Add(@{Op='vload';d=$d;s=$at;Offset=$offset},$d,[int[]]::new(0));return $d}
+    [void] Store([int]$t,[int]$at,[int]$offset){$this.Add(@{Op='vstore';t=$t;s=$at;Offset=$offset},-1,[int[]]@($t))}
+    [int] R3([string]$op,[int]$a,[int]$b){[int]$d=$this.New();$this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,[int[]]@($a,$b));return $d}
+    # The second operand is a scalar register.
+    [int] By([string]$op,[int]$a,[int]$r){[int]$d=$this.New();$this.Add(@{Op=$op;d=$d;s=$a;t=$r},$d,[int[]]@($a));return $d}
+    [int] Look([int]$a,[int]$table,[int]$r){[int]$d=$this.New();$this.Add(@{Op='vlut32';d=$d;s=$a;v=$table;x=$r},$d,[int[]]@($a,$table));return $d}
+    # Adds to value d in place.
+    [void] More([string]$op,[int]$d,[int]$a,[int]$b){$this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,[int[]]@($d,$a,$b))}
+    static [bool] Has([int[]]$values,[int]$value){
+        for([int]$i=0;$i -lt $values.Length;$i++){if($values[$i] -eq $value){return $true}}
+        return $false
+    }
+    # Writes the steps to k, with registers from the free ones.
+    [void] Into([StepList]$k,[int[]]$free){
+        [int]$n=$this.Steps.Count
+        [bool[]]$open=[bool[]]::new(32)
+        for([int]$i=0;$i -lt $free.Length;$i++){$open[$free[$i]]=$true}
+        [int]$size=$this.Next+2
+        [int[]]$place=[int[]]::new($size)
+        [int[]]$ready=[int[]]::new($size)
+        [int[]]$left=[int[]]::new($size)
+        [bool[]]$wide=[bool[]]::new($size)
+        for([int]$i=0;$i -lt $size;$i++){$place[$i]=-1}
+        for([int]$i=0;$i -lt $n;$i++){
+            [WeaveStep]$w=$this.Steps.get_Item($i)
+            for([int]$j=0;$j -lt $w.Reads.Length;$j++){
+                [int]$r=$w.Reads[$j]
+                if($r -ge 100){[int]$v=$r -band -2;$left[$v]++}
+            }
+            if($w.Writes -ge 100){$wide[$w.Writes]=$wide[$w.Writes] -or $w.Pair}
+        }
+        [int]$done=0;[int]$packet=0;[int]$first=0;[int]$still=0
+        while($done -lt $n){
+            [int]$have=0;[int]$pipes=0;[int]$products=0
+            [bool]$shift=$false;[bool]$memory=$false
+            [bool[]]$new=[bool[]]::new($size)
+            for([int]$turn=0;$turn -lt 3;$turn++){
+                for([int]$i=$first;$i -lt $n -and $have -lt 4;$i++){
+                    [WeaveStep]$w=$this.Steps.get_Item($i)
+                    if($w.Done){if($i -eq $first){$first++};continue}
+                    if($turn -eq 0 -and $w.Kind -ne [WeaveKind]::Multiply){continue}
+                    if($turn -eq 1 -and $w.Kind -ne [WeaveKind]::Memory){continue}
+                    [bool]$fits=$pipes+$w.Pipes -le 4
+                    if($w.Kind -eq [WeaveKind]::Memory){$fits=$fits -and !$memory}
+                    elseif($w.Kind -eq [WeaveKind]::Shift){$fits=$fits -and !$shift}
+                    elseif($w.Kind -eq [WeaveKind]::Multiply){$fits=$fits -and $products+$w.Pipes -le 2}
+                    if($turn -eq 1 -and $w.Writes -ge 100){
+                        [int]$spare=0
+                        for([int]$r=0;$r -lt 32;$r++){if($open[$r]){$spare++}}
+                        $fits=$fits -and $spare -gt 3
+                    }
+                    if($fits){
+                        for([int]$j=0;$j -lt $w.Reads.Length;$j++){
+                            [int]$r=$w.Reads[$j]
+                            if($r -lt 100){continue}
+                            [int]$v=$r -band -2
+                            if($place[$v] -lt 0 -or $new[$v]){$fits=$false;break}
+                            [int]$wait=1
+                            if(($w.Kind -eq [WeaveKind]::Multiply -or $w.Kind -eq [WeaveKind]::Shift) -and $r -ne $w.Writes){$wait=2}
+                            if($ready[$v]+$wait -gt $packet){$fits=$false;break}
+                        }
+                    }
+                    if($fits -and $w.Writes -ge 100 -and [Weave]::Has($w.Reads,$w.Writes)){
+                        for([int]$e=$first;$e -lt $i;$e++){
+                            [WeaveStep]$previous=$this.Steps.get_Item($e)
+                            if(!$previous.Done -and $previous.Writes -eq $w.Writes){$fits=$false;break}
+                        }
+                    } elseif($fits -and $w.Reads.Length -gt 0){
+                        for([int]$e=$first;$e -lt $i;$e++){
+                            [WeaveStep]$previous=$this.Steps.get_Item($e)
+                            if(!$previous.Done -and $previous.Writes -ge 100 -and ([Weave]::Has($w.Reads,$previous.Writes) -or [Weave]::Has($w.Reads,($previous.Writes+1)))){$fits=$false;break}
+                        }
+                    }
+                    if(!$fits){continue}
+                    [Collections.Generic.List[int]]$keys=[Collections.Generic.List[int]]::new()
+                    [int[]]$gone=[int[]]::new($size)
+                    for([int]$j=0;$j -lt $w.Reads.Length;$j++){
+                        [int]$r=$w.Reads[$j]
+                        if($r -ge 100){[int]$v=$r -band -2;if($gone[$v] -eq 0){$keys.Add($v)};$gone[$v]++}
+                    }
+                    [Collections.Generic.List[int]]$freed=[Collections.Generic.List[int]]::new()
+                    for([int]$j=0;$j -lt $keys.Count;$j++){
+                        [int]$v=$keys.get_Item($j)
+                        if($left[$v] -eq $gone[$v] -and $v -ne $w.Writes){
+                            $freed.Add($v);$open[$place[$v]]=$true
+                            if($wide[$v]){$open[$place[$v]+1]=$true}
+                        }
+                    }
+                    if($w.Writes -ge 100 -and $place[$w.Writes] -lt 0){
+                        [int]$found=-1
+                        if($wide[$w.Writes]){
+                            for([int]$r=0;$r -lt 32;$r+=2){if($open[$r] -and $open[$r+1]){$found=$r;break}}
+                        } else {
+                            for([int]$r=0;$r -lt 32;$r++){if($open[$r] -and !$open[$r -bxor 1]){$found=$r;break}}
+                            if($found -lt 0){for([int]$r=0;$r -lt 32;$r++){if($open[$r]){$found=$r;break}}}
+                        }
+                        if($found -lt 0){
+                            for([int]$j=0;$j -lt $freed.Count;$j++){
+                                [int]$v=$freed.get_Item($j);$open[$place[$v]]=$false
+                                if($wide[$v]){$open[$place[$v]+1]=$false}
+                            }
+                            continue
+                        }
+                        $place[$w.Writes]=$found;$open[$found]=$false
+                        if($wide[$w.Writes]){$open[$found+1]=$false}
+                        $new[$w.Writes]=$true
+                    }
+                    for([int]$j=0;$j -lt $keys.Count;$j++){[int]$v=$keys.get_Item($j);$left[$v]-=$gone[$v]}
+                    if($w.Writes -ge 100){
+                        $ready[$w.Writes]=$packet
+                        if(!$left[$w.Writes]){throw 'A value that nothing reads.'}
+                    }
+                    [string[]]$fields=[string[]]@('d','s','t','v')
+                    for([int]$j=0;$j -lt $fields.Length;$j++){
+                        [string]$field=$fields[$j]
+                        if(!$w.Step.ContainsKey($field) -or ($field -ceq 's' -and $w.Kind -eq [WeaveKind]::Memory)){continue}
+                        [int]$v=[int]$w.Step[$field]
+                        if($v -ge 100){$w.Step[$field]=$place[$v -band -2]+($v -band 1)}
+                    }
+                    $k.Steps.Add($w.Step);$w.Done=$true;$done++;$have++;$pipes+=$w.Pipes
+                    if($w.Kind -eq [WeaveKind]::Memory){$memory=$true}
+                    elseif($w.Kind -eq [WeaveKind]::Shift){$shift=$true}
+                    elseif($w.Kind -eq [WeaveKind]::Multiply){$products+=$w.Pipes}
+                }
+            }
+            if($have){$still=0} else {$still++;if($still -gt 4){throw 'Steps remain and there are no registers for them.'}}
+            $packet++
+        }
+        $this.Packets=$packet
+    }
+}
+# Vector kernels for ternary weights with a step size for each 128 inputs, as in Prism's PTQ1_0.
+#
+# In memory a block of 128 weights is 28 bytes: 26 with five weights each, and a step. The matrix unit takes 2 bits a weight, so it is 32 there. The weights
+# are unpacked on their way through fast memory, once for each block of tokens, and main memory only has to give 7 bits for each 8.
+#
+# A panel is 32 outputs by 256 inputs in 14 vectors: 13 of packed weights, then 64 steps of 16 bits, 2 o + b for output o and block b of 128 inputs.
+# A byte holds the digits a b c d e, each 0, 1 or 2 for the weights -1, 0 and 1: ceil(256 (81 a + 27 b + 9 c + 3 d + e) / 243), the code of PTQ1_0. So 27 times it has
+# a b c above its low 8 bits, and 9 times what stays has d e. Which weight a digit is was chosen to need the fewest steps here; Place says it.
+class TernaryKernels {
+    # Where digit g of vector n goes: 4 v + j, for 2-bit field j of all bytes of output vector v. -1 for the one digit of 65 that is left over (it is 1, so that the byte is legal).
+    static [int] Place([int]$n,[int]$g){
+        if($g -lt 3){if($n -gt 2){return 4*($n-3)+$g};return 4*(3*$n+$g)+3}
+        if($n -eq 12){if($g -eq 3){return 39};return -1}
+        return 4*(10+($n -shr 1))+2*($n -band 1)+$g-3
+    }
+    # The weight of field j in byte p of output vector v (0 to 15): block 8 (0 or 1), output o, input i of its 128. As the matrix unit reads 2-bit weights.
+    static [int[]] Weight([int]$v,[int]$p,[int]$j){
+        return [int[]]@(($v -shr 3),($p -shr 2),(16*($v -band 7)+($p -band 3)+4*$j))
+    }
+    # Tables for the lookups: seven vectors. a b c in fields 0 to 2; a, b or c alone in field 3; d e in fields 0 and 1, or 2 and 3; d alone in field 3.
+    static [byte[]] Tables(){
+        [byte[]]$all=[byte[]]::new(896)
+        [int[]]$code=[int[]]@(3,0,1)
+        for([int]$ai=0;$ai -lt 3;$ai++){
+            for([int]$bi=0;$bi -lt 3;$bi++){
+                for([int]$ci=0;$ci -lt 3;$ci++){
+                    [int]$x=9*$ai+3*$bi+$ci
+                    [int]$a=$code[$ai];[int]$b=$code[$bi];[int]$c=$code[$ci]
+                    $all[2*$x]=[byte]($a+4*$b+16*$c)
+                    $all[128+2*$x]=[byte](64*$a)
+                    $all[256+2*$x]=[byte](64*$b)
+                    $all[384+2*$x]=[byte](64*$c)
+                }
+            }
+        }
+        for([int]$di=0;$di -lt 3;$di++){
+            for([int]$ei=0;$ei -lt 3;$ei++){
+                [int]$x=3*$di+$ei;[int]$d=$code[$di];[int]$e=$code[$ei]
+                $all[512+2*$x]=[byte]($d+4*$e)
+                $all[640+2*$x]=[byte](16*$d+64*$e)
+                $all[768+2*$x]=[byte](64*$d)
+            }
+        }
+        return $all
+    }
+    # Packed weights to the matrix unit's 2 bits (weight.c: 0, 1, -2, -1).
+    # r0 = panels, 1,792 bytes each   r1 = 2-bit weights, 2,048 bytes a panel: 1,024 for each block of 128 inputs   r2 = panels   r3 = steps, 128 bytes a panel   r4 = Tables
+    static [hashtable[]] Unpack([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        for([int]$n=0;$n -lt 7;$n++){$k.Load('vload',25+$n,4,128*$n)}
+        $k.Imm(5,0x1B1B1B1BL);$k.Imm(6,0x09090909L);$k.Imm(7,0)
+        $k.I('addi',8,0,896);$k.I('addi',9,1,1024);$k.Loop(0,2,'panel')
+        [Weave]$w=[Weave]::new()
+        [int]$three=0;[int]$single=0
+        [int[]]$half=[int[]]::new(6)
+        for([int]$i=0;$i -lt 6;$i++){$half[$i]=-1}
+        [int[]]$order=[int[]]@(0,3,4,5,1,6,7,8,2,9,10,11,12)
+        for([int]$i=0;$i -lt $order.Length;$i++){
+            [int]$n=$order[$i]
+            [int]$base=0
+            if($n -ge 7){$base=8}
+            [int]$x=$w.By('vmpy-hh-ub-ub',$w.Load($base,128*($n%7)),5)
+            [int]$abc=$w.R3('vshuffo-b',$x+1,$x)
+            [int]$y=$w.By('vmpy-hh-ub-ub',$w.R3('vshuffe-b',$x+1,$x),6)
+            [int]$de=$w.R3('vshuffo-b',$y+1,$y)
+            if($n -lt 3){$three=$abc;$single=0}
+            else {
+                [int]$out=$n-3;[int]$fourth=0
+                if($n -lt 12){$fourth=$w.Look($three,26+$single,7)}
+                else{$fourth=$w.Look($de,31,7)}
+                $single++
+                [int]$outBase=1;if($out -ge 8){$outBase=9}
+                $w.Store($w.R3('vor',$w.Look($abc,25,7),$fourth),$outBase,128*($out%8))
+            }
+            if($n -lt 12){
+                [int]$pair=$n -shr 1
+                [int]$two=$w.Look($de,29+($n -band 1),7)
+                if($half[$pair] -ge 0){$w.Store($w.R3('vor',$half[$pair],$two),9,128*(2+$pair))}
+                else{$half[$pair]=$two}
+            }
+        }
+        $w.Store($w.Load(8,768),3,0)
+        [int[]]$free=[int[]]::new(25)
+        for([int]$i=0;$i -lt 25;$i++){$free[$i]=$i}
+        $w.Into($k,$free)
+        $k.I('addi',3,3,128)
+        $k.I('addi',0,0,1792);$k.I('addi',8,8,1792)
+        $k.I('addi',1,1,2048);$k.I('addi',9,9,2048)
+        $k.Op('endloop0');$k.Op('return')
+        return $k.Steps.ToArray()
+    }
+    # The steps of a panel, 2 o + b, as two vectors: the first block's twice each, then the second's.
+    # r0 = steps, 128 bytes a panel   r1 = twice as many   r2 = panels
+    static [hashtable[]] TwinSteps([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        $k.Loop(0,2,'panel');$k.Load('vload',0,0,0)
+        $k.R3('vshuffe-h',1,0,0);$k.R3('vshuffo-h',2,0,0)
+        $k.StorePair(1,1);$k.I('addi',0,0,128);$k.I('addi',1,1,256)
+        $k.Op('endloop0');$k.Op('return')
+        return $k.Steps.ToArray()
+    }
+    # Sums of blocks times their steps:  y[row, o] += sum over blocks b of  step[b, o] p[b, row, o]     64 rows, 32 outputs, int32 that wraps around
+    # The matrix unit leaves p in two tiles of bytes, low and high, as :after.ub writes 64 rows: byte 128 (row / 4) + 4 o + row % 4. |p| is at most 128 times 255, so it fits 16 bits.
+    # r0 = low tiles, 2,048 bytes a block   r1 = high tiles   r2 = steps from TwinSteps   r3 = y, 128 bytes a row   r4 = groups of four blocks
+    static [hashtable[]] AddSteps([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        $k.Enter();$k.Imm(5,4);$k.Loop(1,5,'rows')
+        $k.I('addi',6,0,0);$k.I('addi',7,1,0);$k.I('addi',8,2,0)
+        for([int]$n=1;$n -lt 4;$n++){$k.I('addi',8+$n,3,512*$n)}
+        [int[]]$order=[int[]]@(0,2,1,3)
+        for([int]$v=0;$v -lt 4;$v++){
+            [int]$base=3;if($v -gt 0){$base=8+$v}
+            for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',4*$v+$order[$q],$base,128*$q)}
+        }
+        $k.Loop(0,4,'blocks')
+        for([int]$n=1;$n -lt 4;$n++){$k.I('addi',11+$n,6,2048*$n);$k.I('addi',14+$n,7,2048*$n)}
+        [Weave]$w=[Weave]::new()
+        for([int]$b=0;$b -lt 4;$b++){
+            [int]$s=$w.Load(8,128*$b)
+            [int]$loBase=6;[int]$hiBase=7
+            if($b -gt 0){$loBase=11+$b;$hiBase=14+$b}
+            for([int]$v=0;$v -lt 4;$v++){
+                [int]$l=$w.Load($loBase,128*$v);[int]$h=$w.Load($hiBase,128*$v)
+                $w.More('vmpy-acc-ww-h-h',4*$v,$w.R3('vshuffe-b',$h,$l),$s)
+                $w.More('vmpy-acc-ww-h-h',4*$v+2,$w.R3('vshuffo-b',$h,$l),$s)
+            }
+        }
+        [int[]]$free=[int[]]::new(16)
+        for([int]$i=0;$i -lt 16;$i++){$free[$i]=16+$i}
+        $w.Into($k,$free)
+        $k.I('addi',6,6,8192);$k.I('addi',7,7,8192)
+        $k.I('addi',8,8,512);$k.Op('endloop0')
+        for([int]$v=0;$v -lt 4;$v++){
+            [int]$base=3;if($v -gt 0){$base=8+$v}
+            for([int]$q=0;$q -lt 4;$q++){$k.Store('vstore',4*$v+$order[$q],$base,128*$q)}
+        }
+        $k.I('addi',3,3,2048);$k.I('addi',0,0,512);$k.I('addi',1,1,512)
+        $k.Op('endloop1');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    static [int[]] Turn([Weave]$w,[int[]]$x){
+        [int[]]$y=[int[]]$x.Clone()
+        for([int]$h=1;$h -lt $y.Length;$h=$h*2){
+            for([int]$n=0;$n -lt $y.Length;$n++){
+                if($n -band $h){continue}
+                [int]$a=$y[$n];[int]$b=$y[$n+$h]
+                $y[$n]=$w.R3('vadd-w',$a,$b);$y[$n+$h]=$w.R3('vsub-w',$a,$b)
+            }
+        }
+        return $y
+    }
+    # Walsh-Hadamard transform of 1,024 channels, in place and exact:  y[c] = sum over d of (-1)^(ones in c and d) x[d]
+    # Channels are 128 bytes apart, 32 rows of int32 side by side; more rows are more calls. Sums grow by at most 10 bits. In the model it is divided by 32, which belongs to the scale.
+    # r0 = the 1,024 vectors. First sixteens of neighbors, then eights 16 and 128 channels apart.
+    static [hashtable[]] Hadamard([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        $k.Enter();$k.Imm(5,64);$k.I('addi',6,0,1024);$k.Loop(0,5,'near')
+        [Weave]$w=[Weave]::new()
+        [int[]]$x=[int[]]::new(16)
+        for([int]$n=0;$n -lt 16;$n++){$x[$n]=$w.Load(6,128*($n-8))}
+        $x=[TernaryKernels]::Turn($w,$x)
+        for([int]$n=0;$n -lt 16;$n++){$w.Store($x[$n],6,128*($n-8))}
+        [int[]]$free=[int[]]::new(32)
+        for([int]$n=0;$n -lt 32;$n++){$free[$n]=$n}
+        $w.Into($k,$free);$k.I('addi',6,6,2048);$k.Op('endloop0')
+        [int[]]$fars=[int[]]@(16,128)
+        for([int]$f=0;$f -lt 2;$f++){
+            [int]$far=$fars[$f];[int]$sets=1;if($far -eq 16){$sets=8}
+            $k.Imm(5,$sets);$k.Loop(1,5,"set$far")
+            for([int]$n=0;$n -lt 8;$n++){
+                if($n -lt 2){$k.I('addi',6+$n,0,128*$far*$n)}
+                else{$k.Imm(4,128*$far*$n);$k.R3('add',6+$n,0,4)}
+            }
+            $k.Imm(5,($far -shr 2));$k.Loop(0,5,"far$far")
+            $w=[Weave]::new()
+            for([int]$c=0;$c -lt 4;$c++){
+                $x=[int[]]::new(8)
+                for([int]$n=0;$n -lt 8;$n++){$x[$n]=$w.Load(6+$n,128*$c)}
+                $x=[TernaryKernels]::Turn($w,$x)
+                for([int]$n=0;$n -lt 8;$n++){$w.Store($x[$n],6+$n,128*$c)}
+            }
+            $w.Into($k,$free)
+            for([int]$n=0;$n -lt 8;$n++){$k.I('addi',6+$n,6+$n,512)}
+            $k.Op('endloop0')
+            if($sets -gt 1){$k.I('addi',0,0,16384)}else{$k.Imm(4,0)}
+            $k.Op('endloop1')
+            if($sets -gt 1){$k.Imm(4,-16384*$sets);$k.R3('add',0,0,4)}
+        }
+        $k.Leave()
+        return $k.Steps.ToArray()
+    }
+}
+class ProgramKernels {
+    # Goes through a thread's list. The thread itself, its stack and its right to the vector or matrix unit are the caller's.
+    # r0 = the thread's record: 0 its list, 4 entries, 8 where the memories are: eight addresses, the first one 0, 12 the place that routines are counted from, 16 how many runs,
+    #   20 what a run adds to the counts. Set every thread's 128 bytes of progress to 0 before the first run.
+    # A routine may use r0 to r15, r28 and all vectors, as any kernel here does. r20 is what earlier runs added, for Wait and Tell.
+    static [hashtable[]] Walk([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        $k.Enter();$k.I('addi',18,0,0)
+        $k.Load('load',21,18,0);$k.Load('load',23,18,4);$k.Load('load',27,18,8)
+        $k.Load('load',19,18,12);$k.Load('load',25,18,16);$k.Load('load',24,18,20);$k.Imm(20,0)
+        $k.Label('run');$k.I('addi',16,21,0);$k.I('addi',26,23,0)
+        $k.Label('entry');$k.Load('load',12,16,0);$k.Load('load',14,16,4);$k.Imm(13,7)
+        for([int]$a=0;$a -lt 6;$a++){
+            $k.Load('load',$a,16,8+4*$a)
+            if($a){$k.I('lsr-i',8,12,3*$a)}else{$k.I('addi',8,12,0)}
+            $k.R3('and',8,8,13);$k.I('asl-i',8,8,2);$k.R3('add',8,8,27)
+            $k.Load('load',9,8,0);$k.R3('add',$a,$a,9)
+        }
+        $k.I('addi',16,16,32);$k.R3('add',14,14,19);$k.Steps.Add(@{Op='callr';s=14})
+        $k.Until(26,'entry');$k.R3('add',20,20,24);$k.Until(25,'run');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # r0 = a thread's progress, r1 = how far it is now. Everything that this thread wrote is there before the count is.
+    static [hashtable[]] Tell([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        $k.R3('add',1,1,20);$k.Op('syncht');$k.Store('store',1,0,0);$k.Op('return')
+        return $k.Steps.ToArray()
+    }
+    # r0 = another thread's progress, r1 = how far it must be. Rest: what to do between two looks; it may use r0 to r7. On the chip that is a pause.
+    static [hashtable[]] Wait([string]$Name,[hashtable[]]$Rest){
+        [StepList]$k=[StepList]::new($Name)
+        $k.R3('add',9,1,20);$k.I('addi',8,0,0);$k.Label('look');$k.Load('load',2,8,0)
+        $k.R3('gtu',0,9,2);$k.Steps.Add(@{Op='jump-p';u=0;Label=$Name+'_rest'})
+        $k.Op('syncht');$k.Op('return');$k.Label('rest');$k.Steps.AddRange($Rest)
+        $k.R3('eq',0,8,8);$k.Steps.Add(@{Op='jump-p';u=0;Label=$Name+'_look'})
+        return $k.Steps.ToArray()
+    }
+    static [hashtable[]] Wait([string]$Name){
+        [hashtable[]]$rest=[hashtable[]]::new(1);$rest[0]=@{Op='pause';i=16}
+        return [ProgramKernels]::Wait($Name,$rest)
+    }
+    # r0 = to, r1 = from, r2 = vectors. For what the chip's DMA doesn't take, and for a simulator without one.
+    static [hashtable[]] CopyVectors([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        $k.Loop(0,2,'vector');$k.Load('vload',0,1,0);$k.Store('vstore',0,0,0)
+        $k.I('addi',1,1,128);$k.I('addi',0,0,128);$k.Op('endloop0');$k.Op('return')
+        return $k.Steps.ToArray()
+    }
+}
 function Get-PscFacultyDeclarations {
     param([string[]]$ContractPaths,[System.Management.Automation.Language.TypeDefinitionAst[]]$CompilerClassAsts,[hashtable]$MaterializedTypes,[type[][]]$SelectionSignatures,[type[]]$SelectionSources,[Tuple[int,int,bool,bool,type[]][]]$SelectionForms,[PscDeclarationScope]$DeclarationScope,[System.Management.Automation.Language.TypeDefinitionAst]$BindingOwner,[string]$BindingName,[type[]]$BindingArguments,[bool]$BindingStatic,[bool]$BindingConstructor,[PscDeclarationScope[]]$BindingScopes,[ScriptTypeReference]$ComparisonLeft,[ScriptTypeReference]$ComparisonRight,[ScriptTypeContract]$ReferenceContract,[string]$ReferenceName,[ScriptTypeReference[]]$ReferenceParameters,[bool]$ReferenceStatic,[bool]$ReferenceConstructor,[switch]$DependencyContractsOnly,[PscDeclarationScope[]]$RetainedDependencyScopes,[type]$PersistedBindingTarget,[PscRuntimeSelection]$RuntimeSelection,[switch]$ReuseResidentGraph,[switch]$PrepareEnumShapes,[switch]$StorageMember,[switch]$OperationProjection,[switch]$OperationMiss,[System.Management.Automation.Language.FunctionMemberAst]$ReceiverStorageMethod,[string]$ReceiverParticipant,[System.Management.Automation.Language.FunctionMemberAst]$InstanceReceiverMethod,[switch]$InstanceCallParameters,[string]$InstanceParticipantName)
 
@@ -12043,7 +12500,7 @@ class PscNativeEncoding {
         [PscNativeEncoding]::Range($s.Dst,0,15);[PscNativeEncoding]::Range($s.Src,0,15);[PscNativeEncoding]::Range($s.Reg,0,15);[PscNativeEncoding]::Range($s.Base,0,15)
         [Collections.Generic.List[byte]]$out=[Collections.Generic.List[byte]]::new()
         [string]$op=$s.Op
-        if($op -eq 'label'){return $out.ToArray()}
+        if($op -ceq 'label'){return $out.ToArray()}
         if($op -eq 'mov32' -or $op -eq 'mov64'){$out.AddRange([PscNativeEncoding]::X64Rex($op -eq 'mov64',$s.Src,$s.Dst,$false));$out.Add(0x89);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Src -band 7,$s.Dst -band 7))}
         elseif($op -eq 'movimm32'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Dst,$false));$out.Add([byte](0xB8+($s.Dst -band 7)));$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
         elseif($op -eq 'movimm64s'){$out.AddRange([PscNativeEncoding]::X64Rex($true,0,$s.Dst,$false));$out.Add(0xC7);$out.Add([PscNativeEncoding]::X64ModRm(3,0,$s.Dst -band 7));$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
@@ -20173,6 +20630,525 @@ class HexagonProgram {
         return $found.ToArray()
     }
 }
+
+# Many calls as one program: which call must wait for which, who runs what, and the code that goes through the lists on the chip.
+#
+# The matrix unit takes one thread, copies between VTCM and ordinary memory another, and vector kernels as many as the chip has vector contexts, four on V73. A plan is
+# made ahead of time: each thread has a list of its own, and waits only where it needs what another thread makes. On the chip nothing is decided, and no lock is taken.
+enum ProgramUnit { Matrix; Copy; Vector }
+# Some bytes of one of the program's memories, which are numbered from 1.
+class ProgramSpan {
+    [int]$Memory; [long]$At; [long]$Bytes
+    ProgramSpan([int]$memory,[long]$at,[long]$bytes){ if($memory -lt 1 -or $memory -gt 6 -or $at -lt 0 -or $bytes -lt 1){ throw [ArgumentOutOfRangeException]::new('memory') }; $this.Memory=$memory; $this.At=$at; $this.Bytes=$bytes }
+}
+# One call of a routine. Values holds up to six arguments, r0 up; Memories says for each which memory it is an offset into, or 0 for a plain number.
+class ProgramCall {
+    [ProgramUnit]$Unit; [long]$Routine; [int[]]$Memories; [long[]]$Values; [ProgramSpan[]]$Reads; [ProgramSpan[]]$Writes; [double]$Cost
+    # routine: how far its first instruction is from the place that the threads' records name; cost: in any unit, the same one for all calls
+    ProgramCall([ProgramUnit]$unit,[long]$routine,[int[]]$memories,[long[]]$values,[ProgramSpan[]]$reads,[ProgramSpan[]]$writes,[double]$cost){
+        if($memories.Length -ne $values.Length -or $values.Length -gt 6){ throw [ArgumentException]::new('A call has up to six arguments, each with its memory.') }
+        foreach($m in $memories){ if($m -lt 0 -or $m -gt 7){ throw [ArgumentOutOfRangeException]::new('memories') } }
+        $this.Unit=$unit; $this.Routine=$routine; $this.Memories=$memories; $this.Values=$values; $this.Reads=$reads; $this.Writes=$writes; $this.Cost=$cost
+    }
+}
+# An entry of a thread's list. Call: which call, and Count, its place in the order of starts. Wait: until thread Of has said Count. Tell: thread Of, which is this one, says Count.
+enum ProgramEntryKind { Call; Wait; Tell }
+class ProgramEntry {
+    [ProgramEntryKind]$Kind; [int]$Of; [int]$Count
+    ProgramEntry([ProgramEntryKind]$kind,[int]$of,[int]$count){ $this.Kind=$kind; $this.Of=$of; $this.Count=$count }
+}
+class ProgramPlan {
+    [ProgramCall[]]$Calls
+    [int[][]]$Before                                                     # for each call the earlier ones that it waits for
+    [int[]]$Thread                                                       # who runs it: 0 the matrix unit's thread, then the vector threads, then the copies
+    [double[]]$Start; [double[]]$End                                     # when, by the costs
+    [Collections.Generic.List[ProgramEntry][]]$Lists
+    [int]$Waits
+    [int]$Turn                                                           # what a further run of the same lists adds to every count
+    static [int]$Progress=7                                              # the memory where threads say how far they are: 128 bytes each
+
+    # Two calls keep their order if one writes what the other reads or writes. Bytes are watched 128 at a time.
+    static [int[][]] Order([ProgramCall[]]$calls){
+        $wrote=[Collections.Generic.Dictionary[long,int]]::new(); $read=[Collections.Generic.Dictionary[long,Collections.Generic.List[int]]]::new(); $all=[int[][]]::new($calls.Length)
+        for([int]$i=0;$i -lt $calls.Length;$i++){
+            $need=[Collections.Generic.SortedSet[int]]::new(); [int]$last=-1; [Collections.Generic.List[int]]$readers=$null
+            foreach($s in $calls[$i].Reads){ [long]$base=[long]$s.Memory -shl 48; for([long]$c=($s.At -shr 7);$c -le (($s.At+$s.Bytes-1) -shr 7);$c++){
+                if($wrote.TryGetValue($base+$c,[ref]$last)){ $null=$need.Add($last) }
+                if(!$read.TryGetValue($base+$c,[ref]$readers)){ $readers=[Collections.Generic.List[int]]::new(); $read[$base+$c]=$readers }; $readers.Add($i) } }
+            foreach($s in $calls[$i].Writes){ [long]$base=[long]$s.Memory -shl 48; for([long]$c=($s.At -shr 7);$c -le (($s.At+$s.Bytes-1) -shr 7);$c++){
+                if($wrote.TryGetValue($base+$c,[ref]$last)){ $null=$need.Add($last) }
+                if($read.TryGetValue($base+$c,[ref]$readers)){ $need.UnionWith($readers); $readers.Clear() }; $wrote[$base+$c]=$i } }
+            $null=$need.Remove($i); [int[]]$orderedNeed=[int[]]::new($need.Count); $need.CopyTo($orderedNeed); $all[$i]=$orderedNeed
+        }
+        return $all
+    }
+
+    # Whoever is free takes the earliest call that can start, and none further than look calls past the first one that isn't done, so that fast memory isn't asked for early.
+    static [ProgramPlan] Create([ProgramCall[]]$calls,[int]$vectors,[int]$look){
+        if($vectors -lt 1 -or $look -lt 1){ throw [ArgumentOutOfRangeException]::new('vectors') }
+        $p=[ProgramPlan]::new(); $p.Calls=$calls; $p.Before=[ProgramPlan]::Order($calls); [int]$n=$calls.Length; [int]$threads=$vectors+2; $p.Turn=$n+1
+        $p.Thread=[int[]]::new($n); $p.Start=[double[]]::new($n); $p.End=[double[]]::new($n); $left=[int[]]::new($n); $after=[Collections.Generic.List[int][]]::new($n); $done=[bool[]]::new($n)
+        for([int]$i=0;$i -lt $n;$i++){ $after[$i]=[Collections.Generic.List[int]]::new(); $left[$i]=$p.Before[$i].Length; foreach($j in $p.Before[$i]){ $after[$j].Add($i) } }
+        $ready=[Collections.Generic.PriorityQueue[int,int][]]@(for([int]$u=0;$u -le 2;$u++){  ,[Collections.Generic.PriorityQueue[int,int]]::new() }); $busy=[Collections.Generic.PriorityQueue[int,double]]::new()
+        $idle=[Collections.Generic.Stack[int][]]@(for([int]$u=0;$u -le 2;$u++){  ,[Collections.Generic.Stack[int]]::new() }); $idle[0].Push(0); $idle[1].Push($threads-1); for([int]$t=$vectors;$t -ge 1;$t--){ $idle[2].Push($t) }
+        for([int]$i=0;$i -lt $n;$i++){ if(!$left[$i]){ $ready[[int]$calls[$i].Unit].Enqueue($i,$i) } }
+        $rank=[int[]]::new($n); $order=[Collections.Generic.List[int]]::new(); [double]$now=0; [int]$low=0
+        while($true){
+            for([int]$u=0;$u -le 2;$u++){  while($idle[$u].Count -and $ready[$u].Count -and $ready[$u].Peek() -lt $low+$look){
+                [int]$i=$ready[$u].Dequeue(); $p.Thread[$i]=$idle[$u].Pop(); $p.Start[$i]=$now; $p.End[$i]=$now+$calls[$i].Cost; $order.Add($i); $rank[$i]=$order.Count; $busy.Enqueue($i,$p.End[$i]) } }
+            if(!$busy.Count){ break }
+            [int]$i=$busy.Dequeue(); $now=$p.End[$i]; $done[$i]=$true; $idle[[int]$calls[$i].Unit].Push($p.Thread[$i]); while($low -lt $n -and $done[$low]){ $low++ }
+            foreach($j in $after[$i]){ if(!(--$left[$j])){ $ready[[int]$calls[$j].Unit].Enqueue($j,$j) } }
+        }
+        # The lists. A thread that waited for another one's count knows everything that one did before it, and does not ask again.
+        $first=[Collections.Generic.List[ProgramEntry][]]::new($threads); $p.Lists=[Collections.Generic.List[ProgramEntry][]]::new($threads); $know=[int[]]::new($threads*$threads); $asked=[Collections.Generic.HashSet[int]]::new()
+        for([int]$t=0;$t -lt $threads;$t++){ $first[$t]=[Collections.Generic.List[ProgramEntry]]::new(); $p.Lists[$t]=[Collections.Generic.List[ProgramEntry]]::new() }
+        foreach($i in $order){ [int]$t=$p.Thread[$i]; $want=[int[]]::new($threads)
+            foreach($j in $p.Before[$i]){ [int]$of=$p.Thread[$j]; if($of -ne $t){ $want[$of]=[Math]::Max($want[$of],$rank[$j]) } }
+            for([int]$of=0;$of -lt $threads;$of++){ if($want[$of] -gt $know[$t*$threads+$of]){ $know[$t*$threads+$of]=$want[$of]; $null=$asked.Add($want[$of]); $first[$t].Add([ProgramEntry]::new([ProgramEntryKind]::Wait,$of,$want[$of])); $p.Waits++ } }
+            $first[$t].Add([ProgramEntry]::new([ProgramEntryKind]::Call,$i,$rank[$i])) }
+        for([int]$t=0;$t -lt $threads;$t++){
+            foreach($e in $first[$t]){ $p.Lists[$t].Add($e); if($e.Kind -eq [ProgramEntryKind]::Call -and $asked.Contains($e.Count)){ $p.Lists[$t].Add([ProgramEntry]::new([ProgramEntryKind]::Tell,$t,$e.Count)) } }
+            # At the end all wait for all, so that the lists can start again.
+            $p.Lists[$t].Add([ProgramEntry]::new([ProgramEntryKind]::Tell,$t,$p.Turn)); for([int]$of=0;$of -lt $threads;$of++){ if($of -ne $t){ $p.Lists[$t].Add([ProgramEntry]::new([ProgramEntryKind]::Wait,$of,$p.Turn)) } } }
+        return $p
+    }
+
+    # The lists as [ProgramKernels]::Walk reads them, 32 bytes an entry: three bits an argument for its memory, the routine, six values. wait and tell: where those two routines are.
+    [byte[][]] Encode([long]$wait,[long]$tell){
+        $all=[byte[][]]::new($this.Lists.Length)
+        for([int]$t=0;$t -lt $all.Length;$t++){ $words=[uint32[]]::new(8*$this.Lists[$t].Count); [int]$at=0
+            foreach($e in $this.Lists[$t]){
+                if($e.Kind -eq [ProgramEntryKind]::Call){ $c=$this.Calls[$e.Of]; [long]$routine=$c.Routine; $memories=$c.Memories; $values=$c.Values }
+                else{ [long]$routine=$e.Kind -eq [ProgramEntryKind]::Wait ? $wait : $tell; $memories=[int[]]([ProgramPlan]::Progress,0); $values=[long[]]((128*$e.Of),$e.Count) }
+                [uint32]$which=0; for([int]$q=0;$q -lt $values.Length;$q++){ $which=$which -bor ([uint32]$memories[$q] -shl (3*$q)); $words[$at+2+$q]=[uint32]($values[$q] -band 0xFFFFFFFFL) }
+                $words[$at]=$which; $words[$at+1]=[uint32]($routine -band 0xFFFFFFFFL); $at+=8 }
+            $all[$t]=[byte[]]::new(4*$words.Length); [Buffer]::BlockCopy($words,0,$all[$t],0,$all[$t].Length) }
+        return $all
+    }
+}
+# The job that goes through lists of steps on several threads of the Hexagon chip. One copy for every model: a model brings its lists, its routines and its places.
+# Steps come from ProgramPlan or from a model's own planner. transfer/hexagon-kernels/README.md says how a job is put together; Test-Kernels.ps1 -Runner there checks it.
+#
+# A step is eight words: which memory each argument is in (three bits each), the routine, six arguments.
+#   Memories: 0 none, a plain number; 1 what is given; 2 the tensors' room outside fast memory; 3 fast memory; 4 records; 5 the job's page
+# A routine may use r0 to r15, r28 and all vectors, as any kernel here does. Four routines are the job's own:
+#   mark  r0 bytes into this turn's times: writes the clock there        tell  r0 a thread's progress, r1 how far it is now
+#   wait  r0 a thread's progress, r1 how far it must be; below 0 is an earlier turn's
+#   copy  to r0 from r1, r2 bytes; r3 times (0 is once), r4 bytes further on in the one and r5 in the other each time
+# How many rows of a tensor a step works on is the list's matter. So one list can carry a block of rows through every layer, to read a prompt, and another list a single row, to write:
+# each is a phase, with turns of its own, and the threads go from one to the next without leaving the job.
+#
+# The page: 0 and 8 start and end, 44 how it ended: 1 all of it done, 2 given up. 128 times thread + 1: how far that thread is. 1024 and on: 128 bytes about each thread (8 its
+# times, 12 done, 16 its number, 20 the page, 24 for join, 28 QuRT's number for it, 32 what QuRT said, 36 to 60 where it is or why it left, 64 what QuRT is asked for, 120 phases left, 124 this
+# one's line among the phases). 1000 and 1008 the chip's own clock before and after, 1016 the ticks when Once was through. 2048 the six
+# places, 2112 not 0 once a thread has given up, 2176 the phases. 4096 and on: each turn's times, Row bytes a thread, the last four of them the ticks spent waiting; then 4 KB for the copies'
+# descriptors, for the one thread that copies; then the threads' stacks; at Head the answer and the tensors, at Small the records. A model can keep up to Own bytes for itself between 4096 and the times.
+#
+# Every thread's list, how often they go through it, and what a time through adds to how far a thread is: at least the highest count in the lists.
+class StepPhase {
+    [long[]]$At; [int[]]$Count; [int]$Turns; [int]$Adds
+    StepPhase([long[]]$at,[int[]]$count,[int]$turns,[int]$adds){ $this.At=$at; $this.Count=$count; $this.Turns=$turns; $this.Adds=$adds }
+}
+class StepRunner : StepList {
+    static [int]$About=1024; static [int]$Places=2048; static [int]$Quit=2112; static [int]$Table=2176; static [int]$Stack=16384; static [int]$Second=19200000
+    [int]$Threads; [StepPhase[]]$Phases; [int]$Row; [int]$Ticks; [int]$Chain; [int]$Stacks; [long]$Head; [long]$Small
+    # How many of the chip's 19.2 million ticks a second a thread waits for another before all of them leave. 0: for ever.
+    [long]$Patience
+    # Linux threads in place of QuRT's, plain copies in place of the DMA, packets in place of ticks, for QEMU.
+    [bool]$Emulate
+    # The first thread drives the matrix unit, the last one copies, and those between have the vectors. Without the matrix unit the first one copies and all others have the vectors.
+    [bool]$Matrix=$true
+    # A list that the first thread goes through once, with the vectors, before the others start: where it is and how many steps.
+    [long[]]$Once
+    # A model's own routines: steps that begin at labels whole_ and the name, and the names. Own: bytes of the page that they keep to themselves; word 24 of the six places is theirs too.
+    [hashtable[]]$More=@(); [string[]]$MoreNames=@(); [int]$Own
+    [string[]]$Routines; [uint32[]]$Where; hidden [Collections.Generic.List[hashtable]]$Far=[Collections.Generic.List[hashtable]]::new()
+
+    # room: bytes from Head to the records. row: 8 for each mark and 8 more. set: Patience, Emulate, Matrix, Once, More, MoreNames, Own, where they aren't as above.
+    StepRunner([int]$threads,[StepPhase[]]$phases,[int]$row,[long]$room,[Collections.IDictionary]$set) : base('whole'){
+        foreach($rawKey in $set.Keys){ [string]$k=[string]$rawKey; if($k -cne 'Patience' -and $k -cne 'Emulate' -and $k -cne 'Matrix' -and $k -cne 'Once' -and $k -cne 'More' -and $k -cne 'MoreNames' -and $k -cne 'Own'){throw 'Unknown runner option'} }
+        if($set.Contains('Patience')){$this.Patience=[long]$set['Patience']}
+        if($set.Contains('Emulate')){$this.Emulate=[bool]$set['Emulate']}
+        if($set.Contains('Matrix')){$this.Matrix=[bool]$set['Matrix']}
+        if($set.Contains('Once')){$this.Once=[long[]]$set['Once']}
+        if($set.Contains('More')){$this.More=[hashtable[]]$set['More']}
+        if($set.Contains('MoreNames')){$this.MoreNames=[string[]]$set['MoreNames']}
+        if($set.Contains('Own')){$this.Own=[int]$set['Own']}
+        if($threads -lt 1 -or $threads -gt 6){ throw [ArgumentOutOfRangeException]::new('threads') }
+        if(!$phases.Length -or [StepRunner]::Table+112*$phases.Length -gt 4096){ throw 'The page holds the lists of 1 to 17 phases.' }
+        foreach($p in $phases){ if($p.At.Length -ne $threads -or $p.Count.Length -ne $threads -or $p.Turns -lt 1){ throw 'A phase has a list for each thread, and one turn or more.' }; for([int]$i=0;$i -lt $p.Count.Length;$i++){if($p.Count[$i] -lt 1){throw 'Each phase list must have at least one step.'}} }
+        $this.Threads=$threads; $this.Phases=$phases; $this.Row=$row; [int]$turns=0; foreach($p in $phases){ $turns+=$p.Turns }; $this.Ticks=(4096+$this.Own+127) -band -128
+        $this.Chain=($this.Ticks+$row*($threads*$turns+($this.Once ? 1 : 0))+4095) -band -4096; $this.Stacks=$this.Chain+4096; $this.Head=$this.Stacks+[StepRunner]::Stack*($threads-1); $this.Small=$this.Head+$room
+    }
+
+    # The job in a few lines of text, to keep beside its library, and back: what Explain needs later, in another session.
+
+
+
+    # ---- Small words
+    hidden [void] Set([int]$r,[int]$v){ $this.Steps.Add(@{Op='imm';d=$r;i=$v}) }
+    hidden [void] Place([int]$r,[int]$base,[long]$offset){ $this.Imm($r,$offset); $this.R3('add',$r,$base,$r) }
+    hidden [void] If([int]$p,[string]$to){ $this.Steps.Add(@{Op='jump-p';u=$p;Label="whole_$to"}) }
+    hidden [void] Jump([string]$to){ $this.R3('eq',0,0,0); $this.If(0,$to) }
+    hidden [void] Unless0([int]$r,[string]$to){ $this.Set(0,0); $this.R3('gtu',0,$r,0); $this.If(0,$to) }      # r0 is lost
+    hidden [void] Trap([int]$n){ $this.Steps.Add(@{Op='trap0';i=$n}) }
+    hidden [void] Pause([int]$n){ if($this.Emulate){ $this.Imm(6,124); $this.Trap(1) }else{ $this.Steps.Add(@{Op='pause';i=$n}) } }
+    hidden [void] Vectors([bool]$take){ $this.Set(0,$take ? 1 : 3); $this.Set(5,0); $this.Trap(0x55) }            # QuRT's lock on the vector registers
+    hidden [void] Import([string]$name){ $this.Steps.Add(@{Op='got-call';Import=$name;d=14}) }
+    hidden [void] Call([int]$r){ $this.Steps.Add(@{Op='callr';s=$r}) }
+    hidden [void] Clock([int]$r){ $this.Steps.Add(@{Op='hwticks';d=$r}) }
+    # Where a label stands, once Link knows it. r15 is lost.
+    hidden [void] Address([int]$r,[string]$to){
+        $low=@{Op='lo';x=$r;i=0}; $high=@{Op='hi';x=$r;i=0}; $pc=@{Op='add-pc';d=15;i=0}; foreach($one in $pc,$low,$high){ $this.Steps.Add($one) }; $this.R3('add',$r,$r,15); $this.Far.Add(@{Pc=$pc;Low=$low;High=$high;To="whole_$to"}) }
+    hidden [void] Keep([int]$bytes){ $this.Steps.Add(@{Op='allocframe';Bytes=$bytes}); for([int]$k=0;$k -le 5;$k++){  $this.Store('store-d',16+2*$k,29,8*$k) } }
+    hidden [void] Body(){ $this.Address(14,'body'); $this.Call(14) }
+
+    # ---- The job, from label connected_job on. Before it stands what gives r18 fast memory, r21 what is given and r23 the page; with Emulate it is called with r0, r1 and r5 as these.
+    [hashtable[]] Job(){
+        $this.Steps.Clear(); $this.Far.Clear(); [int]$n=$this.Threads; $first=$this.Phases[0]
+        $this.Steps.Add(@{Op='label';Name='connected_job'}); $this.Keep(64)
+        if($this.Emulate){ $this.I('addi',18,0,0); $this.I('addi',21,1,0); $this.I('addi',23,5,0) }
+        $this.Clock(0); $this.Store('store-d',0,23,0)        # what calls the job wants its start and end in the page's first 16 bytes, and keeps things of its own in the 112 after
+        $this.I('addi',1,23,128); $this.Imm(2,$this.Stacks/8-16); $this.Set(4,0); $this.Set(5,0); $this.Loop(0,2,'clear'); $this.Store('store-d',4,1,0); $this.I('addi',1,1,8); $this.Op('endloop0')
+        $this.Place(16,23,[StepRunner]::Places); $this.Set(0,0); $this.Store('store',0,16,0); $this.Store('store',21,16,4); $this.Place(1,23,$this.Head); $this.Store('store',1,16,8); $this.Store('store',18,16,12); $this.Place(1,23,$this.Small); $this.Store('store',1,16,16); $this.Store('store',23,16,20)
+        [int]$turns=0; foreach($p in $this.Phases){ $turns+=$p.Turns }; [int]$whoCount=$n; if($this.Once){$whoCount++}; [int[]]$who=[int[]]::new($whoCount); for([int]$w=0;$w -lt $n;$w++){$who[$w]=$w}; if($this.Once){$who[$n]=6}
+        foreach($t in $who){ [bool]$single=$t -eq 6; [int]$k=0
+            $this.Place(16,23,[StepRunner]::About+128*$t); $this.Place(1,23,$this.Ticks+$this.Row*($single ? $n*$turns : $t)); $this.Store('store',1,16,8); $this.Imm(1,$t); $this.Store('store',1,16,16); $this.Store('store',23,16,20)
+            $this.Imm(1,$single ? 1 : $this.Phases.Length); $this.Store('store',1,16,120); $this.Place(1,23,[StepRunner]::Table+16*$t*$this.Phases.Length); $this.Store('store',1,16,124); $this.I('addi',16,1,0)
+            [StepPhase[]]$active=$this.Phases; if($single){[long[]]$oneAt=[long[]]::new(1); $oneAt[0]=$this.Once[0]; [int[]]$oneCount=[int[]]::new(1); $oneCount[0]=[int]$this.Once[1]; $active=[StepPhase[]]::new(1); $active[0]=[StepPhase]::new($oneAt,$oneCount,1,0)}; foreach($p in $active){ [int]$i=$single ? 0 : $t
+                $this.Place(1,21,$p.At[$i]); $this.Store('store',1,16,$k); $k+=4; for([int]$j=0;$j -lt 3;$j++){[int]$v=$p.Count[$i]; if($j -eq 1){$v=$p.Turns}; if($j -eq 2){$v=$p.Adds}; $this.Imm(1,$v); $this.Store('store',1,16,$k); $k+=4 }; $this.I('addi',16,16,16); $k=0 } }
+        if(!$this.Emulate){ $this.Steps.Add(@{Op='upcycle';d=0}); $this.Store('store-d',0,23,1000) }; $this.Op('syncht')
+        if($this.Once){ $this.Place(0,23,[StepRunner]::About+768); $this.Body(); $this.Clock(0); $this.Store('store-d',0,23,1016); $this.Op('syncht') }
+        if($n -gt 1){
+            if(!$this.Emulate){ $this.Vectors($false) }                 # this thread leaves the vectors to the others
+            for([int]$t=1;$t -lt $n;$t++){ $this.Place(16,23,[StepRunner]::About+128*$t); [string]$entry=$this.Matrix -and $t -eq $n-1 ? 'plain' : 'vector'
+                if($this.Emulate){ $this.Imm(0,0x50F00); $this.Place(1,23,$this.Stacks+[StepRunner]::Stack*$t-256); for([int]$r=2;$r -le 5;$r++){  $this.Set($r,0) }; $this.Imm(6,220); $this.Trap(1); $this.I('addi',1,0,0); $this.Unless0(1,"made_$t"); $this.I('addi',0,16,0); $this.Address(14,$entry); $this.Call(14); $this.Label("made_$t") }
+                else{ $this.I('addi',1,16,64); $this.Imm(0,0x007F0000L); $this.Store('store',0,1,16); $this.Imm(0,0xFFFEFF00L); $this.Store('store',0,1,20); $this.Imm(0,[StepRunner]::Stack); $this.Store('store',0,1,24); $this.Place(0,23,$this.Stacks+[StepRunner]::Stack*($t-1)); $this.Store('store',0,1,28); $this.Op('syncht')
+                    $this.I('addi',0,16,28); $this.I('addi',1,16,64); $this.Address(2,$entry); $this.I('addi',3,16,0); $this.Import('qurt_thread_create'); $this.Store('store',0,16,32) } } }
+        $this.Place(0,23,[StepRunner]::About); $this.Body()
+        if($n -gt 1){
+            for([int]$t=1;$t -lt $n;$t++){ $this.Place(16,23,[StepRunner]::About+128*$t); $this.Label("join_$t"); $this.Load('load',1,16,12); $this.Unless0(1,"joined_$t"); $this.Pause(128); $this.Jump("join_$t"); $this.Label("joined_$t")
+                if(!$this.Emulate){ $this.Load('load',0,16,28); $this.I('addi',1,16,24); $this.Import('qurt_thread_join') } }
+            if(!$this.Emulate){ $this.Vectors($true) } }
+        if(!$this.Emulate){ if(!$this.Matrix){ $this.Steps.Add(@{Op='dmwait';d=0}) }; $this.Steps.Add(@{Op='upcycle';d=0}); $this.Store('store-d',0,23,1008) }
+        $this.Clock(0); $this.Store('store-d',0,23,8); if($this.Patience){ $this.Place(1,23,[StepRunner]::Quit); $this.Load('load',0,1,0); $this.I('addi',0,0,1) }else{ $this.Set(0,1) }; $this.Store('store',0,23,44); $this.Leave()
+        if($n -gt 1){ for([int]$kindAt=0;$kindAt -lt 2;$kindAt++){[string]$kind= $kindAt -eq 0 ? 'vector' : 'plain'; [bool]$lock=!$this.Emulate -and $kind -ceq 'vector'
+            $this.Label($kind); $this.Steps.Add(@{Op='allocframe';Bytes=16}); $this.I('addi',16,0,0); if($lock){ $this.Vectors($true) }
+            $this.I('addi',0,16,0); $this.Body(); if($lock){ $this.Vectors($false) }
+            $this.Op('syncht'); $this.Set(1,1); $this.Store('store',1,16,12); $this.Set(0,0); if($this.Emulate){ $this.Imm(6,93); $this.Trap(1) }else{ $this.Import('qurt_thread_exit') } } }
+        $this.Walk(); $this.Jobs(); foreach($one in $this.More){ $this.Steps.Add($one) }; return $this.Steps.ToArray()
+    }
+
+    # A thread's work. r16 next step, r17 ticks spent waiting, r18 about this thread, r19 the code, r20 what earlier turns add to how far a thread is, r21 its list, r22 where this turn's times
+    # go, r23 how many steps, r24 the copies' descriptors, r25 turns left, r26 steps left, r27 the six places.
+    hidden [void] Walk(){
+        $this.Label('body'); $this.Keep(64); $this.I('addi',18,0,0); $this.Label('here'); $this.Steps.Add(@{Op='add-pc';d=19;i=0})
+        $this.Load('load',27,18,20); $this.Place(24,27,$this.Chain); $this.I('addi',27,27,[StepRunner]::Places); $this.Load('load',22,18,8); $this.Set(20,0)
+        $this.Label('phase'); $this.Load('load',12,18,124); $this.Load('load',21,12,0); $this.Load('load',23,12,4); $this.Load('load',25,12,8)
+        $this.Label('turn'); $this.Set(17,0); $this.I('addi',16,21,0); $this.I('addi',26,23,0)
+        $this.Label('step'); if($this.Patience){ $this.Store('store',16,18,60) }; $this.Load('load',12,16,0); $this.Load('load',14,16,4); $this.Set(13,7)
+        for([int]$a=0;$a -le 5;$a++){  $this.Load('load',$a,16,8+4*$a); if($a){ $this.I('lsr-i',8,12,3*$a) }else{ $this.I('addi',8,12,0) }; $this.R3('and',8,8,13); $this.I('asl-i',8,8,2); $this.R3('add',8,8,27); $this.Load('load',9,8,0); $this.R3('add',$a,$a,9) }
+        $this.I('addi',16,16,32); $this.R3('add',14,14,19); $this.Call(14); $this.I('addi',26,26,-1); $this.Unless0(26,'step')
+        $this.Store('store',17,22,$this.Row-4); $this.Load('load',12,18,124); $this.Load('load',0,12,12); $this.R3('add',20,20,0)
+        $this.Imm(0,$this.Row*$this.Threads); $this.R3('add',22,22,0); $this.I('addi',25,25,-1); $this.Unless0(25,'turn')
+        $this.Load('load',12,18,124); $this.I('addi',12,12,16); $this.Store('store',12,18,124); $this.Load('load',1,18,120); $this.I('addi',1,1,-1); $this.Store('store',1,18,120); $this.Unless0(1,'phase')
+        if($this.Patience){ $this.Label('leave') }; $this.Leave()
+    }
+
+    # The job's own routines
+    hidden [void] Jobs(){
+        $this.Label('mark'); $this.R3('add',2,22,0); $this.Clock(0); $this.Store('store-d',0,2,0); $this.Op('return')
+        $this.Label('tell'); $this.R3('add',1,1,20); $this.Op('syncht'); $this.Store('store',1,0,0); $this.Op('return')
+        $this.Label('wait'); $this.R3('add',1,1,20); $this.Load('load',2,0,0); $this.R3('gt',0,1,2); $this.If(0,'long'); $this.Op('return')
+        $this.Label('long'); $this.I('addi',8,0,0); $this.I('addi',9,1,0); $this.Clock(10)
+        $this.Label('more'); $this.Pause(16); $this.Load('load',2,8,0); $this.R3('gt',0,9,2); $this.If(0,$this.Patience ? 'yet' : 'more'); $this.Clock(0); $this.R3('sub',0,0,10); $this.R3('add',17,17,0); $this.Op('syncht'); $this.Op('return')
+        if($this.Patience){
+            # Not there yet. A thread leaves when another has given up, or when it has waited long enough itself, and says why at 36: 1 it gave up, 2 another did. 40 its next step, 44 whom it
+            # waited for, 48 how far that one had to be, 52 how far it was, 56 turns left.
+            $this.Label('yet'); $this.Set(4,2); $this.Load('load',3,27,[StepRunner]::Quit-[StepRunner]::Places); $this.Unless0(3,'quit')
+            $this.Clock(0); $this.R3('sub',0,0,10); $this.Imm(3,$this.Patience); $this.R3('gtu',0,3,0); $this.If(0,'more'); $this.Set(4,1); $this.Store('store',4,27,[StepRunner]::Quit-[StepRunner]::Places)
+            $this.Label('quit'); $this.Store('store',4,18,36); $this.Store('store',16,18,40); $this.Store('store',8,18,44); $this.Store('store',9,18,48); $this.Store('store',2,18,52); $this.Store('store',25,18,56); $this.Jump('leave') }
+        $this.Label('copy')
+        if($this.Emulate){ $this.I('addi',6,1,0); $this.I('addi',7,0,0); $this.I('addi',9,3,0)
+            $this.Label('piece'); $this.I('addi',8,6,0); $this.I('addi',10,7,0); $this.I('lsr-i',11,2,7); $this.Loop(0,11,'one'); $this.Load('vload',0,8,0); $this.Store('vstore',0,10,0); $this.I('addi',8,8,128); $this.I('addi',10,10,128); $this.Op('endloop0')
+            $this.R3('add',6,6,4); $this.R3('add',7,7,5); $this.Set(0,1); $this.R3('gtu',0,9,0); $this.I('addi',9,9,-1); $this.If(0,'piece'); $this.Op('return'); return }
+        if($this.Threads -eq 1){ $this.Op('syncht') }
+        # The chip's DMA. A descriptor is 16 bytes: next, bytes (24 bits) with both bypass bits, from, to; the start and link sequence is llama.cpp's (ggml-hexagon/htp/dma-queue.h, ad21565).
+        # Many pieces: a descriptor each, 32 bytes apart, each linked behind the one before while the engine is already at work, so there is one wait for all.
+        $this.Set(8,1); $this.R3('gtu',0,3,8); $this.If(0,'pieces'); $this.Jump('single')
+        $this.Label('pieces'); $this.Imm(7,0x30000000L); $this.R3('or',7,2,7); $this.Set(9,0); $this.I('addi',6,24,0); $this.Describe(6,9,7,1,0); $this.Steps.Add(@{Op='release-at';s=6}); $this.Steps.Add(@{Op='dmstart';s=6})
+        $this.I('addi',3,3,-1); $this.Loop(0,3,'link'); $this.I('addi',8,6,32); $this.R3('add',1,1,4); $this.R3('add',0,0,5); $this.Describe(8,9,7,1,0)
+        $this.Steps.Add(@{Op='release-at';s=8}); $this.Steps.Add(@{Op='dmlink';s=6;t=8}); $this.I('addi',6,8,0); $this.Op('endloop0'); $this.Steps.Add(@{Op='dmwait';d=0}); $this.Op('return')
+        # One piece: two descriptors with half of it each, since one can say 16 MB at most.
+        $this.Label('single'); $this.I('addi',3,2,0); $this.I('addi',2,0,0); $this.I('addi',0,24,0); $this.I('lsr-i',4,3,1); $this.R3('sub',5,3,4); $this.Imm(7,0x30000000L); $this.Set(6,0); $this.Store('store',6,0,0)
+        $this.R3('or',6,4,7); $this.Store('store',6,0,4); $this.Store('store',1,0,8); $this.Store('store',2,0,12); $this.Set(6,0); $this.Store('store',6,0,32); $this.R3('or',6,5,7); $this.Store('store',6,0,36); $this.R3('add',6,1,4); $this.Store('store',6,0,40); $this.R3('add',6,2,4); $this.Store('store',6,0,44)
+        $this.Steps.Add(@{Op='release-at';s=0}); $this.Steps.Add(@{Op='dmstart';s=0}); $this.I('addi',6,0,32); $this.Steps.Add(@{Op='release-at';s=6}); $this.Steps.Add(@{Op='dmlink';s=0;t=6}); $this.Steps.Add(@{Op='dmwait';d=0}); $this.Op('return')
+    }
+    hidden [void] Describe([int]$at,[int]$next,[int]$size,[int]$from,[int]$to){ $this.Store('store',$next,$at,0); $this.Store('store',$size,$at,4); $this.Store('store',$from,$at,8); $this.Store('store',$to,$at,12) }
+
+    # ---- Putting it together. hexagon: PSC's Hexagon faculty; catalog: its V73. front: what Job gave, with whatever stands around it. routines: names, in the order that the lists number
+    # them; kernels: one for each of them that isn't the job's own, packed. given: the bytes with the lists in them. A list names a routine by its number; here it gets its distance from the
+    # place that r19 holds. Gives all steps and where they stand.
+        [object[]] Link([Reflection.Assembly]$hexagon,[HexagonCatalog]$catalog,[hashtable[]]$front,[string[]]$routines,[object[]]$kernels,[byte[]]$given){
+        return $this.Link($hexagon,$catalog,$front,$routines,$kernels,$given,0)
+    }
+    [object[]] Link([Reflection.Assembly]$hexagon,[HexagonCatalog]$catalog,[hashtable[]]$front,[string[]]$routines,[object[]]$kernels,[byte[]]$given,[int]$once){
+        $this.Routines=$routines
+        [Collections.Generic.List[hashtable]]$list=[Collections.Generic.List[hashtable]]::new($front)
+        [string[]]$labels=[string[]]::new($routines.Length)
+        [Collections.Generic.List[HexagonStep]]$tail=[Collections.Generic.List[HexagonStep]]::new()
+        [int]$k=0
+        for([int]$i=0;$i -lt $routines.Length;$i++){
+            [string]$name=$routines[$i]
+            [bool]$isOwned=$name -ceq 'mark' -or $name -ceq 'tell' -or $name -ceq 'wait' -or $name -ceq 'copy'
+            for([int]$j=0;$j -lt $this.MoreNames.Length;$j++){if($name -ceq $this.MoreNames[$j]){$isOwned=$true}}
+            if($isOwned){$labels[$i]='whole_'+$name}
+            else{
+                $labels[$i]='body_'+[string]$i
+                $tail.Add([HexagonStep]::FromTable($catalog,@{Op='label';Name=$labels[$i]},0))
+                if($k -ge $kernels.Length){throw 'A routine has no kernel.'}
+                $tail.AddRange([HexagonStep[]]$kernels[$k]); $k++
+            }
+        }
+        if($k -ne $kernels.Length){throw 'The number of kernels does not match the routines.'}
+        for([int]$n=0;$n -lt $this.Far.Count;$n++){
+            [hashtable]$fix=$this.Far[$n]
+            [int]$at=$list.IndexOf([hashtable]$fix['Pc'])
+            if($at -lt 0){throw 'The front is not from this job.'}
+            $list.Insert($at,@{Op='label';Name='asks_'+[string]$n})
+        }
+        [HexagonStep[]]$all=[HexagonStep[]]::new($list.Count+$tail.Count)
+        [HexagonStep[]]$first=[HexagonStep]::FromTables($catalog,[Collections.IList]$list)
+        [Array]::Copy($first,0,$all,0,$first.Length)
+        $tail.CopyTo($all,$first.Length)
+        [HexagonLayout]$code=[HexagonLayout]::Create($catalog,$all)
+        for([int]$n=0;$n -lt $this.Far.Count;$n++){
+            [hashtable]$fix=$this.Far[$n]
+            [string]$to=[string]$fix['To']
+            [long]$distance=($code.Labels.get_Item($to)-$code.Labels.get_Item('asks_'+[string]$n)) -band 4294967295L
+            [hashtable]$low=[hashtable]$fix['Low']; [hashtable]$high=[hashtable]$fix['High']
+            $low['i']=$distance -band 65535L; $high['i']=$distance -shr 16
+        }
+        $first=[HexagonStep]::FromTables($catalog,[Collections.IList]$list)
+        [Array]::Copy($first,0,$all,0,$first.Length)
+        $code=[HexagonLayout]::Create($catalog,$all)
+        [long]$here=$code.Labels.get_Item('whole_here')
+        $this.Where=[uint32[]]::new($labels.Length)
+        for([int]$i=0;$i -lt $labels.Length;$i++){
+            $this.Where[$i]=[uint32](($code.Labels.get_Item($labels[$i])-$here) -band 4294967295L)
+        }
+        for([int]$p=0;$p -lt $this.Phases.Length;$p++){
+            [StepPhase]$phase=$this.Phases[$p]
+            for([int]$t=0;$t -lt $phase.At.Length;$t++){
+                [long]$at=$phase.At[$t]
+                for([int]$i=0;$i -lt $phase.Count[$t];$i++){
+                    [long]$pos=$at+32L*$i+4
+                    [uint32]$routine=[BitConverter]::ToUInt32($given,[int]$pos)
+                    if($routine -ge $this.Where.Length){throw 'A list has an unknown routine.'}
+                    [BitConverter]::GetBytes($this.Where[$routine]).CopyTo($given,[int]$pos)
+                }
+            }
+        }
+        if($this.Once){
+            [long]$at=$this.Once[0]
+            [int]$count=[int][Math]::Max([long]$once,$this.Once[1])
+            for([int]$i=0;$i -lt $count;$i++){
+                [int]$pos=[int]($at+32L*$i+4)
+                [uint32]$routine=[BitConverter]::ToUInt32($given,$pos)
+                if($routine -ge $this.Where.Length){throw 'A list has an unknown routine.'}
+                [BitConverter]::GetBytes($this.Where[$routine]).CopyTo($given,$pos)
+            }
+        }
+        [object[]]$result=[object[]]::new(2);$result[0]=$all;$result[1]=$code;return $result
+    }
+    # once: how many steps of Once to give their distances, where jobs share one file of lists and another goes through more of them than this one.
+
+    # The same as bytes to call at their start, for QEMU. It has no clock of the phone's, so the packets that a thread has run stand in for it.
+
+
+    # ---- On the PC, with no chip: can every thread get to the end? Before Link, while the lists name routines by number. Says who would wait for whom, or nothing if all is well.
+        static [string] Csv([long[]]$values){
+        [string]$text=''
+        for([int]$i=0;$i -lt $values.Length;$i++){if($i){$text=$text+','};$text=$text+[string]$values[$i]}
+        return $text
+    }
+    static [string] Csv([int[]]$values){
+        [string]$text=''
+        for([int]$i=0;$i -lt $values.Length;$i++){if($i){$text=$text+','};$text=$text+[string]$values[$i]}
+        return $text
+    }
+    [string] Write(){
+        [string]$text='Threads='+[string]$this.Threads
+        $text=$text+[char]10+'Row='+[string]$this.Row
+        $text=$text+[char]10+'Room='+[string]($this.Small-$this.Head)
+        $text=$text+[char]10+'Patience='+[string]$this.Patience
+        $text=$text+[char]10+'Emulate='+[string]([int]$this.Emulate)
+        $text=$text+[char]10+'Matrix='+[string]([int]$this.Matrix)
+        $text=$text+[char]10+'Own='+[string]$this.Own
+        if($null -ne $this.Once -and $this.Once.Length){$text=$text+[char]10+'Once='+[StepRunner]::Csv($this.Once)}
+        for([int]$i=0;$i -lt $this.Phases.Length;$i++){
+            [StepPhase]$phase=$this.Phases[$i]
+            $text=$text+[char]10+'Phase='+[string]$phase.Turns+' '+[string]$phase.Adds+' '+[StepRunner]::Csv($phase.At)+' '+[StepRunner]::Csv($phase.Count)
+        }
+        for([int]$i=0;$i -lt $this.Where.Length;$i++){$text=$text+[char]10+'Routine='+[string]$this.Where[$i]+' '+$this.Routines[$i]}
+        return $text
+    }
+    static [long[]] Longs([string]$text){
+        [string[]]$parts=$text.Split([char]44);[long[]]$values=[long[]]::new($parts.Length)
+        for([int]$i=0;$i -lt $parts.Length;$i++){$values[$i]=[long]::Parse($parts[$i])}
+        return $values
+    }
+    static [int[]] Ints([string]$text){
+        [string[]]$parts=$text.Split([char]44);[int[]]$values=[int[]]::new($parts.Length)
+        for([int]$i=0;$i -lt $parts.Length;$i++){$values[$i]=[int]::Parse($parts[$i])}
+        return $values
+    }
+    static [StepRunner] Read([string]$text){
+        [hashtable]$one=@{}
+        [Collections.Generic.List[StepPhase]]$phaseList=[Collections.Generic.List[StepPhase]]::new()
+        [Collections.Generic.List[string]]$names=[Collections.Generic.List[string]]::new()
+        [Collections.Generic.List[uint32]]$spots=[Collections.Generic.List[uint32]]::new()
+        [string[]]$lines=$text.Split([char]10)
+        for([int]$i=0;$i -lt $lines.Length;$i++){
+            [string]$line=$lines[$i].Trim()
+            [int]$split=$line.IndexOf([char]61)
+            if($split -lt 1){continue}
+            [string]$key=$line.Substring(0,$split);[string]$value=$line.Substring($split+1)
+            if($key -ceq 'Phase'){
+                [string[]]$parts=$value.Split([char]32)
+                $phaseList.Add([StepPhase]::new([StepRunner]::Longs($parts[2]),[StepRunner]::Ints($parts[3]),[int]::Parse($parts[0]),[int]::Parse($parts[1])))
+            } elseif($key -ceq 'Routine'){
+                [int]$space=$value.IndexOf([char]32)
+                $spots.Add([uint32]::Parse($value.Substring(0,$space)))
+                $names.Add($value.Substring($space+1))
+            } elseif($key -ceq 'Once'){$one['Once']=[StepRunner]::Longs($value)}
+            else{$one[$key]=[long]::Parse($value)}
+        }
+        [StepRunner]$made=[StepRunner]::new([int]$one['Threads'],$phaseList.ToArray(),[int]$one['Row'],[long]$one['Room'],@{Patience=[long]$one['Patience'];Emulate=[bool]$one['Emulate'];Matrix=[bool]$one['Matrix'];Own=[int]$one['Own'];Once=$one['Once']})
+        $made.Routines=$names.ToArray();$made.Where=$spots.ToArray()
+        return $made
+    }
+    static [byte[]] Image([Reflection.Assembly]$hexagon,[HexagonCatalog]$catalog,[HexagonStep[]]$steps,[HexagonLayout]$code){
+        [byte[]]$image=[byte[]]::new($code.Size)
+        [HexagonEncoder]::Encode([HexagonEncoder]::Create($catalog),$steps,$code,0L,[Collections.Generic.Dictionary[string,long]]::new(),$image,0)
+        for([int]$i=0;$i -lt $image.Length;$i+=4){
+            [long]$u=[BitConverter]::ToUInt32($image,$i)
+            if(($u -band 0xFFFFFFE0L) -eq 0x681EC000L){[BitConverter]::GetBytes([uint32]($u-0xA0000L)).CopyTo($image,$i)}
+        }
+        return $image
+    }
+    static [uint32] Word([byte[]]$page,[int]$thread,[int]$offset){
+        return [BitConverter]::ToUInt32($page,[StepRunner]::About+128*$thread+$offset)
+    }
+    [string] ExplainStep([int]$thread,[uint32]$next,[uint32]$given,[byte[]]$linked){
+        for([int]$p=0;$p -lt $this.Phases.Length;$p++){
+            [long]$i=([long]$next-[long]$given-$this.Phases[$p].At[$thread])/32
+            if($i -ge 0 -and $i -lt $this.Phases[$p].Count[$thread]){
+                [string]$phase=''
+                if($this.Phases.Length -gt 1){$phase=' in phase '+[string]($p+1)}
+                [uint32]$routine=[BitConverter]::ToUInt32($linked,[int]($this.Phases[$p].At[$thread]+32*$i+4))
+                [int]$which=[Array]::IndexOf($this.Where,$routine)
+                return 'step '+[string]$i+' of '+[string]$this.Phases[$p].Count[$thread]+$phase+', '+$this.Routines[$which]
+            }
+        }
+        return 'a step in no list of its own'
+    }
+    [string] Explain([byte[]]$page,[byte[]]$linked){
+        [int]$end=[BitConverter]::ToInt32($page,44)
+        if($end -eq 1){return ''}
+        [uint32]$given=[BitConverter]::ToUInt32($page,[StepRunner]::Places+4)
+        [uint32]$from=[StepRunner]::Word($page,0,20)
+        [uint32]$alone=[StepRunner]::Word($page,6,60)
+        if($this.Once -and ![BitConverter]::ToInt64($page,1016)){
+            [long]$i=([long]$alone-[long]$given-$this.Once[0])/32
+            return 'The job stopped at step '+[string]$i+' of '+[string]$this.Once[1]+' of what is done once, before the other threads started.'
+        }
+        [int[]]$why=[int[]]::new($this.Threads);[int[]]$on=[int[]]::new($this.Threads)
+        [string[]]$say=[string[]]::new($this.Threads)
+        for([int]$t=0;$t -lt $this.Threads;$t++){
+            $why[$t]=[int][StepRunner]::Word($page,$t,36);$on[$t]=-1
+            if($why[$t]){
+                $on[$t]=[int](([long][StepRunner]::Word($page,$t,44)-$from)/128)-1
+                [uint32]$next=[StepRunner]::Word($page,$t,40)-32
+                [string]$extra=''
+                if($why[$t] -eq 1){$extra='; it gave up after '+[string][Math]::Round([double]$this.Patience/[StepRunner]::Second,2)+' s'}
+                $say[$t]='Thread '+[string]$t+' left at '+$this.ExplainStep($t,$next,$given,$linked)+': thread '+[string]$on[$t]+' had to say '+[string][StepRunner]::Word($page,$t,48)+' and had said '+[string][StepRunner]::Word($page,$t,52)+$extra+'.'
+            } else {
+                [string]$extra=''
+                if(![StepRunner]::Word($page,$t,12) -and $t){$extra=', and has not come out of it'}
+                $say[$t]='Thread '+[string]$t+' was last at '+$this.ExplainStep($t,[StepRunner]::Word($page,$t,60),$given,$linked)+$extra+'.'
+            }
+        }
+        [int]$at=[Array]::IndexOf($why,1)
+        [Collections.Generic.List[int]]$path=[Collections.Generic.List[int]]::new()
+        while($at -ge 0 -and $at -lt $this.Threads -and !$path.Contains($at)){$path.Add($at);$at=$on[$at]}
+        $path.Reverse()
+        for([int]$t=0;$t -lt $this.Threads;$t++){if(!$path.Contains($t)){$path.Add($t)}}
+        [string]$result='The job did not reach its end.'
+        if($end -eq 2){$result='Given up.';if($at -ge 0){$result='Given up: the threads wait for each other in a ring.'}}
+        for([int]$t=0;$t -lt $path.Count;$t++){$result=$result+[char]10+$say[$path.get_Item($t)]}
+        return $result
+    }
+[string] Check([string[]]$routines,[byte[]]$given){
+        [int]$wait=[Array]::IndexOf($routines,'wait')
+        [int]$tell=[Array]::IndexOf($routines,'tell')
+        [long[]]$heard=[long[]]::new(8)
+        [long]$before=0
+        [int]$which=0
+        foreach($phase in $this.Phases){
+            $which++
+            [uint32[][]]$lists=[uint32[][]]::new($this.Threads)
+            [int[]]$at=[int[]]::new($this.Threads)
+            for([int]$t=0;$t -lt $this.Threads;$t++){
+                $lists[$t]=[uint32[]]::new(8*$phase.Count[$t])
+                [Buffer]::BlockCopy($given,$phase.At[$t],$lists[$t],0,4*$lists[$t].Length)
+            }
+            [bool]$moved=$true
+            while($moved){
+                $moved=$false
+                for([int]$t=0;$t -lt $this.Threads;$t++){
+                    [uint32[]]$list=$lists[$t]
+                    while($at[$t] -lt $phase.Count[$t]){
+                        [int]$i=8*$at[$t]
+                        [int]$routine=[int]$list[$i+1]
+                        if($routine -eq $wait -or $routine -eq $tell){
+                            [int]$of=[int]($list[$i+2]/128)-1
+                            [long]$to=[BitConverter]::ToInt32([BitConverter]::GetBytes($list[$i+3]),0)
+                            if($to -gt $phase.Adds){return "Phase $which, thread $t, step $($at[$t]): it says $to, and a turn adds only $($phase.Adds)."}
+                            if($routine -eq $tell){
+                                if($of -ne $t){return "Phase $which, thread $t, step $($at[$t]): it speaks for thread $of."}
+                                if($before+$to -le $heard[$t]){return "Phase $which, thread $t, step $($at[$t]): it says $to again, or goes back."}
+                                $heard[$t]=$before+$to
+                            } elseif($of -lt 0 -or $of -ge $this.Threads -or $heard[$of] -lt $before+$to){break}
+                        }
+                        $at[$t]++
+                        $moved=$true
+                    }
+                }
+            }
+            [string]$stuckText=''
+            for([int]$t=0;$t -lt $this.Threads;$t++){
+                if($at[$t] -lt $phase.Count[$t]){
+                    [int]$i=8*$at[$t]
+                    [int]$of=[int]($lists[$t][$i+2]/128)-1
+                    [string]$heardText='nothing'
+                    if($of -ge 0 -and $of -lt $this.Threads -and $heard[$of] -gt $before){$heardText=[string]($heard[$of]-$before)}
+                    if($stuckText.Length -gt 0){$stuckText=$stuckText+'; '}
+                    $stuckText=$stuckText+"thread $t stops at step $($at[$t]) of $($phase.Count[$t]): it waits for thread $of to say $($lists[$t][$i+3]), which had said $heardText"
+                }
+            }
+            if($stuckText.Length -gt 0){return "Phase "+[string]$which+': '+$stuckText+'.'}
+            $before+=$phase.Adds*[long]$phase.Turns
+            for([int]$t=0;$t -lt $this.Threads;$t++){$heard[$t]=[Math]::Max($heard[$t],0)}
+        }
+        return ''
+    }
+
+    # What came back in the page: nothing if all of it was done, or else which thread was where, the one that held the others up first. After Link, with
+    # the bytes that it put the distances in.
+
+}
 class HexagonMatrixBuilder {
     # Values used, to whole vectors. The matrix unit's window is wider: both croutons of a pair must lie in one VTCM page.
     static [HexagonKernelEffects] Effects([HexagonCatalog]$Catalog,[string]$Name,[HexagonMatrixKernel]$Spec){
@@ -22547,6 +23523,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('PacketIssue','PacketIssue',@('IssueForm','IssueOperation','IssueSchedule','IssueMember','IssueProgram','PacketIssue','IssueReplay'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('Hexagon','HexagonLibrary',@('HexagonRule','HexagonIssue','HexagonTarget','HexagonOperand','HexagonInstruction','HexagonCatalog','HexagonStep','HexagonPacketOptions','HexagonPackets','HexagonLayout','HexagonEncoder','HexagonLibrary','HexagonEffect','HexagonKernelEffects','HexagonReplayThread','HexagonReplay','HexagonSeries','HexagonStore','HexagonWalk','HexagonTap','HexagonSum','HexagonMatrixKernel','HexagonProgram','HexagonMatrixBuilder'),@('NativeEncoding','ElfEncoding'))
+    [PscFacultyUnit]::new('HexagonExecution','StepRunner',@('StepList','ProgramUnit','ProgramSpan','ProgramCall','ProgramEntryKind','ProgramEntry','ProgramPlan','StepPhase','StepRunner','WeaveKind','WeaveStep','Weave','TernaryKernels','ProgramKernels'),@('Hexagon'))
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
     [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
@@ -23331,7 +24308,7 @@ function Get-UnitProfile($project, [string] $file, $node) {
     foreach ($m in $node.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::StaticInvocation), $true)) {
         $typeName = $m.Expression.TypeName.FullName; $member = $m.Member.Extent.Text
         $fileType = $typeName -in 'IO.File','System.IO.File','IO.Directory','System.IO.Directory'
-        if ($fileType -and ($member.StartsWith('Write') -or $member.StartsWith('Append') -or $member -in 'Delete','Move','Copy','CreateDirectory','Create','Replace')) { $null = $effects.Add('file-write') }
+        if ($fileType -and ($member.StartsWith('Write') -or $member.StartsWith('Append') -or [Linq.Enumerable]::Contains([string[]]('Delete','Move','Copy','CreateDirectory','Create','Replace'), [string]$member, [StringComparer]::OrdinalIgnoreCase))) { $null = $effects.Add('file-write') }
         if ($typeName -in 'scriptblock','System.Management.Automation.ScriptBlock' -and $member -eq 'Create') { $null = $effects.Add('dynamic-code') }
         if ($typeName -in 'Diagnostics.Process','System.Diagnostics.Process') { $null = $effects.Add('process') }
     }
