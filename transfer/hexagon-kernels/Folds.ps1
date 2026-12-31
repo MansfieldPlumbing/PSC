@@ -12,9 +12,13 @@ class FoldKernels {
     # r0 = p of the first of the rows   r1 = c, 64 bytes a group, at 128   r2 = seed, 32 int32   r3 = N, 128 bytes a row   r4 = groups, even, 4 or more   r5 = sets of 16 rows
     # The 128 bytes behind c are read and not used.
     # Every address at 128. A thread that takes some of the rows gets r0 + 32 row and r3 + 128 row.
-    static [hashtable[]] FoldPlanes([string]$Name){
+    # Apart: N's rows stand r6 bytes apart and not 128, so that a row of all outputs can lie in one piece, as GateKernels wants it.
+    static [hashtable[]] FoldPlanes([string]$Name){return [FoldKernels]::FoldPlanes($Name,$false)}
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){
         [StepList]$k=[StepList]::new($Name)
-        $k.Enter();$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1);$k.I('addi',8,3,1024);$k.Imm(9,4096)
+        $k.Enter();$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
+        if($Apart){$k.I('addi',11,6,0);$k.I('addi',8,3,0)}else{$k.I('addi',8,3,1024)}
+        $k.Imm(9,4096)
         $k.Loop(1,5,'rows');$k.Load('vload',27,2,0)
         # Packets of a pair of groups, 18 apart. Group A's loads begin in packet 0 and group B's in packet 9; what a pair still has to do after packet 17 stands in
         # packets 0 to 4 of the next. The steps of the next pair are loaded in packet 13.
@@ -54,8 +58,11 @@ class FoldKernels {
             if($one.Count){[FoldKernels]::Packet($k,$one)}
         }
         [int[]]$order=[int[]]@(0,2,1,3)
-        for([int]$v=0;$v -lt 16;$v++){$k.Store('vstore',4*($v -shr 2)+$order[$v -band 3],8,128*$v-1024)}
-        $k.I('addi',0,0,512);$k.I('addi',8,8,2048);$k.Op('endloop1');$k.Leave()
+        for([int]$v=0;$v -lt 16;$v++){
+            [int]$from=4*($v -shr 2)+$order[$v -band 3]
+            if($Apart){$k.Steps.Add(@{Op='add';d=8;s=8;t=11;Pack=1});$k.Store('vstore',$from,8,0)}else{$k.Store('vstore',$from,8,128*$v-1024)}
+        }
+        $k.I('addi',0,0,512);if(!$Apart){$k.I('addi',8,8,2048)};$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
     # A step into a packet of the loop. After packet 17 it belongs to the pair before: Late.

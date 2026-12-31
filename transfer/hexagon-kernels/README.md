@@ -314,7 +314,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 - **The steps are int16** here. PTQ1_0 has them in half precision; how to round them, and how much that costs a model, is not settled yet.
 - The numbers going in are unsigned bytes to the matrix unit. An offset of 128 leaves a constant for each output, which can be made ahead of time.
 
-- **`FoldPlanes`** in [Folds.ps1](Folds.ps1) is a pipelined loop: 18 packets for two blocks of 16 rows and 32 outputs, each with one vector load, and what is loaded or shuffled is used two packets later at the earliest. The steps stand as two blocks a vector, 64 bytes a block, so that they can come by DMA with the weights; a thread that reads them from main memory through the cache waits there. Its packets are laid by hand, so encode it as it is, without the packer.
+- **`FoldPlanes`** in [Folds.ps1](Folds.ps1) is a pipelined loop: 18 packets for two blocks of 16 rows and 32 outputs, each with one vector load, and what is loaded or shuffled is used two packets later at the earliest. The steps stand as two blocks a vector, 64 bytes a block, so that they can come by DMA with the weights; a thread that reads them from main memory through the cache waits there. Its packets are laid by hand, so encode it as it is, without the packer. With `Apart`, the rows that it writes stand any distance apart, so that a row of all outputs lies in one piece, as `SiluTimes` wants it.
 - **`SiluTimes`** in the same file is for the feed forward between two passes: SiLU(g) = (g + |g| tanh(|g| / 2)) / 2, where only the tanh is rounded to 16 bits. g is never cut down to a fixed step, so small numbers come out as well as large ones, which `GateBytes` can't do. It wants one unit for all columns of a row: with one power of two for a whole matrix, Bonsai's steps fit int16 in all of its feed forwards.
 - LLVM 18's V73 assembler accepts every packet of both.
 
@@ -336,6 +336,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Kernels.ps1](Kernels.ps1) | `VectorKernels`, which uses PSC's `StepList` and `Weave` |
 | [Matrix.ps1](Matrix.ps1) | `MatrixNumbers` and `MatrixKernels`: 16 by 16 bits, weights made ahead or live |
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
+| [Folds.ps1](Folds.ps1) | `FoldKernels`: the sums of a ternary layer times its steps, 128 inputs a step. `GateKernels`: SiLU of one row times another |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
 | [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |

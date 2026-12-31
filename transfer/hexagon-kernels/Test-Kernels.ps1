@@ -162,6 +162,8 @@ for([int]$b=0;$b -lt $blocks;$b++){ for([int]$r=0;$r -lt 64;$r++){ for([int]$o=0
 for([int]$r=$from;$r -lt $from+16;$r++){ for([int]$o=0;$o -lt 32;$o++){ $sum[32*$r+$o]+=$seed[$o] } }
 $run=Invoke-Kernel $null @($p,(Get-Bytes $steps),(Get-Bytes $seed),[byte[]]::new(8192)) @(@(0,(32*$from)),@(1,0),@(2,0),@(3,(128*$from)),$blocks,1) (Get-Code ([FoldKernels]::FoldPlanes('k')) -Plain); $got=Get-Ints $run.Data[3]; $worst=0; for([int]$i=0;$i -lt 2048;$i++){ if(($got[$i] -band 0xFFFFFFFFL) -ne ($sum[$i] -band 0xFFFFFFFFL)){ $worst++ } }
 Write-Worst "a thread's fold, $blocks blocks" $worst 0 $run (8*$blocks) '64 sums'
+$run=Invoke-Kernel $null @($p,(Get-Bytes $steps),(Get-Bytes $seed),[byte[]]::new(8192)) @(@(0,(32*$from)),@(1,0),@(2,0),@(3,0),$blocks,1,512) (Get-Code ([FoldKernels]::FoldPlanes('k',$true)) -Plain); $got=Get-Ints $run.Data[3]; $worst=0; for([int]$i=0;$i -lt 2048;$i++){ [long]$is=($i -band 127) -lt 32 ? $sum[32*($from+($i -shr 7))+($i -band 127)] : 0; if(($got[$i] -band 0xFFFFFFFFL) -ne ($is -band 0xFFFFFFFFL)){ $worst++ } }
+Write-Worst "the same with its rows apart" $worst 0 $run (8*$blocks) '64 sums'
 }
 # SiLU of one row times another. The value of 1 in the first from tiny to large, so that its largest number is 0.1, 4 and 60.
 foreach($top in 0.1,4,60){ [int]$sets=8; [int]$columns=128*$sets; $gate=[int[]]::new($columns); $other=[int[]]::new($columns); [double]$unit=$top/268435455; for([int]$i=0;$i -lt $columns;$i++){ $gate[$i]=[Math]::Clamp((Get-Normal)*6e7,-268435455,268435455); $other[$i]=[Math]::Clamp((Get-Normal)*6e7,-268435455,268435455) }; $gate[0]=0; $gate[1]=268435455; $gate[2]=-268435455
