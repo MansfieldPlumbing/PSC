@@ -107,6 +107,22 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 
 Tiles of 32 rows, each made of blocks of 32 channels: 2,048 bytes a block, unsigned 16-bit with 32,768 for zero, two rows a vector. Word lane `j` is channel `j`, with the even row in its low half and the odd row in its high half. It is the order that the matrix unit reads and writes as two byte planes. The FFT has an order of its own, 32 signals side by side.
 
+## Load the kernels
+
+`StepList`, `Weave`, `ProgramPlan`, `ProgramKernels`, `StepRunner` and `TernaryKernels` are compiled, in PSC's HexagonExecution faculty. The scripts here use them as types, so the faculty has to be loaded before a script is:
+
+```powershell
+$folder='faculties'; $null=New-Item -ItemType Directory -Force $folder
+foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon','HexagonExecution'){
+    $null=& pwsh -NoProfile -File PSC.ps1 -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder      # once for each version of PSC.ps1
+    $null=[Reflection.Assembly]::LoadFrom((Resolve-Path "$folder/$faculty.dll").Path)
+}
+. transfer/hexagon-kernels/Kernels.ps1
+[VectorKernels]::Gelu('gelu').Count
+```
+
+Code written for the old files loses `Programs.ps1`, `Runner.ps1` and `Ternary.ps1` from its list of scripts, and gains the loop above. The names, their arguments and the bytes they make are the same: `Test-Kernels.ps1 -Digest` compares them.
+
 ## Run the test
 
 ```powershell

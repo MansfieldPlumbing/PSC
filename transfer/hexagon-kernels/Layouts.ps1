@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # How rows, lines, frames and samples become the tiles that the matrix unit reads, and back. HVX integers only, as step tables; see Kernels.ps1, which
-# has StepList and says what a tile is. Test-Kernels.ps1 checks all of them. None has run on a phone.
+# says what a tile is. StepList is PSC's, in its HexagonExecution faculty. Test-Kernels.ps1 checks all of them. None has run on a phone.
 class LayoutKernels {
     # Turning 32 by 32 numbers of 16 bits over: v0 to v15 hold rows 2n and 2n+1 with 32 lanes. Two rounds take the vector number into the lane number and
     # leave each result in v{n} with its halves apart; Align by r5 and Shuffle by r6 then join them. v16 to v31 are lost.

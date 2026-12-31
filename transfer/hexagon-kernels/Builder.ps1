@@ -1,10 +1,10 @@
 #requires -Version 7.4
-# Writes a network down as calls of the kernels here, with all that they touch in the chip's fast memory, for ProgramPlan in Programs.ps1.
+# Writes a network down as calls of the kernels here, with all that they touch in the chip's fast memory, for PSC's ProgramPlan.
 #
 # A script goes through the network's layers and says what each one does to which tensor. The builder finds room in fast memory, copies weights in when they are not there,
 # cuts work into parts for the vector threads, and notes the bytes that each call reads and writes. Nothing runs here.
 #
-# Load Kernels.ps1, Layouts.ps1, Matrix.ps1 and Programs.ps1 first.
+# Load PSC's HexagonExecution faculty, then Kernels.ps1, Layouts.ps1 and Matrix.ps1 first.
 #
 # Addresses are numbers: the memory times 2^40, and the offset in it. Memories, as the calls name them:
 #   1 given     weights, their tables, inputs. Only ever copied from

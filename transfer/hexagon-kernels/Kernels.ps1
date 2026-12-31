@@ -6,16 +6,8 @@
 # Tensors are 16-bit in tile order: tiles of 32 rows, each of blocks of 32 channels (2,048 bytes a block), biased u16, two rows a vector:
 # word lane j is channel j, the even row in the low half and the odd row in the high half. A size that a kernel does not fix is in the record
 # that r2 points at. All addresses are 128-byte aligned. A kernel called with a label name can stand in one library with others.
-
-# Writes steps. Names of operations and fields are those of PSC's catalog.
-
-# Puts the steps of straight-line vector code in an order that fills packets, and gives them registers. PSC's packer keeps the registers it is given, so when many short
-# chains share few registers, how they were given out decides how many of them can overlap. Values are numbers from 100 up; New gives one, and a pair is a value and the next.
-# It goes packet by packet and takes the oldest multiplies that fit, then loads and stores, then the rest, by the packer's own rules: four steps and four pipes, two pipes for multiplies, one shift or lookup, one
-# access to memory, and a result ready one packet later, or two for a multiply, a shift or a lookup.
-
-
-
+#
+# Load PSC's HexagonExecution faculty first, for StepList and Weave; README.md says how.
 
 class VectorKernels {
     # ---- Real FFT ----

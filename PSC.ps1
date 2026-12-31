@@ -8830,6 +8830,7 @@ class PscDeclarationScope {
     # depends on this exact source revision and its realized CLR types.
     [Collections.Generic.Dictionary[System.Management.Automation.Language.FunctionMemberAst,type]] $FunctionOutputTypes = [Collections.Generic.Dictionary[System.Management.Automation.Language.FunctionMemberAst,type]]::new()
 }
+# Writes steps. Names of operations and fields are those of PSC's catalog.
 class StepList {
     [Collections.Generic.List[hashtable]]$Steps=[Collections.Generic.List[hashtable]]::new()
     [string]$Name
@@ -8880,6 +8881,10 @@ class StepList {
         for([int]$n=0;$n -le 2;$n++){  $this.R3('sfmpy',$t,$y,$y); $this.R3('sfmpy',$t,$t,$x); $this.R3('sfsub',$t,$three,$t); $this.R3('sfmpy',$y,$y,$t) }
     }
 }
+# Puts the steps of straight-line vector code in an order that fills packets, and gives them registers. PSC's packer keeps the registers it is given, so when many short
+# chains share few registers, how they were given out decides how many of them can overlap. Values are numbers from 100 up; New gives one, and a pair is a value and the next.
+# It goes packet by packet and takes the oldest multiplies that fit, then loads and stores, then the rest, by the packer's own rules: four steps and four pipes, two pipes for multiplies, one shift or lookup, one
+# access to memory, and a result ready one packet later, or two for a multiply, a shift or a lookup.
 enum WeaveKind { Any; Memory; Multiply; Shift }
 class WeaveStep {
     [hashtable]$Step
@@ -8895,6 +8900,7 @@ class Weave {
     [int]$Next=100
     [int]$Packets
     [int] New(){ $this.Next+=2;return $this.Next-2 }
+    # The step's fields as in StepList, with values or fixed registers.
     [void] Add([hashtable]$step,[int]$writes,[int[]]$reads){
         [WeaveStep]$w=[WeaveStep]::new()
         $w.Step=$step;$w.Writes=$writes;$w.Reads=$reads
@@ -8912,13 +8918,16 @@ class Weave {
     [int] Load([int]$at,[int]$offset){[int]$d=$this.New();$this.Add(@{Op='vload';d=$d;s=$at;Offset=$offset},$d,[int[]]::new(0));return $d}
     [void] Store([int]$t,[int]$at,[int]$offset){$this.Add(@{Op='vstore';t=$t;s=$at;Offset=$offset},-1,[int[]]@($t))}
     [int] R3([string]$op,[int]$a,[int]$b){[int]$d=$this.New();$this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,[int[]]@($a,$b));return $d}
+    # The second operand is a scalar register.
     [int] By([string]$op,[int]$a,[int]$r){[int]$d=$this.New();$this.Add(@{Op=$op;d=$d;s=$a;t=$r},$d,[int[]]@($a));return $d}
     [int] Look([int]$a,[int]$table,[int]$r){[int]$d=$this.New();$this.Add(@{Op='vlut32';d=$d;s=$a;v=$table;x=$r},$d,[int[]]@($a,$table));return $d}
+    # Adds to value d in place.
     [void] More([string]$op,[int]$d,[int]$a,[int]$b){$this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,[int[]]@($d,$a,$b))}
     static [bool] Has([int[]]$values,[int]$value){
         for([int]$i=0;$i -lt $values.Length;$i++){if($values[$i] -eq $value){return $true}}
         return $false
     }
+    # Writes the steps to k, with registers from the free ones.
     [void] Into([StepList]$k,[int[]]$free){
         [int]$n=$this.Steps.Count
         [bool[]]$open=[bool[]]::new(32)
@@ -9037,15 +9046,26 @@ class Weave {
         $this.Packets=$packet
     }
 }
+# Vector kernels for ternary weights with a step size for each 128 inputs, as in Prism's PTQ1_0.
+#
+# In memory a block of 128 weights is 28 bytes: 26 with five weights each, and a step. The matrix unit takes 2 bits a weight, so it is 32 there. The weights
+# are unpacked on their way through fast memory, once for each block of tokens, and main memory only has to give 7 bits for each 8.
+#
+# A panel is 32 outputs by 256 inputs in 14 vectors: 13 of packed weights, then 64 steps of 16 bits, 2 o + b for output o and block b of 128 inputs.
+# A byte holds the digits a b c d e, each 0, 1 or 2 for the weights -1, 0 and 1: ceil(256 (81 a + 27 b + 9 c + 3 d + e) / 243), the code of PTQ1_0. So 27 times it has
+# a b c above its low 8 bits, and 9 times what stays has d e. Which weight a digit is was chosen to need the fewest steps here; Place says it.
 class TernaryKernels {
+    # Where digit g of vector n goes: 4 v + j, for 2-bit field j of all bytes of output vector v. -1 for the one digit of 65 that is left over (it is 1, so that the byte is legal).
     static [int] Place([int]$n,[int]$g){
         if($g -lt 3){if($n -gt 2){return 4*($n-3)+$g};return 4*(3*$n+$g)+3}
         if($n -eq 12){if($g -eq 3){return 39};return -1}
         return 4*(10+($n -shr 1))+2*($n -band 1)+$g-3
     }
+    # The weight of field j in byte p of output vector v (0 to 15): block 8 (0 or 1), output o, input i of its 128. As the matrix unit reads 2-bit weights.
     static [int[]] Weight([int]$v,[int]$p,[int]$j){
         return [int[]]@(($v -shr 3),($p -shr 2),(16*($v -band 7)+($p -band 3)+4*$j))
     }
+    # Tables for the lookups: seven vectors. a b c in fields 0 to 2; a, b or c alone in field 3; d e in fields 0 and 1, or 2 and 3; d alone in field 3.
     static [byte[]] Tables(){
         [byte[]]$all=[byte[]]::new(896)
         [int[]]$code=[int[]]@(3,0,1)
@@ -9071,6 +9091,8 @@ class TernaryKernels {
         }
         return $all
     }
+    # Packed weights to the matrix unit's 2 bits (weight.c: 0, 1, -2, -1).
+    # r0 = panels, 1,792 bytes each   r1 = 2-bit weights, 2,048 bytes a panel: 1,024 for each block of 128 inputs   r2 = panels   r3 = steps, 128 bytes a panel   r4 = Tables
     static [hashtable[]] Unpack([string]$Name){
         [StepList]$k=[StepList]::new($Name)
         for([int]$n=0;$n -lt 7;$n++){$k.Load('vload',25+$n,4,128*$n)}
@@ -9115,6 +9137,8 @@ class TernaryKernels {
         $k.Op('endloop0');$k.Op('return')
         return $k.Steps.ToArray()
     }
+    # The steps of a panel, 2 o + b, as two vectors: the first block's twice each, then the second's.
+    # r0 = steps, 128 bytes a panel   r1 = twice as many   r2 = panels
     static [hashtable[]] TwinSteps([string]$Name){
         [StepList]$k=[StepList]::new($Name)
         $k.Loop(0,2,'panel');$k.Load('vload',0,0,0)
@@ -9123,6 +9147,9 @@ class TernaryKernels {
         $k.Op('endloop0');$k.Op('return')
         return $k.Steps.ToArray()
     }
+    # Sums of blocks times their steps:  y[row, o] += sum over blocks b of  step[b, o] p[b, row, o]     64 rows, 32 outputs, int32 that wraps around
+    # The matrix unit leaves p in two tiles of bytes, low and high, as :after.ub writes 64 rows: byte 128 (row / 4) + 4 o + row % 4. |p| is at most 128 times 255, so it fits 16 bits.
+    # r0 = low tiles, 2,048 bytes a block   r1 = high tiles   r2 = steps from TwinSteps   r3 = y, 128 bytes a row   r4 = groups of four blocks
     static [hashtable[]] AddSteps([string]$Name){
         [StepList]$k=[StepList]::new($Name)
         $k.Enter();$k.Imm(5,4);$k.Loop(1,5,'rows')
@@ -9170,6 +9197,9 @@ class TernaryKernels {
         }
         return $y
     }
+    # Walsh-Hadamard transform of 1,024 channels, in place and exact:  y[c] = sum over d of (-1)^(ones in c and d) x[d]
+    # Channels are 128 bytes apart, 32 rows of int32 side by side; more rows are more calls. Sums grow by at most 10 bits. In the model it is divided by 32, which belongs to the scale.
+    # r0 = the 1,024 vectors. First sixteens of neighbors, then eights 16 and 128 channels apart.
     static [hashtable[]] Hadamard([string]$Name){
         [StepList]$k=[StepList]::new($Name)
         $k.Enter();$k.Imm(5,64);$k.I('addi',6,0,1024);$k.Loop(0,5,'near')
@@ -9209,6 +9239,10 @@ class TernaryKernels {
     }
 }
 class ProgramKernels {
+    # Goes through a thread's list. The thread itself, its stack and its right to the vector or matrix unit are the caller's.
+    # r0 = the thread's record: 0 its list, 4 entries, 8 where the memories are: eight addresses, the first one 0, 12 the place that routines are counted from, 16 how many runs,
+    #   20 what a run adds to the counts. Set every thread's 128 bytes of progress to 0 before the first run.
+    # A routine may use r0 to r15, r28 and all vectors, as any kernel here does. r20 is what earlier runs added, for Wait and Tell.
     static [hashtable[]] Walk([string]$Name){
         [StepList]$k=[StepList]::new($Name)
         $k.Enter();$k.I('addi',18,0,0)
@@ -9226,11 +9260,13 @@ class ProgramKernels {
         $k.Until(26,'entry');$k.R3('add',20,20,24);$k.Until(25,'run');$k.Leave()
         return $k.Steps.ToArray()
     }
+    # r0 = a thread's progress, r1 = how far it is now. Everything that this thread wrote is there before the count is.
     static [hashtable[]] Tell([string]$Name){
         [StepList]$k=[StepList]::new($Name)
         $k.R3('add',1,1,20);$k.Op('syncht');$k.Store('store',1,0,0);$k.Op('return')
         return $k.Steps.ToArray()
     }
+    # r0 = another thread's progress, r1 = how far it must be. Rest: what to do between two looks; it may use r0 to r7. On the chip that is a pause.
     static [hashtable[]] Wait([string]$Name,[hashtable[]]$Rest){
         [StepList]$k=[StepList]::new($Name)
         $k.R3('add',9,1,20);$k.I('addi',8,0,0);$k.Label('look');$k.Load('load',2,8,0)
@@ -9243,6 +9279,7 @@ class ProgramKernels {
         [hashtable[]]$rest=[hashtable[]]::new(1);$rest[0]=@{Op='pause';i=16}
         return [ProgramKernels]::Wait($Name,$rest)
     }
+    # r0 = to, r1 = from, r2 = vectors. For what the chip's DMA doesn't take, and for a simulator without one.
     static [hashtable[]] CopyVectors([string]$Name){
         [StepList]$k=[StepList]::new($Name)
         $k.Loop(0,2,'vector');$k.Load('vload',0,1,0);$k.Store('vstore',0,0,0)
@@ -20594,11 +20631,17 @@ class HexagonProgram {
     }
 }
 
+# Many calls as one program: which call must wait for which, who runs what, and the code that goes through the lists on the chip.
+#
+# The matrix unit takes one thread, copies between VTCM and ordinary memory another, and vector kernels as many as the chip has vector contexts, four on V73. A plan is
+# made ahead of time: each thread has a list of its own, and waits only where it needs what another thread makes. On the chip nothing is decided, and no lock is taken.
 enum ProgramUnit { Matrix; Copy; Vector }
+# Some bytes of one of the program's memories, which are numbered from 1.
 class ProgramSpan {
     [int]$Memory; [long]$At; [long]$Bytes
     ProgramSpan([int]$memory,[long]$at,[long]$bytes){ if($memory -lt 1 -or $memory -gt 6 -or $at -lt 0 -or $bytes -lt 1){ throw [ArgumentOutOfRangeException]::new('memory') }; $this.Memory=$memory; $this.At=$at; $this.Bytes=$bytes }
 }
+# One call of a routine. Values holds up to six arguments, r0 up; Memories says for each which memory it is an offset into, or 0 for a plain number.
 class ProgramCall {
     [ProgramUnit]$Unit; [long]$Routine; [int[]]$Memories; [long[]]$Values; [ProgramSpan[]]$Reads; [ProgramSpan[]]$Writes; [double]$Cost
     # routine: how far its first instruction is from the place that the threads' records name; cost: in any unit, the same one for all calls
@@ -20608,6 +20651,7 @@ class ProgramCall {
         $this.Unit=$unit; $this.Routine=$routine; $this.Memories=$memories; $this.Values=$values; $this.Reads=$reads; $this.Writes=$writes; $this.Cost=$cost
     }
 }
+# An entry of a thread's list. Call: which call, and Count, its place in the order of starts. Wait: until thread Of has said Count. Tell: thread Of, which is this one, says Count.
 enum ProgramEntryKind { Call; Wait; Tell }
 class ProgramEntry {
     [ProgramEntryKind]$Kind; [int]$Of; [int]$Count
@@ -20683,6 +20727,25 @@ class ProgramPlan {
         return $all
     }
 }
+# The job that goes through lists of steps on several threads of the Hexagon chip. One copy for every model: a model brings its lists, its routines and its places.
+# Steps come from ProgramPlan or from a model's own planner. transfer/hexagon-kernels/README.md says how a job is put together; Test-Kernels.ps1 -Runner there checks it.
+#
+# A step is eight words: which memory each argument is in (three bits each), the routine, six arguments.
+#   Memories: 0 none, a plain number; 1 what is given; 2 the tensors' room outside fast memory; 3 fast memory; 4 records; 5 the job's page
+# A routine may use r0 to r15, r28 and all vectors, as any kernel here does. Four routines are the job's own:
+#   mark  r0 bytes into this turn's times: writes the clock there        tell  r0 a thread's progress, r1 how far it is now
+#   wait  r0 a thread's progress, r1 how far it must be; below 0 is an earlier turn's
+#   copy  to r0 from r1, r2 bytes; r3 times (0 is once), r4 bytes further on in the one and r5 in the other each time
+# How many rows of a tensor a step works on is the list's matter. So one list can carry a block of rows through every layer, to read a prompt, and another list a single row, to write:
+# each is a phase, with turns of its own, and the threads go from one to the next without leaving the job.
+#
+# The page: 0 and 8 start and end, 44 how it ended: 1 all of it done, 2 given up. 128 times thread + 1: how far that thread is. 1024 and on: 128 bytes about each thread (8 its
+# times, 12 done, 16 its number, 20 the page, 24 for join, 28 QuRT's number for it, 32 what QuRT said, 36 to 60 where it is or why it left, 64 what QuRT is asked for, 120 phases left, 124 this
+# one's line among the phases). 1000 and 1008 the chip's own clock before and after, 1016 the ticks when Once was through. 2048 the six
+# places, 2112 not 0 once a thread has given up, 2176 the phases. 4096 and on: each turn's times, Row bytes a thread, the last four of them the ticks spent waiting; then 4 KB for the copies'
+# descriptors, for the one thread that copies; then the threads' stacks; at Head the answer and the tensors, at Small the records. A model can keep up to Own bytes for itself between 4096 and the times.
+#
+# Every thread's list, how often they go through it, and what a time through adds to how far a thread is: at least the highest count in the lists.
 class StepPhase {
     [long[]]$At; [int[]]$Count; [int]$Turns; [int]$Adds
     StepPhase([long[]]$at,[int[]]$count,[int]$turns,[int]$adds){ $this.At=$at; $this.Count=$count; $this.Turns=$turns; $this.Adds=$adds }
