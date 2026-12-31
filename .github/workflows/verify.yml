@@ -141,6 +141,9 @@ jobs:
       - name: Dump diagnostics host checks
         run: ./scripts/Test-DumpDiagnostics.ps1
 
+      - name: Security events host checks
+        run: ./scripts/Test-SecurityEvents.ps1
+
   linux:
     name: Native programs on Linux
     runs-on: ubuntu-24.04
