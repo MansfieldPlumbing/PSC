@@ -96,7 +96,7 @@ if(!$has){
 # mix: r0 = 2 r1 + r2, r3 rows of 32 numbers.
 function New-Toy([int]$Seed,[int]$Rows,[int]$Count){ $r=[Random]::new($Seed); [long]$size=128*$Rows; $todo=[Collections.Generic.List[long[]]]::new()
     [ProgramCall[]]$calls=for([int]$i=0;$i -lt $Count;$i++){ [long]$d=1024*$r.Next(24); [long]$a=1024*$r.Next(24); [long]$b=1024*$r.Next(24); [bool]$copy=$i%5 -eq 4; if($copy -and $a -eq $d){ $a=1024*(($d/1024+1)%24) }; $writes=[ProgramSpan[]]@([ProgramSpan]::new(2,$d,$size)); $todo.Add([long[]]([int]$copy,$d,$a,$b,$Rows))
-        if($copy){ [ProgramCall]::new('Copy',3,[int[]](2,2,0,0,0,0),[long[]]($d,$a,128,$Rows,128,128),[ProgramSpan[]]@([ProgramSpan]::new(2,$a,$size)),$writes,2) }else{ [ProgramCall]::new(($i%7 ? 'Vector' : 'Matrix'),4,[int[]](2,2,2,0),[long[]]($d,$a,$b,$Rows),[ProgramSpan[]]@([ProgramSpan]::new(2,$a,$size),[ProgramSpan]::new(2,$b,$size)),$writes,1) } }
+        if($copy){ [ProgramCall]::new('Copy',3,[int[]](2,2,0,0,0,0),[long[]]($Rows -eq 1 ? ($d,$a,128,0,0,0) : ($d,$a,128,$Rows,128,128)),[ProgramSpan[]]@([ProgramSpan]::new(2,$a,$size)),$writes,2) }else{ [ProgramCall]::new(($i%7 ? 'Vector' : 'Matrix'),4,[int[]](2,2,2,0),[long[]]($d,$a,$b,$Rows),[ProgramSpan[]]@([ProgramSpan]::new(2,$a,$size),[ProgramSpan]::new(2,$b,$size)),$writes,1) } }
     @{Calls=$calls;Plan=[ProgramPlan]::Create($calls,4,400);Todo=$todo} }
 # A list for each thread, or one for all. A thread's progress stands 128 bytes further in the page than its number says, and the page is memory 5 here.
 function Get-ToyLists($Toy,[int]$Threads){ $plan=$Toy.Plan
@@ -110,7 +110,7 @@ function Test-Runner([string]$Name,[object[]]$Programs,[int[]]$Turns,[int]$Threa
     $kernel=$packets::Group($catalog,$step::FromTables($catalog,[object[]]$k.Steps.ToArray()),$option::Create(4,15,$true)); $all,$code=$job.Link($library,$catalog,$job.Job(),$names,@(,$kernel),$lists)
     # Tensors hold noise at first; they stand in the page, and the page comes back with them. QEMU's page for this processor is 64 KB; the job needs 128 bytes.
     $x=[uint32[]]::new(256*$tensors); $random2=[Random]::new(5); for([int]$i=0;$i -lt $x.Length;$i++){ $x[$i]=[uint32]$random2.NextInt64(4294967296L) }; $page=[byte[]]::new($job.Small+128); [Buffer]::BlockCopy($x,0,$page,$job.Head,4*$x.Length)
-    $data=@([byte[]]::new(128),$lists,$page); $a=At $data; $clock=[Diagnostics.Stopwatch]::StartNew(); $run=Invoke-Kernel $null $data @($a[0],$a[1],0,0,0,$a[2]) ([StepRunner]::Image($library,$catalog,$all,$code)); [byte[]]$page=$run.Data[2]; [string]$said=$job.Explain($page)
+    $data=@([byte[]]::new(128),$lists,$page); $a=At $data; $clock=[Diagnostics.Stopwatch]::StartNew(); $run=Invoke-Kernel $null $data @($a[0],$a[1],0,0,0,$a[2]) ([StepRunner]::Image($library,$catalog,$all,$code)); [byte[]]$page=$run.Data[2]; [string]$said=[StepRunner]::Read($job.Write()).Explain($page,$lists)
     for([int]$p=0;$p -lt $Programs.Length;$p++){ foreach($n in 1..$Turns[$p]){ Invoke-Toy $Programs[$p] $x } }; [int]$wrong=0; for([int]$i=0;$i -lt $x.Length;$i++){ if([BitConverter]::ToUInt32($page,$job.Head+4*$i) -ne $x[$i]){ $wrong++ } }
     [bool]$good=$Expect ? ($ahead -and $said -match $Expect -and $page[44] -eq 2) : (!$wrong -and !$ahead -and !$said); if(!$good){ $script:failed++ }
     '{0} {1}: {2} ({3:0.0} s)' -f ($good ? 'PASS' : 'FAIL'),$Name,($Expect ? "`n     ahead: $ahead`n     after: $($said.Replace("`n","`n            "))" : $wrong ? "$wrong numbers of $($x.Length) differ; $ahead $said" : 'every number the same'),$clock.Elapsed.TotalSeconds

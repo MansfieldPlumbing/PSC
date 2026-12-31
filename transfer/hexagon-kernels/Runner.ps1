@@ -6,7 +6,7 @@
 #   Memories: 0 none, a plain number; 1 what is given; 2 the tensors' room outside fast memory; 3 fast memory; 4 records; 5 the job's page
 # A routine may use r0 to r15, r28 and all vectors, as any kernel here does. Four routines are the job's own:
 #   mark  r0 bytes into this turn's times: writes the clock there        tell  r0 a thread's progress, r1 how far it is now
-#   wait  r0 a thread's progress, r1 how far it must be                  copy  to r0 from r1, r2 bytes; r3 times, r4 bytes further on in the one and r5 in the other each time
+#   wait  r0 a thread's progress, r1 how far it must be                  copy  to r0 from r1, r2 bytes; r3 times (0 is once), r4 bytes further on in the one and r5 in the other each time
 # How many rows of a tensor a step works on is the list's matter. So one list can carry a block of rows through every layer, to read a prompt, and another list a single row, to write:
 # each is a phase, with turns of its own, and the threads go from one to the next without leaving the job.
 #
@@ -28,7 +28,7 @@ class StepRunner : StepList {
     [long]$Patience
     # Linux threads in place of QuRT's, plain copies in place of the DMA, packets in place of ticks, for QEMU.
     [bool]$Emulate
-    [string[]]$Routines; hidden [int[][]]$Called; hidden [Collections.Generic.List[hashtable]]$Far=[Collections.Generic.List[hashtable]]::new()
+    [string[]]$Routines; [uint32[]]$Where; hidden [Collections.Generic.List[hashtable]]$Far=[Collections.Generic.List[hashtable]]::new()
 
     # room: bytes from Head to the records. row: 8 for each mark and 8 more.
     StepRunner([int]$threads,[StepPhase[]]$phases,[int]$row,[long]$room,[long]$patience,[bool]$emulate) : base('whole'){
@@ -38,6 +38,15 @@ class StepRunner : StepList {
         $this.Threads=$threads; $this.Phases=$phases; $this.Row=$row; $this.Patience=$patience; $this.Emulate=$emulate; [int]$turns=0; foreach($p in $phases){ $turns+=$p.Turns }
         $this.Chain=([StepRunner]::Ticks+$row*$threads*$turns+4095) -band -4096; $this.Stacks=$this.Chain+4096; $this.Head=$this.Stacks+[StepRunner]::Stack*($threads-1); $this.Small=$this.Head+$room
     }
+
+    # The job in a few lines of text, to keep beside its library, and back: what Explain needs later, in another session.
+    [string] Write(){
+        $l=[Collections.Generic.List[string]]::new(); $l.Add("Threads=$($this.Threads)"); $l.Add("Row=$($this.Row)"); $l.Add("Room=$($this.Small-$this.Head)"); $l.Add("Patience=$($this.Patience)"); $l.Add("Emulate=$([int]$this.Emulate)")
+        foreach($p in $this.Phases){ $l.Add("Phase=$($p.Turns) $($p.Adds) $($p.At -join ',') $($p.Count -join ',')") }; for([int]$i=0;$i -lt $this.Where.Length;$i++){ $l.Add("Routine=$($this.Where[$i]) $($this.Routines[$i])") }; return $l -join "`n" }
+    static [StepRunner] Read([string]$text){
+        $one=@{}; $list=[Collections.Generic.List[StepPhase]]::new(); $names=[Collections.Generic.List[string]]::new(); $spots=[Collections.Generic.List[uint32]]::new()
+        foreach($line in $text.Split("`n")){ $k,$v=$line.Trim().Split('=',2); if($k -ceq 'Phase'){ $w=$v.Split(' '); $list.Add([StepPhase]::new([long[]]$w[2].Split(','),[int[]]$w[3].Split(','),[int]$w[0],[int]$w[1])) }elseif($k -ceq 'Routine'){ $w=$v.Split(' ',2); $spots.Add([uint32]$w[0]); $names.Add($w[1]) }elseif($k){ $one[$k]=[long]$v } }
+        $made=[StepRunner]::new([int]$one.Threads,$list.ToArray(),[int]$one.Row,$one.Room,$one.Patience,[bool]$one.Emulate); $made.Routines=$names.ToArray(); $made.Where=$spots.ToArray(); return $made }
 
     # ---- Small words
     hidden [void] Set([int]$r,[int]$v){ $this.Steps.Add(@{Op='imm';d=$r;i=$v}) }
@@ -124,7 +133,7 @@ class StepRunner : StepList {
         $this.Label('copy')
         if($this.Emulate){ $this.I('addi',6,1,0); $this.I('addi',7,0,0); $this.I('addi',9,3,0)
             $this.Label('piece'); $this.I('addi',8,6,0); $this.I('addi',10,7,0); $this.I('lsr-i',11,2,7); $this.Loop(0,11,'one'); $this.Load('vload',0,8,0); $this.Store('vstore',0,10,0); $this.I('addi',8,8,128); $this.I('addi',10,10,128); $this.Op('endloop0')
-            $this.R3('add',6,6,4); $this.R3('add',7,7,5); $this.I('addi',9,9,-1); $this.Unless0(9,'piece'); $this.Op('return'); return }
+            $this.R3('add',6,6,4); $this.R3('add',7,7,5); $this.Set(0,1); $this.R3('gtu',0,9,0); $this.I('addi',9,9,-1); $this.If(0,'piece'); $this.Op('return'); return }
         if($this.Threads -eq 1){ $this.Op('syncht') }
         # The chip's DMA. A descriptor is 16 bytes: next, bytes (24 bits) with both bypass bits, from, to; the start and link sequence is llama.cpp's (ggml-hexagon/htp/dma-queue.h, ad21565).
         # Many pieces: a descriptor each, 32 bytes apart, each linked behind the one before while the engine is already at work, so there is one wait for all.
@@ -156,12 +165,11 @@ class StepRunner : StepList {
             $made=[Collections.Generic.List[object]]::new(); $made.AddRange([object[]]$step::FromTables($catalog,[object[]]$list.ToArray())); $made.AddRange($tail); $all=[Array]::CreateInstance($step,$made.Count); for([int]$i=0;$i -lt $made.Count;$i++){ $all.SetValue($made[$i],$i) }
             $code=$layout::Create($catalog,$all); if($pass){ break }; $n=0
             foreach($f in $this.Far){ [long]$d=($code.Labels[$f.To]-$code.Labels["asks_$n"]) -band 0xFFFFFFFFL; $f.Low.i=$d -band 65535; $f.High.i=$d -shr 16; $n++ } }
-        [long]$here=$code.Labels['whole_here']; $done=[Collections.Generic.HashSet[long]]::new(); $calls=[Collections.Generic.List[int[]]]::new()
-        foreach($p in $this.Phases){ for([int]$t=0;$t -lt $this.Threads;$t++){ $words=[uint32[]]::new(8*$p.Count[$t]); [Buffer]::BlockCopy($given,$p.At[$t],$words,0,4*$words.Length); $who=[int[]]::new($p.Count[$t]); [bool]$fresh=$done.Add($p.At[$t])
-            if(!$fresh){ throw 'Two threads or phases share a list.' }
-            for([int]$i=0;$i -lt $who.Length;$i++){ $who[$i]=[int]$words[8*$i+1]; $words[8*$i+1]=[uint32](($code.Labels[$labels[$who[$i]]]-$here) -band 0xFFFFFFFFL) }
-            [Buffer]::BlockCopy($words,0,$given,$p.At[$t],4*$words.Length); $calls.Add($who) } }
-        $this.Called=$calls.ToArray(); return @($all,$code)
+        [long]$here=$code.Labels['whole_here']; $done=[Collections.Generic.HashSet[long]]::new(); $this.Where=[uint32[]]::new($labels.Length); for([int]$i=0;$i -lt $labels.Length;$i++){ $this.Where[$i]=[uint32](($code.Labels[$labels[$i]]-$here) -band 0xFFFFFFFFL) }
+        foreach($p in $this.Phases){ for([int]$t=0;$t -lt $this.Threads;$t++){ $words=[uint32[]]::new(8*$p.Count[$t]); [Buffer]::BlockCopy($given,$p.At[$t],$words,0,4*$words.Length); if(!$done.Add($p.At[$t])){ throw 'Two threads or phases share a list.' }
+            for([int]$i=1;$i -lt $words.Length;$i+=8){ $words[$i]=$this.Where[[int]$words[$i]] }
+            [Buffer]::BlockCopy($words,0,$given,$p.At[$t],4*$words.Length) } }
+        return @($all,$code)
     }
     # The same as bytes to call at their start, for QEMU. It has no clock of the phone's, so the packets that a thread has run stand in for it.
     static [byte[]] Image([Reflection.Assembly]$hexagon,[object]$catalog,[object]$steps,[object]$code){
@@ -189,11 +197,12 @@ class StepRunner : StepList {
         return ''
     }
 
-    # What came back in the page: nothing if all of it was done, or else which thread was where, the one that held the others up first. After Link.
-    [string] Explain([byte[]]$page){
+    # What came back in the page: nothing if all of it was done, or else which thread was where, the one that held the others up first. After Link, with
+    # the bytes that it put the distances in.
+    [string] Explain([byte[]]$page,[byte[]]$linked){
         [int]$end=[BitConverter]::ToInt32($page,44); if($end -eq 1){ return '' }
         $word={ param([int]$t,[int]$k) [BitConverter]::ToUInt32($page,[StepRunner]::About+128*$t+$k) }; [uint32]$given=[BitConverter]::ToUInt32($page,[StepRunner]::Places+4); [uint32]$from=& $word 0 20
-        $step={ param([int]$t,[uint32]$next) for([int]$p=0;$p -lt $this.Phases.Length;$p++){ [long]$i=([long]$next-$given-$this.Phases[$p].At[$t])/32; if($i -ge 0 -and $i -lt $this.Phases[$p].Count[$t]){ return "step $i of $($this.Phases[$p].Count[$t])$($this.Phases.Length -gt 1 ? " in phase $($p+1)" : ''), $($this.Routines[$this.Called[$p*$this.Threads+$t][$i]])" } }; 'a step in no list of its own' }
+        $step={ param([int]$t,[uint32]$next) for([int]$p=0;$p -lt $this.Phases.Length;$p++){ [long]$i=([long]$next-$given-$this.Phases[$p].At[$t])/32; if($i -ge 0 -and $i -lt $this.Phases[$p].Count[$t]){ return "step $i of $($this.Phases[$p].Count[$t])$($this.Phases.Length -gt 1 ? " in phase $($p+1)" : ''), $($this.Routines[[Array]::IndexOf($this.Where,[BitConverter]::ToUInt32($linked,[int]($this.Phases[$p].At[$t]+32*$i+4)))])" } }; 'a step in no list of its own' }
         $why=[int[]]::new($this.Threads); $on=[int[]]::new($this.Threads); $say=[string[]]::new($this.Threads)
         for([int]$t=0;$t -lt $this.Threads;$t++){ $why[$t]=[int](& $word $t 36); $on[$t]=-1
             if($why[$t]){ $on[$t]=[int](((& $word $t 44)-$from)/128)-1; $say[$t]="Thread $t left at $(& $step $t ((& $word $t 40)-32)): thread $($on[$t]) had to say $(& $word $t 48) and had said $(& $word $t 52)$($why[$t] -eq 1 ? "; it gave up after $([Math]::Round($this.Patience/[StepRunner]::Second,2)) s" : '')." }
