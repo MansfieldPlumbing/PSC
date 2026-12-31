@@ -161,7 +161,9 @@ class StepRunner : StepList {
     # ---- Putting it together. hexagon: PSC's Hexagon faculty; catalog: its V73. front: what Job gave, with whatever stands around it. routines: names, in the order that the lists number
     # them; kernels: one for each of them that isn't the job's own, packed. given: the bytes with the lists in them. A list names a routine by its number; here it gets its distance from the
     # place that r19 holds. Gives all steps and where they stand.
-    [object[]] Link([Reflection.Assembly]$hexagon,[object]$catalog,[hashtable[]]$front,[string[]]$routines,[object[]]$kernels,[byte[]]$given){
+    [object[]] Link([Reflection.Assembly]$hexagon,[object]$catalog,[hashtable[]]$front,[string[]]$routines,[object[]]$kernels,[byte[]]$given){ return $this.Link($hexagon,$catalog,$front,$routines,$kernels,$given,0) }
+    # once: how many steps of Once to give their distances, where jobs share one file of lists and another goes through more of them than this one.
+    [object[]] Link([Reflection.Assembly]$hexagon,[object]$catalog,[hashtable[]]$front,[string[]]$routines,[object[]]$kernels,[byte[]]$given,[int]$once){
         [type]$step=$hexagon.GetType('HexagonStep',$true); [type]$layout=$hexagon.GetType('HexagonLayout',$true); $this.Routines=$routines
         $list=[Collections.Generic.List[hashtable]]::new($front); $labels=[string[]]::new($routines.Length); $tail=[Collections.Generic.List[object]]::new(); [int]$k=0
         for([int]$i=0;$i -lt $routines.Length;$i++){
@@ -176,7 +178,7 @@ class StepRunner : StepList {
             $code=$layout::Create($catalog,$all); if($pass){ break }; $n=0
             foreach($f in $this.Far){ [long]$d=($code.Labels[$f.To]-$code.Labels["asks_$n"]) -band 0xFFFFFFFFL; $f.Low.i=$d -band 65535; $f.High.i=$d -shr 16; $n++ } }
         [long]$here=$code.Labels['whole_here']; $done=[Collections.Generic.HashSet[long]]::new(); $this.Where=[uint32[]]::new($labels.Length); for([int]$i=0;$i -lt $labels.Length;$i++){ $this.Where[$i]=[uint32](($code.Labels[$labels[$i]]-$here) -band 0xFFFFFFFFL) }
-        [StepPhase[]]$lists=$this.Phases; if($this.Once){ $lists+=[StepPhase]::new([long[]]$this.Once[0],[int[]]$this.Once[1],1,0) }
+        [StepPhase[]]$lists=$this.Phases; if($this.Once){ $lists+=[StepPhase]::new([long[]]$this.Once[0],[int[]][Math]::Max($once,$this.Once[1]),1,0) }
         foreach($p in $lists){ for([int]$t=0;$t -lt $p.At.Length;$t++){ $words=[uint32[]]::new(8*$p.Count[$t]); [Buffer]::BlockCopy($given,$p.At[$t],$words,0,4*$words.Length); if(!$done.Add($p.At[$t])){ throw 'Two threads or phases share a list.' }
             for([int]$i=1;$i -lt $words.Length;$i+=8){ $words[$i]=$this.Where[[int]$words[$i]] }
             [Buffer]::BlockCopy($words,0,$given,$p.At[$t],4*$words.Length) } }
