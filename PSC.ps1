@@ -8880,13 +8880,14 @@ class StepList {
         for([int]$n=0;$n -le 2;$n++){  $this.R3('sfmpy',$t,$y,$y); $this.R3('sfmpy',$t,$t,$x); $this.R3('sfsub',$t,$three,$t); $this.R3('sfmpy',$y,$y,$t) }
     }
 }
+enum WeaveKind { Any; Memory; Multiply; Shift }
 class WeaveStep {
     [hashtable]$Step
     [int[]]$Reads
     [int]$Writes=-1
     [bool]$Pair
     [int]$Pipes=1
-    [string]$Kind
+    [WeaveKind]$Kind
     [bool]$Done
 }
 class Weave {
@@ -8899,13 +8900,13 @@ class Weave {
         $w.Step=$step;$w.Writes=$writes;$w.Reads=$reads
         [string]$op=[string]$step['Op']
         $w.Pair=($op.StartsWith('vmpy') -and $op.Contains('-ww-')) -or $op.StartsWith('vmpy-hh-')
-        if($op -ceq 'vload' -or $op -ceq 'vstore'){$w.Kind='memory'}
+        if($op -ceq 'vload' -or $op -ceq 'vstore'){$w.Kind=[WeaveKind]::Memory}
         elseif($op.StartsWith('vmpy') -or $op.StartsWith('vrmpy') -or $op.StartsWith('vdmpy')){
-            $w.Kind='multiply'
+            $w.Kind=[WeaveKind]::Multiply
             if($op.StartsWith('vrmpy') -or $op -ceq 'vmpy-h-rnd-sat'){$w.Pipes=1}else{$w.Pipes=2}
         }
-        elseif($op.StartsWith('vasl') -or $op.StartsWith('vasr') -or $op.StartsWith('vlsr') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke')){$w.Kind='shift'}
-        else{$w.Kind='any'}
+        elseif($op.StartsWith('vasl') -or $op.StartsWith('vasr') -or $op.StartsWith('vlsr') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke')){$w.Kind=[WeaveKind]::Shift}
+        else{$w.Kind=[WeaveKind]::Any}
         $this.Steps.Add($w)
     }
     [int] Load([int]$at,[int]$offset){[int]$d=$this.New();$this.Add(@{Op='vload';d=$d;s=$at;Offset=$offset},$d,[int[]]::new(0));return $d}
@@ -8945,12 +8946,12 @@ class Weave {
                 for([int]$i=$first;$i -lt $n -and $have -lt 4;$i++){
                     [WeaveStep]$w=$this.Steps.get_Item($i)
                     if($w.Done){if($i -eq $first){$first++};continue}
-                    if($turn -eq 0 -and $w.Kind -cne 'multiply'){continue}
-                    if($turn -eq 1 -and $w.Kind -cne 'memory'){continue}
+                    if($turn -eq 0 -and $w.Kind -ne [WeaveKind]::Multiply){continue}
+                    if($turn -eq 1 -and $w.Kind -ne [WeaveKind]::Memory){continue}
                     [bool]$fits=$pipes+$w.Pipes -le 4
-                    if($w.Kind -ceq 'memory'){$fits=$fits -and !$memory}
-                    elseif($w.Kind -ceq 'shift'){$fits=$fits -and !$shift}
-                    elseif($w.Kind -ceq 'multiply'){$fits=$fits -and $products+$w.Pipes -le 2}
+                    if($w.Kind -eq [WeaveKind]::Memory){$fits=$fits -and !$memory}
+                    elseif($w.Kind -eq [WeaveKind]::Shift){$fits=$fits -and !$shift}
+                    elseif($w.Kind -eq [WeaveKind]::Multiply){$fits=$fits -and $products+$w.Pipes -le 2}
                     if($turn -eq 1 -and $w.Writes -ge 100){
                         [int]$spare=0
                         for([int]$r=0;$r -lt 32;$r++){if($open[$r]){$spare++}}
@@ -8963,7 +8964,7 @@ class Weave {
                             [int]$v=$r -band -2
                             if($place[$v] -lt 0 -or $new[$v]){$fits=$false;break}
                             [int]$wait=1
-                            if(($w.Kind -ceq 'multiply' -or $w.Kind -ceq 'shift') -and $r -ne $w.Writes){$wait=2}
+                            if(($w.Kind -eq [WeaveKind]::Multiply -or $w.Kind -eq [WeaveKind]::Shift) -and $r -ne $w.Writes){$wait=2}
                             if($ready[$v]+$wait -gt $packet){$fits=$false;break}
                         }
                     }
@@ -9020,14 +9021,14 @@ class Weave {
                     [string[]]$fields=[string[]]@('d','s','t','v')
                     for([int]$j=0;$j -lt $fields.Length;$j++){
                         [string]$field=$fields[$j]
-                        if(!$w.Step.ContainsKey($field) -or ($field -ceq 's' -and $w.Kind -ceq 'memory')){continue}
+                        if(!$w.Step.ContainsKey($field) -or ($field -ceq 's' -and $w.Kind -eq [WeaveKind]::Memory)){continue}
                         [int]$v=[int]$w.Step[$field]
                         if($v -ge 100){$w.Step[$field]=$place[$v -band -2]+($v -band 1)}
                     }
                     $k.Steps.Add($w.Step);$w.Done=$true;$done++;$have++;$pipes+=$w.Pipes
-                    if($w.Kind -ceq 'memory'){$memory=$true}
-                    elseif($w.Kind -ceq 'shift'){$shift=$true}
-                    elseif($w.Kind -ceq 'multiply'){$products+=$w.Pipes}
+                    if($w.Kind -eq [WeaveKind]::Memory){$memory=$true}
+                    elseif($w.Kind -eq [WeaveKind]::Shift){$shift=$true}
+                    elseif($w.Kind -eq [WeaveKind]::Multiply){$products+=$w.Pipes}
                 }
             }
             if($have){$still=0} else {$still++;if($still -gt 4){throw 'Steps remain and there are no registers for them.'}}
@@ -12462,7 +12463,7 @@ class PscNativeEncoding {
         [PscNativeEncoding]::Range($s.Dst,0,15);[PscNativeEncoding]::Range($s.Src,0,15);[PscNativeEncoding]::Range($s.Reg,0,15);[PscNativeEncoding]::Range($s.Base,0,15)
         [Collections.Generic.List[byte]]$out=[Collections.Generic.List[byte]]::new()
         [string]$op=$s.Op
-        if($op -eq 'label'){return $out.ToArray()}
+        if($op -ceq 'label'){return $out.ToArray()}
         if($op -eq 'mov32' -or $op -eq 'mov64'){$out.AddRange([PscNativeEncoding]::X64Rex($op -eq 'mov64',$s.Src,$s.Dst,$false));$out.Add(0x89);$out.Add([PscNativeEncoding]::X64ModRm(3,$s.Src -band 7,$s.Dst -band 7))}
         elseif($op -eq 'movimm32'){$out.AddRange([PscNativeEncoding]::X64Rex($false,0,$s.Dst,$false));$out.Add([byte](0xB8+($s.Dst -band 7)));$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
         elseif($op -eq 'movimm64s'){$out.AddRange([PscNativeEncoding]::X64Rex($true,0,$s.Dst,$false));$out.Add(0xC7);$out.Add([PscNativeEncoding]::X64ModRm(3,0,$s.Dst -band 7));$out.AddRange([PscNativeEncoding]::X64Imm32($s.Imm))}
@@ -23459,7 +23460,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('PacketIssue','PacketIssue',@('IssueForm','IssueOperation','IssueSchedule','IssueMember','IssueProgram','PacketIssue','IssueReplay'),@())
     if($IncludeCompiler){[PscFacultyUnit]::new('CompilerDeclarations','PscResidentDeclarationGraph',@('PscReceiverDeclaration','PscScriptTypeAcquisition','PscResidentDeclarationGraph'),@('HandleTable','ScriptType','PrimitiveConversion'))}
     [PscFacultyUnit]::new('Hexagon','HexagonLibrary',@('HexagonRule','HexagonIssue','HexagonTarget','HexagonOperand','HexagonInstruction','HexagonCatalog','HexagonStep','HexagonPacketOptions','HexagonPackets','HexagonLayout','HexagonEncoder','HexagonLibrary','HexagonEffect','HexagonKernelEffects','HexagonReplayThread','HexagonReplay','HexagonSeries','HexagonStore','HexagonWalk','HexagonTap','HexagonSum','HexagonMatrixKernel','HexagonProgram','HexagonMatrixBuilder'),@('NativeEncoding','ElfEncoding'))
-    [PscFacultyUnit]::new('HexagonExecution','StepRunner',@('StepList','ProgramUnit','ProgramSpan','ProgramCall','ProgramEntryKind','ProgramEntry','ProgramPlan','StepPhase','StepRunner','WeaveStep','Weave','TernaryKernels','ProgramKernels'),@('Hexagon'))
+    [PscFacultyUnit]::new('HexagonExecution','StepRunner',@('StepList','ProgramUnit','ProgramSpan','ProgramCall','ProgramEntryKind','ProgramEntry','ProgramPlan','StepPhase','StepRunner','WeaveKind','WeaveStep','Weave','TernaryKernels','ProgramKernels'),@('Hexagon'))
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
     [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
@@ -24244,7 +24245,7 @@ function Get-UnitProfile($project, [string] $file, $node) {
     foreach ($m in $node.Body.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::StaticInvocation), $true)) {
         $typeName = $m.Expression.TypeName.FullName; $member = $m.Member.Extent.Text
         $fileType = $typeName -in 'IO.File','System.IO.File','IO.Directory','System.IO.Directory'
-        if ($fileType -and ($member.StartsWith('Write') -or $member.StartsWith('Append') -or $member -in 'Delete','Move','Copy','CreateDirectory','Create','Replace')) { $null = $effects.Add('file-write') }
+        if ($fileType -and ($member.StartsWith('Write') -or $member.StartsWith('Append') -or [Linq.Enumerable]::Contains([string[]]('Delete','Move','Copy','CreateDirectory','Create','Replace'), [string]$member, [StringComparer]::OrdinalIgnoreCase))) { $null = $effects.Add('file-write') }
         if ($typeName -in 'scriptblock','System.Management.Automation.ScriptBlock' -and $member -eq 'Create') { $null = $effects.Add('dynamic-code') }
         if ($typeName -in 'Diagnostics.Process','System.Diagnostics.Process') { $null = $effects.Add('process') }
     }
