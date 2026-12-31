@@ -143,7 +143,7 @@ The purpose of the development environment is to force-multiply agent contributi
 
 ### Governing restrictions
 
-Agents may read AGENTS.md directly. **Use PSC's API for all subsequent inspection, navigation, discovery, modification and verification of PSC.ps1.**
+Agents may read AGENTS.md directly. **Use PSC's API for all subsequent inspection, navigation, discovery, modification and verification of work on PSC's ability to compile its own shell in PSC.ps1.**
 
 - Do not use external file readers, file editors, patch tools, source search tools, direct filesystem source access, arbitrary line slicing, regular expressions, independent AST traversal or text substitution to circumvent PSC.
 - Do not split PSC.ps1 into files, directories, modules, temporary worktrees, source projections or scratch fragments in order to work on it. PSC.ps1 is the canonical single-file implementation.
@@ -441,3 +441,10 @@ Prove automatic acquisition, correlation, applicable privilege withdrawal, refus
 The development entrance and its governance are under active deliberation. Establish the useful agent toolkit and the means by which the architectural intent is conveyed and enforced before resuming broad parallel acquisition. The owner will decide what to implement, in which order, and which candidate vocabulary survives.
 
 Do not take this document as a task to implement every candidate, rename the repository, recreate removed documentation, or generate a new roadmap. No claims of implementation or conformance are made by the presence of a proposal here.
+
+## Repository hygiene
+
+- Keep secrets, credentials, private identifiers and workstation-specific absolute paths out of tracked code, documentation and comments. Keep private data out of logs and artifacts.
+- Discover paths portably or accept explicit parameters. Use portable examples and document supported defaults.
+- Scan staged changes and the pull request diff for secrets and local paths. Run the repository checks before committing and publishing.
+- Preserve published history. Do not rewrite it or force-push. If exposure is detected, stop publication and notify Scott. Removing a file does not remove it from history.
