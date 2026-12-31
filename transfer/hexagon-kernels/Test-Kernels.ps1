@@ -9,11 +9,12 @@ param([string]$Psc=(Join-Path $PSScriptRoot '../../PSC.ps1'),[string]$Qemu='qemu
 $ErrorActionPreference='Stop'
 # PSC compiles its Hexagon faculty once for each PSC.ps1.
 $Psc=(Resolve-Path -LiteralPath $Psc).Path; $folder=Join-Path $Runtime (Get-FileHash -LiteralPath $Psc).Hash.Substring(0,16)
-foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
+foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon','HexagonExecution'){
     if(!(Test-Path -LiteralPath "$folder/$faculty.dll")){ $null=New-Item -ItemType Directory -Force -Path $folder; $null=& (Get-Process -Id $PID).Path -NoProfile -File $Psc -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder; if($LASTEXITCODE){ throw "PSC did not build $faculty." } }
-    $library=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
+    $loaded=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
+    if($faculty -ceq 'Hexagon'){ $library=$loaded }
 }
-foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner'){ . (Join-Path $PSScriptRoot "$part.ps1") }
+foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows'){ . (Join-Path $PSScriptRoot "$part.ps1") }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
 # Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps. Rows.ps1 also asks for 16, products of bytes.
