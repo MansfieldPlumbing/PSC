@@ -61,22 +61,25 @@ class StepList {
 # Puts the steps of straight-line vector code in an order that fills packets, and gives them registers. PSC's packer keeps the registers it is given, so when many short
 # chains share few registers, how they were given out decides how many of them can overlap. Values are numbers from 100 up; New gives one, and a pair is a value and the next.
 # It goes packet by packet and takes the oldest multiplies that fit, then loads and stores, then the rest, by the packer's own rules: four steps and four pipes, two pipes for multiplies, one shift or lookup, one
-# access to memory, and a result ready one packet later, or two for a multiply, a shift or a lookup.
+# access to memory, and a result ready one packet later, or two for a multiply, a shift or a lookup. A shuffle of a pair takes two pipes and has no multiply beside it.
 class WeaveStep { [hashtable]$Step; [int[]]$Reads; [int]$Writes=-1; [bool]$Pair; [int]$Pipes=1; [string]$Kind; [bool]$Done }
 class Weave {
     [Collections.Generic.List[WeaveStep]]$Steps=[Collections.Generic.List[WeaveStep]]::new(); [int]$Next=100; [int]$Packets
     [int] New(){ $this.Next+=2; return $this.Next-2 }
     # The step's fields as in StepList, with values or fixed registers.
     [void] Add([hashtable]$step,[int]$writes,[int[]]$reads){
-        $w=[WeaveStep]::new(); $w.Step=$step; $w.Writes=$writes; $w.Reads=$reads; [string]$op=$step.Op; $w.Pair=$op -like 'vmpy*-ww-*' -or $op -like 'vmpy-hh-*'
-        if($op -in 'vload','vstore'){ $w.Kind='memory' }elseif($op -match '^v(r|d)?mpy'){ $w.Kind='multiply'; $w.Pipes=$op -like 'vrmpy*' -or $op -eq 'vmpy-h-rnd-sat' ? 1 : 2 }elseif($op -match '^v(as[lr]|lsr|lut32|packe)'){ $w.Kind='shift' }else{ $w.Kind='any' }
+        $w=[WeaveStep]::new(); $w.Step=$step; $w.Writes=$writes; $w.Reads=$reads; [string]$op=$step.Op; $w.Pair=$op -like 'vmpy*-ww-*' -or $op -like 'vmpy-hh-*' -or $op -eq 'vshuff'
+        if($op -in 'vload','vstore'){ $w.Kind='memory' }elseif($op -match '^v(r|d)?mpy'){ $w.Kind='multiply'; $w.Pipes=$op -like 'vrmpy*' -or $op -eq 'vmpy-h-rnd-sat' ? 1 : 2 }elseif($op -match '^v(as[lr]|lsr|lut32|packe)'){ $w.Kind='shift' }elseif($op -eq 'vshuff'){ $w.Kind='shift'; $w.Pipes=2 }else{ $w.Kind='any' }
         $this.Steps.Add($w) }
     [int] Load([int]$at,[int]$offset){ [int]$d=$this.New(); $this.Add(@{Op='vload';d=$d;s=$at;Offset=$offset},$d,@()); return $d }
     [void] Store([int]$t,[int]$at,[int]$offset){ $this.Add(@{Op='vstore';t=$t;s=$at;Offset=$offset},-1,@($t)) }
     [int] R3([string]$op,[int]$a,[int]$b){ [int]$d=$this.New(); $this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,@($a,$b)); return $d }
+    [int] One([string]$op,[int]$a){ [int]$d=$this.New(); $this.Add(@{Op=$op;d=$d;s=$a},$d,@($a)); return $d }
     # The second operand is a scalar register.
     [int] By([string]$op,[int]$a,[int]$r){ [int]$d=$this.New(); $this.Add(@{Op=$op;d=$d;s=$a;t=$r},$d,@($a)); return $d }
     [int] Look([int]$a,[int]$table,[int]$r){ [int]$d=$this.New(); $this.Add(@{Op='vlut32';d=$d;s=$a;v=$table;x=$r},$d,@($a,$table)); return $d }
+    # A pair: the words of a and b in turns, a's first. r holds -4.
+    [int] Zip([int]$a,[int]$b,[int]$r){ [int]$d=$this.New(); $this.Add(@{Op='vshuff';d=$d;s=$b;t=$a;r=$r},$d,@($a,$b)); return $d }
     # Adds to value d in place.
     [void] More([string]$op,[int]$d,[int]$a,[int]$b){ $this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,@($d,$a,$b)) }
     # Writes the steps to k, with registers from the free ones.
@@ -87,7 +90,7 @@ class Weave {
         while($done -lt $n){ [int]$have=0; [int]$pipes=0; [int]$products=0; [bool]$shift=$false; [bool]$memory=$false; $written=@{}; $new=@{}
             foreach($turn in 'multiply','memory','rest'){ for([int]$i=$first;$i -lt $n -and $have -lt 4;$i++){ $w=$this.Steps[$i]; if($w.Done){ if($i -eq $first){ $first++ }; continue }; if($turn -ne 'rest' -and $w.Kind -ne $turn){ continue }
                 [bool]$fits=$pipes+$w.Pipes -le 4
-                if($w.Kind -eq 'memory'){ $fits=$fits -and !$memory }elseif($w.Kind -eq 'shift'){ $fits=$fits -and !$shift }elseif($w.Kind -eq 'multiply'){ $fits=$fits -and $products+$w.Pipes -le 2 }
+                if($w.Kind -eq 'memory'){ $fits=$fits -and !$memory }elseif($w.Kind -eq 'shift'){ $fits=$fits -and !$shift -and ($w.Pipes -eq 1 -or !$products) }elseif($w.Kind -eq 'multiply'){ $fits=$fits -and $products+$w.Pipes -le 2 }
                 # Loads leave three registers free, or nothing could use what they brought.
                 if($turn -eq 'memory' -and $w.Writes -ge 100){ [int]$spare=0; foreach($o in $open){ if($o){ $spare++ } }; $fits=$fits -and $spare -gt 3 }
                 if($fits){ foreach($r in $w.Reads){ if($r -lt 100){ continue }; [int]$v=$r -band -2; if(!$place.ContainsKey($v) -or $new.ContainsKey($v)){ $fits=$false; break }; [int]$wait=$w.Kind -in 'multiply','shift' -and $r -ne $w.Writes ? 2 : 1; if($ready[$v]+$wait -gt $packet){ $fits=$false; break } } }
@@ -106,7 +109,7 @@ class Weave {
                 foreach($v in $gone.Keys){ $left[$v]-=$gone[$v] }
                 if($w.Writes -ge 100){ $ready[$w.Writes]=$packet; if(!$left[$w.Writes]){ throw 'A value that nothing reads.' } }
                 foreach($f in 'd','s','t','v'){ if($w.Step[$f] -ge 100 -and !($f -in 's' -and $w.Kind -eq 'memory')){ [int]$v=$w.Step[$f]; $w.Step[$f]=$place[$v -band -2]+($v -band 1) } }
-                $k.Steps.Add($w.Step); $w.Done=$true; $done++; $have++; $pipes+=$w.Pipes; if($w.Kind -eq 'memory'){ $memory=$true }elseif($w.Kind -eq 'shift'){ $shift=$true }elseif($w.Kind -eq 'multiply'){ $products+=$w.Pipes }
+                $k.Steps.Add($w.Step); $w.Done=$true; $done++; $have++; $pipes+=$w.Pipes; if($w.Kind -eq 'memory'){ $memory=$true }elseif($w.Kind -eq 'shift'){ $shift=$true; if($w.Pipes -eq 2){ $products=2 } }elseif($w.Kind -eq 'multiply'){ $products+=$w.Pipes }
             } }
             if($have){ $still=0 }elseif(++$still -gt 4){ throw "$($n-$done) steps are left and there are no registers for them." }; $packet++ }
         $this.Packets=$packet

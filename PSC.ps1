@@ -8665,7 +8665,7 @@ foreach($name in 'vand','vor','vxor','vadd-h','vadd-h-sat','vadd-w','vsub-h','vs
 foreach($name in 'vasr-h','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack'){$takes.Add($name,[int[]]@(15,4))}
 foreach($name in 'vmpy-ww-h-h','vmpy-acc-ww-h-h','vmpy-acc-ww-h-r','vmpyie-w-uh','vmpye-w-uh','vmpyo-w-h-rnd','vmpyo-acc-w-h-rnd-sat-shift','vdmpy-acc-w-h-h-sat','vmpy-hh-ub-ub'){$takes.Add($name,[int[]]@(12,3))}
 foreach($name in 'vmpy-h-rnd-sat','vsplat','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub'){$takes.Add($name,[int[]]@(12,1,2))}
-foreach($name in 'vpacke-b','vlut32'){$takes.Add($name,[int[]]@(15,8))}
+foreach($name in 'vpacke-b','vlut32'){$takes.Add($name,[int[]]@(15,8))};$takes.Add('vshuff',[int[]]@(15,12))
 $takes.Add('vload',[int[]](@(3)+$any));$takes.Add('vstore',[int[]](@(1)+$any))
 $shared=@(foreach($one in $catalog.All){if([int]$one.Issue -le 4){$one}})
 foreach($one in $shared){if(!$takes.ContainsKey($one.Name)){throw "FAIL $($one.Name) shares packets, and this test does not say what the manual gives it"}}
@@ -18941,7 +18941,7 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vsub-w-q 00011110uu000010PP1sssss000xxxxx',[HexagonRule]::Plain,4,'if (q{u}) v{x}.w -= v{s}.w','LLVM 19.1.7 V6_vsubwq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vsub-w-nq 00011110uu000010PP1sssss011xxxxx',[HexagonRule]::Plain,4,'if (!q{u}) v{x}.w -= v{s}.w','LLVM 19.1.7 V6_vsubwnq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vdeal-h 0001111000000000PP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vdeal(v{s}.h)','LLVM 19.1.7 V6_vdealh')
-        $i=[HexagonCatalog]::Add($c,'vshuff 00011011tttttrrrPP1sssss011ddddd',[HexagonRule]::Shuffle,4,'v{d1}:{d} = vshuff(v{s},v{t},r{r})','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vshuff 00011011tttttrrrPP1sssss011ddddd',[HexagonRule]::Shuffle,4,'v{d1}:{d} = vshuff(v{s},v{t},r{r})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32);$i.MultiplyPipes=2;$i.EvenDestination=$true  # takes the shift's pipe too; counted so that no multiply goes beside it
         $i=[HexagonCatalog]::Add($c,'trap0 0101010000000000PP0iiiii000iii00',[HexagonRule]::Unsigned,4,'trap0(#{i})','PRM');$i.Scale=0;$i.Min=0;$i.Max=255;$i.Message='Trap0 immediate out of range (0..255)'
         $i=[HexagonCatalog]::Add($c,'pause 0101010001000000PP0iiiii000iii00',[HexagonRule]::Unsigned,4,'pause(#{i})','LLVM test/MC/Hexagon/instructions/system_user.s: pause(#255) = 0x5440DF1C');$i.Scale=0;$i.Min=0;$i.Max=255;$i.Message='Pause immediate out of range (0..255)'
         $i=[HexagonCatalog]::Add($c,'pcycle 0110111100011110PP000000000ddddd',[HexagonRule]::CounterPair,4,'r{d1}:{d} = pcycle','PRM')

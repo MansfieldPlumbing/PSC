@@ -296,6 +296,22 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 - **The steps are int16** here. PTQ1_0 has them in half precision; how to round them, and how much that costs a model, is not settled yet.
 - The numbers going in are unsigned bytes to the matrix unit. An offset of 128 leaves a constant for each output, which can be made ahead of time.
 
+### Between two matrices: rows as lanes
+
+`LaneKernels` keeps a block of 64 tokens as channels of 64 lanes, in two halves of 32. Everything that belongs to one token, its scale, its root mean square, its largest value, is then one number in each lane, and the Hadamard transform works on the block as it stands. The sums come out of `AddSteps` as rows; `Flip` turns them.
+
+| Kernel | Exactness, made-up data | Packets |
+|---|---:|---:|
+| `Flip`: 32 rows of 32 sums to lanes | exact | 6.9 a vector |
+| `OntoLanes`: adds a matrix's result to the rows that go through, a scale for each token | within 1 | 4.9 a vector |
+| RMS norm with a gain for each channel: `LanePeaks`, `Places`, `LaneSquares`, `NormFactors`, `LaneTimes` | 87.3 dB | 13.6 a vector |
+| `LaneGate`: SiLU of one times the other | 78.1 dB | 13.3 a vector |
+| `ByteFactors` and `LaneBytes`: to the matrix unit's bytes, each token's largest value at 127 | within half a step | 3.7 a vector |
+
+- **Signs before the transform** go into the gains, so they cost nothing.
+- **One scale for each token** is enough on Bonsai 2.5 27B: PowerML's `docs/model-pipelines.md` has the drift.
+- **`Row`** says which of a tile's rows stands in which lane. `Flip` and `LaneBytes` agree on it, so nobody else has to know.
+
 Not checked: the matrix unit's side of it. Nothing here has run on a phone.
 
 ## What PSC could still gain
