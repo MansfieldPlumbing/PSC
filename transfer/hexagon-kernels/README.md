@@ -39,6 +39,8 @@ No time for a single kernel on a phone is recorded, and neither is any run of th
 | What runs those lists on the chip, and what if a thread hangs? | [The job that runs the lists](#the-job-that-runs-the-lists) below: `StepRunner` in [Runner.ps1](Runner.ps1) |
 | How do I run a language model, one token at a time? | [One row at a time](#one-row-at-a-time) below: `RowKernels` in [Rows.ps1](Rows.ps1) |
 | How do I use GGUF's 4-bit weights? | `PanelRows`, then `NibbleRow`; `TableRow` or `HalfRow` for the table of tokens |
+| Ternary weights with a step size for each 128, as in Prism's PTQ1_0? | [Ternary weights](#ternary-weights) below: `TernaryKernels` in [Ternary.ps1](Ternary.ps1) |
+| How do I get more vector steps into a packet? | `Weave` in [Kernels.ps1](Kernels.ps1) orders straight-line steps and hands out their registers |
 | A model of GPT-2's kind, with LayerNorm, offsets and heads of 64? | `PlainRowKernels` in [PlainRows.ps1](PlainRows.ps1), beside `RowKernels` |
 | DMA, threads, clocks, one session from an Android app? | techniques.md sections 9, 10 and 11 |
 | Which vector operations does PSC still issue alone? | [What PSC could still gain](#what-psc-could-still-gain) below |
@@ -277,6 +279,24 @@ Things to know:
 - **Records hold addresses.** The kernels of a layer read counts, scales and sums that others wrote, so a record names where they are.
 - **Weights have to arrive.** At 4.5 bits a weight, 1.4 billion of them are 793 MB a token. Copy them into VTCM ahead of use.
 - **The largest number sets the scale.** A row of the model had a residual of 17,400 beside numbers near 1. RMS norms bring that back, and int32 has room for it.
+
+## Ternary weights
+
+For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of each output, as Ternary Bonsai has them. The matrix unit reads 2-bit weights by itself, so a block of 64 tokens goes through it as bytes; what is left for the vector unit is here. Everything is exact in whole numbers.
+
+| Kernel | Exactness | Packets |
+|---|---|---:|
+| `Unpack`: 28 bytes to the 32 that the matrix unit wants | exact | 0.8 for 128 weights |
+| `TwinSteps`: a panel's steps, laid out for the next one | exact | 5 a panel of 32 by 256 |
+| `AddSteps`: sums of 128 products times their steps, added up | exact, modulo 2^32 | 1.3 for 64 sums, and 160 a call |
+| `Hadamard`: Walsh-Hadamard transform of 1,024 channels, in place | exact | 6.8 a vector of 32 numbers |
+
+- **A panel** is 32 outputs by 256 inputs in 14 vectors, 1.75 bits a weight, as many as PTQ1_0 takes. The bytes have the same code (five weights in each). Only the places of the weights differ, chosen so that `Unpack` needs two lookups for each output vector. `Place` and `Weight` say where a weight goes.
+- **Main memory is the limit**, so unpacking on the way pays: 28 bytes are read where 32 would be.
+- **The steps are int16** here. PTQ1_0 has them in half precision; how to round them, and how much that costs a model, is not settled yet.
+- The numbers going in are unsigned bytes to the matrix unit. An offset of 128 leaves a constant for each output, which can be made ahead of time.
+
+Not checked: the matrix unit's side of it. Nothing here has run on a phone.
 
 ## What PSC could still gain
 

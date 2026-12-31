@@ -13,7 +13,7 @@ foreach($faculty in 'NativeEncoding','ElfEncoding','Hexagon'){
     if(!(Test-Path -LiteralPath "$folder/$faculty.dll")){ $null=New-Item -ItemType Directory -Force -Path $folder; $null=& (Get-Process -Id $PID).Path -NoProfile -File $Psc -Mode BuildFaculty -Faculty $faculty -RuntimeDirectory $folder; if($LASTEXITCODE){ throw "PSC did not build $faculty." } }
     $library=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
 }
-foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Runner'){ . (Join-Path $PSScriptRoot "$part.ps1") }
+foreach($part in 'Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner'){ . (Join-Path $PSScriptRoot "$part.ps1") }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
 $catalog=$library.GetType('HexagonCatalog',$true)::V73(); $encoding=$encoder::Create($catalog)
 # Groups 1, 2, 4 and 8: also the vector operations that a build must ask for, and scalar loads, stores, compares and jumps. Rows.ps1 also asks for 16, products of bytes.
@@ -89,7 +89,7 @@ $has=Get-Command $Qemu -CommandType Application -ErrorAction Ignore; $has=[bool]
 if(!$has){
     foreach($steps in @([VectorKernels]::RealFft('k',4096,$false),[VectorKernels]::RealFft('k',4096,$true),[VectorKernels]::NormGlu('k',2),[VectorKernels]::NormGlu('k',2,$true),[VectorKernels]::LayerNorm('k'),[VectorKernels]::SoftmaxRows('k'),[VectorKernels]::SoftmaxDown('k'),[VectorKernels]::Transpose('k'),[VectorKernels]::Gelu('k'),[VectorKernels]::ScaleAdd('k'),[VectorKernels]::Mish('k'),[PlainRowKernels]::NormBytes('k'),[PlainRowKernels]::GeluBytes('k'),[PlainRowKernels]::Inverse('k'),[PlainRowKernels]::SplitHeads('k'),[PlainRowKernels]::JoinHeads('k'),[VectorKernels]::ScaleAdd('k',$true),[VectorKernels]::GeluScaled('k'),[VectorKernels]::Snake('k'),[VectorKernels]::LeakyRelu('k'),[LayoutKernels]::Fill('k'),[LayoutKernels]::BlankLines('k'),[LayoutKernels]::BlankOdd('k'),[LayoutKernels]::Zeros('k'),[LayoutKernels]::MoveHalves('k'),
         [LayoutKernels]::SplitPhases('k'),[LayoutKernels]::JoinPhases('k'),[LayoutKernels]::StereoIn('k'),[LayoutKernels]::FramesIn('k',4096,1024),[LayoutKernels]::LinesIn('k'),[LayoutKernels]::LinesOut('k',4),[LayoutKernels]::LinesOut('k',4,0,$true),[LayoutKernels]::LinesIn('k',$true),[LayoutKernels]::FramesOut('k',4096,1024),[LayoutKernels]::PhasesOut('k',4),[LayoutKernels]::Pcm('k'),[LayoutKernels]::JoinRows('k',2),[LayoutKernels]::JoinRows('k',5),[LayoutKernels]::JoinRows('k',8),[LayoutKernels]::CopyRow('k'),
-        [NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::JoinPlanes('k',$false,$true),[MatrixKernels]::JoinPlanes('k',$true,$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
+        [TernaryKernels]::Unpack('k'),[TernaryKernels]::TwinSteps('k'),[TernaryKernels]::AddSteps('k'),[TernaryKernels]::Hadamard('k'),[NormKernels]::Moments('k',2),[NormKernels]::LinePeaks('k'),[NormKernels]::ShiftRecord('k'),[NormKernels]::NormNumbers('k',$false),[NormKernels]::NormNumbers('k',$true),[NormKernels]::BackNumbers('k'),[MatrixKernels]::JoinPlanes('k',$false),[MatrixKernels]::JoinPlanes('k',$true),[MatrixKernels]::JoinPlanes('k',$false,$true),[MatrixKernels]::JoinPlanes('k',$true,$true),[MatrixKernels]::LiveWeights('k'),[MatrixKernels]::LiveTables('k'),[MatrixKernels]::ShareNumbers('k'),[ProgramKernels]::Walk('k'),[ProgramKernels]::Tell('k'),[ProgramKernels]::Wait('k'),[ProgramKernels]::CopyVectors('k'))){ $null=Get-Code $steps }
     Write-Warning "$Qemu is not here. Every kernel makes legal words, but whether they are right was NOT checked."; exit 2
 }
 # --- Runner.ps1: lists of steps on several threads. A made-up program, each result needing the ones before it, against the same steps one after the other in PowerShell.
@@ -125,6 +125,27 @@ if($Runner){
     # Thread 2 never says how far it is in the second phase. The others must leave, and the page must name it.
     Test-Runner 'a count that is never said' @($block,$single) @(2,5) 6 2000000 { param([byte[]]$lists,$job) $p=$job.Phases[1]; for([int]$i=0;$i -lt $p.Count[2];$i++){ [int]$at=$p.At[2]+32*$i; if([BitConverter]::ToInt32($lists,$at+4) -eq 2){ [byte[]]::new(12).CopyTo($lists,$at) } } } 'thread 2 had to say'
     if($script:failed){ throw "$($script:failed) checks of the runner failed." }; return
+}
+# --- Ternary weights: panels to 2 bits, sums of blocks times their steps, and the turn of 1,024 channels. All exact.
+& {
+$before=$script:groups; $script:groups=31; [int]$panels=6; $t=[byte[]]::new(8192*$panels); for([int]$i=0;$i -lt $t.Length;$i++){ $t[$i]=$random.Next(3) }; $p=[byte[]]::new(1792*$panels); $random.NextBytes($p); $want=[byte[]]::new(2048*$panels)
+$of=[int[]]::new(64); for([int]$n=0;$n -lt 13;$n++){ for([int]$g=0;$g -lt 5;$g++){ [int]$x=[TernaryKernels]::Place($n,$g); if($x -ge 0){ $of[$x]=5*$n+$g+1 } } }; if($of -contains 0){ throw 'A weight has no place in a panel.' }
+for([int]$q=0;$q -lt $panels;$q++){ $digit=[int[]]::new(8320); [Array]::Fill($digit,1)
+    for([int]$v=0;$v -lt 16;$v++){ for([int]$b=0;$b -lt 128;$b++){ for([int]$j=0;$j -lt 4;$j++){ $w=[TernaryKernels]::Weight($v,$b,$j); [int]$z=$t[8192*$q+4096*$w[0]+128*$w[1]+$w[2]]; [int]$at=2048*$q+128*$v+$b; $want[$at]=$want[$at] -bor ((3,0,1)[$z] -shl (2*$j)); [int]$o=$of[4*$v+$j]-1; $digit[640*[Math]::Floor($o/5)+5*$b+$o%5]=$z } } }
+    for([int]$n=0;$n -lt 13;$n++){ for([int]$b=0;$b -lt 128;$b++){ [int]$x=0; for([int]$g=0;$g -lt 5;$g++){ $x=3*$x+$digit[640*$n+5*$b+$g] }; $p[1792*$q+128*$n+$b]=[Math]::Ceiling(256*$x/243) } } }
+$run=Invoke-Kernel ([TernaryKernels]::Unpack('k')) @($p,[byte[]]::new(2048*$panels),[byte[]]::new(128*$panels),[TernaryKernels]::Tables()) @(@(0,0),@(1,0),$panels,@(2,0),@(3,0))
+[int]$worst=0; for([int]$i=0;$i -lt $want.Length;$i++){ $worst=[Math]::Max($worst,[Math]::Abs($want[$i]-$run.Data[1][$i])) }; for([int]$q=0;$q -lt $panels;$q++){ for([int]$i=0;$i -lt 128;$i++){ $worst=[Math]::Max($worst,[Math]::Abs($p[1792*$q+1664+$i]-$run.Data[2][128*$q+$i])) } }
+Write-Worst 'ternary weights to 2 bits' $worst 0 $run (64*$panels) '128 weights'
+[int]$blocks=24; $steps=[int16[]]::new(32*$blocks); for([int]$i=0;$i -lt $steps.Length;$i++){ $steps[$i]=$random.Next(-32768,32768) }; $lo=[byte[]]::new(2048*$blocks); $hi=[byte[]]::new(2048*$blocks); $y=[int[]]::new(2048); for([int]$i=0;$i -lt 2048;$i++){ $y[$i]=$random.Next() }; $sum=[long[]]$y
+for([int]$b=0;$b -lt $blocks;$b++){ for([int]$r=0;$r -lt 64;$r++){ for([int]$o=0;$o -lt 32;$o++){ [int]$x=$random.Next(-32640,32641); [int]$at=2048*$b+128*($r -shr 2)+4*$o+($r -band 3); $lo[$at]=$x -band 255; $hi[$at]=($x -shr 8) -band 255; $sum[32*$r+$o]+=[long]$x*$steps[64*($b -shr 1)+2*$o+($b -band 1)] } } }
+$twin=Invoke-Kernel ([TernaryKernels]::TwinSteps('k')) @((Get-Bytes $steps),[byte[]]::new(128*$blocks)) @(@(0,0),@(1,0),($blocks/2))
+$run=Invoke-Kernel ([TernaryKernels]::AddSteps('k')) @($lo,$hi,$twin.Data[1],(Get-Bytes $y)) @(@(0,0),@(1,0),@(2,0),@(3,0),($blocks/4)); $got=Get-Ints $run.Data[3]; $worst=0; for([int]$i=0;$i -lt 2048;$i++){ if(($got[$i] -band 0xFFFFFFFFL) -ne ($sum[$i] -band 0xFFFFFFFFL)){ $worst++ } }
+Write-Worst 'blocks times their steps' $worst 0 $run (32*$blocks) '64 sums'
+$in=[int[]]::new(32768); for([int]$i=0;$i -lt $in.Length;$i++){ $in[$i]=$random.Next(-2097152,2097152) }; $y=[int[]]$in.Clone()
+for([int]$h=1;$h -lt 1024;$h*=2){ for([int]$n=0;$n -lt 1024;$n++){ if($n -band $h){ continue }; for([int]$r=0;$r -lt 32;$r++){ [int]$a=$y[32*$n+$r]; [int]$b=$y[32*($n+$h)+$r]; $y[32*$n+$r]=$a+$b; $y[32*($n+$h)+$r]=$a-$b } } }
+$run=Invoke-Kernel ([TernaryKernels]::Hadamard('k')) @(,(Get-Bytes $in)); $got=Get-Ints $run.Data[0]; $worst=0; for([int]$i=0;$i -lt $y.Length;$i++){ $worst=[Math]::Max($worst,[Math]::Abs([long]$got[$i]-$y[$i])) }
+Write-Worst 'Hadamard, 1,024 channels' $worst 0 $run 1024 'vector'
+$script:groups=$before
 }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
