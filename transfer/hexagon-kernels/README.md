@@ -36,6 +36,7 @@ No time for a single kernel on a phone is recorded, and neither is any run of th
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
 | How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [Programs.ps1](Programs.ps1) |
+| What runs those lists on the chip, and what if a thread hangs? | [The job that runs the lists](#the-job-that-runs-the-lists) below: `StepRunner` in [Runner.ps1](Runner.ps1) |
 | How do I run a language model, one token at a time? | [One row at a time](#one-row-at-a-time) below: `RowKernels` in [Rows.ps1](Rows.ps1) |
 | How do I use GGUF's 4-bit weights? | `PanelRows`, then `NibbleRow`; `TableRow` or `HalfRow` for the table of tokens |
 | A model of GPT-2's kind, with LayerNorm, offsets and heads of 64? | `PlainRowKernels` in [PlainRows.ps1](PlainRows.ps1), beside `RowKernels` |
@@ -173,6 +174,20 @@ At the end of a run all threads wait for each other, so the same lists can run a
 - **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** On a OnePlus 11 an earlier build of that model, Demucs, took 384 ms on six threads and 1,026 on one (December 25, 2026).
 - **Split long vector calls** into a few of 2,000 packets or more. Four threads can't share one call, and the unsplit model came out 1.7 times slower by the costs.
 
+## The job that runs the lists
+
+`StepRunner` in [Runner.ps1](Runner.ps1) is the whole job around the lists: it starts the threads, gives each its lock on the vector registers, walks the lists, copies by DMA, keeps the times and joins the
+threads again. Models bring lists, kernels and sizes, and no job code of their own.
+
+- **Phases.** A phase is a list for each thread and how many turns to go through it. How many rows a step works on is the list's matter, so one phase can carry a block of rows of a prompt through every layer
+  and the next can write row by row, in the same job.
+- **Before the chip.** `Check` goes through the lists on the PC, without an emulator, and says which thread would wait for whom if they could not all get to the end.
+- **When a thread stalls.** With `Patience` a thread that waited so long, `[StepRunner]::Second` for one second, gives up, and all leave the job in the normal way. `Explain` reads the page that comes back and names the
+  thread, its step, its routine and what it waited for. A kernel that never returns can't be stopped this way: the job waits for its thread, and only the PC's own time limit ends that.
+
+`Test-Kernels.ps1 -Runner` runs a made-up program on one and six threads in QEMU against the same steps one after the other in PowerShell. QEMU has Linux threads, no DMA and no matrix unit; the phone's half of the job
+(QuRT's threads and locks, the DMA copies) has not run on a phone in this form.
+
 ## A network, layer by layer
 
 [Builder.ps1](Builder.ps1) writes those calls for you. A script goes through the layers and says what each one does to which tensor:
@@ -284,6 +299,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |
 | [Programs.ps1](Programs.ps1) | `ProgramPlan` and `ProgramKernels`: many calls shared by several threads |
 | [Builder.ps1](Builder.ps1) | `ProgramBuilder`: a network's layers written down as calls |
+| [Runner.ps1](Runner.ps1) | `StepRunner`: the job that runs the lists on several threads |
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
