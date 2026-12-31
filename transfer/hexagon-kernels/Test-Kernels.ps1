@@ -103,15 +103,17 @@ function Get-ToyLists($Toy,[int]$Threads){ $plan=$Toy.Plan
     if($Threads -eq 1){ $plan=[ProgramPlan]::new(); $plan.Calls=$Toy.Calls; $l=[Collections.Generic.List[ProgramEntry]]::new(); for([int]$i=0;$i -lt $Toy.Calls.Length;$i++){ $l.Add([ProgramEntry]::new('Call',$i,$i+1)) }; $plan.Lists=[Collections.Generic.List[ProgramEntry][]]@(,$l) }
     $all=$plan.Encode(1,2); foreach($b in $all){ for([int]$i=0;$i -lt $b.Length;$i+=32){ if([BitConverter]::ToInt32($b,$i+4) -in 1,2){ [BitConverter]::GetBytes([uint32]5).CopyTo($b,$i); [BitConverter]::GetBytes([int]([BitConverter]::ToInt32($b,$i+8)+128)).CopyTo($b,$i+8) } } }; ,$all }
 function Invoke-Toy($Toy,[uint32[]]$X){ foreach($c in $Toy.Todo){ for([int]$i=0;$i -lt 32*$c[4];$i++){ [long]$a=$X[$c[2]/4+$i]; $X[$c[1]/4+$i]=[uint32](($c[0] ? $a : 2*$a+$X[$c[3]/4+$i]) -band 0xFFFFFFFFL) } } }
-function Test-Runner([string]$Name,[object[]]$Programs,[int[]]$Turns,[int]$Threads,[long]$Patience,[scriptblock]$Break,[string]$Expect){
+function Test-Runner([string]$Name,[object[]]$Programs,[int[]]$Turns,[int]$Threads,[long]$Patience,[scriptblock]$Break,[string]$Expect,$Once){
     $given=[IO.MemoryStream]::new(); $phases=for([int]$p=0;$p -lt $Programs.Length;$p++){ $at=[long[]]::new($Threads); $count=[int[]]::new($Threads); $lists=Get-ToyLists $Programs[$p] $Threads; for([int]$t=0;$t -lt $Threads;$t++){ $at[$t]=$given.Length; $count[$t]=$lists[$t].Length/32; $given.Write($lists[$t]) }; [StepPhase]::new($at,$count,$Turns[$p],$Programs[$p].Plan.Turn) }
-    [byte[]]$lists=$given.ToArray(); [int]$tensors=24; [string[]]$names='mark','wait','tell','copy','mix'; $job=[StepRunner]::new($Threads,[StepPhase[]]@($phases),64,1024*$tensors,$Patience,$true); if($Break){ & $Break $lists $job }
-    [string]$ahead=$job.Check($names,$lists); $k=[StepList]::new('mix'); $k.Loop(0,3,'row'); $k.Load('vload',0,1,0); $k.Load('vload',1,2,0); $k.R3('vadd-w',0,0,0); $k.R3('vadd-w',0,0,1); $k.Store('vstore',0,0,0); foreach($r in 0..2){ $k.I('addi',$r,$r,128) }; $k.Op('endloop0'); $k.Op('return')
-    $kernel=$packets::Group($catalog,$step::FromTables($catalog,[object[]]$k.Steps.ToArray()),$option::Create(4,15,$true)); $all,$code=$job.Link($library,$catalog,$job.Job(),$names,@(,$kernel),$lists)
+    $set=@{Patience=$Patience;Emulate=$true}; if($Once){ $alone=(Get-ToyLists $Once 1)[0]; $set.Once=[long[]]($given.Length,($alone.Length/32)); $given.Write($alone); $set.Matrix=$false; $set.Own=300 }; [byte[]]$lists=$given.ToArray(); [int]$tensors=24; [string[]]$names='mark','wait','tell','copy','mix'
+    $k=[StepList]::new($Once ? 'whole' : 'mix'); if($Once){ $k.Label('mix') }; $k.Loop(0,3,'row'); $k.Load('vload',0,1,0); $k.Load('vload',1,2,0); $k.R3('vadd-w',0,0,0); $k.R3('vadd-w',0,0,1); $k.Store('vstore',0,0,0); foreach($r in 0..2){ $k.I('addi',$r,$r,128) }; $k.Op('endloop0'); $k.Op('return'); if($Once){ $set.More=$k.Steps.ToArray(); $set.MoreNames=@('mix') }
+    $job=[StepRunner]::new($Threads,[StepPhase[]]@($phases),64,1024*$tensors,$set); if($Break){ & $Break $lists $job }
+    [string]$ahead=$job.Check($names,$lists)
+    $kernel=if(!$Once){ ,@(,$packets::Group($catalog,$step::FromTables($catalog,[object[]]$k.Steps.ToArray()),$option::Create(4,15,$true))) }else{ ,@() }; $all,$code=$job.Link($library,$catalog,$job.Job(),$names,$kernel,$lists)
     # Tensors hold noise at first; they stand in the page, and the page comes back with them. QEMU's page for this processor is 64 KB; the job needs 128 bytes.
     $x=[uint32[]]::new(256*$tensors); $random2=[Random]::new(5); for([int]$i=0;$i -lt $x.Length;$i++){ $x[$i]=[uint32]$random2.NextInt64(4294967296L) }; $page=[byte[]]::new($job.Small+128); [Buffer]::BlockCopy($x,0,$page,$job.Head,4*$x.Length)
     $data=@([byte[]]::new(128),$lists,$page); $a=At $data; $clock=[Diagnostics.Stopwatch]::StartNew(); $run=Invoke-Kernel $null $data @($a[0],$a[1],0,0,0,$a[2]) ([StepRunner]::Image($library,$catalog,$all,$code)); [byte[]]$page=$run.Data[2]; [string]$said=[StepRunner]::Read($job.Write()).Explain($page,$lists)
-    for([int]$p=0;$p -lt $Programs.Length;$p++){ foreach($n in 1..$Turns[$p]){ Invoke-Toy $Programs[$p] $x } }; [int]$wrong=0; for([int]$i=0;$i -lt $x.Length;$i++){ if([BitConverter]::ToUInt32($page,$job.Head+4*$i) -ne $x[$i]){ $wrong++ } }
+    if($Once){ Invoke-Toy $Once $x }; for([int]$p=0;$p -lt $Programs.Length;$p++){ foreach($n in 1..$Turns[$p]){ Invoke-Toy $Programs[$p] $x } }; [int]$wrong=0; for([int]$i=0;$i -lt $x.Length;$i++){ if([BitConverter]::ToUInt32($page,$job.Head+4*$i) -ne $x[$i]){ $wrong++ } }
     [bool]$good=$Expect ? ($ahead -and $said -match $Expect -and $page[44] -eq 2) : (!$wrong -and !$ahead -and !$said); if(!$good){ $script:failed++ }
     '{0} {1}: {2} ({3:0.0} s)' -f ($good ? 'PASS' : 'FAIL'),$Name,($Expect ? "`n     ahead: $ahead`n     after: $($said.Replace("`n","`n            "))" : $wrong ? "$wrong numbers of $($x.Length) differ; $ahead $said" : 'every number the same'),$clock.Elapsed.TotalSeconds
 }
@@ -119,6 +121,7 @@ if($Runner){
     $block=New-Toy 1 8 200; $single=New-Toy 2 1 150
     Test-Runner 'one thread' @($block) @(2) 1 0; Test-Runner 'six threads, three turns' @($block) @(3) 6 0; Test-Runner 'six threads that wait a limited time' @($block) @(3) 6 ([StepRunner]::Second)
     Test-Runner 'two turns of blocks of eight rows, then five of single rows' @($block,$single) @(2,5) 6 ([StepRunner]::Second); Test-Runner 'the same on one thread' @($block,$single) @(2,5) 1 ([StepRunner]::Second)
+    Test-Runner 'something once, then two phases, with a routine of the model''s own' @($block,$single) @(2,5) 6 ([StepRunner]::Second) $null '' (New-Toy 3 4 40)
     # Thread 2 never says how far it is in the second phase. The others must leave, and the page must name it.
     Test-Runner 'a count that is never said' @($block,$single) @(2,5) 6 2000000 { param([byte[]]$lists,$job) $p=$job.Phases[1]; for([int]$i=0;$i -lt $p.Count[2];$i++){ [int]$at=$p.At[2]+32*$i; if([BitConverter]::ToInt32($lists,$at+4) -eq 2){ [byte[]]::new(12).CopyTo($lists,$at) } } } 'thread 2 had to say'
     if($script:failed){ throw "$($script:failed) checks of the runner failed." }; return
