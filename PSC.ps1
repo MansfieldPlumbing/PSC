@@ -19015,8 +19015,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vdmpy-acc-w-h-h-sat 00011100000tttttPP1sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.w += vdmpy(v{s}.h,v{t}.h):sat','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16)
         # These two take the one pipe that moves bytes across a vector. Counted like a shift, at most one of either is in a packet.
         $i=[HexagonCatalog]::Add($c,'vpacke-b 00011111110tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.b = vpacke(v{s}.h,v{t}.h)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
-        $i=[HexagonCatalog]::Add($c,'vlut32 00011011vvvvvxxxPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.b = vlut32(v{s}.b,v{v}.b,r{x})','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
-        $i=[HexagonCatalog]::Add($c,'vmpy-hh-ub-ub 00011001110tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.uh = vmpy(v{s}.ub,r{t}.ub)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16)
+        $i=[HexagonCatalog]::Add($c,'vlut32 00011011vvvvvxxxPP1sssss001ddddd',[HexagonRule]::Lookup,4,'v{d}.b = vlut32(v{s}.b,v{v}.b,r{x})','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
+        $i=[HexagonCatalog]::Add($c,'vmpy-hh-ub-ub 00011001110tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.uh = vmpy(v{s}.ub,r{t}.ub)','LLVM 18.1.3 +hvxv73');$i.EvenDestination=$true;[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16)
         # A box of memory into the second cache, ahead of its use: rows (0 to 15), bytes a row (16 to 31), bytes from row to row (32 to 47).
         $i=[HexagonCatalog]::Add($c,'l2fetch 10100110100sssssPP0ttttt00000000',[HexagonRule]::Pairs,4,'l2fetch(r{s},r{t1}:{t})','LLVM 18.1.3 +hvxv73');$i.Pairs='t';$i.Message='L2 fetch box register pair must be even and 0..30'
         [HexagonCatalog]::Finish($c)
@@ -19526,7 +19526,7 @@ class HexagonEncoder {
             [HexagonEncoder]::RequireRegister($encoder.Values[120],7,'Valign register out of range (r0..r7)')
         }
         elseif($rule -eq [HexagonRule]::Lookup){
-            [HexagonEncoder]::RequirePairs($step,'d','Lookup destination pair must be even and 0..30')
+            if($one.Text.IndexOf('{d1}',[StringComparison]::Ordinal) -ge 0){[HexagonEncoder]::RequirePairs($step,'d','Lookup destination pair must be even and 0..30')}else{[HexagonEncoder]::RequireRegister($step.d,31,'Lookup destination out of range')}
             [HexagonEncoder]::RequireRegister($step.x,7,'Lookup scalar control must be r0..7');[HexagonEncoder]::RequireRegister($step.v,31,'Lookup table vector out of range')
             [HexagonEncoder]::Set($encoder,118,$step.v)
         }

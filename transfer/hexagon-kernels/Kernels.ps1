@@ -58,6 +58,61 @@ class StepList {
         foreach($n in 0..2){ $this.R3('sfmpy',$t,$y,$y); $this.R3('sfmpy',$t,$t,$x); $this.R3('sfsub',$t,$three,$t); $this.R3('sfmpy',$y,$y,$t) }
     }
 }
+# Puts the steps of straight-line vector code in an order that fills packets, and gives them registers. PSC's packer keeps the registers it is given, so when many short
+# chains share few registers, how they were given out decides how many of them can overlap. Values are numbers from 100 up; New gives one, and a pair is a value and the next.
+# It goes packet by packet and takes the oldest multiplies that fit, then loads and stores, then the rest, by the packer's own rules: four steps and four pipes, two pipes for multiplies, one shift or lookup, one
+# access to memory, and a result ready one packet later, or two for a multiply, a shift or a lookup.
+class WeaveStep { [hashtable]$Step; [int[]]$Reads; [int]$Writes=-1; [bool]$Pair; [int]$Pipes=1; [string]$Kind; [bool]$Done }
+class Weave {
+    [Collections.Generic.List[WeaveStep]]$Steps=[Collections.Generic.List[WeaveStep]]::new(); [int]$Next=100; [int]$Packets
+    [int] New(){ $this.Next+=2; return $this.Next-2 }
+    # The step's fields as in StepList, with values or fixed registers.
+    [void] Add([hashtable]$step,[int]$writes,[int[]]$reads){
+        $w=[WeaveStep]::new(); $w.Step=$step; $w.Writes=$writes; $w.Reads=$reads; [string]$op=$step.Op; $w.Pair=$op -like 'vmpy*-ww-*' -or $op -like 'vmpy-hh-*'
+        if($op -in 'vload','vstore'){ $w.Kind='memory' }elseif($op -match '^v(r|d)?mpy'){ $w.Kind='multiply'; $w.Pipes=$op -like 'vrmpy*' -or $op -eq 'vmpy-h-rnd-sat' ? 1 : 2 }elseif($op -match '^v(as[lr]|lsr|lut32|packe)'){ $w.Kind='shift' }else{ $w.Kind='any' }
+        $this.Steps.Add($w) }
+    [int] Load([int]$at,[int]$offset){ [int]$d=$this.New(); $this.Add(@{Op='vload';d=$d;s=$at;Offset=$offset},$d,@()); return $d }
+    [void] Store([int]$t,[int]$at,[int]$offset){ $this.Add(@{Op='vstore';t=$t;s=$at;Offset=$offset},-1,@($t)) }
+    [int] R3([string]$op,[int]$a,[int]$b){ [int]$d=$this.New(); $this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,@($a,$b)); return $d }
+    # The second operand is a scalar register.
+    [int] By([string]$op,[int]$a,[int]$r){ [int]$d=$this.New(); $this.Add(@{Op=$op;d=$d;s=$a;t=$r},$d,@($a)); return $d }
+    [int] Look([int]$a,[int]$table,[int]$r){ [int]$d=$this.New(); $this.Add(@{Op='vlut32';d=$d;s=$a;v=$table;x=$r},$d,@($a,$table)); return $d }
+    # Adds to value d in place.
+    [void] More([string]$op,[int]$d,[int]$a,[int]$b){ $this.Add(@{Op=$op;d=$d;s=$a;t=$b},$d,@($d,$a,$b)) }
+    # Writes the steps to k, with registers from the free ones.
+    [void] Into([StepList]$k,[int[]]$free){
+        [int]$n=$this.Steps.Count; [bool[]]$open=[bool[]]::new(32); foreach($r in $free){ $open[$r]=$true }; $place=@{}; $ready=@{}; $left=@{}; $wide=@{}
+        foreach($w in $this.Steps){ foreach($r in $w.Reads){ if($r -ge 100){ $left[$r -band -2]=1+$left[$r -band -2] } }; if($w.Writes -ge 100){ $wide[$w.Writes]=$wide[$w.Writes] -or $w.Pair } }
+        [int]$done=0; [int]$packet=0; [int]$first=0; [int]$still=0
+        while($done -lt $n){ [int]$have=0; [int]$pipes=0; [int]$products=0; [bool]$shift=$false; [bool]$memory=$false; $written=@{}; $new=@{}
+            foreach($turn in 'multiply','memory','rest'){ for([int]$i=$first;$i -lt $n -and $have -lt 4;$i++){ $w=$this.Steps[$i]; if($w.Done){ if($i -eq $first){ $first++ }; continue }; if($turn -ne 'rest' -and $w.Kind -ne $turn){ continue }
+                [bool]$fits=$pipes+$w.Pipes -le 4
+                if($w.Kind -eq 'memory'){ $fits=$fits -and !$memory }elseif($w.Kind -eq 'shift'){ $fits=$fits -and !$shift }elseif($w.Kind -eq 'multiply'){ $fits=$fits -and $products+$w.Pipes -le 2 }
+                # Loads leave three registers free, or nothing could use what they brought.
+                if($turn -eq 'memory' -and $w.Writes -ge 100){ [int]$spare=0; foreach($o in $open){ if($o){ $spare++ } }; $fits=$fits -and $spare -gt 3 }
+                if($fits){ foreach($r in $w.Reads){ if($r -lt 100){ continue }; [int]$v=$r -band -2; if(!$place.ContainsKey($v) -or $new.ContainsKey($v)){ $fits=$false; break }; [int]$wait=$w.Kind -in 'multiply','shift' -and $r -ne $w.Writes ? 2 : 1; if($ready[$v]+$wait -gt $packet){ $fits=$false; break } } }
+                # An accumulator keeps the order of its additions.
+                if($fits -and $w.Writes -ge 100 -and $w.Writes -in $w.Reads){ for([int]$e=$first;$e -lt $i;$e++){ if(!$this.Steps[$e].Done -and $this.Steps[$e].Writes -eq $w.Writes){ $fits=$false; break } } }
+                elseif($fits -and $w.Reads.Length){ for([int]$e=$first;$e -lt $i;$e++){ $x=$this.Steps[$e]; if(!$x.Done -and $x.Writes -ge 100 -and ($x.Writes -in $w.Reads -or $x.Writes+1 -in $w.Reads)){ $fits=$false; break } } }
+                if(!$fits){ continue }
+                # What this step reads last is free for what it writes.
+                $gone=@{}; foreach($r in $w.Reads){ if($r -ge 100){ $gone[$r -band -2]=1+$gone[$r -band -2] } }; $freed=@(foreach($v in $gone.Keys){ if($left[$v] -eq $gone[$v] -and $v -ne $w.Writes){ $v } })
+                foreach($v in $freed){ $open[$place[$v]]=$true; if($wide[$v]){ $open[$place[$v]+1]=$true } }
+                if($w.Writes -ge 100 -and !$place.ContainsKey($w.Writes)){ [int]$found=-1
+                    if($wide[$w.Writes]){ for([int]$r=0;$r -lt 32;$r+=2){ if($open[$r] -and $open[$r+1]){ $found=$r; break } } }
+                    else{ for([int]$r=0;$r -lt 32;$r++){ if($open[$r] -and !$open[$r -bxor 1]){ $found=$r; break } }; if($found -lt 0){ for([int]$r=0;$r -lt 32;$r++){ if($open[$r]){ $found=$r; break } } } }
+                    if($found -lt 0){ foreach($v in $freed){ $open[$place[$v]]=$false; if($wide[$v]){ $open[$place[$v]+1]=$false } }; continue }
+                    $place[$w.Writes]=$found; $open[$found]=$false; if($wide[$w.Writes]){ $open[$found+1]=$false }; $new[$w.Writes]=$true }
+                foreach($v in $gone.Keys){ $left[$v]-=$gone[$v] }
+                if($w.Writes -ge 100){ $ready[$w.Writes]=$packet; if(!$left[$w.Writes]){ throw 'A value that nothing reads.' } }
+                foreach($f in 'd','s','t','v'){ if($w.Step[$f] -ge 100 -and !($f -in 's' -and $w.Kind -eq 'memory')){ [int]$v=$w.Step[$f]; $w.Step[$f]=$place[$v -band -2]+($v -band 1) } }
+                $k.Steps.Add($w.Step); $w.Done=$true; $done++; $have++; $pipes+=$w.Pipes; if($w.Kind -eq 'memory'){ $memory=$true }elseif($w.Kind -eq 'shift'){ $shift=$true }elseif($w.Kind -eq 'multiply'){ $products+=$w.Pipes }
+            } }
+            if($have){ $still=0 }elseif(++$still -gt 4){ throw "$($n-$done) steps are left and there are no registers for them." }; $packet++ }
+        $this.Packets=$packet
+    }
+}
+
 
 class VectorKernels {
     # ---- Real FFT ----
