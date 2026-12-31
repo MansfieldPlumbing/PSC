@@ -441,3 +441,10 @@ Prove automatic acquisition, correlation, applicable privilege withdrawal, refus
 The development entrance and its governance are under active deliberation. Establish the useful agent toolkit and the means by which the architectural intent is conveyed and enforced before resuming broad parallel acquisition. The owner will decide what to implement, in which order, and which candidate vocabulary survives.
 
 Do not take this document as a task to implement every candidate, rename the repository, recreate removed documentation, or generate a new roadmap. No claims of implementation or conformance are made by the presence of a proposal here.
+
+## Repository hygiene
+
+- Keep secrets, credentials, private identifiers and workstation-specific absolute paths out of tracked code, documentation and comments. Keep private data out of logs and artifacts.
+- Discover paths portably or accept explicit parameters. Use portable examples and document supported defaults.
+- Scan staged changes and the pull request diff for secrets and local paths. Run the repository checks before committing and publishing.
+- Preserve published history. Do not rewrite it or force-push. If exposure is detected, stop publication and notify Scott. Removing a file does not remove it from history.
