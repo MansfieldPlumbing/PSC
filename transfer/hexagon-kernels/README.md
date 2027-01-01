@@ -320,6 +320,21 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 
 Not checked: the matrix unit's side of it. Nothing here has run on a phone.
 
+### One row at a time
+
+Writing one token after another, a pass has one row, or a few with guessed tokens. The matrix unit takes as long for one row as for 64. [OneRow.ps1](OneRow.ps1) has both ways to the same whole numbers, for a tile of 32 outputs:
+
+| Kernel | Exactness | Packets for 32 outputs by 5,120 inputs |
+|---|---|---:|
+| `RowTile`: one row by the vector unit alone, no matrix unit | exact, modulo 2^32 | 1,201 |
+| `RowSums`: what `RowTile` takes away; once for a row and a matrix' inputs | exact | 750, not for each tile |
+| `FoldFour`: the step behind the matrix unit for its first one to four rows | exact, modulo 2^32 | 147 |
+
+- **One copy of the weights serves both.** In the matrix unit's own order the four bytes of a lane are four neighbouring inputs, and the same four for all 32 outputs, which is what `vrmpy` by a scalar register wants. Two bits are read as t + 2 after one `vxor`; each of the four fields is only masked out and keeps its factor of 1, 4, 16 or 64 in a sum of its own.
+- **`RowTile` is near what its steps allow.** A vector of 512 weights takes 12 steps, which fill three packets: a load, a `vxor`, four masks, four multiplies, two loads of inputs. Sharing the input loads between two tiles would save about 8 %. A table look-up in place of the multiplies was not tried; it wants another order of the weights.
+- **Four rows cost `FoldFour` what one does,** since it loads the same vectors. `RowTile` costs four times as much for four rows.
+- LLVM 18's V73 assembler accepts every packet of the three. QEMU counts packets, not time; nothing here has run on a phone.
+
 ## What PSC could still gain
 
 Seen while packing these kernels. Nothing here has been changed.
@@ -337,6 +352,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Matrix.ps1](Matrix.ps1) | `MatrixNumbers` and `MatrixKernels`: 16 by 16 bits, weights made ahead or live |
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Folds.ps1](Folds.ps1) | `FoldKernels`: the sums of a ternary layer times its steps, 128 inputs a step. `GateKernels`: SiLU of one row times another |
+| [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
 | [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |
