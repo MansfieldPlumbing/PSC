@@ -307,6 +307,8 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 | `AddSteps`: sums of 128 products times their steps, added up | exact, modulo 2^32 | 1.3 for 64 sums, and 160 a call |
 | `Hadamard`: Walsh-Hadamard transform of 1,024 channels, in place | exact | 6.8 a vector of 32 numbers |
 | `[FoldKernels]::FoldPlanes`: as `AddSteps`, for one thread's sets of 16 rows, from the matrix unit's output as it comes | exact, modulo 2^32 | 1.4 for 64 sums at 40 blocks, 1.2 at 136 |
+| `[FoldKernels]::FoldTiles`: the same for several tiles one behind the other | exact, modulo 2^32 | 1.9 for 64 sums, five tiles of 8 blocks |
+| `[FoldKernels]::FoldInto`, with `IntoScales`: the same, times a number of each row and added to rows of int32 | 0.75 of 1, at most 1 | 2.5 for 64 sums, five tiles of 8 blocks |
 | `[GateKernels]::SiluTimes`: SiLU of one row times another, int32 | 93 dB or better, from numbers up to 0.1 to numbers up to 60 | 24 for 64 numbers, and 40 a call |
 
 - **A panel** is 32 outputs by 256 inputs in 14 vectors, 1.75 bits a weight, as many as PTQ1_0 takes. The bytes have the same code (five weights in each). Only the places of the weights differ, chosen so that `Unpack` needs two lookups for each output vector. `Place` and `Weight` say where a weight goes.
@@ -315,6 +317,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 - The numbers going in are unsigned bytes to the matrix unit. An offset of 128 leaves a constant for each output, which can be made ahead of time.
 
 - **`FoldPlanes`** in [Folds.ps1](Folds.ps1) is a pipelined loop: 18 packets for two blocks of 16 rows and 32 outputs, each with one vector load, and what is loaded or shuffled is used two packets later at the earliest. The steps stand as two blocks a vector, 64 bytes a block, so that they can come by DMA with the weights; a thread that reads them from main memory through the cache waits there. Its packets are laid by hand, so encode it as it is, without the packer. With `Apart`, the rows that it writes stand any distance apart, so that a row of all outputs lies in one piece, as `SiluTimes` wants it.
+- **`FoldInto`** adds a tile's sums to the rows they belong to while they are still in registers, so a matrix whose products are only added to something needs no room for them. `IntoScales` makes its 16 row numbers and one shift for all of them; sums go up to 2^29, a row's number up to 2.
 - **`SiluTimes`** in the same file is for the feed forward between two passes: SiLU(g) = (g + |g| tanh(|g| / 2)) / 2, where only the tanh is rounded to 16 bits. g is never cut down to a fixed step, so small numbers come out as well as large ones, which `GateBytes` can't do. It wants one unit for all columns of a row: with one power of two for a whole matrix, Bonsai's steps fit int16 in all of its feed forwards.
 - LLVM 18's V73 assembler accepts every packet of both.
 
