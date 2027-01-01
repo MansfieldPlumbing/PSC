@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1 and Heads.ps1 against the exact answer in double precision, and says what it cost.
+# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1 and Ends.ps1 against the exact answer in double precision, and says what it cost.
 #   pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 # The kernels run in QEMU's user mode (qemu-hexagon -cpu v73, version 8.2 or later), in a small Linux program that PSC's own encoder writes. QEMU
 # counts packets, not cycles, and knows no matrix unit, no VTCM and no DMA; the matrix
@@ -18,7 +18,7 @@ foreach($faculty in @('NativeEncoding','ElfEncoding','Hexagon')+@(if(!$Original)
     $loaded=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
     if($faculty -ceq 'Hexagon'){ $library=$loaded }
 }
-foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
+foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Ends')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
 $script:made=0; if($Digest){ $Digest=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Digest); [IO.File]::WriteAllText($Digest,'') }
 function Write-Digest([string]$Name,[byte[]]$Bytes){ if($Digest){ $script:made++; [IO.File]::AppendAllText($Digest,"$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))) $($Bytes.Length) $($script:made) $Name`n") } }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
@@ -236,6 +236,27 @@ Write-Result "SiLU of a row times a row, up to $top" $signal $noise 90 $run (2*$
 }
 $script:groups=$before
 }
+# --- The two ends of a language model: a token's row of a ternary table, and the likeliest tokens of 7,168. All exact.
+foreach($top in 8191,300,1){ $trits=[int[]]::new(5120);$steps=[int16[]]::new(40);for([int]$g=0;$g -lt 40;$g++){ $steps[$g]=[int16]($top -shr $random.Next(0,2)) };for([int]$i=0;$i -lt 5120;$i++){ $trits[$i]=$random.Next(3)-1 }
+    # one set with nothing but ones, and steps as large as they may be: the largest sum there is
+    if($top -eq 8191){ for([int]$i=0;$i -lt 1024;$i++){ $trits[$i]=1 };for([int]$g=0;$g -lt 8;$g++){ $steps[$g]=8191 } }
+    $packed=[byte[]]::new(1152);for([int]$v=0;$v -lt 8;$v++){ for([int]$p=0;$p -lt 128;$p++){ [int]$i=640*$v+32*($p -band 3)+($p -shr 2);$packed[128*$v+$p]=[EndKernels]::Digits($trits[$i],$trits[$i+128],$trits[$i+256],$trits[$i+384],$trits[$i+512]) } }
+    (Get-Bytes $steps).CopyTo($packed,1024);[int]$s=12;[BitConverter]::GetBytes($s).CopyTo($packed,1104);[BitConverter]::GetBytes([int](1 -shl ($s-1))).CopyTo($packed,1108)
+    $signs=[byte[]]::new(640);$random.NextBytes($signs);$first=Invoke-Kernel ([EndKernels]::TokenRow('k')) @($packed,[byte[]]::new(20480));[int]$wrong=0;for([int]$i=0;$i -lt 5120;$i++){ if([BitConverter]::ToInt32($first.Data[1],4*$i) -ne 256*$trits[$i]*$steps[$i -shr 7]){ $wrong++ } }
+    Write-Worst "a token's row, steps up to $top" $wrong 0 $first 160 '32 numbers'
+    $turned=Invoke-Kernel ([HeadKernels]::RowTurn('k')) @(,$first.Data[1]) @(@(0,0),5);$last=Invoke-Kernel ([EndKernels]::TokenEnd('k')) @($turned.Data[0],$signs,$packed,[byte[]]::new(20480))
+    $want=[long[]]::new(5120);for([int]$i=0;$i -lt 5120;$i++){ $want[$i]=256L*$trits[$i]*$steps[$i -shr 7] };for([int]$d=1;$d -lt 1024;$d*=2){ for([int]$i=0;$i -lt 5120;$i++){ if(!($i -band $d)){ [long]$one=$want[$i];[long]$two=$want[$i+$d];$want[$i]=$one+$two;$want[$i+$d]=$one-$two } } }
+    [int]$wrong=0;for([int]$i=0;$i -lt 5120;$i++){ [int]$n=($i -shr 5) -band 31;[uint32]$word=[BitConverter]::ToUInt32($signs,128*($i -shr 10)+4*($i -band 31));[long]$y=($word -shr (31-$n)) -band 1 ? -$want[$i] : $want[$i];if([BitConverter]::ToInt32($last.Data[3],4*$i) -ne (($y+(1L -shl ($s-1))) -shr $s)){ $wrong++ } }
+    Write-Worst '  turned, its signs, rounded' $wrong 0 $last 160 '32 numbers' }
+foreach($wide in 1000000000,40){ [int]$sets=7;[int]$n=1024*$sets;[int]$few=20;$sums=[int[]]::new($n);for([int]$i=0;$i -lt $n;$i++){ $sums[$i]=$random.Next(-$wide,$wide+1) };$said=[byte[]]::new(128*$sets);$random.NextBytes($said);[int]$less=[Math]::Min(70000000,$wide)
+    $want=[int[]]::new($n);$order=[double[]]::new($n);$place=[int[]]::new($n);for([int]$i=0;$i -lt $n;$i++){ $word=[BitConverter]::ToUInt32($said,128*($i -shr 10)+4*($i -band 31));$want[$i]=$sums[$i]-(($word -shr (31-(($i -shr 5) -band 31))) -band 1 ? $less : 0);$order[$i]=-([double]$want[$i]*65536-$i);$place[$i]=$i };[Array]::Sort($order,$place)
+    $topped=Invoke-Kernel ([EndKernels]::Tops('k')) @((Get-Bytes $sums),$said,(New-Bytes 128 @(@(0,$less),@(4,1),@(8,$sets))),[byte[]]::new(128*$sets));[int]$wrong=0;for([int]$i=0;$i -lt $n;$i++){ if([BitConverter]::ToInt32($topped.Data[0],4*$i) -ne $want[$i]){ $wrong++ } }
+    for([int]$g=0;$g -lt $sets;$g++){ for([int]$l=0;$l -lt 32;$l++){ [int]$most=[int]::MinValue;for([int]$v=0;$v -lt 32;$v++){ $most=[Math]::Max($most,$want[1024*$g+32*$v+$l]) };if([BitConverter]::ToInt32($topped.Data[3],128*$g+4*$l) -ne $most){ $wrong++ } } };Write-Worst 'what was written loses, and the largest of sets' $wrong 0 $topped (32*$sets) '32 numbers'
+    # the K-th largest of those: seven vectors, so the first seven bits of every lane
+    $all=[uint32[]]::new(32);[Array]::Fill($all,[uint32]4261412864L);$cut=Invoke-Kernel ([EndKernels]::Pick('k')) @($topped.Data[3],(Get-Bytes $all),(New-Bytes 128 @(@(0,1),@(4,$few))),[byte[]]::new(256));[int]$least=[BitConverter]::ToInt32($cut.Data[3],8*$few-8)
+    $hits=Invoke-Kernel ([EndKernels]::Hits('k')) @($topped.Data[0],[byte[]]::new(128*$sets),(New-Bytes 128 @(@(0,$sets),@(4,$least))));[int]$wrong=0;[int]$many=0;for([int]$i=0;$i -lt $n;$i++){ $word=[BitConverter]::ToUInt32($hits.Data[1],128*($i -shr 10)+4*($i -band 31));[bool]$is=($word -shr (31-(($i -shr 5) -band 31))) -band 1;if($is){ $many++ };if($is -ne ($want[$i] -ge $least)){ $wrong++ } }
+    Write-Worst "what reaches the threshold, $many" $wrong 0 $hits (32*$sets) '32 numbers'
+    $list=Invoke-Kernel ([EndKernels]::Pick('k')) @($topped.Data[0],$hits.Data[1],(New-Bytes 128 @(@(0,$sets),@(4,$few))),[byte[]]::new(256));[int]$wrong=0;for([int]$i=0;$i -lt $few;$i++){ if([BitConverter]::ToInt32($list.Data[3],8*$i+4) -ne $place[$i] -or [BitConverter]::ToInt32($list.Data[3],8*$i) -ne $want[$place[$i]]){ $wrong++ } };Write-Worst "the $few likeliest, in order" $wrong 0 $list $few 'token' }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
     [int]$n=$Re.Length;[int]$bits=[Math]::Log2($n);$a=[double[]]::new($n);$b=[double[]]::new($n)
