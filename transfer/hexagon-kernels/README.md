@@ -360,13 +360,13 @@ Writing one token after another, a pass has one row, or a few with guessed token
 |---|---|---:|
 | `TokenRow`: a packed row of 5,120 weights times its 40 steps | exact | 3.4 |
 | `TokenEnd`: after `RowTurn`, signs and one rounding | exact | 5.7 |
-| `Tops`: a penalty on what was written before, and the largest of each lane over some sets | exact | 4.3 |
-| `Hits`: marks what reaches a threshold | exact | 3.7 |
-| `Pick`: the K largest of the marked numbers in order, equal ones by their place | exact | 198 a token |
+| `Mark`: a penalty on what was written before, and a mark on what reaches the K-th so far | exact | 6.0 |
+| `Pick`: puts the marked ones into the list of the K likeliest, equal ones by their place | exact | 36 a marked one |
+| `Join`: one thread's list into another's | exact | 10 to 63 a token |
 
 - **A packed row** is 1,152 bytes: five weights a byte, 1,024 bytes for 5,120 of them, and a vector with the steps and the row's shift. A byte is a fraction of 256, and each multiplication by 3 brings out the next weight, so there is no table to look up in.
-- **The likeliest tokens** take two passes. The K-th largest of the lanes' largest can't be above the K-th largest of all, so it is a safe threshold, and few numbers reach it.
-- **One bit a number** serves signs, tokens already written and hits alike: bit 31 - n of a lane is vector n's, so a shift makes a mask.
+- **The likeliest tokens** come depth first: each 1,024 sums go against the list so far as soon as they are there, so the sums of the whole table are never kept. After a few sets hardly any sum reaches the list.
+- **One bit a number** serves signs, tokens already written and marks alike: bit 31 - n of a lane is vector n's, so a shift makes a mask.
 
 ## What PSC could still gain
 
