@@ -13,13 +13,25 @@ class FoldKernels {
     # The 128 bytes behind c are read and not used.
     # Every address at 128. A thread that takes some of the rows gets r0 + 32 row and r3 + 128 row.
     # Apart: N's rows stand r6 bytes apart and not 128, so that a row of all outputs can lie in one piece, as GateKernels wants it.
-    static [hashtable[]] FoldPlanes([string]$Name){return [FoldKernels]::FoldPlanes($Name,$false,$false)}
-    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){return [FoldKernels]::FoldPlanes($Name,$Apart,$false)}
+    static [hashtable[]] FoldPlanes([string]$Name){return [FoldKernels]::FoldPlanes($Name,$false,$false,$false)}
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){return [FoldKernels]::FoldPlanes($Name,$Apart,$false,$false)}
     # One set of 16 rows of r5 tiles one behind the other, 32 outputs further each: p 4,096 r4 bytes apart, and behind a tile's c its seed, then the next tile's c, so 64 r4 + 128 bytes apart. r2 is not needed.
-    static [hashtable[]] FoldTiles([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true)}
-    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles){
+    static [hashtable[]] FoldTiles([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true,$false)}
+    # The same sums, not stored but added:  x[row, o] += (4 N S[row] / 2^31 + half) >> shift,  x int32 at r3, its rows r6 bytes apart.  r7 = what IntoScales made, r8 = its shift.
+    static [hashtable[]] FoldInto([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true,$true)}
+    # r0 = what 1 in N is worth in x for each of 16 rows, positive floats   r1 = one float that goes with all of them   r2 = 17 vectors at 128: each row's S, and half.  r0 back: the shift, one for all 16 rows.
+    # N to 2^29. Products up to 2 fit, a larger one counts as 2.
+    static [hashtable[]] IntoScales([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Float(3,0.25);$k.R3('sfmpy',1,1,3);$k.Imm(4,0)
+        for([int]$r=0;$r -lt 16;$r++){$k.Load('load',5,0,4*$r);$k.R3('sfmpy',5,5,1);$k.R3('max',4,4,5)}
+        $k.I('lsr-i',4,4,23);$k.Imm(5,126);$k.R3('sub',4,5,4);$k.Imm(5,1);$k.R3('max',4,4,5);$k.Imm(5,30);$k.R3('min',4,4,5);$k.I('addi',6,4,31);$k.I('asl-i',6,6,23);$k.Imm(5,0x3F800000);$k.R3('add',6,6,5)
+        for([int]$r=0;$r -lt 16;$r++){$k.Load('load',5,0,4*$r);$k.R3('sfmpy',5,5,1);$k.R3('sfmpy',5,5,6);$k.R2('conv-sf2w-chop',5,5);$k.R2('vsplat',0,5);$k.Store('vstore',0,2,0);$k.I('addi',2,2,128)}
+        $k.Imm(5,1);$k.I('addi',6,4,-1);$k.R2('vsplat',0,5);$k.R3('vasl-w',0,0,6);$k.Store('vstore',0,2,0);$k.I('addi',0,4,0);$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles,[bool]$Into){
         [StepList]$k=[StepList]::new($Name)
-        $k.Enter();if($Tiles){$k.I('asl-i',12,4,12);$k.I('asl-i',13,4,6);$k.R3('add',2,1,13);$k.I('addi',13,13,128)};$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
+        $k.Enter();if($Into){$k.I('addi',16,7,1024);$k.I('addi',17,8,0);$k.I('addi',8,7,2048);$k.Load('vload',28,8,0)};if($Tiles){$k.I('asl-i',12,4,12);$k.I('asl-i',13,4,6);$k.R3('add',2,1,13);$k.I('addi',13,13,128)};$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
         if($Apart){$k.I('addi',11,6,0);$k.I('addi',8,3,0)}else{$k.I('addi',8,3,1024)}
         $k.Imm(9,4096)
         $k.Loop(1,5,'rows');$k.Load('vload',27,2,0)
@@ -61,10 +73,20 @@ class FoldKernels {
             if($one.Count){[FoldKernels]::Packet($k,$one)}
         }
         [int[]]$order=[int[]]@(0,2,1,3)
-        for([int]$v=0;$v -lt 16;$v++){
+        # Three packets a row, seven rows' steps under way at most: S, N times 4, both halves of the product, half, x, the sum, and back.
+        if($Into){
+            [object[]]$tail=[object[]]::new(55);for([int]$n=0;$n -lt 55;$n++){$tail[$n]=[Collections.Generic.List[hashtable]]::new()};$k.I('addi',14,3,0);$k.I('addi',15,3,0);$k.Imm(8,2)
+            for([int]$v=0;$v -lt 16;$v++){
+                [int]$t=3*$v;[int]$from=4*($v -shr 2)+$order[$v -band 3];[int]$by=16+($v -band 1);[int]$p=18+($v -band 1)
+                $tail[$t].Add(@{Op='vload';d=$by;s=16;Offset=128*$v-1024});$tail[$t+1].Add(@{Op='vasl-w';d=$from;s=$from;t=8})
+                $tail[$t+3].Add(@{Op='vmpye-w-uh';d=$p;s=$from;t=$by});$tail[$t+4].Insert(0,@{Op='vmpyo-acc-w-h-rnd-sat-shift';d=$p;s=$from;t=$by});$tail[$t+5].Add(@{Op='vadd-w';d=$p;s=$p;t=28})
+                $tail[$t+7].Add(@{Op='vload';d=20;s=14;Offset=0});$tail[$t+7].Add(@{Op='add';d=14;s=14;t=11});$tail[$t+8].Insert(0,@{Op='vasr-w-acc';d=20;s=$p;t=17});$tail[$t+9].Add(@{Op='vstore';t=20;s=15;Offset=0});$tail[$t+9].Add(@{Op='add';d=15;s=15;t=11})
+            }
+            for([int]$n=0;$n -lt 55;$n++){if($tail[$n].Count){[FoldKernels]::Packet($k,$tail[$n])}}
+        } else {for([int]$v=0;$v -lt 16;$v++){
             [int]$from=4*($v -shr 2)+$order[$v -band 3]
             if($Apart){$k.Steps.Add(@{Op='add';d=8;s=8;t=11;Pack=1});$k.Store('vstore',$from,8,0)}else{$k.Store('vstore',$from,8,128*$v-1024)}
-        }
+        }}
         if($Tiles){$k.R3('add',0,0,12);$k.R3('add',1,1,13);$k.R3('add',2,2,13);$k.I('addi',3,3,128);$k.I('addi',8,3,0)}else{$k.I('addi',0,0,512);if(!$Apart){$k.I('addi',8,8,2048)}};$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
@@ -73,10 +95,10 @@ class FoldKernels {
         if($at -ge 18){$at-=18;$step.Late=$true}
         if($first){$body[$at].Insert(0,$step)}else{$body[$at].Add($step)}
     }
-    # The steps in one packet: multiplies first and loads last, as the four slots want them.
+    # The steps in one packet: multiplies first, then what goes anywhere, a load, a store, as the four slots want them.
     static [void] Packet([StepList]$k,[Collections.Generic.List[hashtable]]$steps){
         [Collections.Generic.List[hashtable]]$loads=[Collections.Generic.List[hashtable]]::new();[Collections.Generic.List[hashtable]]$all=[Collections.Generic.List[hashtable]]::new()
-        foreach($step in $steps){[hashtable]$one=$step.Clone();$one.Remove('Late');if($one.Op -ceq 'vload'){$loads.Add($one)}else{$all.Add($one)}}
+        foreach($step in $steps){[hashtable]$one=$step.Clone();$one.Remove('Late');if($one.Op -ceq 'vload'){$loads.Insert(0,$one)}elseif($one.Op -ceq 'vstore'){$loads.Add($one)}else{$all.Add($one)}}
         $all.AddRange($loads);if($all.Count -gt 4){throw 'More than four steps in a packet.'}
         for([int]$i=0;$i -lt $all.Count-1;$i++){$all[$i].Pack=1}
         foreach($one in $all){$k.Steps.Add($one)}
