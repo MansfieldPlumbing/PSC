@@ -29,6 +29,54 @@ class FoldKernels {
         $k.Imm(5,1);$k.I('addi',6,4,-1);$k.R2('vsplat',0,5);$k.R3('vasl-w',0,0,6);$k.Store('vstore',0,2,0);$k.I('addi',0,4,0);$k.Leave()
         return $k.Steps.ToArray()
     }
+    # One tile's sums over several pieces of eight sets, where each piece's sums are worth something else in each row, added to 16 rows of x:  x[row, o] += (4 sum over pieces of  N S[piece, row] >> 16) >> shift[row].
+    # Eight rows at a time, so that a piece's sums and those of all pieces stay in registers, one piece's end stands beside the next one's start, and x is read and written once.
+    # r0 = p, as in FoldPlanes, the sets one behind the other   r1 = for each piece its c, 512 bytes, and its seed, 128   r3 = x, int32   r6 = bytes from row to row   r7 = PieceScales' table   r8 = its shifts
+    # N over all the pieces to 2^29.
+    static [hashtable[]] FoldPieces([string]$Name,[int]$Pieces){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',9,0,0);$k.I('addi',10,0,2048);$k.I('addi',12,7,0);[int[]]$by8=[int[]]@(0,2,3,5,6,7,25,26)
+        $k.I('addi',16,3,0);for([int]$r=17;$r -lt 24;$r++){$k.R3('add',$r,($r-1),6)};$k.I('asl-i',24,6,3);$k.Imm(4,2);$k.Loop(1,4,'half');for([int]$r=0;$r -lt 8;$r++){$k.Load('load',$by8[$r],8,4*$r)};$k.I('addi',8,8,32);$k.Imm(27,2);$k.I('addi',11,1,0);$k.I('addi',13,9,256);$k.I('addi',14,10,256);$k.I('addi',15,12,1024)
+        [Weave]$w=[Weave]::new();[int[]]$all=[int[]]::new(8);[int[]]$order=[int[]]@(0,2,1,3)
+        for([int]$piece=0;$piece -lt $Pieces;$piece++){
+            [int[]]$sum=[int[]]::new(4);[int[]]$steps=[int[]]::new(2)
+            for([int]$g=0;$g -lt 8;$g++){
+                [int]$c=-1;if(!($g -band 1)){$c=$w.Load(11,(640*$piece+64*$g))}
+                if($c -ge 0){$steps[0]=$w.R3('vshuffe-h',$c,$c);$steps[1]=$w.R3('vshuffo-h',$c,$c)};[int]$by=$steps[$g -band 1]
+                for([int]$q=0;$q -lt 2;$q++){
+                    [int]$at=4096*(8*$piece+$g)+128*$q;[int]$low=$w.Load(9,$at);[int]$high=$w.Load(10,$at)
+                    foreach($odd in 0,1){
+                        [string]$op='vshuffe-b';if($odd){$op='vshuffo-b'};[int]$wide=$w.R3($op,$high,$low);[int]$n=2*$q+$odd
+                        if($g){$w.More('vmpy-acc-ww-h-h',$sum[$n],$wide,$by)}else{$sum[$n]=$w.R3('vmpy-ww-h-h',$wide,$by)}
+                    }
+                }
+            }
+            [int]$seed=$w.Load(11,(640*$piece+512))
+            for([int]$r=0;$r -lt 8;$r++){
+                [int]$from=$order[$r -band 3];[int]$n=$sum[2*($r -shr 2)+($from -shr 1)]+($from -band 1);[int]$one=$w.R3('vmpye-w-uh',$w.R3('vadd-w',$n,$seed),$w.Load(12,(2048*$piece+128*$r)))
+                if($piece){$all[$r]=$w.R3('vadd-w',$all[$r],$one)}else{$all[$r]=$one}
+            }
+        }
+        for([int]$r=0;$r -lt 8;$r++){[int]$x=$w.Load((16+$r),0);[int]$four=$w.By('vasl-w',$all[$r],27);$w.Add(@{Op='vasr-w-acc';d=$x;s=$four;t=$by8[$r]},$x,[int[]]@($x,$four));$w.Store($x,(16+$r),0)}
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..31));[hashtable]$stands=@{9=0;10=0;11=0;12=0}
+        foreach($step in $made.Steps){
+            if($step.Op -ceq 'vload' -and $stands.ContainsKey([int]$step.s)){
+                [int]$far=$step.Offset-$stands[[int]$step.s];if($far -lt -1024 -or $far -gt 896){$k.I('addi',$step.s,$step.s,$far);$stands[[int]$step.s]+=$far;$far=0};$step.Offset=$far
+            };$k.Steps.Add($step)
+        }
+        $k.I('addi',9,13,0);$k.I('addi',10,14,0);$k.I('addi',12,15,0);for([int]$r=16;$r -lt 24;$r++){$k.R3('add',$r,$r,24)};$k.Op('endloop1');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # r0 = what 1 in N is worth in x, positive floats, 64 bytes for each piece, a float for each of 16 rows   r1 = one float that goes with all of them   r2 = table: a vector for each piece and row   r3 = 16 shifts   r4 = pieces
+    # Each row has a power of two of its own, so that a row of small numbers beside one of large ones loses nothing: its largest S is 32,768 or more. Worth up to 4; more counts as 4.
+    static [hashtable[]] PieceScales([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Float(13,0.5);$k.Imm(14,16);$k.Loop(1,14,'row')
+        $k.I('addi',9,0,0);$k.Imm(8,0);$k.Loop(0,4,'most');$k.Load('load',5,9,0);$k.R3('sfmpy',5,5,1);$k.R3('max',8,8,5);$k.I('addi',9,9,64);$k.Op('endloop0')
+        # largest = m 2^(e - 127), m from 1 to 2; S = worth 2^(14 + shift), and shift = 128 - e, so that the largest S is m 2^15
+        $k.I('lsr-i',8,8,23);$k.Imm(5,128);$k.R3('sub',7,5,8);$k.Imm(5,0);$k.R3('max',7,7,5);$k.Imm(5,31);$k.R3('min',7,7,5);$k.Store('store',7,3,0);$k.I('addi',3,3,4);$k.I('addi',6,7,(127+14));$k.I('asl-i',6,6,23);$k.Imm(12,65535)
+        $k.I('addi',9,0,0);$k.I('addi',10,2,0);$k.Loop(0,4,'each');$k.Load('load',5,9,0);$k.R3('sfmpy',5,5,1);$k.R3('sfmpy',5,5,6);$k.R3('sfadd',5,5,13);$k.R2('conv-sf2w-chop',5,5);$k.R3('min',5,5,12);$k.R2('vsplat',0,5);$k.Store('vstore',0,10,0);$k.I('addi',10,10,2048);$k.I('addi',9,9,64);$k.Op('endloop0')
+        $k.I('addi',0,0,4);$k.I('addi',2,2,128);$k.Op('endloop1');$k.Leave()
+        return $k.Steps.ToArray()
+    }
     static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles,[bool]$Into){
         [StepList]$k=[StepList]::new($Name)
         $k.Enter();if($Into){$k.I('addi',16,7,1024);$k.I('addi',17,8,0);$k.I('addi',8,7,2048);$k.Load('vload',28,8,0)};if($Tiles){$k.I('asl-i',12,4,12);$k.I('asl-i',13,4,6);$k.R3('add',2,1,13);$k.I('addi',13,13,128)};$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)

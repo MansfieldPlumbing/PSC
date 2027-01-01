@@ -309,6 +309,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 | `[FoldKernels]::FoldPlanes`: as `AddSteps`, for one thread's sets of 16 rows, from the matrix unit's output as it comes | exact, modulo 2^32 | 1.4 for 64 sums at 40 blocks, 1.2 at 136 |
 | `[FoldKernels]::FoldTiles`: the same for several tiles one behind the other | exact, modulo 2^32 | 1.9 for 64 sums, five tiles of 8 blocks |
 | `[FoldKernels]::FoldInto`, with `IntoScales`: the same, times a number of each row and added to rows of int32 | 0.75 of 1, at most 1 | 2.5 for 64 sums, five tiles of 8 blocks |
+| `[FoldKernels]::FoldPieces` with `PieceScales`: one tile over several pieces of 1,024 inputs, each piece worth something else in each row, added to 16 rows | 1 part in 32,768 of the largest piece's | 108 for 32 outputs of 16 rows and a piece, five pieces a call |
 | `[PairKernels]::Quads`: four rows of int16 to the matrix unit's bytes | exact | 62 for four rows of 256 |
 | `[PairKernels]::Columns32`: 32 columns of int16, lying as rows of 256, to panels | exact | 31 a column |
 | `[PairKernels]::Inputs4`: four rows of int32 times a number each, to panels where a row is an input | 0.75 of 1 | 55 a row of 256 |
