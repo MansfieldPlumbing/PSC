@@ -165,6 +165,10 @@ Write-Worst "a thread's fold, $blocks blocks" $worst 0 $run (8*$blocks) '64 sums
 $run=Invoke-Kernel $null @($p,(Get-Bytes $steps),(Get-Bytes $seed),[byte[]]::new(8192)) @(@(0,(32*$from)),@(1,0),@(2,0),@(3,0),$blocks,1,512) (Get-Code ([FoldKernels]::FoldPlanes('k',$true)) -Plain); $got=Get-Ints $run.Data[3]; $worst=0; for([int]$i=0;$i -lt 2048;$i++){ [long]$is=($i -band 127) -lt 32 ? $sum[32*($from+($i -shr 7))+($i -band 127)] : 0; if(($got[$i] -band 0xFFFFFFFFL) -ne ($is -band 0xFFFFFFFFL)){ $worst++ } }
 Write-Worst "the same with its rows apart" $worst 0 $run (8*$blocks) '64 sums'
 }
+# Five tiles of eight blocks in one call are the five calls.
+$p=[byte[]]::new(5*32768); $random.NextBytes($p); $steps=[byte[]]::new(5*640+128); $random.NextBytes($steps); $want=[byte[]]::new(16*640)
+for([int]$t=0;$t -lt 5;$t++){ $run=Invoke-Kernel $null @($p,$steps,$want) @(@(0,(32768*$t+512)),@(1,(640*$t)),@(1,(640*$t+512)),@(2,(128*$t)),8,1,640) (Get-Code ([FoldKernels]::FoldPlanes('k',$true)) -Plain); $want=$run.Data[2] }
+$run=Invoke-Kernel $null @($p,$steps,[byte[]]::new(16*640)) @(@(0,512),@(1,0),@(1,0),@(2,0),8,5,640) (Get-Code ([FoldKernels]::FoldTiles('k')) -Plain); [int]$worst=0; for([int]$i=0;$i -lt $want.Length;$i++){ if($want[$i] -ne $run.Data[2][$i]){ $worst++ } }; Write-Worst "a thread's fold of five tiles in one call" $worst 0 $run 320 '64 sums'
 # One row times a tile of a ternary matrix: the vector unit straight from the 2-bit weights, and the fold behind the matrix unit when only its first four rows hold anything.
 foreach($blocks in 4,40,136){
 [int]$rowWidth=128*$blocks; $rowBytes=[byte[]]::new($rowWidth); $rowOf=[int[]]::new($rowWidth); for([int]$i=0;$i -lt $rowWidth;$i++){ $rowOf[$i]=$blocks -eq 4 ? 127*(1-2*$random.Next(2)) : $random.Next(-127,128); $rowBytes[$i]=$rowOf[$i] -band 255 }
