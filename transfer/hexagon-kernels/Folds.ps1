@@ -13,10 +13,13 @@ class FoldKernels {
     # The 128 bytes behind c are read and not used.
     # Every address at 128. A thread that takes some of the rows gets r0 + 32 row and r3 + 128 row.
     # Apart: N's rows stand r6 bytes apart and not 128, so that a row of all outputs can lie in one piece, as GateKernels wants it.
-    static [hashtable[]] FoldPlanes([string]$Name){return [FoldKernels]::FoldPlanes($Name,$false)}
-    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){
+    static [hashtable[]] FoldPlanes([string]$Name){return [FoldKernels]::FoldPlanes($Name,$false,$false)}
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){return [FoldKernels]::FoldPlanes($Name,$Apart,$false)}
+    # One set of 16 rows of r5 tiles one behind the other, 32 outputs further each: p 4,096 r4 bytes apart, and behind a tile's c its seed, then the next tile's c, so 64 r4 + 128 bytes apart. r2 is not needed.
+    static [hashtable[]] FoldTiles([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true)}
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles){
         [StepList]$k=[StepList]::new($Name)
-        $k.Enter();$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
+        $k.Enter();if($Tiles){$k.I('asl-i',12,4,12);$k.I('asl-i',13,4,6);$k.R3('add',2,1,13);$k.I('addi',13,13,128)};$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
         if($Apart){$k.I('addi',11,6,0);$k.I('addi',8,3,0)}else{$k.I('addi',8,3,1024)}
         $k.Imm(9,4096)
         $k.Loop(1,5,'rows');$k.Load('vload',27,2,0)
@@ -62,7 +65,7 @@ class FoldKernels {
             [int]$from=4*($v -shr 2)+$order[$v -band 3]
             if($Apart){$k.Steps.Add(@{Op='add';d=8;s=8;t=11;Pack=1});$k.Store('vstore',$from,8,0)}else{$k.Store('vstore',$from,8,128*$v-1024)}
         }
-        $k.I('addi',0,0,512);if(!$Apart){$k.I('addi',8,8,2048)};$k.Op('endloop1');$k.Leave()
+        if($Tiles){$k.R3('add',0,0,12);$k.R3('add',1,1,13);$k.R3('add',2,2,13);$k.I('addi',3,3,128);$k.I('addi',8,3,0)}else{$k.I('addi',0,0,512);if(!$Apart){$k.I('addi',8,8,2048)}};$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
     # A step into a packet of the loop. After packet 17 it belongs to the pair before: Late.
