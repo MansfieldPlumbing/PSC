@@ -237,6 +237,8 @@ Write-Result "SiLU of a row times a row, up to $top" $signal $noise 90 $run (2*$
 $script:groups=$before
 }
 # --- The two ends of a language model: a token's row of a ternary table, and the likeliest tokens of 7,168. All exact.
+# In a scope of its own, so the types of its names don't stay for the checks after it, and with its own draws, so those checks see the same numbers as before.
+& { $random=[Random]::new(4)
 foreach($top in 8191,300,1){ $trits=[int[]]::new(5120);$steps=[int16[]]::new(40);for([int]$g=0;$g -lt 40;$g++){ $steps[$g]=[int16]($top -shr $random.Next(0,2)) };for([int]$i=0;$i -lt 5120;$i++){ $trits[$i]=$random.Next(3)-1 }
     # one set with nothing but ones, and steps as large as they may be: the largest sum there is
     if($top -eq 8191){ for([int]$i=0;$i -lt 1024;$i++){ $trits[$i]=1 };for([int]$g=0;$g -lt 8;$g++){ $steps[$g]=8191 } }
@@ -259,6 +261,7 @@ foreach($wide in 1000000000,40){ [int]$sets=8;[int]$n=1024*$sets;[int]$few=20;$s
     Write-Worst 'what was written loses; marks' $wrong 0 $marked 32 '32 sums';$data=@($lists[1],[byte[]]::new(128),[byte[]]::new(128),$lists[0]);$a=At $data;$last=Invoke-Kernel ([EndKernels]::Join('k')) $data ($a[0],$few,0,$a[3]);[int]$wrong=0
     for([int]$i=0;$i -lt $few;$i++){ [long]$key=[BitConverter]::ToInt64($last.Data[3],8*$i);if([EndKernels]::KeyPlace($key) -ne $place[$i] -or [EndKernels]::KeySum($key) -ne $want[$place[$i]] -or $key -ne [EndKernels]::Key($want[$place[$i]],$place[$i])){ $wrong++ } }
     Write-Worst "the $few likeliest of $n, $many marked, $packets_ packets to pick" $wrong 0 $last $few 'token to join two lists' }
+}
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
     [int]$n=$Re.Length;[int]$bits=[Math]::Log2($n);$a=[double[]]::new($n);$b=[double[]]::new($n)
