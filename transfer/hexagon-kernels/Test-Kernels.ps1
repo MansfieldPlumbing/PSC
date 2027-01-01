@@ -179,7 +179,7 @@ $run=Invoke-Kernel $null @($p,$steps,(Get-Bytes $rowsOf),$table.Data[1]) @(@(0,5
 Write-Worst "the five tiles' sums times up to $most, added to rows" $worst 1 $run 320 '64 sums' }
 # Rows of int16 by columns of int16 on the matrix unit's stand-in: 64 queries of 256 by 64 keys, as scores; 64 rows of shares by 64 positions' values, as reads. Exact, modulo 2^32.
 $pairRandom=[Random]::new(7); function New-Halves([int]$count,[int]$least,[int]$most){ $made=[int16[]]::new($count); for([int]$i=0;$i -lt $count;$i++){ $made[$i]=$pairRandom.Next($least,$most+1) }; if($count -gt 300){ for([int]$i=0;$i -lt 256;$i++){ $made[$i]=$i -band 1 ? $least : $most } }; ,$made }
-function Invoke-Product([byte[]]$Rows,[byte[]]$By,[int[]]$From,[int[]]$At,[int]$RowPlane,[int]$ByPlane){ $memory=[byte[]]::new(2097152); $Rows.CopyTo($memory,0); $By.CopyTo($memory,524288); [PairKernels]::Columns().CopyTo($memory,1048576); $unit=[MatrixUnit]::new($memory); $null=$unit.Call($catalog,$step::FromTables($catalog,[object[]][PairKernels]::Product('p',$From,$At,$RowPlane,$ByPlane)),[long[]]@(0,524288,1572864,1048576)); ,$memory[1572864..1605631] }
+function Invoke-Product([byte[]]$Rows,[byte[]]$By,[int[]]$From,[int[]]$At,[int]$RowPlane,[int]$ByPlane,[bool]$Long){ $memory=[byte[]]::new(2097152); $Rows.CopyTo($memory,0); $By.CopyTo($memory,524288); [PairKernels]::Columns().CopyTo($memory,1048576); $unit=[MatrixUnit]::new($memory); $null=$unit.Call($catalog,$step::FromTables($catalog,[object[]][PairKernels]::Product('p',$From,$At,$RowPlane,$ByPlane,$Long)),[long[]]@(0,524288,1572864,1048576)); ,$memory[1572864..1609727] }
 $asks=New-Halves 16384 -32640 32639; $kept=New-Halves 16384 -32768 32639
 $run=Invoke-Kernel ([PairKernels]::Quads('k')) @((Get-Bytes $asks),[byte[]]::new(32768)) @(@(0,0),512,@(1,0),16384,4,16,0x00800080,0x80008000L); $rowTiles=$run.Data[1]; Write-Worst 'four rows of 256 to bytes' 0 0 $run 16 'four rows'
 $panels=[byte[]]::new(32768); foreach($half in 0,1){ $run=Invoke-Kernel ([PairKernels]::Columns32('k')) @((Get-Bytes ([int16[]]$kept[(8192*$half)..(8192*$half+8191)])),$panels) @(@(0,0),@(1,(1024*$half)),512,16384); $panels=$run.Data[1] }; Write-Worst '32 columns of 256 to half panels' 0 0 $run 32 'column'
@@ -195,6 +195,13 @@ for([int]$q=0;$q -lt 64;$q++){ for([int]$o=0;$o -lt 256;$o++){ [int]$at=2048*($q
 $tiles=Invoke-Product $rowTiles $panels @(0,2048) @((4096*$set),(4096*$set+2048)) 4096 16384; $run=Invoke-Kernel ([PairKernels]::Join('k')) @($tiles,[byte[]]::new(16384),$offsets) @(@(0,0),@(1,0),256,@(2,0),2,16,0); $got=Get-Ints $run.Data[1]
 # a vector's shares are of positions 0, 32, 1, 33, ...
 for([int]$r=0;$r -lt 64;$r++){ for([int]$o=0;$o -lt 64;$o++){ [long]$sum=0; for([int]$p=0;$p -lt 64;$p++){ $sum+=[long]$shares[64*$r+2*($p -band 31)+($p -shr 5)]*$there[256*$p+64*$set+$o] }; if(($got[64*$r+$o] -band 0xFFFFFFFFL) -ne ($sum -band 0xFFFFFFFFL)){ $wrong++ } } } }; Write-Worst '64 rows of shares by 64 positions by 128 of their outputs' $wrong 0 $run 64 '64 sums'
+# The same with rows of 24 bits: 64 of them by 64 columns of 64
+$longs=[int[]]::new(4096); for([int]$i=0;$i -lt 4096;$i++){ $longs[$i]=$i -lt 128 ? ($i -band 1 ? -8421504 : 8355711) : $pairRandom.Next(-8421504,8355712) }; $halves=[int16[]]::new(16384); for([int]$i=0;$i -lt 16384;$i++){ if(($i -band 255) -lt 64){ $halves[$i]=$i -band 1 ? 32639 : ($i -lt 1024 ? -32768 : $pairRandom.Next(-32768,32640)) } }
+$run=Invoke-Kernel ([PairKernels]::Quads24('k')) @((Get-Bytes $longs),[byte[]]::new(12288)) @(@(0,0),256,@(1,0),4096,1,16); $rowTiles=$run.Data[1]; Write-Worst 'four rows of 64 numbers of 24 bits to bytes' 0 0 $run 16 'four rows'
+$panels=[byte[]]::new(32768); foreach($half in 0,1){ $run=Invoke-Kernel ([PairKernels]::Columns32('k')) @((Get-Bytes ([int16[]]$halves[(8192*$half)..(8192*$half+8191)])),$panels) @(@(0,0),@(1,(1024*$half)),512,16384); $panels=$run.Data[1] }
+$less=[byte[]]::new(256); foreach($half in 0,1){ $run=Invoke-Kernel ([PairKernels]::Less('k',$true)) @($panels,$less) @(@(0,(1024*$half)),16384,2,@(1,(128*$half))); $less=$run.Data[1] }
+$tiles=Invoke-Product $rowTiles $panels @(0,2048) @(0,2048) 4096 16384 $true; $run=Invoke-Kernel ([PairKernels]::Join('k',$true)) @($tiles,[byte[]]::new(16384),$less) @(@(0,0),@(1,0),256,@(2,0),2,16,128); $got=Get-Ints $run.Data[1]; [int]$wrong=0
+for([int]$r=0;$r -lt 64;$r++){ for([int]$o=0;$o -lt 64;$o++){ [long]$sum=0; for([int]$i=0;$i -lt 64;$i++){ $sum+=[long]$longs[64*$r+$i]*$halves[256*$o+$i] }; if(($got[64*$r+$o] -band 0xFFFFFFFFL) -ne ($sum -band 0xFFFFFFFFL)){ $wrong++ } } }; Write-Worst '64 rows of 24 bits by 64 columns of 64, joined' $wrong 0 $run 64 '64 sums'
 # One row times a tile of a ternary matrix: the vector unit straight from the 2-bit weights, and the fold behind the matrix unit when only its first four rows hold anything.
 foreach($blocks in 4,40,136){
 [int]$rowWidth=128*$blocks; $rowBytes=[byte[]]::new($rowWidth); $rowOf=[int[]]::new($rowWidth); for([int]$i=0;$i -lt $rowWidth;$i++){ $rowOf[$i]=$blocks -eq 4 ? 127*(1-2*$random.Next(2)) : $random.Next(-127,128); $rowBytes[$i]=$rowOf[$i] -band 255 }
@@ -261,6 +268,19 @@ foreach($normed in 1,0){
 }
 $codesIn=@($second.Data[0],[byte[]]::new(2048),[byte[]]::new(256),[BitConverter]::GetBytes($unit)); $places=At $codesIn; (New-Bytes 12 @(@(0,16),@(4,[int]$places[3]),@(8,[int]($places[2]+16)))).CopyTo($codesIn[2],0); $run=Invoke-Kernel $null $codesIn $null $rowCodes
 [double]$peak=0; foreach($one in $turnedRow){ $peak=[Math]::Max($peak,[Math]::Abs($one)) }; [double]$worstCode=0; for([int]$i=0;$i -lt 2048;$i++){ [int]$one=$run.Data[1][$i]; if($one -gt 127){ $one-=256 }; $worstCode=[Math]::Max($worstCode,[Math]::Abs($one-$turnedRow[$i]*127/$peak)) }; Write-Worst 'the turned row to 8-bit codes' $worstCode 0.51 $run 16 '128 numbers'; Write-Worst '  what a code is worth, in millionths' ([Math]::Abs([BitConverter]::ToSingle($run.Data[2],16)*127/$peak-1)*1e6) 2 $run 1 'row'
+# RowThrough: the three above in one call, the same bytes. Rows of one and five blocks, with a norm and without, of large numbers, small ones and zeros.
+$rowThrough=Get-Code ([HeadKernels]::RowThrough('k')); [int]$differ=0; $three=0; $one=0
+foreach($width in 1024,5120){ foreach($normed in 1,0){ foreach($size in 2000000000,100,0){
+    $xs=[int[]]::new($width); $gains=[double[]]::new($width); for([int]$i=0;$i -lt $width;$i++){ $xs[$i]=$headRandom.Next(-$size,$size+1); $gains[$i]=$headRandom.Next(-32767,32768) }
+    $xBytes=Get-Bytes $xs; $gainBytes=Get-Bytes (ConvertTo-Halves $gains); $record=New-Bytes 384 @(@(0,($width/64)),@(4,[float]1e-6),@(8,[float]1e-6),@(12,[float](1/$width)),@(16,[float]0.03),@(20,$normed))
+    $byTimes=Invoke-Kernel $null @($xBytes,$gainBytes,$record,[byte[]]::new(4*$width)) $null $rowTimes
+    $byTurn=Invoke-Kernel $null @(,$byTimes.Data[3]) @(@(0,0),($width/1024)) $rowTurn
+    $after=@($byTurn.Data[0],[byte[]]::new($width),[byte[]]::new(256),[byte[]]$byTimes.Data[2][24..27]); $stands=At $after; (New-Bytes 12 @(@(0,($width/128)),@(4,[int]$stands[3]),@(8,[int]($stands[2]+16)))).CopyTo($after[2],0); $byCodes=Invoke-Kernel $null $after $null $rowCodes
+    $whole=@($xBytes,$gainBytes,$record.Clone(),[byte[]]::new(4*$width),[byte[]]::new($width),[byte[]]::new(256)); $stands=At $whole; (New-Bytes 12 @(@(0,($width/128)),@(4,[int]($stands[2]+24)),@(8,[int]($stands[5]+16)))).CopyTo($whole[5],0); $byOne=Invoke-Kernel $null $whole $null $rowThrough
+    foreach($pair in @($byTurn.Data[0],$byOne.Data[3]),@($byCodes.Data[1],$byOne.Data[4]),@($byTimes.Data[2][24..27],$byOne.Data[2][24..27]),@($byCodes.Data[2][16..19],$byOne.Data[5][16..19])){ if(![Linq.Enumerable]::SequenceEqual([byte[]]$pair[0],[byte[]]$pair[1])){ $differ++ } }
+    $three+=$byTimes.Packets+$byTurn.Packets+$byCodes.Packets; $one+=$byOne.Packets; $run=$byOne
+}}}
+$run.Packets=$one; Write-Worst "a row to codes in one call, the same bytes (the three calls take $three packets)" $differ 0 $run 12 'rows'
 $four=[byte[]]::new(1024); $headRandom.NextBytes($four); $run=Invoke-Kernel $null @($four,[byte[]]::new(16384)) @(@(0,0),@(1,128),2,256) $tileCodes; [int]$wrong=0; for([int]$r=0;$r -lt 4;$r++){ for([int]$i=0;$i -lt 256;$i++){ if($run.Data[1][2048*($i -shr 5)+128+32*$r+($i -band 31)] -ne ($four[256*$r+$i] -bxor 128)){ $wrong++ } } }; Write-Worst 'four rows of codes into tiles' $wrong 0 $run 2 '128 inputs'
 $addRow=Get-Code ([HeadKernels]::AddRow('k')); foreach($bits in 31,19){ $base=[int[]]::new(1024); $more=[int[]]::new(1024); for([int]$i=0;$i -lt 1024;$i++){ $base[$i]=$headRandom.Next(-500000000,500000000); $more[$i]=[int](($headRandom.NextDouble()*2-1)*([Math]::Pow(2,$bits)-200)) }; [float]$by=300000000/[Math]::Pow(2,$bits); $run=Invoke-Kernel $null @((Get-Bytes $base),(Get-Bytes $more),(New-Bytes 256 @(@(0,16),@(4,$by)))) $null $addRow
     [double]$signal=0; [double]$noise=0; for([int]$i=0;$i -lt 1024;$i++){ [double]$want=$more[$i]*[double]$by; [double]$off=[BitConverter]::ToInt32($run.Data[0],4*$i)-$base[$i]-$want; $signal+=$want*$want; $noise+=$off*$off }; Write-Result "a product of $bits bits added to its row" $signal $noise 85 $run 16 '64 numbers' }
@@ -275,6 +295,12 @@ Write-Result "SiLU of a row times a row, up to $top" $signal $noise 90 $run (2*$
 }
 $script:groups=$before
 }
+# 128 columns of 16 rows at once, each row with a unit of its own: the same bytes as a call for each.
+$siluRandom=[Random]::new(11); $pairOf=[int[]]::new(16*256); for([int]$i=0;$i -lt $pairOf.Length;$i++){ $pairOf[$i]=[int](($siluRandom.NextDouble()*2-1)*[Math]::Pow(2,20+($i -shr 8)%9)) }; $unitsOf=[float[]]::new(16); for([int]$r=0;$r -lt 16;$r++){ $unitsOf[$r]=[Math]::Pow(10,-3*$siluRandom.NextDouble()) }; $unitsAll=[byte[]]::new(128); [Buffer]::BlockCopy($unitsOf,0,$unitsAll,0,64)
+$scales=Invoke-Kernel ([GateKernels]::SiluScales('k')) @($unitsAll,[byte[]]::new(4224)) @(@(0,0),[BitConverter]::SingleToInt32Bits([float]1e-5),@(1,0)); $run=Invoke-Kernel ([GateKernels]::SiluRows('k')) @((Get-Bytes $pairOf),$scales.Data[1],[byte[]]::new(8192),[GateKernels]::SiluTable()) @(@(0,0),1024,@(1,0),@(2,0),512,@(3,0)); [int]$wrong=0
+for([int]$r=0;$r -lt 16;$r++){ $record=[byte[]]::new(640); [BitConverter]::GetBytes([int]1).CopyTo($record,0); [BitConverter]::GetBytes([float]($unitsOf[$r]*[float]1e-5)).CopyTo($record,4); [GateKernels]::SiluTable().CopyTo($record,256); $alone=Invoke-Kernel ([GateKernels]::SiluTimes('k')) @((Get-Bytes ([int[]]$pairOf[(256*$r)..(256*$r+127)])),(Get-Bytes ([int[]]$pairOf[(256*$r+128)..(256*$r+255)])),$record,[byte[]]::new(512)); for([int]$i=0;$i -lt 512;$i++){ if($alone.Data[3][$i] -ne $run.Data[2][512*$r+$i]){ $wrong++ } } }
+Write-Worst 'SiLU of one product times another, 16 rows at once' $wrong 0 $run 16 '128 columns'
+
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
     [int]$n=$Re.Length;[int]$bits=[Math]::Log2($n);$a=[double[]]::new($n);$b=[double[]]::new($n)

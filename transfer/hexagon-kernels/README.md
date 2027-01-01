@@ -313,7 +313,9 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 | `[PairKernels]::Columns32`: 32 columns of int16, lying as rows of 256, to panels | exact | 31 a column |
 | `[PairKernels]::Inputs4`: four rows of int32 times a number each, to panels where a row is an input | 0.75 of 1 | 55 a row of 256 |
 | `[PairKernels]::Product` with `Less` and `Join`: 64 rows by 64 columns, int16 by int16 | exact, modulo 2^32 | 12.9 for 64 sums, and 13 a column once; the matrix unit's part on a stand-in |
+| `[PairKernels]::Quads24`, and `Less`, `Product` and `Join` with a last argument `$true`: rows of 24 bits by columns of int16 | exact, modulo 2^32 | 38 for 4 rows of 64, and 13 to join 64 sums |
 | `[GateKernels]::SiluTimes`: SiLU of one row times another, int32 | 93 dB or better, from numbers up to 0.1 to numbers up to 60 | 24 for 64 numbers, and 40 a call |
+| `[GateKernels]::SiluRows` with `SiluScales`: the same for 16 rows at once, 128 columns of gate beside 128 of up | the same bytes as `SiluTimes` | 53 for 128 columns of a row |
 
 - **A panel** is 32 outputs by 256 inputs in 14 vectors, 1.75 bits a weight, as many as PTQ1_0 takes. The bytes have the same code (five weights in each). Only the places of the weights differ, chosen so that `Unpack` needs two lookups for each output vector. `Place` and `Weight` say where a weight goes.
 - **Main memory is the limit**, so unpacking on the way pays: 28 bytes are read where 32 would be.
@@ -355,6 +357,7 @@ Writing one token after another, a pass has one row, or a few with guessed token
 | `GateRead` | the read times the sigmoid of its gate | 95 dB | 136 a head |
 | `RowTimes`, `RowTurn` | a row by gains and signs, with its norm, and its Walsh-Hadamard transform | 69 dB | 719 for 1,024 |
 | `RowCodes`, `TileCodes` | the row to 8-bit codes, in the matrix unit's tiles | within 0.01 of a right rounding, exact | 52 for 128 |
+| `RowThrough` | `RowTimes`, `RowTurn` and `RowCodes` in one call | the same bytes | 31 to 35 % fewer than the three calls |
 | `AddRow` | what a matrix gave, by its unit, added to the row it came from | rounded once | 26 for 64 |
 
 - **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
