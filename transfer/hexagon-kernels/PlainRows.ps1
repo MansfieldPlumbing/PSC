@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # What a language model of GPT-2's kind needs beside the kernels in Rows.ps1: LayerNorm with a mean and offsets, GELU, matrices with offsets, heads of 64.
-# Load Kernels.ps1 and Rows.ps1 first. Rows are as there: int32 with one scale for the whole row, int8 in front of a matrix.
+# Load PSC's HexagonExecution faculty, Kernels.ps1 and Rows.ps1 first. Rows are as there: int32 with one scale for the whole row, int8 in front of a matrix.
 class PlainRowKernels {
     # ---- LayerNorm, to bytes ----
     #   b factor = (x - mean) / sigma w + o

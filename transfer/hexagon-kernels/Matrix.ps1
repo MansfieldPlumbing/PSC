@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # 16-bit data by 16-bit weights on the matrix unit, which multiplies unsigned bytes by signed bytes, and the vector kernels around it.
-# See Kernels.ps1 for StepList and the tiles. Test-Kernels.ps1 runs all of this, the matrix unit by MatrixUnit.ps1.
+# See Kernels.ps1 for the tiles. StepList is PSC's, in its HexagonExecution faculty. Test-Kernels.ps1 runs all of this, the matrix unit by MatrixUnit.ps1.
 #   data    x = 256 h + l, the biased u16 tiles as they are: h (zero at 128) stands in the odd byte of each halfword, l (zero at 0) in the even one
 #   weights w = 256 W + V, both signed bytes, two planes
 # The unit works on all 64 bytes of a channel's 32 rows at once, so one multiply by W makes h W in the odd positions and l W in the even ones,
