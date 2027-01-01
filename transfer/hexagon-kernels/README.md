@@ -335,6 +335,22 @@ Writing one token after another, a pass has one row, or a few with guessed token
 - **Four rows cost `FoldFour` what one does,** since it loads the same vectors. `RowTile` costs four times as much for four rows.
 - LLVM 18's V73 assembler accepts every packet of the three. QEMU counts packets, not time; nothing here has run on a phone.
 
+## Attention for a block of rows
+
+[Heads.ps1](Heads.ps1) takes a block of rows through attention with heads of 256 numbers, several query heads to one head of keys and values, and a turn by position of the first 64 numbers only. Whole numbers throughout; a float only for what 1 is worth in a head or a row. Packets as QEMU counts them, no times.
+
+| Kernel | What it does | Against double precision | Packets |
+| --- | --- | --- | --- |
+| `Queries` | RMS norm of a head, gains, turn by position; 16 bits | 66 dB | 144 a head |
+| `KeepKey`, `KeepValue` | a position into the cache, in chunks of 128 | as the above and below | |
+| `Look` | a query by a chunk: scores, softmax so far, read so far | 66 to 88 dB, 1 to 300 positions | 13.1 a position |
+| `GateRead` | the read times the sigmoid of its gate | 95 dB | 136 a head |
+| `RowTimes`, `RowTurn` | a row by gains and signs, with its norm, and its Walsh-Hadamard transform | 69 dB | 719 for 1,024 |
+| `RowCodes`, `TileCodes` | the row to 8-bit codes, in the matrix unit's tiles | within 0.01 of a right rounding, exact | 52 for 128 |
+
+- **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
+- **Nothing is summed across a vector in `Look`.** Keys lie with 32 positions to a vector and values with 32 numbers to a vector, so each step is a multiply by one scalar register.
+
 ## What PSC could still gain
 
 Seen while packing these kernels. Nothing here has been changed.
@@ -353,6 +369,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Norms.ps1](Norms.ps1) | `NormKernels`: a norm's sums and numbers |
 | [Folds.ps1](Folds.ps1) | `FoldKernels`: the sums of a ternary layer times its steps, 128 inputs a step. `GateKernels`: SiLU of one row times another |
 | [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
+| [Heads.ps1](Heads.ps1) | `HeadKernels`: attention for a block of rows, its cache, its gate, and a row's way to the matrix unit |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
 | [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |

@@ -105,4 +105,79 @@ class HeadKernels {
         for([int]$q=0;$q -lt 8;$q++){$k.R3('vadd-w',(2*$q),(2*$q),(2*$q+1));$k.Store('vstore',(2*$q),17,128*$q)}
         $k.Leave();return $k.Steps.ToArray()
     }
+    # What a head read, by the sigmoid of its gate: e = y / (1 + e^-g), which is (y + y T) / 2 with T = tanh(g / 2), from SiluTimes' table. Only T is rounded to 16 bits.
+    # r0 = y, 256 int32 a head   r1 = g, 256 int32 a head   r2 = record: 0 heads, 4 the value of 1 in g, float, 8 and 12 bytes from head to head in r0 and r1; 256 [GateKernels]::SiluTable   r3 = e, 1,024 bytes a head, in y's unit
+    static [hashtable[]] GateRead([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Load('load',13,2,0);$k.Load('load',4,2,4);$k.Load('load',14,2,8);$k.Load('load',15,2,12)
+        # as in SiluTimes: |g| 2^27 = |N| M 2^-15 2^p, M the mantissa in 15 bits; r5 = p - 1
+        $k.I('lsr-i',5,4,23);$k.I('addi',5,5,-100);$k.Imm(6,8388607);$k.R3('and',4,4,6);$k.Imm(6,8388864);$k.R3('add',4,4,6);$k.I('lsr-i',4,4,9);$k.Imm(6,32767);$k.R3('min',4,4,6)
+        $k.I('asl-i',4,4,16);$k.Imm(6,0);$k.R3('sub',7,6,5);$k.R3('max',7,7,6);$k.R3('max',5,5,6);$k.R2('vsplat',31,4);$k.R3('vasr-w',31,31,7)
+        $k.Imm(6,1073741823);$k.R2('vsplat',30,6);$k.R3('vlsr-uw',30,30,5);$k.Imm(6,32767);$k.R2('vsplat-h',29,6);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(26+$q),2,256+128*$q)}
+        $k.I('addi',8,5,7);$k.I('addi',9,5,0);[int[]]$part4=[int[]]@(0,1,3,4);$k.I('addi',16,0,0);$k.I('addi',17,1,0);$k.I('addi',18,3,0);for([int]$q=0;$q -lt 4;$q++){$k.Imm($part4[$q],$q)};$k.Imm(5,16);$k.Imm(6,15);$k.Imm(7,1)
+        $k.Loop(1,13,'head')
+        for([int]$set=0;$set -lt 2;$set++){
+            for([int]$i=0;$i -lt 4;$i++){$k.Load('vload',$i,17,512*$set+128*$i);$k.R2('vabs-w',(4+$i),$i);$k.R3('vmpyo-w-h-rnd',(4+$i),(4+$i),31);$k.R3('vmin-w',(4+$i),(4+$i),30);$k.R3('vasl-w',(8+$i),(4+$i),9);$k.R3('vasl-w',(4+$i),(4+$i),8)}
+            $k.R3('vshuffo-h',12,9,8);$k.R3('vshuffo-h',13,11,10);$k.R3('vshuffo-b',12,13,12)
+            for([int]$q=0;$q -lt 3;$q++){for([int]$part=0;$part -lt 4;$part++){[string]$op='vlut16';if($part){$op='vlut16-or'};$k.Steps.Add(@{Op=$op;d=(14+2*$q);s=12;v=(26+$q);x=$part4[$part]})}}
+            for([int]$q=0;$q -lt 2;$q++){
+                $k.R3('vshuffo-h',8,(5+2*$q),(4+2*$q));$k.R3('vand',8,8,29);$k.R3('vmpy-h-rnd-sat',9,8,(18+$q));$k.R3('vadd-h',9,9,(16+$q));$k.R3('vmpy-h-rnd-sat',9,8,9);$k.R3('vadd-h-sat',9,9,(14+$q))
+                $k.R3('vshuffo-h',10,(1+2*$q),(2*$q));$k.R3('vasr-h',10,10,6);$k.R3('vxor',9,9,10);$k.R3('vsub-h',9,9,10);$k.R3('vasl-w',8,9,5)
+                for([int]$i=0;$i -lt 2;$i++){[int]$by=8+$i;$k.Load('vload',20,16,512*$set+256*$q+128*$i);$k.R3('vmpyo-w-h-rnd',21,20,$by);$k.R3('vadd-w',20,20,21);$k.R3('vasr-w',20,20,7);$k.Store('vstore',20,18,512*$set+256*$q+128*$i)}
+            }
+        }
+        $k.R3('add',16,16,14);$k.R3('add',17,17,15);$k.I('addi',18,18,1024);$k.Op('endloop1');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # A row by gains, which carry the transform's signs too, with the row's norm in its unit: y = x w 2^-11 at most 2^20, so that RowTurn can add up 1,024 of them.
+    # r0 = x, int32   r1 = w, Q15, each 64 in the order of halves   r3 = y, int32
+    # r2 = record: 0 sets of 64, 4 the value of 1 in x, 8 what is added to the mean of squares, 12 one over the count of numbers, 16 the largest gain over 32 (the transform's own), floats; 20 is 0 for a row that gets no norm;
+    # 24 gets the value of 1 in y once RowTurn is done; 128 to 383 scratch
+    static [hashtable[]] RowTimes([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Load('load',15,2,0);$k.I('addi',10,0,0);$k.R3('vxor',0,0,0);$k.Loop(0,15,'peak');for([int]$q=0;$q -lt 2;$q++){$k.Load('vload',(1+$q),10,128*$q);$k.R2('vabs-w',(1+$q),(1+$q))};$k.R3('vmax-w',1,1,2);$k.R3('vmax-w',0,0,1);$k.I('addi',10,10,256);$k.Op('endloop0')
+        [RowKernels]::Fold($k,'vmax-w',0,1,4);$k.Store('vstore',0,2,128);$k.Load('load',4,2,128);[RowKernels]::Places($k,6,4,5)
+        $k.I('addi',10,0,0);$k.I('addi',11,1,0);$k.I('addi',12,3,0);$k.Imm(7,4);$k.Imm(5,16);$k.Imm(4,11);$k.R3('vxor',20,20,20);$k.R3('vxor',21,21,21);$k.Loop(0,15,'times')
+        for([int]$q=0;$q -lt 2;$q++){$k.Load('vload',(1+$q),10,128*$q);$k.R3('vasl-w',(1+$q),(1+$q),6)};$k.R3('vshuffo-h',3,2,1);$k.R3('vasr-h',3,3,7);$k.R3('vmpy-acc-ww-h-h',20,3,3)
+        $k.Load('vload',5,11,0);$k.R3('vasl-w',4,5,5);for([int]$q=0;$q -lt 2;$q++){$k.R3('vmpyo-w-h-rnd',(1+$q),(1+$q),(4+$q));$k.R3('vasr-w',(1+$q),(1+$q),4);$k.Store('vstore',(1+$q),12,128*$q)}
+        $k.I('addi',10,10,256);$k.I('addi',11,11,128);$k.I('addi',12,12,256);$k.Op('endloop0')
+        $k.Imm(7,6);$k.R3('vasr-w',20,20,7);$k.R3('vasr-w',21,21,7);$k.R3('vadd-w',20,20,21);[RowKernels]::Fold($k,'vadd-w',20,21,4);$k.Store('vstore',20,2,128)
+        # r16 = value of 1 in x; y's: that times 2^(11 - places), the gain, and 1 / sqrt(mean of squares + what is added). A lane's sum is the squares' over 2^(46 - 2 places).
+        $k.Load('load',16,2,4);$k.Imm(4,138);$k.R3('sub',4,4,6);$k.I('asl-i',4,4,23);$k.R3('sfmpy',17,16,4);$k.Load('load',5,2,16);$k.R3('sfmpy',17,17,5);$k.Load('load',5,2,20);$k.Imm(8,0);$k.Steps.Add(@{Op='eq';d=0;s=5;t=8});$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_plain"})
+        $k.Imm(4,150);$k.R3('sub',4,4,6);$k.I('asl-i',4,4,23);$k.R3('sfmpy',4,4,16);$k.R3('sfmpy',4,4,4);$k.Load('load',5,2,128);$k.R2('conv-w2sf',5,5);$k.R3('sfmpy',4,4,5);$k.Load('load',5,2,12);$k.R3('sfmpy',4,4,5);$k.Load('load',5,2,8);$k.R3('sfadd',18,4,5)
+        [RowKernels]::Root($k,19,18,20);$k.R3('sfmpy',17,17,19);$k.Label('plain');$k.Store('store',17,2,24);$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # Walsh-Hadamard transform of 1,024 numbers of one row, in place and exact; TernaryKernels.Hadamard does it for 32 rows side by side. Sums grow by 10 bits at most.
+    # r0 = the row, 4,096 bytes a block   r1 = blocks of 1,024
+    static [hashtable[]] RowTurn([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Loop(1,1,'block');$k.Imm(5,16);$k.Imm(7,-4);$k.I('addi',10,0,0)
+        # six times: words of both vectors by turns, then sum and difference. Each time another bit of the place is done and the places turn by one; after six they are back.
+        $k.Loop(0,5,'near');$k.Load('vload',0,10,0);$k.Load('vload',1,10,128);for([int]$n=0;$n -lt 6;$n++){$k.Shuffle(2,1,0,7);$k.R3('vadd-w',0,2,3);$k.R3('vsub-w',1,2,3)};$k.Store('vstore',0,10,0);$k.Store('vstore',1,10,128);$k.I('addi',10,10,256);$k.Op('endloop0')
+        # the other four bits: 16 vectors, every second one
+        $k.I('addi',10,0,1024);$k.I('addi',11,0,3072);$k.Imm(5,2);$k.Loop(0,5,'far');[int[]]$x=[int[]]::new(16);[int]$free=16
+        for([int]$n=0;$n -lt 16;$n++){$x[$n]=$n;[int]$base=10;if($n -ge 8){$base=11};$k.Load('vload',$n,$base,256*($n -band 7)-1024)}
+        for([int]$d=1;$d -lt 16;$d*=2){for([int]$n=0;$n -lt 16;$n++){if($n -band $d){continue};[int]$a=$x[$n];[int]$b=$x[$n+$d];$k.R3('vadd-w',$free,$a,$b);$k.R3('vsub-w',$b,$a,$b);$x[$n]=$free;$free=$a}}
+        for([int]$n=0;$n -lt 16;$n++){[int]$base=10;if($n -ge 8){$base=11};$k.Store('vstore',$x[$n],$base,256*($n -band 7)-1024)}
+        $k.I('addi',10,10,128);$k.I('addi',11,11,128);$k.Op('endloop0');$k.Imm(5,4096);$k.R3('add',0,0,5);$k.Op('endloop1');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # A row to the matrix unit's codes: whole numbers from -127 to 127 times the row's largest over 127, rounded once.
+    # r0 = y, int32   r1 = codes, int8   r2 = record: 0 sets of 128, 4 address of the value of 1 in y, 8 address where the value of 1 in a code goes, floats; 128 to 255 scratch
+    static [hashtable[]] RowCodes([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Load('load',15,2,0);$k.I('addi',10,0,0);$k.R3('vxor',0,0,0);$k.Loop(0,15,'peak');for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',(1+$q),10,128*$q);$k.R2('vabs-w',(1+$q),(1+$q))};$k.R3('vmax-w',1,1,2);$k.R3('vmax-w',3,3,4);$k.R3('vmax-w',0,0,1);$k.R3('vmax-w',0,0,3);$k.I('addi',10,10,512);$k.Op('endloop0')
+        [RowKernels]::Fold($k,'vmax-w',0,1,4);$k.Store('vstore',0,2,128);$k.Load('load',4,2,128);$k.Imm(5,1);$k.R3('max',16,4,5);$k.I('addi',4,16,0);[RowKernels]::Places($k,6,4,5)
+        # 1 / largest, and with it both what makes codes and what a code is worth
+        $k.R2('conv-w2sf',16,16);$k.I('addi',17,16,0);[RowKernels]::Root($k,18,17,19);$k.R3('sfmpy',18,18,18);$k.Float(4,127.0);$k.R3('sfmpy',18,18,4);$k.Imm(4,127);$k.R3('sub',4,4,6);$k.I('asl-i',4,4,23);$k.R3('sfmpy',18,18,4);[RowKernels]::Split($k,18,9,19);$k.R2('vsplat',30,18)
+        $k.Imm(5,1);$k.I('addi',7,9,-1);$k.R2('vsplat',31,5);$k.R3('vasl-w',31,31,7)
+        $k.Load('load',4,2,4);$k.Load('load',4,4,0);$k.R3('sfmpy',4,4,16);$k.Float(5,1.0/127.0);$k.R3('sfmpy',4,4,5);$k.Load('load',5,2,8);$k.Store('store',4,5,0)
+        $k.Loop(0,15,'codes');for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',$q,0,128*$q);$k.R3('vasl-w',$q,$q,6);$k.Multiply((4+$q),$q,30);$k.R3('vadd-w',(4+$q),(4+$q),31);$k.R3('vasr-w',(4+$q),(4+$q),9)}
+        $k.R3('vsat-h-w',0,5,4);$k.R3('vsat-h-w',1,7,6);$k.R2('vdeal-h',0,0);$k.R2('vdeal-h',1,1);$k.R3('vpacke-b',2,1,0);$k.Store('vstore',2,1,0);$k.I('addi',0,0,512);$k.I('addi',1,1,128);$k.Op('endloop0');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # Four rows' codes into the matrix unit's tiles of 64 rows by 32 inputs, plus 128. r0 = the first row   r1 = its place in the first tile, 32 bytes a row   r2 = sets of 128 inputs   r3 = bytes from row to row
+    static [hashtable[]] TileCodes([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.R3('add',8,0,3);$k.R3('add',9,8,3);$k.R3('add',10,9,3);$k.Imm(4,0x80808080L);$k.R2('vsplat',31,4);$k.Imm(5,-32);$k.Imm(7,2048);$k.Loop(0,2,'set')
+        [int[]]$from=[int[]]@(0,8,9,10);for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',$q,$from[$q],0);$k.R3('vxor',$q,$q,31);$k.I('addi',$from[$q],$from[$q],128)}
+        $k.Shuffle(4,2,0,5);$k.Shuffle(6,3,1,5);$k.Shuffle(8,6,4,5);$k.Shuffle(10,7,5,5);for([int]$q=0;$q -lt 4;$q++){$k.Store('vstore',(8+$q),1,0);$k.R3('add',1,1,7)};$k.Op('endloop0');$k.Op('return')
+        return $k.Steps.ToArray()
+    }
 }
