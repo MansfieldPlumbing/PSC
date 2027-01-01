@@ -275,6 +275,12 @@ Write-Result "SiLU of a row times a row, up to $top" $signal $noise 90 $run (2*$
 }
 $script:groups=$before
 }
+# 128 columns of 16 rows at once, each row with a unit of its own: the same bytes as a call for each.
+$siluRandom=[Random]::new(11); $pairOf=[int[]]::new(16*256); for([int]$i=0;$i -lt $pairOf.Length;$i++){ $pairOf[$i]=[int](($siluRandom.NextDouble()*2-1)*[Math]::Pow(2,20+($i -shr 8)%9)) }; $unitsOf=[float[]]::new(16); for([int]$r=0;$r -lt 16;$r++){ $unitsOf[$r]=[Math]::Pow(10,-3*$siluRandom.NextDouble()) }; $unitsAll=[byte[]]::new(128); [Buffer]::BlockCopy($unitsOf,0,$unitsAll,0,64)
+$scales=Invoke-Kernel ([GateKernels]::SiluScales('k')) @($unitsAll,[byte[]]::new(4224)) @(@(0,0),[BitConverter]::SingleToInt32Bits([float]1e-5),@(1,0)); $run=Invoke-Kernel ([GateKernels]::SiluRows('k')) @((Get-Bytes $pairOf),$scales.Data[1],[byte[]]::new(8192),[GateKernels]::SiluTable()) @(@(0,0),1024,@(1,0),@(2,0),512,@(3,0)); [int]$wrong=0
+for([int]$r=0;$r -lt 16;$r++){ $record=[byte[]]::new(640); [BitConverter]::GetBytes([int]1).CopyTo($record,0); [BitConverter]::GetBytes([float]($unitsOf[$r]*[float]1e-5)).CopyTo($record,4); [GateKernels]::SiluTable().CopyTo($record,256); $alone=Invoke-Kernel ([GateKernels]::SiluTimes('k')) @((Get-Bytes ([int[]]$pairOf[(256*$r)..(256*$r+127)])),(Get-Bytes ([int[]]$pairOf[(256*$r+128)..(256*$r+255)])),$record,[byte[]]::new(512)); for([int]$i=0;$i -lt 512;$i++){ if($alone.Data[3][$i] -ne $run.Data[2][512*$r+$i]){ $wrong++ } } }
+Write-Worst 'SiLU of one product times another, 16 rows at once' $wrong 0 $run 16 '128 columns'
+
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
     [int]$n=$Re.Length;[int]$bits=[Math]::Log2($n);$a=[double[]]::new($n);$b=[double[]]::new($n)
