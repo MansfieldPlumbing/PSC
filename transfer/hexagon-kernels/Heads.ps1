@@ -180,4 +180,14 @@ class HeadKernels {
         $k.Shuffle(4,2,0,5);$k.Shuffle(6,3,1,5);$k.Shuffle(8,6,4,5);$k.Shuffle(10,7,5,5);for([int]$q=0;$q -lt 4;$q++){$k.Store('vstore',(8+$q),1,0);$k.R3('add',1,1,7)};$k.Op('endloop0');$k.Op('return')
         return $k.Steps.ToArray()
     }
+    # x += N f for one row, rounded once: what a matrix gave, back to the row it came from. N, after Align, may have up to 31 bits with its sign; f turns its unit into x's, and no number of N f may reach 2^30.
+    # r0 = x, int32   r1 = N, int32   r2 = record: 0 sets of 64, 4 f, float; 128 to 255 scratch
+    static [hashtable[]] AddRow([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Load('load',15,2,0);$k.I('addi',10,1,0);$k.R3('vxor',0,0,0);$k.Loop(0,15,'peak');for([int]$q=0;$q -lt 2;$q++){$k.Load('vload',(1+$q),10,128*$q);$k.R2('vabs-w',(1+$q),(1+$q))};$k.R3('vmax-w',1,1,2);$k.R3('vmax-w',0,0,1);$k.I('addi',10,10,256);$k.Op('endloop0')
+        [RowKernels]::Fold($k,'vmax-w',0,1,4);$k.Store('vstore',0,2,128);$k.Load('load',4,2,128);[RowKernels]::Places($k,7,4,5)
+        $k.Load('load',16,2,4);$k.Imm(4,127);$k.R3('sub',4,4,7);$k.I('asl-i',4,4,23);$k.R3('sfmpy',16,16,4);[RowKernels]::Split($k,16,9,5);$k.R2('vsplat',30,16);$k.Imm(5,1);$k.I('addi',8,9,-1);$k.R2('vsplat',31,5);$k.R3('vasl-w',31,31,8)
+        $k.Loop(0,15,'add');for([int]$q=0;$q -lt 2;$q++){$k.Load('vload',$q,1,128*$q);$k.R3('vasl-w',$q,$q,7);$k.Multiply((2+$q),$q,30);$k.R3('vadd-w',(2+$q),(2+$q),31);$k.R3('vasr-w',(2+$q),(2+$q),9);$k.Load('vload',(4+$q),0,128*$q);$k.R3('vadd-w',(4+$q),(4+$q),(2+$q));$k.Store('vstore',(4+$q),0,128*$q)}
+        $k.I('addi',0,0,256);$k.I('addi',1,1,256);$k.Op('endloop0');$k.Leave()
+        return $k.Steps.ToArray()
+    }
 }

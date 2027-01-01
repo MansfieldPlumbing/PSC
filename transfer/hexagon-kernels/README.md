@@ -347,6 +347,7 @@ Writing one token after another, a pass has one row, or a few with guessed token
 | `GateRead` | the read times the sigmoid of its gate | 95 dB | 136 a head |
 | `RowTimes`, `RowTurn` | a row by gains and signs, with its norm, and its Walsh-Hadamard transform | 69 dB | 719 for 1,024 |
 | `RowCodes`, `TileCodes` | the row to 8-bit codes, in the matrix unit's tiles | within 0.01 of a right rounding, exact | 52 for 128 |
+| `AddRow` | what a matrix gave, by its unit, added to the row it came from | rounded once | 26 for 64 |
 
 - **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
 - **Nothing is summed across a vector in `Look`.** Keys lie with 32 positions to a vector and values with 32 numbers to a vector, so each step is a multiply by one scalar register.
