@@ -107,7 +107,7 @@ class RecurLineProgram : LineProgram {
     }
     hidden [void] Thread() {
         # ======== the first thread. r18 fast memory, r20 input, r21 what was given, r23 record, r26 the counters
-        $this.K.Steps.Add(@{ Op = 'label'; Name = 'connected_job' }); $this.K.Enter(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 0); $this.Put(26, 23, $this.Share)
+        $this.Begins(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 0); $this.Put(26, 23, $this.Share)
         $this.Imm(0, 0); $this.Keep(0, 23, 44); for ([int]$n = 0; $n -le 9; $n++) { $this.Keep(0, 23, [int]$this.Words.Ticks + 4 * $n) }; foreach ($name in [string[]]@('Quit', 'Started', 'Tail', 'Head', 'Finish', 'Multiplied', 'Given', 'Fed', 'Why', 'Cleared', 'Rows')) { $this.Keep(0, 23, [int]$this.Words[$name]) }; for ([int]$hand = 0; $hand -le 3; $hand++) { foreach ($o in [int[]]@(12, 16, 20, 24, 84, 88)) { $this.Keep(0, 23, [int]$this.Words.Hands + 128 * $hand + $o) }; if ($this.Laps) { for ([int]$o = 32; $o -lt 80; $o += 4) { $this.Keep(0, 23, [int]$this.Words.Hands + 128 * $hand + $o) } } }
         $this.Mov(1, 26); $this.Imm(2, 1024); $this.K.Loop(0, 2, 'wipe'); $this.Keep(0, 1, 0); $this.Mov(1, 1, 4); $this.K.Op('endloop0'); $this.Imm(0, 3); $this.Put(1, 26, [int]$this.Counters.Make); $this.Keep(0, 1, 0)
         $this.Put(1, 20, $this.Groups * [TablesCall]::XBytes); $this.Get(3, 1, 4); $this.Keep(3, 23, [int]$this.Words.Wants); $this.Get(3, 1, 8); $this.Keep(3, 23, [int]$this.Words.Layer); $this.Get(3, 1, 16); $this.Keep(3, 23, [int]$this.Words.KeptUnit); if ($this.Recurrence) { $this.Get(3, 1, 24); $this.IfMoreThan(3, 64 * $this.Groups - 1, 'all_count'); $this.Goto('some_count'); $this.Label('all_count'); $this.Imm(3, 0); $this.Label('some_count'); $this.Keep(3, 23, [int]$this.Words.Short) }; $this.Get(5, 1, 12); $this.IfMoreThan(5, 0, 'told'); $this.Imm(5, 4); $this.Label('told'); $this.Keep(5, 23, [int]$this.Words.Ahead)
@@ -115,7 +115,7 @@ class RecurLineProgram : LineProgram {
         if ($this.InPlace) { [int]$x_ = $this.Groups * [TablesCall]::XBytes; $this.Put(1, 20, $x_); $this.Get(5, 1, 20); $this.Left(5, 5, 12); $this.Sum(5, 5, 21); $this.Get(3, 5, 16); $this.Keep(3, 23, [int]$this.Words.KeptUnit); $this.Put(5, 5, -$x_); $this.Keep(5, 23, [int]$this.Words.Input) }
         elseif ($this.Recurrence) { $this.Keep(20, 23, [int]$this.Words.Input) }
         if ($this.Emulate) { $this.Imm(0, 0x50F00); $this.Put(1, 23, [TablesCall]::Stacks(5)); for ([int]$r = 2; $r -le 5; $r++) { $this.Imm($r, 0) }; $this.Imm(6, 220); $this.System(1); $this.Mov(1, 0); $this.IfMoreThan(1, 0, 'engine_made'); $this.Goto('engine'); $this.Label('engine_made') }
-        $this.Lock($false)
+        if (!$this.Early) { $this.Lock($false) }
         for ([int]$w = 0; $w -le 4; $w++) {
             $top = $w -eq 4 ? 6 : $w + 1; $begin = $w -eq 4 ? 'feeder_' : 'hand'; $this.Put(7, 23, [int]$this.Words.Mine + 32 * $w); $this.Keep(18, 7, 0); $this.Keep(21, 7, 4); $this.Keep(23, 7, 8); if ($w -eq 4) { $this.Keep(20, 7, 12) } else { $this.Imm(1, $w); $this.Keep(1, 7, 12) }
             if ($this.Emulate) { $this.Imm(0, 0x50F00); $this.Put(1, 23, [TablesCall]::Stacks($top)); for ([int]$r = 2; $r -le 5; $r++) { $this.Imm($r, 0) }; $this.Imm(6, 220); $this.Tell(); $this.System(1); $this.Mov(1, 0); $this.IfMoreThan(1, 0, "made$w"); $this.Put(0, 23, [int]$this.Words.Mine + 32 * $w); $this.Goto($begin); $this.Label("made$w") }
@@ -124,11 +124,11 @@ class RecurLineProgram : LineProgram {
                 $this.Put(0, 23, [int]$this.Words.Threads + 4 * $w); $this.Mov(3, 7); $this.Far(2, $begin); $this.Import('qurt_thread_create')
             }
         }
-        $this.Opened(); $this.Since(); [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Given); $this.IfMoreThan(2, 0, $to); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 0)
-        $this.Call('matrix'); $this.Since(); $this.Label('over')
+        $this.Began($this.Share); $this.Opened(); $this.Since(); [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Given); $this.IfMoreThan(2, 0, $to); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 0)
+        $this.Next(); $this.Call('matrix'); $this.Since(); $this.Label('over')
         if ($this.Emulate) { for ([int]$w = 0; $w -le 4; $w++) { $this.Label("stay$w"); $this.Breathe(); $this.Get(2, 23, $w -eq 4 ? [int]$this.Words.Fed : [int]$this.Words.Hands + 128 * $w + 12); $this.IfMoreThan(2, 0, "went$w"); $this.Goto("stay$w"); $this.Label("went$w") }; $this.Imm(2, 1); $this.Keep(2, 23, [int]$this.Words.Finish); $this.Label('engine_wait'); $this.Breathe(); $this.Get(2, 23, [int]$this.Words.Finish); $this.IfMoreThan(2, 1, 'engine_gone'); $this.Goto('engine_wait'); $this.Label('engine_gone') }
         else { for ([int]$w = 0; $w -le 4; $w++) { $this.Get(0, 23, [int]$this.Words.Threads + 4 * $w); $this.Put(1, 23, 788); $this.Import('qurt_thread_join') } }
-        if (!$this.Stall) { $this.Spent([int]$this.Words.Ticks + 20) }; $this.Lock($true); $this.Closing()
+        if (!$this.Stall) { $this.Spent([int]$this.Words.Ticks + 20) }; if (!$this.Ahead) { $this.Lock($true) }; $this.Closing()
         $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 8); $this.Get(1, 23, [int]$this.Words.Quit); $this.Imm(0, 1); $this.Imm(14, 0); $this.K.R3('eq', 0, 1, 14); $this.K.Steps.Add(@{ Op = 'jump-p'; u = 0; Label = 'call_fine' }); $this.Imm(0, 2); $this.Keep(0, 23, 44); $this.K.Leave(); $this.Label('fine'); $this.Imm(0, 1); $this.Keep(0, 23, 44); $this.K.Leave()
     }
     hidden [void] FeederThread() {

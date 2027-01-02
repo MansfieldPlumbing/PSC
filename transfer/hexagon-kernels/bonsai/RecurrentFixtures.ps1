@@ -52,14 +52,14 @@ class RecurrentFixture {
 
 # A recurrent fixture's call in QEMU
 class RecurrentCheck {
-    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Held; [bool]$InPlace; [long]$XFrom; [int]$Begin; [int]$Count; [bool]$Laps; [string]$Values; [byte[]]$Turn
+    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Held; [bool]$InPlace; [bool]$Early; [long]$XFrom; [int]$Begin; [int]$Count; [bool]$Laps; [string]$Values; [byte[]]$Turn
     [string]$Part; [int]$Groups; [int]$Number; [int]$First; [long]$Output; [byte[]]$In; [byte[]]$Given; [byte[]]$All; [Collections.Generic.List[string]]$Said
     # $weights only for the signs that out_proj's inputs have; $values is the reference's folder
     RecurrentCheck([string]$weights, [string]$Values) { [TensorModel]$file = [Safetensors]::Open($weights); $this.Turn = $file.Find('signs.6144').Bytes(0, 6144); $file.Close(); $this.Values = $Values; $this.Said = [Collections.Generic.List[string]]::new() }
     [int] Word([int]$at) { return [BitConverter]::ToInt32($this.All, $at) }
     [StepProgram] Program() {
         if ($this.Part -ceq 'out') { [OutLineProgram]$a = [OutLineProgram]::new($this.Groups, 4, 8, 4, 8388608, 0, $true, $this.Stall, $this.Late); $a.Build(); $this.Output = $a.OutputBytes(); return $a }
-        if ($this.Part -ceq 'half' -or $this.Part -ceq 'layer') { [RecurrentLayerProgram]$b = [RecurrentLayerProgram]::new($this.Groups, ($this.Part -ceq 'layer'), $this.Deep, 8388608, $true, $this.Stepped); $b.Laps = $this.Laps; $b.Turned = $this.Turned; $b.Held = $this.Held; $b.InPlace = $this.InPlace; $b.Build(); $this.XFrom = $b.XFrom; $this.Output = $b.OutputBytes(); return $b }
+        if ($this.Part -ceq 'half' -or $this.Part -ceq 'layer') { [RecurrentLayerProgram]$b = [RecurrentLayerProgram]::new($this.Groups, ($this.Part -ceq 'layer'), $this.Deep, 8388608, $true, $this.Stepped); $b.Laps = $this.Laps; $b.Turned = $this.Turned; $b.Held = $this.Held; $b.InPlace = $this.InPlace; $b.Early = $this.Early; $b.Build(); $this.XFrom = $b.XFrom; $this.Output = $b.OutputBytes(); return $b }
         [RecurLineProgram]$c = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, 8388608, ($this.Part -ceq 'recur'), $true, $this.Stall, $this.Late, $this.Stepped); $c.Laps = $this.Laps; $c.Held = $this.Held; $c.InPlace = $this.InPlace; $c.Build(); $this.XFrom = [long]$c.Fast.X; $this.Output = $c.OutputBytes(); return $c
     }
     # $before is an earlier call's output, whose tables and kept rows this call goes on from, with the reference's other block; or empty
