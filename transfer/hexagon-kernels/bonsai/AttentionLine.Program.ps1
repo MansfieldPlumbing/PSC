@@ -29,7 +29,8 @@ class AttentionLine {
 }
 
 class AttentionLineProgram : LineProgram {
-    [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$WorthsAt
+    [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$WorthsAt; [bool]$Onward
+    # $Onward: x1 stays in fast memory for what comes next in the same call, and isn't copied out
     [void] WipeRecord() { # what the call counts and tells starts at 0
         $this.Imm(0, 0); $this.Keep(0, 23, 44); for ([int]$n = 0; $n -le 9; $n++) { $this.Keep(0, 23, [int]$this.Words.Ticks + 4 * $n) }
         foreach ($name in [string[]]@('Quit', 'Started', 'Tail', 'Head', 'Finish', 'Multiplied', 'Scored', 'Read', 'Given', 'Fed', 'Why', 'Cleared', 'Here', 'Queued', 'Home')) { $this.Keep(0, 23, [int]$this.Words[$name]) }
@@ -205,7 +206,7 @@ class AttentionLineProgram : LineProgram {
             $this.Label('line_done'); for ([int]$p = 0; $p -le ([AttentionLine]::Places - 1); $p++) { [string]$to = $this.Look(); $this.Put(2, 23, $this.Share + [int]$this.Counters.Places + 4 * $p); $this.Get(2, 2, 0); $this.IfMoreThan(2, 8 * [AttentionLine]::Batches / [AttentionLine]::Places - 1, $to); $this.Or('leave') }
             # digests: 0 x's codes, 1 a head's kept keys and values, 2 o's codes, 3 x1
             $this.Call('digest_new'); $this.Slice(0); $this.Left(0, 20, 17); $this.Put(1, 18, [int]$this.Fast.New); $this.Sum(0, 0, 1); $this.Piece(1, 1024, 0); $this.Imm(0, 1); $this.Call('digest_out'); $this.Call('digest_new'); for ([int]$g = 0; $g -lt $this.Groups; $g++) { $this.Slice($g); $this.Coded(0, [int]$this.Fast.Inner, [AttentionLine]::InnerBytes); $this.Piece(192, 4, 2048) }; $this.Imm(0, 2); $this.Call('digest_out'); $this.Call('digest_new'); for ([int]$g = 0; $g -lt $this.Groups; $g++) { $this.Slice($g); $this.Rows(0, [int]$this.Fast.X, 20480); $this.Piece(1, 2560, 0) }; $this.Imm(0, 3); $this.Call('digest_out')
-            foreach ($g in [int[]]@(0, 1)) { $this.Slice($g); $this.Rows(0, [int]$this.Fast.X, 20480); $this.Times(14, 25, 16 * 20480); $this.Put(3, 23, 8192); $this.Sum(3, 3, 14); $this.Imm(2, 2560); $this.K.Loop(0, 2, "out$g"); $this.K.Load('vload', 0, 0, 0); $this.K.Store('vstore', 0, 3, 0); $this.Mov(0, 0, 128); $this.Mov(3, 3, 128); $this.K.Op('endloop0') }
+            if (!$this.Onward) { foreach ($g in [int[]]@(0, 1)) { $this.Slice($g); $this.Rows(0, [int]$this.Fast.X, 20480); $this.Times(14, 25, 16 * 20480); $this.Put(3, 23, 8192); $this.Sum(3, 3, 14); $this.Imm(2, 2560); $this.K.Loop(0, 2, "out$g"); $this.K.Load('vload', 0, 0, 0); $this.K.Store('vstore', 0, 3, 0); $this.Mov(0, 0, 128); $this.Mov(3, 3, 128); $this.K.Op('endloop0') } }
             $this.K.Leave(); $this.Close()
         # the next tile to bytes, if it is here and a place is free: r1 = 1, otherwise 0. r16 the job, r17 its batch
         $this.Open('make_one', 'Group'); $this.K.Enter(); $this.Put(26, 23, $this.Share); $this.Get(16, 26, [int]$this.Counters.Make); $this.IfMoreThan(16, [AttentionLine]::Jobs - 1, 'none_made'); $this.Get(2, 23, [int]$this.Words.Multiplied); $this.Mov(2, 2, [AttentionLine]::Bytes); $this.IfMore(2, 16, 'has_place'); $this.Goto('none_made')
