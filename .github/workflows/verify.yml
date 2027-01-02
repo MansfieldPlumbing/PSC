@@ -117,6 +117,9 @@ jobs:
               "$name`: $total files match"
           }
 
+      - name: Verify linked code range receipts
+        run: ./scripts/Test-CodeRangeReceipt.ps1
+
       - name: Verify
         run: |
           $ErrorActionPreference = 'Stop'
@@ -7128,6 +7131,240 @@ jobs:
           wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/divide.ps1' | sed '/^$/d')"
           test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 98
 
+          # Whole script files: parameters, functions, files that they bring in, what goes down the pipe into them, and their exit
+          # codes.
+          cat > self/net/scripts.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $null=New-Item -ItemType Directory -Force /tmp/pt/lib
+          Set-Content /tmp/pt/a.ps1 @'
+          #!/usr/bin/env pwsh
+          # a script with everything usual
+          using namespace System.Text
+          [CmdletBinding()]
+          param([string]$Name='you',[int]$Times=1,[switch]$Loud,[string]$Where=$PSScriptRoot)
+          . "$PSScriptRoot/lib/b.ps1"
+          $ErrorActionPreference='Stop'
+          $greeting='hello'
+          $log=[Collections.Generic.List[string]]::new()
+          function Say([string]$what){ $log.Add($what); Shape "$greeting $what" }
+          function Shape($t){ if($Loud){$t.ToUpper()}else{$t} }
+          for($i=0;$i -lt $Times;$i++){ Say $Name }
+          $sb=[StringBuilder]::new()
+          $null=$sb.Append($libName).Append('!')
+          "$sb"
+          "$($log.Count) said, root $(Split-Path -Leaf $PSScriptRoot) $(Split-Path -Leaf $Where)"
+          Get-Twice 21
+          if($Times -gt 2){ exit 3 }
+          'end'
+          '@
+          Set-Content /tmp/pt/c.ps1 @'
+          param($A,$B)
+          "$A-$B-$($args.Count)"
+          return
+          'never'
+          '@
+          Set-Content /tmp/pt/d.ps1 @'
+          process{ $_*2 }
+          '@
+          Set-Content /tmp/pt/lib/b.ps1 @'
+          $libName='from lib'
+          function Get-Twice($n){ 2*$n }
+          '@
+          /tmp/pt/a.ps1
+          /tmp/pt/a.ps1 Scott -Times 2 -Loud
+          /tmp/pt/a.ps1 -Name x -Times 3; $LASTEXITCODE
+          & '/tmp/pt/c.ps1' 1 2 3 4
+          $p='/tmp/pt/c.ps1'; & $p -B 7 -A 8
+          $r=/tmp/pt/a.ps1; $r.Count
+          1..3 | /tmp/pt/d.ps1
+          $greeting
+          try{ /tmp/pt/none.ps1 }catch{ 'no such script' }
+          Set-Location /tmp/pt; ./c.ps1 5 6; ./lib/../c.ps1 5 6
+          . ./lib/b.ps1
+          $libName; Get-Twice 4
+          foreach($i in 1..2){ & ./c.ps1 $i }
+          $q='/tmp/pt/lib/b.ps1'; . $q; $libName.Length
+          . { $dd=5 }; $dd
+          . (Join-Path /tmp/pt 'lib/b.ps1'); Get-Twice 5
+          'last'
+          Set-Location /
+          Remove-Item /tmp/pt -Recurse
+          PS
+          said="$(cd self; ./runspace < net/scripts.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/scripts.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 35
+
+          # Arguments, words and types as scripts write them, blocks and programs behind &, New-Object, Select-String and functions
+          # inside functions.
+          cat > self/net/arguments.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          $null=New-Item -ItemType Directory -Force /tmp/pt/lib
+          Set-Content /tmp/pt/a.ps1 'one','param($x)','three'
+          Set-Content /tmp/pt/c.ps1 'two'
+          function O1{ function I1($x){ $x*2 }; I1 4 }
+          O1
+          function O2($a){ $b=10; function I2{ $a+$b }; $b=20; I2 }
+          O2 1
+          function O4($n){ function Sub4($m){ function Deep4{ $m+$n+$z }; $z=100; Deep4 }; Sub4 ($n+1) }
+          O4 5
+          function O5{ $l=[Collections.Generic.List[int]]::new(); function P5($i){ $l.Add($i) }; 1..4|%{ P5 $_ }; $l.Count }
+          O5
+          function I1($x){ "global $x" }
+          O1; I1 3
+          function O6{ foreach($q in 'a','b'){ function S6{ "<$q>" }; S6 } }
+          O6
+          $b=[uint16[]]::new(4);[Array]::Fill[uint16]($b,7);"$b"
+          [Array]::Empty[int]().Length
+          [Linq.Enumerable]::SequenceEqual[int]([int[]](1,2),[int[]](1,2))
+          [Linq.Enumerable]::Repeat[string]('a',3) -join ','
+          @(7;foreach($n in 1,2){$n}).Count
+          @(1;2) -join '+'
+          & git --version | % { $_.Substring(0,3) }
+          $exe='/bin/ls'; & $exe -a /tmp/pt
+          $a='-a','/tmp/pt'; & $exe @a
+          $a='-a','/tmp/pt'; & /bin/ls @a
+          function c1{& $exe @args}
+          c1 -a /tmp/pt
+          $blk={param($p,$q)"$p-$q"};$two=1,2;& $blk @two
+          $h=@{q=5;p=6};& $blk @h
+          &{$args.Count} @two
+          &{"$args"} @two
+          function c2($m){"[$m]"}
+          c2 --all
+          c2 a/b
+          $d='/tmp';c2 $d/x.txt
+          c2 a=$d
+          c2 $d.Length
+          c2 x$d
+          function c3($m,$n){"[$m][$n]"}
+          c3 $d/a $d/b
+          c3 -n $d/a
+          Microsoft.PowerShell.Utility\Write-Host hi
+          Microsoft.PowerShell.Management\Get-Location | Out-Null
+          [IntPtr]::Zero
+          [IntPtr]::Size
+          [IntPtr]::Zero -eq 0
+          $o=[pscustomobject]@{a=1;b='x'};$o.PSObject.Properties['b'].Value
+          $n='a';$o.PSObject.Properties[$n].Value
+          $null -eq $o.PSObject.Properties['zz']
+          if($o.PSObject.Properties['a']){'has'}
+          ('int' -as [type]).FullName
+          $null -eq ('Nope.X' -as [type])
+          if('System.IO.File' -as [type]){'known'}
+          echo a.b c/d
+          Write-Output $d/x "$d y"
+          Resolve-Path -LiteralPath /tmp | % Path
+          @($env:HOME;'x').Count
+          $blk={param($p,$q)"$p-$q"}
+          $two=1,2
+          $z=& $blk @two;"<$z>"
+          & $blk @two
+          & $blk 1 2
+          & $blk @two
+          $h=@{p=1;q=2}
+          & $blk @h
+          $b2={param($p,$q)$p;$q}
+          & $b2 @two
+          . $blk @two
+          &{param($p)"<$p>"} @two
+          &{$args.Count} @two
+          &{"$args"} @two
+          &{"$args"} 1 @two
+          & $blk 7 @two
+          function a1{$args}
+          a1 -x 1 -y
+          a1 one -two three
+          function a2{"$($args.Count): $args"}
+          a2 -force -path /tmp x
+          a2 -a:5
+          function a3($p){"$p|$args"}
+          a3 1 -zed 2
+          a3 -p 3 -q
+          $r='b','a','B','A' | Sort-Object -CaseSensitive; "$r"
+          $r='b','a','B','A','b' | Sort-Object -CaseSensitive -Unique; "$r"
+          $r='b','a','B','A' | Sort-Object -CaseSensitive -Descending; "$r"
+          'one two','three','two' | Select-String two | % Line
+          ('one two','three','two' | Select-String two)[1].LineNumber
+          'x=5','y' | Select-String '(\w)=(\d)' | % { $_.Matches[0].Groups[2].Value }
+          'a.b','axb' | Select-String -SimpleMatch 'a.b' | % {"$_"}
+          'ab','AB' | Select-String -CaseSensitive 'AB' | % Line
+          'ab','cd' | Select-String -NotMatch a | % Line
+          'ab','cd' | Select-String -Quiet a
+          'aXbXc' | Select-String -AllMatches x | % { $_.Matches.Count }
+          Select-String -Path /tmp/pt/a.ps1 -Pattern param | % { "$($_.LineNumber) $($_.Filename)" }
+          Get-ChildItem /tmp/pt/*.ps1 | Select-String param | % { "$($_.Filename):$($_.LineNumber)" }
+          $line=5;"╭$line╮x"
+          "`"`e[38;5;51m╭$line╮`e[0m`r`n".Length
+          [float]$f=2;-$f
+          $g=-$f;$g
+          [IntPtr]::Add([IntPtr]100,8)
+          function p20($a1,$a2,$a3,$a4,$a5,$a6,$a7,$a8,$a9,$b1,$b2,$b3,$b4,$b5,$b6,$b7,$b8,$b9,[switch]$c1,[int]$c2=9){"$a1 $b9 $c1 $c2"}
+          p20 1 -b9 7 -c1
+          p20 1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9
+          $x=$( );$null -eq $x
+          $d=[Func[int,int]]{param($n)$n+1};[Delegate]$e=$d;$e.Invoke(4)
+          function wa($m,$n){"[$m][$n]"}
+          wa a(1)
+          wa -m --all
+          $sb=New-Object System.Text.StringBuilder('abc');$sb.ToString()
+          $sb=New-Object System.Text.StringBuilder('abc',50);$sb.Capacity
+          $b=New-Object byte[] 5;$b.Length
+          $n=3;$f3=New-Object 'float[]' $n;$f3.GetType().Name
+          (New-Object -TypeName System.Text.StringBuilder -ArgumentList 'q').Length
+          $l=New-Object System.Collections.Generic.List[object];$l.Add(3);$l.Count
+          $o=New-Object PSObject -Property @{a=1};$o.a
+          $u=New-Object System.UriBuilder -Property @{Host='x.org';Port=81};$u.Port
+          (New-Object System.Random(5)).GetType().Name
+          function d1{param([object[]]$P=@('.',2),$Q="$($P.Count)x") "$P|$Q"}
+          function d2{d1 @args | % {$_}}
+          d2
+          d2 5
+          $h=@{Q=3};d1 @h
+          d1 @h | % {$_}
+          $a=,7;d1 @a
+          d1 @a | % {$_}
+          function d3{Get-ChildItem /tmp/pt @args | % Name}
+          d3 -Filter '*.ps1'
+          Remove-Item /tmp/pt -Recurse
+          PS
+          said="$(cd self; ./runspace < net/arguments.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/arguments.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 129
+
+          # Errors that do not end a script: what a command says about a missing file, what -ErrorAction and $ErrorActionPreference
+          # make of it, and what $? and $Error hold then.
+          cat > self/net/missing.ps1 <<'PS'
+          Add-Type -Path 'net/sys/Core1.dll'
+          Get-Item /nope; 'on'
+          function f{Get-Content /nope/x;'goes on'}
+          f
+          try{Get-Item /nope}catch{'not here'}
+          try{Get-Item /nope -ErrorAction Stop}catch{"here: $_"}
+          Get-Item /nope;$?
+          Get-Item /nope -EA SilentlyContinue;$?
+          $e=Get-Item /nope -EA Ignore;$null -eq $e
+          '/nope','/tmp' | Get-Item -EA SilentlyContinue | % FullName
+          function g{[CmdletBinding()]param() Get-Item /nope;'after'}
+          g
+          try{g -ErrorAction Stop}catch{'stopped'}
+          $ErrorActionPreference='Stop'
+          try{Get-Item /nope;'no'}catch{'stop now'}
+          try{Remove-Item /nope -EA SilentlyContinue;'fine'}catch{'no'}
+          $ErrorActionPreference='Continue'
+          $n=$Error.Count;Get-Item /nope -EA SilentlyContinue;$Error.Count-$n
+          Get-Item /nope -EA Ignore;$Error.Count-$n
+          "$($Error[0])"
+          Get-Process nosuch -EA SilentlyContinue;'p'
+          if(Get-Command nosuch -EA SilentlyContinue){'yes'}else{'none'}
+          if(-not (Get-Item /nope -EA SilentlyContinue)){'missing'}
+          New-Item -ItemType Directory /tmp -EA SilentlyContinue;$?
+          gci /nope -EA SilentlyContinue | % Name
+          Get-Item /nope 2>$null;'quiet'
+          PS
+          said="$(cd self; ./runspace < net/missing.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
+          wants="$(cd self; LC_ALL=C.UTF-8 pwsh -NoProfile -Command '. ./net/missing.ps1' | sed '/^$/d')"
+          test "$said" = "$wants"; test "$(printf '%s\n' "$wants" | wc -l)" = 19
+
           # PSC's own packet scheduler, compiled from PSC.ps1, against the same code in PowerShell. Sorting has to leave equal keys alike.
           cat > self/issue.ps1 <<'PS'
           function Get-Field{
@@ -7513,7 +7750,7 @@ jobs:
           # infinity sign in en-US are still to come.
           $env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = '1'
           $failed = @(); $lines = 0
-          foreach ($name in 'everyday', 'syntax', 'commands', 'files', 'errors', 'untyped', 'totals', 'enums', 'classes', 'blocks', 'pipes', 'statements', 'numbers', 'words', 'dynamic', 'members', 'core', 'threads', 'waits') {
+          foreach ($name in 'everyday', 'syntax', 'commands', 'files', 'errors', 'untyped', 'totals', 'enums', 'classes', 'blocks', 'pipes', 'statements', 'numbers', 'words', 'dynamic', 'members', 'core', 'threads', 'waits', 'later', 'divide', 'scripts') {
               Remove-Item /tmp/pt -Recurse -Force -ErrorAction Ignore
               $clock = [Diagnostics.Stopwatch]::StartNew()
               # Without the prompt, and without what it says about a function or a class that was typed.

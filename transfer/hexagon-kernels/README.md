@@ -2,13 +2,13 @@
 
 HVX kernels for models that are not speech, written for PSC's Hexagon faculty and checked against the exact answer: transforms, activations, norms, attention, the 16-bit matrix step with everything around it, and the ways from sound and spectra to the matrix unit's tiles and back. With them, recipes for attention and for a convolution too large for VTCM, and a report on what other open source projects do on Hexagon.
 
-**What has run on a phone, as of December 27, 2026.** All on one OnePlus 11 (SM8550), as parts of whole programs:
+**What has run on a phone, as of January 1, 2027.** All on one OnePlus 11 (SM8550), as parts of whole programs. The logs are in PowerML's main.
 
-- Demucs v4 with six stems, and Chatterbox's vocoder, on December 25. Both gave the simulator's numbers exactly, on one thread and on six. Demucs was an earlier build, patched by hand to stay inside pages of fast memory. The results are in PowerML's branch `wip/phone-page-fix`, under `docs/results/phone-page-fix-sm8550-20261225`.
-- `NibbleRow`, in a test of memory speed, on December 26: PowerML's `yue2/phone-test`.
-- YuE2's token writer, made of the row kernels, by Scott's notes. The log of that run isn't in any repository.
+- **Demucs v4 with six stems, and Chatterbox's vocoder**, December 25: the simulator's numbers exactly, on one thread and on six. Demucs was an earlier build, patched by hand to stay inside pages of fast memory (`docs/results/phone-page-fix-sm8550-20261225`).
+- **YuE2's token writer**, made of the row kernels: every token right in 33 jobs, 54 tokens a second (`yue2/phone-test`).
+- **Bonsai's ternary layers**, with `FoldPlanes`, `FoldInto`, `SiluRows`, `Pairs` and `Heads`: exact (`experiments/bonsai-feed` and `experiments/bonsai-attention`, with their times).
 
-No time for a single kernel on a phone is recorded, and neither is any run of the kernels that those programs do not use.
+Not run on a phone: [OneRow.ps1](OneRow.ps1), [Ends.ps1](Ends.ps1), and whatever those programs don't use. Times there are for steps of a program, not for a kernel alone.
 
 **The figures on this page are from the simulator.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. The matrix steps ran on a stand-in, [MatrixUnit.ps1](MatrixUnit.ps1). Packet counts say where work is wasted. They don't say how fast a kernel is.
 
@@ -27,6 +27,9 @@ No time for a single kernel on a phone is recorded, and neither is any run of th
 | Group norm, GLU, layer scale and the residual in one pass? | `NormGlu`, with `SigmoidTable` |
 | Where do a norm's gains and offsets come from? | `Moments`, then `NormNumbers`, in [Norms.ps1](Norms.ps1); `BackNumbers` undoes a norm |
 | Rows into channels? | `Transpose` |
+| How do I lay out an image, and scale it up or down? | [Pictures](#pictures) below, then `MapRows` in [Pictures.ps1](Pictures.ps1) |
+| A group norm with real groups? | `MomentsApart`, `GroupNumbers`, then `ScaleAdd` |
+| SiLU? | `GeluScaled` with `[PictureKernels]::SiluTable` |
 | `y = a x + b z + c` for each channel, saturated? | `ScaleAdd` |
 | A convolution doesn't fit in VTCM. What now? | [A dilated convolution in tiles](#a-dilated-convolution-in-tiles) below, then techniques.md sections 6 and 7 |
 | Dilation, 3 by 3 images, any other taps? | [16 bits by 16 bits](#16-bits-by-16-bits-on-the-matrix-unit) below: the taps are data |
@@ -34,6 +37,7 @@ No time for a single kernel on a phone is recorded, and neither is any run of th
 | 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`, with `Fourth` where `FourthFits`; others' ways in techniques.md section 8 |
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
+| Rows of a word table by their numbers? | `Gather` |
 | How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
 | What runs those lists on the chip, and what if a thread hangs? | [The job that runs the lists](#the-job-that-runs-the-lists) below: `StepRunner` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
@@ -78,6 +82,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `Moments`: sums for a mean and a variance | blocks | exact | 6.3 a vector |
 | `LinePeaks`: the largest value of each line, to choose its step from while running | none | exact | 3.7 a vector |
 | `NormNumbers`: sums to gains and offsets | mean known, or not | gains 6 in 100,000, offsets 1 in 1,000,000 of the largest | 254 for 96 channels, 8 for each further block of sums |
+| `Gather`: rows of a table in memory into tiles, by number | none | exact | 4.3 a vector |
 | `BackNumbers`: the way back from a norm | none | 4 in 100,000 | 57 |
 | `SplitPhases`, `JoinPhases`: every fourth row, and back | none | exact | 3.4 a vector |
 | `JoinRows`: the phases of a transposed convolution to rows | phases, 2 to 8 | exact | 2.4 to 3.4 a vector |
@@ -89,6 +94,12 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | a gain for each group of lines; signals, the first of them, and many lines in one call | within half a step | 10.6 and 6.0 a vector |
 | `Pcm`: two branches added, to 16-bit stereo | none | within half a step | 16.3 for 64 numbers |
 | `Fill`, `Zeros`, `BlankLines`, `BlankOdd`, `MoveHalves` | none | exact | 2 to 10 a vector |
+| `MapRows`: rows from anywhere to anywhere | none, a table in the record | exact | 8.6 a vector with 2 blocks, fewer with more |
+| `SetRows`: some rows set to given numbers | none, a table in the record | exact | 9.9 a vector |
+| `MomentsApart`: `Moments` of tiles that lie apart | none, sizes in the record | exact | 5.8 a vector |
+| `GroupNumbers`: sums to gains and offsets, by groups of any size | none, sizes in the record | 68.9 dB after `ScaleAdd` | 56 a channel |
+| `Product`: two tensors multiplied, a shift for each channel | none | exact | 11.9 a vector |
+| `GeluScaled` with the table of SiLU | none, sizes and scale in the record | 71.9 and 81.6 dB, up to 4 and up to 8 | 14.8 a vector |
 
 - **Exactness** is signal against error, from the same rounded input in double precision. "Real activations" are those of a public music separation model, Demucs v4, on a song.
 - A vector is 128 bytes, 64 numbers of 16 bits. Short rows cost more for each vector, because each row has work of its own: with 96 channels `LayerNorm` takes 65.4.
@@ -176,7 +187,7 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 - **Add the fourth product where it fits.** `JoinPlanes` does with `Fourth`, and `[MatrixNumbers]::FourthFits` says whether it may. It matters where rows are quiet or results have fine steps: 46.1 dB in the test and not 34.6. A whole model went from 36.0 to 39.0 dB on one input and from 39.2 to 42.4 on another. **It must be rounded:** cut off instead, it left half a step in every result, and that took back more than half of the gain.
 - **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
 
-`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. On December 25, 2026 two whole models gave the same numbers on a OnePlus 11 as with a C copy of it. **It was not compared with Qualcomm's simulator**, and scales outside the ones that Kokoroku uses are an untested reading.
+`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. On December 25, 2026 two whole models gave the same numbers on a OnePlus 11 as with a C copy of it. It refuses a read that goes from one 4 MiB page of fast memory into another, where a phone can stop; for that, `Memory[0]` has to stand for the start of a page. **It was not compared with Qualcomm's simulator**, and scales outside the ones that Kokoroku uses are an untested reading.
 
 ## Many calls as one program
 
@@ -242,6 +253,19 @@ A residual layer of 48 channels by 85,995 rows: convolution with kernel 3 and di
 
 Result: 72.7 dB after the dilated convolution, 64.8 dB at the end of the layer. The convolutions and the numbers between the passes were stood in for by C, as above, and so were the copies that DMA would do.
 
+## Pictures
+
+A picture is one long line of rows here, so that the kernels above work on it as they are. Pixel (i, j) is row `i S + j` with `S` = width + 1: one blank row stands between lines, and `S + 1` blank rows before the first and after the last.
+
+- **A 3 by 3 convolution is nine taps** at `y S + x` rows. Taps past the end of a line read the blank row, which is the zero padding that such networks have. `[HexagonTap]::Image` makes them.
+- **`SetRows` blanks the blank rows again** after a norm, whose offsets would fill them. It also puts a mark into a row, which is how rows are kept out of attention: a large number in a channel that no head uses, where every query holds a negative one.
+- **Scaling up by 2, and picking the phases of a stride of 2**, are `MapRows` with a table made ahead of time.
+- **A group norm's groups needn't fit blocks.** With 320, 640 or 960 channels in 32 groups most of them don't. `GroupNumbers` works channel by channel, and every channel may have a step of its own, so two tensors joined side by side need no copy.
+- **SiLU wants a step for each block of 32 channels**, not one for the tensor. In single layers of the network below that was worth 9 dB.
+- **The last product of a gated layer wants a shift for each channel.** That is `Product`.
+
+They were used on the U-Net of a public picture model, Stable Diffusion 1.5 for inpainting with a four-step LoRA: 46 layers, with every matrix step on the stand-in and the kernels in QEMU. Over a whole job of four steps at 512 by 512, noise at the output of a step was 57, 46, 45 and 37 dB below the 32-bit model's result, the errors of the steps before included. The finished picture was 39 dB from the 32-bit one where it was painted. That run added the matrix step's fourth product to every result, as `JoinPlanes` with `Fourth` does, but cut off where `JoinPlanes` rounds. The model's own code isn't here.
+
 ## A whole model
 
 All of these ran in one chain, Demucs v4 with six stems: 7.8 seconds of stereo sound in, six stereo stems out, two branches of convolutions, a transformer of five layers in each, and both FFTs. Every step was one of these kernels, in QEMU, with a C copy of the stand-in for the matrix unit.
@@ -290,7 +314,7 @@ Numbers of a row are int32 with one scale for the whole row, held as a float. Wh
 
 These need issue set 16, so ask for groups 31: it lets two products of bytes and a load of a register pair share a packet.
 
-**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. That model is YuE2's token writer. It has run on a OnePlus 11 by Scott's notes, but the log isn't in any repository, so no phone figure is given here.
+**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. That model is YuE2's token writer. On a OnePlus 11 it writes 54 tokens a second, every one right (PowerML's `yue2/phone-test`).
 
 Things to know:
 
@@ -331,7 +355,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 - **`SiluTimes`** in the same file is for the feed forward between two passes: SiLU(g) = (g + |g| tanh(|g| / 2)) / 2, where only the tanh is rounded to 16 bits. g is never cut down to a fixed step, so small numbers come out as well as large ones, which `GateBytes` can't do. It wants one unit for all columns of a row: with one power of two for a whole matrix, Bonsai's steps fit int16 in all of its feed forwards.
 - LLVM 18's V73 assembler accepts every packet of both.
 
-Not checked: the matrix unit's side of it. Nothing here has run on a phone.
+On a OnePlus 11 these kernels gave exact numbers with the real matrix unit, in PowerML's `experiments/bonsai-feed` and `experiments/bonsai-attention`.
 
 ### One row at a time
 
@@ -466,6 +490,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Floats.ps1](Floats.ps1) | `FloatStand`: qf32 in QEMU, for tests |
 | [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
+| [Pictures.ps1](Pictures.ps1) | `PictureKernels`: row moves, group norms by groups, products, SiLU. Not run on a phone |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
 | [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |
 | [Builder.ps1](Builder.ps1) | `ProgramBuilder`: a network's layers written down as calls |
