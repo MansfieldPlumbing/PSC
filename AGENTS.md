@@ -13,6 +13,8 @@ PSC is a proper name. Do not expand it as an acronym.
 - The one bootstrap: `PSC.ps1` runs as a script to compile. It compiles, and does nothing else that way.
 - A script here that still runs interpreted is a fault to fix, not a pattern to copy. Do not write a new one. If you cannot compile what you need, say so to Scott and stop.
 
+**Kernel code belongs in a compiled faculty.** `StepList`, `Weave`, `ProgramPlan`, `ProgramKernels`, `StepRunner` and `TernaryKernels` moved from `transfer/hexagon-kernels` into `HexagonExecution` that way (PR 124). Move the scripts that remain the same way; do not add to them.
+
 ## Start here
 
 Read the governing restrictions below before working. From the checkout in PowerShell 7.7, retain one API object in a clean runspace. These examples use ordinary PowerShell values. You do not need to dot-source the compiler, inspect its assembly or construct internal types.
