@@ -36,7 +36,7 @@ class ShortKernels {
     }
     # b = H x / 32 in codes of -127 to 127, with a step that takes the row's largest to 127.
     # r0 = x, 1,024 int32 below 2^30, which may be changed   r1 = what 1 in x is worth, float   r2 = where the value of a code goes, float   r3 = b, 1,024 bytes   r4 = 2,176 bytes of scratch
-    # How large the sums get isn't known before, only about: the largest of x, and five times what noise of x's mean size would give. By that x goes to the right, so that the sums stay just inside 16 bits. Rounding x costs a
+    # How large the sums get isn't known before, only about: the largest of x, and six times what noise of x's mean size would give. By that x goes to the right, so that the sums stay just inside 16 bits. Rounding x costs a
     # sum about 5 in its last places, where a step is a hundred or more. What still leaves 16 bits, a row whose numbers agree with one of the sums, is done again with a half at every stage.
     static [hashtable[]] RowShort([string]$Name){
         [StepList]$k=[StepList]::new($Name);$k.Enter();for([int]$n=0;$n -lt 5;$n++){$k.I('addi',16+$n,$n,0)}
@@ -46,7 +46,7 @@ class ShortKernels {
         $w.Add(@{Op='vmax-w';d=0;s=0;t=$m[0]},-1,[int[]]@($m[0]));[int[]]$free=[int[]]::new(30);for([int]$i=0;$i -lt 30;$i++){$free[$i]=$i+1};$w.Into($k,$free);$k.Imm(4,1024);$k.R3('add',10,10,4);$k.Op('endloop0')
         $k.R3('vasr-w',31,31,6);[RowKernels]::Fold($k,'vmax-w',0,1,4);[RowKernels]::Fold($k,'vadd-w',31,1,4);$k.Store('vstore',0,20,0);$k.Store('vstore',31,20,128);$k.Load('load',4,20,0);$k.Load('load',5,20,128)
         # r5 is the mean size, less what its two shifts cut off. Noise of that size gives sums of 32 times as much, half of it after the eighth stage. r26 = how far x has to go for 16 bits, r21 = how far for its sums
-        $k.R2('conv-w2sf',4,4);$k.R2('conv-w2sf',5,5);$k.Float(6,80);$k.R3('sfmpy',5,5,6);$k.R3('sfadd',5,4,5);$k.I('lsr-i',4,4,23);$k.I('lsr-i',5,5,23);$k.I('addi',26,4,-141);$k.I('addi',21,5,-141);$k.Imm(27,0)
+        $k.R2('conv-w2sf',4,4);$k.R2('conv-w2sf',5,5);$k.Float(6,100);$k.R3('sfmpy',5,5,6);$k.R3('sfadd',5,4,5);$k.I('lsr-i',4,4,23);$k.I('lsr-i',5,5,23);$k.I('addi',26,4,-141);$k.I('addi',21,5,-141);$k.Imm(27,0)
         # with few bits x goes in as it is, and a step still is at least 8 in the last places; below that it goes to the left first
         $k.Imm(4,-4);[ShortKernels]::JumpMore($k,4,21,'little');$k.Imm(4,0);$k.R3('max',21,21,4)
         $k.Label('again');$k.I('addi',5,21,-15);$k.Imm(4,0);[ShortKernels]::JumpMore($k,5,4,'large');$k.Label('ready');$k.I('addi',6,21,0);[ShortKernels]::Stages($k,$false)
