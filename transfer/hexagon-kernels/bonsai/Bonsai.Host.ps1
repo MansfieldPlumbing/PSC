@@ -39,11 +39,13 @@ class BonsaiHost {
     }
     hidden [SharedMemory] Stretch([int]$stretch) {
         [int]$first = $this.First($stretch); [int]$many = $this.Many(); [long]$bytes = [LayersFile]::Bytes($first, $many, $this.Positions); [string]$name = "layers-$first-$many-$($this.Positions)"; [SharedMemory]$m = [SharedMemory]::new($this.Calls, $name, 4096 + $bytes); $this.Head($m)
+        [byte[]]$head = [LayersFile]::Head($first, $many, $this.Positions, 0)
         if (!$this.Read($m, "$name.bin", $bytes)) {
-            [byte[]]$head = [LayersFile]::Head($first, $many, $this.Positions, 0); $m.Write(4096, $head, 0, $head.Length); [long]$at = 4096 + $head.Length; [TensorModel]$file = [Safetensors]::Open($this.Weights)
+            [long]$at = 4096 + $head.Length; [TensorModel]$file = [Safetensors]::Open($this.Weights)
             try { for ([int]$n = $first; $n -lt $first + $many; $n++) { [byte[]]$its = [LayersFile]::Record($file, $n, $this.Threads); $m.Write($at, $its, 0, $its.Length); $at += [LayersFile]::LayerBytes([LayersCall]::Kind($n), $this.Positions); $its = $null } } finally { $file.Close() }; [GC]::Collect(); $this.Save($m, "$name.bin", $bytes)
         }
-        $this.Tell("layers $first to $($first + $many - 1) are there, $bytes bytes"); return $m
+        # the table is the program's business and changes with it, so a kept file gets it anew
+        $m.Write(4096, $head, 0, $head.Length); $this.Tell("layers $first to $($first + $many - 1) are there, $bytes bytes"); return $m
     }
 
     # ---- The children and their calls
