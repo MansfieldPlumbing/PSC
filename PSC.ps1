@@ -8661,8 +8661,8 @@ foreach($one in $six){
 # What the V73 HVX manual gives each vector operation that can share a packet (its instruction pages and table 5-1), written down apart
 # from the catalog: slots, then the pipes it can take. 1 and 2 multiply, 4 shifts, 8 permutes; 3 is both that multiply.
 $any=1,2,4,8;$takes=[Collections.Generic.Dictionary[string,int[]]]::new([StringComparer]::Ordinal)
-foreach($name in 'vand','vor','vxor','vadd-h','vadd-h-sat','vadd-w','vsub-h','vsub-w','vmin-h','vmin-w','vmax-h','vmax-w','vabs-h-sat','vabs-w','vcmp-gt-w','vadd-w-q','vadd-w-nq','vsub-w-q','vsub-w-nq','vsat-h-w','vshuffe-b','vshuffo-b','vshuffe-h','vshuffo-h'){$takes.Add($name,[int[]](@(15)+$any))}
-foreach($name in 'vasr-h','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack'){$takes.Add($name,[int[]]@(15,4))}
+foreach($name in 'vand','vor','vxor','vadd-h','vadd-h-sat','vsub-h-sat','vavg-h-rnd','vnavg-h','vadd-w','vsub-h','vsub-w','vmin-h','vmin-w','vmax-h','vmax-w','vabs-h-sat','vabs-w','vcmp-gt-w','vadd-w-q','vadd-w-nq','vsub-w-q','vsub-w-nq','vsat-h-w','vshuffe-b','vshuffo-b','vshuffe-h','vshuffo-h'){$takes.Add($name,[int[]](@(15)+$any))}
+foreach($name in 'vasr-h','vasr-h-ww-rnd-sat','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack'){$takes.Add($name,[int[]]@(15,4))}
 foreach($name in 'vmpy-ww-h-h','vmpy-acc-ww-h-h','vmpy-acc-ww-h-r','vmpyie-w-uh','vmpye-w-uh','vmpyo-w-h-rnd','vmpyo-acc-w-h-rnd-sat-shift','vdmpy-acc-w-h-h-sat','vmpy-hh-ub-ub'){$takes.Add($name,[int[]]@(12,3))}
 foreach($name in 'vmpy-h-rnd-sat','vsplat','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub'){$takes.Add($name,[int[]]@(12,1,2))}
 foreach($name in 'vpacke-b','vlut32'){$takes.Add($name,[int[]]@(15,8))}
@@ -19331,6 +19331,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vstore 00101000001sssssPPiiiiii---ttttt',[HexagonRule]::VectorOffset,4,'vmem(r{s}+#{VectorOffset}) = v{t}','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::VectorStore,1,1)
         $i=[HexagonCatalog]::Add($c,'vstore-u 00101000001sssssPPiiiiii111ttttt',[HexagonRule]::VectorOffset,4,'vmemu(r{s}+#{VectorOffset}) = v{t}','LLVM 19.1.7 V6_vS32Ub_ai')
         $i=[HexagonCatalog]::Add($c,'vstore-post 00101001001sssssPPiiiiii---ttttt',[HexagonRule]::VectorPost,4,'vmem(r{s}++#{VectorPost}) = v{t}','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vstore-by 00101011001sssssPP0-----000ttttt',[HexagonRule]::Plain,4,'vmem(r{s}++m0) = v{t}','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'set-by 01100010001sssssPP---------00110',[HexagonRule]::Plain,4,'m0 = r{s}','LLVM')
         $i=[HexagonCatalog]::Add($c,'vadd-sf 00011111100tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vadd(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vsub-sf 00011111100tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vsub(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vmpy-sf 00011111100tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vmpy(v{s}.sf,v{t}.sf)','HVX PRM')
@@ -19380,6 +19382,10 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vadd-h 00011111101tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h)','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vadd-h-sat 00011100010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vsub-h 00011100010tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsub(v{s}.h,v{t}.h)','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vasr-h-ww-rnd-sat 00011011vvvvvxxxPP0sssss100ddddd',[HexagonRule]::Lookup,4,'v{d}.h = vasr(v{s}.w,v{v}.w,r{x}):rnd:sat','LLVM 18.1.3 V6_vasrwhrndsat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
+        $i=[HexagonCatalog]::Add($c,'vsub-h-sat 00011100011tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsub(v{s}.h,v{t}.h):sat','LLVM 18.1.3 V6_vsubhsat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vavg-h-rnd 00011100111tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.h = vavg(v{s}.h,v{t}.h):rnd','LLVM 18.1.3 V6_vavghrnd');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vnavg-h 00011100111tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vnavg(v{s}.h,v{t}.h)','LLVM 18.1.3 V6_vnavgh');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vabs-h-sat 0001111000000000PP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vabs(v{s}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vasr-h 00011001011tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,r{t})','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
         $i=[HexagonCatalog]::Add($c,'vasl-h 00011001100tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasl(v{s}.h,r{t})','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
@@ -19473,6 +19479,7 @@ class HexagonCatalog {
         # These two take the one pipe that moves bytes across a vector. Counted like a shift, at most one of either is in a packet.
         $i=[HexagonCatalog]::Add($c,'vpacke-b 00011111110tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.b = vpacke(v{s}.h,v{t}.h)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
         $i=[HexagonCatalog]::Add($c,'vlut32 00011011vvvvvxxxPP1sssss001ddddd',[HexagonRule]::Lookup,4,'v{d}.b = vlut32(v{s}.b,v{v}.b,r{x})','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
+        $i=[HexagonCatalog]::Add($c,'vlut32-nm 00011000vvvvvxxxPP0sssss011ddddd',[HexagonRule]::Lookup,4,'v{d}.b = vlut32(v{s}.b,v{v}.b,r{x}):nomatch','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
         $i=[HexagonCatalog]::Add($c,'vmpy-hh-ub-ub 00011001110tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.uh = vmpy(v{s}.ub,r{t}.ub)','LLVM 18.1.3 +hvxv73');$i.EvenDestination=$true;[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16)
         # A box of memory into the second cache, ahead of its use: rows (0 to 15), bytes a row (16 to 31), bytes from row to row (32 to 47).
         $i=[HexagonCatalog]::Add($c,'l2fetch 10100110100sssssPP0ttttt00000000',[HexagonRule]::Pairs,4,'l2fetch(r{s},r{t1}:{t})','LLVM 18.1.3 +hvxv73');$i.Pairs='t';$i.Message='L2 fetch box register pair must be even and 0..30'
