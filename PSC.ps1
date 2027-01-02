@@ -21599,6 +21599,8 @@ class HexagonEncoder {
     }
     # Encodes steps into Image from At, where the first stands at address Base. Got has the place of each imported function's slot.
     static [void] Encode([HexagonEncoder]$encoder,[HexagonStep[]]$Steps,[HexagonLayout]$Layout,[long]$Base,[Collections.Generic.Dictionary[string,long]]$Got,[byte[]]$Image,[int]$At){
+        # A jump's and a loop's distance counts from the packet that the instruction stands in, not from the instruction.
+        [int]$open=-1
         for([int]$n=0;$n -lt $Steps.Length;$n++){
             [HexagonStep]$step=$Steps[$n];[long]$target=0L
             if(![string]::IsNullOrEmpty($step.Import)){$target=$Got.get_Item($step.Import)}
@@ -21606,7 +21608,11 @@ class HexagonEncoder {
                 if(!$Layout.Labels.TryGetValue($step.Label,[ref]$target)){throw [ArgumentException]::new('Unknown label '+$step.Label)}
                 $target=$target+$Base
             }
-            [HexagonEncoder]::Instruction($encoder,$step,$encoder.Catalog.All.get_Item($step.Op),$Base+$Layout.At[$n],$target,$Image,[int]($At+$Layout.At[$n]))
+            [HexagonInstruction]$one=$encoder.Catalog.All.get_Item($step.Op);if($open -lt 0){$open=$n}
+            # A loop starts in slot 3 alone, and the first instruction of a packet takes the highest slot.
+            if($one.Rule -eq [HexagonRule]::LoopStart -and $open -ne $n){throw [ArgumentException]::new('A loop start must stand first in its packet.')}
+            [HexagonEncoder]::Instruction($encoder,$step,$one,$Base+$Layout.At[$open],$target,$Image,[int]($At+$Layout.At[$n]))
+            if($step.Pack -eq 0){$open=-1}
         }
     }
 }
