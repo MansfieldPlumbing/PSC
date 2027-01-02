@@ -107,10 +107,11 @@ class FeedLineProgram : LineProgram {
         $this.Label('hand'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 16 }); $this.Mov(16, 0); $this.Lock($true); $this.Get(18, 16, 0); $this.Get(21, 16, 4); $this.Get(23, 16, 8); $this.Get(20, 16, 12); $this.Put(26, 23, $this.Share)
         $this.Left(1, 20, 12); $this.Put(19, 23, $this.Rooms); $this.Sum(19, 19, 1); $this.Left(1, 20, 7); $this.Put(22, 23, [int]$this.Words.Hands); $this.Sum(22, 22, 1); $this.Put(1, 19, [int]$this.Room.Limit); $this.Keep(29, 1, 4); $this.Times(2, 20, [int]$this.Fast.WorkBytes); $this.Put(3, 18, [int]$this.Fast.Work); $this.Sum(2, 2, 3); $this.Keep(2, 1, 8)
         [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Given); $this.IfMoreThan(2, 0, $to); $this.Or('leave')
-        $this.Call('line_start'); $this.Call('line'); $this.Call('line_end')
+        $this.Work()
         $this.Label('leave'); $this.Put(1, 19, [int]$this.Room.Limit); $this.Get(29, 1, 4); $this.Lock($false); $this.Tell(); $this.Imm(1, 1); $this.Keep(1, 22, 12)
         if ($this.Emulate) { $this.Imm(0, 0); $this.Imm(6, 93); $this.System(1) } else { $this.Imm(0, 0); $this.Import('qurt_thread_exit') }
     }
+    hidden [void] Work() { $this.Call('line_start'); $this.Call('line'); $this.Call('line_end') }
     hidden [void] Account() {
         # When a wait gave up, the ticks say why instead: tiles made or being made, answers finished or begun, batches here, how many jobs the place of the next batch's first tile last held, where the next copy would read from (from the record on),
         # what the engine said at the end, and of the next batch's descriptor its length with the done bit, its successor and its source (from the record on); then how many 16 rows have all codes of the first block. Keeps r16 to r27.
