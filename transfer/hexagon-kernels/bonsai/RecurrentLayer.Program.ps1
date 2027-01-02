@@ -15,13 +15,13 @@ class RecurrentLayer {
     static [int] InputBytes([int]$groups) { return $groups * [TablesCall]::XBytes + 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes }
 }
 class RecurrentLayerProgram : JoinedProgram {
-    [int]$Groups; [bool]$Whole; [bool]$Stepped; [long]$VtcmBytes; [long]$Written; [long]$Used; [bool]$Cached
+    [int]$Groups; [bool]$Whole; [bool]$Stepped; [long]$VtcmBytes; [long]$Written; [long]$Used
     # $Whole: with the feed-forward half; $Deep is that half's (two tiles at once)
     RecurrentLayerProgram([int]$Groups, [bool]$Whole, [bool]$Deep, [long]$VtcmBytes, [bool]$Emulate, [bool]$Stepped) : base($Emulate) { $this.Groups = $Groups; $this.Whole = $Whole; $this.Stepped = $Stepped; $this.Apart = $Deep ? 1 : 0; $this.VtcmBytes = $VtcmBytes }
     [long] OutputBytes() { return $this.Written }
     [void] Build() {
         [int]$second = [RecurrentLayer]::Second($this.Groups, $this.Emulate); [int]$third = [RecurrentLayer]::Third($this.Groups, $this.Emulate)
-        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Cached = $this.Cached; $a.Stay($this.VtcmBytes); $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
+        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Stay($this.VtcmBytes); $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
         [OutLineProgram]$b = [OutLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, [TablesCall]::Output() - $second, $this.Emulate, $false, $false); $b.Onward = $this.Whole; $b.Inside([long]$a.Fast.Heads, [RecurrentLayer]::XAt($this.Groups), $this.VtcmBytes); $b.Build(); $this.Written = $second + $b.OutputBytes(); if ($this.Whole -and $this.Written -gt $third) { throw "out_proj writes up to $($this.Written), and the feed-forward half begins at $third." }
         $this.Used = [Math]::Max([long]$a.Fast.End, [long]$b.Fast.End); $this.Take($a, 't_'); $this.Take($b, 'o_')
         if ($this.Whole) { [FeedLineProgram]$c = [FeedLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, $this.Emulate, $false, $false, $false, $this.Apart -eq 1); $c.Inside([long]$b.Fast.X, $this.VtcmBytes); $c.Build(); $this.Used = [Math]::Max($this.Used, [long]$c.Fast.End); $this.Written = $third + [LineCall]::Output($this.Groups) + ($this.Emulate ? 65536 : 0); $this.Take($c, 'f_') }

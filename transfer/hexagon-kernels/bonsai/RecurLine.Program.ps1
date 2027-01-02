@@ -51,7 +51,7 @@ class RecurCall {
 class RecurLineProgram : LineProgram {
     [int]$Places; [int]$Bytes; [int]$Ring; [int]$Slots; [bool]$Recurrence; [bool]$Stepped; [hashtable]$Fast; [hashtable]$Counters; [hashtable]$Chain; [int]$Tiles_; [int]$Fours; [int]$Rooms; [int]$Share; [int]$Units; [long]$ValuesAt; [long]$HalfAt; [int[]]$Stands
     # What the processor itself reads number by number stands in ordinary memory, where it has a cache, and not in fast memory: -C, a head's own numbers, the rows' factors, and all keeps and rates. 16,384 bytes a hand, and then 65,536 for the last
-    [bool]$Cached; [long]$CachedAt
+    [long]$CachedAt
     # For a call that goes on with them in fast memory: as halves, 1,024 columns of 64 rows after another, two rows a vector, behind the hands' rooms. Left in ordinary memory for a copy to fetch, they would have to be written back first: copies read past the cache
     [bool]$Stays
     RecurLineProgram([int]$Groups, [int]$Places, [int]$Bytes, [int]$Ring, [int]$Slots, [long]$VtcmBytes, [bool]$Recurrence, [bool]$Emulate, [bool]$Stall, [bool]$Late, [bool]$Stepped) : base($Emulate, $Stall, $Late, $false, $false) {
@@ -74,7 +74,7 @@ class RecurLineProgram : LineProgram {
         $this.Thread(); $this.FeederThread(); $this.Hand(); $this.AddSendPart(); $this.AddSettlePart(); $this.AddClaimParts(); $this.Line(); $this.Unit(); $this.Feeder(); $this.AddDigestParts(); if ($this.Recurrence) { $this.HeadParts(); $this.Serve(); $this.HalfStandParts() }
         if ($this.Emulate) { $this.AddStandParts(); $this.LongStandIns() }; $this.Kernels()
     }
-    [long] OutputBytes() { if ($this.Cached -and $this.Recurrence) { return $this.CachedAt + [RecurCall]::CachedBytes }; return $this.LongAt + ($this.Emulate ? 32768 : 0) }
+    [long] OutputBytes() { if ($this.Recurrence) { return $this.CachedAt + [RecurCall]::CachedBytes }; return $this.LongAt + ($this.Emulate ? 32768 : 0) }
     # a counter goes up by one, r1 is what it is then
     [void] Bump([int]$offset) { $this.Put(0, 26, $offset); $this.Call('bump') }
     # r{d} = the address of word r{n} of a counter's list
@@ -250,7 +250,7 @@ class RecurLineProgram : LineProgram {
     [void] WhichHead([int]$d) { $this.Times($d, 27, 3); $this.Sum($d, $d, 16) }
     # r{d} = where a part of the hand's room stands; r22 the hand's ordinary memory, if it has any
     [void] InRoom([int]$d, [int]$what) {
-        if (!$this.Cached) { $this.Put($d, 24, $what); return }; if ($what -ge [RecurCall]::C -and $what -lt [RecurCall]::V) { $this.Put($d, 22, $what - [RecurCall]::C) } elseif ($what -eq [RecurCall]::Sums -or $what -eq [RecurCall]::Roots) { $this.Put($d, 22, $what - [RecurCall]::Sums + 12288) } else { $this.Put($d, 24, $what) }
+        if ($what -ge [RecurCall]::C -and $what -lt [RecurCall]::V) { $this.Put($d, 22, $what - [RecurCall]::C) } elseif ($what -eq [RecurCall]::Sums -or $what -eq [RecurCall]::Roots) { $this.Put($d, 22, $what - [RecurCall]::Sums + 12288) } else { $this.Put($d, 24, $what) }
     }
     # a hand asks the unit for its key head's products ($keys), or for those of value head r16, and waits for them
     [void] AskAt([int]$d) { $this.Left(2, 20, 1); $this.Put($d, 26, [int]$this.Counters.Asks); $this.Sum($d, $d, 2) }
@@ -261,11 +261,11 @@ class RecurLineProgram : LineProgram {
         # r0 = to, r1 = from, r2 = vectors, a multiple of 4
         $this.Open('rc_copy', 'Group'); $this.Right(2, 2, 2); $this.K.Loop(0, 2, 'rc_four'); for ([int]$q = 0; $q -le 3; $q++) { $this.K.Load('vload', $q, 1, 128 * $q) }; for ([int]$q = 0; $q -le 3; $q++) { $this.K.Store('vstore', $q, 0, 128 * $q) }; $this.Put(0, 0, 512); $this.Put(1, 1, 512); $this.K.Op('endloop0'); $this.K.Op('return'); $this.Close()
         # fade's and rate's rows to keeps and rates. r0 = the first block's rows
-        $this.Open('rc_first', 'Group'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 8 }); $this.Put(0, 0, 7 * 32768 * $this.Groups); if ($this.Cached) { $this.Put(1, 23, $this.CachedAt + 65536) } else { $this.Put(1, 18, [int]$this.Fast.Work) }; $this.Put(2, 21, [TablesCall]::Recur); $this.Put(3, 2, [RecurCall]::Layer); $this.Imm(5, 64 * $this.Groups); $this.Call('rc_fades')
+        $this.Open('rc_first', 'Group'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 8 }); $this.Put(0, 0, 7 * 32768 * $this.Groups); $this.Put(1, 23, $this.CachedAt + 65536); $this.Put(2, 21, [TablesCall]::Recur); $this.Put(3, 2, [RecurCall]::Layer); $this.Imm(5, 64 * $this.Groups); $this.Call('rc_fades')
             $this.Tell(); $this.Imm(1, 1); $this.Put(2, 26, [int]$this.Counters.Faded); $this.Keep(1, 2, 0); $this.K.Op('dealloc-return'); $this.Close()
         # a key head and its three value heads, all rows. r0 = the block less 1, r1 = its rows. r16 value head, r17 rows, r24 room, r25 64 rows, r27 key head
         $this.Open('rc_head', 'Group'); $this.K.Enter(); $this.Mov(27, 0); $this.Mov(17, 1); $this.HandRoom(24, 20); [int]$tables_ = [RecurCall]::Tables
-            if ($this.Cached) { $this.Left(22, 20, 14); $this.Put(1, 23, $this.CachedAt); $this.Sum(22, 22, 1) }
+            $this.Left(22, 20, 14); $this.Put(1, 23, $this.CachedAt); $this.Sum(22, 22, 1)
             $this.Put(0, 24, [RecurCall]::One); $this.Imm(1, 0x3C003C00); $this.Put(2, 21, [TablesCall]::Recur); $this.Call('rc_diagonal')
             $this.Times(1, 27, 3 * [RecurCall]::Table); $this.Get(2, 23, [int]$this.Words.Input); $this.Sum(1, 1, 2); $this.Put(1, 1, $this.Groups * [TablesCall]::XBytes + 128 + [TablesCall]::KeptBytes); $this.Put(0, 24, $tables_); $this.Imm(2, 3 * [RecurCall]::Table / 128); $this.Call('rc_copy')
             $this.Imm(25, 0); $this.Label('rc_rows')
@@ -277,7 +277,7 @@ class RecurLineProgram : LineProgram {
             }
             $this.Put(0, 24, [RecurCall]::K); $this.Put(1, 24, [RecurCall]::Turned); $this.Sizes(); $this.Imm(6, 2048); $this.Imm(7, 4096); $this.Call('rc_turn'); $this.Ask($true)
             $this.Imm(16, 0); $this.Label('rc_value')
-            $this.WhichHead(0); $this.Left(0, 0, 2); $this.Left(1, 25, 15); $this.Sum(0, 0, 1); if ($this.Cached) { $this.Put(1, 23, $this.CachedAt + 65536 + 128) } else { $this.Put(1, 18, [int]$this.Fast.Work + 128) }; $this.Sum(0, 0, 1); $this.Put(1, 0, 192); $this.InRoom(2, [RecurCall]::Record); $this.Call('rc_record')
+            $this.WhichHead(0); $this.Left(0, 0, 2); $this.Left(1, 25, 15); $this.Sum(0, 0, 1); $this.Put(1, 23, $this.CachedAt + 65536 + 128); $this.Sum(0, 0, 1); $this.Put(1, 0, 192); $this.InRoom(2, [RecurCall]::Record); $this.Call('rc_record')
             $this.InRoom(0, [RecurCall]::Record); $this.Put(1, 24, [RecurCall]::R); $this.Put(2, 21, [TablesCall]::Recur); $this.Call('rc_chain')
             [int[]]$five = [int[]]@([RecurCall]::KK, [RecurCall]::QK, [RecurCall]::R, [RecurCall]::RQ, [RecurCall]::C); for ([int]$n = 0; $n -lt 5; $n++) { $this.InRoom($n, $five[$n]) }; $this.InRoom(5, [RecurCall]::Record + 1152); $this.Call('rc_mix')
             $this.InRoom(0, [RecurCall]::C); $this.Put(1, 24, [RecurCall]::Y); $this.Put(2, 21, [TablesCall]::Recur); $this.Call('rc_solve'); $this.Put(0, 24, [RecurCall]::Y); $this.Mov(1, 0); $this.InRoom(2, [RecurCall]::Record + 1024); $this.Call('rc_weigh')
