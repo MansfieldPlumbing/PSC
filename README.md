@@ -20,7 +20,12 @@ PSC> $c.Greet('psc')
 Hello psc from Scott
 ~~~
 
-Native `psc` builds it with `Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'`. It takes in classes with members, properties, constructors, static members, base classes, enums and several methods of one name. Interfaces, generics and `try` are not ready. Whatever stays out is named with its reason, and a method that is not ready says so when it is called.
+Native `psc` builds it with `Save-Program 'Start-Runspace' 'PSC.ps1' 'runspace'`. With `runspace.exe` for the name it is a Windows program.
+
+- **Assemblies:** classes, interfaces, generics, exceptions, delegates, LINQ, async and threads, with the code of .NET's own libraries.
+- **PowerShell:** pipelines, script blocks, functions, classes that build on others, `catch` by type, switch, files, CSV and other programs. `runspace script.ps1 -Name value` runs a script file, and `-Command` a text.
+
+CI runs the same lines in PowerShell and wants the same answers. Whatever stays out is named with its reason, and a method that is not ready says so when it is called.
 
 ## Start in PowerShell
 
@@ -136,7 +141,7 @@ Save-Program 'Start-NativePrompt' 'PSC.ps1' 'psc-next'
 The first line answers 42. The others write a Linux program, a Windows program and the next psc. The entry function takes nothing and returns an int, which becomes the exit code. A name that ends in `.exe` is written for Windows. More source files may follow the name of the program, and what the first file lacks comes from them.
 
 - **It has:** functions, classes with static members and several methods of one name, enums, arrays, text, lists, dictionaries, sets, `try`, exceptions, `[type]` values, `[Action]` and `[Func[...]]` for methods, and checks for overflow, null and array bounds. HandleTable and HandleCollector compile with it as they stand in PSC.ps1.
-- **It does not have yet:** script blocks, pipelines, base classes, `catch` for one kind of exception, threads, calls to Windows functions declared in source, and the other modes of PSC.ps1. PowerPad does not compile with it yet.
+- **Programs that it saves do not have yet:** script blocks, pipelines, base classes, `catch` for one kind of exception, threads, calls to Windows functions declared in source, and the other modes of PSC.ps1. PowerPad does not compile with it yet. The runspace above has most of these at its prompt.
 
 CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
 
