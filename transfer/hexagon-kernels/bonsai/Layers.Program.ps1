@@ -9,7 +9,8 @@
 # The table: word 4 how many layers; 12 where x behind every layer goes besides, for a check, or 0; from 256 on 256 bytes a layer: 0 its kind, 1 with attention; 4 where what it is given stands; 12 where its output goes; from 128 on the words that
 # its program looks for behind x, of which the call fills in the two above.
 # The record: ../JoinedProgram.ps1's words: 44 the last layer's that ran, 176 which wait gave up in it, 48 how many ran, 0 and 8 the call's ticks; from 4,096 on 64 bytes a layer: at how many ticks since the beginning it ended and its x2
-# was copied, and then its own three words with the ends of its stages.
+# was copied, and then its own three words with the ends of its stages. Word 64: the ticks that emptying the recurrent layers' states took, before the call's own begin.
+# With no positions before, the recurrent layers' states are emptied first, so that the same call can be made again and a new text needs nothing from outside.
 class LayersCall {
     static [int] $XBytes = 2621440; static [int] $InputBytes = 2654336; static [int] $XAt = 16384; static [int] $OutputsAt = 2670720; static [int] $Most = 64; static [int] $HeadBytes = 20480; static [int] $Table = 256; static [int] $Entry = 256; static [int] $Times = 4096
     static [int] Kind([int]$layer) { if ($layer % 4 -eq 3) { return 1 }; return 0 }
@@ -28,7 +29,14 @@ class LayersProgram : JoinedProgram {
         [AttentionLayerProgram]$a = [AttentionLayerProgram]::new($this.VtcmBytes, $this.Emulate, $this.Deep, $this.Pause, $this.Turned); $a.Build(); $this.Take($a, 'a_'); $this.Used = [Math]::Max($r.Used, $a.Used)
         if ($r.OutputBytes() -gt [LayersCall]::OutputBytes(0, $this.Emulate)) { throw "A recurrent layer writes $($r.OutputBytes()) bytes, and $([LayersCall]::OutputBytes(0, $this.Emulate)) are kept for it." }
         # r20 the place for x, r22 this call's record, r26 its input, r27 what it is given, r24 the layer's entry, r25 how many layers, r17 how many are done
-        $this.Begin(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
+        $this.Begin(); $this.Put(24, 21, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Clock(); $this.Mov(16, 12); $this.Put(1, 20, [LayersCall]::XBytes); $this.Get(2, 1, 0); $this.IfMoreThan(2, 0, 'goes_on'); $this.Imm(17, 0)
+        $this.Label('empty'); $this.Get(1, 24, 0); $this.IfMoreThan(1, 0, 'has_none'); $this.Get(1, 24, 4); $this.Sum(1, 1, 21); $this.Get(2, 24, 148); $this.Left(2, 2, 12); $this.Sum(1, 1, 2); $this.Put(1, 1, 4096); $this.Mov(4, 1); $this.K.R3('vxor', 0, 0, 0)
+            $this.Mov(5, 1); $this.Imm(3, [LayersCall]::StateBytes() / 128); $this.K.Loop(0, 3, 'emptied'); $this.K.Store('vstore', 0, 5, 0); $this.Mov(5, 5, 128); $this.K.Op('endloop0'); $this.Imm(2, -24); $this.Keep(2, 4, 16)
+            # the kept rows are read by a copy, which doesn't look into the cache
+            if (!$this.Emulate) { $this.Mov(5, 4); $this.Imm(3, (128 + [TablesCall]::KeptBytes) / 64); $this.K.Loop(0, 3, 'cleaned'); $this.K.Steps.Add(@{ Op = 'dccleana'; s = 5 }); $this.Mov(5, 5, 64); $this.K.Op('endloop0') }; $this.Tell()
+        $this.Label('has_none'); $this.Mov(24, 24, [LayersCall]::Entry); $this.Mov(17, 17, 1); $this.IfMore(25, 17, 'empty')
+        $this.Label('goes_on'); $this.Clock(); $this.K.R3('sub', 12, 12, 16); $this.Keep(12, 23, 64)
+        $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
         $this.Mov(22, 23); $this.Mov(26, 20); $this.Mov(27, 21); $this.Put(20, 22, [LayersCall]::XAt); $this.Mov(10, 26); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::InputBytes); $this.Call('carry'); $this.Get(1, 23, 44); $this.IfMoreThan(1, 0, 'gone'); $this.Put(24, 27, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Imm(17, 0)
         $this.Label('layer')
             $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Get(1, 24, 12); $this.Sum(23, 22, 1); $this.Put(2, 20, [LayersCall]::XBytes); $this.Put(3, 26, [LayersCall]::XBytes); foreach ($o in [int[]]@(0, 4)) { $this.Get(4, 3, $o); $this.Keep(4, 2, $o) }; for ([int]$o = 8; $o -lt 128; $o += 4) { $this.Get(4, 24, 128 + $o); $this.Keep(4, 2, $o) }
