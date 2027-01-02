@@ -144,6 +144,12 @@ jobs:
       - name: Differential evidence host checks
         run: ./scripts/Test-DifferentialEvidence.ps1
 
+      - name: ETW diagnostics host checks
+        run: ./scripts/Test-EtwDiagnostics.ps1
+
+      - name: Dump diagnostics host checks
+        run: ./scripts/Test-DumpDiagnostics.ps1
+
   linux:
     name: Native programs on Linux
     runs-on: ubuntu-24.04
