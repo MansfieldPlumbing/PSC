@@ -107,22 +107,38 @@ class BonsaiHost {
 
     # ---- A prompt. Gives the lines of the 20 likeliest next words, and the times: a row for each call, block by block
     [int[]]$Likeliest; [double[]]$Logits; [Collections.Generic.List[double[]]]$Times
+    # With ByBlock: the chip's milliseconds of every layer, a row for each block. Every call's record has at 4,096 on, 64 bytes a layer, the ticks since the call began at which that layer ended (Layers.Program.ps1)
+    [bool]$ByBlock; [Collections.Generic.List[double[]]]$Per
     [double] Read([int[]]$tokens, [string]$expected) {
         [int]$blocks = [int][Math]::Ceiling($tokens.Length / 128.0); [int]$rest = $tokens.Length - 128 * ($blocks - 1); if (!$tokens.Length -or $tokens.Length -gt $this.Positions) { throw "A prompt has 1 to $($this.Positions) tokens." }; if ($rest -lt 3) { throw 'A last block of one or two tokens is not possible yet.' }
         # the words behind x and the angles, before the clock runs
         [byte[][]]$behind = [byte[][]]::new($blocks); [int]$tail = [LayersCall]::InputBytes - [LayersCall]::XBytes; for ([int]$b = 0; $b -lt $blocks; $b++) { [byte[]]$all = [LayersFile]::Input(128 * $b, $false); $behind[$b] = [byte[]]::new($tail); [Array]::Copy($all, [LayersCall]::XBytes, $behind[$b], 0, $tail); [int]$count = 0; if ($b -eq $blocks - 1 -and $rest -lt 128) { $count = $rest }; [BonsaiRecord]::PutWord($behind[$b], 24, $count) }
-        [byte[]]$last = [byte[]]::new([EndCall]::InBytes); [BonsaiRecord]::PutWord($last, [EndCall]::XBytes + [EndCall]::SaidBytes + 4, 1); $this.EndIn.Write(0, $last, 0, $last.Length); [byte[]]$in = [byte[]]::new([TokenCall]::InBytes); $this.Times = [Collections.Generic.List[double[]]]::new()
+        [byte[]]$last = [byte[]]::new([EndCall]::InBytes); [BonsaiRecord]::PutWord($last, [EndCall]::XBytes + [EndCall]::SaidBytes + 4, 1); $this.EndIn.Write(0, $last, 0, $last.Length); [byte[]]$in = [byte[]]::new([TokenCall]::InBytes); $this.Times = [Collections.Generic.List[double[]]]::new(); $this.Per = [Collections.Generic.List[double[]]]::new()
         [long]$from = [Diagnostics.Stopwatch]::GetTimestamp()
         for ([int]$b = 0; $b -lt $blocks; $b++) {
             [Array]::Clear($in, 0, $in.Length); [int]$here = [Math]::Min(128, $tokens.Length - 128 * $b); [Buffer]::BlockCopy($tokens, 512 * $b, $in, 0, 4 * $here); [BonsaiRecord]::PutWord($in, 512, 128); $this.FrontIn.Write(0, $in, 0, $in.Length); $this.Front.Run(); $this.Note($this.Front)
             $this.FrontOut.Write([TokenCall]::XAt + [LayersCall]::XBytes, $behind[$b], 0, $tail)
             for ([int]$s = 0; $s -lt $this.Stretches; $s++) { $this.Middle[$s].Run(); $this.Note($this.Middle[$s]) }
+            if ($this.ByBlock) { $this.NoteLayers() }
             if (!$b -and $expected) { $this.Compare($expected) }
         }
         [byte[]]$row = $this.Outs[$this.Stretches - 1].Read([LayersCall]::XAt + 20480 * ($rest - 1), 20480); $this.EndIn.Write(0, $row, 0, 20480); $this.End.Run(); $this.Note($this.End); [double]$took = [Diagnostics.Stopwatch]::GetElapsedTime($from).TotalMilliseconds
         [byte[]]$said = $this.EndOut.Read([EndCall]::Lists, 1056); [double]$unit = [BitConverter]::ToSingle($said, 1024); $this.Likeliest = [int[]]::new(20); $this.Logits = [double[]]::new(20); for ([int]$q = 0; $q -lt 20; $q++) { [long]$key = [BitConverter]::ToInt64($said, 8 * $q); if (!$key) { $this.Likeliest[$q] = -1; continue }; $this.Likeliest[$q] = [EndKernels]::KeyPlace($key); $this.Logits[$q] = [EndKernels]::KeySum($key) * $unit }; return $took
     }
     hidden [void] Note([ArenaCall]$one) { $this.Times.Add([double[]]@($one.Milliseconds, $one.Child, $one.Chip)) }
+    hidden [void] NoteLayers() {
+        [double[]]$row = [double[]]::new($this.Layers); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { [byte[]]$ends = $this.Outs[$s].Read(4096, 64 * $this.Many()); [double]$ended = 0.0; for ([int]$i = 0; $i -lt $this.Many(); $i++) { [double]$at = [BitConverter]::ToUInt32($ends, 64 * $i) / 19200.0; $row[$this.First($s) + $i] = $at - $ended; $ended = $at } }; $this.Per.Add($row)
+    }
+    # A line for each block: the tokens before it; its calls as the host saw them and as the chip's ticks have them, front and layers; the recurrent layers' sum and the attention layers'; and then every layer
+    [string] Blocks() {
+        [int]$apiece = $this.Stretches + 1; [Text.StringBuilder]$made = [Text.StringBuilder]::new()
+        for ([int]$b = 0; $b -lt $this.Per.Count; $b++) {
+            [double]$host_ = 0.0; [double]$chip = 0.0; for ([int]$k = 0; $k -lt $apiece; $k++) { $host_ += $this.Times[$apiece * $b + $k][0]; $chip += $this.Times[$apiece * $b + $k][2] }
+            [double]$recurrent = 0.0; [double]$attention = 0.0; [Text.StringBuilder]$each_ = [Text.StringBuilder]::new(); for ([int]$n = 0; $n -lt $this.Layers; $n++) { [double]$ms = $this.Per[$b][$n]; if ([LayersCall]::Kind($n)) { $attention += $ms } else { $recurrent += $ms }; $null = $each_.Append(' ').Append([BonsaiHost]::Number($ms, '0.00')) }
+            $null = $made.Append("`n  block $b, $(128 * $b) before: calls $([BonsaiHost]::Number($host_, '0.0')) ms, on the chip $([BonsaiHost]::Number($chip, '0.0')), recurrent $([BonsaiHost]::Number($recurrent, '0.0')), attention $([BonsaiHost]::Number($attention, '0.0')); layers").Append($each_.ToString())
+        }
+        return $made.ToString()
+    }
     # x behind each stretch against the reference's, rows 31, 63, 95 and 127, where the folder has them: x-15.f16 for what stands behind layer 15, four rows of 5,120 half floats. The reference has one prompt, so only the first block of it is held.
     hidden [void] Compare([string]$from) {
         for ([int]$s = 0; $s -lt $this.Stretches; $s++) {
@@ -143,14 +159,14 @@ class BonsaiHost {
         }; return $made
     }
     static [int[]] Tokens([string]$path) { [Collections.Generic.List[int]]$all = [Collections.Generic.List[int]]::new(); foreach ($one in [IO.File]::ReadAllText($path).Split([char[]]@([char]32, [char]10, [char]13), [StringSplitOptions]::RemoveEmptyEntries)) { $all.Add([int]::Parse($one)) }; return $all.ToArray() }
-    # What the runner's script calls. $want: Tokens, files with token numbers, a comma between two files; Passes of each; Keep, a folder where files stay; Libraries, files with a comma between them that kept files have to match; Readers, threads that read them; Expected, a folder
+    # What the runner's script calls. $want: Tokens, files with token numbers, a comma between two files; Passes of each; ByBlock, a line for every block with every layer's time; Keep, a folder where files stay; Libraries, files with a comma between them that kept files have to match; Readers, threads that read them; Expected, a folder
     static [BonsaiHost] Main([string]$folder, [string]$weights, [Collections.IDictionary]$want, [HostCalls]$calls, [Action[string]]$say, [string]$program, [string[]]$before, [string[]]$about) {
-        [BonsaiHost]$h = [BonsaiHost]::new($folder, $weights, $calls, $say); $h.Program = $program; $h.Before = $before; $h.About = $about; if ($want['System']) { $h.System = [string]$want['System'] }; if ($want['Driver']) { $h.Driver = [string]$want['Driver'] }; if ($want['Threads']) { $h.Threads = [int]$want['Threads'] }; if ($want['Positions']) { $h.Positions = [int]$want['Positions'] }; if ($want['Layers']) { $h.Layers = [int]$want['Layers'] }; if ($want['Stretches']) { $h.Stretches = [int]$want['Stretches'] }; if ($h.Layers % (4 * $h.Stretches)) { throw 'A stretch has whole groups of four layers.' }; if ($want['Keep']) { $h.Kept = [string]$want['Keep'] }; if ($want['Libraries']) { $h.Libraries = ([string]$want['Libraries']).Split(',') }; if ($want['Readers']) { $h.Readers = [int]$want['Readers'] }
+        [BonsaiHost]$h = [BonsaiHost]::new($folder, $weights, $calls, $say); $h.Program = $program; $h.Before = $before; $h.About = $about; if ($want['System']) { $h.System = [string]$want['System'] }; if ($want['Driver']) { $h.Driver = [string]$want['Driver'] }; if ($want['Threads']) { $h.Threads = [int]$want['Threads'] }; if ($want['Positions']) { $h.Positions = [int]$want['Positions'] }; if ($want['Layers']) { $h.Layers = [int]$want['Layers'] }; if ($want['Stretches']) { $h.Stretches = [int]$want['Stretches'] }; if ($h.Layers % (4 * $h.Stretches)) { throw 'A stretch has whole groups of four layers.' }; if ($want['ByBlock']) { $h.ByBlock = [int]$want['ByBlock'] -ne 0 }; if ($want['Keep']) { $h.Kept = [string]$want['Keep'] }; if ($want['Libraries']) { $h.Libraries = ([string]$want['Libraries']).Split(',') }; if ($want['Readers']) { $h.Readers = [int]$want['Readers'] }
         try {
             $h.Memory('at the start'); [string[]]$files = ([string]$want['Tokens']).Split(','); [int[][]]$prompts = [int[][]]::new($files.Length); for ([int]$f = 0; $f -lt $files.Length; $f++) { $prompts[$f] = [BonsaiHost]::Tokens($files[$f]) }; $h.Open(); [int]$passes = 1; if ($want['Passes']) { $passes = [int]$want['Passes'] }
             for ([int]$f = 0; $f -lt $files.Length; $f++) { for ([int]$p = 0; $p -lt $passes; $p++) {
                 [string]$expected = ''; if (!$f -and !$p -and $want['Expected']) { $expected = [string]$want['Expected'] }; [int]$many_ = $prompts[$f].Length; [double]$took = $h.Read($prompts[$f], $expected); [string]$likely = ''; for ([int]$q = 0; $q -lt 5; $q++) { $likely += " $($h.Likeliest[$q])=$([BonsaiHost]::Number($h.Logits[$q], '0.00'))" }
-                $h.Tell("prompt $f pass ${p}: $many_ tokens in $([BonsaiHost]::Number($took, '0.0')) ms, $([BonsaiHost]::Number(1000 * $many_ / $took, '0.0')) tokens a second, likeliest$likely; medians, host, child, chip:$($h.Medians())")
+                $h.Tell("prompt $f pass ${p}: $many_ tokens in $([BonsaiHost]::Number($took, '0.0')) ms, $([BonsaiHost]::Number(1000 * $many_ / $took, '0.0')) tokens a second, likeliest$likely; medians, host, child, chip:$($h.Medians())"); if ($h.ByBlock) { $h.Tell("prompt $f pass $p by blocks:$($h.Blocks())") }
             } }; $h.Tell('finished=bonsai')
         } finally { $h.Close() }; return $h
     }
