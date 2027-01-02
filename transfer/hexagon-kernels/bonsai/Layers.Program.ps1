@@ -1,21 +1,22 @@
 # Whole layers of Bonsai 2.5 27B back to back in one call, 128 rows, recurrent and full-attention ones in any order: a layer is an entry in a table and not a program of its own. Her layers repeat in fours, three recurrent and one with attention.
 # The two kinds are RecurrentLayer.Program.ps1's and AttentionLayer.Program.ps1's programs as they are, each once, with its own threads and its own map of fast memory. PSC compiles it behind those files and ../JoinedProgram.ps1.
 #
-# x goes from layer to layer by one copy of the engine: from fast memory, where a layer's feed-forward half leaves x2, to where the next layer looks for its x. Both halves of a layer load x again once its place in fast memory was needed for
-# something else, so x has to stand in main memory in any case.
+# x goes from layer to layer by one copy of the engine: from fast memory, where a layer's feed-forward half leaves x2, to one place in main memory where every layer looks for its x. Both kinds load x again once its place in fast memory was needed
+# for something else, so x has to stand in main memory in any case. What a layer keeps from one block of rows to the next, a recurrent one its tables and last rows, the others their keys and values, is read and written in place behind what it is given.
 #
-# Buffers: 1: the first layer's input, as that layer's own program has it. 2, from 4,096: a page with the table, what the layers are given, each as its program has it, and behind it the other layers' inputs: x, whose place is filled here, and
-# behind it each layer's own words and its state. 4: this call's record, from 16,384 on the last layer's x2, and behind it each layer's own output.
-# The table: word 4 how many layers; from 256 on 32 bytes a layer: 0 its kind, 1 with attention; 4 where what it is given stands; 8 where its input stands, 0 for the call's own; 12 where its output goes.
-# The record: ../JoinedProgram.ps1's words: 44 the last layer's that ran, 176 which wait gave up in it, 48 how many ran, 0 and 8 the call's ticks; from 1,024 on 64 bytes a layer: at how many ticks since the beginning it ended and its x2
+# Buffers: 1: x, 128 bytes of words (0 how many positions came before, 4 whether digests are wanted) and the positions' angles. 2, from 4,096: 20,480 bytes with the table, and then what the layers are given, each as its program has it with its
+# state behind it. 4: this call's record; from 16,384 on the place for x, where the last layer's x2 stands at the end; and behind it each layer's own output.
+# The table: word 4 how many layers; 12 where x behind every layer goes besides, for a check, or 0; from 256 on 256 bytes a layer: 0 its kind, 1 with attention; 4 where what it is given stands; 12 where its output goes; from 128 on the words that
+# its program looks for behind x, of which the call fills in the two above.
+# The record: ../JoinedProgram.ps1's words: 44 the last layer's that ran, 176 which wait gave up in it, 48 how many ran, 0 and 8 the call's ticks; from 4,096 on 64 bytes a layer: at how many ticks since the beginning it ended and its x2
 # was copied, and then its own three words with the ends of its stages.
 class LayersCall {
-    static [int] $XBytes = 2621440; static [int] $XAt = 16384; static [int] $OutputsAt = 2637824; static [int] $Most = 64; static [int] $Table = 256; static [int] $Entry = 32; static [int] $Times = 1024
+    static [int] $XBytes = 2621440; static [int] $InputBytes = 2654336; static [int] $XAt = 16384; static [int] $OutputsAt = 2670720; static [int] $Most = 64; static [int] $HeadBytes = 20480; static [int] $Table = 256; static [int] $Entry = 256; static [int] $Times = 4096
     static [int] Kind([int]$layer) { if ($layer % 4 -eq 3) { return 1 }; return 0 }
     # where a layer of this kind leaves x2 in fast memory
     static [int] LeftAt([int]$kind) { if ($kind) { [hashtable]$m = [AttentionLine]::Map(); return [int]$m.X }; return [RecurrentLayer]::XAt(2) }
-    # what stands behind x in a layer's input
-    static [int] StateBytes([int]$kind) { if ($kind) { return 128 + 32768 }; return 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes }
+    # a recurrent layer's state, as RecurLine.Program.ps1 has it in place
+    static [int] StateBytes() { return 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes }
     # with the stand-ins' rooms: in QEMU, 131,072 bytes more for RowTiles' (RecurrentFixtures.ps1, Spread)
     static [int] OutputBytes([int]$kind, [bool]$emulate) { [int]$size = 0; if ($kind) { $size = [AttentionLayer]::Output($emulate) } else { $size = [RecurrentLayer]::Third(2, $emulate) + [LineCall]::Output(2) + ($emulate ? 65536 + 131072 : 0) }; return ($size + 4095) -band -4096 }
 }
@@ -23,28 +24,29 @@ class LayersProgram : JoinedProgram {
     [bool]$Deep; [bool]$Turned; [long]$VtcmBytes; [long]$Used; [long]$RecurrentBytes
     LayersProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [bool]$Turned) : base($Emulate) { $this.VtcmBytes = $VtcmBytes; $this.Deep = $Deep; $this.Turned = $Turned; $this.Words = @{ Started = 256; Tail = 260; Head = 264; Descriptors = 2048 } }
     [void] Build() {
-        [RecurrentLayerProgram]$r = [RecurrentLayerProgram]::new(2, $true, $this.Deep, $this.VtcmBytes, $this.Emulate, $false); $r.Pause = $this.Pause; $r.Turned = $this.Turned; $r.Build(); $this.RecurrentBytes = $r.OutputBytes(); $this.Take($r, 'r_')
+        [RecurrentLayerProgram]$r = [RecurrentLayerProgram]::new(2, $true, $this.Deep, $this.VtcmBytes, $this.Emulate, $false); $r.Pause = $this.Pause; $r.Turned = $this.Turned; $r.InPlace = $true; $r.Build(); $this.RecurrentBytes = $r.OutputBytes(); $this.Take($r, 'r_')
         [AttentionLayerProgram]$a = [AttentionLayerProgram]::new($this.VtcmBytes, $this.Emulate, $this.Deep, $this.Pause, $this.Turned); $a.Build(); $this.Take($a, 'a_'); $this.Used = [Math]::Max($r.Used, $a.Used)
         if ($r.OutputBytes() -gt [LayersCall]::OutputBytes(0, $this.Emulate)) { throw "A recurrent layer writes $($r.OutputBytes()) bytes, and $([LayersCall]::OutputBytes(0, $this.Emulate)) are kept for it." }
-        # r22 this call's record, r26 its input, r27 what it is given, r24 the layer's entry, r25 how many layers, r17 how many are done
+        # r20 the place for x, r22 this call's record, r26 its input, r27 what it is given, r24 the layer's entry, r25 how many layers, r17 how many are done
         $this.Begin(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
-        $this.Mov(22, 23); $this.Mov(26, 20); $this.Mov(27, 21); $this.Put(24, 27, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Imm(17, 0)
+        $this.Mov(22, 23); $this.Mov(26, 20); $this.Mov(27, 21); $this.Put(20, 22, [LayersCall]::XAt); $this.Mov(10, 26); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::InputBytes); $this.Call('carry'); $this.Get(1, 23, 44); $this.IfMoreThan(1, 0, 'gone'); $this.Put(24, 27, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Imm(17, 0)
         $this.Label('layer')
-            $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Mov(20, 26); $this.Get(1, 24, 8); $this.IfIs(1, 0, 'from_call'); $this.Put(20, 27, 4096); $this.Sum(20, 20, 1); $this.Label('from_call'); $this.Get(1, 24, 12); $this.Sum(23, 22, 1)
+            $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Get(1, 24, 12); $this.Sum(23, 22, 1); $this.Put(2, 20, [LayersCall]::XBytes); $this.Put(3, 26, [LayersCall]::XBytes); foreach ($o in [int[]]@(0, 4)) { $this.Get(4, 3, $o); $this.Keep(4, 2, $o) }; for ([int]$o = 8; $o -lt 128; $o += 4) { $this.Get(4, 24, 128 + $o); $this.Keep(4, 2, $o) }
             $this.Get(1, 24, 0); $this.IfMoreThan(1, 0, 'attends'); $this.Run('r_'); $this.Imm(19, [LayersCall]::LeftAt(0)); $this.Goto('ran'); $this.Label('attends'); $this.Run('a_'); $this.Imm(19, [LayersCall]::LeftAt(1)); $this.Label('ran')
             # how it ended, and its stages' ends, which its own record has
             $this.Get(16, 23, 44); $this.Get(2, 23, 176); $this.Keep(16, 22, 44); $this.Keep(2, 22, 176); $this.Left(4, 17, 6); $this.Put(4, 4, [LayersCall]::Times); $this.Sum(4, 4, 22); foreach ($n in [int[]]@(1, 2, 3)) { $this.Get(1, 23, [JoinedProgram]::PartAt + 4 * $n); $this.Keep(1, 4, 4 + 4 * $n) }
             $this.Mov(23, 22); $this.Mov(17, 17, 1); $this.Keep(17, 23, [JoinedProgram]::PartAt); $this.IfIs(16, 1, 'right'); $this.Goto('timed')
-            # x2 to the next layer's input, or out
-            $this.Label('right'); $this.Put(11, 22, [LayersCall]::XAt); $this.IfMore(25, 17, 'to_next'); $this.Goto('to_there'); $this.Label('to_next'); $this.Get(1, 24, [LayersCall]::Entry + 8); $this.Put(11, 27, 4096); $this.Sum(11, 11, 1); $this.Label('to_there'); $this.Sum(10, 18, 19); $this.Call('carry')
+            # x2 to where the next layer looks for x
+            $this.Label('right'); $this.Sum(10, 18, 19); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::XBytes); $this.Call('carry')
+            $this.Put(1, 27, 4096); $this.Get(11, 1, 12); $this.IfIs(11, 0, 'timed'); $this.Imm(1, [LayersCall]::XBytes); $this.Mov(2, 17, -1); $this.K.R3('mpyi', 1, 1, 2); $this.Sum(11, 11, 1); $this.Sum(11, 11, 22); $this.Sum(10, 18, 19); $this.Imm(3, [LayersCall]::XBytes); $this.Call('carry')
             $this.Label('timed'); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 8); $this.Get(4, 23, 0); $this.K.R3('sub', 2, 2, 4); $this.Left(4, 17, 6); $this.Put(4, 4, [LayersCall]::Times - 64); $this.Sum(4, 4, 23); $this.Keep(2, 4, 0)
             $this.Mov(24, 24, [LayersCall]::Entry); $this.Get(1, 23, 44); $this.IfIs(1, 1, 'on'); $this.Goto('gone'); $this.Label('on'); $this.IfMore(25, 17, 'layer')
         $this.Label('gone'); $this.Finish()
-        # r10 from, r11 to: 128 rows of x. The engine writes past the cache, and the stages read x with it too
+        # r10 from, r11 to, r3 bytes. The engine writes past the cache, and the stages read x with it too
         $this.Open('carry', 'Plain'); $this.K.Enter()
-            if ($this.Emulate) { $this.Imm(3, [LayersCall]::XBytes / 128); $this.K.Loop(0, 3, 'carried'); $this.K.Load('vload', 0, 10, 0); $this.K.Store('vstore', 0, 11, 0); $this.Mov(10, 10, 128); $this.Mov(11, 11, 128); $this.K.Op('endloop0') }
+            if ($this.Emulate) { $this.K.I('lsr-i', 3, 3, 7); $this.K.Loop(0, 3, 'carried'); $this.K.Load('vload', 0, 10, 0); $this.K.Store('vstore', 0, 11, 0); $this.Mov(10, 10, 128); $this.Mov(11, 11, 128); $this.K.Op('endloop0') }
             else {
-                $this.Imm(0, 0); $this.Keep(0, 23, [int]$this.Words.Started); $this.Tell(); $this.Send(0, [LayersCall]::XBytes); $this.K.Steps.Add(@{ Op = 'dmwait'; d = 0 }); $this.Imm(16, 0)
+                $this.Imm(0, 0); $this.Keep(0, 23, [int]$this.Words.Started); $this.Tell(); $this.Put(1, 23, [int]$this.Words.Descriptors); $this.Call('send'); $this.K.Steps.Add(@{ Op = 'dmwait'; d = 0 }); $this.Imm(16, 0)
                 $this.Label('look_there'); $this.Put(1, 23, [int]$this.Words.Descriptors); $this.Done(2, 1); $this.IfMoreThan(2, 0, 'there'); $this.Mov(16, 16, 1); $this.IfMoreThan(16, 33554432, 'never'); $this.Breathe(); $this.Goto('look_there')
                 $this.Label('never'); $this.Imm(1, 2); $this.Keep(1, 23, 44); $this.Imm(1, 97); $this.Keep(1, 23, 176); $this.Label('there')
             }

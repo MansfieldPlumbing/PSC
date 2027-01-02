@@ -6,24 +6,23 @@ class LayersFixture {
     static [double[]] Behind([string]$values, [int]$number, [int]$block) {
         foreach ($name in [string[]]@("layer$number/block$block/exact/x2.f32", "layer$($number + 1)/block$block/exact/x.f32")) { [string]$path = [IO.Path]::Combine($values, $name); if ([IO.File]::Exists($path)) { return [BonsaiFixture]::Numbers($path) } }; return [double[]]::new(0)
     }
-    # what stands behind x in a recurrent layer's input: its words, and nothing before the text's beginning
-    static [byte[]] Behind0([int]$number, [int]$ahead) { [byte[]]$b = [byte[]]::new([LayersCall]::StateBytes(0)); [BonsaiRecord]::PutWord($b, 8, $number); [BonsaiRecord]::PutWord($b, 12, $ahead); [BonsaiRecord]::PutWord($b, 16, -24); return $b }
     static [string] Make([string]$weights, [string]$values, [string]$out, [int]$first, [int]$many, [int]$ahead, [int]$threads) {
-        [Collections.Generic.List[byte[]]]$given = [Collections.Generic.List[byte[]]]::new(); [Collections.Generic.List[byte[]]]$state = [Collections.Generic.List[byte[]]]::new(); [string]$aside = [IO.Path]::Combine($out, 'aside')
+        [Collections.Generic.List[byte[]]]$given = [Collections.Generic.List[byte[]]]::new(); [string]$aside = [IO.Path]::Combine($out, 'aside'); [byte[]]$head = [byte[]]::new([LayersCall]::HeadBytes); [byte[]]$in = [byte[]]::new([LayersCall]::InputBytes); [long]$size = $head.Length; [long]$to = [LayersCall]::OutputsAt
+        [BonsaiRecord]::PutWord($head, 0, 0x5259414C); [BonsaiRecord]::PutWord($head, 4, $many); [BonsaiRecord]::PutWord($head, 8, $first)
         for ([int]$n = $first; $n -lt $first + $many; $n++) {
-            if ([LayersCall]::Kind($n)) {
-                $null = [BonsaiFixture]::Attention($weights, $values, $aside, '', $n, [int[]]::new(0), 0, 0, 'layer', $ahead, $true, 0, 512, $threads); $given.Add([IO.File]::ReadAllBytes([IO.Path]::Combine($aside, 'check-tables.bin'))); [byte[]]$in_ = [IO.File]::ReadAllBytes([IO.Path]::Combine($aside, 'check-in.bin'))
-                [byte[]]$rest = [byte[]]::new([LayersCall]::StateBytes(1)); [Array]::Copy($in_, [LayersCall]::XBytes, $rest, 0, $rest.Length); $state.Add($rest); [IO.Directory]::Delete($aside, $true)
-            } else { [TensorModel]$file = [Safetensors]::Open($weights); $given.Add([RecurrentFixture]::Given($file, $n, 'layer', $threads)); $file.Close(); $state.Add([LayersFixture]::Behind0($n, $ahead)) }
+            [int]$kind = [LayersCall]::Kind($n); [int]$e = [LayersCall]::Table + [LayersCall]::Entry * ($n - $first); [BonsaiRecord]::PutWord($head, $e, $kind); [BonsaiRecord]::PutWord($head, $e + 4, [int]$size); [BonsaiRecord]::PutWord($head, $e + 12, [int]$to); $to += [LayersCall]::OutputBytes($kind, $false)
+            if ($kind) {
+                # its own program's files: the words behind x and the cache behind the weights are as this program wants them
+                $null = [BonsaiFixture]::Attention($weights, $values, $aside, '', $n, [int[]]::new(0), 0, 0, 'layer', $ahead, $true, 0, 512, $threads); [byte[]]$its = [IO.File]::ReadAllBytes([IO.Path]::Combine($aside, 'check-tables.bin')); $given.Add($its); [byte[]]$in_ = [IO.File]::ReadAllBytes([IO.Path]::Combine($aside, 'check-in.bin'))
+                [Array]::Copy($in_, [LayersCall]::XBytes, $head, $e + 128, 128); [Array]::Copy($in_, [LayersCall]::XBytes + 128, $in, [LayersCall]::XBytes + 128, 32768); [IO.Directory]::Delete($aside, $true); $size += ($its.Length + 4095) -band -4096
+            } else {
+                # its record, and its state from the next page on: nothing before the text's beginning
+                [TensorModel]$file = [Safetensors]::Open($weights); [byte[]]$record = [RecurrentFixture]::Given($file, $n, 'layer', $threads); $file.Close(); [int]$state = ($record.Length + 4095) -band -4096; [byte[]]$all_ = [byte[]]::new($state + [LayersCall]::StateBytes()); $record.CopyTo($all_, 0); [BonsaiRecord]::PutWord($all_, $state + 16, -24); $given.Add($all_)
+                [BonsaiRecord]::PutWord($head, $e + 136, $n); [BonsaiRecord]::PutWord($head, $e + 140, $ahead); [BonsaiRecord]::PutWord($head, $e + 148, $state -shr 12); $size += ($all_.Length + 4095) -band -4096
+            }
         }
-        # the page with the table, what each layer is given, and the inputs of all but the first
-        [long]$size = 4096; [long[]]$at = [long[]]::new($many); for ([int]$n = 0; $n -lt $many; $n++) { $at[$n] = $size; $size += ($given[$n].Length + 4095) -band -4096 }; [long[]]$from = [long[]]::new($many); for ([int]$n = 1; $n -lt $many; $n++) { $from[$n] = $size; $size += ([LayersCall]::XBytes + $state[$n].Length + 4095) -band -4096 }
-        [byte[]]$all = [byte[]]::new($size); [BonsaiRecord]::PutWord($all, 0, 0x5259414C); [BonsaiRecord]::PutWord($all, 4, $many); [BonsaiRecord]::PutWord($all, 8, $first); [long]$to = [LayersCall]::OutputsAt
-        for ([int]$n = 0; $n -lt $many; $n++) {
-            [int]$kind = [LayersCall]::Kind($first + $n); [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; [BonsaiRecord]::PutWord($all, $e, $kind); [BonsaiRecord]::PutWord($all, $e + 4, [int]$at[$n]); [BonsaiRecord]::PutWord($all, $e + 8, [int]$from[$n]); [BonsaiRecord]::PutWord($all, $e + 12, [int]$to)
-            $given[$n].CopyTo($all, $at[$n]); if ($n) { $state[$n].CopyTo($all, $from[$n] + [LayersCall]::XBytes) }; $to += [LayersCall]::OutputBytes($kind, $false)
-        }
-        [byte[]]$in = [byte[]]::new([LayersCall]::XBytes + $state[0].Length); $state[0].CopyTo($in, [LayersCall]::XBytes); [byte[]]$right = [byte[]]::new([LayersCall]::XBytes)
+        [byte[]]$all = [byte[]]::new($size); $head.CopyTo($all, 0); for ([int]$n = 0; $n -lt $many; $n++) { $given[$n].CopyTo($all, [BitConverter]::ToInt32($head, [LayersCall]::Table + [LayersCall]::Entry * $n + 4)) }
+        [byte[]]$right = [byte[]]::new([LayersCall]::XBytes)
         for ([int]$g = 0; $g -lt 2; $g++) { [int]$half = [LayersCall]::XBytes / 2; $null = [AttentionPlain]::PutNumbers([BonsaiFixture]::Numbers([IO.Path]::Combine($values, "layer$first/block$g/exact/x.f32")), 1048576.0, $in, $g * $half); [double[]]$want = [LayersFixture]::Behind($values, $first + $many - 1, $g); if ($want.Length) { $null = [AttentionPlain]::PutNumbers($want, 1048576.0, $right, $g * $half) } }
         [string]$said = [BonsaiFixture]::Write($out, $in, $all, 'layers', $to); [IO.File]::AppendAllText([IO.Path]::Combine($out, 'check-run.txt'), " $([LayersCall]::XAt)"); [IO.File]::WriteAllBytes([IO.Path]::Combine($out, 'check-expected.bin'), $right); return $said
     }
@@ -34,16 +33,18 @@ class LayersCheck {
     [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 1500; [uint32]$Noise = 88675125; [bool]$Deep = $true; [bool]$Turned; [string]$Weights; [string]$Values; [byte[]]$All; [Collections.Generic.List[string]]$Said
     LayersCheck([string]$Weights, [string]$Values) { $this.Weights = $Weights; $this.Values = $Values; $this.Said = [Collections.Generic.List[string]]::new() }
     [void] Call([string]$folder) {
-        [byte[]]$in = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-in.bin')); [byte[]]$given = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-tables.bin')); [int]$many = [BitConverter]::ToInt32($given, 4); [int]$first = [BitConverter]::ToInt32($given, 8); [int]$to = [LayersCall]::OutputsAt
-        [int[]]$from = [int[]]::new($many); for ([int]$n = 0; $n -lt $many; $n++) { [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; $from[$n] = [BitConverter]::ToInt32($given, $e + 8); [BonsaiRecord]::PutWord($given, $e + 12, $to); $to += [LayersCall]::OutputBytes([BitConverter]::ToInt32($given, $e), $true) }; [int]$back = $given.Length; if ($many -gt 1) { $back = $from[1] }
+        [byte[]]$in = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-in.bin')); [byte[]]$given = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-tables.bin')); [int]$many = [BitConverter]::ToInt32($given, 4); [int]$first = [BitConverter]::ToInt32($given, 8)
+        # x behind every layer stands right behind the place for x
+        [int]$kept = [LayersCall]::OutputsAt + $many * [LayersCall]::XBytes; [int]$to = $kept; [BonsaiRecord]::PutWord($given, 12, [LayersCall]::OutputsAt)
+        for ([int]$n = 0; $n -lt $many; $n++) { [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; [BonsaiRecord]::PutWord($given, $e + 12, $to); $to += [LayersCall]::OutputBytes([BitConverter]::ToInt32($given, $e), $true) }
         [LayersProgram]$program = [LayersProgram]::new(8388608, $true, $this.Deep, $this.Turned); $program.Build()
         # the float steps that QEMU doesn't know get a routine in their place, as in RecurrentFixtures.ps1
         [RecurrentCheck]$aside = [RecurrentCheck]::new($this.Weights, $this.Values); $aside.Output = $program.RecurrentBytes; foreach ($part_ in $program.Parts) {
             [hashtable[]]$own = [hashtable[]]$part_.Steps; if (([string]$part_.Name).EndsWith('row_tiles')) { [hashtable[]]$apart = $aside.Spread($own); $part_.Steps = $apart } elseif ([string]$part_.Mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
         }
-        [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); $this.All = $runner.Run($program, $in, $given, $to, [LayersCall]::OutputsAt, $back)
+        [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); $this.All = $runner.Run($program, $in, $given, $to, $kept, $given.Length)
         [int]$done = [BitConverter]::ToInt32($this.All, 44); [int]$ran = [BitConverter]::ToInt32($this.All, [JoinedProgram]::PartAt); if ($done -ne 1 -or $ran -ne $many) { throw "$ran of $many layers ran, done says $done, wait $([BitConverter]::ToInt32($this.All, 176))." }
-        $this.Said.Add("layers $first to $($first + $many - 1): $([int]$runner.Took) s in QEMU, $($runner.CodeBytes) bytes of program, $($program.Used) of fast memory"); for ([int]$n = 0; $n -lt $many; $n++) { [int]$at = [LayersCall]::XAt; if ($n -lt $many - 1) { $at = [LayersCall]::OutputsAt + $from[$n + 1] - $back }; $this.Near($first + $n, $at) }
+        $this.Said.Add("layers $first to $($first + $many - 1): $([int]$runner.Took) s in QEMU, $($runner.CodeBytes) bytes of program, $($program.Used) of fast memory"); for ([int]$n = 0; $n -lt $many; $n++) { $this.Near($first + $n, [LayersCall]::OutputsAt + $n * [LayersCall]::XBytes) }; $this.Near($first + $many - 1, [LayersCall]::XAt)
     }
     # x behind a layer, where the reference has it. The limits are the whole layer's own: 3 % relative RMS, and no number off by more than 10 % of its row's largest
     [void] Near([int]$number, [int]$at) {
