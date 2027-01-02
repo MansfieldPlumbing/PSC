@@ -88,7 +88,7 @@ class FeedLineProgram : LineProgram {
     }
     hidden [void] Thread() {
         # ======== the first thread. r18 fast memory, r20 input, r21 the layer's record, r23 record, r24 next batch to ask for, r26 the counters
-        $this.K.Steps.Add(@{ Op = 'label'; Name = 'connected_job' }); $this.K.Enter(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 0); $this.Put(26, 23, $this.Share)
+        $this.Begins(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 0); $this.Put(26, 23, $this.Share)
         $this.Imm(0, 0); $this.Keep(0, 23, 44); for ([int]$n = 0; $n -le 9; $n++) { $this.Keep(0, 23, [int]$this.Words.Ticks + 4 * $n) }; foreach ($name in [string[]]@('Quit', 'Started', 'Tail', 'Head', 'Finish', 'Multiplied', 'Given', 'Fed', 'Why', 'Cleared')) { $this.Keep(0, 23, [int]$this.Words[$name]) }; if ($this.Turned) { $this.Keep(0, 23, [int]$this.Words.Ready); $this.Keep(0, 23, [int]$this.Words.Turned) }; for ([int]$hand = 0; $hand -le 3; $hand++) { foreach ($o in [int[]]@(12, 16, 20, 24)) { $this.Keep(0, 23, [int]$this.Words.Hands + 128 * $hand + $o) } }
         $this.Mov(1, 26); $this.Imm(2, 1024); $this.K.Loop(0, 2, 'wipe'); $this.Keep(0, 1, 0); $this.Mov(1, 1, 4); $this.K.Op('endloop0')
         $this.Put(1, 20, $this.Groups * [LineCall]::XBytes); $this.Get(3, 1, 4); $this.Keep(3, 23, [int]$this.Words.Wants); $this.Get(4, 1, 8); $this.Keep(4, 23, [int]$this.Words.Layer); $this.Get(5, 1, 12); $this.IfMoreThan(5, 0, 'told'); $this.Imm(5, 4); $this.Label('told'); $this.Keep(5, 23, [int]$this.Words.Ahead); $this.Put(21, 21, 4096); $this.Get(5, 21, 0); $this.IfIs(5, [FeedCall]::Arena, 'arena'); $this.Goto('other')
@@ -96,7 +96,7 @@ class FeedLineProgram : LineProgram {
         $this.Label('other'); $this.Imm(0, 3); $this.Keep(0, 23, 44); $this.K.Leave()
         $this.Label('found'); $this.Get(5, 7, 20); $this.IfIs(5, [LineCall]::Stream, 'known'); $this.Goto('other'); $this.Label('known'); $this.Get(5, 7, 8); $this.Sum(21, 21, 5)
         if ($this.Emulate) { $this.Imm(0, 0x50F00); $this.Put(1, 23, [LineCall]::Stacks($this.Groups, 5)); for ([int]$r = 2; $r -le 5; $r++) { $this.Imm($r, 0) }; $this.Imm(6, 220); $this.System(1); $this.Mov(1, 0); $this.IfMoreThan(1, 0, 'engine_made'); $this.Goto('engine'); $this.Label('engine_made') }
-        $this.Lock($false)
+        if (!$this.Early) { $this.Lock($false) }
         # the four hands, and as the fifth the feeder
         for ([int]$w = 0; $w -le 4; $w++) {
             $top = $w -eq 4 ? 6 : $w + 1; $begin = $w -eq 4 ? 'feeder_' : 'hand'; $this.Put(7, 23, [int]$this.Words.Mine + 32 * $w); $this.Keep(18, 7, 0); $this.Keep(21, 7, 4); $this.Keep(23, 7, 8); if ($w -eq 4) { $this.Keep(20, 7, 12) } else { $this.Imm(1, $w); $this.Keep(1, 7, 12) }
@@ -106,16 +106,16 @@ class FeedLineProgram : LineProgram {
                 $this.Put(0, 23, [int]$this.Words.Threads + 4 * $w); $this.Mov(3, 7); $this.Far(2, $begin); $this.Import('qurt_thread_create')
             }
         }
-        $this.Opened(); $this.Since(); [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Given); $this.IfMoreThan(2, 0, $to); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 0)
-        $this.Call('matrix'); $this.Since(); $this.Label('over')
+        $this.Began($this.Share); $this.Opened(); $this.Since(); [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Given); $this.IfMoreThan(2, 0, $to); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 0)
+        $this.Next(); $this.Call('matrix'); $this.Since(); $this.Label('over')
         if ($this.Emulate) { for ([int]$w = 0; $w -le 4; $w++) { $this.Label("stay$w"); $this.Breathe(); $this.Get(2, 23, $w -eq 4 ? [int]$this.Words.Fed : [int]$this.Words.Hands + 128 * $w + 12); $this.IfMoreThan(2, 0, "went$w"); $this.Goto("stay$w"); $this.Label("went$w") }; $this.Imm(2, 1); $this.Keep(2, 23, [int]$this.Words.Finish); $this.Label('engine_wait'); $this.Breathe(); $this.Get(2, 23, [int]$this.Words.Finish); $this.IfMoreThan(2, 1, 'engine_gone'); $this.Goto('engine_wait'); $this.Label('engine_gone') }
         else { for ([int]$w = 0; $w -le 4; $w++) { $this.Get(0, 23, [int]$this.Words.Threads + 4 * $w); $this.Put(1, 23, 788); $this.Import('qurt_thread_join') } }
-        if (!$this.Stall) { $this.Spent([int]$this.Words.Ticks + 20) }; $this.Lock($true); $this.Closing()
+        if (!$this.Stall) { $this.Spent([int]$this.Words.Ticks + 20) }; if (!$this.Ahead) { $this.Lock($true) }; $this.Closing()
         $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 8); $this.Call('account'); $this.Get(1, 23, [int]$this.Words.Quit); $this.Imm(0, 1); $this.Imm(14, 0); $this.K.R3('eq', 0, 1, 14); $this.K.Steps.Add(@{ Op = 'jump-p'; u = 0; Label = 'call_fine' }); $this.Imm(0, 2); $this.Keep(0, 23, 44); $this.K.Leave(); $this.Label('fine'); $this.Imm(0, 1); $this.Keep(0, 23, 44); $this.K.Leave()
     }
     hidden [void] FeederThread() {
         # ======== the feeder. r18 fast memory, r20 input, r21 given, r23 record, r26 the counters
-        $this.Label('feeder_'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 16 }); $this.Mov(16, 0); $this.Get(18, 16, 0); $this.Get(21, 16, 4); $this.Get(23, 16, 8); $this.Get(20, 16, 12); $this.Put(26, 23, $this.Share)
+        $this.Label('feeder_'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 16 }); $this.Mov(16, 0); $this.Get(18, 16, 0); $this.Get(21, 16, 4); $this.Get(23, 16, 8); $this.Get(20, 16, 12); $this.Put(26, 23, $this.Share); $this.Gate()
         if (!$this.Here) { for ([int]$g = 0; $g -le ($this.Groups - 1); $g++) { $this.Put(10, 20, $g * [LineCall]::XBytes); $this.Put(11, 18, [int]$this.Fast.X + $g * [LineCall]::XBytes); $this.Send([int]$this.Chain.X + $g, [LineCall]::XBytes) } }
         $this.Mov(10, 21); $this.Put(11, 18, [int]$this.Fast.Small); $this.Send([int]$this.Chain.Small, [LineCall]::SmallBytes)
         $this.Imm(24, 0); $this.Imm(19, 0); $this.Put(1, 21, [LineCall]::Stream); $this.Keep(1, 23, [int]$this.Words.AskAt); $this.Call('feeder')
@@ -126,9 +126,15 @@ class FeedLineProgram : LineProgram {
         $this.Label('hand'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 16 }); $this.Mov(16, 0); $this.Lock($true); $this.Get(18, 16, 0); $this.Get(21, 16, 4); $this.Get(23, 16, 8); $this.Get(20, 16, 12); $this.Put(26, 23, $this.Share)
         $this.Left(1, 20, 12); $this.Put(19, 23, $this.Rooms); $this.Sum(19, 19, 1); $this.Left(1, 20, 7); $this.Put(22, 23, [int]$this.Words.Hands); $this.Sum(22, 22, 1); $this.Put(1, 19, [int]$this.Room.Limit); $this.Keep(29, 1, 4); $this.Times(2, 20, [int]$this.Fast.WorkBytes); $this.Put(3, 18, [int]$this.Fast.Work); $this.Sum(2, 2, 3); $this.Keep(2, 1, 8)
         [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Given); $this.IfMoreThan(2, 0, $to); $this.Or('leave')
+        if ($this.Early) { $this.Meantime() }
         $this.Work()
         $this.Label('leave'); $this.Put(1, 19, [int]$this.Room.Limit); $this.Get(29, 1, 4); $this.Lock($false); $this.Tell(); $this.Imm(1, 1); $this.Keep(1, 22, 12)
         if ($this.Emulate) { $this.Imm(0, 0); $this.Imm(6, 93); $this.System(1) } else { $this.Imm(0, 0); $this.Import('qurt_thread_exit') }
+    }
+    # x1 isn't whole yet: until it is, tiles to bytes, as many as there are places. Where digests are wanted, nobody begins before the part in front is left by all
+    hidden [void] Meantime() {
+        [string]$to = $this.Look(); $this.Get(1, 23, [int]$this.Words.Wants); $this.IfMoreThan(1, 0, 'by_hands'); $this.Put(1, 23, $this.PriorSums); $this.Get(2, 1, 0); foreach ($o in [int[]]@(4, 8, 12)) { $this.Get(14, 1, $o); $this.K.R3('min', 2, 2, 14) }; $this.IfMoreThan(2, $this.PriorAll - 1, $to)
+        $this.WaitBy = 19; $this.WaitAt = [int]$this.Room.Look; $this.Keep(8, 19, $this.WaitAt); $this.Call('make_one'); $this.Goto('went_on'); $this.Label('by_hands'); $this.Keep(8, 19, $this.WaitAt); $this.PriorHands(2); $this.IfMoreThan(2, 0, $to); $this.Label('went_on'); $this.Or('leave')
     }
     hidden [void] Work() { $this.Call('line_start'); $this.Call('line'); $this.Call('line_end') }
     hidden [void] Account() {

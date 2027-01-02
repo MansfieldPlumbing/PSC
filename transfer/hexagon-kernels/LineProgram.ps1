@@ -2,6 +2,21 @@
 # A program sets Groups, how many times 64 rows, and Own, a hand's places in fast memory: Turned and Codes, Turned1 and Codes1. Small ones live by r18 on. With Touch the phone's own steps around the unit run in QEMU, with loads and stores in
 # place of its words. With Deep the unit takes two tiles at once. With Mixed its codes have four rows side by side for each input, as it writes its own outputs: it then loads them as Kokoro's generator does (MatrixUnit.ps1).
 class LineProgram : StepProgram {
+    # ONE PART BEGINS WHILE THE ONE BEFORE IT STILL WORKS (a JoinedProgram sets these before Build). The first thread writes a part's record and gives its five threads their work (connected_early, by the routine named in Ahead) before it goes to the
+    # matrix unit for the part in front; connected_job is then only the unit's work and the end. So whoever is through with one part is at the next at once. Two parts share fast memory meanwhile: their maps and these waits keep them apart.
+    # Early: this part is begun so; its feeder waits until the unit has multiplied all PriorJobs of the part in front (Gate). Prior: that part's record, from this one's; PriorSums: its counters of emptied places, four words that end at PriorAll.
+    # The vector unit of the first thread is given up before the first part and taken again behind the last. Word 112 of the record: 1 once the part was begun
+    [string]$Ahead; [bool]$Early; [long]$Prior; [int]$PriorJobs; [long]$PriorSums; [int]$PriorAll; static [int] $BegunWord = 112
+    [void] Begins() { $this.K.Steps.Add(@{ Op = 'label'; Name = ($this.Early ? 'connected_early' : 'connected_job') }); $this.K.Enter() }
+    [void] Began([int]$share) {
+        if (!$this.Early) { return }
+        $this.Imm(1, 1); $this.Keep(1, 23, [LineProgram]::BegunWord); $this.K.Leave(); $this.K.Steps.Add(@{ Op = 'label'; Name = 'connected_job' }); $this.K.Enter(); $this.Get(1, 23, 44); $this.IfMoreThan(1, 0, 'not_begun'); $this.Goto('begun'); $this.Label('not_begun'); $this.K.Leave()
+        $this.Label('begun'); $this.Put(26, 23, $share); $this.Get(21, 23, [int]$this.Words.Mine + 4); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 0); $this.Clock(); $this.Keep(12, 23, 412); $this.Keep(12, 23, 500); $this.Get(1, 23, [int]$this.Words.Quit); $this.IfMoreThan(1, 0, 'over')
+    }
+    [void] Next() { if ($this.Ahead) { $this.K.Steps.Add(@{ Op = 'call-direct'; Label = "call_$($this.Ahead)" }) } }
+    [void] Gate() { if (!$this.Early) { return }; [string]$to = $this.Look(); $this.Put(1, 23, $this.Prior); $this.Get(2, 1, [int]$this.Words.Multiplied); $this.IfMoreThan(2, $this.PriorJobs - 1, $to); $this.Or('gated'); $this.Label('gated') }
+    # r{d} above 0 once all four hands have left the part in front; r1 and r14 are lost
+    [void] PriorHands([int]$d) { $this.Put(1, 23, $this.Prior); $this.Get($d, 1, [int]$this.Words.Hands + 12); for ([int]$w = 1; $w -le 3; $w++) { $this.Get(14, 1, [int]$this.Words.Hands + 128 * $w + 12); $this.K.R3('min', $d, $d, 14) } }
     [int]$Groups = 1; [bool]$Touch; [bool]$Deep; [bool]$Mixed; [hashtable]$Own; [hashtable]$Numbers
     LineProgram([bool]$Emulate, [bool]$Stall, [bool]$Late, [bool]$Touch, [bool]$Deep) : base($Emulate, $Stall, $Late) { $this.Touch = $Touch; $this.Deep = $Deep }
     [void] And([int]$d, [int]$a, [int]$v) { $this.Imm(14, $v); $this.K.R3('and', $d, $a, 14) }
