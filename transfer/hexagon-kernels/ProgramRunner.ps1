@@ -13,10 +13,16 @@ class ProgramRunner {
         [long]$codeAt = 0x100000; [long]$fast = 0x10000000; [long]$inAt = 0x20000000; [long]$givenAt = 0x30000000; [long]$outAt = 0x40000000; if ($given.Length -gt 0x0FF00000) { $outAt = 0x80000000L }; [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [StepList]$s = [StepList]::new('start')
         $s.Imm(29, $outAt + $outBytes + 65536); $s.Imm(18, $fast); $s.Imm(20, $inAt); $s.Imm(21, $givenAt); $s.Imm(23, $outAt); $s.Steps.Add(@{ Op = 'call-direct'; Label = 'connected_job' })
         for ([int]$n = 0; $n -lt 2; $n++) { [long]$at = $outAt; [long]$many = $kept; if ($n) { $at = $givenAt + 4096 + $backAt; $many = $given.Length - $backAt }; $s.Imm(6, 64); $s.Imm(0, 1); $s.Imm(1, $at); $s.Imm(2, $many); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }) }
-        $s.Imm(6, 94); $s.Imm(0, 0); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }); $s.Steps.AddRange($program.K.Steps)
+        $s.Imm(6, 94); $s.Imm(0, 0); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }); [int]$head_ = $s.Steps.Count; $s.Steps.AddRange($program.K.Steps)
         [Collections.Generic.List[HexagonStep]]$all = [Collections.Generic.List[HexagonStep]]::new(); [hashtable[]]$first = $s.Steps.ToArray(); $all.AddRange([HexagonStep]::FromTables($catalog, $first))
         foreach ($part in $program.Parts) { [hashtable[]]$steps = [hashtable[]]$part.Steps; [HexagonStep[]]$list = [HexagonStep]::FromTables($catalog, $steps); if ([string]$part.Mode -ceq 'Group') { $list = [HexagonPackets]::Group($catalog, $list, [HexagonPacketOptions]::Create(4, 63, $true)) }; $all.AddRange($list) }
-        [HexagonStep[]]$whole = $all.ToArray(); $layout = [HexagonLayout]::Create($catalog, $whole); [byte[]]$code = [byte[]]::new([int]$layout.Size); [HexagonEncoder]::Encode([HexagonEncoder]::Create($catalog), $whole, $layout, 0L, [Collections.Generic.Dictionary[string, long]]::new(), $code, 0)
+        [HexagonStep[]]$whole = $all.ToArray(); $layout = [HexagonLayout]::Create($catalog, $whole)
+        # where a thread begins, as PhoneLibrary fills it in: the distance from its add-pc, which the next two steps hold. Programs for QEMU start theirs themselves; the crew's trial asks for them as on the phone
+        if ($program.Wired.Count) {
+            foreach ($one in $program.Wired) { [int]$n = $head_ + [int]$one.At; [long]$distance = [long]$layout.Labels.get_Item([string]$one.To) - [long]$layout.At[$n]; $first[$n + 1]['i'] = $distance -band 65535L; $first[$n + 2]['i'] = ($distance -shr 16) -band 65535L }
+            [HexagonStep[]]$again = [HexagonStep]::FromTables($catalog, $first); $again.CopyTo($whole, 0); $layout = [HexagonLayout]::Create($catalog, $whole)
+        }
+        [byte[]]$code = [byte[]]::new([int]$layout.Size); [HexagonEncoder]::Encode([HexagonEncoder]::Create($catalog), $whole, $layout, 0L, [Collections.Generic.Dictionary[string, long]]::new(), $code, 0)
         # 32 bits, for machine 164: code, fast memory, input, given behind 4,096 bytes of a header, and room for the output
         [byte[]]$memory = [byte[]]::new(8388608); [ProgramRunner]::Fill($memory, $this.Noise); if ($this.Standing.Length) { $this.Standing.CopyTo($memory, $this.StandingAt) }; [byte[]]$head = [byte[]]::new(65536); [byte[]]$mark = [byte[]]@(0x7F, 0x45, 0x4C, 0x46, 1, 1, 1); $mark.CopyTo($head, 0)
         [ProgramRunner]::Half($head, 16, 2); [ProgramRunner]::Half($head, 18, 164); [ProgramRunner]::Half($head, 40, 52); [ProgramRunner]::Half($head, 42, 32); [ProgramRunner]::Half($head, 44, 5); [ProgramRunner]::Word($head, 20, 1); [ProgramRunner]::Word($head, 24, $codeAt); [ProgramRunner]::Word($head, 28, 52); [ProgramRunner]::Word($head, 36, 0x73)
