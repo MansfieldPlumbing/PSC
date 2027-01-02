@@ -37,6 +37,7 @@ Not run on a phone: [OneRow.ps1](OneRow.ps1), [Ends.ps1](Ends.ps1), and whatever
 | 16-bit results from a matrix unit that writes bytes? | `[MatrixNumbers]::Kernel`, then `JoinPlanes`, with `Fourth` where `FourthFits`; others' ways in techniques.md section 8 |
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
+| Rows of a word table by their numbers? | `Gather` |
 | How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
 | What runs those lists on the chip, and what if a thread hangs? | [The job that runs the lists](#the-job-that-runs-the-lists) below: `StepRunner` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
@@ -81,6 +82,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `Moments`: sums for a mean and a variance | blocks | exact | 6.3 a vector |
 | `LinePeaks`: the largest value of each line, to choose its step from while running | none | exact | 3.7 a vector |
 | `NormNumbers`: sums to gains and offsets | mean known, or not | gains 6 in 100,000, offsets 1 in 1,000,000 of the largest | 254 for 96 channels, 8 for each further block of sums |
+| `Gather`: rows of a table in memory into tiles, by number | none | exact | 4.3 a vector |
 | `BackNumbers`: the way back from a norm | none | 4 in 100,000 | 57 |
 | `SplitPhases`, `JoinPhases`: every fourth row, and back | none | exact | 3.4 a vector |
 | `JoinRows`: the phases of a transposed convolution to rows | phases, 2 to 8 | exact | 2.4 to 3.4 a vector |
