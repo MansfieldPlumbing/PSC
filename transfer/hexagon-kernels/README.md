@@ -438,6 +438,28 @@ A gated recurrence filters each channel over the last four rows before its SiLU.
 
 LLVM 18 takes every packet. QEMU counts packets, not time; none of this has run on a phone. Code from `LoopWeave` is grouped as it stands (`-Plain` in the test): the packer must not join its packets with others.
 
+## A recurrence in 64 rows
+
+[Recurrence.ps1](Recurrence.ps1) is the gated recurrence of a hybrid model's linear attention: a table of 128 by 128 numbers a head that fades, learns a row at a time and is read after each. Taken row by row it is 64 small products that wait for each other. Here 64 rows become a few products of whole matrices, which the matrix unit does in halves:
+
+- C = R o K K' below the diagonal, each column times its row's rate. R holds the products of the keeps between two rows.
+- Y = (1 + C)^-1, a triangle of 64 by 64. `Solve` does it in whole numbers. No number of it is above 1, because a step of this recurrence never makes an error larger, so no unit has to be found on the way.
+- D = (rates o Y) (V - (P o K) S), reads = (P o Q) S + (R o Q K') D, and the table after them is P[63] S + K' (R[63] o D).
+
+So the vectors never touch the table, and nothing waits row by row but that triangle. The file's head says the same with the layouts; `Test-Kernels.ps1` runs the kernels in a program's order and holds them against the recurrence row by row in double precision: 61.7 dB for what goes on to the next matrix, 65.2 dB for the table.
+
+| For a head and 64 rows | Packets |
+|---|---|
+| `Solve` | 2,667 |
+| `Finish`: reads to unit length, gains, side numbers | 1,189 |
+| `Halves`: values to tiles | 482 |
+| `Chain`, `Record`, `Mix`, `Weigh`, `Last` | 1,675 |
+| `Scale` twice, `Squares`, `Roots`, `Diagonal` | 1,064 |
+
+Three heads share keys and queries, which take 2,900 more: units, and `Turn`. `Fades` makes the keeps and rates of all heads from their sums, 7,575.
+
+These kernels use the vector unit's own floats, qf32, because a V73 phone has no others: `vadd.sf` and `vmpy.sf` assemble and give zeros there. QEMU has no qf32, so [Floats.ps1](Floats.ps1) puts a call to ordinary steps in the place of each. The packets are counted with whole-number steps that take the same places. Nothing of this has run on a phone.
+
 ## The two ends of a language model
 
 [Ends.ps1](Ends.ps1) has what stands before the first layer and after the output table, for ternary tables whose rows are turned by a Walsh-Hadamard transform. Packets are QEMU's, for 32 numbers; nothing here has been timed on a phone.
@@ -477,6 +499,8 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Tight.ps1](Tight.ps1) | `TightKernels`: the same weights from 1.75 bits each, scales included |
 | [Loops.ps1](Loops.ps1) | `LoopWeave`: loops whose turns overlap |
 | [Taps.ps1](Taps.ps1) | `TapKernels`: a filter of four rows and its SiLU, for a tile of long sums |
+| [Recurrence.ps1](Recurrence.ps1) | `RecurrenceKernels`: a gated recurrence with a table, 64 rows at once |
+| [Floats.ps1](Floats.ps1) | `FloatStand`: qf32 in QEMU, for tests |
 | [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Pictures.ps1](Pictures.ps1) | `PictureKernels`: row moves, group norms by groups, products, SiLU. Not run on a phone |
