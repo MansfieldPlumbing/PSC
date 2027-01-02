@@ -345,6 +345,20 @@ Writing one token after another, a pass has one row, or a few with guessed token
 - **Four rows cost `FoldFour` what one does,** since it loads the same vectors. `RowTile` costs four times as much for four rows.
 - LLVM 18's V73 assembler accepts every packet of the three. QEMU counts packets, not time; nothing here has run on a phone.
 
+### Scales inside the weights
+
+A scale for every 128 inputs means that the matrix unit's sums have to be read every 128 inputs, and the vector unit multiplies each of these readings. `UnpackKernels.Unpack` puts the scale into the weight instead: 2-bit codes and a byte of scale for each output and set go in, 8-bit weights for the unit come out. The unit can then add up a whole row before it is read once. What main memory sends stays small: 1,056 bytes for 32 outputs by 128 inputs, where the weights take 4,096.
+
+**One AND makes a weight.** `weight.sm` reads the bytes 80 to FF as -1 to -128. So for an odd number m, 80 or m is a byte from which 7F leaves m, 0 leaves 0 and FE leaves -m. A table makes that mask from the code, and no step needs a predicate or a product. The price: scales are odd numbers from 1 to 127, 64 steps of an output's largest.
+
+| Sets in one call | Packets a set |
+|---|---|
+| 8 | 37.4 |
+| 40 | 33.9 |
+| 136 | 33.3 |
+
+A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor for any way to do it. QEMU counts packets, not time.
+
 ## Attention for a block of rows
 
 [Heads.ps1](Heads.ps1) takes a block of rows through attention with heads of 256 numbers, several query heads to one head of keys and values, and a turn by position of the first 64 numbers only. Whole numbers throughout; a float only for what 1 is worth in a head or a row. Packets as QEMU counts them, no times.
@@ -398,6 +412,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Folds.ps1](Folds.ps1) | `FoldKernels`: the sums of a ternary layer times its steps, 128 inputs a step. `GateKernels`: SiLU of one row times another |
 | [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
 | [Heads.ps1](Heads.ps1) | `HeadKernels`: attention for a block of rows, its cache, its gate, and a row's way to the matrix unit |
+| [Unpack.ps1](Unpack.ps1) | `UnpackKernels`: 2-bit codes and a byte of scale for each 128 inputs to 8-bit weights |
 | [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |

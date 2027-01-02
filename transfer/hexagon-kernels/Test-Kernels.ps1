@@ -18,7 +18,7 @@ foreach($faculty in @('NativeEncoding','ElfEncoding','Hexagon')+@(if(!$Original)
     $loaded=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
     if($faculty -ceq 'Hexagon'){ $library=$loaded }
 }
-foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Pairs','Ends')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
+foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Pairs','Ends','Unpack')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
 $script:made=0; if($Digest){ $Digest=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Digest); [IO.File]::WriteAllText($Digest,'') }
 function Write-Digest([string]$Name,[byte[]]$Bytes){ if($Digest){ $script:made++; [IO.File]::AppendAllText($Digest,"$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))) $($Bytes.Length) $($script:made) $Name`n") } }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
@@ -327,6 +327,12 @@ $scales=Invoke-Kernel ([GateKernels]::SiluScales('k')) @($unitsAll,[byte[]]::new
 for([int]$r=0;$r -lt 16;$r++){ $record=[byte[]]::new(640); [BitConverter]::GetBytes([int]1).CopyTo($record,0); [BitConverter]::GetBytes([float]($unitsOf[$r]*[float]1e-5)).CopyTo($record,4); [GateKernels]::SiluTable().CopyTo($record,256); $alone=Invoke-Kernel ([GateKernels]::SiluTimes('k')) @((Get-Bytes ([int[]]$pairOf[(256*$r)..(256*$r+127)])),(Get-Bytes ([int[]]$pairOf[(256*$r+128)..(256*$r+255)])),$record,[byte[]]::new(512)); for([int]$i=0;$i -lt 512;$i++){ if($alone.Data[3][$i] -ne $run.Data[2][512*$r+$i]){ $wrong++ } } }
 Write-Worst 'SiLU of one product times another, 16 rows at once' $wrong 0 $run 16 '128 columns'
 
+# --- Scales inside the weights: 2-bit codes and a byte of scale for each output and 128 inputs to weight.sm's bytes. Every byte, read as the unit reads it, is a code times its scale. Exact.
+& { $random=[Random]::new(5); foreach($sets in 8,40,136){ $codes=[byte[]]::new(1024*$sets); $random.NextBytes($codes); for([int]$i=0;$i -lt $codes.Length;$i++){ foreach($q in 0,2,4,6){ if((($codes[$i] -shr $q) -band 3) -eq 2){ $codes[$i]=$codes[$i] -bxor (2 -shl $q) } } }
+    $scales=[byte[]]::new(32*$sets+128); $numbers=[int[]]::new(32*$sets); for([int]$g=0;$g -lt $sets;$g++){ for([int]$o=0;$o -lt 32;$o++){ $m=1+2*$random.Next(64); $numbers[32*$g+$o]=$m; $scales[128*($g -shr 2)+4*$o+($g -band 3)]=[UnpackKernels]::Scale($m) } }
+    $run=Invoke-Kernel ([UnpackKernels]::Unpack('k')) @([byte[]]::new(4096*$sets+256),$codes,$scales,[UnpackKernels]::Table()) @(@(1,0),@(2,0),@(3,0),@(0,128),0,($sets/8)); $made=$run.Data[0]; [int]$wrong=0
+    for([int]$i=0;$i -lt $codes.Length;$i++){ for([int]$q=0;$q -lt 4;$q++){ $code=($codes[$i] -shr (2*$q)) -band 3; $ternary=$code -eq 3 ? -1 : $code; [int]$v=$i -shr 7; if([UnpackKernels]::Number($made[128+512*$v+128*$q+($i -band 127)]) -ne $ternary*$numbers[32*($v -shr 3)+(($i -band 127) -shr 2)]){ $wrong++ } } }
+    for([int]$i=0;$i -lt 128;$i++){ if($made[$i] -or $made[4096*$sets+128+$i]){ $wrong++ } }; Write-Worst "scales into the weights, $sets sets" $wrong 0 $run $sets 'set of 128 inputs by 32 outputs' } }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
     [int]$n=$Re.Length;[int]$bits=[Math]::Log2($n);$a=[double[]]::new($n);$b=[double[]]::new($n)
