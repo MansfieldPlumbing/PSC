@@ -9,18 +9,18 @@ class RecurrentLayer {
     static [int] $Stage = 48
     static [int] Given() { return ([TablesCall]::Given() + 4095) -band -4096 }
     static [int] GivenFeed() { return ([RecurrentLayer]::Given() + [OutCall]::Given() + 4095) -band -4096 }
-    static [int] Second([int]$groups, [bool]$emulate) { return ([TablesCall]::Output() + [RecurCall]::TableBytes * ($groups + 1) + ($emulate ? 65536 : 0) + 4095) -band -4096 }
+    static [int] Second([int]$groups, [bool]$emulate) { return ([TablesCall]::Output() + [RecurCall]::TableBytes * ($groups + 1) + 32768 + [RecurCall]::CachedBytes + 4095) -band -4096 }
     static [int] Third([int]$groups, [bool]$emulate) { return ([RecurrentLayer]::Second($groups, $emulate) + [OutCall]::Output($groups) + ($emulate ? 65536 : 0) + 4095) -band -4096 }
     static [int] InputBytes([int]$groups) { return $groups * [TablesCall]::XBytes + 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes }
 }
 class RecurrentLayerProgram : StepProgram {
-    [int]$Groups; [bool]$Whole; [bool]$Stepped; [long]$VtcmBytes; [long]$Written; [long]$Used; [int]$Clean = 32
+    [int]$Groups; [bool]$Whole; [bool]$Stepped; [long]$VtcmBytes; [long]$Written; [long]$Used; [int]$Clean = 32; [bool]$Cached
     # $Whole: with the feed-forward half; $Deep is that half's (two tiles at once)
     RecurrentLayerProgram([int]$Groups, [bool]$Whole, [bool]$Deep, [long]$VtcmBytes, [bool]$Emulate, [bool]$Stepped) : base($Emulate, $false, $false) { $this.Groups = $Groups; $this.Whole = $Whole; $this.Stepped = $Stepped; $this.Apart = $Deep ? 1 : 0; $this.VtcmBytes = $VtcmBytes }
     [long] OutputBytes() { return $this.Written }
     [void] Build() {
         [int]$second = [RecurrentLayer]::Second($this.Groups, $this.Emulate); [int]$third = [RecurrentLayer]::Third($this.Groups, $this.Emulate)
-        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Clean = $this.Clean; $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
+        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Clean = $this.Clean; $a.Cached = $this.Cached; $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
         [OutLineProgram]$b = [OutLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, [TablesCall]::Output() - $second, $this.Emulate, $false, $false); if ($this.Whole) { $b.Clean = $this.Clean }; $b.Build(); $this.Written = $second + $b.OutputBytes(); if ($this.Whole -and $this.Written -gt $third) { throw "out_proj writes up to $($this.Written), and the feed-forward half begins at $third." }
         $this.Used = [Math]::Max([long]$a.Fast.End, [long]$b.Fast.End)
         [Collections.Generic.List[hashtable]]$jobs = [Collections.Generic.List[hashtable]]::new(); [Collections.Generic.List[hashtable]]$starts = [Collections.Generic.List[hashtable]]::new()
