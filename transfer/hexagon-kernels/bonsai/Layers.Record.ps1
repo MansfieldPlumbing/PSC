@@ -5,8 +5,8 @@ class LayersFile {
     static [int] RecordBytes([int]$kind) { if ($kind) { return [AttentionLayer]::Kept() }; return ([RecurrentLayer]::GivenFeed() + 4096 + [LineCall]::Record() + 4095) -band -4096 }
     static [int] LayerBytes([int]$kind, [int]$positions) { if ($kind) { return [AttentionLayer]::Kept() + 4 * ($positions / 128) * [AttentionCall]::ChunkBytes }; return ([LayersFile]::RecordBytes(0) + [LayersCall]::StateBytes() + 4095) -band -4096 }
     static [long] Bytes([int]$first, [int]$many, [int]$positions) { [long]$size = [LayersCall]::HeadBytes; for ([int]$n = $first; $n -lt $first + $many; $n++) { $size += [LayersFile]::LayerBytes([LayersCall]::Kind($n), $positions) }; return $size }
-    # the output of a call over any stretch: the record, x, and one place for the layers' own outputs
-    static [long] OutputBytes() { return [LayersCall]::OutputsAt + [LayersCall]::Room($false) }
+    # the output of a call over any stretch: the record, x, one place for the layers' own outputs, and the crew's stacks
+    static [long] OutputBytes() { return [LayersCall]::OutputsAt + [LayersCall]::Room($false) + [JoinedProgram]::CrewRoom(5) }
     static [byte[]] Head([int]$first, [int]$many, [int]$positions, [int]$ahead) {
         if ($positions % 128 -or $many -lt 1 -or $many -gt [LayersCall]::Most -or [LayersFile]::Bytes($first, $many, $positions) -gt 4000000000L) { throw "No stretch of $many layers with room for $positions positions." }
         [byte[]]$head = [byte[]]::new([LayersCall]::HeadBytes); [BonsaiRecord]::PutWord($head, 0, 0x5259414C); [BonsaiRecord]::PutWord($head, 4, $many); [BonsaiRecord]::PutWord($head, 8, $first); [long]$at = $head.Length
