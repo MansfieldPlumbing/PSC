@@ -9,24 +9,11 @@ class LayersFixture {
     # and x in front of it: its own, or x2 of the layer before
     static [double[]] Before([string]$values, [int]$number, [int]$block) { [string]$path = [IO.Path]::Combine($values, "layer$number/block$block/exact/x.f32"); if (![IO.File]::Exists($path)) { $path = [IO.Path]::Combine($values, "layer$($number - 1)/block$block/exact/x2.f32") }; return [BonsaiFixture]::Numbers($path) }
     static [string] Make([string]$weights, [string]$values, [string]$out, [int]$first, [int]$many, [int]$ahead, [int]$threads) {
-        [Collections.Generic.List[byte[]]]$given = [Collections.Generic.List[byte[]]]::new(); [string]$aside = [IO.Path]::Combine($out, 'aside'); [byte[]]$head = [byte[]]::new([LayersCall]::HeadBytes); [byte[]]$in = [byte[]]::new([LayersCall]::InputBytes); [long]$size = $head.Length; [long]$to = [LayersCall]::OutputsAt
-        [BonsaiRecord]::PutWord($head, 0, 0x5259414C); [BonsaiRecord]::PutWord($head, 4, $many); [BonsaiRecord]::PutWord($head, 8, $first)
-        for ([int]$n = $first; $n -lt $first + $many; $n++) {
-            [int]$kind = [LayersCall]::Kind($n); [int]$e = [LayersCall]::Table + [LayersCall]::Entry * ($n - $first); [BonsaiRecord]::PutWord($head, $e, $kind); [BonsaiRecord]::PutWord($head, $e + 4, [int]$size); [BonsaiRecord]::PutWord($head, $e + 12, [int]$to); $to += [LayersCall]::OutputBytes($kind, $false)
-            if ($kind) {
-                # its own program's files: the words behind x and the cache behind the weights are as this program wants them
-                $null = [BonsaiFixture]::Attention($weights, $values, $aside, '', $n, [int[]]::new(0), 0, 0, 'layer', $ahead, $true, 0, 512, $threads); [byte[]]$its = [IO.File]::ReadAllBytes([IO.Path]::Combine($aside, 'check-tables.bin')); $given.Add($its); [byte[]]$in_ = [IO.File]::ReadAllBytes([IO.Path]::Combine($aside, 'check-in.bin'))
-                [Array]::Copy($in_, [LayersCall]::XBytes, $head, $e + 128, 128); [Array]::Copy($in_, [LayersCall]::XBytes + 128, $in, [LayersCall]::XBytes + 128, 32768); [IO.Directory]::Delete($aside, $true); $size += ($its.Length + 4095) -band -4096
-            } else {
-                # its record, and its state from the next page on: nothing before the text's beginning
-                [TensorModel]$file = [Safetensors]::Open($weights); [byte[]]$record = [RecurrentFixture]::Given($file, $n, 'layer', $threads); $file.Close(); [int]$state = ($record.Length + 4095) -band -4096; [byte[]]$all_ = [byte[]]::new($state + [LayersCall]::StateBytes()); $record.CopyTo($all_, 0); [BonsaiRecord]::PutWord($all_, $state + 16, -24); $given.Add($all_)
-                [BonsaiRecord]::PutWord($head, $e + 136, $n); [BonsaiRecord]::PutWord($head, $e + 140, $ahead); [BonsaiRecord]::PutWord($head, $e + 148, $state -shr 12); $size += ($all_.Length + 4095) -band -4096
-            }
-        }
-        [byte[]]$all = [byte[]]::new($size); $head.CopyTo($all, 0); for ([int]$n = 0; $n -lt $many; $n++) { $given[$n].CopyTo($all, [BitConverter]::ToInt32($head, [LayersCall]::Table + [LayersCall]::Entry * $n + 4)) }
-        [byte[]]$right = [byte[]]::new([LayersCall]::XBytes)
-        for ([int]$g = 0; $g -lt 2; $g++) { [int]$half = [LayersCall]::XBytes / 2; $null = [AttentionPlain]::PutNumbers([LayersFixture]::Before($values, $first, $g), 1048576.0, $in, $g * $half); [double[]]$want = [LayersFixture]::Behind($values, $first + $many - 1, $g); if ($want.Length) { $null = [AttentionPlain]::PutNumbers($want, 1048576.0, $right, $g * $half) } }
-        [string]$said = [BonsaiFixture]::Write($out, $in, $all, 'layers', $to); [IO.File]::AppendAllText([IO.Path]::Combine($out, 'check-run.txt'), " $([LayersCall]::XAt)"); [IO.File]::WriteAllBytes([IO.Path]::Combine($out, 'check-expected.bin'), $right); return $said
+        $null = [IO.Directory]::CreateDirectory($out); [string]$tables = [IO.Path]::Combine($out, 'check-tables.bin'); [LayersFile]::Write($weights, $tables, $first, $many, 512, $ahead, $threads); [byte[]]$in = [LayersFile]::Input(0, $false); [byte[]]$right = [byte[]]::new([LayersCall]::XBytes); [int]$half = [LayersCall]::XBytes / 2
+        for ([int]$g = 0; $g -lt 2; $g++) { $null = [AttentionPlain]::PutNumbers([LayersFixture]::Before($values, $first, $g), 1048576.0, $in, $g * $half); [double[]]$want = [LayersFixture]::Behind($values, $first + $many - 1, $g); if ($want.Length) { $null = [AttentionPlain]::PutNumbers($want, 1048576.0, $right, $g * $half) } }
+        [IO.File]::WriteAllBytes([IO.Path]::Combine($out, 'check-in.bin'), $in); [IO.File]::WriteAllBytes([IO.Path]::Combine($out, 'check-expected.bin'), $right); [long]$size = [IO.FileInfo]::new($tables).Length
+        [IO.File]::WriteAllText([IO.Path]::Combine($out, 'check-run.txt'), "layers $($in.Length) $size $([LayersFile]::OutputBytes($first, $many)) $([LayersCall]::XAt)"); [IO.FileStream]$read = [IO.File]::OpenRead($tables); [string]$hash = ''; try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($read)) } finally { $read.Dispose() }
+        return "layers; input SHA-256 $([BonsaiFixture]::Hash($in)), given $hash"
     }
 }
 

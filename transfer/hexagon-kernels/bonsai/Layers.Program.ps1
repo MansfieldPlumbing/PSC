@@ -32,8 +32,8 @@ class LayersProgram : JoinedProgram {
         $this.Begin(); $this.Put(24, 21, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Clock(); $this.Mov(16, 12); $this.Put(1, 20, [LayersCall]::XBytes); $this.Get(2, 1, 0); $this.IfMoreThan(2, 0, 'goes_on'); $this.Imm(17, 0)
         $this.Label('empty'); $this.Get(1, 24, 0); $this.IfMoreThan(1, 0, 'has_none'); $this.Get(1, 24, 4); $this.Sum(1, 1, 21); $this.Get(2, 24, 148); $this.Left(2, 2, 12); $this.Sum(1, 1, 2); $this.Put(1, 1, 4096); $this.Mov(4, 1); $this.K.R3('vxor', 0, 0, 0)
             $this.Mov(5, 1); $this.Imm(3, [LayersCall]::StateBytes() / 128); $this.K.Loop(0, 3, 'emptied'); $this.K.Store('vstore', 0, 5, 0); $this.Mov(5, 5, 128); $this.K.Op('endloop0'); $this.Imm(2, -24); $this.Keep(2, 4, 16)
-            # the kept rows are read by a copy, which doesn't look into the cache
-            if (!$this.Emulate) { $this.Mov(5, 4); $this.Imm(3, (128 + [TablesCall]::KeptBytes) / 64); $this.K.Loop(0, 3, 'cleaned'); $this.K.Steps.Add(@{ Op = 'dccleana'; s = 5 }); $this.Mov(5, 5, 64); $this.K.Op('endloop0') }; $this.Tell()
+            # the engine reads the state past the cache
+            if (!$this.Emulate) { $this.Mov(5, 4); $this.Imm(3, [LayersCall]::StateBytes() / 64); $this.K.Loop(0, 3, 'cleaned'); $this.K.Steps.Add(@{ Op = 'dccleana'; s = 5 }); $this.Mov(5, 5, 64); $this.K.Op('endloop0') }; $this.Tell()
         $this.Label('has_none'); $this.Mov(24, 24, [LayersCall]::Entry); $this.Mov(17, 17, 1); $this.IfMore(25, 17, 'empty')
         $this.Label('goes_on'); $this.Clock(); $this.K.R3('sub', 12, 12, 16); $this.Keep(12, 23, 64)
         $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
