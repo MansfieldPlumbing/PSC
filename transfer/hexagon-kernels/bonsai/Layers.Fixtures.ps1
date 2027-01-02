@@ -19,14 +19,14 @@ class LayersFixture {
 
 # Such a call in QEMU, whose stand-ins need more room for their output: the table is changed for it
 class LayersCheck {
-    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 1500; [uint32]$Noise = 88675125; [bool]$Deep = $true; [bool]$Turned; [string]$Weights; [string]$Values; [byte[]]$All; [Collections.Generic.List[string]]$Said
+    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 1500; [uint32]$Noise = 88675125; [bool]$Deep = $true; [bool]$Turned; [bool]$Early; [string]$Weights; [string]$Values; [byte[]]$All; [Collections.Generic.List[string]]$Said
     LayersCheck([string]$Weights, [string]$Values) { $this.Weights = $Weights; $this.Values = $Values; $this.Said = [Collections.Generic.List[string]]::new() }
     [string]$Ran; [int]$Kept
     # A call over the layers that $given's table names, with x behind every layer right behind the place for x. Gives the output up to there, and behind it what was given, as the call left it, if $state asks for it
     [byte[]] Run([string]$folder, [byte[]]$in, [byte[]]$given, [int]$groups, [bool]$state) {
         [int]$many = [BitConverter]::ToInt32($given, 4); [int]$first = [BitConverter]::ToInt32($given, 8); [int]$rows = [LayersCall]::RowsBytes($groups); [int]$from = [LayersCall]::OutputsOf($groups); $this.Kept = $from + $many * $rows; [int]$to = $this.Kept; [BonsaiRecord]::PutWord($given, 12, $from)
         for ([int]$n = 0; $n -lt $many; $n++) { [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; [BonsaiRecord]::PutWord($given, $e + 12, $this.Kept) }; $to += [LayersCall]::Room($true, $groups)
-        [LayersProgram]$program = [LayersProgram]::new(8388608, $true, $this.Deep, $this.Turned); $program.Strips = $groups -eq 4; $program.Build()
+        [LayersProgram]$program = [LayersProgram]::new(8388608, $true, $this.Deep, $this.Turned); $program.Strips = $groups -eq 4; $program.Early = $this.Early; $program.Build()
         # the float steps that QEMU doesn't know get a routine in their place, as in RecurrentFixtures.ps1
         [RecurrentCheck]$aside = [RecurrentCheck]::new($this.Weights, $this.Values); $aside.Output = $program.RecurrentBytes; foreach ($part_ in $program.Parts) {
             [hashtable[]]$own = [hashtable[]]$part_.Steps; if (([string]$part_.Name).EndsWith('row_tiles')) { [hashtable[]]$apart = $aside.Spread($own); $part_.Steps = $apart } elseif ([string]$part_.Mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
