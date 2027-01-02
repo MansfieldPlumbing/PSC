@@ -23,7 +23,7 @@ class HalfKernels {
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',8,0,0);$k.Imm(9,0);$k.I('asl-i',10,4,4);$k.Loop(0,10,'most');$k.Load('load',11,8,0);$k.I('addi',8,8,4);$k.R3('max',9,9,11);$k.Op('endloop0')
         $k.R3('sfmpy',9,9,1);$k.I('lsr-i',9,9,23);$k.I('addi',3,3,127);$k.R3('sub',9,3,9);$k.R3('max',9,9,7);$k.R3('min',9,9,5);$k.Store('store',9,6,0)
         $k.I('asl-i',9,9,23);$k.Float(11,1);$k.R3('add',9,9,11);$k.R3('sfmpy',1,1,9);$k.Float(12,0.5);$k.Imm(13,32767);$k.I('asl-i',5,4,3);$k.Loop(0,4,'piece');$k.I('addi',8,2,0)
-        for([int]$q=0;$q -lt 4;$q++){foreach($r in @(0,2,1,3)){$k.Load('load',11,0,4*(4*$q+$r));$k.R3('sfmpy',11,11,1);$k.R3('sfadd',11,11,12);$k.R2('conv-sf2w-chop',11,11);$k.R3('min',11,11,13);$k.Store('store-h',11,8,2*([int]($r -band 1)*2+($r -shr 1)))};$k.R3('add',8,8,5)}
+        for([int]$q=0;$q -lt 4;$q++){foreach($r in [int[]]@(0,2,1,3)){$k.Load('load',11,0,4*(4*$q+$r));$k.R3('sfmpy',11,11,1);$k.R3('sfadd',11,11,12);$k.R2('conv-sf2w-chop',11,11);$k.R3('min',11,11,13);$k.Store('store-h',11,8,2*([int]($r -band 1)*2+($r -shr 1)))};$k.R3('add',8,8,5)}
         $k.I('addi',0,0,64);$k.I('addi',2,2,8);$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
     }
     # Rows 0 and 2 of four, and rows 1 and 3, as halves, times the rest of each output's scale
@@ -43,7 +43,7 @@ class HalfKernels {
             for([int]$h=0;$h -lt 2;$h++){if(!$s){$sum[2*$t+$h]=$w.R3('vmpy-ww-h-h',$two[$h],(30-$h));continue};$w.Add(@{Op='vmpy-acc-ww-h-r';d=$sum[2*$t+$h];s=$two[$h];t=(14+2*$s+$h)},$sum[2*$t+$h],[int[]]@($sum[2*$t+$h],$two[$h]))}
         }}
         for([int]$t=0;$t -lt $Tiles;$t++){for([int]$r=0;$r -lt 4;$r++){$w.Store($w.R3('vadd-w',$w.Load($row[$r],128*$t),$w.R3('vasr-wv',($sum[2*$t+($r -band 1)]+($r -shr 1)),(28-$t))),$row[$r],128*$t)}}
-        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..(28-2*$Tiles)));[SumKernels]::Reach($k,$made,@{9=0;10=0})
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[VectorKernels]::Range(0,(28-2*$Tiles)));[SumKernels]::Reach($k,$made,@{9=0;10=0})
         $k.I('addi',8,8,128);$k.I('addi',1,1,8*$Pieces);$k.Imm(4,4*$Stride);$k.R3('add',13,13,4);$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
     }
     # tanh(t / 2) in Q15 for t from 0 to 8: 32 parabolas of width 1/4 around their middles, a + f (b + f c) with f from -1 to 1, the last one up to 1. Three tables for vlut16.
@@ -62,7 +62,7 @@ class HalfKernels {
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Float(12,0.5);$k.Imm(13,32767);$k.Float(14,1);$k.Imm(8,15);$k.Imm(3,0);$k.Imm(4,4);$k.Loop(0,4,'four')
         for([int]$h=0;$h -lt 2;$h++){
             $k.Load('load',9,0,4*$h);$k.Load('load',10,0,4*$h+8);$k.R3('sfmpy',9,9,1);$k.R3('sfmpy',10,10,1);$k.R3('max',11,9,10);$k.I('lsr-i',11,11,23);$k.Imm(5,141);$k.R3('sub',11,5,11);$k.R3('max',11,11,3);$k.R3('min',11,11,8);$k.Store('store',11,2,8+4*$h)
-            $k.I('asl-i',11,11,23);$k.R3('add',11,11,14);foreach($r in 9,10){$k.R3('sfmpy',$r,$r,11);$k.R3('sfadd',$r,$r,12);$k.R2('conv-sf2w-chop',$r,$r);$k.R3('min',$r,$r,13);$k.Store('store-h',$r,2,4*$h+2*($r-9))}
+            $k.I('asl-i',11,11,23);$k.R3('add',11,11,14);foreach($r in [int[]]@(9,10)){$k.R3('sfmpy',$r,$r,11);$k.R3('sfadd',$r,$r,12);$k.R2('conv-sf2w-chop',$r,$r);$k.R3('min',$r,$r,13);$k.Store('store-h',$r,2,4*$h+2*($r-9))}
         }
         $k.I('addi',0,0,16);$k.I('addi',2,2,16);$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
     }
@@ -74,7 +74,7 @@ class HalfKernels {
         $k.Load('load-d',14,12,0);$k.Load('load',6,12,8);$k.Load('load',7,12,12);$k.R2('vsplat',25,14);$k.R2('vsplat',24,15);$k.I('addi',15,5,512);$k.I('addi',9,8,0);$k.Imm(4,16384);$k.R3('add',10,8,4);$k.I('addi',11,13,0)
         [Weave]$w=[Weave]::WithLanes();[hashtable]$stands=@{9=0;10=0;11=0}
         for([int]$t=0;$t -lt 4;$t++){
-            if($t -eq 2){[StepList]$steps=[StepList]::new($Name);$w.Into($steps,[int[]](0..23));[SumKernels]::Reach($k,$steps,$stands);$w=[Weave]::WithLanes()}
+            if($t -eq 2){[StepList]$steps=[StepList]::new($Name);$w.Into($steps,[VectorKernels]::Range(0,23));[SumKernels]::Reach($k,$steps,$stands);$w=[Weave]::WithLanes()}
             [int[]]$g=[HalfKernels]::Two($w,9,4096*$t,31,$w.Load(5,128*$t));[int[]]$size=[int[]]::new(2);[int[]]$at=[int[]]::new(2)
             for([int]$h=0;$h -lt 2;$h++){
                 $size[$h]=$w.R3('vabs-h-sat',$g[$h],0);[int]$wide=$w.R3('vmpy-ww-h-h',$size[$h],(25-$h))
@@ -93,7 +93,7 @@ class HalfKernels {
                 $w.Store($made,11,$Stride*$h+128*$t);$w.Store(($made+1),11,$Stride*($h+2)+128*$t)
             }
         }
-        $steps=[StepList]::new($Name);$w.Into($steps,[int[]](0..23));[SumKernels]::Reach($k,$steps,$stands)
+        $steps=[StepList]::new($Name);$w.Into($steps,[VectorKernels]::Range(0,23));[SumKernels]::Reach($k,$steps,$stands)
         $k.I('addi',8,8,128);$k.I('addi',12,12,16);$k.Imm(4,4*$Stride);$k.R3('add',13,13,4);$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
     }
 }

@@ -9,17 +9,17 @@ class PlainRowKernels {
     # (float); 128 to 383 scratch       r3 = w, then o: int16 up to 16,383, each 64 in the order 0, 32, 1, 33, ...
     static [hashtable[]] NormBytes([string]$Name){
         $k=[StepList]::new($Name); $k.Enter(); $k.Load('load',15,2,0); $k.Load('load',16,2,4); $k.Load('load',17,2,8)
-        $k.I('addi',10,0,0); $k.R3('vxor',0,0,0); $k.Loop(0,15,'peak'); foreach($q in 0,1){ $k.Load('vload',1+$q,10,128*$q); $k.R2('vabs-w',1+$q,1+$q) }; $k.R3('vmax-w',1,1,2); $k.R3('vmax-w',0,0,1); $k.I('addi',10,10,256); $k.Op('endloop0')
+        $k.I('addi',10,0,0); $k.R3('vxor',0,0,0); $k.Loop(0,15,'peak'); foreach($q in [int[]]@(0,1)){ $k.Load('vload',1+$q,10,128*$q); $k.R2('vabs-w',1+$q,1+$q) }; $k.R3('vmax-w',1,1,2); $k.R3('vmax-w',0,0,1); $k.I('addi',10,10,256); $k.Op('endloop0')
         [RowKernels]::Fold($k,'vmax-w',0,1,4); $k.Store('vstore',0,2,128); $k.Load('load',4,2,128); [RowKernels]::Places($k,6,4,5); $k.I('addi',6,6,-1)       # a place left, for what the mean adds
         # Mean, from sums of x / 64 so that 128 sets fit.
-        $k.I('addi',10,0,0); $k.Imm(7,6); foreach($v in 20,21){ $k.R3('vxor',$v,$v,$v) }
-        $k.Loop(0,15,'mean'); foreach($q in 0,1){ $k.Load('vload',1+$q,10,128*$q); $k.R3('vasl-w',1+$q,1+$q,6); $k.R3('vasr-w-acc',20+$q,1+$q,7) }; $k.I('addi',10,10,256); $k.Op('endloop0')
+        $k.I('addi',10,0,0); $k.Imm(7,6); foreach($v in [int[]]@(20,21)){ $k.R3('vxor',$v,$v,$v) }
+        $k.Loop(0,15,'mean'); foreach($q in [int[]]@(0,1)){ $k.Load('vload',1+$q,10,128*$q); $k.R3('vasl-w',1+$q,1+$q,6); $k.R3('vasr-w-acc',20+$q,1+$q,7) }; $k.I('addi',10,10,256); $k.Op('endloop0')
         
         [PlainRowKernels]::Sum($k,20,20,19); $k.I('asl-i',4,15,6); $k.R2('conv-w2sf',4,4); $k.I('addi',21,4,0); [RowKernels]::Root($k,5,21,19); $k.R3('sfmpy',5,5,5); $k.R3('sfmpy',20,20,5); $k.Float(19,64.0); $k.R3('sfmpy',20,20,19)
         $k.R2('conv-sf2w-chop',20,20); $k.R2('vsplat',19,20); $k.I('addi',26,5,0)                                                                            # r26 = 1 / count
         # Differences, their squares
-        $k.I('addi',10,0,0); $k.I('addi',12,17,0); $k.Imm(7,3); foreach($v in 20,21){ $k.R3('vxor',$v,$v,$v) }
-        $k.Loop(0,15,'square'); foreach($q in 0,1){ $k.Load('vload',1+$q,10,128*$q); $k.R3('vasl-w',1+$q,1+$q,6); $k.R3('vsub-w',1+$q,1+$q,19) }; $k.R3('vshuffo-h',3,2,1); $k.Store('vstore',3,12,0); $k.R3('vasr-h',4,3,7); $k.R3('vmpy-acc-ww-h-h',20,4,4)
+        $k.I('addi',10,0,0); $k.I('addi',12,17,0); $k.Imm(7,3); foreach($v in [int[]]@(20,21)){ $k.R3('vxor',$v,$v,$v) }
+        $k.Loop(0,15,'square'); foreach($q in [int[]]@(0,1)){ $k.Load('vload',1+$q,10,128*$q); $k.R3('vasl-w',1+$q,1+$q,6); $k.R3('vsub-w',1+$q,1+$q,19) }; $k.R3('vshuffo-h',3,2,1); $k.Store('vstore',3,12,0); $k.R3('vasr-h',4,3,7); $k.R3('vmpy-acc-ww-h-h',20,4,4)
         $k.I('addi',10,10,256); $k.I('addi',12,12,128); $k.Op('endloop0')
         [PlainRowKernels]::Sum($k,20,20,19); $k.R3('sfmpy',20,20,26); $k.Load('load',4,2,24); $k.I('addi',5,6,108); $k.I('asl-i',5,5,23); $k.R3('sfmpy',4,4,5); $k.R3('sfmpy',4,4,5); $k.R3('sfadd',20,20,4)      # epsilon in the same steps: 2^(places - 19)
         $k.I('addi',18,20,0); [RowKernels]::Root($k,21,18,19); $k.R3('sfmpy',22,20,21)                                                                          # r21 = 1 / sigma, r22 = sigma, both of the halves over 8
@@ -55,22 +55,22 @@ class PlainRowKernels {
     static [hashtable[]] GeluBytes([string]$Name){
         $k=[StepList]::new($Name); $k.Enter(); $k.Load('load',15,2,0); $k.Load('load',16,2,4); $k.Load('load',17,2,8); $k.Load('load',19,2,16); $k.Load('load',19,19,0); $k.Load('load',4,2,20); $k.Load('load',4,4,0); $k.R3('sfmpy',19,19,4); $k.Load('load',4,2,24); $k.R3('sfmpy',19,19,4)
         # The largest value of the row says how many places are left: x in steps of 2^-(9 + r22), r22 from 0 to 4
-        $k.I('addi',10,0,0); $k.R3('vxor',0,0,0); $k.Loop(0,15,'peak'); foreach($q in 0,1){ $k.Load('vload',1+$q,10,128*$q) }; $k.R3('vmax-w',1,1,2); $k.R3('vmax-w',0,0,1); $k.I('addi',10,10,256); $k.Op('endloop0')
+        $k.I('addi',10,0,0); $k.R3('vxor',0,0,0); $k.Loop(0,15,'peak'); foreach($q in [int[]]@(0,1)){ $k.Load('vload',1+$q,10,128*$q) }; $k.R3('vmax-w',1,1,2); $k.R3('vmax-w',0,0,1); $k.I('addi',10,10,256); $k.Op('endloop0')
         [RowKernels]::Fold($k,'vmax-w',0,1,4); $k.Store('vstore',0,2,128); $k.Load('load',4,2,128); $k.Imm(5,1); $k.R3('max',4,4,5); $k.R2('conv-w2sf',4,4); $k.R3('sfmpy',4,4,19); $k.I('lsr-i',4,4,23); $k.Imm(22,132); $k.R3('sub',22,22,4)
         $k.Imm(4,0); $k.R3('max',22,22,4); $k.Imm(4,4); $k.R3('min',22,22,4)                                                                       # x stays below 2^(15 - 9 - r22)
         # x times value of 1 times 2^(9 + r22): the float as Q31 and places; what is cut is far past every use
         $k.I('addi',4,22,9); $k.I('asl-i',4,4,23); $k.R3('add',19,19,4); [RowKernels]::Factor($k,19,18,20,4)
         $k.Load('vload',28,2,384); $k.Load('vload',27,2,512); $k.R3('vxor',26,26,26); $k.R3('vxor',0,0,0); $k.Imm(9,8191); $k.R2('vsplat-h',31,9); $k.Imm(9,127); $k.R2('vsplat-h',29,9)
-        foreach($n in 0..3){ $k.Imm(4+$n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.I('addi',11,22,-2); $k.Imm(13,2); $k.I('addi',10,0,0); $k.I('addi',12,17,0); $k.I('lsr-i',21,15,1)
+        for([int]$n=0;$n -le 3;$n++){ $k.Imm(4+$n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.I('addi',11,22,-2); $k.Imm(13,2); $k.I('addi',10,0,0); $k.I('addi',12,17,0); $k.I('lsr-i',21,15,1)
         # |x| in 2,048 = 1 is the number shifted by r22 - 2 places down, or up; places both ways are held in r13 (down) and r23 (up). The hump, Q15, goes by 6 - r22 places down.
         $k.Imm(14,0); $k.R3('max',13,11,14); $k.R3('sub',23,14,11); $k.R3('max',23,23,14); $k.Imm(14,6); $k.R3('sub',11,14,22)
         $k.Imm(14,1); $k.R2('vsplat-h',25,14); $k.I('addi',14,11,-1); $k.R3('vasl-h',25,25,14)                                                                   # half a step
         $k.Loop(0,21,'two')
-        foreach($q in 0,1){ foreach($h in 0,1){ $k.Load('vload',12+$h,10,256*$q+128*$h); $k.R3('vasl-w',12+$h,12+$h,18); $k.Multiply(14+$h,12+$h,30); $k.R3('vasr-w',14+$h,14+$h,20) }
+        foreach($q in [int[]]@(0,1)){ foreach($h in [int[]]@(0,1)){ $k.Load('vload',12+$h,10,256*$q+128*$h); $k.R3('vasl-w',12+$h,12+$h,18); $k.Multiply(14+$h,12+$h,30); $k.R3('vasr-w',14+$h,14+$h,20) }
             $k.R3('vsat-h-w',1+$q,15,14); $k.R2('vabs-h-sat',5+$q,1+$q); $k.R3('vasr-h',5+$q,5+$q,13); $k.R3('vmin-h',5+$q,5+$q,31); $k.R3('vasl-h',5+$q,5+$q,23); $k.R3('vmin-h',5+$q,5+$q,31)
             $k.R3('vasr-h',7+$q,5+$q,8); $k.R3('vand',5+$q,5+$q,29); $k.R3('vasl-h',5+$q,5+$q,9) }
-        $k.R3('vshuffe-b',7,8,7); foreach($n in 0..3){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,16,7,28,4+$n); $k.Look($op,18,7,27,4+$n) }
-        foreach($q in 0,1){ $k.R3('vmpy-h-rnd-sat',5+$q,5+$q,18+$q); $k.R3('vadd-h-sat',5+$q,5+$q,16+$q); $k.R3('vadd-h-sat',5+$q,5+$q,25); $k.R3('vasr-h',5+$q,5+$q,11); $k.R3('vmax-h',1+$q,1+$q,26); $k.R3('vsub-h',1+$q,1+$q,5+$q); $k.Store('vstore',1+$q,12,128*$q); $k.R2('vabs-h-sat',1+$q,1+$q); $k.R3('vmax-h',0,0,1+$q) }
+        $k.R3('vshuffe-b',7,8,7); for([int]$n=0;$n -le 3;$n++){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,16,7,28,4+$n); $k.Look($op,18,7,27,4+$n) }
+        foreach($q in [int[]]@(0,1)){ $k.R3('vmpy-h-rnd-sat',5+$q,5+$q,18+$q); $k.R3('vadd-h-sat',5+$q,5+$q,16+$q); $k.R3('vadd-h-sat',5+$q,5+$q,25); $k.R3('vasr-h',5+$q,5+$q,11); $k.R3('vmax-h',1+$q,1+$q,26); $k.R3('vsub-h',1+$q,1+$q,5+$q); $k.Store('vstore',1+$q,12,128*$q); $k.R2('vabs-h-sat',1+$q,1+$q); $k.R3('vmax-h',0,0,1+$q) }
         $k.I('addi',10,10,512); $k.I('addi',12,12,256); $k.Op('endloop0')
         [RowKernels]::Fold($k,'vmax-h',0,1,2); $k.Store('vstore',0,2,128); $k.Load('load',4,2,128); $k.Imm(5,65535); $k.R3('and',4,4,5); [RowKernels]::ToByte($k,8,9,4,18,19)
         # factor = 2^(15 - 9 - r22) / g
@@ -86,13 +86,13 @@ class PlainRowKernels {
     # the second one's lower half, so each meets its own keys.
     # r0 = 2 n heads of 64 int32, r1 = 2 n heads of 128, r2 = n
     static [hashtable[]] SplitHeads([string]$Name){
-        $k=[StepList]::new($Name); $k.R3('vxor',4,4,4); $k.Loop(0,2,'pair'); foreach($q in 0..3){ $k.Load('vload',$q,0,128*$q) }; $k.I('addi',3,1,512)
-        foreach($q in 0,1){ $k.Store('vstore',$q,1,128*$q); $k.Store('vstore',4,1,256+128*$q); $k.Store('vstore',4,3,128*$q); $k.Store('vstore',2+$q,3,256+128*$q) }
+        $k=[StepList]::new($Name); $k.R3('vxor',4,4,4); $k.Loop(0,2,'pair'); for([int]$q=0;$q -le 3;$q++){ $k.Load('vload',$q,0,128*$q) }; $k.I('addi',3,1,512)
+        foreach($q in [int[]]@(0,1)){ $k.Store('vstore',$q,1,128*$q); $k.Store('vstore',4,1,256+128*$q); $k.Store('vstore',4,3,128*$q); $k.Store('vstore',2+$q,3,256+128*$q) }
         $k.I('addi',0,0,512); $k.I('addi',1,1,1024); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
     # The way back, after HeadSum: r0 = 2 n rows of 128 int32, r1 = 2 n heads of 64, r2 = n
     static [hashtable[]] JoinHeads([string]$Name){
-        $k=[StepList]::new($Name); $k.Loop(0,2,'pair'); $k.I('addi',3,0,768); foreach($q in 0,1){ $k.Load('vload',$q,0,128*$q); $k.Load('vload',2+$q,3,128*$q) }; foreach($q in 0..3){ $k.Store('vstore',$q,1,128*$q) }
+        $k=[StepList]::new($Name); $k.Loop(0,2,'pair'); $k.I('addi',3,0,768); foreach($q in [int[]]@(0,1)){ $k.Load('vload',$q,0,128*$q); $k.Load('vload',2+$q,3,128*$q) }; for([int]$q=0;$q -le 3;$q++){ $k.Store('vstore',$q,1,128*$q) }
         $k.I('addi',0,0,1024); $k.I('addi',1,1,512); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
 }

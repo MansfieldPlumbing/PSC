@@ -29,8 +29,8 @@ class PairKernels {
         $k.I('addi',10,0,0);$k.R3('add',11,10,1);$k.R3('add',12,11,1);$k.R3('add',13,12,1);$k.I('addi',14,2,0);$k.R3('add',15,2,3);$k.I('addi',16,14,2048);$k.I('addi',17,15,2048);$k.R3('add',0,13,1);$k.Loop(0,4,'vector')
         [Weave]$w=[Weave]::new();[int[]]$x=[int[]]::new(4)
         for([int]$r=0;$r -lt 4;$r++){$x[$r]=$w.R3('vxor',$w.R3('vadd-h',$w.Load((10+$r),0),30),31)}
-        foreach($op in 'e','o'){[int]$at=14+[int]($op -ceq 'o');[int]$one=$w.R3("vshuff$op-b",$x[1],$x[0]);[int]$two=$w.R3("vshuff$op-b",$x[3],$x[2]);$w.Store($w.R3('vshuffe-h',$two,$one),$at,0);$w.Store($w.R3('vshuffo-h',$two,$one),($at+2),0)}
-        $w.Into($k,[int[]](0..29));for([int]$r=10;$r -lt 14;$r++){$k.I('addi',$r,$r,128)};for([int]$r=14;$r -lt 18;$r++){$k.I('addi',$r,$r,4096)};$k.Op('endloop0');$k.I('addi',2,2,128);$k.Op('endloop1');$k.Leave()
+        foreach($op in [string[]]@('e','o')){[int]$at=14+[int]($op -ceq 'o');[int]$one=$w.R3("vshuff$op-b",$x[1],$x[0]);[int]$two=$w.R3("vshuff$op-b",$x[3],$x[2]);$w.Store($w.R3('vshuffe-h',$two,$one),$at,0);$w.Store($w.R3('vshuffo-h',$two,$one),($at+2),0)}
+        $w.Into($k,[VectorKernels]::Range(0,29));for([int]$r=10;$r -lt 14;$r++){$k.I('addi',$r,$r,128)};for([int]$r=14;$r -lt 18;$r++){$k.I('addi',$r,$r,4096)};$k.Op('endloop0');$k.I('addi',2,2,128);$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
     # Four rows of int32 that need no more than 24 bits to bytes, three planes. The same order of the inputs as Quads has for int16.
@@ -47,7 +47,7 @@ class PairKernels {
             [int[]]$x=$low;[string]$op='vshuffe-b';if($plane -eq 1){$op='vshuffo-b'};if($plane -eq 2){$x=$high}
             [int]$one=$w.R3($op,$x[1],$x[0]);[int]$two=$w.R3($op,$x[3],$x[2]);$w.Store($w.R3('vshuffe-h',$two,$one),(14+$plane),0);$w.Store($w.R3('vshuffo-h',$two,$one),(17+$plane),0)
         }
-        $w.Into($k,[int[]](0..30));for([int]$r=10;$r -lt 14;$r++){$k.I('addi',$r,$r,256)};for([int]$r=14;$r -lt 20;$r++){$k.I('addi',$r,$r,4096)};$k.Op('endloop0');$k.I('addi',2,2,128);$k.Op('endloop1');$k.Leave()
+        $w.Into($k,[VectorKernels]::Range(0,30));for([int]$r=10;$r -lt 14;$r++){$k.I('addi',$r,$r,256)};for([int]$r=14;$r -lt 20;$r++){$k.I('addi',$r,$r,4096)};$k.Op('endloop0');$k.I('addi',2,2,128);$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
     static [int] Deal([Weave]$w,[int]$a){[int]$d=$w.New();$w.Add(@{Op='vdeal-h';d=$d;s=$a},$d,[int[]]@($a));return $d}
@@ -66,12 +66,12 @@ class PairKernels {
             for([int]$n=0;$n -lt 16;$n++){$k.Store('vstore',$at[$n],13,0);$k.R3('add',13,13,10)}
         }
         $k.I('addi',12,8,0);$k.R3('add',13,8,16);$k.R3('add',17,9,18);$k.Imm(11,4);$k.Loop(0,11,'join')
-        for([int]$n=0;$n -lt 4;$n++){$k.Load('vload',0,12,0);$k.Load('vload',1,13,0);$k.Shuffle((2+2*$n),1,0,7);foreach($r in 12,13){$k.R3('add',$r,$r,10)}}
+        for([int]$n=0;$n -lt 4;$n++){$k.Load('vload',0,12,0);$k.Load('vload',1,13,0);$k.Shuffle((2+2*$n),1,0,7);foreach($r in [int[]]@(12,13)){$k.R3('add',$r,$r,10)}}
         # words 4 j to 4 j + 3 of the 32 stand in v2, v4, v6, v8, and those 16 further in v3, v5, v7, v9
-        for([int]$part=0;$part -lt 2;$part++){foreach($op in 'e','o'){
+        for([int]$part=0;$part -lt 2;$part++){foreach($op in [string[]]@('e','o')){
             $k.R3("vshuff$op-b",10,(4+$part),(2+$part));$k.R3("vshuff$op-b",11,(8+$part),(6+$part));$k.R3('vshuffe-h',12,11,10);$k.R3('vshuffo-h',13,11,10);[int]$to=9;if($op -ceq 'o'){$to=17}
             $k.Store('vstore',12,$to,(512*$part));$k.I('addi',14,$to,2048);$k.Store('vstore',13,14,(512*$part))}}
-        foreach($r in 9,17){$k.I('addi',$r,$r,128)};$k.Op('endloop0')
+        foreach($r in [int[]]@(9,17)){$k.I('addi',$r,$r,128)};$k.Op('endloop0')
         $k.I('addi',9,9,3584);$k.I('addi',8,8,128);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
     # Four rows of int32 in one unit, each times a number of its row, to int16 and into panels where a row is an input and its numbers are outputs.
@@ -106,11 +106,12 @@ class PairKernels {
     static [hashtable[]] Product([string]$Name,[int[]]$From,[int[]]$By,[int]$ActPlane,[int]$WeightPlane){return [PairKernels]::Product($Name,$From,$By,$ActPlane,$WeightPlane,$false)}
     static [hashtable[]] Product([string]$Name,[int[]]$From,[int[]]$By,[int]$ActPlane,[int]$WeightPlane,[bool]$Long){
         [StepList]$k=[StepList]::new($Name);$k.Imm(9,0xFFF);$k.Imm(10,0x7FF);$k.Imm(11,0);[int]$plane=0
-        [object[]]$sums=@(@(0,0),@(@(1,0),@(0,1)),@(1,1));if($Long){$sums=@(@(0,0),@(@(1,0),@(0,1)),@(@(1,1),@(2,0)),@(2,1))}
+        # the products of a sum, byte of the row and byte of the column by turns
+        [int[][]]$sums=[int[][]]@([int[]]@(0,0),[int[]]@(1,0,0,1),[int[]]@(1,1));if($Long){$sums=[int[][]]@([int[]]@(0,0),[int[]]@(1,0,0,1),[int[]]@(1,1,2,0),[int[]]@(2,1))}
         foreach($sum in $sums){
-            [object[]]$products=$sum;if($sum[0] -isnot [array]){$products=,$sum};$k.Op('mxclracc')
-            foreach($one in $products){
-                [PairKernels]::Far($k,4,0,$one[0]*$ActPlane);[PairKernels]::Far($k,5,1,$one[1]*$WeightPlane)
+            $k.Op('mxclracc')
+            for([int]$one=0;$one -lt $sum.Length;$one+=2){
+                [PairKernels]::Far($k,4,0,$sum[$one]*$ActPlane);[PairKernels]::Far($k,5,1,$sum[$one+1]*$WeightPlane)
                 for([int]$at=0;$at -lt $From.Length;$at+=3){
                     [int]$count=[Math]::Min(3,$From.Length-$at)
                     for([int]$n=0;$n -lt $count;$n++){[PairKernels]::Far($k,@(8,6,14)[$n],4,$From[$at+$n]);[PairKernels]::Far($k,@(12,7,15)[$n],5,$By[$at+$n])}
@@ -151,7 +152,7 @@ class PairKernels {
             }
         }
         for([int]$n=0;$n -lt 8;$n++){$k.I('addi',(20+$n),16,2048*$n)}
-        $w.Into($k,[int[]](0..30));for([int]$r=12;$r -lt 16;$r++){$k.I('addi',$r,$r,128)};$k.I('addi',16,16,16384);if($Long){$k.I('addi',18,18,2048)};$k.R3('add',17,17,6);$k.Op('endloop0');$k.I('addi',0,0,128);$k.Op('endloop1');$k.Leave()
+        $w.Into($k,[VectorKernels]::Range(0,30));for([int]$r=12;$r -lt 16;$r++){$k.I('addi',$r,$r,128)};$k.I('addi',16,16,16384);if($Long){$k.I('addi',18,18,2048)};$k.R3('add',17,17,6);$k.Op('endloop0');$k.I('addi',0,0,128);$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
 }
