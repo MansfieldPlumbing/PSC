@@ -27,7 +27,9 @@ class StepProgram {
     [void] System([int]$n) { $this.K.Steps.Add(@{ Op = 'trap0'; i = $n }) }
     [void] Import([string]$n) { $this.K.Steps.Add(@{ Op = 'got-call'; Import = $n; d = 14 }) }
     [void] Tell() { $this.K.Op('syncht') }
-    [void] Breathe() { if ($this.Emulate) { $this.Imm(6, 124); $this.System(1) } else { $this.K.Steps.Add(@{ Op = 'pause'; i = 8 }) } }
+    # how long a thread that waits stands still between two looks, in cycles, up to 255: a look takes some 15 packets, and their places are then missing for the threads that work
+    [int] $Pause = 8
+    [void] Breathe() { if ($this.Emulate) { $this.Imm(6, 124); $this.System(1) } else { $this.K.Steps.Add(@{ Op = 'pause'; i = $this.Pause }) } }
     # What the matrix unit reads or writes at once: $many places from $at in fast memory on, $apart bytes from one to the next, $reach bytes each. A tile off a multiple of 2,048, or a read that goes over a page of 4 MiB, faults on the phone
     # and nowhere else (the recurrence's first run there, 2027-01-02), so a program says its places and isn't built with a wrong one.
     [void] Matrix([string]$what, [long]$at_, [long]$apart_, [int]$many, [long]$reach) {
