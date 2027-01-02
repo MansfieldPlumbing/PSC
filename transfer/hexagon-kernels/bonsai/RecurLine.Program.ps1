@@ -286,7 +286,7 @@ class RecurLineProgram : LineProgram {
         if ($what -eq 1 -or $this.InPlace) { $this.Get(2, 23, [int]$this.Words.Input); $this.Put(2, 2, $this.Groups * [TablesCall]::XBytes + 128 + [TablesCall]::KeptBytes) } else { $this.Put(2, 23, $this.ValuesAt + 6 * $this.Groups * [RecurCall]::HeadBytes) }; $this.Sum(1, 1, 2); $this.Put(0, 24, [RecurCall]::Tables)
         if ($what -ne 1) { $this.Mov(2, 0); $this.Mov(0, 1); $this.Mov(1, 2) }
         if ($this.Emulate) { $this.Imm(2, $long / 128); $this.Call('rc_copy'); return }
-        $this.Get(7, 22, [RecurCall]::Carries - [RecurCall]::Cached - 64); $this.K.R3('sub', 4, 7, 23); $this.Mov(4, 4, -[int]$this.Words.Hands); $this.Left(4, 4, 7); $this.Put(5, 23, $this.CachedAt + [RecurCall]::Carries - [RecurCall]::Cached + 64 * $what); $this.Sum(4, 4, 5)
+        $this.Put(5, 22, [RecurCall]::Carries - [RecurCall]::Cached - 64); $this.Get(7, 5, 0); $this.K.R3('sub', 4, 7, 23); $this.Mov(4, 4, -[int]$this.Words.Hands); $this.Left(4, 4, 7); $this.Put(5, 23, $this.CachedAt + [RecurCall]::Carries - [RecurCall]::Cached + 64 * $what); $this.Sum(4, 4, 5)
         $this.Get(5, 7, 84); $this.And(5, 5, 1); $this.Left(5, 5, 8); $this.Sum(4, 4, 5); $this.Imm(3, $long); $this.Call('rc_send')
     }
     # a value head's part of its own numbers: keeps and rates, R, its rows, and what the keys and queries are times P and R
@@ -333,7 +333,7 @@ class RecurLineProgram : LineProgram {
             $this.Tell(); $this.Imm(1, 1); $this.Put(2, 26, [int]$this.Counters.Faded); $this.Keep(1, 2, 0); $this.K.Op('dealloc-return'); $this.Close()
         # a key head and its three value heads, all rows. r0 = the block less 1, r1 = its rows. r16 value head, r17 rows, r24 room, r25 64 rows, r27 key head
         $this.Open('rc_head', 'Group'); $this.K.Enter(); $this.Mov(27, 0); $this.Mov(17, 1); $this.HandRoom(24, 20)
-            $this.Mov(7, 22); $this.Left(22, 20, 14); $this.Put(1, 23, $this.CachedAt); $this.Sum(22, 22, 1); if (!$this.Emulate) { $this.Keep(7, 22, [RecurCall]::Carries - [RecurCall]::Cached - 64); $this.Get(5, 7, 84); $this.Mov(5, 5, 1); $this.Keep(5, 7, 84) }; $this.Lap(11); if ($this.Laps) { $this.Keep(13, 14, 44) } # the time before a head counts for nothing
+            $this.Mov(7, 22); $this.Left(22, 20, 14); $this.Put(1, 23, $this.CachedAt); $this.Sum(22, 22, 1); if (!$this.Emulate) { $this.Put(5, 22, [RecurCall]::Carries - [RecurCall]::Cached - 64); $this.Keep(7, 5, 0); $this.Get(5, 7, 84); $this.Mov(5, 5, 1); $this.Keep(5, 7, 84) }; $this.Lap(11); if ($this.Laps) { $this.Keep(13, 14, 44) } # the time before a head counts for nothing
             foreach ($twin in [int[]]@(0, 1)) { $this.Put(0, 24, [RecurCall]::One + [RecurCall]::Twin * $twin); $this.Imm(1, 0x3C003C00); $this.Put(2, 21, [TablesCall]::Recur); $this.Call('rc_diagonal') }
             $this.IfMoreThan(27, $this.Slots - 1, 'rc_used'); $this.Goto('rc_new'); $this.Label('rc_used'); $this.Carry(0); $this.Label('rc_new'); $this.Carry(1)
             $this.Imm(25, 0); $this.Label('rc_rows')
