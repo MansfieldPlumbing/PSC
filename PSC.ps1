@@ -17365,6 +17365,67 @@ class JsonCursor {
 # Safetensors: the length of a header in eight bytes, the header in JSON, and then the numbers with nothing between them
 # and nothing left over. Whatever breaks that is refused, so no byte of a file goes unexplained.
 class Safetensors {
+    # Write a file from named tensor byte ranges. Sources and destination remain owned by the caller.
+    static [void] Write([IO.Stream]$Into,[Tensor[]]$Tensors){[Safetensors]::Write($Into,$Tensors,[ModelEntry[]]::new(0))}
+    static [void] Write([IO.Stream]$Into,[Tensor[]]$Tensors,[ModelEntry[]]$Metadata){
+        if($null -eq $Into -or !$Into.CanWrite -or $null -eq $Tensors -or $null -eq $Metadata){throw [ArgumentException]::new('A writable stream, tensors and metadata are required')}
+        [Collections.Generic.HashSet[string]]$names=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        [Text.StringBuilder]$head=[Text.StringBuilder]::new();$null=$head.Append('{')
+        [bool]$comma=$false
+        if($Metadata.Length -gt 0){
+            $null=$head.Append('"__metadata__":{');[Collections.Generic.HashSet[string]]$keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            for([int]$i=0;$i -lt $Metadata.Length;$i++){
+                [ModelEntry]$entry=$Metadata[$i]
+                if($null -eq $entry -or $null -eq $entry.Name -or !$keys.Add($entry.Name)){throw [ArgumentException]::new('A metadata name is missing or repeated')}
+                if($i -gt 0){$null=$head.Append(',')}
+                [Safetensors]::Quote($head,$entry.Name);$null=$head.Append(':');[Safetensors]::Quote($head,$entry.Text())
+            }
+            $null=$head.Append('}');$comma=$true
+        }
+        [long]$at=0
+        for([int]$i=0;$i -lt $Tensors.Length;$i++){
+            [Tensor]$t=$Tensors[$i]
+            if($null -eq $t -or $null -eq $t.Name -or $t.Name -ceq '__metadata__' -or !$names.Add($t.Name)){throw [ArgumentException]::new('A tensor name is missing, reserved or repeated')}
+            if($null -eq $t.Element -or $null -eq $t.Dimensions -or $null -eq $t.Source){throw [ArgumentException]::new('A tensor needs an element, shape and source')}
+            [TensorElement]$element=[TensorElement]::Of($t.Element.Name)
+            if($element.Block -ne 1 -or $element.Bits -le 0 -or $element.Bits -ne $t.Element.Bits -or $element.Block -ne $t.Element.Block){throw [NotSupportedException]::new('A safetensors element must have a known fixed size: '+$t.Element.Name)}
+            [long]$count=$t.Count()
+            if($count -gt [Math]::DivRem([long]::MaxValue,[long]$element.Bits).Item1 -or (($count -band 7)*$element.Bits -band 7) -ne 0){throw [ArgumentException]::new('A tensor size overflows or ends inside a byte: '+$t.Name)}
+            [long]$size=($count*$element.Bits) -shr 3
+            if($t.Length -ne $size -or $t.Start -lt 0 -or $t.Start -gt $t.Source.Length-$size -or $at -gt [long]::MaxValue-$size){throw [ArgumentException]::new('A tensor byte range has the wrong size: '+$t.Name)}
+            if($comma){$null=$head.Append(',')};$comma=$true
+            [Safetensors]::Quote($head,$t.Name);$null=$head.Append(':{"dtype":');[Safetensors]::Quote($head,$element.Name)
+            $null=$head.Append(',"shape":[')
+            for([int]$j=0;$j -lt $t.Dimensions.Length;$j++){if($j -gt 0){$null=$head.Append(',')};$null=$head.Append([ByteSource]::Figure($t.Dimensions[$j]))}
+            $null=$head.Append('],"data_offsets":[').Append([ByteSource]::Figure($at)).Append(',').Append([ByteSource]::Figure($at+$size)).Append(']}');$at+=$size
+            if($head.Length -gt 99999990){throw [ArgumentException]::new('The safetensors header is too large')}
+        }
+        $null=$head.Append('}')
+        while(($head.Length -band 7) -ne 0){$null=$head.Append(' ')}
+        if($head.Length -gt 100000000){throw [ArgumentException]::new('The safetensors header is too large')}
+        [byte[]]$header=[Text.Encoding]::UTF8.GetBytes($head.ToString());[byte[]]$prefix=[byte[]]::new(8)
+        for([int]$i=0;$i -lt 8;$i++){$prefix[$i]=[byte](([long]$header.Length -shr (8*$i)) -band 255)}
+        $Into.Write($prefix,0,8);$Into.Write($header,0,$header.Length)
+        for([int]$i=0;$i -lt $Tensors.Length;$i++){
+            [Tensor]$t=$Tensors[$i];[long]$copied=0
+            while($copied -lt $t.Length){
+                [int]$n=[int][Math]::Min(1048576L,$t.Length-$copied);[byte[]]$part=$t.Bytes($copied,$n)
+                $Into.Write($part,0,$part.Length);$copied+=$n
+            }
+        }
+    }
+    # JSON strings use ASCII escapes so header padding is measured in bytes, including for Unicode names.
+    hidden static [void] Quote([Text.StringBuilder]$Into,[string]$Value){
+        if($null -eq $Value){throw [ArgumentException]::new('A JSON string is missing')}
+        [Text.UTF8Encoding]$utf=[Text.UTF8Encoding]::new($false,$true);$null=$utf.GetByteCount($Value)
+        $null=$Into.Append('"')
+        for([int]$i=0;$i -lt $Value.Length;$i++){
+            [int]$c=[int]$Value[$i]
+            if($c -ge 32 -and $c -le 126 -and $c -ne 34 -and $c -ne 92){$null=$Into.Append([char]$c)}
+            else{$null=$Into.Append('\u').Append($c.ToString('x4',[Globalization.CultureInfo]::InvariantCulture))}
+        }
+        $null=$Into.Append('"')
+    }
     static [TensorModel] Open([string]$Path){
         [ByteSource]$file=[ByteSource]::Open($Path)
         try{return [Safetensors]::Read($file)}catch{[ByteSource]::Close($file);throw}
