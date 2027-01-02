@@ -72,9 +72,20 @@ class RecurrentCheck {
         }
         [StepProgram]$program = $this.Program(); [int]$output_ = [int]$this.Output; [int]$kept = $output_; if ($this.Part -ceq 'out') { $kept = 8192 + $this.Groups * $x }
         # the float steps that QEMU doesn't know get a routine in their place
-        foreach ($part_ in $program.Parts) { if ([string]$part_.Mode -ceq 'Lanes') { [hashtable[]]$own = [hashtable[]]$part_.Steps; $own = [FloatStand]::Lower($own); $part_.Steps = $own; $part_.Mode = 'Group' } }
+        foreach ($part_ in $program.Parts) {
+            [string]$mode = [string]$part_.Mode; [string]$name = [string]$part_.Name; [hashtable[]]$own = [hashtable[]]$part_.Steps
+            if ($name.EndsWith('row_tiles')) { [hashtable[]]$apart = $this.Spread($own); $part_.Steps = $apart } elseif ($mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
+        }
         [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); $this.All = $runner.Run($program, $this.In, $this.Given, $output_, $kept, $this.Given.Length); [int]$done = $this.Word(44); [int]$right = 1; if ($this.Stall) { $right = 2 }
         if ($done -ne $right) { throw "${library}: done says $done and not $right, wait $($this.Word(176)), stage $($this.Word(48))." }; $this.Said.Add("$library, layer $($this.Number): $([int]$runner.Took) s in QEMU, $($runner.CodeBytes) bytes of program"); if ($this.Stall) { $this.Said.Add("the copies stopped, wait $($this.Word(176)) gave up, and all threads left") }
+    }
+    # RowTiles' loop stands in packets, in which float steps can't be taken apart. ../RowTiles.Trial.ps1 puts its steps one after the other and needs a room of 2,048 bytes for that: here one for each thread, behind the first thread's stack.
+    # r19 is a hand's room, 4,096 bytes from the one before, and the kernel leaves r22 and r23 alone
+    [hashtable[]] Spread([hashtable[]]$steps) {
+        [StepList]$k = [StepList]::new('spread'); [bool]$begun = $false; [long]$low = 0; foreach ($one in [FloatStand]::Lower([TrialRig]::Apart($steps))) {
+            if (!$begun -and [string]$one.Op -ceq 'vload') { $begun = $true; $k.R3('sub', 22, 19, 23); $k.Imm(27, [TablesCall]::Stacks(7)); $k.R3('sub', 22, 22, 27); $k.I('lsr-i', 22, 22, 1); $k.Imm(27, (($this.Output + 127) -band -128) + 81920); $k.R3('add', 22, 22, 27); $k.R3('add', 22, 22, 23) }
+            [string]$op = [string]$one.Op; if ($op -ceq 'lo' -and [int]$one.x -eq 27) { $low = [long]$one.i } elseif ($op -ceq 'hi' -and [int]$one.x -eq 27) { $k.I('addi', 27, 22, [int](65536 * [long]$one.i + $low - [TrialRig]::Room)) } else { $k.Steps.Add($one) }
+        }; return $k.Steps.ToArray()
     }
     # relative RMS of what the call made against exact arithmetic on the reference's numbers, all its rows. Limits, set before the first program ran: 1 %, and for what a whole layer adds 3 %
     [void] Near() {
