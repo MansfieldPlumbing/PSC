@@ -150,48 +150,42 @@ class RecurrenceKernels {
     }
     # ---- what the reads and the solve take of K K' and Q K', three tiles each
     # r0 = K K'   r1 = Q K'   r2 = R   r3 = R o Q K', three tiles   r5 = Record's 1,152
-    # r4 = -C in 1/32,768, whole numbers, two vectors for rows t and t + 1: columns 0 to 31 of row t, of row t + 1, then columns 32 to 63 of both. What stands on the diagonal and above it does not matter.
+    # r6 = -(R o K K') of rows 32 to 63 by columns 0 to 31, a tile of halves: what the first 32 rows' deltas take from the others' errors
+    # r4 = -C in 1/32,768, whole numbers, of the two triangles of 32 rows, two vectors for rows t and t + 1 of both: the first triangle's row t, its row t + 1, then the second's. What stands on the diagonal and above it does not matter.
     static [hashtable[]] Mix([string]$Name){
-        [StepList]$k=[StepList]::new($Name);$k.Enter();for([int]$n=0;$n -lt 4;$n++){$k.I('addi',(8+$n),$n,0)};$k.I('addi',12,4,0);$k.I('addi',16,4,4096);$k.I('addi',17,4,(4096+128))
+        [StepList]$k=[StepList]::new($Name);$k.Enter();for([int]$n=0;$n -lt 4;$n++){$k.I('addi',(8+$n),$n,0)};$k.I('addi',12,4,0);$k.I('addi',16,6,0);$k.I('addi',17,4,128);$k.Imm(14,0x80008000L);$k.R2('vsplat',30,14)
         for([int]$tile=0;$tile -lt 3;$tile++){
             $k.Load('vload',31,5,128*[int]($tile -eq 2));if($tile){$k.I('addi',12,(15+$tile),0)};$k.Imm(14,4);$k.Loop(0,14,"rows$tile");[Weave]$w=[Weave]::WithLanes()
             for([int]$j=0;$j -lt 4;$j++){
-                [int]$r=$w.Load(10,128*$j);$w.Store([RecurrenceKernels]::Times($w,$w.Load(9,128*$j),$r),11,128*$j);[int]$c=[RecurrenceKernels]::Times($w,[RecurrenceKernels]::Times($w,$w.Load(8,128*$j),$r),31)
+                [int]$r=$w.Load(10,128*$j);$w.Store([RecurrenceKernels]::Times($w,$w.Load(9,128*$j),$r),11,128*$j);[int]$c=[RecurrenceKernels]::Times($w,$w.Load(8,128*$j),$r);if($tile -eq 1){$w.Store($w.R3('vxor',$c,30),12,128*$j);continue};$c=[RecurrenceKernels]::Times($w,$c,31)
                 $w.Store([RecurrenceKernels]::One($w,'vdeal-h',[RecurrenceKernels]::One($w,'vcvt-h-hf',$c)),12,(256*$j))
             }
-            $w.Into($k,[RecurrenceKernels]::Up(0,30));for([int]$n=8;$n -lt 12;$n++){$k.I('addi',$n,$n,512)};$k.I('addi',12,12,1024);$k.Op('endloop0')
+            $w.Into($k,[RecurrenceKernels]::Up(0,29));for([int]$n=8;$n -lt 12;$n++){$k.I('addi',$n,$n,512)};$k.I('addi',12,12,($tile -eq 1 ? 512 : 1024));$k.Op('endloop0')
         }
         $k.Leave();return $k.Steps.ToArray()
     }
-    # ---- Y = (1 + C)^-1, three tiles of whole numbers in 1/32,768, a 1 as 32,767; sums in 2^-30
-    # r0 = Mix's -C   r1 = Y   r2 = Constants
+    # ---- Y = (1 + C)^-1 of each triangle of 32 rows by itself, two tiles of whole numbers in 1/32,768, a 1 as 32,767; sums in 2^-30. Both at once: their steps are the same and neither needs the other, and what stands between
+    # them goes by the matrix unit, in the errors of the later rows
+    # r0 = Mix's -C   r1 = Y, the second tile 4,096 bytes behind the first   r2 = Constants
     static [hashtable[]] Solve([string]$Name){
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Imm(3,15);$k.Imm(4,0x7FFF7FFF);$k.R2('vsplat',30,4);$k.Imm(4,0x7FFF);$k.R2('vsplat',29,4);$k.R3('vxor',31,31,31)
-        # r8 the two rows' -C, r16 where their own columns stand in it, r9 what is solved, r17 where the next goes, r18 masks, r20 pairs of rows above
-        $k.I('addi',8,0,0);$k.I('addi',16,0,0);$k.I('addi',17,1,0);$k.I('addi',18,2,0);$k.I('addi',20,0,0);$k.Imm(20,0)
-        for([int]$part=0;$part -lt 2;$part++){
-            $k.Imm(21,16);if($part){$k.I('addi',16,8,128);$k.I('addi',19,1,4096);$k.I('addi',18,2,0)};$k.Label("rows$part")
-            for([int]$v=0;$v -lt 2+2*$part;$v++){$k.R3('vxor',$v,$v,$v)}
-            if(!$part){$k.Imm(14,0);$k.R3('eq',0,20,14);$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_none$part"});$k.I('addi',14,20,0)}else{$k.Imm(14,16)}
-            $k.I('addi',9,1,0);$k.I('addi',11,8,0);$k.Loop(0,14,"above$part");$k.Load('vload',4,9,0);$k.Load('load',5,11,0);$k.Load('load',6,11,64);$k.I('addi',9,9,128);$k.I('addi',11,11,4);$k.R3('vdmpy-acc-w-h-r-sat',0,4,5);$k.R3('vdmpy-acc-w-h-r-sat',1,4,6);$k.Op('endloop0')
-            if($part){
-                $k.Imm(14,16);$k.R3('eq',0,20,14);$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_none$part"});$k.I('addi',14,20,-16);$k.I('addi',10,1,4096);$k.I('addi',11,8,128);$k.Loop(0,14,'beside')
-                $k.Load('vload',4,9,0);$k.Load('vload',5,10,0);$k.Load('load',5,11,0);$k.Load('load',6,11,64);$k.I('addi',9,9,128);$k.I('addi',10,10,128);$k.I('addi',11,11,4)
-                $k.R3('vdmpy-acc-w-h-r-sat',0,4,5);$k.R3('vdmpy-acc-w-h-r-sat',1,4,6);$k.R3('vdmpy-acc-w-h-r-sat',2,5,5);$k.R3('vdmpy-acc-w-h-r-sat',3,5,6);$k.Op('endloop0')
-            }
-            $k.Label("none$part");$k.Load('load',6,16,64);$k.Load('vload',6,18,0);$k.R3('vand',7,6,29);$k.R3('vand',6,6,30)
-            for([int]$n=0;$n -le $part;$n++){$k.Look('vasr-h-ww-rnd-sat',8,31,(2*$n),3);if($n -eq $part){$k.R3('vor',8,8,7)};$k.R3('vdmpy-acc-w-h-r-sat',(2*$n+1),8,6)}
-            for([int]$n=0;$n -le $part;$n++){$k.Look('vasr-h-ww-rnd-sat',9,(2*$n+1),(2*$n),3);if($n -eq $part){$k.R3('vor',9,9,6)};[int]$to=17;if($n){$to=19};$k.Store('vstore',9,$to,0)}
-            $k.I('addi',8,8,256);$k.I('addi',16,16,260);$k.I('addi',17,17,128);$k.I('addi',19,19,128);$k.I('addi',18,18,128);$k.I('addi',20,20,1);$k.Until(21,"rows$part")
-        }
+        # r8 the two rows' -C, r16 where their own columns stand in it, r17 and r19 where the next go, r18 masks, r20 pairs of rows above
+        $k.I('addi',8,0,0);$k.I('addi',16,0,0);$k.I('addi',17,1,0);$k.I('addi',19,1,4096);$k.I('addi',18,2,0);$k.Imm(20,0);$k.Imm(21,16);$k.Label('rows')
+        for([int]$v=0;$v -lt 4;$v++){$k.R3('vxor',$v,$v,$v)};$k.Imm(14,0);$k.R3('eq',0,20,14);$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_none"});$k.I('addi',14,20,0);$k.I('addi',9,1,0);$k.I('addi',10,1,4096);$k.I('addi',11,8,0);$k.Loop(0,14,'above')
+        $k.Load('vload',4,9,0);$k.Load('load',5,11,0);$k.Load('vload',5,10,0);$k.Load('load',6,11,64);$k.Load('load',7,11,128);$k.Load('load',12,11,192);$k.I('addi',9,9,128);$k.I('addi',10,10,128);$k.I('addi',11,11,4)
+        $k.R3('vdmpy-acc-w-h-r-sat',0,4,5);$k.R3('vdmpy-acc-w-h-r-sat',1,4,6);$k.R3('vdmpy-acc-w-h-r-sat',2,5,7);$k.R3('vdmpy-acc-w-h-r-sat',3,5,12);$k.Op('endloop0')
+        $k.Label('none');$k.Load('load',6,16,64);$k.Load('load',7,16,192);$k.Load('vload',6,18,0);$k.R3('vand',7,6,29);$k.R3('vand',6,6,30)
+        foreach($n in [int[]](0,1)){$k.Look('vasr-h-ww-rnd-sat',(8+$n),31,(2*$n),3)};foreach($n in [int[]](0,1)){$k.R3('vor',(8+$n),(8+$n),7)};foreach($n in [int[]](0,1)){$k.R3('vdmpy-acc-w-h-r-sat',(2*$n+1),(8+$n),(6+$n))}
+        foreach($n in [int[]](0,1)){$k.Look('vasr-h-ww-rnd-sat',(10+$n),(2*$n+1),(2*$n),3)};foreach($n in [int[]](0,1)){$k.R3('vor',(10+$n),(10+$n),6)};$k.Store('vstore',10,17,0);$k.Store('vstore',11,19,0)
+        $k.I('addi',8,8,256);$k.I('addi',16,16,260);$k.I('addi',17,17,128);$k.I('addi',19,19,128);$k.I('addi',18,18,128);$k.I('addi',20,20,1);$k.Until(21,'rows')
         $k.Leave();return $k.Steps.ToArray()
     }
-    # ---- each row's rate times Y, three tiles of halves
+    # ---- each row's rate times Y, two tiles of halves, the second 4,096 bytes behind the first
     # r0 = Y   r1 = tiles   r2 = Record's 1,024
     static [hashtable[]] Weigh([string]$Name){
-        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',8,0,0);$k.I('addi',9,1,0);$k.I('addi',10,2,0);$k.Imm(4,0x10001000);$k.R2('vsplat',27,4);$k.Imm(14,3);$k.Loop(1,14,'tile');$k.Imm(14,4);$k.Loop(0,14,'rows');for([int]$j=0;$j -lt 4;$j++){$k.Load('load',(22+$j),10,4*$j);$k.R2('vsplat',(28+$j),(22+$j))}
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',8,0,0);$k.I('addi',9,1,0);$k.I('addi',10,2,0);$k.Imm(4,0x10001000);$k.R2('vsplat',27,4);$k.Imm(14,2);$k.Loop(1,14,'tile');$k.Imm(14,4);$k.Loop(0,14,'rows');for([int]$j=0;$j -lt 4;$j++){$k.Load('load',(22+$j),10,4*$j);$k.R2('vsplat',(28+$j),(22+$j))}
         [Weave]$w=[Weave]::WithLanes();for([int]$j=0;$j -lt 4;$j++){$w.Store([RecurrenceKernels]::Times($w,[RecurrenceKernels]::Times($w,[RecurrenceKernels]::One($w,'vcvt-hf-h',$w.Load(8,128*$j)),(28+$j)),27),9,128*$j)};$w.Into($k,[RecurrenceKernels]::Up(0,26))
-        $k.I('addi',8,8,512);$k.I('addi',9,9,512);$k.I('addi',10,10,16);$k.Op('endloop0');$k.I('addi',10,2,64);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
+        $k.I('addi',8,8,512);$k.I('addi',9,9,512);$k.I('addi',10,10,16);$k.Op('endloop0');$k.I('addi',8,8,2048);$k.I('addi',9,9,2048);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
     # ---- turned keys, each column by the last row of R: what the table's own job takes of them
     # r0 = Turn's tiles of 128 rows by 64 columns   r1 = the same, written   r2 = R   r4, r5 = bytes from a tile to the one with the next 32 columns, and to the one with the next 32 rows
