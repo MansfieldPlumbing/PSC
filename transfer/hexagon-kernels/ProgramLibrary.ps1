@@ -2,7 +2,7 @@
 class ProgramLibrary {
     # $weightByte: how the unit takes the weights, 0xE2 as 2 bits, 0xF1 as bytes with a sign and a size
     static [PhoneLibrary] Make([StepProgram]$program, [string]$name, [long]$inputBytes, [long]$weightBytes, [long]$outputBytes, [long]$vtcmBytes, [int]$weightByte) {
-        [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [hashtable[]]$job = $program.K.Steps.ToArray(); [hashtable[]]$front = [PhoneWrapper]::Front($catalog, $job, $inputBytes, $weightBytes, 4096L, $outputBytes, $vtcmBytes)
+        [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [hashtable[]]$job = $program.K.Steps.ToArray(); [hashtable[]]$front = [PhoneWrapper]::Front($catalog, $job, $inputBytes, $weightBytes, 4096L, $outputBytes, $vtcmBytes); if ($program.Highest) { [PhoneWrapper]::Highest($front) }
         # as PSC's own kernel test packs them
         [Collections.Generic.List[HexagonStep]]$tail = [Collections.Generic.List[HexagonStep]]::new()
         foreach ($part in $program.Parts) {
