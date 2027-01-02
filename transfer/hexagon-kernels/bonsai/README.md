@@ -6,13 +6,14 @@ Typed programs for a phone's Hexagon V73: one call of a library does a whole hal
 - **[AttentionLine.Program.ps1](AttentionLine.Program.ps1)**: the attention half of the same 16 layers as one line of work, 128 rows (`AttentionLine`, `AttentionLineProgram`).
 - **[FeedLine.Program.ps1](FeedLine.Program.ps1)**: the feed-forward half of any of the 64 layers as one line of work, 64 or 128 rows, with 32 or 64 outputs a pass (`LineCall`, `FeedLineProgram`; sizes in [FeedCall.ps1](FeedCall.ps1)).
 - **[FeedSlices.Program.ps1](FeedSlices.Program.ps1)**: the same half for 256 rows. x stays in main memory as 80 strips of 64 columns, and only eight of them are in fast memory at a time (`FeedSlices`, `FeedSlicesProgram`).
+- **[AttentionLayer.Program.ps1](AttentionLayer.Program.ps1)**: a whole full-attention layer in one call, 128 rows, those two lines one behind the other (`AttentionLayer`, `AttentionLayerProgram`, on [JoinedProgram.ps1](../JoinedProgram.ps1)). `x1` stays in fast memory between them, so there is no copy and no cache to clean. Right in QEMU for layer 3, 0.16 to 0.18 % off exact; not run on a phone.
 - **[FeedClock.Program.ps1](FeedClock.Program.ps1)**: a measurement, not a part of the model: the line's threads and data, with one, two and four hands timing each vector kernel, and plain stores, loads and sums, in place of the line (`FeedClockProgram`). It runs to its end in QEMU, which says nothing about time; it has not run on a phone.
 - **[New-ProgramAssembly.ps1](New-ProgramAssembly.ps1)**: compiles them and what they stand on, once for each state of the sources and of PSC.ps1.
 
 - **[Records.ps1](Records.ps1)** and **[Fixtures.ps1](Fixtures.ps1)**: a layer's weights and tables in the order in which its program reads them, a call's files, and the same call in QEMU against the committed digests and against exact arithmetic (`BonsaiRecord`, `BonsaiFixture`, `BonsaiCheck`).
 - **[New-FixtureAssembly.ps1](New-FixtureAssembly.ps1)**: compiles those, together with the programs.
 
-What they stand on is one folder up, and is there for other models too: [StepProgram.ps1](../StepProgram.ps1), [LineProgram.ps1](../LineProgram.ps1), [ProgramLibrary.ps1](../ProgramLibrary.ps1), and [ProgramRunner.ps1](../ProgramRunner.ps1), which runs such a program in QEMU.
+What they stand on is one folder up, and is there for other models too: [StepProgram.ps1](../StepProgram.ps1), [LineProgram.ps1](../LineProgram.ps1), [JoinedProgram.ps1](../JoinedProgram.ps1), [ProgramLibrary.ps1](../ProgramLibrary.ps1), and [ProgramRunner.ps1](../ProgramRunner.ps1), which runs such a program in QEMU.
 
 ```powershell
 $null = ./transfer/hexagon-kernels/bonsai/New-ProgramAssembly.ps1 -Psc ./PSC.ps1 -OutputDirectory ../build
