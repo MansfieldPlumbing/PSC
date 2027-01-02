@@ -35,20 +35,15 @@ class HalfKernels {
     # r0 = the unit's bytes from the first of the rows on, 4,096 bytes a piece, a tile's pieces and the tiles one behind the other   r1 = W, as Whole writes them   r2 = the rests, each output's in both halves of a word, 128 bytes a tile   r7 = finer, 32 int32 a tile   r3 = x, its rows $Stride bytes apart   r6 = shift
     static [hashtable[]] Add([string]$Name,[int]$Pieces,[int]$Tiles,[int]$Stride){
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Imm(4,0x80808080L);$k.R2('vsplat',31,4);$k.R2('vsplat',0,6);for([int]$t=0;$t -lt $Tiles;$t++){$k.Load('vload',(28-$t),7,128*$t);$k.R3('vadd-w',(28-$t),(28-$t),0);$k.Load('vload',(28-$Tiles-$t),2,128*$t)};$k.I('addi',8,0,0);$k.I('addi',13,3,0);$k.Imm(4,4);$k.Loop(0,4,'four')
-        for([int]$s=0;$s -lt $Pieces;$s++){$k.Load('load-d',(14+2*$s),1,8*$s)};$k.R2('vsplat',30,14);$k.R2('vsplat',29,15);$k.I('addi',9,8,0);[int[]]$row=[int[]]@(11,12,24,25);$k.I('addi',11,13,0);$k.Imm(4,$Stride);for([int]$r=1;$r -lt 4;$r++){$k.R3('add',$row[$r],$row[$r-1],4)}
-        [Weave]$w=[Weave]::new()
-        for([int]$t=0;$t -lt $Tiles;$t++){
-            [int[]]$sum=[int[]]::new(2)
-            for([int]$s=0;$s -lt $Pieces;$s++){
-                [int[]]$two=[HalfKernels]::Two($w,9,4096*($Pieces*$t+$s),31,(28-$Tiles-$t))
-                for([int]$h=0;$h -lt 2;$h++){
-                    if(!$s){$sum[$h]=$w.R3('vmpy-ww-h-h',$two[$h],(30-$h));continue}
-                    $w.Add(@{Op='vmpy-acc-ww-h-r';d=$sum[$h];s=$two[$h];t=(14+2*$s+$h)},$sum[$h],[int[]]@($sum[$h],$two[$h]))
-                }
-            }
-            for([int]$r=0;$r -lt 4;$r++){$w.Store($w.R3('vadd-w',$w.Load($row[$r],128*$t),$w.R3('vasr-wv',($sum[$r -band 1]+($r -shr 1)),(28-$t))),$row[$r],128*$t)}
-        }
-        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..(28-2*$Tiles)));[SumKernels]::Reach($k,$made,@{9=0})
+        for([int]$s=0;$s -lt $Pieces;$s++){$k.Load('load-d',(14+2*$s),1,8*$s)};$k.R2('vsplat',30,14);$k.R2('vsplat',29,15);$k.I('addi',9,8,0);$k.Imm(4,4096*$Pieces);for([int]$t=1;$t -lt $Tiles;$t++){$k.R3('add',9+$t,8+$t,4)};[int[]]$row=[int[]]@(11,12,24,25);$k.I('addi',11,13,0);$k.Imm(4,$Stride);for([int]$r=1;$r -lt 4;$r++){$k.R3('add',$row[$r],$row[$r-1],4)}
+        # the tiles by turns, piece by piece, and x last, so that no row of x waits in a register
+        [Weave]$w=[Weave]::new();[int[]]$sum=[int[]]::new(2*$Tiles)
+        for([int]$s=0;$s -lt $Pieces;$s++){for([int]$t=0;$t -lt $Tiles;$t++){
+            [int[]]$two=[HalfKernels]::Two($w,(9+$t),4096*$s,31,(28-$Tiles-$t))
+            for([int]$h=0;$h -lt 2;$h++){if(!$s){$sum[2*$t+$h]=$w.R3('vmpy-ww-h-h',$two[$h],(30-$h));continue};$w.Add(@{Op='vmpy-acc-ww-h-r';d=$sum[2*$t+$h];s=$two[$h];t=(14+2*$s+$h)},$sum[2*$t+$h],[int[]]@($sum[2*$t+$h],$two[$h]))}
+        }}
+        for([int]$t=0;$t -lt $Tiles;$t++){for([int]$r=0;$r -lt 4;$r++){$w.Store($w.R3('vadd-w',$w.Load($row[$r],128*$t),$w.R3('vasr-wv',($sum[2*$t+($r -band 1)]+($r -shr 1)),(28-$t))),$row[$r],128*$t)}}
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..(28-2*$Tiles)));[SumKernels]::Reach($k,$made,@{9=0;10=0})
         $k.I('addi',8,8,128);$k.I('addi',1,1,8*$Pieces);$k.Imm(4,4*$Stride);$k.R3('add',13,13,4);$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
     }
     # tanh(t / 2) in Q15 for t from 0 to 8: 32 parabolas of width 1/4 around their middles, a + f (b + f c) with f from -1 to 1, the last one up to 1. Three tables for vlut16.
