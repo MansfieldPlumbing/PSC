@@ -48,7 +48,7 @@ class LineCall {
 
 # The program: $Groups times 64 rows, $Places for batches of sums, $Bytes for tiles as bytes, $Ring for two tiles of 2 bits each. $Clocks also times each of the unit's jobs.
 class FeedLineProgram : LineProgram {
-    [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$ScalesAt; [int]$WorthsAt; [bool]$Here; [bool]$Turned
+    [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$IntoAt; [int]$ScalesAt; [int]$WorthsAt; [bool]$Here; [bool]$Turned
     # a counter goes up by one, r1 is what it is then
     [void] Bump([int]$offset) { $this.Put(0, 26, $offset); $this.Call('bump') }
     # as floats, what 1 is worth: 0 of x's codes, 1 of the product, 2 of x
@@ -57,11 +57,13 @@ class FeedLineProgram : LineProgram {
     [void] Pieces([int]$d) { $this.Put($d, 23, $this.WorthsAt); $this.Times(14, 25, 640); $this.Sum($d, $d, 14) }
     [void] Whose() { $this.Right(24, 25, 2); $this.And(20, 25, 3) }
     [void] Slice([int]$g) { $this.Imm(24, $g); $this.Put(25, 20, 4 * $g) }
+    # what down's sums are worth in each of 16 rows, for two blocks by turns, 256 bytes each, and 192 behind the shift. In the output's record, so in cached memory: hands read them as words, and a word out of fast memory takes 47 ns on the phone
+    [void] Into([int]$d, [int]$half) { $this.Put($d, 23, $this.IntoAt + 256 * $half); $this.Left(14, 25, 9); $this.Sum($d, $d, 14) }
     FeedLineProgram([int]$Groups, [int]$Places, [int]$Bytes, [int]$Ring, [long]$VtcmBytes, [bool]$Emulate, [bool]$Stall, [bool]$Late, [bool]$Touch, [bool]$Deep) : base($Emulate, $Stall, $Late, $Touch, $Deep) {
         $this.Groups = $Groups; $this.Places = $Places; $this.Bytes = $Bytes; $this.Ring = $Ring
         $this.Fast = [LineCall]::Map($Groups, $Places, $Bytes, $Ring); $this.Small = [FeedCall]::Small(); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "$Groups times 64 rows, $Places places, $Bytes tiles and $Ring batches take $([int]$this.Fast.End) bytes of fast memory." }
         $this.Jobs = [LineCall]::Jobs; $this.Fours = 4 * $Groups; $this.Items = [LineCall]::Batches * $this.Fours; $this.Also = $Deep ? 1 : 0; $this.Numbers = @{}; for ([int]$n = 0; $n -lt [FeedCall]::Numbers.Length; $n++) { $this.Numbers[[FeedCall]::Numbers[$n]] = [int]$this.Small.Numbers + 4 * $n }
-        $this.Rooms = [LineCall]::Stacks($this.Groups, 7); $this.Share = $this.Rooms + 16384; $this.Units = $this.Share + 4096; $this.ScalesAt = $this.Rooms + 32768; $this.WorthsAt = $this.ScalesAt + $this.Fours * 4352; $this.StandAt = [LineCall]::Stacks($this.Groups, 6); $this.LongAt = [LineCall]::Output($this.Groups)
+        $this.Rooms = [LineCall]::Stacks($this.Groups, 7); $this.Share = $this.Rooms + 16384; $this.Units = $this.Share + 4096; $this.IntoAt = $this.Units + 3072; $this.ScalesAt = $this.Rooms + 32768; $this.WorthsAt = $this.ScalesAt + $this.Fours * 4352; $this.StandAt = [LineCall]::Stacks($this.Groups, 6); $this.LongAt = [LineCall]::Output($this.Groups)
         $this.Words = @{ Ticks = 1024; Quit = 176; Layer = 180; Started = 256; Tail = 260; Head = 264; Finish = 268; Wants = 392; AskAt = 424; Ready = 576; Turned = 580; Ends = 440; Stood = 444; Multiplied = 512; Given = 640; Threads = 768; About = 832; Hands = 1280; Mine = 1792; Fed = 1984; Engine = 1988; Why = 448; Ahead = 272; Cleared = 704; Descriptors = 2048 }
         # counters that several threads raise, and from Next on what the unit needs for 16 jobs, 32 bytes each, $share bytes into the output: tickets for the first codes, tiles to make and answers to finish; batches that are here; sets of 16 rows with first codes; and for each place, piece or block
         $this.Counters = @{ First = 0; Make = 128; Finish = 256; Arrived = 512; Coded = 640; Made = 768; Places = 896; Turned = 1024; Blocks = 1152; Strips = 1280; InBlock = 2432; Next = 3072 }
@@ -186,13 +188,13 @@ class FeedLineProgram : LineProgram {
             for ([int]$b = 0; $b -le 3; $b++) {
                 [int[]]$block = [FeedCall]::Blocks()[$b]; [int]$from = $block[0]; [int]$many = $block[1]; if ($b -lt 3) { $this.IfMoreThan(16, $from + $many - 1, "behind$b") }
                 $this.Put(0, 26, [int]$this.Counters.InBlock + 64 * $b); $this.Left(1, 25, 2); $this.Sum(0, 0, 1); $this.Call('bump'); $this.IfIs(1, $many, "whole$b"); $this.Goto('finished'); $this.Label("whole$b")
-                $this.Pieces(0); $this.Mov(0, 0, 64 * ($from % 9)); $this.Number(1, 'DownUnit'); $this.Put(2, 18, [int]$this.Fast.Into + 12288 * [int]($from % 9 -ne 0)); $this.Times(3, 25, 24576); $this.Sum(2, 2, 3); $this.Mov(6, 2, 512); $this.Imm(3, 12); $this.Imm(4, $many); $this.Imm(5, 23); $this.Imm(7, -15); $this.Call('whole'); $this.Tell(); $this.Bump([int]$this.Counters.Blocks + 4 * $b); $this.Goto('finished'); if ($b -lt 3) { $this.Label("behind$b") }
+                $this.Pieces(0); $this.Mov(0, 0, 64 * ($from % 9)); $this.Number(1, 'DownUnit'); $this.Into(2, [int]($from % 9 -ne 0)); $this.Mov(6, 2, 192); $this.Imm(3, 12); $this.Imm(4, $many); $this.Imm(5, 23); $this.Imm(7, -15); $this.Call('whole'); $this.Tell(); $this.Bump([int]$this.Counters.Blocks + 4 * $b); $this.Goto('finished'); if ($b -lt 3) { $this.Label("behind$b") }
             }
             # two tiles of down, into x. r27 the first of them, and 65,536 times its block's first place
             foreach ($many in [int[]]@(5, 4)) {
                 [string]$name = $many -eq 5 ? 'five' : 'four'
-                $this.Label("into_$name"); $this.Times(1, 24, 2 * $many * [LineCall]::Planes); $this.Sum(0, 22, 1); $this.Rows(3, [int]$this.Fast.X, 20480); $this.And(4, 27, 255); $this.Left(4, 4, 7); $this.Sum(3, 3, 4); $this.Put(1, 18, [int]$this.Fast.Into); $this.Times(4, 25, 24576); $this.Sum(1, 1, 4); if ($many -eq 4) { $this.Right(4, 27, 16); $this.IfMoreThan(4, 0, 'other_half'); $this.Goto('this_half'); $this.Label('other_half'); $this.Put(1, 1, 12288); $this.Label('this_half') }
-                $this.Get(6, 1, 512); $this.And(2, 17, 15); $this.Left(2, 2, 10); $this.Put(4, 18, [int]$this.Fast.Rests); $this.Sum(2, 2, 4); $this.Mov(7, 2, 256); $this.Call("add_$name"); $this.Tell(); $this.And(1, 17, $this.Places - 1); $this.Left(1, 1, 2); $this.Put(0, 26, [int]$this.Counters.Places); $this.Sum(0, 0, 1); $this.Call('bump'); $this.Goto('finished')
+                $this.Label("into_$name"); $this.Times(1, 24, 2 * $many * [LineCall]::Planes); $this.Sum(0, 22, 1); $this.Rows(3, [int]$this.Fast.X, 20480); $this.And(4, 27, 255); $this.Left(4, 4, 7); $this.Sum(3, 3, 4); $this.Into(1, 0); if ($many -eq 4) { $this.Right(4, 27, 16); $this.IfMoreThan(4, 0, 'other_half'); $this.Goto('this_half'); $this.Label('other_half'); $this.Mov(1, 1, 256); $this.Label('this_half') }
+                $this.Get(6, 1, 192); $this.And(2, 17, 15); $this.Left(2, 2, 10); $this.Put(4, 18, [int]$this.Fast.Rests); $this.Sum(2, 2, 4); $this.Mov(7, 2, 256); $this.Call("add_$name"); $this.Tell(); $this.And(1, 17, $this.Places - 1); $this.Left(1, 1, 2); $this.Put(0, 26, [int]$this.Counters.Places); $this.Sum(0, 0, 1); $this.Call('bump'); $this.Goto('finished')
             }
             $this.Label('finished'); $this.Imm(1, 1); $this.K.Leave(); $this.Close()
         # when all answers are in: x2 out, and digests of what is there: 0 x1's codes, 1 the last nine pieces', 2 x2
