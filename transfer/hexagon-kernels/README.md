@@ -409,6 +409,8 @@ A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor
 
 From the matrix unit's sums in 16 bits (`Halves.ps1`) without going through 32 bits, four rows at a time, in `Attend.ps1`: `Asks` is `Align` and `Queries` in one (58 dB, 34 packets a head where the two take 98 and more), `Inputs` takes values to the cache's panels (within half a step, 20 a head), and `Gates` is `GateRead` (within 0.6 / 4,096 of the whole, 54 a head instead of 112).
 
+Between them, also there, the softmax for 16 rows by a chunk of 128 positions side by side: `Soften` takes their scores to shares and keeps each row's largest score, sum of powers and the share of what was there (at least 50.8 dB over three chunks, 32 packets a row, 43 where the rows see only part of the chunk, instead of 176), and `Reads` joins what the shares read and adds it to the reads before (54 a row, where `Join` and `Mix` take 108).
+
 - **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
 - **Nothing is summed across a vector in `Look`.** Keys lie with 32 positions to a vector and values with 32 numbers to a vector, so each step is a multiply by one scalar register.
 
