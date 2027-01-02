@@ -12,9 +12,12 @@ class AttentionLayer {
 }
 class AttentionLayerProgram : JoinedProgram {
     [long]$Used
-    AttentionLayerProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [int]$Rest) : base($Emulate) {
-        [AttentionLineProgram]$a = [AttentionLineProgram]::new($VtcmBytes, $Emulate, $false, $false, $false, $Deep); $a.Onward = $true; $a.Pause = $Rest; $a.Build(); $this.Take($a, 'a_')
-        [FeedLineProgram]$f = [FeedLineProgram]::new(2, 4, 8, 4, $VtcmBytes, $Emulate, $false, $false, $false, $Deep); $f.Inside([int]$a.Fast.X, $VtcmBytes); $f.Pause = $Rest; $f.Build(); $this.Take($f, 'f_'); $this.Used = [Math]::Max([long]$a.Fast.End, [long]$f.Fast.End)
+    AttentionLayerProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [int]$Rest) : base($Emulate) { $this.Both($VtcmBytes, $Deep, $Rest, $false) }
+    # $Turned: the matrix unit does the feed-forward half's transform too (FeedLineProgram.Transform)
+    AttentionLayerProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [int]$Rest, [bool]$Turned) : base($Emulate) { $this.Both($VtcmBytes, $Deep, $Rest, $Turned) }
+    hidden [void] Both([long]$VtcmBytes, [bool]$Deep, [int]$Rest, [bool]$Turned) {
+        [AttentionLineProgram]$a = [AttentionLineProgram]::new($VtcmBytes, $this.Emulate, $false, $false, $false, $Deep); $a.Onward = $true; $a.Pause = $Rest; $a.Build(); $this.Take($a, 'a_')
+        [FeedLineProgram]$f = [FeedLineProgram]::new(2, 4, 8, 4, $VtcmBytes, $this.Emulate, $false, $false, $false, $Deep); $f.Inside([int]$a.Fast.X, $VtcmBytes); if ($Turned) { $f.Transform($VtcmBytes) }; $f.Pause = $Rest; $f.Build(); $this.Take($f, 'f_'); $this.Used = [Math]::Max([long]$a.Fast.End, [long]$f.Fast.End)
     }
     [void] Build() {
         [int]$second = [AttentionLayer]::Second($this.Emulate); [int]$rows = 2 * [AttentionLine]::XBytes
