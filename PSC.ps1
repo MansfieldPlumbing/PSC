@@ -40344,7 +40344,7 @@ class PscDxbcCompute {
     }
     hidden [int] BinaryOpcode([string]$op){
         switch -CaseSensitive($op){
-            'add'{return 0};'mul'{return 56};'div'{return 14};'min'{return 51};'max'{return 52}
+            'add'{return 0};'mul'{return 56};'div'{return 14};'minimum'{return 51};'maximum'{return 52}
             'lt'{return 49};'ge'{return 29};'eq'{return 24};'ne'{return 57}
             'iadd'{return 30};'ilt'{return 34};'ige'{return 33};'ieq'{return 32};'ine'{return 39}
             'ult'{return 79};'uge'{return 80};'and'{return 1};'or'{return 60};'xor'{return 87}
