@@ -92,6 +92,14 @@ function Get-Ints([byte[]]$Bytes){ $x=[int[]]::new($Bytes.Length/4);[Buffer]::Bl
 function Get-Bytes([Array]$Numbers){ $b=[byte[]]::new([Buffer]::ByteLength($Numbers));[Buffer]::BlockCopy($Numbers,0,$b,0,$b.Length);,$b }
 function New-Rows([int]$Rows,[int]$Channels,[int]$Largest){ $x=[double[,]]::new($Rows,$Channels);for([int]$r=0;$r -lt $Rows;$r++){ for([int]$c=0;$c -lt $Channels;$c++){ $x[$r,$c]=$random.Next(-$Largest,$Largest) } };,$x }
 function Get-Differences([byte[]]$Got,[double[,]]$Want){ $y=ConvertFrom-Tiles $Got $Want.GetLength(0) $Want.GetLength(1);[double]$worst=0;for([int]$r=0;$r -lt $Want.GetLength(0);$r++){ for([int]$c=0;$c -lt $Want.GetLength(1);$c++){ $worst=[Math]::Max($worst,[Math]::Abs($y[$r,$c]-$Want[$r,$c])) } };$worst }
+# A loop's start with an add behind it in its packet, and a jump that stands second in its packet, whose distance counts from the packet: the loop goes round five times and the jump skips both adds.
+$s=[StepList]::new('second'); $s.Imm(1,5); $s.Imm(2,0); $s.Imm(3,0); $s.Steps.Add(@{Op='loop0-r';s=1;Label='second_round';Pack=1}); $s.I('addi',3,3,1); $s.Label('round'); $s.I('addi',2,2,1); $s.Op('endloop0')
+$s.Imm(4,0); $s.R3('eq',0,4,4); $s.Steps.Add(@{Op='addi';d=3;s=3;i=1;Pack=1}); $s.Steps.Add(@{Op='jump-p';u=0;Label='second_past'}); $s.I('addi',4,4,1); $s.I('addi',4,4,1); $s.Label('past'); foreach($r in 2,3,4){ $s.Store('store',$r,0,4*($r-2)) }; $s.Op('return')
+$run=Invoke-Kernel $s.Steps.ToArray() @(,[byte[]]::new(128)) -Code (Get-Code $s.Steps.ToArray() -Plain); $got=Get-Ints $run.Data[0]
+Write-Worst 'a loop and a jump in packets' ([Math]::Abs($got[0]-5)+[Math]::Abs($got[1]-2)+$got[2]) 0 $run 1 'run'
+# The other way round the processor does something else or nothing: the encoder has to refuse it.
+$said=''; try{ $null=Get-Code @(@{Op='addi';d=3;s=3;i=1;Pack=1},@{Op='loop0-r';s=1;Label='round'},@{Op='label';Name='round'},@{Op='endloop0'}) -Plain }catch{ $said="$_" }
+if($said -notmatch 'first in its packet'){ throw "A loop start behind another instruction was not refused: $said" }; 'PASS a loop start behind another instruction is refused'
 # --- The stand-in refuses a matrix read over a page boundary, and only that: the last tile of a page alone, and two tiles on one side, are right. Needs no QEMU.
 & {
 $unit=[MatrixUnit]::new([byte[]]::new(4194304+8192));[int]$last=4194304-2048;[int]$wrong=0
