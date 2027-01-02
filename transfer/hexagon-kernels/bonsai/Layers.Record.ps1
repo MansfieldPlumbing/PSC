@@ -7,6 +7,14 @@ class LayersFile {
     static [long] Bytes([int]$first, [int]$many, [int]$positions) { [long]$size = [LayersCall]::HeadBytes; for ([int]$n = $first; $n -lt $first + $many; $n++) { $size += [LayersFile]::LayerBytes([LayersCall]::Kind($n), $positions) }; return $size }
     # the output of a call over any stretch: the record, x, one place for the layers' own outputs, and the crew's stacks
     static [long] OutputBytes() { return [LayersCall]::OutputsAt + [LayersCall]::Room($false) + [JoinedProgram]::CrewRoom(5) }
+    static [long] OutputBytes([int]$groups) { return [LayersCall]::OutputsOf($groups) + [LayersCall]::Room($false, $groups) + [JoinedProgram]::CrewRoom(5) }
+    # what 256 rows want of such a file, in place: the feed-forward halves' records in FeedSlices' order, and where the outputs go
+    static [void] Strip([byte[]]$given) {
+        [int]$many = [BitConverter]::ToInt32($given, 4); for ([int]$n = 0; $n -lt $many; $n++) {
+            [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; [BonsaiRecord]::PutWord($given, $e + 12, [LayersCall]::OutputsOf(4)); [int]$at = [BitConverter]::ToInt32($given, $e + 4) + ([BitConverter]::ToInt32($given, $e) ? [AttentionLayer]::Feed() : [RecurrentLayer]::GivenFeed()); [int]$size = 4096 + [LineCall]::Record()
+            [byte[]]$feed = [byte[]]::new($size); [Array]::Copy($given, $at, $feed, 0, $size); $feed = [FeedSlices]::Record($feed, 4096); $feed.CopyTo($given, $at)
+        }
+    }
     static [byte[]] Head([int]$first, [int]$many, [int]$positions, [int]$ahead) {
         if ($positions % 128 -or $many -lt 1 -or $many -gt [LayersCall]::Most -or [LayersFile]::Bytes($first, $many, $positions) -gt 4000000000L) { throw "No stretch of $many layers with room for $positions positions." }
         [byte[]]$head = [byte[]]::new([LayersCall]::HeadBytes); [BonsaiRecord]::PutWord($head, 0, 0x5259414C); [BonsaiRecord]::PutWord($head, 4, $many); [BonsaiRecord]::PutWord($head, 8, $first); [long]$at = $head.Length
@@ -30,10 +38,11 @@ class LayersFile {
         try { $to.SetLength([LayersFile]::Bytes($first, $many, $positions)); $to.Write($head, 0, $head.Length); [long]$at = $head.Length; for ([int]$n = $first; $n -lt $first + $many; $n++) { [byte[]]$its = [LayersFile]::Record($file, $n, $threads); $to.Position = $at; $to.Write($its, 0, $its.Length); $at += [LayersFile]::LayerBytes([LayersCall]::Kind($n), $positions) } } finally { $to.Dispose(); $file.Close() }
     }
     # The input of the first stretch and of every other: x, which the caller puts in front, the words of the call, and the positions' angles: cosines and, 128 bytes on, minus and plus the sines, in both halves of 32 words a position
-    static [byte[]] Input([int]$past, [bool]$digests) {
-        [byte[]]$in = [byte[]]::new([LayersCall]::InputBytes); [int]$at = [LayersCall]::XBytes; [BonsaiRecord]::PutWord($in, $at, $past); [int]$want = 0; if ($digests) { $want = 1 }; [BonsaiRecord]::PutWord($in, $at + 4, $want)
-        for ([int]$r = 0; $r -lt 128; $r++) { for ([int]$i = 0; $i -lt 32; $i++) {
-            [double]$turn = [Math]::Pow(1e7, -$i / 32.0) * ($past + $r); [int]$cos = [int][Math]::Round(32767 * [Math]::Cos($turn)); [int]$sin = [int][Math]::Round(32767 * [Math]::Sin($turn)); [int]$to = $at + 128 + 256 * $r + 4 * $i
+    static [byte[]] Input([int]$past, [bool]$digests) { return [LayersFile]::Input($past, $digests, 2) }
+    static [byte[]] Input([int]$past, [bool]$digests, [int]$groups) {
+        [byte[]]$in = [byte[]]::new([LayersCall]::InputOf($groups)); [int]$at = [LayersCall]::RowsBytes($groups); [int]$angles = $at + 128; if ($groups -eq 4) { $angles = [AttentionLineProgram]::AnglesAt }; [BonsaiRecord]::PutWord($in, $at, $past); [int]$want = 0; if ($digests) { $want = 1 }; [BonsaiRecord]::PutWord($in, $at + 4, $want)
+        for ([int]$r = 0; $r -lt 64 * $groups; $r++) { for ([int]$i = 0; $i -lt 32; $i++) {
+            [double]$turn = [Math]::Pow(1e7, -$i / 32.0) * ($past + $r); [int]$cos = [int][Math]::Round(32767 * [Math]::Cos($turn)); [int]$sin = [int][Math]::Round(32767 * [Math]::Sin($turn)); [int]$to = $angles + 256 * $r + 4 * $i
             [BonsaiRecord]::PutWord($in, $to, ($cos -band 65535) -bor ($cos -shl 16)); [BonsaiRecord]::PutWord($in, $to + 128, ((-$sin) -band 65535) -bor ($sin -shl 16))
         } }; return $in
     }
