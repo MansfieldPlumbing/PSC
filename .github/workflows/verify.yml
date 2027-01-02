@@ -7184,7 +7184,7 @@ jobs:
           . { $dd=5 }; $dd
           . (Join-Path /tmp/pt 'lib/b.ps1'); Get-Twice 5
           'last'
-          Set-Location $HOME
+          Set-Location /
           Remove-Item /tmp/pt -Recurse
           PS
           said="$(cd self; ./runspace < net/scripts.ps1 | sed 's/^\(PSC> \|  >> \)*//; / {.*}  [0-9]* bytes$/d; / -> [^ ]*  [0-9]* bytes$/d; / stays out: /d; /^[ >]*[A-Z][A-Za-z0-9]* { .* }$/d; /^$/d')"
