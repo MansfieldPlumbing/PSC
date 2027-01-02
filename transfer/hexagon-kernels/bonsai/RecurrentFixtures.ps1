@@ -8,8 +8,10 @@ class RecurrentFixture {
     static [int] From([string]$part, [int]$groups, [bool]$emulate) {
         if ($part -ceq 'recur') { return [TablesCall]::Output() }; if ($part -ceq 'half') { return [RecurrentLayer]::Second($groups, $emulate) + 8192 }; if ($part -ceq 'layer') { return [RecurrentLayer]::Third($groups, $emulate) + 8192 }; return 0
     }
+    # a library takes an output that is larger than it asks for, so one fixture serves it with and without a crew of threads
+    static [long] WithCrew([long]$bytes) { return (($bytes + 4095) -band -4096) + [JoinedProgram]::CrewRoom(5) }
     static [long] OutputBytes([string]$part, [int]$groups) {
-        if ($part -ceq 'out') { return [OutCall]::Output($groups) }; if ($part -ceq 'half') { return [RecurrentLayer]::Second($groups, $false) + [OutCall]::Output($groups) }; if ($part -ceq 'layer') { return [RecurrentLayer]::Third($groups, $false) + [LineCall]::Output($groups) }
+        if ($part -ceq 'out') { return [OutCall]::Output($groups) }; if ($part -ceq 'half') { return [RecurrentFixture]::WithCrew([RecurrentLayer]::Second($groups, $false) + [OutCall]::Output($groups)) }; if ($part -ceq 'layer') { return [RecurrentFixture]::WithCrew([RecurrentLayer]::Third($groups, $false) + [LineCall]::Output($groups)) }
         if ($part -ceq 'recur') { return [TablesCall]::Output() + [RecurCall]::TableBytes * ($groups + 1) + 32768 + [RecurCall]::CachedBytes }; return [TablesCall]::Output() + [TablesCall]::Blocks * [TablesCall]::BlockBytes * $groups
     }
     static [byte[]] Given([TensorModel]$file, [int]$number, [string]$part, [int]$threads) {
