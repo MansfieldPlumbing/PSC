@@ -5,25 +5,25 @@ class TapKernels {
     # A tile's 32 outputs, all its rows; whole numbers, every rounding written down here. With V = 256 times the unit's three planes as SumKernels::Four joins them, for row r and output o:
     #   m[r] = ((V + Z[o]) C[o] >> 16) S[r] >> 16
     #   g[r] = the sum over k = 0 to 3 of  m[r - 3 + k] W[k, o] / 2^15,  each product rounded by itself
-    #   y[r] = (g + |g| T) << up,  T = tanh(half of |g|'s value) in Q15 from GateKernels::SiluTable: SiLU(g) in a unit that Scales was given.  Without the taps g is m.  |g| stays below 2^30.
+    #   y[r] = (g + |g| T) << up,  T = tanh(half of |g|'s value) in Q15 from GateKernels::SiluTable: SiLU(g) in a unit that Scales was given.  Without the taps g is m; without the SiLU y is 2 g << up, g in the same unit.  |g| stays below 2^30.
     # r0 = the planes, r6 bytes apart, each all rows one behind the other: byte 128 (row / 4) + 4 o + row % 4   r1 = for the tile, a vector each: C below 65,536, Z, then W[0] to W[3] in the words' upper halves, oldest first
     # r2 = Scales', with SiluTable in the first 384 bytes   r3 = y, its rows $Stride bytes apart   r5 = times 64 rows
-    # r4 = 768 bytes: m of the three rows before the first, oldest first, in a unit of their own; behind them the last three rows' m, in this block's.   All at 128.
-    static [hashtable[]] Tile([string]$Name,[bool]$Taps,[int]$Stride){
+    # r4 = 384 bytes: m of the three rows before the first, oldest first, in a unit of their own; back come the last three rows' m, in this block's.   All at 128.
+    static [hashtable[]] Tile([string]$Name,[bool]$Taps,[bool]$Silu,[int]$Stride){
         [StepList]$k=[StepList]::new($Name);$k.Enter();for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(26+$q),2,128*$q)}
         $k.I('addi',9,0,0);$k.R3('add',12,0,6);$k.R3('add',13,12,6);$k.I('addi',8,2,[TapKernels]::Rows);$k.I('addi',15,1,0);$k.I('addi',14,4,0);$k.I('asl-i',25,5,4);$k.I('addi',10,3,0)
         $k.Load('load',16,2,392);$k.Load('load',17,2,396);$k.Load('load',18,2,400);$k.Load('load',19,2,404);$k.Load('vload',31,2,512);$k.Load('vload',30,2,640)
         $k.Imm(6,32767);$k.R2('vsplat-h',29,6);$k.R3('vxor',25,25,25);$k.Load('vload',24,15,0);$k.Load('vload',23,15,128)
-        if($Taps){$k.R2('vsplat',0,19);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(1+$q),14,128*$q);$k.R3('vasr-wv',(1+$q),(1+$q),0);$k.Store('vstore',(1+$q),14,384+128*$q)}}
+        if($Taps){$k.R2('vsplat',0,19);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(1+$q),14,128*$q);$k.R3('vasr-wv',(1+$q),(1+$q),0);$k.Store('vstore',(1+$q),14,128*$q)}}
         [int[]]$part4=[int[]]@(0,1,3,4);for([int]$q=0;$q -lt 4;$q++){$k.Imm($part4[$q],$q)}                              # a lookup takes r0 to r7
         # four rows a turn
         [LoopWeave]$loop=[LoopWeave]::new();$loop.Stream(9,128);$loop.Stream(12,128);$loop.Stream(13,128);$loop.Stream(8,512);$loop.Stream(10,4*$Stride);[Weave]$w=$loop.Turn;[int[]]$m=[int[]]::new(7);[int[]]$g=[int[]]::new(4)
         [int[]]$four=[SumKernels]::Four($w,$w.Load(9,0),$w.Load(12,0),$w.Load(13,0),25);for([int]$r=0;$r -lt 4;$r++){$m[3+$r]=$w.R3('vmpye-w-uh',$w.R3('vmpye-w-uh',$w.R3('vadd-w',$four[$r],23),24),$w.Load(8,128*$r))}
         if($Taps){
-            for([int]$q=0;$q -lt 3;$q++){$m[$q]=$loop.Before($m[4+$q],14,384+128*$q);$w.Store($m[4+$q],14,384+128*$q)}
+            for([int]$q=0;$q -lt 3;$q++){$m[$q]=$loop.Before($m[4+$q],14,128*$q);$w.Store($m[4+$q],14,128*$q)}
             for([int]$q=0;$q -lt 4;$q++){[int]$by=$w.Load(15,256+128*$q);for([int]$r=0;$r -lt 4;$r++){[int]$one=$w.R3('vmpyo-w-h-rnd',$m[$r+$q],$by);if($q){$one=$w.R3('vadd-w',$g[$r],$one)};$g[$r]=$one}}
         }else{for([int]$r=0;$r -lt 4;$r++){$g[$r]=$m[3+$r]}}
-        [int[]]$bent=[TapKernels]::Bent($w,$g,$part4,16);for([int]$r=0;$r -lt 4;$r++){$w.Store($w.By('vasl-w',$bent[$r],18),10,$Stride*$r)}
+        [int[]]$bent=[int[]]::new(4);if($Silu){$bent=[TapKernels]::Bent($w,$g,$part4,16)}else{for([int]$r=0;$r -lt 4;$r++){$bent[$r]=$w.R3('vadd-w',$g[$r],$g[$r])}};for([int]$r=0;$r -lt 4;$r++){$w.Store($w.By('vasl-w',$bent[$r],18),10,$Stride*$r)}
         $loop.Into($k,25,16,[int[]](0..22),'turn');$k.Leave();return $k.Steps.ToArray()
     }
     # g + |g| T for four vectors, twice their SiLU, as GateKernels::SiluSet makes it. v31 and v30 what |g| is multiplied by and its limit, v29 32,767, v26 to v28 the table, r{five} and the next the shifts.
