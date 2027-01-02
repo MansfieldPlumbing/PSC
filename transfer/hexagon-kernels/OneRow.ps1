@@ -6,7 +6,7 @@ class OneRowKernels {
     # A step into packet $at of the loop. What goes past its end belongs to the turn before: Late.
     static [void] Put([object[]]$body,[int]$at,[hashtable]$step){
         if($at -ge $body.Length){$at-=$body.Length;$step.Late=$true}
-        $body[$at].Add($step)
+        ([Collections.Generic.List[hashtable]]$body[$at]).Add($step)
     }
     static [object[]] Body([int]$packets){
         [object[]]$made=[object[]]::new($packets)
@@ -18,9 +18,10 @@ class OneRowKernels {
         for([int]$n=0;$n -lt $body.Length;$n++){
             [Collections.Generic.List[hashtable]]$all=[Collections.Generic.List[hashtable]]::new()
             for([int]$rank=0;$rank -lt 3;$rank++){
-                foreach($step in $body[$n]){
+                foreach($held in [Collections.Generic.List[hashtable]]$body[$n]){
+                    [hashtable]$step=$held
                     if(($which -eq 1 -and $step.Late) -or ($which -eq 2 -and !$step.Late)){continue}
-                    [int]$is=1;if($step.Op.Contains('mpy')){$is=0}elseif($step.Op.Contains('load')){$is=2}
+                    [int]$is=1;if(([string]$step.Op).Contains('mpy')){$is=0}elseif(([string]$step.Op).Contains('load')){$is=2}
                     if($is -ne $rank){continue}
                     [hashtable]$one=$step.Clone();$one.Remove('Late');$all.Add($one)
                 }
@@ -89,7 +90,7 @@ class OneRowKernels {
             @(@{Op='vshuffo-h';d=25;s=24;t=23;Late=$true},@{Op='vasl-w';d=22;s=($a+1);t=9}),
             @(@{Op='vsub-h';d=25;s=25;t=26;Late=$true},@{Op='vadd-w';d=23;s=21;t=22},@{Op='vasl-w';d=21;s=($a+2);t=10}),
             @(@{Op='vmpy-acc-ww-h-h';d=28;s=25;t=27;Late=$true},@{Op='vadd-w';d=23;s=23;t=21},@{Op='vasl-w';d=22;s=($a+3);t=11}))
-        for([int]$x=0;$x -lt 8;$x++){foreach($step in $rest[$x]){$body[$extra[$x]].Add($step)}}
+        for([int]$x=0;$x -lt 8;$x++){foreach($step in [object[]]$rest[$x]){([Collections.Generic.List[hashtable]]$body[$extra[$x]]).Add([hashtable]$step)}}
         for([int]$j=0;$j -lt 4;$j++){$k.Imm((8+$j),(16-2*$j))}
         # the loop's setting stands behind the first turn, since its label has to be within 64 steps
         [OneRowKernels]::Emit($k,$body,1)
@@ -102,7 +103,7 @@ class OneRowKernels {
     # Packet $at of the 48, where it stands among the 56. Past the end it is the next turn's.
     static [void] At([object[]]$body,[int[]]$place,[int]$at,[hashtable]$step){
         if($at -ge 48){$at-=48;$step.Late=$true}
-        $body[$place[$at]].Add($step)
+        ([Collections.Generic.List[hashtable]]$body[$place[$at]]).Add($step)
     }
     # Two words of the row. The pointer stands 256 bytes back until packet 6 has gone by.
     static [void] Word([object[]]$body,[int[]]$place,[int]$at,[int]$to,[int]$offset){
