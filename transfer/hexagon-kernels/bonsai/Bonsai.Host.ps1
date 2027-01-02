@@ -21,7 +21,6 @@ class BonsaiHost {
     # ---- The files. Each is made on the phone from the checkpoint, or read if the host kept it the last time
     [int] First([int]$stretch) { return $this.Many() * $stretch }
     [int] Many() { return [int]($this.Layers / $this.Stretches) }
-    [long] OutputBytes() { return [LayersCall]::OutputsAt + [Math]::Max([LayersCall]::OutputBytes(0, $false), [LayersCall]::OutputBytes(1, $false)) }
     # the 4,096 bytes in front of what is given: the libraries' wrapper reads them
     hidden [void] Head([SharedMemory]$m) { $m.Write(0, [byte[]]::new(4096), 0, 4096); $m.PutWord(0, 1); $m.PutWord(4, 1) }
     hidden [bool] Read([SharedMemory]$m, [string]$name, [long]$bytes) {
@@ -40,13 +39,13 @@ class BonsaiHost {
     }
     hidden [SharedMemory] Stretch([int]$stretch) {
         [int]$first = $this.First($stretch); [int]$many = $this.Many(); [long]$bytes = [LayersFile]::Bytes($first, $many, $this.Positions); [string]$name = "layers-$first-$many-$($this.Positions)"; [SharedMemory]$m = [SharedMemory]::new($this.Calls, $name, 4096 + $bytes); $this.Head($m)
+        [byte[]]$head = [LayersFile]::Head($first, $many, $this.Positions, 0)
         if (!$this.Read($m, "$name.bin", $bytes)) {
-            [byte[]]$head = [LayersFile]::Head($first, $many, $this.Positions, 0); $m.Write(4096, $head, 0, $head.Length); [long]$at = 4096 + $head.Length; [TensorModel]$file = [Safetensors]::Open($this.Weights)
+            [long]$at = 4096 + $head.Length; [TensorModel]$file = [Safetensors]::Open($this.Weights)
             try { for ([int]$n = $first; $n -lt $first + $many; $n++) { [byte[]]$its = [LayersFile]::Record($file, $n, $this.Threads); $m.Write($at, $its, 0, $its.Length); $at += [LayersFile]::LayerBytes([LayersCall]::Kind($n), $this.Positions); $its = $null } } finally { $file.Close() }; [GC]::Collect(); $this.Save($m, "$name.bin", $bytes)
         }
-        # every layer's own output goes to one place: what it keeps from block to block stands behind its weights
-        for ([int]$n = 0; $n -lt $many; $n++) { $m.PutWord(4096 + [LayersCall]::Table + [LayersCall]::Entry * $n + 12, [LayersCall]::OutputsAt) }
-        $this.Tell("layers $first to $($first + $many - 1) are there, $bytes bytes"); return $m
+        # the table is the program's business and changes with it, so a kept file gets it anew
+        $m.Write(4096, $head, 0, $head.Length); $this.Tell("layers $first to $($first + $many - 1) are there, $bytes bytes"); return $m
     }
 
     # ---- The children and their calls
@@ -54,12 +53,12 @@ class BonsaiHost {
     [void] Open() {
         [SharedMemory]$end_ = $this.Ends('end'); [SharedMemory]$front_ = $this.Ends('front'); [SharedMemory[]]$layers_ = [SharedMemory[]]::new($this.Stretches); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { $layers_[$s] = $this.Stretch($s) }
         $this.Nothing = [SharedMemory]::new($this.Calls, 'parameters', 4096); $this.Nothing.Write(0, [byte[]]::new(4096), 0, 4096); $this.FrontIn = [SharedMemory]::new($this.Calls, 'tokens', [TokenCall]::InBytes); $this.FrontOut = [SharedMemory]::new($this.Calls, 'x0', [Math]::Max([TokenCall]::OutBytes(), [TokenCall]::XAt + [LayersCall]::InputBytes))
-        $this.EndIn = [SharedMemory]::new($this.Calls, 'last row', [EndCall]::InBytes); $this.EndOut = [SharedMemory]::new($this.Calls, 'words', [EndCall]::OutBytes()); $this.Outs = [SharedMemory[]]::new($this.Stretches); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { $this.Outs[$s] = [SharedMemory]::new($this.Calls, "x$($s + 1)", $this.OutputBytes()) }
+        $this.EndIn = [SharedMemory]::new($this.Calls, 'last row', [EndCall]::InBytes); $this.EndOut = [SharedMemory]::new($this.Calls, 'words', [EndCall]::OutBytes()); $this.Outs = [SharedMemory[]]::new($this.Stretches); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { $this.Outs[$s] = [SharedMemory]::new($this.Calls, "x$($s + 1)", [LayersFile]::OutputBytes()) }
         $this.Memory('with the model in it'); $this.Arenas = [Arena[]]::new($this.Stretches); $this.Middle = [ArenaCall[]]::new($this.Stretches)
         for ([int]$s = 0; $s -lt $this.Stretches; $s++) {
             [Arena]$a = [Arena]::new($this.Calls, $s, $this.Program, $this.Before, $this.About); $this.Arenas[$s] = $a; $a.Session($this.System, $this.Driver); $a.Share($this.Nothing, $true); $a.Share($layers_[$s], $true); [SharedMemory]$from = $this.FrontOut; [long]$at = [TokenCall]::XAt; if ($s) { $from = $this.Outs[$s - 1]; $at = [LayersCall]::XAt }; $a.Share($from, $false); $a.Share($this.Outs[$s], $false)
             if (!$s) { $a.Share($front_, $true); $a.Share($this.FrontIn, $false); $this.Front = [ArenaCall]::new($a, 'front', $a.Load([BonsaiHost]::Uri('tokencall')), $front_, $this.Nothing, $this.FrontIn, 0, [TokenCall]::InBytes, $this.FrontOut, [TokenCall]::OutBytes()) }
-            $this.Middle[$s] = [ArenaCall]::new($a, "layers $($this.First($s)) to $($this.First($s) + $this.Many() - 1)", $a.Load([BonsaiHost]::Uri('layers')), $layers_[$s], $this.Nothing, $from, $at, [LayersCall]::InputBytes, $this.Outs[$s], $this.OutputBytes())
+            $this.Middle[$s] = [ArenaCall]::new($a, "layers $($this.First($s)) to $($this.First($s) + $this.Many() - 1)", $a.Load([BonsaiHost]::Uri('layers')), $layers_[$s], $this.Nothing, $from, $at, [LayersCall]::InputBytes, $this.Outs[$s], [LayersFile]::OutputBytes())
             if ($s -eq $this.Stretches - 1) { $a.Share($end_, $true); $a.Share($this.EndIn, $false); $a.Share($this.EndOut, $false); $this.End = [ArenaCall]::new($a, 'end', $a.Load([BonsaiHost]::Uri('endcall')), $end_, $this.Nothing, $this.EndIn, 0, [EndCall]::InBytes, $this.EndOut, [EndCall]::OutBytes()) }
             $this.Tell("child $s has its session and its memory")
         }
