@@ -11,9 +11,9 @@ class AttentionLine {
     # table for the low one of two planes, for o one for each 1,024 inputs.
     static [int] $First = 448; static [int] $Jobs = 768; static [int] $LongJob = 42496; static [int] $PieceJob = 26112; static [int] $TileBytes = 163840; static [int] $Tables = 1536
     static [int] $Ring = 4; static [int] $RingBytes = 87040; static [int] $Bytes = 8; static [int] $Places = 8; static [int] $SumBytes = 24576; static [int] $Batches = 160; static [int] $WorkBytes = 81920
-    # PairPlaces: how many pairs of a head's 64 rows and a chunk are on their way at once. With two, a pair's scores could only begin once the hands had taken the reads of the pair before the last, which is right before they want those scores, so
-    # they stood still while the unit made them; with four the unit is a pair or two ahead of them
-    static [int] $PairPlaces = 4; static [int] $PairBytes = 212992; static [int] $ChunkBytes = 131072; static [int] $GroupBytes = 393216; static [int] $StateBytes = 442368
+    # PairPlaces: how many pairs of a head's 64 rows and a chunk are on their way at once, 2 or 4. With two, a pair's scores can only begin once the hands have taken the reads of the pair before the last, which is right before they want those
+    # scores, so they stand still while the unit makes them; with four the unit is a pair or two ahead of them. Set it before a program is made. It stays 2 until a phone has shown 4 right and faster
+    static [int] $PairPlaces = 2; static [int] $PairBytes = 212992; static [int] $ChunkBytes = 131072; static [int] $GroupBytes = 393216; static [int] $StateBytes = 442368
     # the small tables, and behind them the jobs. Numbers, 4 bytes each: $Names, and from 128 on 32 bytes for a kept head: what 1 is worth in each of its six gates, in 1,024ths
     static [hashtable] Small() { return @{ Numbers = 0; Gates = 128; Masks = 512; Columns = 1024; Shorts = 2048; Sigmoid = 4096; AskGains = 4608; KeyGains = 5120; Gains = 5632; Signs = 15872; Signed = 40448; End = 40960 } }
     static [string[]] $Names = @('Gains', 'Share', 'Ask', 'Key', 'ValueUnit', 'ReadUnit', 'JoinedUnit'); static [int] $Stream = 40960
@@ -61,13 +61,14 @@ class AttentionLineProgram : LineProgram {
     [void] JoinPiece([int]$more) { $this.Near(0, 0); $this.Right(17, 16, 1); $this.Times(17, 17, 3); $this.Mov(17, 17, $more); $this.Coded(2, [int]$this.Fast.Inner, [AttentionLine]::InnerBytes); $this.Left(3, 17, 16); $this.Sum(2, 2, 3); $this.Left(4, 17, 6); $this.Pieces(3); $this.Sum(3, 3, 4); $this.Worth(4, 1); $this.Call('codes_1024'); $this.Call('tend') }
     # $VtcmBytes what there is of fast memory; the rest as in LineProgram
     AttentionLineProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Stall, [bool]$Late, [bool]$Touch, [bool]$Deep) : base($Emulate, $Stall, $Late, $Touch, $Deep) {
+        if ([AttentionLine]::PairPlaces -ne 2 -and [AttentionLine]::PairPlaces -ne 4) { throw "PairPlaces is $([AttentionLine]::PairPlaces); it is 2 or 4." }
         $this.Groups = 2; $this.Also = $Deep ? 1 : 0; $this.Fast = [AttentionLine]::Map(); $this.Small = [AttentionLine]::Small(); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "The parts take $([int]$this.Fast.End) bytes of fast memory." }
         if ([int]$this.Fast.X + 2 * [AttentionLine]::XBytes -gt [int]$this.Fast.Pairs) { throw 'x reaches what the last reads need.' }; $this.Numbers = @{}; for ([int]$n = 0; $n -lt [AttentionLine]::Names.Length; $n++) { $this.Numbers[[AttentionLine]::Names[$n]] = [int]$this.Small.Numbers + 4 * $n }
         $this.Rooms = [AttentionLine]::Stacks(7); $this.Share = $this.Rooms + 65536; $this.Units = $this.Share + 4096; $this.WorthsAt = $this.Units + 4096; $this.StandAt = [AttentionLine]::Stacks(6); $this.LongAt = [AttentionLine]::Output()
         # the record (r23). Words of different threads are 64 bytes apart: the first thread's, the feeder's from 1,088 on, what the unit has done (512 to 520), a hand's 128 from 1,280 on: 0 groups of six heads it is through with, 4 stage, 8 older chunks gone
         # through, 12 gone, 20 and 24 heads softened and mixed, 28 groups asked, 32 and 36 ticks making tiles and finishing answers
         $this.Words = @{ Ticks = 1024; Quit = 176; Layer = 180; Started = 256; Tail = 260; Head = 264; Finish = 268; Ahead = 272; Past = 384; Chunk = 388; Wants = 392; Kept = 396; Chunks = 420; AskAt = 424; Ends = 440; Stood = 444; Multiplied = 512; Scored = 516; Read = 520; Given = 640; Cleared = 704
-            Threads = 768; About = 832; Hands = 1280; Mine = 1792; Fed = 1984; Why = 448; Descriptors = 2048; OldAt = 1088; OldLeft = 1092; OldAsked = 1096; Group = 1100; AskChunk = 1104; AskHead = 1108; Scores = 1112; Reads = 1116; PairAt = 1136; Back = 1128; Again = 1132; Here = 1152; Queued = 1216; Home = 1220 }
+            Threads = 768; About = 832; Hands = 1280; Mine = 1792; Fed = 1984; Why = 448; Descriptors = 2048; OldAt = 1088; OldLeft = 1092; OldAsked = 1096; Group = 1100; AskChunk = 1104; AskHead = 1108; Scores = 1112; Reads = 1116; PairAt = ([AttentionLine]::PairPlaces -gt 2 ? 1136 : 1120); Back = 1128; Again = 1132; Here = 1152; Queued = 1216; Home = 1220 }
         # counters that several threads raise; for 16 jobs what the unit needs, 32 bytes each; and eight places for what the unit does for the heads, 16 bytes each
         $this.Counters = @{ Make = 128; Finish = 256; Arrived = 512; Coded = 640; Made = 768; Places = 896; Blocks = 1152; Next = 3072; Queue = 3584 }
         $this.Chain = @{ Tiles = 8; X = 8; Angles = 10; Small = 11; Again = 12; Kept = 14; Old = 18; Olds = 4 }
