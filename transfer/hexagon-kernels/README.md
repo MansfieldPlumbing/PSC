@@ -375,6 +375,8 @@ A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor
 | `RowThrough` | `RowTimes`, `RowTurn` and `RowCodes` in one call | the same bytes | 31 to 35 % fewer than the three calls |
 | `AddRow` | what a matrix gave, by its unit, added to the row it came from | rounded once | 26 for 64 |
 
+From the matrix unit's sums in 16 bits (`Halves.ps1`) without going through 32 bits, four rows at a time, in `Attend.ps1`: `Asks` is `Align` and `Queries` in one (58 dB, 34 packets a head where the two take 98 and more), `Inputs` takes values to the cache's panels (within half a step, 20 a head), and `Gates` is `GateRead` (within 0.6 / 4,096 of the whole, 54 a head instead of 112).
+
 - **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
 - **Nothing is summed across a vector in `Look`.** Keys lie with 32 positions to a vector and values with 32 numbers to a vector, so each step is a multiply by one scalar register.
 
