@@ -203,8 +203,10 @@ threads again. Models bring lists, kernels and sizes, and no job code of their o
 - **When a thread stalls.** With `Patience` a thread that waited so long, `[StepRunner]::Second` for one second, gives up, and all leave the job in the normal way. `Explain` reads the page that comes back and names the
   thread, its step, its routine and what it waited for. A kernel that never returns can't be stopped this way: the job waits for its thread, and only the PC's own time limit ends that.
 
-`Test-Kernels.ps1 -Runner` runs a made-up program on one and six threads in QEMU against the same steps one after the other in PowerShell. QEMU has Linux threads, no DMA and no matrix unit; the phone's half of the job
-(QuRT's threads and locks, the DMA copies) has not run on a phone in this form.
+`Test-Kernels.ps1 -Runner` runs a made-up program on one and six threads in QEMU against the same steps one after the other in PowerShell. QEMU has Linux threads, no DMA and no matrix unit.
+
+**On a phone** it ran on December 31, 2026: one Bonsai gate projection on a OnePlus 11, six threads, 40 matrix calls and 53 DMA copies in one phase. The output was right in every call, first in two and then in 21 for each of six timing builds
+(PowerML's `experiments/bonsai-resident` and `experiments/ring-stream`). Not run on a phone yet: more than one phase, and a whole model.
 
 ## A network, layer by layer
 

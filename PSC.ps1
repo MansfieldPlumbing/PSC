@@ -38533,6 +38533,12 @@ The first line answers 42. The others write a Linux program, a Windows program a
 
 CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
 
+## Hexagon programs, the fast way
+
+Build the phone library once and send the work as data. `ProgramPlan` shares a model's calls among the chip's threads and writes them as lists of 32-byte steps. `StepRunner` is the job that walks the lists. Both are compiled, in the HexagonExecution faculty, so another input, layer or block size is new data and not a new library.
+
+Look in [transfer/hexagon-kernels](transfer/hexagon-kernels/README.md) before writing a kernel or a builder. It opens with a table of which piece answers which question. [PowerML](https://github.com/MansfieldPlumbing/PowerML) has whole models that run from lists.
+
 ## Compilation paths
 
 | Path | Input and limits |
