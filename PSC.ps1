@@ -8662,9 +8662,9 @@ foreach($one in $six){
 # from the catalog: slots, then the pipes it can take. 1 and 2 multiply, 4 shifts, 8 permutes; 3 is both that multiply.
 $any=1,2,4,8;$takes=[Collections.Generic.Dictionary[string,int[]]]::new([StringComparer]::Ordinal)
 foreach($name in 'vand','vor','vxor','vadd-h','vadd-h-sat','vsub-h-sat','vavg-h-rnd','vnavg-h','vadd-w','vsub-h','vsub-w','vmin-h','vmin-w','vmax-h','vmax-w','vabs-h-sat','vabs-w','vcmp-gt-w','vadd-w-q','vadd-w-nq','vsub-w-q','vsub-w-nq','vsat-h-w','vshuffe-b','vshuffo-b','vshuffe-h','vshuffo-h'){$takes.Add($name,[int[]](@(15)+$any))}
-foreach($name in 'vasr-h','vasr-h-ww-rnd-sat','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack','vasr-wv','vlsr-wv','vasl-wv'){$takes.Add($name,[int[]]@(15,4))}
-foreach($name in 'vmpy-ww-h-h','vmpy-acc-ww-h-h','vmpy-acc-ww-h-r','vmpyie-w-uh','vmpye-w-uh','vmpyo-w-h-rnd','vmpyo-acc-w-h-rnd-sat-shift','vdmpy-acc-w-h-h-sat','vmpy-hh-ub-ub'){$takes.Add($name,[int[]]@(12,3))}
-foreach($name in 'vmpy-h-rnd-sat','vsplat','vsplat-h','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub'){$takes.Add($name,[int[]]@(12,1,2))}
+foreach($name in 'vasr-h','vasr-h-ww-rnd-sat','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack','vasr-wv','vlsr-wv','vasl-wv','vadd-sf-qf32','vadd-qf32','vadd-qf32-sf','vconv-qf32-hf','vconv-qf32-sf','vcvt-sf-w','vcvt-w-sf','vcvt-h-hf','vcvt-hf-h'){$takes.Add($name,[int[]]@(15,4))}
+foreach($name in 'vmpy-ww-h-h','vmpy-acc-ww-h-h','vmpy-acc-ww-h-r','vmpyie-w-uh','vmpye-w-uh','vmpyo-w-h-rnd','vmpyo-acc-w-h-rnd-sat-shift','vdmpy-acc-w-h-h-sat','vmpy-hh-ub-ub','vmpy-hf-qf32','vmpy-sf-qf32','vmpy-qf32'){$takes.Add($name,[int[]]@(12,3))}
+foreach($name in 'vmpy-h-rnd-sat','vsplat','vsplat-h','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub','vdmpy-acc-w-h-r-sat'){$takes.Add($name,[int[]]@(12,1,2))}
 foreach($name in 'vpacke-b','vlut32','valign','valign-imm','vdeal-h'){$takes.Add($name,[int[]]@(15,8))}
 foreach($name in 'vshuff','vlut16','vlut16-or'){$takes.Add($name,[int[]]@(15,12))}
 $takes.Add('vload',[int[]](@(3)+$any));$takes.Add('vstore',[int[]](@(1)+$any))
@@ -8921,6 +8921,7 @@ class Weave {
         elseif($op.StartsWith('vasl') -or $op.StartsWith('vasr') -or $op.StartsWith('vlsr') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke')){$w.Kind=[WeaveKind]::Shift}
         else{$w.Kind=[WeaveKind]::Any}
         if($this.Lanes){
+            if($op -ceq 'vmpy-hf-qf32'){$w.Pair=$true}elseif($op.Contains('qf32') -and $w.Kind -eq [WeaveKind]::Any -or $op.StartsWith('vcvt')){$w.Kind=[WeaveKind]::Shift}
             if($op -ceq 'vshuff' -or $op.StartsWith('vlut16')){$w.Kind=[WeaveKind]::Shift;$w.Moves=$true;$w.Pipes=2;$w.Pair=$true}
             elseif($op.StartsWith('valign') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke') -or $op -ceq 'vdeal-h'){$w.Kind=[WeaveKind]::Permute;$w.Moves=$true}
         }
@@ -20899,8 +20900,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vadd-sf 00011111100tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vadd(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vsub-sf 00011111100tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vsub(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vmpy-sf 00011111100tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vmpy(v{s}.sf,v{t}.sf)','HVX PRM')
-        $i=[HexagonCatalog]::Add($c,'vmpy-hf-qf32 00011111111tttttPP1sssss111ddddd',[HexagonRule]::Pairs,4,'v{d1}:{d}.qf32 = vmpy(v{s}.hf,v{t}.hf)','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='d';$i.Message='FP32 conversion destination pair must be even and 0..30'
-        $i=[HexagonCatalog]::Add($c,'vconv-qf32-hf 00011110--0--100PP1sssss110ddddd',[HexagonRule]::Pairs,4,'v{d}.hf = v{s1}:{s}.qf32','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='s';$i.Message='QFloat source pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'vmpy-hf-qf32 00011111111tttttPP1sssss111ddddd',[HexagonRule]::Pairs,4,'v{d1}:{d}.qf32 = vmpy(v{s}.hf,v{t}.hf)','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='d';$i.Message='FP32 conversion destination pair must be even and 0..30';[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32)
+        $i=[HexagonCatalog]::Add($c,'vconv-qf32-hf 00011110--0--100PP1sssss110ddddd',[HexagonRule]::Pairs,4,'v{d}.hf = v{s1}:{s}.qf32','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='s';$i.Message='QFloat source pair must be even and 0..30';[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
         $i=[HexagonCatalog]::Add($c,'vsat-h-w 00011111011tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsat(v{s}.w,v{t}.w)','LLVM 19.1.7 V6_vsatwh');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vmpyo-w-h-rnd 00011111010tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpyo(v{s}.w,v{t}.h):<<1:rnd:sat','LLVM 19.1.7 V6_vmpyowh_rnd');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vshuffe-b 00011111010tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.b = vshuffe(v{s}.b,v{t}.b)','LLVM 19.1.7 V6_vshuffeb');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
@@ -20908,9 +20909,19 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vmpy-ww-h-h 00011100000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w = vmpy(v{s}.h,v{t}.h)','LLVM 19.1.7 V6_vmpyhv');$i.EvenDestination=$true;[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,2)
         $i=[HexagonCatalog]::Add($c,'phase-pack 00011011ttttt111PP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.w,v{t}.w,r7)','LLVM 19.1.7 V6_vasrwh / Enc_a30110');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
         $i=[HexagonCatalog]::Add($c,'vshuffe-h 00011111010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vshuffe(v{s}.h,v{t}.h)','SDK 19.0.04');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
-        $i=[HexagonCatalog]::Add($c,'vmpy-sf-qf32 00011111111tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vmpy(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262')
-        $i=[HexagonCatalog]::Add($c,'vadd-sf-qf32 00011111101tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262')
-        $i=[HexagonCatalog]::Add($c,'vconv-qf32-sf 00011110--0--100PP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.sf = v{s}.qf32','HVX PRM pp.154,250,262')
+        # more of Qualcomm's own floats, qf32, and of the ways to floats and halves and back. Before V79 the vector unit has no others: IEEE's vadd.sf and vmpy.sf give zeros on a V73 phone
+        $i=[HexagonCatalog]::Add($c,'vmpy-qf32 00011111111tttttPP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vmpy(v{s}.qf32,v{t}.qf32)','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32)
+        $i=[HexagonCatalog]::Add($c,'vadd-qf32 00011111101tttttPP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.qf32,v{t}.qf32)','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vadd-qf32-sf 00011111101tttttPP1sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.qf32,v{t}.sf)','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-sf-w 00011110--0--101PP1sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.sf = v{s}.w','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-w-sf 00011110--0--101PP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.w = v{s}.sf','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-h-hf 00011110--0--101PP1sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = v{s}.hf','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-hf-h 00011110--0--101PP1sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.hf = v{s}.h','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vdmpy-acc-w-h-r-sat 00011001001tttttPP1sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.w += vdmpy(v{s}.h,r{t}.h):sat','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32);$i.MultiplyPipes=1
+        $i=[HexagonCatalog]::Add($c,'vload-u 00101000000sssssPPiiiiii111ddddd',[HexagonRule]::VectorOffset,4,'v{d} = vmemu(r{s}+#{VectorOffset})','LLVM 18.1.3 V6_vL32Ub_ai')
+        $i=[HexagonCatalog]::Add($c,'vmpy-sf-qf32 00011111111tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vmpy(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32)
+        $i=[HexagonCatalog]::Add($c,'vadd-sf-qf32 00011111101tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vconv-qf32-sf 00011110--0--100PP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.sf = v{s}.qf32','HVX PRM pp.154,250,262');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
         $i=[HexagonCatalog]::Add($c,'vsplat 00011001101sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d} = vsplat(r{s})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,12,1);$i.MultiplyPipes=1
         $i=[HexagonCatalog]::Add($c,'vand 00011100001tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d} = vand(v{s},v{t})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vxor 00011100001tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d} = vxor(v{s},v{t})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)

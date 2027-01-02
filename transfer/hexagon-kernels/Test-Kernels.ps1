@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1, Sums.ps1, Short.ps1, Halves.ps1, Loops.ps1, Tight.ps1, Taps.ps1, Pictures.ps1 and Attend.ps1 against the exact answer in double precision, and says what it cost.
+# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1, Sums.ps1, Short.ps1, Halves.ps1, Loops.ps1, Tight.ps1, Taps.ps1, Pictures.ps1, Attend.ps1, Floats.ps1 and Recurrence.ps1 against the exact answer in double precision, and says what it cost.
 #   pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 # The kernels run in QEMU's user mode (qemu-hexagon -cpu v73, version 8.2 or later), in a small Linux program that PSC's own encoder writes. QEMU
 # counts packets, not cycles, and knows no matrix unit, no VTCM and no DMA; the matrix
@@ -397,7 +397,7 @@ foreach($width in 1024,5120){ foreach($normed in 1,0){ foreach($size in 20000000
 }}}
 $run.Packets=$one; Write-Worst "a row to codes in one call, the same bytes (the three calls take $three packets)" $differ 0 $run 12 'rows'
 # RowNorm: 5,120 numbers times gains, turned by the 1,024, over their root mean square, against double precision. Like noise, like noise with five large numbers in the same places that the gains make small, and large enough for more than 15 places
-$rowNorm=Get-Code ([ShortKernels]::RowNorm('k')) -Groups 63; $normRandom=[Random]::new(11); $places=0; $more=0
+& { $rowNorm=Get-Code ([ShortKernels]::RowNorm('k')) -Groups 63; $normRandom=[Random]::new(11); $places=0; $more=0
 foreach($kind in 'noise','large','largest','again'){
     $xs=[int[]]::new(5120); $gains=[double[]]::new(5120); [double]$size=$kind -eq 'largest' ? 500000000 : 300000; for([int]$i=0;$i -lt 5120;$i++){ $xs[$i]=[int][Math]::Clamp($size*(Get-Normal),-2147483000,2147483000); $gains[$i]=(15000+12000*$normRandom.NextDouble())*(2*$normRandom.Next(2)-1) }
     if($kind -in 'large','again'){ foreach($i in 77,1030,2900,4001,5119){ $xs[$i]=400000000; $gains[$i]=900 } }; $gains[9]=32767
@@ -406,7 +406,7 @@ foreach($kind in 'noise','large','largest','again'){
     foreach($b in 0..4){ $y=[double[]]::new(1024); for([int]$i=0;$i -lt 1024;$i++){ $y[$i]=1e-6*$xs[1024*$b+$i]*$gains[1024*$b+$i]*$by }; for([int]$d=1;$d -lt 1024;$d*=2){ for([int]$i=0;$i -lt 1024;$i++){ if(!($i -band $d)){ [double]$u=$y[$i];[double]$v=$y[$i+$d];$y[$i]=$u+$v;$y[$i+$d]=$u-$v } } }
         for([int]$at=0;$at -lt 1024;$at++){ [int]$code=$run.Data[4][1024*$b+$at]; if($code -gt 127){ $code-=256 }; $worst=[Math]::Max($worst,[Math]::Abs($y[128*($at -shr 7)+[ShortKernels]::Column($at -band 127)]-$code*$worth)/$worth); $most=[Math]::Max($most,[Math]::Abs($code)) } }
     Write-Worst "a row of 5,120 with its norm in 16 bits, $kind (largest code $most, $places places)" $worst 0.6 $run 1 'row'
-}
+} }
 $four=[byte[]]::new(1024); $headRandom.NextBytes($four); $run=Invoke-Kernel $null @($four,[byte[]]::new(16384)) @(@(0,0),@(1,128),2,256) $tileCodes; [int]$wrong=0; for([int]$r=0;$r -lt 4;$r++){ for([int]$i=0;$i -lt 256;$i++){ if($run.Data[1][2048*($i -shr 5)+128+32*$r+($i -band 31)] -ne ($four[256*$r+$i] -bxor 128)){ $wrong++ } } }; Write-Worst 'four rows of codes into tiles' $wrong 0 $run 2 '128 inputs'
 $addRow=Get-Code ([HeadKernels]::AddRow('k')); foreach($bits in 31,19){ $base=[int[]]::new(1024); $more=[int[]]::new(1024); for([int]$i=0;$i -lt 1024;$i++){ $base[$i]=$headRandom.Next(-500000000,500000000); $more[$i]=[int](($headRandom.NextDouble()*2-1)*([Math]::Pow(2,$bits)-200)) }; [float]$by=300000000/[Math]::Pow(2,$bits); $run=Invoke-Kernel $null @((Get-Bytes $base),(Get-Bytes $more),(New-Bytes 256 @(@(0,16),@(4,$by)))) $null $addRow
     [double]$signal=0; [double]$noise=0; for([int]$i=0;$i -lt 1024;$i++){ [double]$want=$more[$i]*[double]$by; [double]$off=[BitConverter]::ToInt32($run.Data[0],4*$i)-$base[$i]-$want; $signal+=$want*$want; $noise+=$off*$off }; Write-Result "a product of $bits bits added to its row" $signal $noise 85 $run 16 '64 numbers' }
@@ -654,6 +654,60 @@ $record=$ratio.Clone();(New-Bytes 16 @(@(0,2),@(4,8192),@(8,4096),@(12,2048))).C
 for([int]$r=0;$r -lt 64;$r++){ for([int]$o=0;$o -lt 32;$o++){ [double]$e=0;for([int]$i=0;$i -lt 96;$i++){ $e+=$x[$r,$i]*$z[$i,$o] };$e*=$share[$o]/2147483648/16384;$signal+=$e*$e;$noise+=($y[$r,$o]-$e)*($y[$r,$o]-$e) } };Write-Result 'a product of two live tensors' $signal $noise 55 $run 32 'vector of the join'
 '     its column tables: {0} packets for 32 outputs' -f $laid.Packets
 }
+# --- A recurrence in 64 rows: RecurrenceKernels' kernels one behind the other, as a program runs them, and what the matrix unit does between them in halves, against the recurrence row by row. Floats by FloatStand, packets by steps that take the same places.
+class RecurrenceTrial {
+    # sum += a b for matrices by rows
+    static [void] Add([double[]]$sum,[double[]]$a,[double[]]$b,[int]$rows,[int]$inner,[int]$columns){for([int]$r=0;$r -lt $rows;$r++){for([int]$i=0;$i -lt $inner;$i++){[double]$x=$a[$r*$inner+$i];if($x -ne 0){[int]$to=$r*$columns;[int]$from=$i*$columns;for([int]$c=0;$c -lt $columns;$c++){$sum[$to+$c]+=$x*$b[$from+$c]}}}}}
+    static [int] Place([int]$r,[int]$c,[int]$across,[int]$down){return ($across*($c -shr 5)+$down*($r -shr 5))/2+64*(($r -band 31) -shr 1)+2*($c -band 31)+($r -band 1)}
+    # $three: three tiles for the lower triangle of 64 by 64
+    static [double[]] Read([byte[]]$tiles,[int]$rows,[int]$columns,[int]$across,[int]$down,[bool]$three){[double[]]$x=[double[]]::new($rows*$columns);for([int]$r=0;$r -lt $rows;$r++){for([int]$c=0;$c -lt $columns;$c++){if($three -and $c -ge 32 -and $r -lt 32){continue};$x[$r*$columns+$c]=[double][BitConverter]::ToHalf($tiles,2*[RecurrenceTrial]::Place($r,$c,$across,$down))}};return $x}
+    static [byte[]] Write([double[]]$x,[int]$rows,[int]$columns,[int]$across,[int]$down,[bool]$three){[int]$size=2*$rows*$columns;if($three){$size=6144};[byte[]]$tiles=[byte[]]::new($size);for([int]$r=0;$r -lt $rows;$r++){for([int]$c=0;$c -lt $columns;$c++){if($three -and $c -ge 32 -and $r -lt 32){continue};[BitConverter]::GetBytes([Half]$x[$r*$columns+$c]).CopyTo($tiles,2*[RecurrenceTrial]::Place($r,$c,$across,$down))}};return $tiles}
+}
+& { $random=[Random]::new(97); $groups_=63; $script:spent=[ordered]@{}
+function Step([string]$Name,[byte[][]]$Data,[object[]]$At){ $steps=[RecurrenceKernels]::$Name('k'); $script:spent[$Name]+=(Invoke-Kernel $null $Data $At (Get-Code ([FloatStand]::Like($steps)) -Groups $groups_)).Packets; (Invoke-Kernel $null $Data $At (Get-Code ([FloatStand]::Lower($steps)) -Groups $groups_)).Data }
+function Word([double]$X){ [BitConverter]::SingleToInt32Bits([float]$X) }; function Room([int]$Bytes){ ,[byte[]]::new($Bytes) }
+$heads=3; $table=[byte[]][RecurrenceKernels]::Constants(); $q=[double[]]::new(8192); $k=[double[]]::new(8192); $v=[double[]]::new(8192); $side=[double[]]::new(8192); $s=[double[]]::new(16384); $logits=[int[]]::new(8192)
+for([int]$r=0;$r -lt 64;$r++){ $a=0.5+4*$random.NextDouble(); $b=0.2+4*$random.NextDouble(); $c=[Math]::Pow(2,3*$random.NextDouble()); for([int]$i=0;$i -lt 128;$i++){ $n=128*$r+$i; $q[$n]=0.1*$a*(Get-Normal); $k[$n]=0.1*$b*(Get-Normal)+($i -eq 7 ? 0.3 : 0); $v[$n]=$c*(Get-Normal); $side[$n]=0.5*(Get-Normal); $logits[$n]=[int](4*(Get-Normal)*16777216) } }
+for([int]$i=0;$i -lt 16384;$i++){ $s[$i]=(Get-Normal) }; $whole={ param([double[]]$x) $b=[int[]]::new($x.Length); for([int]$i=0;$i -lt $x.Length;$i++){ $b[$i]=[int][Math]::Round($x[$i]*16777216) }; ,(Get-Bytes $b) }
+# the layer's own numbers: shifts and exponents for 48 keeps
+$shift=[int[]]::new(96); $lay=[byte[]]::new(1152); for([int]$i=0;$i -lt 96;$i++){ $keep=$i -lt 48; $shift[$i]=$keep ? [int](16777216*(-5+15*$random.NextDouble())) : 0; [double]$a=$keep ? 0.004+0.3*$random.NextDouble() : 0; [BitConverter]::GetBytes($shift[$i]).CopyTo($lay,4*$i); [BitConverter]::GetBytes([float]($a/[Math]::Log(2)*16777216)).CopyTo($lay,384+4*$i); [BitConverter]::GetBytes([int]($keep ? -1 : 0)).CopyTo($lay,768+4*$i) }
+$fades=(Step 'Fades' @((Get-Bytes $logits),(Room 32768),$table,$lay) @(@(0,0),@(1,0),@(2,0),@(3,0),0,64))[1]; [double]$worstF=0;[double]$worstG=0
+for([int]$r=0;$r -lt 64;$r++){ for([int]$i=0;$i -lt 96;$i++){ [double]$x=($logits[128*$r+32+$i]+$shift[$i])/16777216.0; [double]$got=[BitConverter]::ToSingle($fades,512*$r+128+4*$i); if($i -lt 48){ [double]$a=[BitConverter]::ToSingle($lay,384+4*$i)*[Math]::Log(2)/16777216; $worstF=[Math]::Max($worstF,[Math]::Abs($got-[Math]::Exp(-$a*[Math]::Log(1+[Math]::Exp($x))))) }else{ $want=1/(1+[Math]::Exp(-$x)); $worstG=[Math]::Max($worstG,[Math]::Abs($got/$want-1)) } } }
+$none=[pscustomobject]@{Packets=0;Instructions=0}; Write-Worst 'keeps, in millionths' ([Math]::Round(1e6*$worstF,2)) 3 $none 1 'head'; Write-Worst 'rates, in millionths of each' ([Math]::Round(1e6*$worstG,2)) 5 $none 1 'head'
+# the head: units, products of keys, then value head 5
+$one=Word 1; $down=8192; $tilesOf={ param($x,$worth) (Step 'Halves' @((& $whole $x),(Room 16384)) @(@(0,0),@(1,0),(Word ($worth/16777216)),2,2048,$down))[1] }
+$unit={ param($x) $raw=& $tilesOf $x 1; $sum=(Step 'Squares' @($raw,(Room 256)) @(@(0,0),@(1,0),0,0,2048,$down))[1]; $root=(Step 'Roots' @($sum,(Room 128)) @(@(0,0),@(1,0),$one,(Word 1e-6),$one))[1]; (Step 'Scale' @($raw,(Room 16384),$root) @(@(0,0),@(1,0),@(2,0),0,2048,$down))[1] }
+$kt=& $unit $k; $qt=& $unit $q; $unitK=[RecurrenceTrial]::Read($kt,64,128,2048,$down,$false); $unitQ=[RecurrenceTrial]::Read($qt,64,128,2048,$down,$false); [double]$worst=0
+for([int]$r=0;$r -lt 64;$r++){ [double]$l=0;for([int]$i=0;$i -lt 128;$i++){ $l+=$k[128*$r+$i]*$k[128*$r+$i] }; $l=1/[Math]::Sqrt($l+1e-6); for([int]$i=0;$i -lt 128;$i++){ $worst=[Math]::Max($worst,[Math]::Abs($unitK[128*$r+$i]-$k[128*$r+$i]*$l)) } }; Write-Worst 'unit keys, in 2^-12' ([Math]::Round($worst*4096,2)) 2 $none 1 'head'
+$turned=(Step 'Turn' @($kt,(Room 16384)) @(@(0,0),@(1,0),0,0,2048,$down,2048,4096))[1]; $back=[RecurrenceTrial]::Read($turned,128,64,2048,4096,$false); [double]$worst=0; for([int]$r=0;$r -lt 64;$r++){ for([int]$i=0;$i -lt 128;$i++){ $worst=[Math]::Max($worst,[Math]::Abs($back[64*$i+$r]-$unitK[128*$r+$i])) } }; Write-Worst 'keys turned' $worst 0 $none 1 'head'
+$kk=[double[]]::new(4096); [RecurrenceTrial]::Add($kk,$unitK,$back,64,128,64); $qk=[double[]]::new(4096); [RecurrenceTrial]::Add($qk,$unitQ,$back,64,128,64); $kk=[RecurrenceTrial]::Write($kk,64,64,2048,2048,$true); $qk=[RecurrenceTrial]::Write($qk,64,64,2048,2048,$true)
+$head=5; $record=(Step 'Record' @($fades,(Room 1664)) @(@(0,(128+4*$head)),@(0,(320+4*$head)),@(1,0)))[1]; $chain=(Step 'Chain' @($record,(Room 6144),$table) @(@(0,0),@(1,0),@(2,0)))[1]
+$f=[double[]]::new(64); $g=[double[]]::new(64); for([int]$r=0;$r -lt 64;$r++){ $f[$r]=[BitConverter]::ToSingle($fades,512*$r+128+4*$head); $g[$r]=[BitConverter]::ToSingle($fades,512*$r+320+4*$head) }
+$products=[RecurrenceTrial]::Read($chain,64,64,2048,2048,$true); [double]$worst=0; for([int]$b=0;$b -lt 64;$b++){ [double]$x=1; for([int]$r=$b;$r -lt 64;$r++){ if($r -gt $b){ $x*=$f[$r] }; $worst=[Math]::Max($worst,[Math]::Abs($products[64*$r+$b]-$x)) } }; Write-Worst 'products of keeps, in 2^-12' ([Math]::Round($worst*4096,2)) 1 $none 1 'head'
+$mixed=Step 'Mix' @($kk,$qk,$chain,(Room 6144),(Room 8192),$record) @(@(0,0),@(1,0),@(2,0),@(3,0),@(4,0),@(5,1152)); $rq=$mixed[3]; $y=(Step 'Solve' @($mixed[4],(Room 6144),$table) @(@(0,0),@(1,0),@(2,0)))[1]
+# the solve alone, exactly: -C, then one row after the other
+$c=[int[]]::new(4096); for([int]$t=0;$t -lt 64;$t++){ for([int]$b=0;$b -lt 64;$b++){ $c[64*$t+$b]=[BitConverter]::ToInt16($mixed[4],256*($t -shr 1)+128*($b -shr 5)+64*($t -band 1)+2*($b -band 31)) } }; $solved=[long[]]::new(4096); [double]$worst=0; [double]$largest=0
+for([int]$t=0;$t -lt 64;$t++){ for([int]$b=0;$b -lt $t;$b++){ [long]$total=0; for([int]$j=$b;$j -lt $t;$j++){ $total+=$c[64*$t+$j]*$solved[64*$j+$b] }; $solved[64*$t+$b]=($total+16384) -shr 15 }; $solved[65*$t]=32767 }
+for([int]$t=0;$t -lt 64;$t++){ for([int]$b=0;$b -le $t;$b++){ $x=[BitConverter]::ToInt16($y,2*[RecurrenceTrial]::Place($t,$b,2048,2048)); $worst=[Math]::Max($worst,[Math]::Abs($x-$solved[64*$t+$b])); if($b -lt $t){ $largest=[Math]::Max($largest,[Math]::Abs($solved[64*$t+$b])) } } }; Write-Worst 'the triangle solved' $worst 0 $none 1 'head'
+# what the unit does, tables and values at 2^8
+$x_=(Step 'Weigh' @($y,(Room 6144),$record) @(@(0,0),@(1,0),@(2,1024)))[1]; $pk=(Step 'Scale' @($kt,(Room 16384),$record) @(@(0,0),@(1,0),@(2,768),0,2048,$down))[1]; $pq=(Step 'Scale' @($qt,(Room 16384),$record) @(@(0,0),@(1,0),@(2,896),0,2048,$down))[1]; $vt=& $tilesOf $v 256
+$table0=[double[]]::new(16384); for([int]$i=0;$i -lt 16384;$i++){ $table0[$i]=[double][Half](256*$s[$i]) }; $half={ param([double[]]$x) $made=[double[]]::new($x.Length); for([int]$i=0;$i -lt $x.Length;$i++){ $made[$i]=[double][Half]$x[$i] }; ,$made }
+$e=[RecurrenceTrial]::Read($vt,64,128,2048,$down,$false); [RecurrenceTrial]::Add($e,[RecurrenceTrial]::Read($pk,64,128,2048,$down,$false),$table0,64,128,128); $e=& $half $e
+$d=[double[]]::new(8192); [RecurrenceTrial]::Add($d,[RecurrenceTrial]::Read($x_,64,64,2048,2048,$true),$e,64,64,128); $d=& $half $d
+$reads=[double[]]::new(8192); [RecurrenceTrial]::Add($reads,[RecurrenceTrial]::Read($pq,64,128,2048,$down,$false),$table0,64,128,128); [RecurrenceTrial]::Add($reads,[RecurrenceTrial]::Read($rq,64,64,2048,2048,$true),$d,64,64,128); $raw=[RecurrenceTrial]::Write($reads,64,128,2048,$down,$false)
+$kr=(Step 'Last' @($turned,(Room 16384),$chain) @(@(0,0),@(1,0),@(2,0),0,2048,4096))[1]; $word=[BitConverter]::ToUInt16($record,896+126)*65537L; $eye=(Step 'Diagonal' @((Room 2048),$table) @(@(0,0),$word,@(1,0)))[0]; [double]$worst=0
+for([int]$r=0;$r -lt 32;$r++){ for([int]$i=0;$i -lt 32;$i++){ $x=[double][BitConverter]::ToHalf($eye,2*[RecurrenceTrial]::Place($r,$i,2048,2048)); $worst=[Math]::Max($worst,[Math]::Abs($x-($r -eq $i ? [double][BitConverter]::ToHalf($record,896+126) : 0))) } }; Write-Worst 'a diagonal tile' $worst 0 $none 1 'head'
+$after=[double[]]::new(16384); for([int]$i=0;$i -lt 16384;$i++){ $after[$i]=$table0[$i]*[double][BitConverter]::ToHalf($record,896+126) }; [RecurrenceTrial]::Add($after,[RecurrenceTrial]::Read($kr,128,64,2048,4096,$false),$d,128,64,128)
+$gains=[double[]]::new(128); $worth=[byte[]]::new(512); for([int]$i=0;$i -lt 128;$i++){ $gains[$i]=0.5+0.4*$random.NextDouble(); [BitConverter]::GetBytes([float][Math]::ScaleB($gains[$i],-13)).CopyTo($worth,4*$i) }
+$sum=(Step 'Squares' @($raw,(Room 256)) @(@(0,0),@(1,0),0,0,2048,$down))[1]; $root=(Step 'Roots' @($sum,(Room 128)) @(@(0,0),@(1,0),(Word (1/128)),(Word (65536*1.28e-4)),(Word 4096)))[1]
+$out=Get-Ints (Step 'Finish' @($raw,(& $whole $side),(Room 32768),$root,$worth) @(@(0,0),@(1,0),@(2,0),512,2048,$down,@(3,0),@(4,0)))[2]
+# the recurrence itself
+[double]$signal=0;[double]$noise=0; for([int]$r=0;$r -lt 64;$r++){
+    [double]$lk=0;[double]$lq=0; for([int]$i=0;$i -lt 128;$i++){ $lk+=$k[128*$r+$i]*$k[128*$r+$i]; $lq+=$q[128*$r+$i]*$q[128*$r+$i] }; $lk=1/[Math]::Sqrt($lk+1e-6); $lq=1/[Math]::Sqrt($lq+1e-6); $at=[double[]]::new(128); $of=[double[]]::new(128); for([int]$i=0;$i -lt 128;$i++){ $at[$i]=$k[128*$r+$i]*$lk; $of[$i]=$q[128*$r+$i]*$lq }
+    for([int]$i=0;$i -lt 16384;$i++){ $s[$i]*=$f[$r] }; $is=[double[]]::new(128); [RecurrenceTrial]::Add($is,$at,$s,1,128,128); $step=[double[]]::new(128); for([int]$i=0;$i -lt 128;$i++){ $step[$i]=$g[$r]*($v[128*$r+$i]-$is[$i]) }; [RecurrenceTrial]::Add($s,$at,$step,128,1,128); $read=[double[]]::new(128); [RecurrenceTrial]::Add($read,$of,$s,1,128,128)
+    [double]$m=0; for([int]$i=0;$i -lt 128;$i++){ $m+=$read[$i]*$read[$i]/128 }; $m=1/[Math]::Sqrt($m+1.28e-4); for([int]$i=0;$i -lt 128;$i++){ $x=$read[$i]*$m*$gains[$i]*$side[128*$r+$i]; $signal+=$x*$x; $noise+=[Math]::Pow($x-[Math]::ScaleB($out[128*$r+$i],-23),2) }
+}; Write-Result 'a head: what goes on' $signal $noise 50 $none 1 'head'; [double]$signal=0;[double]$noise=0; for([int]$i=0;$i -lt 16384;$i++){ $signal+=$s[$i]*$s[$i]; $noise+=[Math]::Pow($after[$i]/256-$s[$i],2) }; Write-Result 'a head: its table after 64 rows' $signal $noise 55 $none 1 'head'
+"     packets: $(($script:spent.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '); largest of Y $($largest/32768)" }
 # --- Snake, with an a of its own for each of 64 channels, a fifth of them negative; and leaky ReLU.
 & {
 foreach($case in @(6,2e-4,2.5e-4,22),@(40,1e-4,1e-4,22),@(1.5,2e-4,2.5e-4,28),@(0.02,1e-4,1e-4,28)){ $most,$in,$out,$bits=$case; $x=[double[,]]::new(96,64);for([int]$r=0;$r -lt 96;$r++){ for([int]$c=0;$c -lt 64;$c++){ $x[$r,$c]=[Math]::Clamp([Math]::Round(8000*(Get-Normal)),-32768,32767) } }
