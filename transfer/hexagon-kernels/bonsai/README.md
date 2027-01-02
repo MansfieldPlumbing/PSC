@@ -5,10 +5,16 @@ Typed programs for a phone's Hexagon V73: one call of a library does a whole hal
 - **[AttentionCall.Program.ps1](AttentionCall.Program.ps1)**: any of the 16 full attention layers, 64 rows, with the keys and values that were kept (`AttentionCall`, `AttentionCallProgram`).
 - **[AttentionLine.Program.ps1](AttentionLine.Program.ps1)**: the attention half of the same 16 layers as one line of work, 128 rows (`AttentionLine`, `AttentionLineProgram`).
 - **[FeedLine.Program.ps1](FeedLine.Program.ps1)**: the feed-forward half of any of the 64 layers as one line of work, 64 or 128 rows, with 32 or 64 outputs a pass (`LineCall`, `FeedLineProgram`; sizes in [FeedCall.ps1](FeedCall.ps1)).
+- **[RecurLine.Program.ps1](RecurLine.Program.ps1)**: the 48 recurrent layers up to out_proj: the matrices before the recurrence, and the recurrence itself (`TablesCall`, `RecurCall`, `RecurLineProgram`).
+- **[OutLine.Program.ps1](OutLine.Program.ps1)**: out_proj behind it (`OutCall`, `OutLineProgram`).
+- **[RecurrentLayer.Program.ps1](RecurrentLayer.Program.ps1)**: those two in one call, or a whole recurrent layer with the feed-forward half behind them, 64 or 128 rows (`RecurrentLayer`, `RecurrentLayerProgram`).
 - **[New-ProgramAssembly.ps1](New-ProgramAssembly.ps1)**: compiles them and what they stand on, once for each state of the sources and of PSC.ps1.
 
 - **[Records.ps1](Records.ps1)** and **[Fixtures.ps1](Fixtures.ps1)**: a layer's weights and tables in the order in which its program reads them, a call's files, and the same call in QEMU against the committed digests and against exact arithmetic (`BonsaiRecord`, `BonsaiFixture`, `BonsaiCheck`).
+- **[RecurrentRecords.ps1](RecurrentRecords.ps1)** and **[RecurrentFixtures.ps1](RecurrentFixtures.ps1)**: the same for the recurrent layers (`RecurrentRecord`, `RecurrentFixture`, `RecurrentCheck`).
 - **[New-FixtureAssembly.ps1](New-FixtureAssembly.ps1)**: compiles those, together with the programs.
+
+The recurrent layers' files aren't in the two assemblies by themselves: give them as `-Source`, in the order above.
 
 What they stand on is one folder up, and is there for other models too: [StepProgram.ps1](../StepProgram.ps1), [LineProgram.ps1](../LineProgram.ps1), [ProgramLibrary.ps1](../ProgramLibrary.ps1), and [ProgramRunner.ps1](../ProgramRunner.ps1), which runs such a program in QEMU.
 
@@ -32,3 +38,19 @@ Those libraries had been built from scripts and repaired by hand. PSC.ps1 F3088F
 **Not run on a phone:** the attention half as a line; compiled, it gives 64CF90BA, the repaired file again. Nor the attention program as today's PSC.ps1 packs it. Its packing from January 1 is exact there on layer 3 (5.9 ms), and the compiled source gives that file too when PSC.ps1 A41FF567 packs it. Other layers have only run in the simulator. The committed digests, and the short scripts that make fixtures and run the checks, are in PowerML, `experiments/bonsai-attention` and `experiments/bonsai-feed`.
 
 **In the simulator, January 2, 2027**, compiled: ten fixtures are the scripts' byte for byte, and every digest committed for layers 3 and 63 of the feed-forward line, and for layer 3 of the attention programs in eight calls, comes out again. The attention line is 0.10 to 0.15 % off exact with 0 to 1,920 positions before.
+
+## The recurrent layers
+
+**On the phone, January 2, 2027**, layer 0, one OnePlus 11: `recurone` DF292176 in 1.850 ms for 64 rows and `recurtwo` 29FD9CCD in 3.005 ms for 128, heads 0.24 % and tables 0.32 % off exact; out_proj exact against the simulator's digests in 0.609 and 1.007 ms. Those libraries had been built from scripts and repaired by hand. The compiled sources here give `recurone` and `recurtwo` byte for byte, with `$groups` 31 in `ProgramLibrary.Make`. out_proj comes out with other bytes, since the order of its transform's columns in `ShortKernels` has changed; in the simulator it gives the same digests.
+
+**In the simulator, January 2, 2027**, compiled, layer 0: the 18 digests committed for the tables at 64 rows, and the 8 for out_proj at 64 and at 128. Relative RMS against exact arithmetic over all rows:
+
+| One call | Rows | Heads | Tables | x1 | x2 |
+|---|---|---|---|---|---|
+| the attention half | 64 | 0.243 % | 0.319 % | 0.487 % | |
+| the next 64 rows, on what that call left | 64 | 0.246 % | 0.318 % | 0.461 % | |
+| the attention half | 128 | 0.245 % | 0.318 % | 0.474 % | |
+| the whole layer | 64 | 0.243 % | 0.319 % | 0.487 % | 0.392 % |
+| the whole layer | 128 | 0.245 % | 0.318 % | 0.474 % | 0.384 % |
+
+**Not run on a phone:** the joined half and the whole layer. In one call the next stage's DMA reads what the hands have just written, past the cache, so the hands write those lines back first (`Clean`). The simulator has no cache and can't show whether that is enough.
