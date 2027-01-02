@@ -2,6 +2,8 @@
 # It needs a program made for QEMU ($Emulate): stand-ins for the matrix unit and the copies, and Linux threads. It says whether the numbers are right, and nothing about time.
 class ProgramRunner {
     [string]$Folder; [string]$Qemu; [int]$Seconds; [uint32]$Noise; [int]$CodeBytes; [double]$Took
+    # what fast memory has at the beginning at byte StandingAt, in place of noise; or nothing
+    [byte[]]$Standing = [byte[]]::new(0); [int]$StandingAt
     ProgramRunner([string]$Folder, [string]$Qemu, [int]$Seconds, [uint32]$Noise) { $this.Folder = $Folder; $this.Qemu = $Qemu; $this.Seconds = $Seconds; $this.Noise = $Noise }
     static [void] Fill([byte[]]$m, [uint32]$seed) { [uint32]$h = $seed; for ([int]$i = 0; $i -lt $m.Length; $i++) { $h = $h -bxor ($h -shl 13); $h = $h -bxor ($h -shr 17); $h = $h -bxor ($h -shl 5); $m[$i] = [byte]($h -band 255) } }
     static [void] Half([byte[]]$m, [int]$at, [int]$value) { $m[$at] = [byte]($value -band 255); $m[$at + 1] = [byte](($value -shr 8) -band 255) }
@@ -11,12 +13,18 @@ class ProgramRunner {
         [long]$codeAt = 0x100000; [long]$fast = 0x10000000; [long]$inAt = 0x20000000; [long]$givenAt = 0x30000000; [long]$outAt = 0x40000000; if ($given.Length -gt 0x0FF00000) { $outAt = 0x80000000L }; [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [StepList]$s = [StepList]::new('start')
         $s.Imm(29, $outAt + $outBytes + 65536); $s.Imm(18, $fast); $s.Imm(20, $inAt); $s.Imm(21, $givenAt); $s.Imm(23, $outAt); $s.Steps.Add(@{ Op = 'call-direct'; Label = 'connected_job' })
         for ([int]$n = 0; $n -lt 2; $n++) { [long]$at = $outAt; [long]$many = $kept; if ($n) { $at = $givenAt + 4096 + $backAt; $many = $given.Length - $backAt }; $s.Imm(6, 64); $s.Imm(0, 1); $s.Imm(1, $at); $s.Imm(2, $many); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }) }
-        $s.Imm(6, 94); $s.Imm(0, 0); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }); $s.Steps.AddRange($program.K.Steps)
+        $s.Imm(6, 94); $s.Imm(0, 0); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }); [int]$head_ = $s.Steps.Count; $s.Steps.AddRange($program.K.Steps)
         [Collections.Generic.List[HexagonStep]]$all = [Collections.Generic.List[HexagonStep]]::new(); [hashtable[]]$first = $s.Steps.ToArray(); $all.AddRange([HexagonStep]::FromTables($catalog, $first))
         foreach ($part in $program.Parts) { [hashtable[]]$steps = [hashtable[]]$part.Steps; [HexagonStep[]]$list = [HexagonStep]::FromTables($catalog, $steps); if ([string]$part.Mode -ceq 'Group') { $list = [HexagonPackets]::Group($catalog, $list, [HexagonPacketOptions]::Create(4, 63, $true)) }; $all.AddRange($list) }
-        [HexagonStep[]]$whole = $all.ToArray(); $layout = [HexagonLayout]::Create($catalog, $whole); [byte[]]$code = [byte[]]::new([int]$layout.Size); [HexagonEncoder]::Encode([HexagonEncoder]::Create($catalog), $whole, $layout, 0L, [Collections.Generic.Dictionary[string, long]]::new(), $code, 0)
+        [HexagonStep[]]$whole = $all.ToArray(); $layout = [HexagonLayout]::Create($catalog, $whole)
+        # where a thread begins, as PhoneLibrary fills it in: the distance from its add-pc, which the next two steps hold. Programs for QEMU start theirs themselves; the crew's trial asks for them as on the phone
+        if ($program.Wired.Count) {
+            foreach ($one in $program.Wired) { [int]$n = $head_ + [int]$one.At; [long]$distance = [long]$layout.Labels.get_Item([string]$one.To) - [long]$layout.At[$n]; $first[$n + 1]['i'] = $distance -band 65535L; $first[$n + 2]['i'] = ($distance -shr 16) -band 65535L }
+            [HexagonStep[]]$again = [HexagonStep]::FromTables($catalog, $first); $again.CopyTo($whole, 0); $layout = [HexagonLayout]::Create($catalog, $whole)
+        }
+        [byte[]]$code = [byte[]]::new([int]$layout.Size); [HexagonEncoder]::Encode([HexagonEncoder]::Create($catalog), $whole, $layout, 0L, [Collections.Generic.Dictionary[string, long]]::new(), $code, 0)
         # 32 bits, for machine 164: code, fast memory, input, given behind 4,096 bytes of a header, and room for the output
-        [byte[]]$memory = [byte[]]::new(8388608); [ProgramRunner]::Fill($memory, $this.Noise); [byte[]]$head = [byte[]]::new(65536); [byte[]]$mark = [byte[]]@(0x7F, 0x45, 0x4C, 0x46, 1, 1, 1); $mark.CopyTo($head, 0)
+        [byte[]]$memory = [byte[]]::new(8388608); [ProgramRunner]::Fill($memory, $this.Noise); if ($this.Standing.Length) { $this.Standing.CopyTo($memory, $this.StandingAt) }; [byte[]]$head = [byte[]]::new(65536); [byte[]]$mark = [byte[]]@(0x7F, 0x45, 0x4C, 0x46, 1, 1, 1); $mark.CopyTo($head, 0)
         [ProgramRunner]::Half($head, 16, 2); [ProgramRunner]::Half($head, 18, 164); [ProgramRunner]::Half($head, 40, 52); [ProgramRunner]::Half($head, 42, 32); [ProgramRunner]::Half($head, 44, 5); [ProgramRunner]::Word($head, 20, 1); [ProgramRunner]::Word($head, 24, $codeAt); [ProgramRunner]::Word($head, 28, 52); [ProgramRunner]::Word($head, 36, 0x73)
         [string]$file = [IO.Path]::Combine($this.Folder, "run-$([Environment]::ProcessId)-$($this.Noise)"); [IO.FileStream]$stream = [IO.File]::Create($file); [int]$entry = 52; [long]$from = 65536; [byte[][]]$pieces = [byte[][]]::new(5); $pieces[0] = $code; $pieces[1] = $memory; $pieces[2] = $in; $pieces[3] = $given; $pieces[4] = [byte[]]::new(0)
         [long[]]$places = [long[]]@($codeAt, $fast, $inAt, ($givenAt + 4096), $outAt); try {
