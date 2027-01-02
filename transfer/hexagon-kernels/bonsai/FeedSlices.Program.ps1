@@ -5,7 +5,7 @@
 # Down's codes have five rooms and not nine, so down goes in rounds of four pieces, the last of five, and each round runs after gate and up of the piece that follows it. The matrix unit walks through a round's pieces from room to room,
 # so a round's pieces stand in the record in the order of their rooms, and the record isn't the one of the other line: FeedSlices::Record makes this one out of that one.
 class FeedSlices {
-    static [int] $Rooms = 5; static [int] $Strips = 80; static [int] $Turns = 320; static [int] $Slots = 8; static [int] $IntoBytes = 2048; static [int] $WorkBytes = 61440
+    static [int] $Rooms = 5; static [int] $Strips = 80; static [int] $Turns = 320; static [int] $Slots = 8; static [int] $WorkBytes = 61440
     # the pieces of a round in the order of their rooms, the first one's room, and the piece after whose gate and up the round runs
     static [int[][]] Rounds() { return [int[][]]@([int[]]@(0, 1, 2, 3), [int[]]@(5, 6, 7, 4), [int[]]@(8, 9, 10, 11), [int[]]@(13, 14, 15, 16, 12)) }
     static [int] First([int] $round) { if ($round -eq 1) { return 1 }; return 0 }
@@ -17,7 +17,7 @@ class FeedSlices {
     static [hashtable] Map([int] $groups, [int] $places, [int] $bytes, [int] $ring, [long] $vtcm) {
         [hashtable] $m = @{ Ring = 0; RingBytes = 87040; PlaceBytes = 40960 * $groups; WorkBytes = [FeedSlices]::WorkBytes; SliceBytes = [FeedSlices]::StripBytes($groups) }; [int] $at = $ring * [int]$m.RingBytes
         $m.Codes = $at; $at += $groups * [LineCall]::CodeBytes; $m.Small = $at; $at += [LineCall]::SmallBytes; $m.Tables = $at; $at += $bytes * [LineCall]::Tables; $m.Rests = $at; $at += 16384
-        $m.Into = $at; $at += 4 * $groups * [FeedSlices]::IntoBytes; $m.Work = $at; $at += 4 * [int]$m.WorkBytes; [int] $kept = $at; $m.Bytes = $at; $at += $bytes * [LineCall]::TileBytes; $m.Planes = $at; $at += $places * [int]$m.PlaceBytes
+        $m.Work = $at; $at += 4 * [int]$m.WorkBytes; [int] $kept = $at; $m.Bytes = $at; $at += $bytes * [LineCall]::TileBytes; $m.Planes = $at; $at += $places * [int]$m.PlaceBytes
         $m.Product = $at; $at += 2 * $groups * 262144; $m.Slices = $at; $at += [FeedSlices]::Slots * [int]$m.SliceBytes; [int] $inner_ = [FeedSlices]::Rooms * $groups * [LineCall]::PieceBytes
         if (($at -shr 22) -ne (($at + $inner_ - 1) -shr 22)) { $at = ($at + 4194303) -band -4194304 }; $m.Inner = $at; $at += $inner_; $m.End = $at; $m.X = [int]($vtcm - $groups * [LineCall]::XBytes)
         if ([int]$m.X -lt $kept) { throw "x for its norm would lie over what is in use: it begins at $([int]$m.X), and that ends at $kept." }; return $m
@@ -95,8 +95,8 @@ class FeedSlicesProgram : FeedLineProgram {
         $this.Put(1, 21, [LineCall]::Stream); $this.Keep(1, 23, [int]$this.Words.AskAt); $this.Call('feeder')
         $this.Imm(0, 0); if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'dmwait'; d = 0 }) }; $this.Keep(0, 23, [int]$this.Words.Engine); $this.Tell(); $this.Imm(1, 1); $this.Keep(1, 23, [int]$this.Words.Fed); if ($this.Emulate) { $this.Imm(0, 0); $this.Imm(6, 93); $this.System(1) } else { $this.Imm(0, 0); $this.Import('qurt_thread_exit') }
     }
-    # where a round's numbers for 16 rows stand, what down's sums are worth: r{d}, from r25 and the half at r{half}
-    hidden [void] Half([int]$d, [int]$half) { $this.Times(14, 25, [FeedSlices]::IntoBytes); $this.Put($d, 18, [int]$this.Fast.Into); $this.Sum($d, $d, 14); $this.Left(14, $half, 10); $this.Sum($d, $d, 14) }
+    # where a round's numbers for 16 rows stand, what down's sums are worth: r{d}, from r25 and the half at r{half}. In the record, so in cached memory: a hand loads them one by one, and a single load out of fast memory takes 47 ns on the phone
+    hidden [void] Half([int]$d, [int]$half) { $this.Left(14, 25, 9); $this.Put($d, 23, $this.Units + 3072); $this.Sum($d, $d, 14); $this.Left(14, $half, 8); $this.Sum($d, $d, 14) }
     hidden [void] SliceLine() {
         # x to the norm's codes, and what a code is worth in the products of gate and up. Nobody goes on before all rows have theirs, because x lies over what comes next
         $this.Open('line_start', 'Group'); $this.K.Enter(); $this.Label('starting'); $this.Bump([int]$this.Counters.First); $this.Mov(25, 1, -1); $this.IfMoreThan(25, $this.Fours - 1, 'started'); $this.Whose()
@@ -120,13 +120,13 @@ class FeedSlicesProgram : FeedLineProgram {
             for ([int]$b = 0; $b -le 3; $b++) {
                 [int]$many = [FeedSlices]::Rounds()[$b].Length; if ($b -lt 3) { $this.IfMoreThan(16, 4 * $b + 3, "behind$b") }
                 $this.Put(0, 26, [int]$this.Counters.InBlock + 64 * $b); $this.Left(1, 25, 2); $this.Sum(0, 0, 1); $this.Call('bump'); $this.IfIs(1, $many, "whole$b"); $this.Goto('finished'); $this.Label("whole$b")
-                $this.Pieces(0); $this.Mov(0, 0, 64 * [FeedSlices]::First($b)); $this.Number(1, 'DownUnit'); $this.Imm(3, $b -band 1); $this.Half(2, 3); $this.Mov(6, 2, 512); $this.Imm(3, 12); $this.Imm(4, $many); $this.Imm(5, 23); $this.Imm(7, -15); $this.Call('whole'); $this.Tell(); $this.Bump([int]$this.Counters.Blocks + 4 * $b); $this.Goto('finished'); if ($b -lt 3) { $this.Label("behind$b") }
+                $this.Pieces(0); $this.Mov(0, 0, 64 * [FeedSlices]::First($b)); $this.Number(1, 'DownUnit'); $this.Imm(3, $b -band 1); $this.Half(2, 3); $this.Mov(6, 2, 192); $this.Imm(3, 12); $this.Imm(4, $many); $this.Imm(5, 23); $this.Imm(7, -15); $this.Call('whole'); $this.Tell(); $this.Bump([int]$this.Counters.Blocks + 4 * $b); $this.Goto('finished'); if ($b -lt 3) { $this.Label("behind$b") }
             }
             # two tiles of down, into their slice of x. r27 which one, 65,536 times its round's first room, and 2^24 for the second half of what the sums are worth
             foreach ($many in [int[]]@(5, 4)) {
                 [string]$name = $many -eq 5 ? 'five' : 'four'
                 $this.Label("into_$name"); $this.Times(1, 24, 2 * $many * [LineCall]::Planes); $this.Sum(0, 22, 1); $this.And(4, 27, [FeedSlices]::Slots - 1); $this.Times(4, 4, [int]$this.Fast.SliceBytes); $this.Put(3, 18, [int]$this.Fast.Slices); $this.Sum(3, 3, 4); $this.Left(4, 25, 12); $this.Sum(3, 3, 4); $this.Right(4, 27, 24); $this.Half(1, 4)
-                $this.Get(6, 1, 512); $this.And(2, 17, 15); $this.Left(2, 2, 10); $this.Put(4, 18, [int]$this.Fast.Rests); $this.Sum(2, 2, 4); $this.Mov(7, 2, 256); $this.Call("add_$name"); $this.Tell(); $this.And(1, 17, $this.Places - 1); $this.Left(1, 1, 2); $this.Put(0, 26, [int]$this.Counters.Places); $this.Sum(0, 0, 1); $this.Call('bump')
+                $this.Get(6, 1, 192); $this.And(2, 17, 15); $this.Left(2, 2, 10); $this.Put(4, 18, [int]$this.Fast.Rests); $this.Sum(2, 2, 4); $this.Mov(7, 2, 256); $this.Call("add_$name"); $this.Tell(); $this.And(1, 17, $this.Places - 1); $this.Left(1, 1, 2); $this.Put(0, 26, [int]$this.Counters.Places); $this.Sum(0, 0, 1); $this.Call('bump')
                 $this.And(1, 27, [FeedSlices]::Slots - 1); $this.Left(1, 1, 2); $this.Put(0, 26, [int]$this.Slice_.Slid); $this.Sum(0, 0, 1); $this.Call('bump'); $this.Goto('finished')
             }
             $this.Label('finished'); $this.Imm(1, 1); $this.K.Leave(); $this.Close()
