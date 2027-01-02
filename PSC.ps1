@@ -27723,6 +27723,8 @@ function Resolve-AstType {
     throw "Type '$nameString' could not be resolved to a loaded CLR Type."
 }
 
+# The source that Test-AstAdmitted last searched for $OFS, and whether it uses it.
+$script:PscSeparatorRoot = $null; $script:PscSeparatorUsed = $false
 function Test-AstAdmitted {
     <#
     .SYNOPSIS
@@ -27766,7 +27768,12 @@ function Test-AstAdmitted {
 
     # An expandable string joins a collection with $OFS; a source that uses $OFS decides that separator at run time.
     $sourceRoot = Resolve-PscDeclarationRoot $Ast
-    $usesSeparator = $null -ne $sourceRoot.Find([PscAstPredicateBinding]::VariableNamed('OFS'), $true)
+    # Every member of a unit asks, and the answer is the whole source's, whose tree does not change: one search for each source.
+    if (![object]::ReferenceEquals($script:PscSeparatorRoot, $sourceRoot)) {
+        $script:PscSeparatorUsed = $null -ne $sourceRoot.Find([PscAstPredicateBinding]::VariableNamed('OFS'), $true)
+        $script:PscSeparatorRoot = $sourceRoot
+    }
+    $usesSeparator = $script:PscSeparatorUsed
     # Disallowed AST node types in compiled methods
     $disallowed = foreach($node in $Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Any),$true)){
         if($node -is [System.Management.Automation.Language.CommandAst]){
@@ -38578,6 +38585,12 @@ The first line answers 42. The others write a Linux program, a Windows program a
 - **It does not have yet:** script blocks, pipelines, base classes, `catch` for one kind of exception, threads, calls to Windows functions declared in source, and the other modes of PSC.ps1. PowerPad does not compile with it yet.
 
 CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
+
+## Hexagon programs, the fast way
+
+Build the phone library once and send the work as data. `ProgramPlan` shares a model's calls among the chip's threads and writes them as lists of 32-byte steps. `StepRunner` is the job that walks the lists. Both are compiled, in the HexagonExecution faculty, so another input, layer or block size is new data and not a new library.
+
+Look in [transfer/hexagon-kernels](transfer/hexagon-kernels/README.md) before writing a kernel or a builder. It opens with a table of which piece answers which question. [PowerML](https://github.com/MansfieldPlumbing/PowerML) has whole models that run from lists.
 
 ## Compilation paths
 
