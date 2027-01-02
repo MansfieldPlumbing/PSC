@@ -125,7 +125,7 @@ class BonsaiHost {
         [byte[]]$row = $this.Outs[$this.Stretches - 1].Read([LayersCall]::XAt + 20480 * ($rest - 1), 20480); $this.EndIn.Write(0, $row, 0, 20480); $this.End.Run(); $this.Note($this.End); [double]$took = [Diagnostics.Stopwatch]::GetElapsedTime($from).TotalMilliseconds
         [byte[]]$said = $this.EndOut.Read([EndCall]::Lists, 1056); [double]$unit = [BitConverter]::ToSingle($said, 1024); $this.Likeliest = [int[]]::new(20); $this.Logits = [double[]]::new(20); for ([int]$q = 0; $q -lt 20; $q++) { [long]$key = [BitConverter]::ToInt64($said, 8 * $q); if (!$key) { $this.Likeliest[$q] = -1; continue }; $this.Likeliest[$q] = [EndKernels]::KeyPlace($key); $this.Logits[$q] = [EndKernels]::KeySum($key) * $unit }; return $took
     }
-    hidden [void] Note([ArenaCall]$one) { $this.Times.Add([double[]]@($one.Milliseconds, $one.Child, $one.Chip)) }
+    hidden [void] Note([ArenaCall]$one) { $this.Times.Add([double[]]@($one.Milliseconds, $one.Child, $one.Chip, $one.Whole)) }
     hidden [void] NoteLayers() {
         [double[]]$row = [double[]]::new($this.Layers); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { [byte[]]$ends = $this.Outs[$s].Read(4096, 64 * $this.Many()); [double]$ended = 0.0; for ([int]$i = 0; $i -lt $this.Many(); $i++) { [double]$at = [BitConverter]::ToUInt32($ends, 64 * $i) / 19200.0; $row[$this.First($s) + $i] = $at - $ended; $ended = $at } }; $this.Per.Add($row)
     }
@@ -133,9 +133,9 @@ class BonsaiHost {
     [string] Blocks() {
         [int]$apiece = $this.Stretches + 1; [Text.StringBuilder]$made = [Text.StringBuilder]::new()
         for ([int]$b = 0; $b -lt $this.Per.Count; $b++) {
-            [double]$host_ = 0.0; [double]$chip = 0.0; for ([int]$k = 0; $k -lt $apiece; $k++) { $host_ += $this.Times[$apiece * $b + $k][0]; $chip += $this.Times[$apiece * $b + $k][2] }
+            [double]$host_ = 0.0; [double]$chip = 0.0; [double]$whole = 0.0; for ([int]$k = 0; $k -lt $apiece; $k++) { $host_ += $this.Times[$apiece * $b + $k][0]; $chip += $this.Times[$apiece * $b + $k][2]; $whole += $this.Times[$apiece * $b + $k][3] }
             [double]$recurrent = 0.0; [double]$attention = 0.0; [Text.StringBuilder]$each_ = [Text.StringBuilder]::new(); for ([int]$n = 0; $n -lt $this.Layers; $n++) { [double]$ms = $this.Per[$b][$n]; if ([LayersCall]::Kind($n)) { $attention += $ms } else { $recurrent += $ms }; $null = $each_.Append(' ').Append([BonsaiHost]::Number($ms, '0.00')) }
-            $null = $made.Append("`n  block $b, $(128 * $b) before: calls $([BonsaiHost]::Number($host_, '0.0')) ms, on the chip $([BonsaiHost]::Number($chip, '0.0')), recurrent $([BonsaiHost]::Number($recurrent, '0.0')), attention $([BonsaiHost]::Number($attention, '0.0')); layers").Append($each_.ToString())
+            $null = $made.Append("`n  block $b, $(128 * $b) before: calls $([BonsaiHost]::Number($host_, '0.0')) ms, on the chip $([BonsaiHost]::Number($chip, '0.0')), with the wrapper $([BonsaiHost]::Number($whole, '0.0')), recurrent $([BonsaiHost]::Number($recurrent, '0.0')), attention $([BonsaiHost]::Number($attention, '0.0')); layers").Append($each_.ToString())
         }
         return $made.ToString()
     }
@@ -151,11 +151,11 @@ class BonsaiHost {
         }
     }
     static [double] FromHalf([int]$bits) { [int]$e = ($bits -shr 10) -band 31; [double]$m = $bits -band 1023; if ($e) { $m += 1024.0 } else { $e = 1 }; if ($bits -band 32768) { $m = -$m }; return [Math]::ScaleB($m, $e - 25) }
-    # medians of a kind of call over the blocks: as the host saw them, the driver's call in the child, the chip's own ticks
+    # medians of a kind of call over the blocks: as the host saw them, the driver's call in the child, the program's own ticks, and the ticks from the call's arrival on the chip to its return, which have the wrapper's votes and fast memory too
     [string] Medians() {
         [int]$each = $this.Stretches + 1; [string]$made = ''; for ([int]$k = 0; $k -lt $each + 1; $k++) {
             [string]$name = 'front'; if ($k -gt 0 -and $k -lt $each) { $name = $this.Middle[$k - 1].Name }; if ($k -eq $each) { $name = 'end' }; $made += "`n  ${name}:"
-            for ([int]$w = 0; $w -lt 3; $w++) { [Collections.Generic.List[double]]$all = [Collections.Generic.List[double]]::new(); if ($k -eq $each) { $all.Add($this.Times[$this.Times.Count - 1][$w]) } else { for ([int]$n = $k; $n -lt $this.Times.Count - 1; $n += $each) { $all.Add($this.Times[$n][$w]) } }; $all.Sort(); $made += " $([BonsaiHost]::Number($all[[int][Math]::Floor($all.Count / 2)], '0.000'))" }; $made += ' ms'
+            for ([int]$w = 0; $w -lt 4; $w++) { [Collections.Generic.List[double]]$all = [Collections.Generic.List[double]]::new(); if ($k -eq $each) { $all.Add($this.Times[$this.Times.Count - 1][$w]) } else { for ([int]$n = $k; $n -lt $this.Times.Count - 1; $n += $each) { $all.Add($this.Times[$n][$w]) } }; $all.Sort(); $made += " $([BonsaiHost]::Number($all[[int][Math]::Floor($all.Count / 2)], '0.000'))" }; $made += ' ms'
         }; return $made
     }
     static [int[]] Tokens([string]$path) { [Collections.Generic.List[int]]$all = [Collections.Generic.List[int]]::new(); foreach ($one in [IO.File]::ReadAllText($path).Split([char[]]@([char]32, [char]10, [char]13), [StringSplitOptions]::RemoveEmptyEntries)) { $all.Add([int]::Parse($one)) }; return $all.ToArray() }
@@ -166,7 +166,7 @@ class BonsaiHost {
             $h.Memory('at the start'); [string[]]$files = ([string]$want['Tokens']).Split(','); [int[][]]$prompts = [int[][]]::new($files.Length); for ([int]$f = 0; $f -lt $files.Length; $f++) { $prompts[$f] = [BonsaiHost]::Tokens($files[$f]) }; $h.Open(); [int]$passes = 1; if ($want['Passes']) { $passes = [int]$want['Passes'] }
             for ([int]$f = 0; $f -lt $files.Length; $f++) { for ([int]$p = 0; $p -lt $passes; $p++) {
                 [string]$expected = ''; if (!$f -and !$p -and $want['Expected']) { $expected = [string]$want['Expected'] }; [int]$many_ = $prompts[$f].Length; [double]$took = $h.Read($prompts[$f], $expected); [string]$likely = ''; for ([int]$q = 0; $q -lt 5; $q++) { $likely += " $($h.Likeliest[$q])=$([BonsaiHost]::Number($h.Logits[$q], '0.00'))" }
-                $h.Tell("prompt $f pass ${p}: $many_ tokens in $([BonsaiHost]::Number($took, '0.0')) ms, $([BonsaiHost]::Number(1000 * $many_ / $took, '0.0')) tokens a second, likeliest$likely; medians, host, child, chip:$($h.Medians())"); if ($h.ByBlock) { $h.Tell("prompt $f pass $p by blocks:$($h.Blocks())") }
+                $h.Tell("prompt $f pass ${p}: $many_ tokens in $([BonsaiHost]::Number($took, '0.0')) ms, $([BonsaiHost]::Number(1000 * $many_ / $took, '0.0')) tokens a second, likeliest$likely; medians, host, child, chip, the whole call on the chip:$($h.Medians())"); if ($h.ByBlock) { $h.Tell("prompt $f pass $p by blocks:$($h.Blocks())") }
             } }; $h.Tell('finished=bonsai')
         } finally { $h.Close() }; return $h
     }
