@@ -24,7 +24,7 @@ class TapKernels {
             for([int]$q=0;$q -lt 4;$q++){[int]$by=$w.Load(15,256+128*$q);for([int]$r=0;$r -lt 4;$r++){[int]$one=$w.R3('vmpyo-w-h-rnd',$m[$r+$q],$by);if($q){$one=$w.R3('vadd-w',$g[$r],$one)};$g[$r]=$one}}
         }else{for([int]$r=0;$r -lt 4;$r++){$g[$r]=$m[3+$r]}}
         [int[]]$bent=[int[]]::new(4);if($Silu){$bent=[TapKernels]::Bent($w,$g,$part4,16)}else{for([int]$r=0;$r -lt 4;$r++){$bent[$r]=$w.R3('vadd-w',$g[$r],$g[$r])}};for([int]$r=0;$r -lt 4;$r++){$w.Store($w.By('vasl-w',$bent[$r],18),10,$Stride*$r)}
-        $loop.Into($k,25,16,[int[]](0..22),'turn');$k.Leave();return $k.Steps.ToArray()
+        $loop.Into($k,25,16,[VectorKernels]::Range(0,22),'turn');$k.Leave();return $k.Steps.ToArray()
     }
     # g + |g| T for four vectors, twice their SiLU, as GateKernels::SiluSet makes it. v31 and v30 what |g| is multiplied by and its limit, v29 32,767, v26 to v28 the table, r{five} and the next the shifts.
     hidden static [int[]] Bent([Weave]$w,[int[]]$n,[int[]]$part4,[int]$five){

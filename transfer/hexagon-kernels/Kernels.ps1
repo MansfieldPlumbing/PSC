@@ -10,6 +10,8 @@
 # Load PSC's HexagonExecution faculty first, for StepList and Weave; README.md says how.
 
 class VectorKernels {
+    # the numbers from First to Last
+    static [int[]] Range([int]$First,[int]$Last){[int[]]$made=[int[]]::new($Last-$First+1);for([int]$n=0;$n -lt $made.Length;$n++){$made[$n]=$First+$n};return $made}
     # ---- Real FFT ----
     # 32 transforms at once: a vector holds one bin or one sample of 32 signals, so nothing moves across lanes. Half as many complex points,
     # in place from bit-reversed order, halved at every stage. Points is a power of two from 128 to 16,384.
@@ -47,14 +49,14 @@ class VectorKernels {
         }
         $k.I('addi',3,3,256); $k.I('addi',5,5,16); $k.Op('endloop0')
         # The first two stages as one, with no product: turns of 1 and i (inverse) or -i (forward).
-        [int[]]$point=0,3,4,5; $k.Imm(7,2); $k.Imm(6,$m/4); foreach($p in 0..3){ $k.I('addi',$point[$p],1,256*$p) }
+        [int[]]$point=0,3,4,5; $k.Imm(7,2); $k.Imm(6,$m/4); for([int]$p=0;$p -le 3;$p++){ $k.I('addi',$point[$p],1,256*$p) }
         $k.Loop(0,6,'four')
-        foreach($p in 0..3){ $k.LoadPair(2*$p,$point[$p]) }; foreach($q in 0..7){ $k.R3('vasr-w',$q,$q,7) }
-        foreach($q in 0,1){ $k.R3('vadd-w',8+$q,$q,2+$q); $k.R3('vsub-w',10+$q,$q,2+$q); $k.R3('vadd-w',12+$q,4+$q,6+$q); $k.R3('vsub-w',14+$q,4+$q,6+$q) }
-        foreach($q in 0,1){ $k.R3('vadd-w',16+$q,8+$q,12+$q); $k.R3('vsub-w',20+$q,8+$q,12+$q) }
+        for([int]$p=0;$p -le 3;$p++){ $k.LoadPair(2*$p,$point[$p]) }; for([int]$q=0;$q -le 7;$q++){ $k.R3('vasr-w',$q,$q,7) }
+        foreach($q in [int[]]@(0,1)){ $k.R3('vadd-w',8+$q,$q,2+$q); $k.R3('vsub-w',10+$q,$q,2+$q); $k.R3('vadd-w',12+$q,4+$q,6+$q); $k.R3('vsub-w',14+$q,4+$q,6+$q) }
+        foreach($q in [int[]]@(0,1)){ $k.R3('vadd-w',16+$q,8+$q,12+$q); $k.R3('vsub-w',20+$q,8+$q,12+$q) }
         [string]$plus=$Forward ? 'vadd-w' : 'vsub-w'; [string]$minus=$Forward ? 'vsub-w' : 'vadd-w'
         $k.R3($plus,18,10,15); $k.R3($minus,19,11,14); $k.R3($minus,22,10,15); $k.R3($plus,23,11,14)
-        foreach($p in 0..3){ $k.StorePair($point[$p],16+2*$p) }; foreach($p in 0..3){ $k.I('addi',$point[$p],$point[$p],1024) }
+        for([int]$p=0;$p -le 3;$p++){ $k.StorePair($point[$p],16+2*$p) }; for([int]$p=0;$p -le 3;$p++){ $k.I('addi',$point[$p],$point[$p],1024) }
         $k.Op('endloop0')
         # The other stages, two butterflies at a time. Up to 16 apart the turn stays and the groups move; from 32 on the other way round.
         $k.Imm(11,16*$m); $k.R3('add',11,2,11)
@@ -69,12 +71,12 @@ class VectorKernels {
             if(!$few){ $k.Spread(5,0,28); $k.R3('add',5,5,7); $k.Spread(5,0,30); $k.R3('add',5,5,7) }
             $k.LoadPair(0,0); $k.LoadPair(2,2); $k.LoadPair(14,13); $k.LoadPair(16,14)
             $k.Turn(4,2,28); $k.Turn(18,16,$few ? 28 : 30)
-            foreach($b in 0,14){
+            foreach($b in [int[]]@(0,14)){
                 $k.R3('vasr-w',$b,$b,10); $k.R3('vasr-w',$b+1,$b+1,10)
                 $k.R3('vadd-w',$b+8,$b,$b+4); $k.R3('vadd-w',$b+9,$b+1,$b+5); $k.R3('vsub-w',$b+10,$b,$b+4); $k.R3('vsub-w',$b+11,$b+1,$b+5)
             }
             $k.StorePair(0,8); $k.StorePair(2,10); $k.StorePair(13,22); $k.StorePair(14,24)
-            foreach($r in 0,2,13,14){ $k.R3('add',$r,$r,28) }
+            foreach($r in [int[]]@(0,2,13,14)){ $k.R3('add',$r,$r,28) }
             $k.Op('endloop0')
             if($few){ $k.I('addi',3,3,256) }else{ $k.R3('add',3,3,12); $k.R3('add',3,3,12) }
             $k.Op('endloop1')
@@ -122,27 +124,27 @@ class VectorKernels {
         $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Imm(6,0x3F3F3F3FL); $k.R2('vsplat',30,6); $k.Imm(6,0x03FF03FFL); $k.R2('vsplat',29,6)
         $k.Load('vload',28,2,128); $k.Load('vload',27,2,256)
         if($Part){ $k.I('addi',3,4,0) }else{ $k.Load('load',3,2,0) }; $k.Load('load',28,2,4); $k.Load('load',13,2,8); $k.Load('load',16,2,12); $k.Load('load',17,2,16); $k.R2('vsplat',22,17); $k.I('addi',2,2,384)
-        $k.Imm(8,10); $k.Imm(9,5); foreach($n in 0..3){ $k.Imm(4+$n,$n) }                       # which 16 entries: vlut16 takes r0 to r7 only
-        $k.Imm(14,$Blocks); $k.Loop(1,14,'block'); foreach($q in 0..3){ $k.Load('vload',23+$q,2,128*$q) }
+        $k.Imm(8,10); $k.Imm(9,5); for([int]$n=0;$n -le 3;$n++){ $k.Imm(4+$n,$n) }                       # which 16 entries: vlut16 takes r0 to r7 only
+        $k.Imm(14,$Blocks); $k.Loop(1,14,'block'); for([int]$q=0;$q -le 3;$q++){ $k.Load('vload',23+$q,2,128*$q) }
         $k.I('addi',10,0,0); $k.Imm(14,2048*$Blocks); $k.R3('add',11,10,14); $k.I('addi',12,1,0); $k.I('addi',15,3,0)
         $k.Label('tile'); $k.Imm(14,8); $k.Loop(0,14,'rows')
-        foreach($q in 0,1){ $k.Load('vload',$q,10,128*$q); $k.Load('vload',2+$q,11,128*$q); $k.Load('vload',4+$q,12,128*$q) }
-        foreach($q in 0..5){ $k.R3('vxor',$q,$q,31) }
-        foreach($q in 0,1){
-            foreach($gate in 0,1){                                                              # the value, then the gate
+        foreach($q in [int[]]@(0,1)){ $k.Load('vload',$q,10,128*$q); $k.Load('vload',2+$q,11,128*$q); $k.Load('vload',4+$q,12,128*$q) }
+        for([int]$q=0;$q -le 5;$q++){ $k.R3('vxor',$q,$q,31) }
+        foreach($q in [int[]]@(0,1)){
+            foreach($gate in [int[]]@(0,1)){                                                              # the value, then the gate
                 [int]$x=2*$gate+$q; [int]$g=23+2*$gate; [int]$by=$gate ? 13 : 28; $k.R3('vmpy-ww-h-h',12,$x,$g)
-                foreach($w in 12,13){ $k.R3('vadd-w',$w,$w,$g+1); $k.R3('vasr-w',$w,$w,$by) }; $k.R3('vsat-h-w',$x,13,12)
+                foreach($w in [int[]]@(12,13)){ $k.R3('vadd-w',$w,$w,$g+1); $k.R3('vasr-w',$w,$w,$by) }; $k.R3('vsat-h-w',$x,13,12)
             }
             $k.R3('vasr-h',6+$q,2+$q,8); $k.R3('vand',2+$q,2+$q,29); $k.R3('vasl-h',2+$q,2+$q,9) # which piece, and the place in it, Q15
         }
         $k.R3('vshuffe-b',6,7,6); $k.R3('vand',6,6,30)                                          # one vector's pieces in the even bytes, the other's in the odd
-        foreach($n in 0..3){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,6,28,4+$n); $k.Look($op,10,6,27,4+$n) }
-        foreach($q in 0,1){
+        for([int]$n=0;$n -le 3;$n++){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,6,28,4+$n); $k.Look($op,10,6,27,4+$n) }
+        foreach($q in [int[]]@(0,1)){
             $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q)
-            $k.R3('vmpy-ww-h-h',12,$q,2+$q); foreach($w in 12,13){ $k.R3('vadd-w',$w,$w,22); $k.R3('vasr-w',$w,$w,16) }; $k.R3('vsat-h-w',$q,13,12)
+            $k.R3('vmpy-ww-h-h',12,$q,2+$q); foreach($w in [int[]]@(12,13)){ $k.R3('vadd-w',$w,$w,22); $k.R3('vasr-w',$w,$w,16) }; $k.R3('vsat-h-w',$q,13,12)
             $k.R3('vadd-h-sat',4+$q,4+$q,$q); $k.R3('vxor',4+$q,4+$q,31); $k.Store('vstore',4+$q,12,128*$q)
         }
-        foreach($r in 10,11,12){ $k.I('addi',$r,$r,256) }; $k.Op('endloop0')
+        foreach($r in [int[]]@(10,11,12)){ $k.I('addi',$r,$r,256) }; $k.Op('endloop0')
         $k.Imm(14,4096*$Blocks-2048); $k.R3('add',10,10,14); $k.R3('add',11,11,14); $k.Imm(14,2048*$Blocks-2048); $k.R3('add',12,12,14)
         $k.Imm(14,0); $k.I('addi',15,15,-1); $k.R3('gtu',0,15,14); $k.Steps.Add(@{Op='jump-p';u=0;Label="${Name}_tile"})
         $k.I('addi',0,0,2048); $k.I('addi',1,1,2048); $k.I('addi',2,2,512); $k.Op('endloop1')
@@ -161,29 +163,29 @@ class VectorKernels {
         $k.R3('mpyi',16,4,9); $k.Imm(3,-4); $k.Imm(7,64); $k.Imm(6,32); $k.I('addi',10,2,256)
         $k.Label('tile'); $k.Imm(5,16); $k.Label('rows')
         # x = 256 a + b with b unsigned: sums of x, a a, a b and b b for both rows, in 32 bits.
-        foreach($v in 0..7){ $k.R3('vxor',$v,$v,$v) }
+        for([int]$v=0;$v -le 7;$v++){ $k.R3('vxor',$v,$v,$v) }
         $k.I('addi',11,0,0); $k.Loop(0,4,'sum')
         $k.Load('vload',8,11,0); $k.R3('vxor',8,8,31); $k.R3('vasr-h',9,8,8); $k.R3('vand',10,8,30)
         $k.R3('vmpy-acc-ww-h-r',0,8,12); $k.R3('vmpy-acc-ww-h-h',2,9,9); $k.R3('vmpy-acc-ww-h-h',4,9,10); $k.R3('vmpy-acc-ww-h-h',6,10,10)
         $k.R3('add',11,11,9); $k.Op('endloop0')
         # Eight vectors of 32 lanes become eight sums in one.
-        foreach($v in 0,2,1,3){ $k.Shuffle(8+4*($v -band 1)+2*($v -shr 1),$v+4,$v,3) }
-        foreach($q in 0..3){ $k.R3('vadd-w',$q,8+2*$q,9+2*$q) }
+        foreach($v in [int[]]@(0,2,1,3)){ $k.Shuffle(8+4*($v -band 1)+2*($v -shr 1),$v+4,$v,3) }
+        for([int]$q=0;$q -le 3;$q++){ $k.R3('vadd-w',$q,8+2*$q,9+2*$q) }
         $k.Shuffle(8,1,0,3); $k.Shuffle(10,3,2,3); $k.R3('vadd-w',0,8,9); $k.R3('vadd-w',1,10,11)
         $k.Shuffle(8,1,0,3); $k.R3('vadd-w',0,8,9)
-        foreach($r in 7,6){ $k.Align(1,0,0,$r); $k.R3('vadd-w',0,0,1) }; $k.Store('vstore',0,2,128)
+        foreach($r in [int[]]@(7,6)){ $k.Align(1,0,0,$r); $k.R3('vadd-w',0,0,1) }; $k.Store('vstore',0,2,128)
         # Mean (r18, r19) and 1,024 / sigma (r20, r21) of both rows.
         $k.Load('load',28,2,8); $k.Load('load',15,2,12); $k.Float(26,65536); $k.Float(27,512)
-        foreach($q in 0,1){
+        foreach($q in [int[]]@(0,1)){
             $k.Load('load',18+$q,2,128+4*$q); $k.R2('conv-w2sf',18+$q,18+$q); $k.R3('sfmpy',18+$q,18+$q,28)
-            $k.Load('load',22,2,136+4*$q); $k.Load('load',23,2,144+4*$q); $k.Load('load',24,2,152+4*$q); foreach($r in 22,23,24){ $k.R2('conv-w2sf',$r,$r) }
+            $k.Load('load',22,2,136+4*$q); $k.Load('load',23,2,144+4*$q); $k.Load('load',24,2,152+4*$q); foreach($r in [int[]]@(22,23,24)){ $k.R2('conv-w2sf',$r,$r) }
             $k.R3('sfmpy',22,22,26); $k.R3('sfmpy',23,23,27); $k.R3('sfadd',22,22,23); $k.R3('sfadd',22,22,24); $k.R3('sfmpy',22,22,28)
             $k.R3('sfmpy',23,18+$q,18+$q); $k.R3('sfsub',22,22,23); $k.R3('sfadd',22,22,15)
             $k.Steps.Add(@{Op='sfinvsqrta';d=(20+$q);e=1;s=22}); $k.Float(24,0.5); $k.Float(25,1.5); $k.InverseRoot(20+$q,22,23,24,25)
             $k.Float(24,1024); $k.R3('sfmpy',20+$q,20+$q,24)
         }
         $k.Gains(20,22,24,12); $k.Float(26,0.5)
-        foreach($q in 0,1){ $k.R3('sfmpy',18+$q,18+$q,20+$q); $k.R3('sfmpy',24+$q,24+$q,26); $k.R3('sfsub',18+$q,24+$q,18+$q); $k.R2('conv-sf2w-chop',18+$q,18+$q); $k.R2('vsplat',14+$q,18+$q) }
+        foreach($q in [int[]]@(0,1)){ $k.R3('sfmpy',18+$q,18+$q,20+$q); $k.R3('sfmpy',24+$q,24+$q,26); $k.R3('sfsub',18+$q,24+$q,18+$q); $k.R2('conv-sf2w-chop',18+$q,18+$q); $k.R2('vsplat',14+$q,18+$q) }
         $k.I('addi',11,0,0); $k.I('addi',14,1,0); $k.I('addi',15,10,0); $k.Loop(0,4,'apply')
         $k.Load('vload',0,11,0); $k.R3('vxor',0,0,31); $k.R3('vmpy-ww-h-h',2,0,12)
         $k.R3('vadd-w',2,2,14); $k.R3('vadd-w',3,3,15); $k.R3('vasr-w',2,2,22); $k.R3('vasr-w',3,3,23); $k.R3('vsat-h-w',0,3,2)
@@ -209,7 +211,7 @@ class VectorKernels {
         $k.Label('tile'); $k.Imm(19,16); $k.Label('rows')
         $k.I('addi',11,0,0); $k.R3('vor',0,31,31); $k.Loop(0,18,'top')
         $k.Load('vload',1,11,0); $k.R3('vxor',1,1,31); $k.R3('vmax-h',0,0,1); $k.R3('add',11,11,9); $k.Op('endloop0')
-        foreach($r in 3,4,5,6){ $k.Align(1,0,0,$r); $k.R3('vmax-h',0,0,1) }; $k.Steps.Add(@{Op='valign-imm';d=1;s=0;t=0;i=4}); $k.R3('vmax-h',0,0,1)
+        foreach($r in [int[]]@(3,4,5,6)){ $k.Align(1,0,0,$r); $k.R3('vmax-h',0,0,1) }; $k.Steps.Add(@{Op='valign-imm';d=1;s=0;t=0;i=4}); $k.R3('vmax-h',0,0,1)
         $k.R3('vxor',23,0,28); $k.R3('vxor',20,20,20); $k.R3('vxor',21,21,21)                   # -largest - 1: one step under keeps every power below 1
         $k.I('addi',11,0,0); $k.I('addi',15,1,0); $k.Loop(0,18,'power')
         $k.Load('vload',0,11,0); $k.R3('vxor',0,0,31); $k.R3('vadd-h-sat',0,0,23)
@@ -217,13 +219,13 @@ class VectorKernels {
         $k.R3('vmpy-h-rnd-sat',3,2,24); $k.R3('vadd-h-sat',3,3,25); $k.R3('vmpy-h-rnd-sat',3,3,2); $k.R3('vadd-h-sat',3,3,26); $k.R3('vmpy-h-rnd-sat',3,3,2); $k.R3('vadd-h-sat',3,3,27)
         $k.R3('vsub-h',4,29,1); $k.R3('vasr-hv',4,27,4); $k.R3('vadd-h-sat',3,3,4); $k.R3('vasr-hv',3,3,1)     # rounded: a half step lost each time adds up
         $k.Store('vstore',3,15,0); $k.R3('vmpy-acc-ww-h-r',20,3,12); $k.R3('add',11,11,9); $k.R3('add',15,15,9); $k.Op('endloop0')
-        $k.Shuffle(0,21,20,7); $k.R3('vadd-w',0,0,1); foreach($r in 3,4,5,6){ $k.Align(1,0,0,$r); $k.R3('vadd-w',0,0,1) }
+        $k.Shuffle(0,21,20,7); $k.R3('vadd-w',0,0,1); foreach($r in [int[]]@(3,4,5,6)){ $k.Align(1,0,0,$r); $k.R3('vadd-w',0,0,1) }
         $k.Store('vstore',0,2,128); $k.Float(26,1073741824.0)
-        foreach($q in 0,1){                                                                     # 1 / sum = (1 / sqrt(sum))^2
+        foreach($q in [int[]]@(0,1)){                                                                     # 1 / sum = (1 / sqrt(sum))^2
             $k.Load('load',22,2,128+4*$q); $k.R2('conv-w2sf',22,22); $k.Steps.Add(@{Op='sfinvsqrta';d=(20+$q);e=1;s=22}); $k.Float(24,0.5); $k.Float(25,1.5); $k.InverseRoot(20+$q,22,23,24,25)
             $k.R3('sfmpy',20+$q,20+$q,20+$q); $k.Float(24,32768); $k.R3('sfmpy',20+$q,20+$q,24)
         }
-        $k.Gains(20,22,24,12); $k.Float(26,0.5); foreach($q in 0,1){ $k.R3('sfmpy',24+$q,24+$q,26); $k.R2('conv-sf2w-chop',24+$q,24+$q); $k.R2('vsplat',14+$q,24+$q) }
+        $k.Gains(20,22,24,12); $k.Float(26,0.5); foreach($q in [int[]]@(0,1)){ $k.R3('sfmpy',24+$q,24+$q,26); $k.R2('conv-sf2w-chop',24+$q,24+$q); $k.R2('vsplat',14+$q,24+$q) }
         $k.I('addi',15,1,0); $k.Loop(0,18,'share')
         $k.Load('vload',0,15,0); $k.R3('vmpy-ww-h-h',2,0,12); $k.R3('vadd-w',2,2,14); $k.R3('vadd-w',3,3,15); $k.R3('vasr-w',2,2,22); $k.R3('vasr-w',3,3,23); $k.R3('vsat-h-w',0,3,2); $k.R3('vxor',0,0,31)
         $k.Store('vstore',0,15,0); $k.R3('add',15,15,9); $k.Op('endloop0')
@@ -241,7 +243,7 @@ class VectorKernels {
         $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',17,2,0); $k.I('asl-i',17,17,2)
         [VectorKernels]::PowerConstants($k,32767); $k.Imm(12,0x00010001L); $k.Imm(8,9); $k.Imm(10,6); $k.Imm(7,2)
         $k.I('addi',11,0,0); $k.R3('vor',0,31,31); $k.R3('vor',5,31,31); $k.Loop(0,17,'top')
-        foreach($q in 0..3){ $k.Load('vload',1+$q,11,128*$q) }; foreach($q in 0..3){ $k.R3('vxor',1+$q,1+$q,31) }
+        for([int]$q=0;$q -le 3;$q++){ $k.Load('vload',1+$q,11,128*$q) }; for([int]$q=0;$q -le 3;$q++){ $k.R3('vxor',1+$q,1+$q,31) }
         $k.R3('vmax-h',1,1,2); $k.R3('vmax-h',3,3,4); $k.R3('vmax-h',0,0,1); $k.R3('vmax-h',5,5,3); $k.I('addi',11,11,512); $k.Op('endloop0')
         $k.R3('vmax-h',0,0,5); $k.Align(1,0,0,7); $k.R3('vmax-h',0,0,1); $k.R3('vshuffe-h',0,0,0)
         $k.R3('vxor',23,0,28); $k.R3('vxor',20,20,20); $k.R3('vxor',21,21,21)
@@ -272,12 +274,12 @@ class VectorKernels {
     # Turns blocks of 32 rows by 32 channels over: rows become channels. r0 = x, r1 = y, r2 = record: 0 blocks one way, 4 the other way,
     # 8 and 12 x's step for each, 16 and 20 y's (bytes).
     static [hashtable[]] Transpose([string]$Name){
-        $k=[StepList]::new($Name); $k.Enter(); $k.Imm(7,-4); $k.Imm(6,-2); $k.Imm(5,64); foreach($n in 0..5){ $k.Load('load',18+$n,2,4*$n) }
+        $k=[StepList]::new($Name); $k.Enter(); $k.Imm(7,-4); $k.Imm(6,-2); $k.Imm(5,64); for([int]$n=0;$n -le 5;$n++){ $k.Load('load',18+$n,2,4*$n) }
         $k.Loop(1,18,'one'); $k.I('addi',10,0,0); $k.I('addi',11,1,0); $k.Loop(0,19,'two'); $k.I('addi',12,10,1024); $k.I('addi',15,11,1024)
-        foreach($v in 0..15){ $k.Load('vload',$v,$v -lt 8 ? 10 : 12,128*($v -band 7)) }
+        for([int]$v=0;$v -le 15;$v++){ $k.Load('vload',$v,$v -lt 8 ? 10 : 12,128*($v -band 7)) }
         # Each round takes the vector number's highest bit into the lane number and gives the highest lane bit back as its lowest.
-        foreach($round in 0,1){ foreach($v in 0..7){ $k.Shuffle(16+2*$v,$v+8,$v,7) }; foreach($v in 0..7){ $k.Shuffle(2*$v,24+$v,16+$v,7) } }
-        foreach($v in 0..15){ $k.Align(17,$v,$v,5); $k.Shuffle(18,17,$v,6); $k.Store('vstore',18,$v -lt 8 ? 11 : 15,128*($v -band 7)) }
+        foreach($round in [int[]]@(0,1)){ for([int]$v=0;$v -le 7;$v++){ $k.Shuffle(16+2*$v,$v+8,$v,7) }; for([int]$v=0;$v -le 7;$v++){ $k.Shuffle(2*$v,24+$v,16+$v,7) } }
+        for([int]$v=0;$v -le 15;$v++){ $k.Align(17,$v,$v,5); $k.Shuffle(18,17,$v,6); $k.Store('vstore',18,$v -lt 8 ? 11 : 15,128*($v -band 7)) }
         $k.R3('add',10,10,21); $k.R3('add',11,11,23); $k.Op('endloop0'); $k.R3('add',0,0,20); $k.R3('add',1,1,22); $k.Op('endloop1')
         $k.Leave(); return $k.Steps.ToArray()
     }
@@ -302,12 +304,12 @@ class VectorKernels {
     static [hashtable[]] Gelu([string]$Name){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Imm(6,8191); $k.R2('vsplat-h',30,6); $k.Imm(6,127); $k.R2('vsplat-h',29,6)
         $k.Load('vload',28,2,128); $k.Load('vload',27,2,256); $k.R3('vxor',26,26,26); $k.Load('load',3,2,0); $k.I('asl-i',3,3,3)
-        foreach($n in 0..3){ $k.Imm(4+$n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Imm(10,3); $k.Loop(0,3,'two')
-        foreach($q in 0,1){ $k.Load('vload',$q,0,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',2+$q,$q); $k.R3('vmin-h',2+$q,2+$q,30)
+        for([int]$n=0;$n -le 3;$n++){ $k.Imm(4+$n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Imm(10,3); $k.Loop(0,3,'two')
+        foreach($q in [int[]]@(0,1)){ $k.Load('vload',$q,0,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',2+$q,$q); $k.R3('vmin-h',2+$q,2+$q,30)
             $k.R3('vasr-h',4+$q,2+$q,8); $k.R3('vand',2+$q,2+$q,29); $k.R3('vasl-h',2+$q,2+$q,9) }
         $k.R3('vshuffe-b',4,5,4)
-        foreach($n in 0..3){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,28,4+$n); $k.Look($op,10,4,27,4+$n) }
-        foreach($q in 0,1){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vasr-h',2+$q,2+$q,10)
+        for([int]$n=0;$n -le 3;$n++){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,28,4+$n); $k.Look($op,10,4,27,4+$n) }
+        foreach($q in [int[]]@(0,1)){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vasr-h',2+$q,2+$q,10)
             $k.R3('vmax-h',$q,$q,26); $k.R3('vadd-h-sat',$q,$q,$q); $k.R3('vsub-h',$q,$q,2+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,1,128*$q) }
         $k.I('addi',0,0,256); $k.I('addi',1,1,256); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
@@ -318,7 +320,7 @@ class VectorKernels {
     # largest |x| that this may be done to; at 128 GeluScaledTable
     static [byte[]] GeluScaledTable(){
         $bytes=[byte[]]::new(256)                                                                  # 64 straight pieces over 0 .. 4: value and rise, Q15
-        for([int]$n=0;$n -lt 64;$n++){ [double[]]$y=foreach($a in ($n/16.0),(($n+0.5)/16.0),(($n+1)/16.0)){ $a -eq 0 ? 1.0 : 2*[VectorKernels]::GeluHump($a)/$a }
+        for([int]$n=0;$n -lt 64;$n++){ [double[]]$y=foreach($a in [double[]]@(($n/16.0),(($n+0.5)/16.0),(($n+1)/16.0))){ $a -eq 0 ? 1.0 : 2*[VectorKernels]::GeluHump($a)/$a }
             [int]$at=$n -lt 32 ? 4*$n : 4*($n-32)+2; [double]$mid=$y[1]-($y[0]+$y[2])/2
             [BitConverter]::GetBytes([int16][Math]::Min(32767,[Math]::Round(32768*($y[0]+$mid/2)))).CopyTo($bytes,$at); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y[2]-$y[0]))).CopyTo($bytes,128+$at) }
         return $bytes
@@ -326,36 +328,36 @@ class VectorKernels {
     static [hashtable[]] GeluScaled([string]$Name){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',6,2,12); $k.R2('vsplat-h',30,6); $k.Imm(6,127); $k.R2('vsplat-h',29,6); $k.Load('load',11,2,4); $k.Load('load',12,2,8)
         $k.Load('vload',28,2,128); $k.Load('vload',27,2,256); $k.R3('vxor',26,26,26); $k.Load('load',3,2,0); $k.I('asl-i',3,3,3)
-        foreach($n in 0..3){ $k.Imm(4+$n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Loop(0,3,'two')
-        foreach($q in 0,1){ $k.Load('vload',$q,0,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',12+$q,$q); $k.R3('vmin-h',2+$q,12+$q,30); $k.R3('vasl-h',2+$q,2+$q,11); $k.R3('vasr-h',2+$q,2+$q,12)
+        for([int]$n=0;$n -le 3;$n++){ $k.Imm(4+$n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Loop(0,3,'two')
+        foreach($q in [int[]]@(0,1)){ $k.Load('vload',$q,0,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',12+$q,$q); $k.R3('vmin-h',2+$q,12+$q,30); $k.R3('vasl-h',2+$q,2+$q,11); $k.R3('vasr-h',2+$q,2+$q,12)
             $k.R3('vasr-h',4+$q,2+$q,8); $k.R3('vand',2+$q,2+$q,29); $k.R3('vasl-h',2+$q,2+$q,9) }
         $k.R3('vshuffe-b',4,5,4)
-        foreach($n in 0..3){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,28,4+$n); $k.Look($op,10,4,27,4+$n) }
-        foreach($q in 0,1){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,12+$q)
+        for([int]$n=0;$n -le 3;$n++){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,28,4+$n); $k.Look($op,10,4,27,4+$n) }
+        foreach($q in [int[]]@(0,1)){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,12+$q)
             $k.R3('vmax-h',$q,$q,26); $k.R3('vsub-h',2+$q,$q,2+$q); $k.R3('vadd-h-sat',$q,$q,2+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,1,128*$q) }
         $k.I('addi',0,0,256); $k.I('addi',1,1,256); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
 
+    static [double] PieceOf([double]$a,[int]$below){[double]$e=$a;if($below){$e=-$a};$e=[Math]::Tanh([Math]::Log(1+[Math]::Exp($e)));if($a -ge 8){return 0.0};if($below){return $e};return 1-$e}
     # ---- Mish for values of any size ----
     #   mish(x) = x tanh(ln(1 + e^x)) = max(x, 0) - |x| r, with an r for each sign from a table
     # r0 = x, r1 = y in the same steps (may be r0), r2 = record: 0 blocks of 2,048 bytes; 4 and 8 places up and down that take |x| to 1,024 = 1; 12 the largest |x| that
     # this may be done to; at 128 MishTable. Below -8 the answer is 0.
     static [byte[]] MishTable(){
         $bytes=[byte[]]::new(512)                                                                  # 64 straight pieces over 0 .. 8 for x above 0, 64 for x below: values, then rises, Q15
-        $part={ param([double]$a,[int]$below) [double]$e=[Math]::Tanh([Math]::Log(1+[Math]::Exp($below ? -$a : $a))); if($a -ge 8){ 0.0 }elseif($below){ $e }else{ 1-$e } }
-        for([int]$n=0;$n -lt 128;$n++){ [int]$m=$n -band 63; [int]$below=$n -shr 6; [double]$y0=& $part ($m/8.0) $below; [double]$y1=& $part (($m+1)/8.0) $below; [double]$mid=(& $part (($m+0.5)/8.0) $below)-($y0+$y1)/2
+        for([int]$n=0;$n -lt 128;$n++){ [int]$m=$n -band 63; [int]$below=$n -shr 6; [double]$y0=[VectorKernels]::PieceOf(($m/8.0),$below); [double]$y1=[VectorKernels]::PieceOf((($m+1)/8.0),$below); [double]$mid=([VectorKernels]::PieceOf((($m+0.5)/8.0),$below))-($y0+$y1)/2
             [int]$at=128*$below+($m -lt 32 ? 4*$m : 4*($m-32)+2); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y0+$mid/2))).CopyTo($bytes,$at); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y1-$y0))).CopyTo($bytes,256+$at) }
         return $bytes
     }
     static [hashtable[]] Mish([string]$Name){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',6,2,12); $k.R2('vsplat-h',30,6); $k.Imm(6,127); $k.R2('vsplat-h',29,6); $k.Load('load',11,2,4); $k.Load('load',12,2,8)
-        foreach($v in 0..3){ $k.Load('vload',25+$v,2,128+128*$v) }; $k.R3('vxor',24,24,24); $k.Imm(6,64); $k.R2('vsplat-h',23,6); $k.Load('load',3,2,0); $k.I('asl-i',3,3,3)
-        $k.I('addi',13,0,0); $k.I('addi',14,1,0); $k.I('addi',15,3,0); foreach($n in 0..7){ $k.Imm($n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Imm(10,15); $k.Loop(0,15,'two')
-        foreach($q in 0,1){ $k.Load('vload',$q,13,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',12+$q,$q); $k.R3('vmin-h',2+$q,12+$q,30); $k.R3('vasl-h',2+$q,2+$q,11); $k.R3('vasr-h',2+$q,2+$q,12)
+        for([int]$v=0;$v -le 3;$v++){ $k.Load('vload',25+$v,2,128+128*$v) }; $k.R3('vxor',24,24,24); $k.Imm(6,64); $k.R2('vsplat-h',23,6); $k.Load('load',3,2,0); $k.I('asl-i',3,3,3)
+        $k.I('addi',13,0,0); $k.I('addi',14,1,0); $k.I('addi',15,3,0); for([int]$n=0;$n -le 7;$n++){ $k.Imm($n,$n) }; $k.Imm(8,7); $k.Imm(9,8); $k.Imm(10,15); $k.Loop(0,15,'two')
+        foreach($q in [int[]]@(0,1)){ $k.Load('vload',$q,13,128*$q); $k.R3('vxor',$q,$q,31); $k.R2('vabs-h-sat',12+$q,$q); $k.R3('vmin-h',2+$q,12+$q,30); $k.R3('vasl-h',2+$q,2+$q,11); $k.R3('vasr-h',2+$q,2+$q,12)
             $k.R3('vasr-h',4+$q,2+$q,8); $k.R3('vasr-h',6+$q,$q,10); $k.R3('vand',6+$q,6+$q,23); $k.R3('vor',4+$q,4+$q,6+$q); $k.R3('vand',2+$q,2+$q,29); $k.R3('vasl-h',2+$q,2+$q,9) }
         $k.R3('vshuffe-b',4,5,4)
-        foreach($n in 0..7){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,25+($n -shr 2),$n); $k.Look($op,10,4,27+($n -shr 2),$n) }
-        foreach($q in 0,1){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,12+$q)
+        for([int]$n=0;$n -le 7;$n++){ [string]$op=$n ? 'vlut16-or' : 'vlut16'; $k.Look($op,8,4,25+($n -shr 2),$n); $k.Look($op,10,4,27+($n -shr 2),$n) }
+        foreach($q in [int[]]@(0,1)){ $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,10+$q); $k.R3('vadd-h-sat',2+$q,2+$q,8+$q); $k.R3('vmpy-h-rnd-sat',2+$q,2+$q,12+$q)
             $k.R3('vmax-h',$q,$q,24); $k.R3('vsub-h',$q,$q,2+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,14,128*$q) }
         $k.I('addi',13,13,256); $k.I('addi',14,14,256); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
@@ -368,10 +370,10 @@ class VectorKernels {
     static [hashtable[]] ScaleAdd([string]$Name){ return [VectorKernels]::ScaleAdd($Name,$false) }
     static [hashtable[]] ScaleAdd([string]$Name,[bool]$Part){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); if(!$Part){ $k.Load('load',4,2,0) }; $k.Load('load',5,2,4); $k.Load('load',7,2,8); $k.I('addi',10,2,128)
-        $k.Label('tile'); $k.I('addi',11,10,0); $k.Loop(1,5,'block'); foreach($q in 0..2){ $k.Load('vload',28+$q,11,128*$q) }; $k.Imm(12,16); $k.Loop(0,12,'rows')
+        $k.Label('tile'); $k.I('addi',11,10,0); $k.Loop(1,5,'block'); for([int]$q=0;$q -le 2;$q++){ $k.Load('vload',28+$q,11,128*$q) }; $k.Imm(12,16); $k.Loop(0,12,'rows')
         $k.Load('vload',0,0,0); $k.Load('vload',1,1,0); $k.R3('vxor',0,0,31); $k.R3('vxor',1,1,31)
         $k.R3('vmpy-ww-h-h',2,0,28); $k.R3('vmpy-acc-ww-h-h',2,1,29); $k.R3('vadd-w',2,2,30); $k.R3('vadd-w',3,3,30); $k.R3('vasr-w',2,2,7); $k.R3('vasr-w',3,3,7); $k.R3('vsat-h-w',0,3,2); $k.R3('vxor',0,0,31)
-        $k.Store('vstore',0,3,0); foreach($r in 0,1,3){ $k.I('addi',$r,$r,128) }; $k.Op('endloop0'); $k.I('addi',11,11,512); $k.Op('endloop1'); $k.Until(4,'tile')
+        $k.Store('vstore',0,3,0); foreach($r in [int[]]@(0,1,3)){ $k.I('addi',$r,$r,128) }; $k.Op('endloop0'); $k.I('addi',11,11,512); $k.Op('endloop1'); $k.Until(4,'tile')
         $k.Op('return'); return $k.Steps.ToArray()
     }
     # ---- Snake ----
@@ -390,24 +392,24 @@ class VectorKernels {
         [double]$c=1; for([int]$n=0;$n -lt 5;$n++){ [int]$p=2*$n+1; $c=1; for([int]$i=2;$i -le $p;$i++){ $c*=$i }; [int]$h=[Math]::Round([Math]::Pow(-1,$n)*[Math]::Pow([Math]::PI/2,$p)/$c*16384); $k.Imm(6,([long]($h -band 65535))*65537); $k.R2('vsplat',23+$n,6) }
         $k.Load('load',4,2,0); $k.Load('load',5,2,4); $k.Load('load',7,2,8); $k.Load('load',8,2,12); $k.Imm(9,4)
         $k.Label('tile'); $k.I('addi',10,2,128); $k.Loop(1,5,'block'); $k.Load('vload',30,10,0); $k.Load('vload',29,10,128); $k.I('addi',10,10,256); $k.Loop(0,9,'four')
-        $bank=@(@(0,1,8,9,10),@(2,3,11,12,13),@(4,5,14,15,16),@(6,7,17,18,19)); $all={ param([scriptblock]$Do) for([int]$q=0;$q -lt 4;$q++){ $a,$d,$b,$cc,$e=$bank[$q]; & $Do $q $a $d $b $cc $e } }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.Load('vload',$a,0,128*$q) }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vxor',$a,$a,31); $k.R3('vshuffe-h',$b,$a,$a); $k.R3('vmpyo-w-h-rnd',$b,30,$b); $k.R3('vmpyo-w-h-rnd',$c,30,$a) }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('phase-pack',$a,$c,$b) }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-h-rnd-sat',$d,$a,$a); $k.R3('vmpy-h-rnd-sat',$e,27,$d); $k.R3('vadd-h',$e,$e,26) }
-        foreach($n in 25,24,23){ & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-h-rnd-sat',$e,$e,$d); $k.R3('vadd-h',$e,$e,$n) } }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-h-rnd-sat',$e,$e,$a); $k.R3('vmpy-h-rnd-sat',$d,$e,22) }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vmpy-ww-h-h',$a,$e,$d) }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vasr-w-acc',$b,$a,8); $k.R3('vasr-w-acc',$c,$d,8) }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.Multiply($a,$b,29); $k.Multiply($d,$c,29) }
-        & $all { param($q,$a,$d,$b,$c,$e) $k.R3('vsat-h-w',$a,$d,$a); $k.R3('vxor',$a,$a,31); $k.Store('vstore',$a,1,128*$q) }
+        # by sets of four: rows $a and $d, and three registers that follow each other, $b, $c and $e
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.Load('vload',$a,0,128*$q) }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('vxor',$a,$a,31); $k.R3('vshuffe-h',$b,$a,$a); $k.R3('vmpyo-w-h-rnd',$b,30,$b); $k.R3('vmpyo-w-h-rnd',$c,30,$a) }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('phase-pack',$a,$c,$b) }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('vmpy-h-rnd-sat',$d,$a,$a); $k.R3('vmpy-h-rnd-sat',$e,27,$d); $k.R3('vadd-h',$e,$e,26) }
+        for([int]$n=25;$n -ge 23;$n--){ for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('vmpy-h-rnd-sat',$e,$e,$d); $k.R3('vadd-h',$e,$e,$n) } }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('vmpy-h-rnd-sat',$e,$e,$a); $k.R3('vmpy-h-rnd-sat',$d,$e,22) }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('vmpy-ww-h-h',$a,$e,$d) }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('vasr-w-acc',$b,$a,8); $k.R3('vasr-w-acc',$c,$d,8) }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.Multiply($a,$b,29); $k.Multiply($d,$c,29) }
+        for([int]$q=0;$q -lt 4;$q++){ [int]$a=2*$q;[int]$d=$a+1;[int]$b=8+3*$q;[int]$c=$b+1;[int]$e=$b+2; $k.R3('vsat-h-w',$a,$d,$a); $k.R3('vxor',$a,$a,31); $k.Store('vstore',$a,1,128*$q) }
         $k.I('addi',0,0,512); $k.I('addi',1,1,512); $k.Op('endloop0'); $k.Op('endloop1'); $k.Until(4,'tile'); $k.Op('return'); return $k.Steps.ToArray()
     }
     # ---- Leaky ReLU ----   y = max(x, slope x), slope from 0 to 1.      r0 = x, r1 = y (may be r0), r2 = record: 0 blocks of 2,048 bytes, 4 slope, Q15
     static [hashtable[]] LeakyRelu([string]$Name){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); $k.Load('load',6,2,4); $k.R2('vsplat-h',30,6); $k.Load('load',3,2,0); $k.I('asl-i',3,3,2); $k.Loop(0,3,'four')
-        foreach($q in 0..3){ $k.Load('vload',$q,0,128*$q) }; foreach($q in 0..3){ $k.R3('vxor',$q,$q,31); $k.R3('vmpy-h-rnd-sat',4+$q,$q,30) }
-        foreach($q in 0..3){ $k.R3('vmax-h',$q,$q,4+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,1,128*$q) }
+        for([int]$q=0;$q -le 3;$q++){ $k.Load('vload',$q,0,128*$q) }; for([int]$q=0;$q -le 3;$q++){ $k.R3('vxor',$q,$q,31); $k.R3('vmpy-h-rnd-sat',4+$q,$q,30) }
+        for([int]$q=0;$q -le 3;$q++){ $k.R3('vmax-h',$q,$q,4+$q); $k.R3('vxor',$q,$q,31); $k.Store('vstore',$q,1,128*$q) }
         $k.I('addi',0,0,512); $k.I('addi',1,1,512); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
 }

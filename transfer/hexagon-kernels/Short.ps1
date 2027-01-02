@@ -7,7 +7,7 @@ class ShortKernels {
     static [void] JumpMore([StepList]$k,[int]$a,[int]$b,[string]$to){$k.Steps.Add(@{Op='gt';d=0;s=$a;t=$b});$k.Steps.Add(@{Op='jump-p';u=0;Label="$($k.Name)_$to"})}
     # Two vectors folded to one value each, by turns because each waits for itself: the largest lane of v{a} and, by $op, of v{b}, as RowKernels::Fold. v{t}, v{t+1} and r7 are lost
     static [void] Folds([StepList]$k,[string]$opA,[int]$a,[string]$opB,[int]$b,[int]$t,[int]$lane){
-        for([int]$n=64;$n -ge $lane;$n=$n -shr 1){if($n -ge 8){$k.Imm(7,$n)};foreach($one in @($a,$t),@($b,($t+1))){if($n -lt 8){$k.Steps.Add(@{Op='valign-imm';d=$one[1];s=$one[0];t=$one[0];i=$n})}else{$k.Align($one[1],$one[0],$one[0],7)}};$k.R3($opA,$a,$a,$t);$k.R3($opB,$b,$b,($t+1))}
+        for([int]$n=64;$n -ge $lane;$n=$n -shr 1){if($n -ge 8){$k.Imm(7,$n)};foreach($one in [int[][]]@([int[]]@($a,$t),[int[]]@($b,($t+1)))){if($n -lt 8){$k.Steps.Add(@{Op='valign-imm';d=$one[1];s=$one[0];t=$one[0];i=$n})}else{$k.Align($one[1],$one[0],$one[0],7)}};$k.R3($opA,$a,$a,$t);$k.R3($opB,$b,$b,($t+1))}
     }
     # For a largest sum of 128 n up to 128 n + 127, n from 32: m = 127 x 32,764 / (128 (n + 1)), rounded down, and 1 / m as a float. 256 times 8 bytes
     static [byte[]] Table(){
@@ -60,7 +60,7 @@ class ShortKernels {
             $k.Imm(4,3);$k.R3('vasr-w',28,28,4);$k.R3('vasr-w',29,29,4);$k.R3('vadd-w',28,28,29);$k.R3('vshuffe-h',2,27,27);$k.R3('vshuffo-h',3,27,27);$k.R3('vmax-h',27,2,3);$k.Imm(7,64);$k.Align(2,28,28,7);$k.R3('vadd-w',28,28,2);$k.Imm(4,4);$k.R3('vasr-w',28,28,4)
             # the first turn of the sum is made, so it goes a turn ahead of the two others
             for([int]$n=64;$n -ge 4;$n=$n -shr 1){
-                [int]$on=$n -shr 1;foreach($one in @(0,31,$n),@(1,27,$n),@(2,28,$on)){if($one[2] -ge 8){$k.Imm(($one[2] -eq $n ? 7 : 5),$one[2]);$k.Align($one[0],$one[1],$one[1],($one[2] -eq $n ? 7 : 5))}elseif($one[2] -eq 4){$k.Steps.Add(@{Op='valign-imm';d=$one[0];s=$one[1];t=$one[1];i=4})}}
+                [int]$on=$n -shr 1;foreach($one in [int[][]]@([int[]]@(0,31,$n),[int[]]@(1,27,$n),[int[]]@(2,28,$on))){if($one[2] -ge 8){$k.Imm(($one[2] -eq $n ? 7 : 5),$one[2]);$k.Align($one[0],$one[1],$one[1],($one[2] -eq $n ? 7 : 5))}elseif($one[2] -eq 4){$k.Steps.Add(@{Op='valign-imm';d=$one[0];s=$one[1];t=$one[1];i=4})}}
                 $k.R3('vmax-h',31,31,0);$k.R3('vmax-h',27,27,1);if($on -ge 4){$k.R3('vadd-w',28,28,2)}
             }
             $k.Store('vstore',28,12,128);$k.Store('vstore',27,12,256);$k.Load('load',14,12,128);$k.Load('load',15,12,256)
@@ -119,7 +119,7 @@ class ShortKernels {
         $k.Label('safe');[ShortKernels]::Places($k,'all',8);$k.Imm(4,0);[ShortKernels]::JumpMore($k,4,26,'little');$k.I('addi',6,26,0);[ShortKernels]::Stages($k,$true);$k.Imm(4,2047);[ShortKernels]::JumpMore($k,22,4,'agrees');$k.I('addi',21,21,1);[ShortKernels]::Jump($k,'again');$k.Label('agrees');$k.I('addi',21,26,147);[ShortKernels]::Jump($k,'found')
         $k.Label('small');[ShortKernels]::Places($k,'few_all',8);[ShortKernels]::Jump($k,'little')
         # The step to halves goes 0 to 15 places to the right. A row that needs more goes by the rest where it stands, and one that is small goes to the left; r27 is by how much to the right.
-        foreach($one in @('large','vasr-w'),@('little','vasl-w')){
+        foreach($one in [string[][]]@([string[]]@('large','vasr-w'),[string[]]@('little','vasl-w'))){
             $k.Label($one[0]);if($one[0] -eq 'little'){$k.Imm(4,0);$k.Imm(5,-15);$k.R3('max',5,26,5);$k.R3('min',5,5,4);$k.R3('add',27,27,5);$k.R3('sub',21,21,5);$k.R3('max',21,21,4);$k.R3('sub',5,4,5)}else{$k.R3('add',27,27,5);$k.Imm(21,15)}
             $k.I('addi',10,16,0);$k.Imm(6,32);$k.Loop(0,6,"$($one[0])_on");$k.Load('vload',0,10,0);$k.R3($one[1],0,0,5);$k.Store('vstore',0,10,0);$k.I('addi',10,10,128);$k.Op('endloop0');[ShortKernels]::Jump($k,'ready')
         }
@@ -130,7 +130,7 @@ class ShortKernels {
     # r2 = record of floats: 0 the value of 1 in x, 4 what is added to the mean of squares, 8 the largest gain over 32, 12 a hundred times the gains' mean size over the largest; 16 and 20, whole
     # numbers, are 0 for the first of a few rows, and say how far this one went to the right: the next one's guess starts there, since large numbers stand in the same places of all rows.
     static [hashtable[]] RowNorm([string]$Name){
-        [StepList]$k=[StepList]::new($Name);$k.Enter();foreach($one in @(16,0),@(17,1),@(18,2),@(20,3),@(19,4),@(23,5),@(24,6)){$k.I('addi',$one[0],$one[1],0)};$k.I('addi',27,0,0)
+        [StepList]$k=[StepList]::new($Name);$k.Enter();foreach($one in [int[][]]@([int[]]@(16,0),[int[]]@(17,1),[int[]]@(18,2),[int[]]@(20,3),[int[]]@(19,4),[int[]]@(23,5),[int[]]@(24,6))){$k.I('addi',$one[0],$one[1],0)};$k.I('addi',27,0,0)
         # fifteen vectors from all parts of the row: their largest, and the sum of sizes over 16
         $k.R3('vxor',0,0,0);$k.R3('vxor',31,31,31);$k.I('addi',10,16,1024);$k.Imm(6,4);$k.Imm(8,4096);$k.Imm(5,5);$k.Loop(0,5,'some')
         [int[]]$some=[int[]]@(-5,1,6);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(1+$q),10,(128*$some[$q]))};$k.R3('add',10,10,8);for([int]$q=0;$q -lt 3;$q++){$k.R2('vabs-w',(1+$q),(1+$q));$k.R3('vasr-w-acc',31,(1+$q),6)};$k.R3('vmax-w',1,1,2);$k.R3('vmax-w',0,0,3);$k.R3('vmax-w',0,0,1);$k.Op('endloop0')
@@ -139,7 +139,7 @@ class ShortKernels {
         $k.R2('conv-w2sf',4,4);$k.R2('conv-w2sf',5,5);$k.Float(6,16.0/15.0);$k.Load('load',7,18,12);$k.R3('sfmpy',5,5,6);$k.R3('sfmpy',5,5,7);$k.I('lsr-i',4,4,23);$k.I('lsr-i',5,5,23);$k.I('addi',4,4,-141);$k.I('addi',9,5,-142);$k.Load('load',5,18,16);$k.Load('load',6,18,20)
         $k.Imm(7,0);$k.R3('max',25,4,5);$k.R3('add',21,9,6);$k.I('addi',25,25,1);$k.R3('max',25,25,7);$k.R3('max',21,21,7)
         $k.Label('again');$k.R3('vxor',31,31,31);$k.R3('vxor',30,30,30);$k.R3('vxor',27,27,27);$k.R3('vxor',28,28,28);$k.R3('vxor',29,29,29);$k.Imm(4,4096);$k.R2('vsplat-h',26,4);$k.I('addi',2,25,0);$k.I('addi',6,21,0);$k.Imm(4,15);$k.R3('max',5,21,25);[ShortKernels]::JumpMore($k,5,4,'far')
-        foreach($far in $false,$true){
+        foreach($far in [bool[]]@($false,$true)){
             [string]$tag=$far ? 'far' : 'near';if($far){$k.Label('far');$k.Imm(25,16);$k.Imm(7,1);$k.I('addi',15,21,-15);$k.R3('max',21,21,7);$k.R3('max',15,15,7);$k.R3('sub',6,21,15)}
             $k.Imm(5,5);$k.Loop(1,5,"$($tag)_block");[ShortKernels]::Turn($k,$false,$true,$far);$k.Imm(4,4096);$k.Imm(5,2048);$k.R3('add',16,16,4);$k.R3('add',17,17,5);$k.R3('add',20,20,5);$k.Op('endloop1')
             if(!$far){[ShortKernels]::Jump($k,'turned')}

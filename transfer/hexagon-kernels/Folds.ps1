@@ -46,7 +46,7 @@ class FoldKernels {
                 if($c -ge 0){$steps[0]=$w.R3('vshuffe-h',$c,$c);$steps[1]=$w.R3('vshuffo-h',$c,$c)};[int]$by=$steps[$g -band 1]
                 for([int]$q=0;$q -lt 2;$q++){
                     [int]$at=4096*(8*$piece+$g)+128*$q;[int]$low=$w.Load(9,$at);[int]$high=$w.Load(10,$at)
-                    foreach($odd in 0,1){
+                    foreach($odd in [int[]]@(0,1)){
                         [string]$op='vshuffe-b';if($odd){$op='vshuffo-b'};[int]$wide=$w.R3($op,$high,$low);[int]$n=2*$q+$odd
                         if($g){$w.More('vmpy-acc-ww-h-h',$sum[$n],$wide,$by)}else{$sum[$n]=$w.R3('vmpy-ww-h-h',$wide,$by)}
                     }
@@ -59,10 +59,10 @@ class FoldKernels {
             }
         }
         for([int]$r=0;$r -lt 8;$r++){$w.Store($w.R3('vadd-w',$w.R3('vasr-wv',$all[$r],$w.Load(12,(2048*$Pieces+128*$r))),$w.Load((16+$r),0)),(16+$r),0)}
-        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..31));[hashtable]$stands=@{9=0;10=0;11=0;12=0}
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[VectorKernels]::Range(0,31));[hashtable]$stands=@{9=0;10=0;11=0;12=0}
         foreach($step in $made.Steps){
-            if($step.Op -ceq 'vload' -and $stands.ContainsKey([int]$step.s)){
-                [int]$far=$step.Offset-$stands[[int]$step.s];if($far -lt -1024 -or $far -gt 896){$k.I('addi',$step.s,$step.s,$far);$stands[[int]$step.s]+=$far;$far=0};$step.Offset=$far
+            if([string]$step.Op -ceq 'vload' -and $stands.ContainsKey([int]$step.s)){
+                [int]$far=[int]$step.Offset-[int]$stands[[int]$step.s];if($far -lt -1024 -or $far -gt 896){$k.I('addi',[int]$step.s,[int]$step.s,$far);$stands[[int]$step.s]=[int]$stands[[int]$step.s]+$far;$far=0};$step.Offset=$far
             };$k.Steps.Add($step)
         }
         $k.I('addi',9,13,0);$k.I('addi',10,14,0);$k.I('addi',12,15,0);for([int]$r=16;$r -lt 24;$r++){$k.R3('add',$r,$r,24)};$k.Op('endloop1');$k.Leave()
@@ -88,13 +88,13 @@ class FoldKernels {
         $k.Loop(1,5,'rows');$k.Load('vload',27,2,0)
         # Packets of a pair of groups, 18 apart. Group A's loads begin in packet 0 and group B's in packet 9; what a pair still has to do after packet 17 stands in
         # packets 0 to 4 of the next. The steps of the next pair are loaded in packet 13.
-        [object[]]$body=[object[]]::new(18)
+        [Collections.Generic.List[hashtable][]]$body=[Collections.Generic.List[hashtable][]]::new(18)
         for([int]$n=0;$n -lt 18;$n++){$body[$n]=[Collections.Generic.List[hashtable]]::new()}
         for([int]$g=0;$g -lt 2;$g++){
             for([int]$q=0;$q -lt 4;$q++){
                 [int]$at=9*$g+2*$q;if($q -gt 1){$at++}                                                  # 0, 2, 5, 7: low bytes, then the high ones
                 [int]$raw=16+2*($q -band 1);[int]$wide=20+2*($q -band 1)
-                [int]$make=9*$g+@(3,5,8,10)[$q];[int]$add=$make+2
+                [int]$make=9*$g+([int[]]@(3,5,8,10))[$q];[int]$add=$make+2
                 [FoldKernels]::Put($body,$at,@{Op='vload';d=$raw;s=6;Offset=128*$q},0)
                 [FoldKernels]::Put($body,$at+1,@{Op='vload';d=($raw+1);s=7;Offset=128*$q},0)
                 [FoldKernels]::Put($body,$make,@{Op='vshuffe-b';d=$wide;s=($raw+1);t=$raw},0);[FoldKernels]::Put($body,$make+1,@{Op='vshuffo-b';d=($wide+1);s=($raw+1);t=$raw},0)
@@ -138,7 +138,7 @@ class FoldKernels {
         [int[]]$order=[int[]]@(0,2,1,3)
         # Three packets a row, seven rows' steps under way at most: S, N times 4, both halves of the product, half, x, the sum, and back.
         if($Into){
-            [object[]]$tail=[object[]]::new(55);for([int]$n=0;$n -lt 55;$n++){$tail[$n]=[Collections.Generic.List[hashtable]]::new()};$k.I('addi',14,3,0);$k.I('addi',15,3,0);$k.Imm(8,2)
+            [Collections.Generic.List[hashtable][]]$tail=[Collections.Generic.List[hashtable][]]::new(55);for([int]$n=0;$n -lt 55;$n++){$tail[$n]=[Collections.Generic.List[hashtable]]::new()};$k.I('addi',14,3,0);$k.I('addi',15,3,0);$k.Imm(8,2)
             for([int]$v=0;$v -lt 16;$v++){
                 [int]$t=3*$v;[int]$from=4*($v -shr 2)+$order[$v -band 3];[int]$by=16+($v -band 1);[int]$p=18+($v -band 1)
                 $tail[$t].Add(@{Op='vload';d=$by;s=16;Offset=128*$v-1024});$tail[$t+1].Add(@{Op='vasl-w';d=$from;s=$from;t=8})
@@ -154,19 +154,19 @@ class FoldKernels {
         return $k.Steps.ToArray()
     }
     # A step into a packet of the loop. After packet 17 it belongs to the pair before: Late.
-    static [void] Put([object[]]$body,[int]$at,[hashtable]$step,[int]$first){
+    static [void] Put([Collections.Generic.List[hashtable][]]$body,[int]$at,[hashtable]$step,[int]$first){
         if($at -ge 18){$at-=18;$step.Late=$true}
         if($first){$body[$at].Insert(0,$step)}else{$body[$at].Add($step)}
     }
     # The steps in one packet: multiplies first, then what goes anywhere, a load, a store, as the four slots want them.
     static [void] Packet([StepList]$k,[Collections.Generic.List[hashtable]]$steps){
         [Collections.Generic.List[hashtable]]$loads=[Collections.Generic.List[hashtable]]::new();[Collections.Generic.List[hashtable]]$all=[Collections.Generic.List[hashtable]]::new()
-        foreach($step in $steps){[hashtable]$one=$step.Clone();$one.Remove('Late');if($one.Op -ceq 'vload'){$loads.Insert(0,$one)}elseif($one.Op -ceq 'vstore'){$loads.Add($one)}else{$all.Add($one)}}
+        foreach($step in $steps){[hashtable]$one=$step.Clone();$one.Remove('Late');if([string]$one.Op -ceq 'vload'){$loads.Insert(0,$one)}elseif([string]$one.Op -ceq 'vstore'){$loads.Add($one)}else{$all.Add($one)}}
         $all.AddRange($loads);if($all.Count -gt 4){throw 'More than four steps in a packet.'}
         for([int]$i=0;$i -lt $all.Count-1;$i++){$all[$i].Pack=1}
         foreach($one in $all){$k.Steps.Add($one)}
     }
-    static [void] Emit([StepList]$k,[object[]]$body,[int]$from,[int]$to,[bool]$alone){
+    static [void] Emit([StepList]$k,[Collections.Generic.List[hashtable][]]$body,[int]$from,[int]$to,[bool]$alone){
         for([int]$n=$from;$n -lt $to;$n++){
             [Collections.Generic.List[hashtable]]$one=[Collections.Generic.List[hashtable]]::new()
             foreach($step in $body[$n]){if(!($alone -and $step.Late)){$one.Add($step)}}

@@ -15,8 +15,8 @@ class SumKernels {
     # Loads and stores that lie further than a step reaches: the address register of Ways goes along. Way: its register, what stands in it now.
     static [void] Reach([StepList]$k,[StepList]$made,[hashtable]$stands){
         foreach($step in $made.Steps){
-            if(($step.Op -ceq 'vload' -or $step.Op -ceq 'vstore') -and $stands.ContainsKey([int]$step.s)){
-                [int]$at=$step.s;[int]$far=$step.Offset-$stands[$at];if($far -lt -1024 -or $far -gt 896){$k.I('addi',$at,$at,$far);$stands[$at]+=$far;$far=0};$step.Offset=$far
+            if(([string]$step.Op -ceq 'vload' -or [string]$step.Op -ceq 'vstore') -and $stands.ContainsKey([int]$step.s)){
+                [int]$at=$step.s;[int]$far=[int]$step.Offset-[int]$stands[$at];if($far -lt -1024 -or $far -gt 896){$k.I('addi',$at,$at,$far);$stands[$at]=[int]$stands[$at]+$far;$far=0};$step.Offset=$far
             };$k.Steps.Add($step)
         }
     }
@@ -32,7 +32,7 @@ class SumKernels {
                 for([int]$r=0;$r -lt 4;$r++){[int]$one=$w.R3('vmpye-w-uh',$four[$r],$c);if($s){$one=$w.R3('vadd-w',$all[4*$q+$r],$one)};if($s -eq $Spans-1){$w.Store($w.R3('vadd-w',$one,$seed),11,($Stride*(4*$q+$r)))};$all[4*$q+$r]=$one}
             }
         }
-        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..30));[SumKernels]::Reach($k,$made,@{9=0;10=0;11=0})
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[VectorKernels]::Range(0,30));[SumKernels]::Reach($k,$made,@{9=0;10=0;11=0})
         $k.Imm(4,(6144*$Spans));$k.R3('add',0,0,4);$k.I('addi',1,1,(128*$Spans+128));$k.I('addi',3,3,128);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
     # x[row, o] += (sum over pieces of  N S[piece, row] >> 16) >> shift[row],  N[row, o] = seed[piece, o] + (256 sum C[piece, o]) >> 16,  for 16 rows and r5 tiles: FoldKernels::FoldPieces for pieces that the unit has added up.
@@ -50,7 +50,7 @@ class SumKernels {
                 }
             }
         }
-        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..30));[SumKernels]::Reach($k,$made,@{9=0;10=0;11=0;12=0;13=0})
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[VectorKernels]::Range(0,30));[SumKernels]::Reach($k,$made,@{9=0;10=0;11=0;12=0;13=0})
         $k.Imm(4,(6144*$Pieces));$k.R3('add',0,0,4);$k.I('addi',1,1,(256*$Pieces));$k.I('addi',3,3,128);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
 }

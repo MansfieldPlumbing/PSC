@@ -25,7 +25,7 @@ class MatrixNumbers {
     # Whether JoinPlanes may add the fourth product, for weights as Tables takes them: V times bytes of any value has to stay in 16 bits, or it goes round and does harm.
     # Bytes that differ from each other add up like noise, 4.5 times whose size is allowed for; bytes that are all the same, as in silence, add up to 128 times the sum of V.
     static [bool] FourthFits([double[,,]]$Weights){
-        for([int]$o=0;$o -lt $Weights.GetLength(2);$o++){ [double]$largest=1e-9; [double]$unit=0; foreach($pass in 0,1){ [double]$sum=0; [double]$square=0
+        for([int]$o=0;$o -lt $Weights.GetLength(2);$o++){ [double]$largest=1e-9; [double]$unit=0; foreach($pass in [int[]]@(0,1)){ [double]$sum=0; [double]$square=0
             for([int]$k=0;$k -lt $Weights.GetLength(0);$k++){ for([int]$i=0;$i -lt $Weights.GetLength(1);$i++){ [double]$one=$Weights[$k,$i,$o]
                 if($pass){ [int]$q=[Math]::Round($one*65536*$unit); [int]$v=$q-256*(($q+128) -shr 8); $sum+=$v; $square+=$v*$v }else{ $largest=[Math]::Max($largest,[Math]::Abs($one)) } } }
             if(!$pass){ $unit=[Math]::Pow(2,[Math]::Clamp([Math]::Floor([Math]::Log2(32639/65536/$largest)),-6,7)) }
@@ -55,15 +55,15 @@ class MatrixKernels {
     static [hashtable[]] JoinPlanes([string]$Name,[bool]$Scale,[bool]$Fourth){
         $k=[StepList]::new($Name); $k.Imm(6,0x80008000L); $k.R2('vsplat',31,6); if($Scale){ $k.Load('vload',30,2,128) }
         $k.Load('load',10,2,0); $k.Load('load',11,2,4); $k.Load('load',12,2,8); $k.Load('load',13,2,12); $k.I('addi',12,12,-2048); $k.I('addi',13,13,-2048)
-        $k.I('addi',3,0,0); foreach($p in 0..4){ $k.R3('add',4+$p,3+$p,11) }; $k.Imm(9,4); if($Fourth){ $k.Imm(14,0x00800080); $k.R2('vsplat',29,14); $k.Imm(14,8) }
+        $k.I('addi',3,0,0); for([int]$p=0;$p -le 4;$p++){ $k.R3('add',4+$p,3+$p,11) }; $k.Imm(9,4); if($Fourth){ $k.Imm(14,0x00800080); $k.R2('vsplat',29,14); $k.Imm(14,8) }
         $k.Loop(1,10,'block'); $k.Loop(0,9,'four')
-        foreach($q in 0..3){ foreach($p in 0..5){ $k.Load('vload',6*$q+$p,3+$p,128*$q) } }           # four vectors at a time: a load in each packet, and the sums fit beside them
-        foreach($q in 0..3){ [int]$v=6*$q; $k.R3('vshuffo-b',$v,$v,$v+1); $k.R3('vshuffe-b',$v+2,$v+2,$v+3); if($Fourth){ $k.R3('vshuffe-b',24+$q,$v+4,$v+5) }; $k.R3('vshuffo-b',$v+4,$v+4,$v+5)
+        for([int]$q=0;$q -le 3;$q++){ for([int]$p=0;$p -le 5;$p++){ $k.Load('vload',6*$q+$p,3+$p,128*$q) } }           # four vectors at a time: a load in each packet, and the sums fit beside them
+        for([int]$q=0;$q -le 3;$q++){ [int]$v=6*$q; $k.R3('vshuffo-b',$v,$v,$v+1); $k.R3('vshuffe-b',$v+2,$v+2,$v+3); if($Fourth){ $k.R3('vshuffe-b',24+$q,$v+4,$v+5) }; $k.R3('vshuffo-b',$v+4,$v+4,$v+5)
             if($Fourth){ $k.R3('vadd-h-sat',24+$q,24+$q,29); $k.R3('vasr-h',24+$q,24+$q,14); $k.R3('vadd-h',$v+4,$v+4,24+$q) }
             $k.R3('vxor',$v,$v,31); $k.R3('vadd-h',$v+2,$v+2,$v+4); $k.R3('vadd-h-sat',$v,$v,$v+2); if($Scale){ $k.R3('vmpy-h-rnd-sat',$v,$v,30) }
             $k.R3('vxor',$v,$v,31); $k.Store('vstore',$v,1,128*$q) }
-        foreach($p in 0..5){ $k.I('addi',3+$p,3+$p,512) }; $k.I('addi',1,1,512); $k.Op('endloop0')
-        foreach($p in 0..5){ $k.R3('add',3+$p,3+$p,12) }; $k.R3('add',1,1,13); $k.Op('endloop1'); $k.Op('return'); return $k.Steps.ToArray()
+        for([int]$p=0;$p -le 5;$p++){ $k.I('addi',3+$p,3+$p,512) }; $k.I('addi',1,1,512); $k.Op('endloop0')
+        for([int]$p=0;$p -le 5;$p++){ $k.R3('add',3+$p,3+$p,12) }; $k.R3('add',1,1,13); $k.Op('endloop1'); $k.Op('return'); return $k.Steps.ToArray()
     }
     # A live tensor as weights. Rows are inputs, channels outputs; 32 outputs of a group of 64. Values above 32,639 are cut: V is signed.
     # r0 = tensor, r1 = W panels, r2 = record: 0 blocks of 32 rows, 4 bytes from one to the next, 8 bytes from a W panel to its V panel, 12 flip: 0x80008000 where the tensor is
@@ -73,13 +73,13 @@ class MatrixKernels {
         $k=[StepList]::new($Name); $k.Load('load',4,2,0); $k.Load('load',5,2,4); $k.Load('load',6,2,8); $k.Load('load',8,2,12); $k.R2('vsplat',31,8)
         $k.Imm(8,0x7F7F7F7FL); $k.R2('vsplat',30,8); $k.Imm(8,0x00800080L); $k.R2('vsplat',29,8); $k.Imm(8,0x00FF00FFL); $k.R2('vsplat',28,8); $k.Imm(8,0x80808080L); $k.R2('vsplat',27,8)
         $k.Imm(9,0x00010001L); $k.Imm(10,8); $k.Imm(7,2); $k.R3('add',6,1,6); $k.Imm(12,4)
-        foreach($v in 20,21,22,23){ $k.R3('vxor',$v,$v,$v) }
+        foreach($v in [int[]]@(20,21,22,23)){ $k.R3('vxor',$v,$v,$v) }
         $k.Loop(1,4,'tile'); $k.I('addi',11,0,0); $k.R3('vxor',24,24,24); $k.R3('vxor',25,25,25); $k.Loop(0,12,'four')
-        foreach($q in 0..3){ $k.Load('vload',$q,11,128*$q) }
-        foreach($q in 0..3){ $k.R3('vxor',$q,$q,31); $k.R3('vmin-h',$q,$q,30); $k.R3('vadd-h',$q,$q,29) }         # half of V's range, so that V is signed
-        foreach($q in 0..3){ $k.R3('vasr-h',4+$q,$q,10); $k.R3('vand',8+$q,$q,28) }
-        foreach($q in 0..3){ $k.R3('vadd-h',24,24,4+$q); $k.R3('vadd-h',25,25,8+$q) }
-        foreach($q in 0,1){ $k.Shuffle(12+2*$q,2*$q+1,2*$q,7); $k.R3('vshuffo-b',16+$q,13+2*$q,12+2*$q); $k.R3('vshuffe-b',18+$q,13+2*$q,12+2*$q); $k.R3('vxor',18+$q,18+$q,27)
+        for([int]$q=0;$q -le 3;$q++){ $k.Load('vload',$q,11,128*$q) }
+        for([int]$q=0;$q -le 3;$q++){ $k.R3('vxor',$q,$q,31); $k.R3('vmin-h',$q,$q,30); $k.R3('vadd-h',$q,$q,29) }         # half of V's range, so that V is signed
+        for([int]$q=0;$q -le 3;$q++){ $k.R3('vasr-h',4+$q,$q,10); $k.R3('vand',8+$q,$q,28) }
+        for([int]$q=0;$q -le 3;$q++){ $k.R3('vadd-h',24,24,4+$q); $k.R3('vadd-h',25,25,8+$q) }
+        foreach($q in [int[]]@(0,1)){ $k.Shuffle(12+2*$q,2*$q+1,2*$q,7); $k.R3('vshuffo-b',16+$q,13+2*$q,12+2*$q); $k.R3('vshuffe-b',18+$q,13+2*$q,12+2*$q); $k.R3('vxor',18+$q,18+$q,27)
             $k.Store('vstore',16+$q,1,128*$q); $k.Store('vstore',18+$q,6,128*$q) }
         $k.I('addi',11,11,512); $k.I('addi',1,1,256); $k.I('addi',6,6,256); $k.Op('endloop0')
         $k.R3('vmpy-acc-ww-h-r',20,24,9); $k.R3('vmpy-acc-ww-h-r',22,25,9); $k.R3('add',0,0,5); $k.I('addi',1,1,1024); $k.I('addi',6,6,1024); $k.Op('endloop1')
@@ -96,7 +96,7 @@ class MatrixKernels {
         $k.Imm(6,65537); $k.R2('vsplat',5,6); $k.R3('vasl-wv',5,5,12); $k.R3('vasr-w',5,5,5); $k.R3('vadd-w',2,2,5)
         $k.Imm(6,128); $k.R2('vsplat',6,6); $k.R3('vasl-wv',6,6,12); $k.R3('vadd-w',3,3,6); $k.R3('vadd-w',6,6,8)
         $k.Imm(7,10); $k.R3('vasl-w',12,12,7); [int]$n=0
-        foreach($e in 16,24,8,16,8,16){ $k.Imm(6,$e*1024); $k.R2('vsplat',7,6); $k.R3('vsub-w',7,7,12); $k.Store('vstore',7,1,0); $k.Store('vstore',@(2,2,6,6,3,3)[$n],1,128); $k.I('addi',1,1,256); $n++ }
+        foreach($e in [int[]]@(16,24,8,16,8,16)){ $k.Imm(6,$e*1024); $k.R2('vsplat',7,6); $k.R3('vsub-w',7,7,12); $k.Store('vstore',7,1,0); $k.Store('vstore',@(2,2,6,6,3,3)[$n],1,128); $k.I('addi',1,1,256); $n++ }
         $k.Op('return'); return $k.Steps.ToArray()
     }
     # What each lane's sum is multiplied by, times 2^14 (Q31, SoftmaxDown), as the L of the matrix step and a Q15 ratio for JoinPlanes: ratio / 2^(L + 2).

@@ -4,17 +4,17 @@
 # Both give FoldPlanes' N. Needs PSC's HexagonExecution faculty (StepList) and Folds.ps1. README.md, "One row at a time".
 class OneRowKernels {
     # A step into packet $at of the loop. What goes past its end belongs to the turn before: Late.
-    static [void] Put([object[]]$body,[int]$at,[hashtable]$step){
+    static [void] Put([Collections.Generic.List[hashtable][]]$body,[int]$at,[hashtable]$step){
         if($at -ge $body.Length){$at-=$body.Length;$step.Late=$true}
         ([Collections.Generic.List[hashtable]]$body[$at]).Add($step)
     }
-    static [object[]] Body([int]$packets){
-        [object[]]$made=[object[]]::new($packets)
+    static [Collections.Generic.List[hashtable][]] Body([int]$packets){
+        [Collections.Generic.List[hashtable][]]$made=[Collections.Generic.List[hashtable][]]::new($packets)
         for([int]$n=0;$n -lt $packets;$n++){$made[$n]=[Collections.Generic.List[hashtable]]::new()}
         return $made
     }
     # 0: all turns' steps, 1: only the turn's own, 2: only what a turn leaves for the next. Multiplies first and loads last, as the four slots want them.
-    static [void] Emit([StepList]$k,[object[]]$body,[int]$which){
+    static [void] Emit([StepList]$k,[Collections.Generic.List[hashtable][]]$body,[int]$which){
         for([int]$n=0;$n -lt $body.Length;$n++){
             [Collections.Generic.List[hashtable]]$all=[Collections.Generic.List[hashtable]]::new()
             for([int]$rank=0;$rank -lt 3;$rank++){
@@ -61,7 +61,7 @@ class OneRowKernels {
         # The pointers step on after packet 6: the first three vectors of a pair are loaded before, the others behind it.
         $k.I('addi',0,0,1408-2048);$k.I('addi',1,1,-256);$k.I('addi',4,4,-1)
         # 48 packets for 16 vectors, and behind eight of them one more, which brings the sums together.
-        [object[]]$body=[OneRowKernels]::Body(56)
+        [Collections.Generic.List[hashtable][]]$body=[OneRowKernels]::Body(56)
         [int[]]$behind=[int[]]@(6,10,14,18,30,34,38,42);[int[]]$place=[int[]]::new(48);[int[]]$extra=[int[]]::new(8);[int]$at=0
         for([int]$n=0;$n -lt 48;$n++){$place[$n]=$at;$at++;for([int]$x=0;$x -lt 8;$x++){if($behind[$x] -eq $n){$extra[$x]=$at;$at++}}}
         for([int]$v=0;$v -lt 16;$v++){
@@ -101,12 +101,12 @@ class OneRowKernels {
         return $k.Steps.ToArray()
     }
     # Packet $at of the 48, where it stands among the 56. Past the end it is the next turn's.
-    static [void] At([object[]]$body,[int[]]$place,[int]$at,[hashtable]$step){
+    static [void] At([Collections.Generic.List[hashtable][]]$body,[int[]]$place,[int]$at,[hashtable]$step){
         if($at -ge 48){$at-=48;$step.Late=$true}
         ([Collections.Generic.List[hashtable]]$body[$place[$at]]).Add($step)
     }
     # Two words of the row. The pointer stands 256 bytes back until packet 6 has gone by.
-    static [void] Word([object[]]$body,[int[]]$place,[int]$at,[int]$to,[int]$offset){
+    static [void] Word([Collections.Generic.List[hashtable][]]$body,[int[]]$place,[int]$at,[int]$to,[int]$offset){
         [int]$from=$offset;if($at -le 6){$from+=256}elseif($at -ge 48){if($at-48 -gt 6){$from-=256}}
         [OneRowKernels]::At($body,$place,$at,@{Op='load-d';d=$to;s=1;Offset=$from})
     }
@@ -115,7 +115,7 @@ class OneRowKernels {
     # The 128 bytes behind c are read and not used. Every address at 128.
     static [hashtable[]] FoldFour([string]$Name){
         [StepList]$k=[StepList]::new($Name)
-        [object[]]$body=[OneRowKernels]::Body(5)
+        [Collections.Generic.List[hashtable][]]$body=[OneRowKernels]::Body(5)
         for([int]$g=0;$g -lt 2;$g++){
             [int]$t=2*$g
             [OneRowKernels]::Put($body,$t,@{Op='vload';d=(16+2*$g);s=0;Offset=0});[OneRowKernels]::Put($body,$t+1,@{Op='vload';d=(17+2*$g);s=5;Offset=0})

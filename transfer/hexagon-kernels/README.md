@@ -334,6 +334,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 | `Hadamard`: Walsh-Hadamard transform of 1,024 channels, in place | exact | 6.8 a vector of 32 numbers |
 | `[FoldKernels]::FoldPlanes`: as `AddSteps`, for one thread's sets of 16 rows, from the matrix unit's output as it comes | exact, modulo 2^32 | 1.4 for 64 sums at 40 blocks, 1.2 at 136 |
 | `[FoldKernels]::FoldTiles`: the same for several tiles one behind the other | exact, modulo 2^32 | 1.9 for 64 sums, five tiles of 8 blocks |
+| `[FoldKernels]::FoldTilesOn`: the same, going on from the sums that stand there, for a row's sums made in strips of columns | exact, modulo 2^32 | 2.1 for 64 sums, five tiles of 8 blocks |
 | `[FoldKernels]::FoldInto`, with `IntoScales`: the same, times a number of each row and added to rows of int32 | 0.75 of 1, at most 1 | 2.5 for 64 sums, five tiles of 8 blocks |
 | `[FoldKernels]::FoldPieces` with `PieceScales`: one tile over several pieces of 1,024 inputs, each piece worth something else in each row, added to 16 rows | 1 part in 32,768 of the largest piece's | 108 for 32 outputs of 16 rows and a piece, five pieces a call |
 | `[PairKernels]::Quads`: four rows of int16 to the matrix unit's bytes | exact | 62 for four rows of 256 |
