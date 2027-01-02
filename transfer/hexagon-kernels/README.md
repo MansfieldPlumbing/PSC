@@ -335,6 +335,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 | `[FoldKernels]::FoldPlanes`: as `AddSteps`, for one thread's sets of 16 rows, from the matrix unit's output as it comes | exact, modulo 2^32 | 1.4 for 64 sums at 40 blocks, 1.2 at 136 |
 | `[FoldKernels]::FoldTiles`: the same for several tiles one behind the other | exact, modulo 2^32 | 1.9 for 64 sums, five tiles of 8 blocks |
 | `[FoldKernels]::FoldInto`, with `IntoScales`: the same, times a number of each row and added to rows of int32 | 0.75 of 1, at most 1 | 2.5 for 64 sums, five tiles of 8 blocks |
+| `[FoldKernels]::FoldPieces` with `PieceScales`: one tile over several pieces of 1,024 inputs, each piece worth something else in each row, added to 16 rows | 1 part in 32,768 of the largest piece's | 108 for 32 outputs of 16 rows and a piece, five pieces a call |
 | `[PairKernels]::Quads`: four rows of int16 to the matrix unit's bytes | exact | 62 for four rows of 256 |
 | `[PairKernels]::Columns32`: 32 columns of int16, lying as rows of 256, to panels | exact | 31 a column |
 | `[PairKernels]::Inputs4`: four rows of int32 times a number each, to panels where a row is an input | 0.75 of 1 | 55 a row of 256 |
@@ -375,6 +376,8 @@ Writing one token after another, a pass has one row, or a few with guessed token
 
 A scale for every 128 inputs means that the matrix unit's sums have to be read every 128 inputs, and the vector unit multiplies each of these readings. `UnpackKernels.Unpack` puts the scale into the weight instead: 2-bit codes and a byte of scale for each output and set go in, 8-bit weights for the unit come out. The unit can then add up a whole row before it is read once. What main memory sends stays small: 1,056 bytes for 32 outputs by 128 inputs, where the weights take 4,096.
 
+With `$Pair` a step of 32 inputs goes to every second 1,024 bytes, so that two tiles of 32 outputs stand side by side for passes of 64 outputs (`weight:deep`). It costs the same.
+
 **One AND makes a weight.** `weight.sm` reads the bytes 80 to FF as -1 to -128. So for an odd number m, 80 or m is a byte from which 7F leaves m, 0 leaves 0 and FE leaves -m. A table makes that mask from the code, and no step needs a predicate or a product. The price: scales are odd numbers from 1 to 127, 64 steps of an output's largest.
 
 | Sets in one call | Packets a set |
@@ -382,6 +385,8 @@ A scale for every 128 inputs means that the matrix unit's sums have to be read e
 | 8 | 37.4 |
 | 40 | 33.9 |
 | 136 | 33.3 |
+
+**The same from 1.75 bits a weight.** `TightKernels` keeps three weights in a byte's lowest five bits, and of every five bytes the three bits above are three more such numbers. 128 weights are 27 bytes, and 28 with the scale, as many as PTQ1_0 takes; 2 bits a weight make 33. A look-up that takes only the lowest five bits gives a weight's mask at once, so there is one look-up, one AND and one store for each vector, as before. A number made of several bytes' upper bits is two shifts and one XOR, because `Codes` has worked the other bits' share into it. 40 sets take 33.4 packets a set, with `$Pair` 33.6.
 
 A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor for any way to do it. QEMU counts packets, not time.
 
@@ -402,6 +407,19 @@ A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor
 
 - **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
 - **Nothing is summed across a vector in `Look`.** Keys lie with 32 positions to a vector and values with 32 numbers to a vector, so each step is a multiply by one scalar register.
+
+## A filter down the rows
+
+A gated recurrence filters each channel over the last four rows before its SiLU. `TapKernels.Tile` does both for a tile of 32 outputs, straight from the matrix unit's three planes of a whole row's sums: what an output's sums are worth, what each row's codes are worth, four weights a channel, SiLU. All rows of the tile go through in one call, so no call waits for another one's rows; only the three rows before the block come in and its last three go out. `Tile` without the filter is the SiLU alone. `Scales` makes the rows' factors and the SiLU's numbers once for a block. Exact: the README's rule is the code's, `Test-Kernels.ps1` holds it to the last bit, and it is 90 dB and more from the same in real numbers.
+
+**Turns that overlap.** `Weave` fills the packets of one turn of a loop and then waits for the last results. A chain of products, a table look-up and more products is long and thin, so most of its packets stay half empty. `LoopWeave` ([Loops.ps1](Loops.ps1)) takes the same steps and starts a new turn every few packets, while the turns before are still under way: it places the steps from the last to the first, each as late as what needs it allows, gives registers to the values of up to four turns at once, and writes the turns that begin and end the loop.
+
+| Four rows of 32 outputs a turn, 128 rows | Packets a row with `Weave` | with `LoopWeave` |
+|---|---|---|
+| filter and SiLU | 19.2 | 13.1 |
+| SiLU alone | 14.4 | 9.3 |
+
+LLVM 18 takes every packet. QEMU counts packets, not time; none of this has run on a phone. Code from `LoopWeave` is grouped as it stands (`-Plain` in the test): the packer must not join its packets with others.
 
 ## The two ends of a language model
 
@@ -439,6 +457,9 @@ Seen while packing these kernels. Nothing here has been changed.
 | [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
 | [Heads.ps1](Heads.ps1) | `HeadKernels`: attention for a block of rows, its cache, its gate, and a row's way to the matrix unit |
 | [Unpack.ps1](Unpack.ps1) | `UnpackKernels`: 2-bit codes and a byte of scale for each 128 inputs to 8-bit weights |
+| [Tight.ps1](Tight.ps1) | `TightKernels`: the same weights from 1.75 bits each, scales included |
+| [Loops.ps1](Loops.ps1) | `LoopWeave`: loops whose turns overlap |
+| [Taps.ps1](Taps.ps1) | `TapKernels`: a filter of four rows and its SiLU, for a tile of long sums |
 | [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Pictures.ps1](Pictures.ps1) | `PictureKernels`: row moves, group norms by groups, products, SiLU. Not run on a phone |
