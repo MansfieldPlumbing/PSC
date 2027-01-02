@@ -513,6 +513,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
 | [StepProgram.ps1](StepProgram.ps1), [LineProgram.ps1](LineProgram.ps1) | `StepProgram`, `LineProgram`: what a program of one call is written with |
 | [ProgramLibrary.ps1](ProgramLibrary.ps1) | `ProgramLibrary`: from such a program to a phone library |
+| [ProgramRunner.ps1](ProgramRunner.ps1) | `ProgramRunner`: runs such a program in QEMU |
 | [bonsai/](bonsai/README.md) | Bonsai 2.5 27B's full attention layers and feed-forward halves as such programs |
 
 The kernels were written from published mathematics, from Kokoroku's kernels and from `techniques.md`. The other projects' sources were not opened by whoever wrote them.

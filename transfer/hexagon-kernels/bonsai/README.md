@@ -7,7 +7,10 @@ Typed programs for a phone's Hexagon V73: one call of a library does a whole hal
 - **[FeedLine.Program.ps1](FeedLine.Program.ps1)**: the feed-forward half of any of the 64 layers as one line of work, 64 or 128 rows, with 32 or 64 outputs a pass (`LineCall`, `FeedLineProgram`; sizes in [FeedCall.ps1](FeedCall.ps1)).
 - **[New-ProgramAssembly.ps1](New-ProgramAssembly.ps1)**: compiles them and what they stand on, once for each state of the sources and of PSC.ps1.
 
-What they stand on is one folder up, and is there for other models too: [StepProgram.ps1](../StepProgram.ps1), [LineProgram.ps1](../LineProgram.ps1) and [ProgramLibrary.ps1](../ProgramLibrary.ps1).
+- **[Records.ps1](Records.ps1)** and **[Fixtures.ps1](Fixtures.ps1)**: a layer's weights and tables in the order in which its program reads them, a call's files, and the same call in QEMU against the committed digests and against exact arithmetic (`BonsaiRecord`, `BonsaiFixture`, `BonsaiCheck`).
+- **[New-FixtureAssembly.ps1](New-FixtureAssembly.ps1)**: compiles those, together with the programs.
+
+What they stand on is one folder up, and is there for other models too: [StepProgram.ps1](../StepProgram.ps1), [LineProgram.ps1](../LineProgram.ps1), [ProgramLibrary.ps1](../ProgramLibrary.ps1), and [ProgramRunner.ps1](../ProgramRunner.ps1), which runs such a program in QEMU.
 
 ```powershell
 $null = ./transfer/hexagon-kernels/bonsai/New-ProgramAssembly.ps1 -Psc ./PSC.ps1 -OutputDirectory ../build
@@ -26,4 +29,6 @@ $library = [ProgramLibrary]::Make($program, 'deeplinetwo', 2 * [LineCall]::XByte
 
 Those libraries had been built from scripts and repaired by hand. PSC.ps1 F3088FA0 and the compiled sources here give the same four files, byte for byte, in 0.3 s each.
 
-**Not run on a phone:** the attention half as a line; compiled, it gives 64CF90BA, the repaired file again. Nor the attention program as today's PSC.ps1 packs it. Its packing from January 1 is exact there on layer 3 (5.9 ms), and the compiled source gives that file too when PSC.ps1 A41FF567 packs it. Other layers have only run in the simulator. How the fixtures are made and what they compare with is in PowerML, `experiments/bonsai-attention` and `experiments/bonsai-feed`.
+**Not run on a phone:** the attention half as a line; compiled, it gives 64CF90BA, the repaired file again. Nor the attention program as today's PSC.ps1 packs it. Its packing from January 1 is exact there on layer 3 (5.9 ms), and the compiled source gives that file too when PSC.ps1 A41FF567 packs it. Other layers have only run in the simulator. The committed digests, and the short scripts that make fixtures and run the checks, are in PowerML, `experiments/bonsai-attention` and `experiments/bonsai-feed`.
+
+**In the simulator, January 2, 2027**, compiled: ten fixtures are the scripts' byte for byte, and every digest committed for layers 3 and 63 of the feed-forward line, and for layer 3 of the attention programs in eight calls, comes out again. The attention line is 0.10 to 0.15 % off exact with 0 to 1,920 positions before.

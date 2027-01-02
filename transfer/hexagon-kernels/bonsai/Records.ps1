@@ -1,5 +1,5 @@
 # What Bonsai 2.5 27B's one-call programs are given: a layer's small tables and weights in the order in which its program reads them, each weight once, and the input. PSC compiles it with the programs, on its Safetensors reader
-# and its kernels, and with the three files of plain arithmetic in PowerML (New-ProgramAssembly.ps1 -Records): experiments/bonsai-layer-reference/Layer.Arithmetic.ps1 (BonsaiPlain), and experiments/bonsai-attention's
+# and its kernels, and with the three files of plain arithmetic in PowerML (New-FixtureAssembly.ps1): experiments/bonsai-layer-reference/Layer.Arithmetic.ps1 (BonsaiPlain), and experiments/bonsai-attention's
 # Attention.Arithmetic.ps1 (AttentionPlain) and AttentionCall.Arithmetic.ps1 (AttentionCallPlain).
 
 # One of the checkpoint's ternary matrices: a step for each 128 weights, and the weights as -1, 0 and 1
