@@ -8662,12 +8662,13 @@ foreach($one in $six){
 # from the catalog: slots, then the pipes it can take. 1 and 2 multiply, 4 shifts, 8 permutes; 3 is both that multiply.
 $any=1,2,4,8;$takes=[Collections.Generic.Dictionary[string,int[]]]::new([StringComparer]::Ordinal)
 foreach($name in 'vand','vor','vxor','vadd-h','vadd-h-sat','vsub-h-sat','vavg-h-rnd','vnavg-h','vadd-w','vsub-h','vsub-w','vmin-h','vmin-w','vmax-h','vmax-w','vabs-h-sat','vabs-w','vcmp-gt-w','vadd-w-q','vadd-w-nq','vsub-w-q','vsub-w-nq','vsat-h-w','vshuffe-b','vshuffo-b','vshuffe-h','vshuffo-h'){$takes.Add($name,[int[]](@(15)+$any))}
-foreach($name in 'vasr-h','vasr-h-ww-rnd-sat','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack'){$takes.Add($name,[int[]]@(15,4))}
+foreach($name in 'vasr-h','vasr-h-ww-rnd-sat','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack','vasr-wv','vlsr-wv','vasl-wv'){$takes.Add($name,[int[]]@(15,4))}
 foreach($name in 'vmpy-ww-h-h','vmpy-acc-ww-h-h','vmpy-acc-ww-h-r','vmpyie-w-uh','vmpye-w-uh','vmpyo-w-h-rnd','vmpyo-acc-w-h-rnd-sat-shift','vdmpy-acc-w-h-h-sat','vmpy-hh-ub-ub'){$takes.Add($name,[int[]]@(12,3))}
-foreach($name in 'vmpy-h-rnd-sat','vsplat','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub'){$takes.Add($name,[int[]]@(12,1,2))}
-foreach($name in 'vpacke-b','vlut32'){$takes.Add($name,[int[]]@(15,8))}
+foreach($name in 'vmpy-h-rnd-sat','vsplat','vsplat-h','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub'){$takes.Add($name,[int[]]@(12,1,2))}
+foreach($name in 'vpacke-b','vlut32','valign','valign-imm','vdeal-h'){$takes.Add($name,[int[]]@(15,8))}
+foreach($name in 'vshuff','vlut16','vlut16-or'){$takes.Add($name,[int[]]@(15,12))}
 $takes.Add('vload',[int[]](@(3)+$any));$takes.Add('vstore',[int[]](@(1)+$any))
-$shared=@(foreach($one in $catalog.All){if([int]$one.Issue -le 4){$one}})
+$shared=@(foreach($one in $catalog.All){if([int]$one.Issue -le 4 -or [int]$one.Issue -eq 10){$one}})
 foreach($one in $shared){if(!$takes.ContainsKey($one.Name)){throw "FAIL $($one.Name) shares packets, and this test does not say what the manual gives it"}}
 # Whether the operations of a packet, in their order, have falling slots and pipes of their own. Below a memory operation
 # there are only memory operations.
@@ -8885,7 +8886,7 @@ class StepList {
 # chains share few registers, how they were given out decides how many of them can overlap. Values are numbers from 100 up; New gives one, and a pair is a value and the next.
 # It goes packet by packet and takes the oldest multiplies that fit, then loads and stores, then the rest, by the packer's own rules: four steps and four pipes, two pipes for multiplies, one shift or lookup, one
 # access to memory, and a result ready one packet later, or two for a multiply, a shift or a lookup.
-enum WeaveKind { Any; Memory; Multiply; Shift }
+enum WeaveKind { Any; Memory; Multiply; Shift; Permute }
 class WeaveStep {
     [hashtable]$Step
     [int[]]$Reads
@@ -8893,12 +8894,18 @@ class WeaveStep {
     [bool]$Pair
     [int]$Pipes=1
     [WeaveKind]$Kind
+    [bool]$Moves
     [bool]$Done
 }
 class Weave {
     [Collections.Generic.List[WeaveStep]]$Steps=[Collections.Generic.List[WeaveStep]]::new()
     [int]$Next=100
     [int]$Packets
+    # For a packer that is asked for group 32: steps that move lanes across a vector have a pipe of their own, a shuffle of two vectors takes that and the shifting one, and a store may stand beside a load.
+    [bool]$Lanes
+    # Takes the step with the most work after it first, not the oldest, so that chains of the same length go side by side and end together.
+    [bool]$Longest
+    static [Weave] WithLanes(){[Weave]$w=[Weave]::new();$w.Lanes=$true;$w.Longest=$true;return $w}
     [int] New(){ $this.Next+=2;return $this.Next-2 }
     # The step's fields as in StepList, with values or fixed registers.
     [void] Add([hashtable]$step,[int]$writes,[int[]]$reads){
@@ -8913,6 +8920,10 @@ class Weave {
         }
         elseif($op.StartsWith('vasl') -or $op.StartsWith('vasr') -or $op.StartsWith('vlsr') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke')){$w.Kind=[WeaveKind]::Shift}
         else{$w.Kind=[WeaveKind]::Any}
+        if($this.Lanes){
+            if($op -ceq 'vshuff' -or $op.StartsWith('vlut16')){$w.Kind=[WeaveKind]::Shift;$w.Moves=$true;$w.Pipes=2;$w.Pair=$true}
+            elseif($op.StartsWith('valign') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke') -or $op -ceq 'vdeal-h'){$w.Kind=[WeaveKind]::Permute;$w.Moves=$true}
+        }
         $this.Steps.Add($w)
     }
     [int] Load([int]$at,[int]$offset){[int]$d=$this.New();$this.Add(@{Op='vload';d=$d;s=$at;Offset=$offset},$d,[int[]]::new(0));return $d}
@@ -8946,21 +8957,32 @@ class Weave {
             }
             if($w.Writes -ge 100){$wide[$w.Writes]=$wide[$w.Writes] -or $w.Pair}
         }
+        [int[]]$order=[int[]]::new($n);for([int]$i=0;$i -lt $n;$i++){$order[$i]=$i}
+        if($this.Longest){
+            [int[]]$after=[int[]]::new($size);[long[]]$rank=[long[]]::new($n)
+            for([int]$i=$n-1;$i -ge 0;$i--){
+                [WeaveStep]$w=$this.Steps.get_Item($i);[int]$far=1;if($w.Writes -ge 100){$far+=$after[$w.Writes -band -2]}
+                for([int]$j=0;$j -lt $w.Reads.Length;$j++){if($w.Reads[$j] -ge 100){[int]$v=$w.Reads[$j] -band -2;if($far -gt $after[$v]){$after[$v]=$far}}}
+                $rank[$i]=-1000000L*$far+$i
+            }
+            [Array]::Sort($rank,$order)
+        }
         [int]$done=0;[int]$packet=0;[int]$first=0;[int]$still=0
         while($done -lt $n){
             [int]$have=0;[int]$pipes=0;[int]$products=0
-            [bool]$shift=$false;[bool]$memory=$false
+            [bool]$shift=$false;[bool]$memory=$false;[bool]$move=$false;[bool]$stored=$false
             [bool[]]$new=[bool[]]::new($size)
             for([int]$turn=0;$turn -lt 3;$turn++){
-                for([int]$i=$first;$i -lt $n -and $have -lt 4;$i++){
-                    [WeaveStep]$w=$this.Steps.get_Item($i)
+                for([int]$o=($this.Longest ? 0 : $first);$o -lt $n -and $have -lt 4;$o++){
+                    [int]$i=$order[$o];[WeaveStep]$w=$this.Steps.get_Item($i)
                     if($w.Done){if($i -eq $first){$first++};continue}
                     if($turn -eq 0 -and $w.Kind -ne [WeaveKind]::Multiply){continue}
                     if($turn -eq 1 -and $w.Kind -ne [WeaveKind]::Memory){continue}
                     [bool]$fits=$pipes+$w.Pipes -le 4
-                    if($w.Kind -eq [WeaveKind]::Memory){$fits=$fits -and !$memory}
+                    if($w.Kind -eq [WeaveKind]::Memory){if($this.Lanes -and $w.Writes -lt 0){$fits=$fits -and !$stored}else{$fits=$fits -and !$memory -and !$stored}}
                     elseif($w.Kind -eq [WeaveKind]::Shift){$fits=$fits -and !$shift}
                     elseif($w.Kind -eq [WeaveKind]::Multiply){$fits=$fits -and $products+$w.Pipes -le 2}
+                    if($w.Moves){$fits=$fits -and !$move}
                     if($turn -eq 1 -and $w.Writes -ge 100){
                         [int]$spare=0
                         for([int]$r=0;$r -lt 32;$r++){if($open[$r]){$spare++}}
@@ -8973,7 +8995,7 @@ class Weave {
                             [int]$v=$r -band -2
                             if($place[$v] -lt 0 -or $new[$v]){$fits=$false;break}
                             [int]$wait=1
-                            if(($w.Kind -eq [WeaveKind]::Multiply -or $w.Kind -eq [WeaveKind]::Shift) -and $r -ne $w.Writes){$wait=2}
+                            if(($w.Kind -eq [WeaveKind]::Multiply -or $w.Kind -eq [WeaveKind]::Shift -or $w.Kind -eq [WeaveKind]::Permute) -and $r -ne $w.Writes){$wait=2}
                             if($ready[$v]+$wait -gt $packet){$fits=$false;break}
                         }
                     }
@@ -8982,7 +9004,8 @@ class Weave {
                             [WeaveStep]$previous=$this.Steps.get_Item($e)
                             if(!$previous.Done -and $previous.Writes -eq $w.Writes){$fits=$false;break}
                         }
-                    } elseif($fits -and $w.Reads.Length -gt 0){
+                    }
+                    if($fits -and $w.Reads.Length -gt 0){
                         for([int]$e=$first;$e -lt $i;$e++){
                             [WeaveStep]$previous=$this.Steps.get_Item($e)
                             if(!$previous.Done -and $previous.Writes -ge 100 -and ([Weave]::Has($w.Reads,$previous.Writes) -or [Weave]::Has($w.Reads,($previous.Writes+1)))){$fits=$false;break}
@@ -9035,9 +9058,10 @@ class Weave {
                         if($v -ge 100){$w.Step[$field]=$place[$v -band -2]+($v -band 1)}
                     }
                     $k.Steps.Add($w.Step);$w.Done=$true;$done++;$have++;$pipes+=$w.Pipes
-                    if($w.Kind -eq [WeaveKind]::Memory){$memory=$true}
+                    if($w.Kind -eq [WeaveKind]::Memory){if($this.Lanes -and $w.Writes -lt 0){$stored=$true}else{$memory=$true}}
                     elseif($w.Kind -eq [WeaveKind]::Shift){$shift=$true}
                     elseif($w.Kind -eq [WeaveKind]::Multiply){$products+=$w.Pipes}
+                    if($w.Moves){$move=$true}
                 }
             }
             if($have){$still=0} else {$still++;if($still -gt 4){throw 'Steps remain and there are no registers for them.'}}
@@ -19138,7 +19162,7 @@ enum HexagonRule {
     Lookup;Shuffle;CounterPair;Registers;GotCall;Frame;HmxPair;HmxMultiply;Return
 }
 # What an instruction takes in a packet. The order is the packer's.
-enum HexagonIssue { VectorLoad;VectorStore;Shift;Multiply;Vector;Load;Store;Jump;Scalar;Alone }
+enum HexagonIssue { VectorLoad;VectorStore;Shift;Multiply;Vector;Load;Store;Jump;Scalar;Alone;Permute }
 # The processor a program is made for. Only facts of the processor; nothing here changes how an instruction is encoded.
 class HexagonTarget {
     [string]$Name
@@ -19188,8 +19212,10 @@ class HexagonInstruction {
     [int]$SlotCount
     # How many of the two multiply pipes it takes.
     [int]$MultiplyPipes
+    # Whether it takes the one pipe that moves lanes across a vector. A shuffle of two vectors takes that one and the shifting one.
+    [bool]$Permutes
     # Which sets of instructions it belongs to when packets are made: 1 the base set, 2 the wider vector set, 4 control code, 8 the
-    # vector operations of #85. A program names the sets it wants, so that a newer PSC gives it the packets it had. An operation that
+    # vector operations of #85, 32 those that move lanes across a vector, which then are counted by their own pipe. A program names the sets it wants, so that a newer PSC gives it the packets it had. An operation that
     # starts to share packets therefore goes into a new set.
     [int]$Group
     [HexagonOperand[]]$Operands
@@ -19219,6 +19245,10 @@ class HexagonCatalog {
     static [void] Issue([HexagonInstruction]$one,[HexagonIssue]$Issue,[int]$Slots,[int]$Group){
         $one.Issue=$Issue;$one.Slots=$Slots;$one.Group=$Group;if($Issue -eq [HexagonIssue]::Multiply){$one.MultiplyPipes=2}
         for([int]$slot=0;$slot -lt 4;$slot++){if(($Slots -band (1 -shl $slot)) -ne 0){$one.SlotCount=$one.SlotCount+1}}
+    }
+    static [void] Permute([HexagonInstruction]$one,[bool]$Shifts){
+        [HexagonIssue]$kind=[HexagonIssue]::Permute;if($Shifts){$kind=[HexagonIssue]::Shift}
+        [HexagonCatalog]::Issue($one,$kind,15,32);$one.Permutes=$true
     }
     static [HexagonInstruction] Find([HexagonCatalog]$catalog,[string]$Name){
         if($null -eq $Name -or !$catalog.ByName.ContainsKey($Name)){throw [ArgumentException]::new('Invalid instruction form: '+$Name)}
@@ -19313,17 +19343,17 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'store 10100ii1100sssssPPitttttiiiiiiii',[HexagonRule]::Offset,4,'memw(r{s}+#{Offset}) = r{t}','PRM p.214');$i.Scale=4;$i.Min=-4096;$i.Max=4092;$i.Message='Word offset out of range';[HexagonCatalog]::Issue($i,[HexagonIssue]::Store,1,4)
         $i=[HexagonCatalog]::Add($c,'add 11110011000sssssPP-ttttt---ddddd',[HexagonRule]::Plain,4,'r{d} = add(r{s},r{t})','PRM p.189');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
         $i=[HexagonCatalog]::Add($c,'addi 1011iiiiiiisssssPPiiiiiiiiiddddd',[HexagonRule]::Signed16,4,'r{d} = add(r{s},#{i})','PRM p.189');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,1)
-        $i=[HexagonCatalog]::Add($c,'sfadd 11101011000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfadd(r{s},r{t})','PRM p.242')
-        $i=[HexagonCatalog]::Add($c,'sfsub 11101011000sssssPP0ttttt001ddddd',[HexagonRule]::Plain,4,'r{d} = sfsub(r{s},r{t})','PRM p.242')
-        $i=[HexagonCatalog]::Add($c,'sfmpy 11101011010sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfmpy(r{s},r{t})','PRM p.242')
-        $i=[HexagonCatalog]::Add($c,'sfmax 11101011100sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfmax(r{s},r{t})','PRM p.474')
-        $i=[HexagonCatalog]::Add($c,'sfinvsqrta 10001011111sssssPP------0eeddddd',[HexagonRule]::Plain,4,'r{d},p{e} = sfinvsqrta(r{s})','PRM p.470')
+        $i=[HexagonCatalog]::Add($c,'sfadd 11101011000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfadd(r{s},r{t})','PRM p.242');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
+        $i=[HexagonCatalog]::Add($c,'sfsub 11101011000sssssPP0ttttt001ddddd',[HexagonRule]::Plain,4,'r{d} = sfsub(r{s},r{t})','PRM p.242');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
+        $i=[HexagonCatalog]::Add($c,'sfmpy 11101011010sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfmpy(r{s},r{t})','PRM p.242');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
+        $i=[HexagonCatalog]::Add($c,'sfmax 11101011100sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = sfmax(r{s},r{t})','PRM p.474');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
+        $i=[HexagonCatalog]::Add($c,'sfinvsqrta 10001011111sssssPP------0eeddddd',[HexagonRule]::Plain,4,'r{d},p{e} = sfinvsqrta(r{s})','PRM p.470');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
         $i=[HexagonCatalog]::Add($c,'and 11110001000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = and(r{s},r{t})','PRM p.304');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,4)
-        $i=[HexagonCatalog]::Add($c,'xor 11110001011sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = xor(r{s},r{t})','PRM p.304')
-        $i=[HexagonCatalog]::Add($c,'mpyi 11101101000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = mpyi(r{s},r{t})','V73 PRM 80-N2040-53 Rev. AB, Multiply and use lower result (p. 480)')
+        $i=[HexagonCatalog]::Add($c,'xor 11110001011sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = xor(r{s},r{t})','PRM p.304');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,32)
+        $i=[HexagonCatalog]::Add($c,'mpyi 11101101000sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = mpyi(r{s},r{t})','V73 PRM 80-N2040-53 Rev. AB, Multiply and use lower result (p. 480)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
         $i=[HexagonCatalog]::Add($c,'or 11110001001sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = or(r{s},r{t})','SDK 6.4.0.2 hexagon-llvm-mc: r24 = or(r24,r0) = 0xF138C018');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,15,4)
-        $i=[HexagonCatalog]::Add($c,'conv-sf2w-chop 10001011100sssssPP000000001ddddd',[HexagonRule]::Plain,4,'r{d} = convert_sf2w(r{s}):chop','PRM p.242')
-        $i=[HexagonCatalog]::Add($c,'conv-w2sf 10001011010sssssPP000000000ddddd',[HexagonRule]::Plain,4,'r{d} = convert_w2sf(r{s})','PRM p.242')
+        $i=[HexagonCatalog]::Add($c,'conv-sf2w-chop 10001011100sssssPP000000001ddddd',[HexagonRule]::Plain,4,'r{d} = convert_sf2w(r{s}):chop','PRM p.242');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
+        $i=[HexagonCatalog]::Add($c,'conv-w2sf 10001011010sssssPP000000000ddddd',[HexagonRule]::Plain,4,'r{d} = convert_w2sf(r{s})','PRM p.242');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
         $i=[HexagonCatalog]::Add($c,'vload 00101000000sssssPPiiiiii---ddddd',[HexagonRule]::VectorOffset,4,'v{d} = vmem(r{s}+#{VectorOffset})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::VectorLoad,3,1)
         $i=[HexagonCatalog]::Add($c,'vload-post 00101001000sssssPPiiiiii---ddddd',[HexagonRule]::VectorPost,4,'v{d} = vmem(r{s}++#{VectorPost})','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vload-tmp 00101000000sssssPPiiiiii010ddddd',[HexagonRule]::VectorOffset,4,'v{d}.tmp = vmem(r{s}+#{VectorOffset})','HVX PRM')
@@ -19367,10 +19397,10 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vasr-w 00011001011tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasr(v{s}.w,r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
         $i=[HexagonCatalog]::Add($c,'vasl-w 00011001011tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
         $i=[HexagonCatalog]::Add($c,'vmax-w 00011111001tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmax(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
-        $i=[HexagonCatalog]::Add($c,'vasr-wv 00011111101tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasr(v{s}.w,v{t}.w)','SDK 6.4.0.2; HVX PRM: amount > 0 shifts right')
-        $i=[HexagonCatalog]::Add($c,'vlsr-wv 00011111101tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.w = vlsr(v{s}.w,v{t}.w)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vasr-wv 00011111101tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasr(v{s}.w,v{t}.w)','SDK 6.4.0.2; HVX PRM: amount > 0 shifts right');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vlsr-wv 00011111101tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.w = vlsr(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
         $i=[HexagonCatalog]::Add($c,'vasr-hv 00011111101tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,8)
-        $i=[HexagonCatalog]::Add($c,'vasl-wv 00011111101tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,v{t}.w)','SDK 6.4.0.2')
+        $i=[HexagonCatalog]::Add($c,'vasl-wv 00011111101tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
         $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
         $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
         $i=[HexagonCatalog]::Add($c,'vmin-w 00011111000tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmin(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
@@ -19381,28 +19411,28 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vadd-h-sat 00011100010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vadd(v{s}.h,v{t}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vsub-h 00011100010tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsub(v{s}.h,v{t}.h)','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vasr-h-ww-rnd-sat 00011011vvvvvxxxPP0sssss100ddddd',[HexagonRule]::Lookup,4,'v{d}.h = vasr(v{s}.w,v{v}.w,r{x}):rnd:sat','LLVM 18.1.3 V6_vasrwhrndsat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
-        $i=[HexagonCatalog]::Add($c,'vsub-h-sat 00011100011tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsub(v{s}.h,v{t}.h):sat','LLVM 18.1.3 V6_vsubhsat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
-        $i=[HexagonCatalog]::Add($c,'vavg-h-rnd 00011100111tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.h = vavg(v{s}.h,v{t}.h):rnd','LLVM 18.1.3 V6_vavghrnd');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
-        $i=[HexagonCatalog]::Add($c,'vnavg-h 00011100111tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vnavg(v{s}.h,v{t}.h)','LLVM 18.1.3 V6_vnavgh');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
+        $i=[HexagonCatalog]::Add($c,'vsub-h-sat 00011100011tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsub(v{s}.h,v{t}.h):sat','LLVM 18.1.3 V6_vsubhsat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,32)
+        $i=[HexagonCatalog]::Add($c,'vavg-h-rnd 00011100111tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.h = vavg(v{s}.h,v{t}.h):rnd','LLVM 18.1.3 V6_vavghrnd');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,32)
+        $i=[HexagonCatalog]::Add($c,'vnavg-h 00011100111tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vnavg(v{s}.h,v{t}.h)','LLVM 18.1.3 V6_vnavgh');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,32)
         $i=[HexagonCatalog]::Add($c,'vabs-h-sat 0001111000000000PP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vabs(v{s}.h):sat','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vasr-h 00011001011tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.h,r{t})','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
         $i=[HexagonCatalog]::Add($c,'vasl-h 00011001100tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasl(v{s}.h,r{t})','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,1)
-        $i=[HexagonCatalog]::Add($c,'vsplat-h 00011001110sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsplat(r{s})','SDK 6.4.0.2 +hvxv73 128B')
+        $i=[HexagonCatalog]::Add($c,'vsplat-h 00011001110sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsplat(r{s})','SDK 6.4.0.2 +hvxv73 128B');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,12,32);$i.MultiplyPipes=1
         $i=[HexagonCatalog]::Add($c,'vmpye-w-uh 00011111111tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpye(v{s}.w,v{t}.uh)','SDK 6.4.0.2; Q31 multiply pair, first half');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vmpyo-acc-w-h-rnd-sat-shift 00011100001tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w += vmpyo(v{s}.w,v{t}.h):<<1:rnd:sat:shift','SDK 6.4.0.2; Q31 multiply pair, accumulating half (d read and written)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-h 00011100000tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,v{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,8);$i.EvenDestination=$true
         $i=[HexagonCatalog]::Add($c,'vmpy-acc-ww-h-r 00011001101tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w += vmpy(v{s}.h,r{t}.h)','SDK 6.4.0.2; widening multiply-accumulate into a pair (d even)');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,8);$i.EvenDestination=$true
-        $i=[HexagonCatalog]::Add($c,'vlut16 00011011vvvvvxxxPP1sssss110ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h = vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
-        $i=[HexagonCatalog]::Add($c,'vlut16-or 00011011vvvvvxxxPP1sssss111ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h |= vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230')
-        $i=[HexagonCatalog]::Add($c,'valign 00011011tttttxxxPP0sssss000ddddd',[HexagonRule]::AlignRegister,4,'v{d} = valign(v{s},v{t},r{AlignRegister})','HVX PRM')
-        $i=[HexagonCatalog]::Add($c,'valign-imm 00011110001tttttPP1sssssiiiddddd',[HexagonRule]::Unsigned,4,'v{d} = valign(v{s},v{t},#{i})','HVX PRM');$i.Scale=0;$i.Min=0;$i.Max=7;$i.Message='Valign immediate out of range (0..7)'
+        $i=[HexagonCatalog]::Add($c,'vlut16 00011011vvvvvxxxPP1sssss110ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h = vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230');[HexagonCatalog]::Permute($i,$true)
+        $i=[HexagonCatalog]::Add($c,'vlut16-or 00011011vvvvvxxxPP1sssss111ddddd',[HexagonRule]::Lookup,4,'v{d1}:{d}.h |= vlut16(v{s}.b,v{v}.h,r{x})','HVX PRM pp.227-230');[HexagonCatalog]::Permute($i,$true)
+        $i=[HexagonCatalog]::Add($c,'valign 00011011tttttxxxPP0sssss000ddddd',[HexagonRule]::AlignRegister,4,'v{d} = valign(v{s},v{t},r{r})','HVX PRM');[HexagonCatalog]::Permute($i,$false)
+        $i=[HexagonCatalog]::Add($c,'valign-imm 00011110001tttttPP1sssssiiiddddd',[HexagonRule]::Unsigned,4,'v{d} = valign(v{s},v{t},#{i})','HVX PRM');$i.Scale=0;$i.Min=0;$i.Max=7;$i.Message='Valign immediate out of range (0..7)';[HexagonCatalog]::Permute($i,$false)
         $i=[HexagonCatalog]::Add($c,'vcmp-gt-w 00011111100tttttPP0sssss000110dd',[HexagonRule]::Plain,4,'q{d} = vcmp.gt(v{s}.w,v{t}.w)','LLVM 19.1.7 V6_vgtw');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vadd-w-q 00011110uu000001PP1sssss010xxxxx',[HexagonRule]::Plain,4,'if (q{u}) v{x}.w += v{s}.w','LLVM 19.1.7 V6_vaddwq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vadd-w-nq 00011110uu000001PP1sssss101xxxxx',[HexagonRule]::Plain,4,'if (!q{u}) v{x}.w += v{s}.w','LLVM 19.1.7 V6_vaddwnq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vsub-w-q 00011110uu000010PP1sssss000xxxxx',[HexagonRule]::Plain,4,'if (q{u}) v{x}.w -= v{s}.w','LLVM 19.1.7 V6_vsubwq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
         $i=[HexagonCatalog]::Add($c,'vsub-w-nq 00011110uu000010PP1sssss011xxxxx',[HexagonRule]::Plain,4,'if (!q{u}) v{x}.w -= v{s}.w','LLVM 19.1.7 V6_vsubwnq');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
-        $i=[HexagonCatalog]::Add($c,'vdeal-h 0001111000000000PP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vdeal(v{s}.h)','LLVM 19.1.7 V6_vdealh')
-        $i=[HexagonCatalog]::Add($c,'vshuff 00011011tttttrrrPP1sssss011ddddd',[HexagonRule]::Shuffle,4,'v{d1}:{d} = vshuff(v{s},v{t},r{r})','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vdeal-h 0001111000000000PP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.h = vdeal(v{s}.h)','LLVM 19.1.7 V6_vdealh');[HexagonCatalog]::Permute($i,$false)
+        $i=[HexagonCatalog]::Add($c,'vshuff 00011011tttttrrrPP1sssss011ddddd',[HexagonRule]::Shuffle,4,'v{d1}:{d} = vshuff(v{s},v{t},r{r})','HVX PRM');[HexagonCatalog]::Permute($i,$true)
         $i=[HexagonCatalog]::Add($c,'trap0 0101010000000000PP0iiiii000iii00',[HexagonRule]::Unsigned,4,'trap0(#{i})','PRM');$i.Scale=0;$i.Min=0;$i.Max=255;$i.Message='Trap0 immediate out of range (0..255)'
         $i=[HexagonCatalog]::Add($c,'pause 0101010001000000PP0iiiii000iii00',[HexagonRule]::Unsigned,4,'pause(#{i})','LLVM test/MC/Hexagon/instructions/system_user.s: pause(#255) = 0x5440DF1C');$i.Scale=0;$i.Min=0;$i.Max=255;$i.Message='Pause immediate out of range (0..255)'
         $i=[HexagonCatalog]::Add($c,'pcycle 0110111100011110PP000000000ddddd',[HexagonRule]::CounterPair,4,'r{d1}:{d} = pcycle','PRM')
@@ -19450,11 +19480,11 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'dmwait 1010100000000000PP000000001ddddd',[HexagonRule]::Plain,4,'r{d} = dmwait','SDK 6.4.0.2 user DMA')
         $i=[HexagonCatalog]::Add($c,'dmpoll 1010100000000000PP000000010ddddd',[HexagonRule]::Plain,4,'r{d} = dmpoll','SDK 6.4.0.2 user DMA')
         $i=[HexagonCatalog]::Add($c,'release-at 10100000111sssssPP00000000001100',[HexagonRule]::Plain,4,'release(r{s}):at','SDK 6.4.0.2')
-        $i=[HexagonCatalog]::Add($c,'load-ub 10010ii1001sssssPPiiiiiiiiiddddd',[HexagonRule]::Offset,4,'r{d} = memub(r{s}+#{Offset})','SDK 6.4.0.2');$i.Scale=1;$i.Min=-1024;$i.Max=1023;$i.Message='Byte offset out of range'
-        $i=[HexagonCatalog]::Add($c,'store-h 10100ii1010sssssPPitttttiiiiiiii',[HexagonRule]::Offset,4,'memh(r{s}+#{Offset}) = r{t}','SDK 6.4.0.2');$i.Scale=2;$i.Min=-2048;$i.Max=2046;$i.Message='Halfword offset out of range or unaligned'
+        $i=[HexagonCatalog]::Add($c,'load-ub 10010ii1001sssssPPiiiiiiiiiddddd',[HexagonRule]::Offset,4,'r{d} = memub(r{s}+#{Offset})','SDK 6.4.0.2');$i.Scale=1;$i.Min=-1024;$i.Max=1023;$i.Message='Byte offset out of range';[HexagonCatalog]::Issue($i,[HexagonIssue]::Load,3,32)
+        $i=[HexagonCatalog]::Add($c,'store-h 10100ii1010sssssPPitttttiiiiiiii',[HexagonRule]::Offset,4,'memh(r{s}+#{Offset}) = r{t}','SDK 6.4.0.2');$i.Scale=2;$i.Min=-2048;$i.Max=2046;$i.Message='Halfword offset out of range or unaligned';[HexagonCatalog]::Issue($i,[HexagonIssue]::Store,1,32)
         $i=[HexagonCatalog]::Add($c,'max 11010101110sssssPP0ttttt000ddddd',[HexagonRule]::Plain,4,'r{d} = max(r{s},r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,4)
         $i=[HexagonCatalog]::Add($c,'min 11010101101tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'r{d} = min(r{s},r{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,4)
-        $i=[HexagonCatalog]::Add($c,'asr-i 10001100000sssssPP0iiiii000ddddd',[HexagonRule]::Unsigned,4,'r{d} = asr(r{s},#{i})','SDK 6.4.0.2');$i.Scale=0;$i.Min=0;$i.Max=31;$i.Message='Word shift out of range'
+        $i=[HexagonCatalog]::Add($c,'asr-i 10001100000sssssPP0iiiii000ddddd',[HexagonRule]::Unsigned,4,'r{d} = asr(r{s},#{i})','SDK 6.4.0.2');$i.Scale=0;$i.Min=0;$i.Max=31;$i.Message='Word shift out of range';[HexagonCatalog]::Issue($i,[HexagonIssue]::Scalar,12,32)
         $i=[HexagonCatalog]::Add($c,'label ',[HexagonRule]::Label,0,'','');$c.LabelMark=$i.Index
         $i=[HexagonCatalog]::Add($c,'endloop0 ',[HexagonRule]::EndLoop,8,'{ r14 = add(r14,#0); r15 = add(r15,#0) }:endloop0','Loop-end packet of preserving adds')
         $i=[HexagonCatalog]::Add($c,'endloop1 ',[HexagonRule]::EndLoop,12,'{ r13 = add(r13,#0); r14 = add(r14,#0); r15 = add(r15,#0) }:endloop1','Loop-end packet of preserving adds')
@@ -19714,7 +19744,8 @@ class HexagonPacketOptions {
 }
 # Packets for straight-line code. Each instruction joins the earliest packet that follows every packet writing a register it reads
 # or writes (a packet reads its registers before writing them, so one instruction may write what another in the same packet
-# reads); loads and stores keep their order around stores. A packet has one vector load, one vector store, one shift, a multiply
+# reads); loads and stores keep their order around stores, and with group 32 a store may stand beside a load before it, which still reads
+# what was there. A packet has one vector load, one vector store, one shift, a multiply
 # that takes both multiply pipes, four HVX pipes in all, and a slot for each instruction, given most constrained first, highest
 # slot first, and written slot 3 first. Labels and any other operation end a run and stay single; a branch ends one and may share
 # the last packet.
@@ -19750,14 +19781,16 @@ class HexagonPackets {
     static [void] Run([HexagonCatalog]$catalog,[HexagonStep[]]$Steps,[int]$first,[int]$n,[HexagonPacketOptions]$Options,[HexagonPackets]$plan){
         if($n -eq 0){return}
         # For each packet its members (four at most) and how many it has of each kind.
-        [int]$room=2*$n+2;[int[]]$size=[int[]]::new($room);[int[]]$tally=[int[]]::new(9*$room);[int[]]$member=[int[]]::new(4*$room);[int[]]$taken=[int[]]::new($room);[int[]]$multiplying=[int[]]::new($room);[int[]]$products=[int[]]::new($room);[int]$packets=0
+        [int]$room=2*$n+2;[int[]]$size=[int[]]::new($room);[int[]]$tally=[int[]]::new(11*$room);[int[]]$moving=[int[]]::new($room);[int[]]$member=[int[]]::new(4*$room);[int[]]$taken=[int[]]::new($room);[int[]]$multiplying=[int[]]::new($room);[int[]]$products=[int[]]::new($room);[int]$packets=0
         [int[]]$kindOf=[int[]]::new($n);[int[]]$slotOf=[int[]]::new($n);[int[]]$trial=[int[]]::new(4)
         [int[]]$lastWrite=[int[]]::new(72);[int[]]$lastRead=[int[]]::new(72);[bool[]]$fromVector=[bool[]]::new(72);[int]$lastStore=-1;[int]$lastLoad=-1
         for([int]$k=0;$k -lt 72;$k++){$lastWrite[$k]=-1;$lastRead[$k]=-1}
         for([int]$x=0;$x -lt $n;$x++){
-            [HexagonStep]$step=$Steps[$first+$x];[HexagonInstruction]$one=$catalog.All.get_Item($step.Op);[int]$kind=[int]$one.Issue;$kindOf[$x]=$kind
-            [int]$takes=0;if($kind -le 4){$takes=[Math]::Max(1,$one.MultiplyPipes)}
-            [int]$at=0;[bool]$early=$Options.Latency -and ($kind -eq 3 -or $kind -eq 2)
+            [HexagonStep]$step=$Steps[$first+$x];[HexagonInstruction]$one=$catalog.All.get_Item($step.Op);[int]$kind=[int]$one.Issue
+            # Group 32 gives the lookups in bytes and the pack, which count as shifts elsewhere, the pipe that they really take.
+            [int]$moves=0;if($one.Permutes){$moves=1}elseif(($Options.Groups -band 32) -ne 0 -and ($one.Name -ceq 'vlut32' -or $one.Name -ceq 'vpacke-b')){$moves=1;$kind=10};$kindOf[$x]=$kind
+            [int]$takes=0;if($kind -le 4){$takes=[Math]::Max(1,$one.MultiplyPipes)};$takes+=$moves
+            [int]$at=0;[bool]$early=$Options.Latency -and ($kind -eq 3 -or $kind -eq 2 -or $kind -eq 10)
             for([int]$k=0;$k -lt $one.Operands.Length;$k++){
                 [HexagonOperand]$operand=$one.Operands[$k];[int]$register=[HexagonPackets]::Number($step,$operand)
                 if($operand.Reads -and $lastWrite[$register] -ge 0){
@@ -19774,12 +19807,12 @@ class HexagonPackets {
             }
             if(($kind -eq 0 -or $kind -eq 5) -and $lastStore+1 -gt $at){$at=$lastStore+1}
             if($kind -eq 7 -and $packets-1 -gt $at){$at=$packets-1}
-            if($kind -eq 1 -or $kind -eq 6){if($lastStore+1 -gt $at){$at=$lastStore+1};if($lastLoad+1 -gt $at){$at=$lastLoad+1}}
+            if($kind -eq 1 -or $kind -eq 6){if($lastStore+1 -gt $at){$at=$lastStore+1};[int]$beside=1;if(($Options.Groups -band 32) -ne 0){$beside=0};if($lastLoad+$beside -gt $at){$at=$lastLoad+$beside}}
             while($true){
                 if($at -ge $packets){$packets=$at+1}
-                [int]$have=$size[$at];[int]$base=9*$at
+                [int]$have=$size[$at];[int]$base=11*$at
                 [bool]$single=($Options.Groups -band 16) -ne 0 -and $kind -eq 3 -and $one.MultiplyPipes -eq 1 -and $tally[$base+3] -eq 1 -and $products[$at] -eq 1
-                [bool]$fits=$have -lt $Options.Limit -and ($kind -gt 3 -or $tally[$base+$kind] -eq 0 -or $single)
+                [bool]$fits=$have -lt $Options.Limit -and ($kind -gt 3 -or $tally[$base+$kind] -eq 0 -or $single) -and $moving[$at]+$moves -le 1
                 if($fits){
                     [int]$pipes=$tally[$base+4]+$tally[$base+2]+2*$tally[$base+3]
                     if($kind -eq 4 -or $kind -eq 2){$pipes++}elseif($kind -eq 3){$pipes+=2}
@@ -19787,6 +19820,7 @@ class HexagonPackets {
                     if(($Options.Groups -band 16) -ne 0){$pipes=$tally[$base+4]+$tally[$base+2]+$products[$at];if($kind -eq 4 -or $kind -eq 2){$pipes++}elseif($kind -eq 3){$pipes+=$one.MultiplyPipes}}
                     # There are four vector pipes, two of them for multiplies, and a load or a store takes one beside its memory unit.
                     # The count above gives every multiply both. What one leaves over is only for a load or a store.
+                    $pipes+=$moving[$at]+$moves
                     $fits=$pipes -le 4 -and $taken[$at]+$takes -le 4 -and $multiplying[$at]+$one.MultiplyPipes -le 2
                 }
                 if($fits){
@@ -19808,7 +19842,7 @@ class HexagonPackets {
                 $at++
             }
             $taken[$at]=$taken[$at]+$takes;$multiplying[$at]=$multiplying[$at]+$one.MultiplyPipes;if($kind -eq 3){$products[$at]=$products[$at]+$one.MultiplyPipes}
-            $size[$at]=$size[$at]+1;$tally[9*$at+$kind]=$tally[9*$at+$kind]+1
+            $moving[$at]=$moving[$at]+$moves;$size[$at]=$size[$at]+1;$tally[11*$at+$kind]=$tally[11*$at+$kind]+1
             for([int]$k=0;$k -lt $one.Operands.Length;$k++){
                 [HexagonOperand]$operand=$one.Operands[$k];[int]$register=[HexagonPackets]::Number($step,$operand)
                 if($operand.Reads -and $at -gt $lastRead[$register]){$lastRead[$register]=$at}

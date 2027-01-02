@@ -37,7 +37,7 @@ class HalfKernels {
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Imm(4,0x80808080L);$k.R2('vsplat',31,4);$k.R2('vsplat',0,6);for([int]$t=0;$t -lt $Tiles;$t++){$k.Load('vload',(28-$t),7,128*$t);$k.R3('vadd-w',(28-$t),(28-$t),0);$k.Load('vload',(28-$Tiles-$t),2,128*$t)};$k.I('addi',8,0,0);$k.I('addi',13,3,0);$k.Imm(4,4);$k.Loop(0,4,'four')
         for([int]$s=0;$s -lt $Pieces;$s++){$k.Load('load-d',(14+2*$s),1,8*$s)};$k.R2('vsplat',30,14);$k.R2('vsplat',29,15);$k.I('addi',9,8,0);$k.Imm(4,4096*$Pieces);for([int]$t=1;$t -lt $Tiles;$t++){$k.R3('add',9+$t,8+$t,4)};[int[]]$row=[int[]]@(11,12,24,25);$k.I('addi',11,13,0);$k.Imm(4,$Stride);for([int]$r=1;$r -lt 4;$r++){$k.R3('add',$row[$r],$row[$r-1],4)}
         # the tiles by turns, piece by piece, and x last, so that no row of x waits in a register
-        [Weave]$w=[Weave]::new();[int[]]$sum=[int[]]::new(2*$Tiles)
+        [Weave]$w=[Weave]::WithLanes();[int[]]$sum=[int[]]::new(2*$Tiles)
         for([int]$s=0;$s -lt $Pieces;$s++){for([int]$t=0;$t -lt $Tiles;$t++){
             [int[]]$two=[HalfKernels]::Two($w,(9+$t),4096*$s,31,(28-$Tiles-$t))
             for([int]$h=0;$h -lt 2;$h++){if(!$s){$sum[2*$t+$h]=$w.R3('vmpy-ww-h-h',$two[$h],(30-$h));continue};$w.Add(@{Op='vmpy-acc-ww-h-r';d=$sum[2*$t+$h];s=$two[$h];t=(14+2*$s+$h)},$sum[2*$t+$h],[int[]]@($sum[2*$t+$h],$two[$h]))}
@@ -72,9 +72,9 @@ class HalfKernels {
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Imm(4,0x80808080L);$k.R2('vsplat',31,4);$k.R3('vxor',30,30,30);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(27+$q),2,128*$q)};$k.Imm(4,8191);$k.R2('vsplat-h',26,4)
         $k.I('addi',8,0,0);$k.I('addi',13,3,0);$k.I('addi',12,1,0);$k.Imm(0,0);$k.Imm(1,1);$k.Imm(4,4);$k.Loop(0,4,'four')
         $k.Load('load-d',14,12,0);$k.Load('load',6,12,8);$k.Load('load',7,12,12);$k.R2('vsplat',25,14);$k.R2('vsplat',24,15);$k.I('addi',15,5,512);$k.I('addi',9,8,0);$k.Imm(4,16384);$k.R3('add',10,8,4);$k.I('addi',11,13,0)
-        [Weave]$w=[Weave]::new();[hashtable]$stands=@{9=0;10=0;11=0}
+        [Weave]$w=[Weave]::WithLanes();[hashtable]$stands=@{9=0;10=0;11=0}
         for([int]$t=0;$t -lt 4;$t++){
-            if($t -eq 2){[StepList]$steps=[StepList]::new($Name);$w.Into($steps,[int[]](0..23));[SumKernels]::Reach($k,$steps,$stands);$w=[Weave]::new()}
+            if($t -eq 2){[StepList]$steps=[StepList]::new($Name);$w.Into($steps,[int[]](0..23));[SumKernels]::Reach($k,$steps,$stands);$w=[Weave]::WithLanes()}
             [int[]]$g=[HalfKernels]::Two($w,9,4096*$t,31,$w.Load(5,128*$t));[int[]]$size=[int[]]::new(2);[int[]]$at=[int[]]::new(2)
             for([int]$h=0;$h -lt 2;$h++){
                 $size[$h]=$w.R3('vabs-h-sat',$g[$h],0);[int]$wide=$w.R3('vmpy-ww-h-h',$size[$h],(25-$h))
@@ -83,7 +83,7 @@ class HalfKernels {
             [int]$piece=$w.R3('vshuffo-b',$at[1],$at[0]);[int[]]$look=[int[]]::new(3)
             for([int]$q=0;$q -lt 3;$q++){$look[$q]=$w.New();for([int]$part=0;$part -lt 2;$part++){
                 [string]$op='vlut16';[int[]]$reads=[int[]]@($piece);if($part){$op='vlut16-or';$reads=[int[]]@($look[$q],$piece)}
-                $w.Add(@{Op=$op;d=$look[$q];s=$piece;v=(27+$q);x=$part},$look[$q],$reads);[WeaveStep]$one=$w.Steps.get_Item($w.Steps.Count-1);$one.Pair=$true;$one.Pipes=2;$one.Kind=[WeaveKind]::Shift
+                $w.Add(@{Op=$op;d=$look[$q];s=$piece;v=(27+$q);x=$part},$look[$q],$reads)
             }}
             [int[]]$u=[HalfKernels]::Two($w,10,4096*$t,31,$w.Load(15,128*$t))
             for([int]$h=0;$h -lt 2;$h++){
