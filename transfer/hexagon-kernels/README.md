@@ -465,6 +465,17 @@ Three heads share keys and queries, which take 2,900 more: units, and `Turn`. `F
 
 These kernels use the vector unit's own floats, qf32, because a V73 phone has no others: `vadd.sf` and `vmpy.sf` assemble and give zeros there. QEMU has no qf32, so [Floats.ps1](Floats.ps1) puts a call to ordinary steps in the place of each. The packets are counted with whole-number steps that take the same places. Nothing of this has run on a phone.
 
+### Rows straight to tiles
+
+`[RowTiles]::Tile` in [RowTiles.ps1](RowTiles.ps1) goes from the matrix unit's three planes straight to its tiles of half floats: in one loop what `TapKernels::Tile` (output's factor, row's factor, four-tap filter, SiLU) and `Halves` do in two, with int32 rows between them. Each number becomes a half by itself, so no unit has to be chosen for a tile and small numbers keep 11 bits. `Place` refuses a tile that doesn't begin at a multiple of 2,048 bytes, or whose read would pass a page of 4 MB.
+
+| For 64 rows by 128 outputs | Packets | Off exact |
+|---|---|---|
+| the two passes | 4,034 | 0.020 to 0.073 % |
+| `RowTiles::Tile` | 3,396 | 0.021 to 0.029 % |
+
+[Test-RowTiles.ps1](Test-RowTiles.ps1) checks seven made-up matrices in QEMU, 64 and 128 rows, against exact arithmetic and the two passes. Not run on a phone, and not tried with a model's own numbers yet. The three rows that it keeps for the next block have no output's factor in them, so they aren't `TapKernels`'. Sums of squares in the same loop were tried and cost more than `Squares` behind it.
+
 ## The two ends of a language model
 
 [Ends.ps1](Ends.ps1) has what stands before the first layer and after the output table, for ternary tables whose rows are turned by a Walsh-Hadamard transform. Packets are QEMU's, for 32 numbers; nothing here has been timed on a phone.
@@ -505,6 +516,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Loops.ps1](Loops.ps1) | `LoopWeave`: loops whose turns overlap |
 | [Taps.ps1](Taps.ps1) | `TapKernels`: a filter of four rows and its SiLU, for a tile of long sums |
 | [Recurrence.ps1](Recurrence.ps1) | `RecurrenceKernels`: a gated recurrence with a table, 64 rows at once |
+| [RowTiles.ps1](RowTiles.ps1) | `RowTiles`: its queries, keys and values from the matrix unit's planes to half float tiles in one loop |
 | [Floats.ps1](Floats.ps1) | `FloatStand`: qf32 in QEMU, for tests |
 | [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
