@@ -204,6 +204,16 @@ At the end of a run all threads wait for each other, so the same lists can run a
 - **In a model** of 375,000 calls the same method, written elsewhere, gave one thread's result to the last bit in QEMU. The costs put it at 3.6 times one thread's speed: 232 ms, not 838. **That is an estimate.** On a OnePlus 11 an earlier build of that model, Demucs, took 384 ms on six threads and 1,026 on one (December 25, 2026).
 - **Split long vector calls** into a few of 2,000 packets or more. Four threads can't share one call, and the unsplit model came out 1.7 times slower by the costs.
 
+## A program of one call
+
+When a whole layer is one job with its own threads, queues and rooms, write it as a class on [StepProgram.ps1](StepProgram.ps1): `class MyLayer : StepProgram`, with a method that opens each thread and adds its steps. The base has the register helpers, labels and jumps, calls of kernels, queues, the
+DMA sender and the matrix unit's reads, with stand-ins for QEMU. [LineProgram.ps1](LineProgram.ps1) adds what a line of work needs: 8-bit weights, 16-bit totals, rows on their way to codes. `[ProgramLibrary]::Make` in [ProgramLibrary.ps1](ProgramLibrary.ps1) puts the phone wrapper around it. [bonsai/](bonsai/README.md) has two
+whole layers written so, and the script that compiles them.
+
+- Compile the base together with your class: PSC takes a base class only from the same compilation.
+- `Matrix(what, at, apart, many, reach)` stops the build when a place that the matrix unit touches is off a multiple of 2,048 bytes, or when a read goes over a 4 MiB page. The simulator can't show either.
+- Between whole numbers `1 / $width` is a whole number: write `1.0 / $width`. And `$table.Keys`, `.Values` and `.Count` are the table's own members: write `$table['Keys']`.
+
 ## The job that runs the lists
 
 `StepRunner` in [PSC's HexagonExecution faculty](../../PSC.ps1) is the whole job around the lists: it starts the threads, gives each its lock on the vector registers, walks the lists, copies by DMA, keeps the times and joins the
@@ -501,5 +511,8 @@ Seen while packing these kernels. Nothing here has been changed.
 | [MatrixUnit.ps1](MatrixUnit.ps1) | The stand-in for the matrix unit |
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
+| [StepProgram.ps1](StepProgram.ps1), [LineProgram.ps1](LineProgram.ps1) | `StepProgram`, `LineProgram`: what a program of one call is written with |
+| [ProgramLibrary.ps1](ProgramLibrary.ps1) | `ProgramLibrary`: from such a program to a phone library |
+| [bonsai/](bonsai/README.md) | Bonsai 2.5 27B's full attention layers and feed-forward halves as such programs |
 
 The kernels were written from published mathematics, from Kokoroku's kernels and from `techniques.md`. The other projects' sources were not opened by whoever wrote them.
