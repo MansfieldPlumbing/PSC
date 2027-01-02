@@ -40,6 +40,7 @@ Not run on a phone: [OneRow.ps1](OneRow.ps1), [Ends.ps1](Ends.ps1), and whatever
 | Rows of a word table by their numbers? | `Gather` |
 | How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
+| What stands between FastRPC's call and my job: power, fast memory, locks? | `[PhoneWrapper]::Front` and `[PhoneLibrary]::Create` in [PhoneWrapper.ps1](PhoneWrapper.ps1); compile it, don't run it |
 | What runs those lists on the chip, and what if a thread hangs? | [The job that runs the lists](#the-job-that-runs-the-lists) below: `StepRunner` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
 | How do I run a language model, one token at a time? | [One row at a time](#one-row-at-a-time) below: `RowKernels` in [Rows.ps1](Rows.ps1) |
 | How do I use GGUF's 4-bit weights? | `PanelRows`, then `NibbleRow`; `TableRow` or `HalfRow` for the table of tokens |
