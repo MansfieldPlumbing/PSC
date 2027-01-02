@@ -110,8 +110,8 @@ class PairKernels {
         [int[][]]$sums=[int[][]]@([int[]]@(0,0),[int[]]@(1,0,0,1),[int[]]@(1,1));if($Long){$sums=[int[][]]@([int[]]@(0,0),[int[]]@(1,0,0,1),[int[]]@(1,1,2,0),[int[]]@(2,1))}
         foreach($sum in $sums){
             $k.Op('mxclracc')
-            for([int]$n=0;$n -lt $sum.Length;$n+=2){
-                [PairKernels]::Far($k,4,0,$sum[$n]*$ActPlane);[PairKernels]::Far($k,5,1,$sum[$n+1]*$WeightPlane)
+            for([int]$one=0;$one -lt $sum.Length;$one+=2){
+                [PairKernels]::Far($k,4,0,$sum[$one]*$ActPlane);[PairKernels]::Far($k,5,1,$sum[$one+1]*$WeightPlane)
                 for([int]$at=0;$at -lt $From.Length;$at+=3){
                     [int]$count=[Math]::Min(3,$From.Length-$at)
                     for([int]$n=0;$n -lt $count;$n++){[PairKernels]::Far($k,@(8,6,14)[$n],4,$From[$at+$n]);[PairKernels]::Far($k,@(12,7,15)[$n],5,$By[$at+$n])}

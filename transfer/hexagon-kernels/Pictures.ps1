@@ -77,7 +77,7 @@ class PictureKernels {
     # A table that makes VectorKernels::GeluScaled a SiLU:   silu(x) = max(x, 0) - t sigmoid(-t), t = |x|.  2 sigmoid(-t) over 0 .. 16, so |x| is to be taken to 512 = 1, not 2,048.
     static [byte[]] SiluTable(){
         $bytes=[byte[]]::new(256)
-        for([int]$n=0;$n -lt 64;$n++){ [double[]]$y=foreach($a in [int[]]@(($n/4.0),(($n+0.5)/4.0),(($n+1)/4.0))){ 2/(1+[Math]::Exp($a)) }
+        for([int]$n=0;$n -lt 64;$n++){ [double[]]$y=foreach($a in [double[]]@(($n/4.0),(($n+0.5)/4.0),(($n+1)/4.0))){ 2/(1+[Math]::Exp($a)) }
             [int]$at=$n -lt 32 ? 4*$n : 4*($n-32)+2; [double]$mid=$y[1]-($y[0]+$y[2])/2
             [BitConverter]::GetBytes([int16][Math]::Min(32767,[Math]::Round(32768*($y[0]+$mid/2)))).CopyTo($bytes,$at); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y[2]-$y[0]))).CopyTo($bytes,128+$at) }
         return $bytes

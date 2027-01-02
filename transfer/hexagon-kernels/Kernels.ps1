@@ -320,7 +320,7 @@ class VectorKernels {
     # largest |x| that this may be done to; at 128 GeluScaledTable
     static [byte[]] GeluScaledTable(){
         $bytes=[byte[]]::new(256)                                                                  # 64 straight pieces over 0 .. 4: value and rise, Q15
-        for([int]$n=0;$n -lt 64;$n++){ [double[]]$y=foreach($a in [int[]]@(($n/16.0),(($n+0.5)/16.0),(($n+1)/16.0))){ $a -eq 0 ? 1.0 : 2*[VectorKernels]::GeluHump($a)/$a }
+        for([int]$n=0;$n -lt 64;$n++){ [double[]]$y=foreach($a in [double[]]@(($n/16.0),(($n+0.5)/16.0),(($n+1)/16.0))){ $a -eq 0 ? 1.0 : 2*[VectorKernels]::GeluHump($a)/$a }
             [int]$at=$n -lt 32 ? 4*$n : 4*($n-32)+2; [double]$mid=$y[1]-($y[0]+$y[2])/2
             [BitConverter]::GetBytes([int16][Math]::Min(32767,[Math]::Round(32768*($y[0]+$mid/2)))).CopyTo($bytes,$at); [BitConverter]::GetBytes([int16][Math]::Round(32768*($y[2]-$y[0]))).CopyTo($bytes,128+$at) }
         return $bytes
