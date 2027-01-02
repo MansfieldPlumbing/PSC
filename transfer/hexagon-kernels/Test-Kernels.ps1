@@ -923,4 +923,11 @@ foreach($e in 3,4){ $x=[double[,]]::new(64,64);for([int]$n=0;$n -lt 4096;$n++){ 
     $in=ConvertTo-Tiles $x;$run=Invoke-Kernel ([VectorKernels]::GeluScaled('silu')) @($in,[byte[]]::new($in.Length),$record);$y=ConvertFrom-Tiles $run.Data[1] 64 64;[double]$signal=0;[double]$noise=0;[double]$unit=[Math]::Pow(2,$e-15)
     for([int]$r=0;$r -lt 64;$r++){ for([int]$c=0;$c -lt 64;$c++){ [double]$v=$x[$r,$c]*$unit;[double]$want=2*$v/(1+[Math]::Exp(-$v))/$unit;$signal+=$want*$want;$noise+=($y[$r,$c]-$want)*($y[$r,$c]-$want) } };Write-Result "SiLU up to $([Math]::Pow(2,$e-1))" $signal $noise 68 $run 64 'vector' }
 } }
+# --- A row of x out of its strips of 64 columns, as a pass of 256 rows and one of 64 have them: every byte the same as a plain copy, and nothing beside the row written.
+if(!$Original){ & { $draws=[Random]::new(23)
+foreach($rows in 256,64){ [int]$strips=80;$x=[byte[]]::new(256*$rows*$strips);$draws.NextBytes($x);$code=Get-Code ([StripKernels]::Row('strips',256*$rows)) -Groups 63;[int]$wrong=0
+    foreach($row in 0,($rows-1)){ $room=[byte[]]::new(256*$strips+256);$draws.NextBytes($room);$before=[byte[]]$room.Clone();$run=Invoke-Kernel $null @($x,$room) @(@(0,(256*$row)),@(1,128),$strips) $code
+        for([int]$i=0;$i -lt $room.Length;$i++){ [int]$at=$i-128;[int]$want=$at -ge 0 -and $at -lt 256*$strips ? $x[256*$rows*($at -shr 8)+256*$row+($at -band 255)] : $before[$i];if($run.Data[1][$i] -ne $want){ $wrong++ } }; if([Convert]::ToHexString($run.Data[0]) -cne [Convert]::ToHexString($x)){ $wrong++ } }
+    Write-Worst "a row of 5,120 out of strips of $rows rows" $wrong 0 $run (2*$strips) 'vector' }
+} }
 if($script:failed){ throw "$($script:failed) kernels are not exact enough." }
