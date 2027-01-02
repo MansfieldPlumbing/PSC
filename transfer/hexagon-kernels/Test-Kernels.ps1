@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1, Sums.ps1, Short.ps1, Halves.ps1, Attend.ps1, Loops.ps1, Tight.ps1, Taps.ps1, Pictures.ps1, Floats.ps1 and Recurrence.ps1 against the exact answer in double precision, and says what it cost.
+# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1, Sums.ps1, Short.ps1, Halves.ps1, Loops.ps1, Tight.ps1, Taps.ps1, Pictures.ps1, Attend.ps1, Floats.ps1 and Recurrence.ps1 against the exact answer in double precision, and says what it cost.
 #   pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 # The kernels run in QEMU's user mode (qemu-hexagon -cpu v73, version 8.2 or later), in a small Linux program that PSC's own encoder writes. QEMU
 # counts packets, not cycles, and knows no matrix unit, no VTCM and no DMA; the matrix
@@ -18,7 +18,8 @@ foreach($faculty in @('NativeEncoding','ElfEncoding','Hexagon')+@(if(!$Original)
     $loaded=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
     if($faculty -ceq 'Hexagon'){ $library=$loaded }
 }
-foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Pairs','Ends','Unpack','Sums','Short','Halves','Attend','Loops','Tight','Taps','Pictures','Floats','Recurrence')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
+if(!$Original){ [void][Reflection.Assembly]::LoadFrom((& "$PSScriptRoot/New-KernelAssembly.ps1" -Psc $Psc -FacultyDirectory $folder -OutputDirectory $folder)) }   # compiled by PSC, kept by the sources' SHA-256
+foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Matrix','MatrixUnit','Builder','Ends')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
 $script:made=0; if($Digest){ $Digest=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Digest); [IO.File]::WriteAllText($Digest,'') }
 function Write-Digest([string]$Name,[byte[]]$Bytes){ if($Digest){ $script:made++; [IO.File]::AppendAllText($Digest,"$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))) $($Bytes.Length) $($script:made) $Name`n") } }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
@@ -92,6 +93,14 @@ function Get-Ints([byte[]]$Bytes){ $x=[int[]]::new($Bytes.Length/4);[Buffer]::Bl
 function Get-Bytes([Array]$Numbers){ $b=[byte[]]::new([Buffer]::ByteLength($Numbers));[Buffer]::BlockCopy($Numbers,0,$b,0,$b.Length);,$b }
 function New-Rows([int]$Rows,[int]$Channels,[int]$Largest){ $x=[double[,]]::new($Rows,$Channels);for([int]$r=0;$r -lt $Rows;$r++){ for([int]$c=0;$c -lt $Channels;$c++){ $x[$r,$c]=$random.Next(-$Largest,$Largest) } };,$x }
 function Get-Differences([byte[]]$Got,[double[,]]$Want){ $y=ConvertFrom-Tiles $Got $Want.GetLength(0) $Want.GetLength(1);[double]$worst=0;for([int]$r=0;$r -lt $Want.GetLength(0);$r++){ for([int]$c=0;$c -lt $Want.GetLength(1);$c++){ $worst=[Math]::Max($worst,[Math]::Abs($y[$r,$c]-$Want[$r,$c])) } };$worst }
+# A loop's start with an add behind it in its packet, and a jump that stands second in its packet, whose distance counts from the packet: the loop goes round five times and the jump skips both adds.
+$s=[StepList]::new('second'); $s.Imm(1,5); $s.Imm(2,0); $s.Imm(3,0); $s.Steps.Add(@{Op='loop0-r';s=1;Label='second_round';Pack=1}); $s.I('addi',3,3,1); $s.Label('round'); $s.I('addi',2,2,1); $s.Op('endloop0')
+$s.Imm(4,0); $s.R3('eq',0,4,4); $s.Steps.Add(@{Op='addi';d=3;s=3;i=1;Pack=1}); $s.Steps.Add(@{Op='jump-p';u=0;Label='second_past'}); $s.I('addi',4,4,1); $s.I('addi',4,4,1); $s.Label('past'); foreach($r in 2,3,4){ $s.Store('store',$r,0,4*($r-2)) }; $s.Op('return')
+$run=Invoke-Kernel $s.Steps.ToArray() @(,[byte[]]::new(128)) -Code (Get-Code $s.Steps.ToArray() -Plain); $got=Get-Ints $run.Data[0]
+Write-Worst 'a loop and a jump in packets' ([Math]::Abs($got[0]-5)+[Math]::Abs($got[1]-2)+$got[2]) 0 $run 1 'run'
+# The other way round the processor does something else or nothing: the encoder has to refuse it.
+$said=''; try{ $null=Get-Code @(@{Op='addi';d=3;s=3;i=1;Pack=1},@{Op='loop0-r';s=1;Label='round'},@{Op='label';Name='round'},@{Op='endloop0'}) -Plain }catch{ $said="$_" }
+if($said -notmatch 'first in its packet'){ throw "A loop start behind another instruction was not refused: $said" }; 'PASS a loop start behind another instruction is refused'
 # --- The stand-in refuses a matrix read over a page boundary, and only that: the last tile of a page alone, and two tiles on one side, are right. Needs no QEMU.
 & {
 $unit=[MatrixUnit]::new([byte[]]::new(4194304+8192));[int]$last=4194304-2048;[int]$wrong=0
@@ -350,6 +359,19 @@ $reads=[int[]]::new(4*512); for([int]$i=0;$i -lt 2048;$i++){ $reads[$i]=$headRan
 $gateBy=Invoke-Kernel ([HalfKernels]::Units('k')) @((Get-Bytes $gateUnits),[byte[]]::new(128)) @(@(0,0),[BitConverter]::SingleToInt32Bits([float]1024),@(1,0)); $run=Invoke-Kernel ([AttendKernels]::Gates('k')) @($units4,(Get-Bytes $reads),[AttendKernels]::GateTable(),[byte[]]::new(6144),(Get-Bytes $signs_),$twice,$gateBy.Data[1]) @(@(0,640),@(1,0),@(2,0),@(3,0),@(4,0),@(5,0),2048,1536,@(6,16)); $got=Get-Ints $run.Data[3]; [double]$worst=0
 for([int]$r=0;$r -lt 4;$r++){ for([int]$o=0;$o -lt 256;$o++){ [double]$g=[Math]::Floor($attend[2048*($o -shr 5)+32*(20+$r)+($o -band 31)]*$rests[$o]/32768.0+0.5)*$gateUnits[$r]; $worst=[Math]::Max($worst,[Math]::Abs([Math]::Sign($signs_[$o])*$reads[512*$r+$o]/(1+[Math]::Exp(-$g))-$got[384*$r+$o])/900000000*4096) } }
 Write-Worst 'a read by the sigmoid of its 16-bit gate, in 4,096ths' $worst 1 $run 4 'head of 256'
+# Softmax for 16 rows at once, in chunks: scores of many widths and of none, the last chunk of which each row sees one position more; then what the shares read, held against Join and the reads before times their share
+$softFull=Get-Code ([AttendKernels]::Soften('k',$false)) -Groups 63; $softSeen=Get-Code ([AttendKernels]::Soften('k',$true)) -Groups 63; foreach($pair in @(24000000,1),@(24000000,3),@(2400000,3),@(160000,3),@(0,3)){ [int]$spread=$pair[0]; [int]$chunks=$pair[1]; [int]$all_=128*$chunks; [int]$start=97
+    $scores16=[int[][]]::new(16); $kept16=[double[][]]::new(16); for([int]$r=0;$r -lt 16;$r++){ $scores16[$r]=[int[]]::new($all_); $kept16[$r]=[double[]]::new($all_); for([int]$j=0;$j -lt $all_;$j++){ $scores16[$r][$j]=[int](($headRandom.NextDouble()-0.5)*$spread*(1+$r))+100000*$r } }
+    $state16=[byte[]]::new(384); for([int]$i=0;$i -lt 32;$i++){ [BitConverter]::GetBytes([int]-1073741824).CopyTo($state16,4*$i) }; [double]$least=1000
+    for([int]$c=0;$c -lt $chunks;$c++){ $in16=[int[]]::new(2048); for([int]$r=0;$r -lt 16;$r++){ [Array]::Copy($scores16[$r],128*$c,$in16,128*$r,128) }
+        $code16=$softFull; if($c -eq $chunks-1){ $code16=$softSeen }; $run=Invoke-Kernel $null @((Get-Bytes $in16),[byte[]]::new(4096),(New-Bytes 1152 @(@(0,$start),@(4,23637))),$state16) $null $code16; $state16=$run.Data[3]
+        for([int]$r=0;$r -lt 16;$r++){ [double]$left=[BitConverter]::ToInt32($state16,256+4*$r)/2147483648.0; for([int]$j=0;$j -lt 128*$c;$j++){ $kept16[$r][$j]*=$left }; for([int]$j=0;$j -lt 128;$j++){ $kept16[$r][128*$c+$j]=[BitConverter]::ToInt16($run.Data[1],256*$r+2*(($j -band 64)+2*($j -band 31)+(($j -shr 5) -band 1)))/32768.0 } } }
+    for([int]$r=0;$r -lt 16;$r++){ [int]$seen16=$all_-128+$start+$r; [double]$top16=-1e300; for([int]$j=0;$j -lt $seen16;$j++){ $top16=[Math]::Max($top16,$scores16[$r][$j]) }; [double]$whole16=0; $want16=[double[]]::new($all_); for([int]$j=0;$j -lt $seen16;$j++){ $want16[$j]=[Math]::Pow(2,($scores16[$r][$j]-$top16)*23637/68719476736.0); $whole16+=$want16[$j] }; for([int]$j=0;$j -lt $seen16;$j++){ $want16[$j]/=$whole16 }; $least=[Math]::Min($least,(Get-Decibels $want16 $kept16[$r])) }
+    Write-Result "shares of 16 rows by $all_ positions, scores over $spread" ([Math]::Pow(10,$least/10)) 1 50 $run 16 'row by 128'
+}
+$tiles16=[byte[]]::new(131072); $headRandom.NextBytes($tiles16); $less16=[byte[]]::new(128); $headRandom.NextBytes($less16); $before16=[int[]]::new(4096); for([int]$i=0;$i -lt 4096;$i++){ $before16[$i]=$headRandom.Next(-1000000000,1000000000) }; $part16=[int[]]::new(96); for([int]$i=64;$i -lt 96;$i++){ $part16[$i]=$headRandom.Next() }; $part16[64]=0; $part16[65]=2147483647
+$joined16=Get-Ints (Invoke-Kernel ([PairKernels]::Join('k')) @($tiles16,[byte[]]::new(16384),$less16) @(@(0,128),@(1,0),1024,@(2,0),8,4,0)).Data[1]; $run=Invoke-Kernel $null @($tiles16,(Get-Bytes $before16),$less16,(Get-Bytes $part16)) @(@(0,128),@(1,0),1024,@(2,0),8,4,0,@(3,256)) (Get-Code ([AttendKernels]::Reads('k')) -Groups 63); $got=Get-Ints $run.Data[1]; [int]$wrong=0
+for([int]$i=0;$i -lt 4096;$i++){ [long]$was16=$before16[$i]; $was16=(($was16*($part16[64+($i -shr 8)] -shr 16) -shr 14)+1) -shr 1; if((($joined16[$i]+$was16) -band 0xFFFFFFFFL) -ne ($got[$i] -band 0xFFFFFFFFL)){ $wrong++ } }; Write-Worst 'what 16 rows read, and what they read before times its share' $wrong 0 $run 16 'row by 128'
 $rowTimes=Get-Code ([HeadKernels]::RowTimes('k')); $rowTurn=Get-Code ([HeadKernels]::RowTurn('k')); $rowCodes=Get-Code ([HeadKernels]::RowCodes('k')); $tileCodes=Get-Code ([HeadKernels]::TileCodes('k'))
 foreach($normed in 1,0){
     $rowIn=[int[]]::new(2048); $rowGains=[double[]]::new(2048); $rowWant=[double[]]::new(2048); [double]$squares=0; for([int]$i=0;$i -lt 2048;$i++){ $rowIn[$i]=[int](($headRandom.NextDouble()-0.5)*3e7*(1+19*[int]($i%97 -eq 0))); $rowGains[$i]=($headRandom.NextDouble()+0.2)*(1-2*$headRandom.Next(2)); $rowWant[$i]=$rowIn[$i]/1e6; $squares+=$rowWant[$i]*$rowWant[$i] }

@@ -10667,6 +10667,1000 @@ class HandleTableFence {
     }
 }
 
+# D3D12 diagnostics are process-wide and must be configured before device creation.
+# The caller must use a fresh process when changing the requested settings.
+class PscD3D12DiagnosticOptions {
+    [bool] $DebugLayer
+    [bool] $GpuValidation
+    [bool] $Dred
+}
+
+class PscD3D12Message {
+    [int] $Category
+    [int] $Severity
+    [int] $Id
+    [string] $Description
+}
+
+class PscD3D12DispatchIdentity {
+    [string] $CommandListMarker
+    [uint32] $OperationIndex
+    [Guid] $DispatchId
+    [string] $ShaderSha256
+    [string] $SourceRevision
+    [string] $Operation
+    static [PscD3D12DispatchIdentity] Create([string]$marker,[uint32]$index,[Guid]$id,[string]$shader,[string]$revision,[string]$operation){
+        if([string]::IsNullOrWhiteSpace($marker) -or $marker.Length -gt 1024 -or $id -eq [Guid]::Empty -or
+           [string]::IsNullOrWhiteSpace($operation) -or $operation.Length -gt 256 -or
+           $null -eq $shader -or $shader.Length -ne 64 -or $null -eq $revision -or $revision.Length -notin 40,64){throw 'Invalid dispatch identity'}
+        try{$null=[Convert]::FromHexString($shader);$null=[Convert]::FromHexString($revision)}catch{throw 'Invalid dispatch identity digest'}
+        $item=[PscD3D12DispatchIdentity]::new()
+        $item.CommandListMarker=$marker;$item.OperationIndex=$index;$item.DispatchId=$id
+        $item.ShaderSha256=$shader.ToUpperInvariant();$item.SourceRevision=$revision.ToUpperInvariant();$item.Operation=$operation
+        return $item
+    }
+    [PscD3D12DispatchIdentity] Copy(){
+        return [PscD3D12DispatchIdentity]::Create($this.CommandListMarker,$this.OperationIndex,$this.DispatchId,$this.ShaderSha256,$this.SourceRevision,$this.Operation)
+    }
+}
+
+class PscD3D12BreadcrumbOperation {
+    [uint32] $Index
+    [int] $Opcode
+    [bool] $CompletionKnown
+    [bool] $Completed
+    [PscD3D12DispatchIdentity] $CallerIdentity
+}
+
+class PscD3D12Breadcrumb {
+    [string] $CommandList
+    [string] $CommandQueue
+    [uint32] $Count
+    [uint32] $Completed
+    [bool] $HasLastOperation
+    [int] $LastOperation
+    [bool] $HasCompletionValue
+    [bool] $CompletionValid
+    [bool] $HistoryOverwritten
+    [bool] $HistoryTruncated
+    [Collections.Generic.List[PscD3D12BreadcrumbOperation]] $History = [Collections.Generic.List[PscD3D12BreadcrumbOperation]]::new()
+}
+
+class PscD3D12Allocation {
+    [string] $Name
+    [int] $Type
+}
+
+class PscD3D12Evidence {
+    [int] $RemovedReason
+    [bool] $DebugRequested
+    [bool] $DredRequested
+    [string] $InfoQueueStatus = 'Not requested'
+    [string] $BreadcrumbStatus = 'Not requested'
+    [string] $PageFaultStatus = 'Not requested'
+    [long] $StoredMessages
+    [long] $RetrievableMessages
+    [long] $DiscardedMessages
+    [uint64] $PageFaultAddress
+    [bool] $MessagesTruncated
+    [bool] $BreadcrumbsTruncated
+    [bool] $AllocationsTruncated
+    [Collections.Generic.List[PscD3D12Message]] $Messages = [Collections.Generic.List[PscD3D12Message]]::new()
+    [Collections.Generic.List[PscD3D12Breadcrumb]] $Breadcrumbs = [Collections.Generic.List[PscD3D12Breadcrumb]]::new()
+    [Collections.Generic.List[PscD3D12Allocation]] $ExistingAllocations = [Collections.Generic.List[PscD3D12Allocation]]::new()
+    [Collections.Generic.List[PscD3D12Allocation]] $FreedAllocations = [Collections.Generic.List[PscD3D12Allocation]]::new()
+    [int] Associate([PscD3D12DispatchIdentity[]]$identities){
+        if($null -eq $identities -or $identities.Length -gt 1024){throw 'Invalid dispatch identity set'}
+        $copies=[Collections.Generic.List[PscD3D12DispatchIdentity]]::new()
+        foreach($identity in $identities){
+            if($null -eq $identity){throw 'Null dispatch identity'}
+            $copy=$identity.Copy()
+            foreach($prior in $copies){
+                if([string]::Equals($prior.CommandListMarker,$copy.CommandListMarker,[StringComparison]::Ordinal) -and $prior.OperationIndex -eq $copy.OperationIndex){throw 'Duplicate dispatch association'}
+            }
+            $copies.Add($copy)
+        }
+        foreach($crumb in $this.Breadcrumbs){foreach($op in $crumb.History){$op.CallerIdentity=$null}}
+        [int]$matched=0
+        foreach($identity in $copies){
+            $target=$null;[int]$matches=0
+            foreach($crumb in $this.Breadcrumbs){
+                if([string]::Equals($crumb.CommandList,$identity.CommandListMarker,[StringComparison]::Ordinal)){$target=$crumb;$matches++}
+            }
+            if($matches -ne 1){continue}
+            foreach($op in $target.History){
+                if($op.Index -eq $identity.OperationIndex -and $op.Opcode -in 6,34,42,47){$op.CallerIdentity=$identity.Copy();$matched++;break}
+            }
+        }
+        return $matched
+    }
+}
+
+class PscD3D12Native {
+    [System.Runtime.InteropServices.LibraryImport('dxgi.dll',EntryPoint='CreateDXGIFactory1')]
+    static [int] Factory([IntPtr]$iid,[IntPtr]$result){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] WithInt([IntPtr]$fn,[IntPtr]$self,[int]$value,[IntPtr]$a,[IntPtr]$b){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateDesc([IntPtr]$fn,[IntPtr]$self,[IntPtr]$desc,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] ByLuid([IntPtr]$fn,[IntPtr]$self,[long]$luid,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] MakeList([IntPtr]$fn,[IntPtr]$self,[int]$node,[int]$kind,[IntPtr]$allocator,[IntPtr]$pipeline,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] MakeResource([IntPtr]$fn,[IntPtr]$self,[IntPtr]$heap,[int]$flags,[IntPtr]$desc,[int]$state,[IntPtr]$clear,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] MakeFence([IntPtr]$fn,[IntPtr]$self,[long]$initial,[int]$flags,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] EndTimestamp([IntPtr]$fn,[IntPtr]$self,[IntPtr]$heap,[int]$kind,[int]$index){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Resolve([IntPtr]$fn,[IntPtr]$self,[IntPtr]$heap,[int]$kind,[int]$first,[int]$count,[IntPtr]$destination,[long]$offset){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Execute([IntPtr]$fn,[IntPtr]$self,[int]$count,[IntPtr]$lists){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Signal([IntPtr]$fn,[IntPtr]$self,[IntPtr]$fence,[long]$value){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Unmap([IntPtr]$fn,[IntPtr]$self,[int]$subresource,[IntPtr]$range){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Budget([IntPtr]$fn,[IntPtr]$self,[int]$node,[int]$segment,[IntPtr]$data){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [IntPtr] AdapterLuid([IntPtr]$fn,[IntPtr]$self,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [uint32] NodeCount([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+
+    [System.Runtime.InteropServices.LibraryImport('d3d12.dll',EntryPoint='D3D12GetDebugInterface')]
+    static [int] DebugInterface([IntPtr]$iid,[IntPtr]$result){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('d3d12.dll',EntryPoint='D3D12CreateDevice')]
+    static [int] CreateDevice([IntPtr]$adapter,[int]$level,[IntPtr]$iid,[IntPtr]$result){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Query([IntPtr]$fn,[IntPtr]$self,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [uint32] Release([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Enable([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Set([IntPtr]$fn,[IntPtr]$self,[int]$value){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [long] Count([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Reason([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Output([IntPtr]$fn,[IntPtr]$self,[IntPtr]$output){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Message([IntPtr]$fn,[IntPtr]$self,[long]$index,[IntPtr]$message,[IntPtr]$size){throw 'Native call requires lowering'}
+
+    static [IntPtr] Slot([IntPtr]$self,[int]$slot){
+        if($self -eq [IntPtr]::Zero -or $slot -lt 0){throw [ArgumentException]::new('Invalid COM interface or slot')}
+        return [Runtime.InteropServices.Marshal]::ReadIntPtr([Runtime.InteropServices.Marshal]::ReadIntPtr($self),$slot*[IntPtr]::Size)
+    }
+    static [IntPtr] Memory([int]$size){
+        [IntPtr]$p=[Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+        for([int]$i=0;$i -lt $size;$i++){[Runtime.InteropServices.Marshal]::WriteByte($p,$i,0)}
+        return $p
+    }
+    static [IntPtr] Iid([string]$id){
+        [IntPtr]$p=[Runtime.InteropServices.Marshal]::AllocHGlobal(16)
+        [Runtime.InteropServices.Marshal]::Copy([Guid]::new($id).ToByteArray(),0,$p,16)
+        return $p
+    }
+    static [string] Hex([int]$hr){return '0x{0:X8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes($hr),0)}
+    static [void] Check([int]$hr,[string]$operation){
+        if($hr -lt 0){throw [InvalidOperationException]::new($operation+' failed: '+[PscD3D12Native]::Hex($hr))}
+    }
+    static [void] Drop([IntPtr]$self){
+        if($self -ne [IntPtr]::Zero){$null=[PscD3D12Native]::Release([PscD3D12Native]::Slot($self,2),$self)}
+    }
+    static [int] QueryId([IntPtr]$self,[string]$id,[IntPtr]$output){
+        [IntPtr]$iid=[PscD3D12Native]::Iid($id)
+        try{
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($output,[IntPtr]::Zero)
+            return [PscD3D12Native]::Query([PscD3D12Native]::Slot($self,0),$self,$iid,$output)
+        }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+    }
+    static [string] Name([IntPtr]$wide,[IntPtr]$ansi){
+        [IntPtr]$p=$wide -ne [IntPtr]::Zero ? $wide : $ansi
+        if($p -eq [IntPtr]::Zero){return ''}
+        [int]$n=0
+        while($n -lt 1024){
+            [int]$c=$wide -ne [IntPtr]::Zero ? [Runtime.InteropServices.Marshal]::ReadInt16($p,2*$n) : [Runtime.InteropServices.Marshal]::ReadByte($p,$n)
+            if($c -eq 0){break}
+            $n++
+        }
+        return $wide -ne [IntPtr]::Zero ? [Runtime.InteropServices.Marshal]::PtrToStringUni($p,$n) : [Runtime.InteropServices.Marshal]::PtrToStringAnsi($p,$n)
+    }
+}
+
+# Owns one device reference. Open configures diagnostics before calling D3D12CreateDevice.
+# Other code in the process must not create a D3D12 device before this configuration.
+class PscD3D12Device {
+    static hidden [object] $Gate = [object]::new()
+    static hidden [bool] $Started
+    static hidden [bool] $Faulted
+    static hidden [int] $Mode
+    hidden [IntPtr] $Device
+    hidden [int] $Requested
+    hidden [object] $Sync = [object]::new()
+
+    static [int] Options([PscD3D12DiagnosticOptions]$options){
+        if($null -eq $options){return 0}
+        if($options.GpuValidation -and !$options.DebugLayer){throw [ArgumentException]::new('GPU validation requires the debug layer')}
+        return ([int]$options.DebugLayer) -bor (([int]$options.GpuValidation) -shl 1) -bor (([int]$options.Dred) -shl 2)
+    }
+    static hidden [void] Configure([int]$mode){
+        [Threading.Monitor]::Enter([PscD3D12Device]::Gate)
+        try{
+            if([PscD3D12Device]::Faulted){throw 'D3D12 diagnostic configuration failed. Start a fresh process.'}
+            if([PscD3D12Device]::Started){
+                if([PscD3D12Device]::Mode -ne $mode){throw 'D3D12 diagnostic settings cannot change after device creation. Start a fresh process.'}
+                return
+            }
+            [IntPtr]$out=[PscD3D12Native]::Memory(8)
+            [IntPtr]$debug=[IntPtr]::Zero
+            [IntPtr]$dred=[IntPtr]::Zero
+            try{
+                if(($mode -band 1) -ne 0){
+                    [IntPtr]$iid=[PscD3D12Native]::Iid(($mode -band 2) ? 'affaa4ca-63fe-4d8e-b8ad-159000af4304' : '344488b7-6846-474b-b989-f027448245e0')
+                    try{[PscD3D12Native]::Check([PscD3D12Native]::DebugInterface($iid,$out),'D3D12GetDebugInterface(debug)')}
+                    finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+                    $debug=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+                    if($debug -eq [IntPtr]::Zero){throw 'D3D12 debug interface is null'}
+                }
+                if(($mode -band 4) -ne 0){
+                    [IntPtr]$iid=[PscD3D12Native]::Iid('82bc481c-6b9b-4030-aedb-7ee3d1df1e63')
+                    try{[PscD3D12Native]::Check([PscD3D12Native]::DebugInterface($iid,$out),'D3D12GetDebugInterface(DRED settings)')}
+                    finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+                    $dred=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+                    if($dred -eq [IntPtr]::Zero){throw 'DRED settings interface is null'}
+                }
+                [PscD3D12Device]::Faulted=$true
+                if($debug -ne [IntPtr]::Zero){
+                    [PscD3D12Native]::Enable([PscD3D12Native]::Slot($debug,3),$debug)
+                    if(($mode -band 2) -ne 0){[PscD3D12Native]::Set([PscD3D12Native]::Slot($debug,4),$debug,1)}
+                }
+                if($dred -ne [IntPtr]::Zero){
+                    [PscD3D12Native]::Set([PscD3D12Native]::Slot($dred,3),$dred,2)
+                    [PscD3D12Native]::Set([PscD3D12Native]::Slot($dred,4),$dred,2)
+                }
+                [PscD3D12Device]::Mode=$mode
+                [PscD3D12Device]::Started=$true
+                [PscD3D12Device]::Faulted=$false
+            }finally{
+                [PscD3D12Native]::Drop($dred)
+                [PscD3D12Native]::Drop($debug)
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($out)
+            }
+        }finally{[Threading.Monitor]::Exit([PscD3D12Device]::Gate)}
+    }
+    static [PscD3D12Device] Open([IntPtr]$adapter,[int]$level,[PscD3D12DiagnosticOptions]$options){
+        if(![OperatingSystem]::IsWindows() -or [IntPtr]::Size -ne 8){throw [PlatformNotSupportedException]::new('D3D12 diagnostics require Windows x64')}
+        [int]$requestedMode=[PscD3D12Device]::Options($options)
+        [PscD3D12Device]::Configure($requestedMode)
+        [IntPtr]$out=[PscD3D12Native]::Memory(8)
+        [IntPtr]$iid=[PscD3D12Native]::Iid('189819f1-1db6-4b57-be54-1821339b85f7')
+        try{
+            [PscD3D12Native]::Check([PscD3D12Native]::CreateDevice($adapter,$level,$iid,$out),'D3D12CreateDevice')
+            [IntPtr]$nativeDevice=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            if($nativeDevice -eq [IntPtr]::Zero){throw 'D3D12 device is null'}
+            $result=[PscD3D12Device]::new()
+            $result.Device=$nativeDevice
+            $result.Requested=$requestedMode
+            return $result
+        }finally{
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($out)
+        }
+    }
+    # The pointer is borrowed until Dispose. The caller must retain this owner while using it.
+    [IntPtr] DeviceAddress(){
+        if($this.Device -eq [IntPtr]::Zero){throw [ObjectDisposedException]::new('PscD3D12Device')}
+        return $this.Device
+    }
+    # The caller owns the returned COM reference and must release it.
+    [IntPtr] RetainDevice(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            [IntPtr]$nativeDevice=$this.DeviceAddress()
+            # Slot 1 is AddRef. Its signature matches the Release call stub.
+            $null=[PscD3D12Native]::Release([PscD3D12Native]::Slot($nativeDevice,1),$nativeDevice)
+            return $nativeDevice
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+
+    # D3D12_MESSAGE on Windows x64 has a pointer at 16 and a SIZE_T at 24.
+    static [PscD3D12Message] DecodeMessage([IntPtr]$buffer,[long]$length){
+        if($length -lt 32 -or $length -gt 1048576){throw 'Invalid D3D12 message length'}
+        [IntPtr]$description=[Runtime.InteropServices.Marshal]::ReadIntPtr($buffer,16)
+        [long]$bytes=[Runtime.InteropServices.Marshal]::ReadInt64($buffer,24)
+        [long]$offset=$description.ToInt64()-$buffer.ToInt64()
+        if($bytes -lt 0 -or $bytes -gt $length -or $offset -lt 32){throw 'Invalid D3D12 message description'}
+        if($offset -gt ($length-$bytes)){throw 'Invalid D3D12 message description'}
+        $result=[PscD3D12Message]::new()
+        $result.Category=[Runtime.InteropServices.Marshal]::ReadInt32($buffer,0)
+        $result.Severity=[Runtime.InteropServices.Marshal]::ReadInt32($buffer,4)
+        $result.Id=[Runtime.InteropServices.Marshal]::ReadInt32($buffer,8)
+        $n=[int]$bytes
+        if($n -gt 0 -and [Runtime.InteropServices.Marshal]::ReadByte($description,$n-1) -eq 0){$n--}
+        $result.Description=[Runtime.InteropServices.Marshal]::PtrToStringAnsi($description,$n)
+        return $result
+    }
+    static hidden [void] ReadMessages([IntPtr]$queue,[IntPtr]$scratch,[int]$maximum,[PscD3D12Evidence]$e){
+        [long]$stored=[PscD3D12Native]::Count([PscD3D12Native]::Slot($queue,8),$queue)
+        [long]$visible=[PscD3D12Native]::Count([PscD3D12Native]::Slot($queue,9),$queue)
+        $e.DiscardedMessages=[PscD3D12Native]::Count([PscD3D12Native]::Slot($queue,10),$queue)
+        [long]$first=[PscD3D12Device]::MessageWindow($stored,$visible,$maximum,$e)
+        [long]$total=$e.RetrievableMessages
+        for([long]$i=$first;$i -lt $total;$i++){
+            [Runtime.InteropServices.Marshal]::WriteInt64($scratch,0)
+            [PscD3D12Native]::Check([PscD3D12Native]::Message([PscD3D12Native]::Slot($queue,5),$queue,$i,[IntPtr]::Zero,$scratch),'ID3D12InfoQueue::GetMessage(size)')
+            [long]$size=[Runtime.InteropServices.Marshal]::ReadInt64($scratch)
+            if($size -lt 32 -or $size -gt 1048576){throw 'Invalid D3D12 message size'}
+            [IntPtr]$buffer=[PscD3D12Native]::Memory([int]$size)
+            try{
+                [PscD3D12Native]::Check([PscD3D12Native]::Message([PscD3D12Native]::Slot($queue,5),$queue,$i,$buffer,$scratch),'ID3D12InfoQueue::GetMessage')
+                $e.Messages.Add([PscD3D12Device]::DecodeMessage($buffer,$size))
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)}
+        }
+    }
+    static hidden [long] MessageWindow([long]$stored,[long]$visible,[int]$maximum,[PscD3D12Evidence]$e){
+        if($stored -lt 0 -or $visible -lt 0 -or $visible -gt $stored -or $maximum -lt 1 -or $maximum -gt 4096){throw 'Invalid D3D12 message counts'}
+        $e.StoredMessages=$stored;$e.RetrievableMessages=$visible
+        $e.MessagesTruncated=($visible -gt $maximum)
+        if($e.MessagesTruncated){return $visible-$maximum}
+        return 0
+    }
+    static hidden [void] ReadAllocations([IntPtr]$node,[Collections.Generic.List[PscD3D12Allocation]]$items,[PscD3D12Evidence]$e){
+        $seen=[Collections.Generic.HashSet[IntPtr]]::new()
+        while($node -ne [IntPtr]::Zero){
+            if($items.Count -ge 128 -or !$seen.Add($node)){$e.AllocationsTruncated=$true;break}
+            $item=[PscD3D12Allocation]::new()
+            $item.Name=[PscD3D12Native]::Name([Runtime.InteropServices.Marshal]::ReadIntPtr($node,8),[Runtime.InteropServices.Marshal]::ReadIntPtr($node,0))
+            $item.Type=[Runtime.InteropServices.Marshal]::ReadInt32($node,16)
+            $items.Add($item)
+            $node=[Runtime.InteropServices.Marshal]::ReadIntPtr($node,24)
+        }
+    }
+    static hidden [void] ReadBreadcrumbs([IntPtr]$node,[PscD3D12Evidence]$e){
+        $seen=[Collections.Generic.HashSet[IntPtr]]::new()
+        while($node -ne [IntPtr]::Zero){
+            if($e.Breadcrumbs.Count -ge 128 -or !$seen.Add($node)){$e.BreadcrumbsTruncated=$true;break}
+            $item=[PscD3D12Breadcrumb]::new()
+            $item.CommandList=[PscD3D12Native]::Name([Runtime.InteropServices.Marshal]::ReadIntPtr($node,8),[Runtime.InteropServices.Marshal]::ReadIntPtr($node,0))
+            $item.CommandQueue=[PscD3D12Native]::Name([Runtime.InteropServices.Marshal]::ReadIntPtr($node,24),[Runtime.InteropServices.Marshal]::ReadIntPtr($node,16))
+            $item.Count=[BitConverter]::ToUInt32([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt32($node,48)),0)
+            [IntPtr]$last=[Runtime.InteropServices.Marshal]::ReadIntPtr($node,56)
+            [IntPtr]$history=[Runtime.InteropServices.Marshal]::ReadIntPtr($node,64)
+            [long]$count=$item.Count
+            [long]$retained=[Math]::Max(0L,$count-65536L)
+            $item.HistoryOverwritten=($retained -gt 0)
+            if($last -ne [IntPtr]::Zero){
+                $item.HasCompletionValue=$true
+                $item.Completed=[BitConverter]::ToUInt32([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt32($last)),0)
+                $item.CompletionValid=([long]$item.Completed -le $count)
+            }
+            [long]$anchor=$count
+            if($item.CompletionValid){$anchor=[long]$item.Completed}
+            [long]$start=[Math]::Max($retained,[Math]::Min([Math]::Max($retained,$count-64L),[Math]::Max($retained,$anchor-32L)))
+            [long]$end=[Math]::Min($count,$start+64L)
+            if($history -ne [IntPtr]::Zero){
+                for([long]$i=$start;$i -lt $end;$i++){
+                    $op=[PscD3D12BreadcrumbOperation]::new()
+                    $op.Index=[uint32]$i
+                    $op.Opcode=[Runtime.InteropServices.Marshal]::ReadInt32($history,[int](4*($i % 65536L)))
+                    $op.CompletionKnown=$item.CompletionValid
+                    $op.Completed=($op.CompletionKnown -and $i -lt [long]$item.Completed)
+                    $item.History.Add($op)
+                    if($item.CompletionValid -and $i -eq ([long]$item.Completed-1L)){
+                        $item.HasLastOperation=$true;$item.LastOperation=$op.Opcode
+                    }
+                }
+            }
+            $item.HistoryTruncated=($count -gt $item.History.Count)
+            $e.Breadcrumbs.Add($item)
+            $node=[Runtime.InteropServices.Marshal]::ReadIntPtr($node,72)
+        }
+    }
+    [PscD3D12Evidence] Capture([int]$maximumMessages){
+        if($maximumMessages -lt 1 -or $maximumMessages -gt 4096){throw [ArgumentOutOfRangeException]::new('maximumMessages')}
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            [IntPtr]$nativeDevice=$this.DeviceAddress()
+            $e=[PscD3D12Evidence]::new()
+            $e.DebugRequested=($this.Requested -band 1) -ne 0
+            $e.DredRequested=($this.Requested -band 4) -ne 0
+            $e.RemovedReason=[PscD3D12Native]::Reason([PscD3D12Native]::Slot($nativeDevice,37),$nativeDevice)
+            [IntPtr]$scratch=[PscD3D12Native]::Memory(24)
+            [IntPtr]$queue=[IntPtr]::Zero
+            [IntPtr]$dred=[IntPtr]::Zero
+            try{
+                if($e.DebugRequested){
+                    try{
+                        [PscD3D12Native]::Check([PscD3D12Native]::QueryId($nativeDevice,'0742a90b-c387-483f-b946-30a7e4e61458',$scratch),'Query ID3D12InfoQueue')
+                        $queue=[Runtime.InteropServices.Marshal]::ReadIntPtr($scratch)
+                        if($queue -eq [IntPtr]::Zero){throw 'ID3D12InfoQueue is null'}
+                        [PscD3D12Device]::ReadMessages($queue,$scratch,$maximumMessages,$e)
+                        $e.InfoQueueStatus='Available'
+                    }catch{$e.InfoQueueStatus=$_.Exception.Message}
+                }
+                if($e.DredRequested){
+                    if($e.RemovedReason -ge 0){$e.BreadcrumbStatus='Device not removed';$e.PageFaultStatus='Device not removed'}
+                    else{
+                        try{
+                            [PscD3D12Native]::Check([PscD3D12Native]::QueryId($nativeDevice,'98931d33-5ae8-4791-aa3c-1a73a2934e71',$scratch),'Query DRED')
+                            $dred=[Runtime.InteropServices.Marshal]::ReadIntPtr($scratch)
+                            if($dred -eq [IntPtr]::Zero){throw 'DRED interface is null'}
+                            try{
+                                [Runtime.InteropServices.Marshal]::WriteIntPtr($scratch,[IntPtr]::Zero)
+                                [PscD3D12Native]::Check([PscD3D12Native]::Output([PscD3D12Native]::Slot($dred,3),$dred,$scratch),'GetAutoBreadcrumbsOutput')
+                                [PscD3D12Device]::ReadBreadcrumbs([Runtime.InteropServices.Marshal]::ReadIntPtr($scratch),$e)
+                                $e.BreadcrumbStatus='Available'
+                            }catch{$e.BreadcrumbStatus=$_.Exception.Message}
+                            try{
+                                [Runtime.InteropServices.Marshal]::Copy([byte[]]::new(24),0,$scratch,24)
+                                [PscD3D12Native]::Check([PscD3D12Native]::Output([PscD3D12Native]::Slot($dred,4),$dred,$scratch),'GetPageFaultAllocationOutput')
+                                $e.PageFaultAddress=[BitConverter]::ToUInt64([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt64($scratch)),0)
+                                [PscD3D12Device]::ReadAllocations([Runtime.InteropServices.Marshal]::ReadIntPtr($scratch,8),$e.ExistingAllocations,$e)
+                                [PscD3D12Device]::ReadAllocations([Runtime.InteropServices.Marshal]::ReadIntPtr($scratch,16),$e.FreedAllocations,$e)
+                                $e.PageFaultStatus='Available'
+                            }catch{$e.PageFaultStatus=$_.Exception.Message}
+                        }catch{$e.BreadcrumbStatus=$_.Exception.Message;$e.PageFaultStatus=$_.Exception.Message}
+                    }
+                }
+                return $e
+            }finally{
+                [PscD3D12Native]::Drop($dred)
+                [PscD3D12Native]::Drop($queue)
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($scratch)
+            }
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] Dispose(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            [IntPtr]$nativeDevice=$this.Device
+            $this.Device=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($nativeDevice)
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+}
+
+# ETW private in-process sessions write a bounded file. They cannot deliver in real time.
+class PscEtwRecord {
+    [Guid] $Activity
+    [Guid] $RelatedActivity
+    [int] $Kind
+    [long] $Sequence
+    [long] $Value
+    [long] $SentTimestamp
+    [long] $TraceTimestamp
+    [int] $ProcessId
+    [int] $ThreadId
+}
+
+class PscEtwCapture {
+    [Guid] $Provider
+    [long] $Frequency
+    [int] $EventsLost
+    [int] $BuffersLost
+    [int] $Rejected
+    [string] $CallbackError
+    [Collections.Generic.List[PscEtwRecord]] $Records = [Collections.Generic.List[PscEtwRecord]]::new()
+}
+
+class PscEtwNative {
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='EventRegister')]
+    static [int] Register([IntPtr]$provider,[IntPtr]$callback,[IntPtr]$context,[IntPtr]$handle){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='EventUnregister')]
+    static [int] Unregister([long]$handle){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='EventWriteTransfer')]
+    static [int] Write([long]$handle,[IntPtr]$descriptor,[IntPtr]$activity,[IntPtr]$related,[int]$count,[IntPtr]$data){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='StartTraceW')]
+    static [int] Start([IntPtr]$handle,[IntPtr]$name,[IntPtr]$properties){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='EnableTraceEx2')]
+    static [int] Enable([long]$handle,[IntPtr]$provider,[int]$control,[int]$level,[long]$any,[long]$all,[int]$timeout,[IntPtr]$parameters){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='ControlTraceW')]
+    static [int] Stop([long]$handle,[IntPtr]$name,[IntPtr]$properties,[int]$control){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='OpenTraceW',SetLastError=$true)]
+    static [long] Open([IntPtr]$logfile){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='ProcessTrace')]
+    static [int] Process([IntPtr]$handles,[int]$count,[IntPtr]$start,[IntPtr]$end){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='CloseTrace')]
+    static [int] Close([long]$handle){throw 'Native import requires lowering'}
+
+    static [IntPtr] Zeroed([int]$size){
+        [IntPtr]$p=[Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+        [Runtime.InteropServices.Marshal]::Copy([byte[]]::new($size),0,$p,$size)
+        return $p
+    }
+    static [void] PutGuid([IntPtr]$p,[int]$offset,[Guid]$id){
+        [Runtime.InteropServices.Marshal]::Copy($id.ToByteArray(),0,[IntPtr]::Add($p,$offset),16)
+    }
+    static [Guid] ReadGuid([IntPtr]$p,[int]$offset){
+        [byte[]]$bytes=[byte[]]::new(16)
+        [Runtime.InteropServices.Marshal]::Copy([IntPtr]::Add($p,$offset),$bytes,0,16)
+        return [Guid]::new($bytes)
+    }
+    static [void] Check([int]$status,[string]$operation){
+        if($status -ne 0){throw [InvalidOperationException]::new($operation+' failed with Win32 status '+$status.ToString())}
+    }
+    static [bool] OutputName([string]$path){
+        [string]$name=[IO.Path]::GetFileName($path)
+        return $name -ceq 'capture.etl' -or $name -ceq ('capture.etl_'+[Environment]::ProcessId.ToString())
+    }
+}
+
+# ProcessTrace invokes this callback on its calling thread. The gate covers the entire
+# finite file read, and Current is cleared before any native storage is released.
+class PscEtwCallback {
+    static hidden [object] $Gate = [object]::new()
+    static hidden [PscEtwCapture] $Current
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] OnEvent([IntPtr]$record){
+        try{
+            if($null -ne [PscEtwCallback]::Current){[PscEtwCallback]::Accept($record,[PscEtwCallback]::Current)}
+        }catch{
+            if($null -ne [PscEtwCallback]::Current){[PscEtwCallback]::Current.CallbackError=$_.Exception.Message}
+        }
+    }
+    static [void] Accept([IntPtr]$record,[PscEtwCapture]$capture){
+        # EVENT_RECORD, EVENT_HEADER and EVENT_HEADER_EXTENDED_DATA_ITEM on Windows x64.
+        if($record -eq [IntPtr]::Zero){throw 'Null ETW event record'}
+        if([PscEtwNative]::ReadGuid($record,24) -ne $capture.Provider){return}
+        if([Runtime.InteropServices.Marshal]::ReadInt16($record,40) -ne 1 -or [Runtime.InteropServices.Marshal]::ReadInt16($record,86) -ne 32){$capture.Rejected++;return}
+        [IntPtr]$payload=[Runtime.InteropServices.Marshal]::ReadIntPtr($record,96)
+        if($payload -eq [IntPtr]::Zero -or $capture.Records.Count -ge 4096){$capture.Rejected++;return}
+        $item=[PscEtwRecord]::new()
+        $item.Activity=[PscEtwNative]::ReadGuid($record,64)
+        $item.TraceTimestamp=[Runtime.InteropServices.Marshal]::ReadInt64($record,16)
+        $item.ProcessId=[Runtime.InteropServices.Marshal]::ReadInt32($record,12)
+        $item.ThreadId=[Runtime.InteropServices.Marshal]::ReadInt32($record,8)
+        $item.Sequence=[Runtime.InteropServices.Marshal]::ReadInt64($payload,0)
+        $item.SentTimestamp=[Runtime.InteropServices.Marshal]::ReadInt64($payload,8)
+        $item.Value=[Runtime.InteropServices.Marshal]::ReadInt64($payload,16)
+        $item.Kind=[Runtime.InteropServices.Marshal]::ReadInt32($payload,24)
+        [int]$extended=[BitConverter]::ToUInt16([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt16($record,84)),0)
+        if($extended -gt 64){throw 'ETW extended data count exceeds limit'}
+        [IntPtr]$items=[Runtime.InteropServices.Marshal]::ReadIntPtr($record,88)
+        if($extended -gt 0 -and $items -eq [IntPtr]::Zero){throw 'Missing ETW extended data'}
+        for([int]$i=0;$i -lt $extended;$i++){
+            [IntPtr]$entry=[IntPtr]::Add($items,16*$i)
+            if([Runtime.InteropServices.Marshal]::ReadInt16($entry,2) -eq 1){
+                if([Runtime.InteropServices.Marshal]::ReadInt16($entry,6) -ne 16){throw 'Invalid related activity size'}
+                [IntPtr]$related=[Runtime.InteropServices.Marshal]::ReadIntPtr($entry,8)
+                if($related -eq [IntPtr]::Zero){throw 'Missing related activity'}
+                $item.RelatedActivity=[PscEtwNative]::ReadGuid($related,0)
+            }
+        }
+        $capture.Records.Add($item)
+    }
+    static [void] ReadFile([string]$path,[PscEtwCapture]$capture){
+        [Threading.Monitor]::Enter([PscEtwCallback]::Gate)
+        [IntPtr]$file=[IntPtr]::Zero
+        [IntPtr]$log=[IntPtr]::Zero
+        [IntPtr]$handles=[IntPtr]::Zero
+        [long]$trace=-1
+        try{
+            if($null -ne [PscEtwCallback]::Current){throw 'An ETW callback is already active'}
+            [PscEtwCallback]::Current=$capture
+            $file=[Runtime.InteropServices.Marshal]::StringToHGlobalUni($path)
+            # EVENT_TRACE_LOGFILEW on Windows x64 is 448 bytes.
+            $log=[PscEtwNative]::Zeroed(448)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($log,0,$file)
+            [Runtime.InteropServices.Marshal]::WriteInt32($log,28,0x10001000)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($log,424,[PscEtwCallback].GetMethod('OnEvent').MethodHandle.GetFunctionPointer())
+            $trace=[PscEtwNative]::Open($log)
+            if($trace -eq -1){throw [InvalidOperationException]::new('OpenTraceW failed with Win32 status '+[Runtime.InteropServices.Marshal]::GetLastPInvokeError())}
+            $handles=[PscEtwNative]::Zeroed(8)
+            [Runtime.InteropServices.Marshal]::WriteInt64($handles,$trace)
+            [PscEtwNative]::Check([PscEtwNative]::Process($handles,1,[IntPtr]::Zero,[IntPtr]::Zero),'ProcessTrace')
+            if($capture.CallbackError){throw [InvalidOperationException]::new('ETW callback failed: '+$capture.CallbackError)}
+        }finally{
+            [int]$close=0
+            if($trace -ne -1){$close=[PscEtwNative]::Close($trace)}
+            if($handles -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($handles)}
+            if($log -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($log)}
+            if($file -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($file)}
+            [PscEtwCallback]::Current=$null
+            [Threading.Monitor]::Exit([PscEtwCallback]::Gate)
+            [PscEtwNative]::Check($close,'CloseTrace')
+        }
+    }
+}
+
+# Owns only a newly created private logger and its temporary directory.
+class PscEtwSession {
+    hidden [object] $Sync = [object]::new()
+    hidden [Guid] $Provider
+    hidden [long] $Registration
+    hidden [long] $Session
+    hidden [IntPtr] $Properties
+    hidden [string] $Directory
+    hidden [string] $Name
+    hidden [int] $State
+    hidden [long] $Sequence
+    static [PscEtwSession] Open(){
+        if(![OperatingSystem]::IsWindows() -or [IntPtr]::Size -ne 8){throw [PlatformNotSupportedException]::new('ETW diagnostics require Windows x64')}
+        $s=[PscEtwSession]::new()
+        try{$s.Begin();return $s}catch{$s.Dispose();throw}
+    }
+    hidden [void] Begin(){
+        $this.Provider=[Guid]::NewGuid()
+        $this.Name='PSC-ETW-'+[Guid]::NewGuid().ToString('N')
+        $this.Directory=[IO.Directory]::CreateTempSubdirectory('PSC-ETW-').FullName
+        [string]$path=[IO.Path]::Combine($this.Directory,'capture.etl')
+        [byte[]]$nameBytes=[Text.Encoding]::Unicode.GetBytes($this.Name+"`0")
+        [byte[]]$file=[Text.Encoding]::Unicode.GetBytes($path+"`0")
+        [int]$fileOffset=120+$nameBytes.Length
+        $this.Properties=[PscEtwNative]::Zeroed($fileOffset+$file.Length)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,0,$fileOffset+$file.Length)
+        [PscEtwNative]::PutGuid($this.Properties,24,$this.Provider)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,40,1)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,44,0x20000)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,48,64)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,52,2)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,56,4)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,60,4)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,64,0x20801)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,112,$fileOffset)
+        [Runtime.InteropServices.Marshal]::WriteInt32($this.Properties,116,120)
+        [Runtime.InteropServices.Marshal]::Copy($nameBytes,0,[IntPtr]::Add($this.Properties,120),$nameBytes.Length)
+        [Runtime.InteropServices.Marshal]::Copy($file,0,[IntPtr]::Add($this.Properties,$fileOffset),$file.Length)
+        [IntPtr]$id=[IntPtr]::Zero
+        [IntPtr]$handle=[IntPtr]::Zero
+        [IntPtr]$namePtr=[IntPtr]::Zero
+        try{
+            $id=[PscEtwNative]::Zeroed(16)
+            $handle=[PscEtwNative]::Zeroed(8)
+            $namePtr=[Runtime.InteropServices.Marshal]::StringToHGlobalUni($this.Name)
+            [PscEtwNative]::PutGuid($id,0,$this.Provider)
+            [PscEtwNative]::Check([PscEtwNative]::Register($id,[IntPtr]::Zero,[IntPtr]::Zero,$handle),'EventRegister')
+            $this.Registration=[Runtime.InteropServices.Marshal]::ReadInt64($handle)
+            [Runtime.InteropServices.Marshal]::WriteInt64($handle,0)
+            [PscEtwNative]::Check([PscEtwNative]::Start($handle,$namePtr,$this.Properties),'StartTraceW(private in-process)')
+            $this.Session=[Runtime.InteropServices.Marshal]::ReadInt64($handle)
+            $this.State=1
+            [PscEtwNative]::Check([PscEtwNative]::Enable($this.Session,$id,1,4,1,0,0,[IntPtr]::Zero),'EnableTraceEx2')
+        }finally{
+            if($namePtr -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($namePtr)}
+            if($handle -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($handle)}
+            if($id -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($id)}
+        }
+    }
+    [void] Emit([int]$kind,[long]$value,[Guid]$activity,[Guid]$related){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -ne 1){throw 'ETW session is not active'}
+            if($this.Sequence -ge 4096 -or $kind -lt 1){throw 'ETW event limit or kind is invalid'}
+            [IntPtr]$data=[PscEtwNative]::Zeroed(96)
+            try{
+                [IntPtr]$descriptor=[IntPtr]::Add($data,32)
+                [IntPtr]$parts=[IntPtr]::Add($data,48)
+                [IntPtr]$a=[IntPtr]::Add($data,64)
+                [IntPtr]$r=[IntPtr]::Add($data,80)
+                [Runtime.InteropServices.Marshal]::WriteInt64($data,0,$this.Sequence)
+                [Runtime.InteropServices.Marshal]::WriteInt64($data,8,[Diagnostics.Stopwatch]::GetTimestamp())
+                [Runtime.InteropServices.Marshal]::WriteInt64($data,16,$value)
+                [Runtime.InteropServices.Marshal]::WriteInt32($data,24,$kind)
+                [Runtime.InteropServices.Marshal]::WriteInt16($descriptor,0,1)
+                [Runtime.InteropServices.Marshal]::WriteByte($descriptor,4,4)
+                [Runtime.InteropServices.Marshal]::WriteInt64($descriptor,8,1)
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($parts,0,$data)
+                [Runtime.InteropServices.Marshal]::WriteInt32($parts,8,32)
+                [PscEtwNative]::PutGuid($a,0,$activity)
+                [PscEtwNative]::PutGuid($r,0,$related)
+                [IntPtr]$parent=$related -eq [Guid]::Empty ? [IntPtr]::Zero : $r
+                [PscEtwNative]::Check([PscEtwNative]::Write($this.Registration,$descriptor,$a,$parent,1,$parts),'EventWriteTransfer')
+                $this.Sequence++
+            }finally{
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($data)
+            }
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    hidden [void] Stop(){
+        if($this.State -ne 1){return}
+        [int]$status=[PscEtwNative]::Stop($this.Session,[IntPtr]::Zero,$this.Properties,1)
+        if($status -ne 0){throw [InvalidOperationException]::new('ControlTraceW failed for owned session '+$this.Name+' with Win32 status '+$status)}
+        $this.Session=0
+        $this.State=2
+    }
+    [PscEtwCapture] Finish(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -ne 1){throw 'ETW session is not active'}
+            $this.Stop()
+            $capture=[PscEtwCapture]::new()
+            $capture.Provider=$this.Provider
+            $capture.Frequency=[Diagnostics.Stopwatch]::Frequency
+            $capture.EventsLost=[Runtime.InteropServices.Marshal]::ReadInt32($this.Properties,88)
+            $capture.BuffersLost=[Runtime.InteropServices.Marshal]::ReadInt32($this.Properties,96)
+            [string[]]$files=[IO.Directory]::GetFiles($this.Directory)
+            if($files.Length -ne 1 -or ![PscEtwNative]::OutputName($files[0])){throw 'Unexpected private ETL output'}
+            [PscEtwCallback]::ReadFile($files[0],$capture)
+            return $capture
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] Dispose(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -eq 3){return}
+            $this.Stop()
+            if($this.Registration -ne 0){
+                [int]$status=[PscEtwNative]::Unregister($this.Registration)
+                if($status -ne 0){[PscEtwNative]::Check($status,'EventUnregister')}
+                $this.Registration=0
+            }
+            if($this.Properties -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($this.Properties);$this.Properties=[IntPtr]::Zero}
+            if($this.Directory){
+                foreach($file in [IO.Directory]::GetFiles($this.Directory)){
+                    if(![PscEtwNative]::OutputName($file) -or ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected ETW cleanup file'}
+                    [IO.File]::Delete($file)
+                }
+                [IO.Directory]::Delete($this.Directory,$false)
+                $this.Directory=''
+            }
+            $this.State=3
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+}
+
+class PscD3D12TimestampResult {
+    [int] $Node
+    [uint64] $Start
+    [uint64] $End
+    [uint64] $Frequency
+    [uint64] $CalibrationGpu
+    [uint64] $CalibrationCpu
+    [double] $Seconds
+}
+
+class PscD3D12BudgetResult {
+    [int] $Node
+    [int] $Segment
+    [uint64] $Budget
+    [uint64] $CurrentUsage
+    [uint64] $AvailableForReservation
+    [uint64] $CurrentReservation
+}
+
+# One direct queue and one command list, with a pair of bottom-of-pipe timestamps.
+# The caller records its work between Open and Submit. A submitted session retains
+# all resources until its fence completes or the device is removed.
+class PscD3D12Timing {
+    hidden [IntPtr] $Device
+    hidden [IntPtr] $Queue
+    hidden [IntPtr] $Allocator
+    hidden [IntPtr] $List
+    hidden [IntPtr] $Heap
+    hidden [IntPtr] $Readback
+    hidden [IntPtr] $Fence
+    hidden [int] $State
+    hidden [long] $Frequency
+    hidden [long] $CalibrationGpu
+    hidden [long] $CalibrationCpu
+    hidden [int] $Node
+    hidden [object] $Sync = [object]::new()
+
+    static hidden [uint64] Unsigned([long]$value){
+        return [BitConverter]::ToUInt64([BitConverter]::GetBytes($value),0)
+    }
+    static hidden [IntPtr] Create([IntPtr]$device,[int]$slot,[IntPtr]$desc,[string]$id){
+        [IntPtr]$iid=[PscD3D12Native]::Iid($id)
+        [IntPtr]$out=[PscD3D12Native]::Memory(8)
+        try{
+            [PscD3D12Native]::Check([PscD3D12Native]::CreateDesc([PscD3D12Native]::Slot($device,$slot),$device,$desc,$iid,$out),'Create D3D12 object')
+            [IntPtr]$result=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            if($result -eq [IntPtr]::Zero){throw 'D3D12 object is null'}
+            return $result
+        }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($out);[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+    }
+    static hidden [void] Write32([IntPtr]$p,[int]$offset,[int]$value){
+        [Runtime.InteropServices.Marshal]::WriteInt32($p,$offset,$value)
+    }
+    static hidden [void] Write64([IntPtr]$p,[int]$offset,[long]$value){
+        [Runtime.InteropServices.Marshal]::WriteInt64($p,$offset,$value)
+    }
+    static hidden [long] Read64([IntPtr]$p,[int]$offset){
+        return [Runtime.InteropServices.Marshal]::ReadInt64($p,$offset)
+    }
+    static [int] NodeMask([uint32]$count,[int]$node){
+        if($count -lt 1 -or $count -gt 32 -or $node -lt 0 -or $node -ge $count){throw [ArgumentOutOfRangeException]::new('node')}
+        if($count -eq 1){return 0}
+        return 1 -shl $node
+    }
+    static [bool] MayRelease([int]$state,[long]$completed,[bool]$removed){
+        if($state -eq 4){return $removed}
+        if($state -eq 2){return $removed -or $completed -eq 1L}
+        return $true
+    }
+    static [PscD3D12Timing] Open([PscD3D12Device]$owner){
+        return [PscD3D12Timing]::OpenNode($owner,0)
+    }
+    static [PscD3D12Timing] OpenNode([PscD3D12Device]$owner,[int]$node){
+        if($null -eq $owner){throw [ArgumentNullException]::new('owner')}
+        [PscD3D12Timing]$t=[PscD3D12Timing]::new()
+        [IntPtr]$desc=[PscD3D12Native]::Memory(64)
+        [IntPtr]$out=[PscD3D12Native]::Memory(16)
+        [IntPtr]$iid=[IntPtr]::Zero
+        try{
+            $t.Device=$owner.RetainDevice()
+            [uint32]$count=[PscD3D12Native]::NodeCount([PscD3D12Native]::Slot($t.Device,7),$t.Device)
+            [int]$mask=[PscD3D12Timing]::NodeMask($count,$node)
+            $t.Node=$node
+            # D3D12_COMMAND_QUEUE_DESC, DIRECT, default priority.
+            [PscD3D12Timing]::Write32($desc,12,$mask)
+            $t.Queue=[PscD3D12Timing]::Create($t.Device,8,$desc,'0ec870a6-5d7e-4c22-8cfc-5baae07616ed')
+            [PscD3D12Native]::Check([PscD3D12Native]::Output([PscD3D12Native]::Slot($t.Queue,16),$t.Queue,$out),'GetTimestampFrequency')
+            $t.Frequency=[PscD3D12Timing]::Read64($out,0)
+            if($t.Frequency -le 0){throw 'Invalid D3D12 timestamp frequency'}
+            # GetClockCalibration has the same pointer-argument ABI as QueryInterface.
+            [PscD3D12Native]::Check([PscD3D12Native]::Query([PscD3D12Native]::Slot($t.Queue,17),$t.Queue,$out,[IntPtr]::Add($out,8)), 'GetClockCalibration')
+            $t.CalibrationGpu=[PscD3D12Timing]::Read64($out,0)
+            $t.CalibrationCpu=[PscD3D12Timing]::Read64($out,8)
+            [PscD3D12Timing]::Write32($desc,0,1)
+            [PscD3D12Timing]::Write32($desc,4,2)
+            [PscD3D12Timing]::Write32($desc,8,$mask)
+            $t.Heap=[PscD3D12Timing]::Create($t.Device,39,$desc,'0d9658ae-ed45-469e-a61d-970ec583cab4')
+            $iid=[PscD3D12Native]::Iid('6102dee4-af59-4b09-b999-b44d73f09b24')
+            [PscD3D12Native]::Check([PscD3D12Native]::WithInt([PscD3D12Native]::Slot($t.Device,9),$t.Device,0,$iid,$out),'CreateCommandAllocator')
+            $t.Allocator=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            $iid=[PscD3D12Native]::Iid('5b160d0f-ac1b-4185-8ba8-b3ae42a5a455')
+            [PscD3D12Native]::Check([PscD3D12Native]::MakeList([PscD3D12Native]::Slot($t.Device,12),$t.Device,$mask,0,$t.Allocator,[IntPtr]::Zero,$iid,$out),'CreateCommandList')
+            $t.List=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            $iid=[PscD3D12Native]::Iid('0a753dcf-c4d8-4b91-adf6-be5a60d95a76')
+            [PscD3D12Native]::Check([PscD3D12Native]::MakeFence([PscD3D12Native]::Slot($t.Device,36),$t.Device,0L,0,$iid,$out),'CreateFence')
+            $t.Fence=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            # Readback heap properties and buffer resource description.
+            [Runtime.InteropServices.Marshal]::Copy([byte[]]::new(64),0,$desc,64)
+            [PscD3D12Timing]::Write32($desc,0,3)
+            [int]$resourceMask=1
+            if($count -gt 1){$resourceMask=$mask}
+            [PscD3D12Timing]::Write32($desc,12,$resourceMask)
+            [PscD3D12Timing]::Write32($desc,16,$resourceMask)
+            [IntPtr]$resource=[PscD3D12Native]::Memory(56)
+            try{
+                [PscD3D12Timing]::Write32($resource,0,1)
+                [PscD3D12Timing]::Write64($resource,16,16L)
+                [PscD3D12Timing]::Write32($resource,24,1)
+                [PscD3D12Timing]::Write32($resource,28,65537)
+                [PscD3D12Timing]::Write32($resource,36,1)
+                [PscD3D12Timing]::Write32($resource,44,1)
+                $iid=[PscD3D12Native]::Iid('696442be-a72e-4059-bc79-5b5c98040fad')
+                [PscD3D12Native]::Check([PscD3D12Native]::MakeResource([PscD3D12Native]::Slot($t.Device,27),$t.Device,$desc,0,$resource,1024,[IntPtr]::Zero,$iid,$out),'CreateCommittedResource(readback)')
+                $t.Readback=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($resource)}
+            [PscD3D12Native]::EndTimestamp([PscD3D12Native]::Slot($t.List,53),$t.List,$t.Heap,2,0)
+            $t.State=1
+            return $t
+        }catch{$t.Dispose();throw}
+        finally{
+            if($iid -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($desc)
+        }
+    }
+    # Borrowed until Submit or Dispose. The caller coordinates recording and disposal.
+    [IntPtr] CommandListAddress(){
+        if($this.State -ne 1){throw 'Timestamp command list is not recording'}
+        return $this.List
+    }
+    [void] Submit(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -ne 1){throw 'Timestamp session is not recording'}
+            $this.State=3
+            [PscD3D12Native]::EndTimestamp([PscD3D12Native]::Slot($this.List,53),$this.List,$this.Heap,2,1)
+            [PscD3D12Native]::Resolve([PscD3D12Native]::Slot($this.List,54),$this.List,$this.Heap,2,0,2,$this.Readback,0L)
+            [PscD3D12Native]::Check([PscD3D12Native]::Reason([PscD3D12Native]::Slot($this.List,9),$this.List),'Close command list')
+            [IntPtr]$listPtr=[PscD3D12Native]::Memory(8)
+            try{
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($listPtr,$this.List)
+                # If Signal fails after Execute, retain resources until device removal.
+                $this.State=4
+                [PscD3D12Native]::Execute([PscD3D12Native]::Slot($this.Queue,10),$this.Queue,1,$listPtr)
+                [PscD3D12Native]::Check([PscD3D12Native]::Signal([PscD3D12Native]::Slot($this.Queue,14),$this.Queue,$this.Fence,1L),'Signal timestamp fence')
+                $this.State=2
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($listPtr)}
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [PscD3D12TimestampResult] TryRead(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -ne 2){throw 'Timestamp session has not been submitted'}
+            [long]$done=[PscD3D12Native]::Count([PscD3D12Native]::Slot($this.Fence,8),$this.Fence)
+            if($done -eq -1L){throw 'D3D12 device removed before timestamp readback'}
+            if($done -eq 0L){return $null}
+            [IntPtr]$range=[PscD3D12Native]::Memory(16)
+            [IntPtr]$out=[PscD3D12Native]::Memory(8)
+            try{
+                [PscD3D12Timing]::Write64($range,8,16L)
+                [PscD3D12Native]::Check([PscD3D12Native]::WithInt([PscD3D12Native]::Slot($this.Readback,8),$this.Readback,0,$range,$out),'Map timestamp readback')
+                [IntPtr]$data=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+                if($data -eq [IntPtr]::Zero){throw 'Timestamp readback is null'}
+                try{
+                    $result=[PscD3D12TimestampResult]::new()
+                    $result.Node=$this.Node
+                    $result.Start=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($data,0))
+                    $result.End=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($data,8))
+                    $result.Frequency=[PscD3D12Timing]::Unsigned($this.Frequency)
+                    $result.CalibrationGpu=[PscD3D12Timing]::Unsigned($this.CalibrationGpu)
+                    $result.CalibrationCpu=[PscD3D12Timing]::Unsigned($this.CalibrationCpu)
+                    if($result.End -lt $result.Start){throw 'D3D12 timestamp order is invalid'}
+                    $result.Seconds=[double]($result.End-$result.Start)/[double]$result.Frequency
+                    return $result
+                }finally{
+                    [Runtime.InteropServices.Marshal]::WriteInt64($range,8,0L)
+                    [PscD3D12Native]::Unmap([PscD3D12Native]::Slot($this.Readback,9),$this.Readback,0,$range)
+                }
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($out);[Runtime.InteropServices.Marshal]::FreeHGlobal($range)}
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] Dispose(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.State -eq 2 -or $this.State -eq 4){
+                [long]$done=0L
+                if($this.State -eq 2){$done=[PscD3D12Native]::Count([PscD3D12Native]::Slot($this.Fence,8),$this.Fence)}
+                [bool]$removed=$false
+                if($this.State -eq 4 -or $done -ne 1L){
+                    $removed=[PscD3D12Native]::Reason([PscD3D12Native]::Slot($this.Device,37),$this.Device) -lt 0
+                }
+                if(![PscD3D12Timing]::MayRelease($this.State,$done,$removed)){
+                    throw 'Timestamp work is still in flight; poll before disposal'
+                }
+            }
+            $this.State=0
+            [PscD3D12Native]::Drop($this.Fence);$this.Fence=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Readback);$this.Readback=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.List);$this.List=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Allocator);$this.Allocator=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Heap);$this.Heap=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Queue);$this.Queue=[IntPtr]::Zero
+            [PscD3D12Native]::Drop($this.Device);$this.Device=[IntPtr]::Zero
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    static [PscD3D12BudgetResult] ReadBudget([PscD3D12Device]$owner,[int]$node,[int]$segment){
+        if($null -eq $owner -or $node -lt 0 -or $segment -lt 0 -or $segment -gt 1){throw [ArgumentException]::new('Invalid budget request')}
+        [IntPtr]$nativeDevice=$owner.RetainDevice()
+        [IntPtr]$factory=[IntPtr]::Zero
+        [IntPtr]$adapter=[IntPtr]::Zero
+        [IntPtr]$iid=[IntPtr]::Zero
+        [IntPtr]$out=[IntPtr]::Zero
+        try{
+            [uint32]$count=[PscD3D12Native]::NodeCount([PscD3D12Native]::Slot($nativeDevice,7),$nativeDevice)
+            $null=[PscD3D12Timing]::NodeMask($count,$node)
+            $out=[PscD3D12Native]::Memory(32)
+            $iid=[PscD3D12Native]::Iid('1bc6ea02-ef36-464f-bf0c-21ca39e5168a')
+            [PscD3D12Native]::Check([PscD3D12Native]::Factory($iid,$out),'CreateDXGIFactory1')
+            $factory=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[IntPtr]::Zero
+            $iid=[PscD3D12Native]::Iid('645967a4-1392-4310-a798-8053ce3e93fd')
+            # On Windows the COM method returns the LUID through a hidden result pointer.
+            $null=[PscD3D12Native]::AdapterLuid([PscD3D12Native]::Slot($nativeDevice,43),$nativeDevice,$out)
+            [long]$luid=[PscD3D12Timing]::Read64($out,0)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($out,[IntPtr]::Zero)
+            [PscD3D12Native]::Check([PscD3D12Native]::ByLuid([PscD3D12Native]::Slot($factory,26),$factory,$luid,$iid,$out),'EnumAdapterByLuid')
+            $adapter=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+            if($adapter -eq [IntPtr]::Zero){throw 'DXGI adapter is null'}
+            [PscD3D12Native]::Check([PscD3D12Native]::Budget([PscD3D12Native]::Slot($adapter,14),$adapter,$node,$segment,$out),'QueryVideoMemoryInfo')
+            $result=[PscD3D12BudgetResult]::new()
+            $result.Node=$node;$result.Segment=$segment
+            $result.Budget=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,0))
+            $result.CurrentUsage=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,8))
+            $result.AvailableForReservation=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,16))
+            $result.CurrentReservation=[PscD3D12Timing]::Unsigned([PscD3D12Timing]::Read64($out,24))
+            return $result
+        }finally{
+            [PscD3D12Native]::Drop($adapter)
+            [PscD3D12Native]::Drop($factory)
+            [PscD3D12Native]::Drop($nativeDevice)
+            if($iid -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+            if($out -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($out)}
+        }
+    }
+}
+
 # Windows 64-bit platform realization. No CRT allocation or process helpers.
 class HandleProcessWindows {
     [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='VirtualAlloc',SetLastError=$true)]
@@ -10840,6 +11834,447 @@ class HandleProcess {
             $resource.Job=[IntPtr]::Zero
         }
         if($resource.Scratch -ne [IntPtr]::Zero){[HandleProcessWindows]::ReleaseScratch($resource.Scratch);$resource.Scratch=[IntPtr]::Zero}
+    }
+}
+
+# Bounded minidumps of roots owned by HandleProcess. Native callback I/O prevents
+# DbgHelp from writing beyond the caller's limit.
+class PscDumpEvidence {
+    [uint32] $ProcessId
+    [long] $Bytes
+    [string] $Sha256
+    [string] $Path
+    [bool] $HasException
+    [uint32] $ExceptionThreadId
+    [uint32] $ExceptionCode
+    [long] $ExceptionAddress
+    [long] $InstructionPointer
+    [long] $StackPointer
+}
+
+class PscDumpState {
+    [object] $Sync = [object]::new()
+    [IO.MemoryStream] $Stream
+    [int] $Limit
+    [bool] $Started
+    [bool] $Finished
+    [string] $Failure
+    [int] $Writes
+    [int] $Calls
+    [int] $LastKind
+    [long] $Deadline
+    [bool] $HasException
+    [uint32] $ExceptionThreadId
+    [uint32] $ExceptionCode
+    [long] $ExceptionAddress
+    [long] $InstructionPointer
+    [long] $StackPointer
+}
+
+class PscDumpNative {
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='DebugActiveProcess',SetLastError=$true)]
+    static [int] Attach([uint32]$id){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='DebugActiveProcessStop',SetLastError=$true)]
+    static [int] Detach([uint32]$id){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='DebugSetProcessKillOnExit',SetLastError=$true)]
+    static [int] KillOnExit([int]$value){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='WaitForDebugEvent',SetLastError=$true)]
+    static [int] Next([IntPtr]$event,[uint32]$timeout){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='ContinueDebugEvent',SetLastError=$true)]
+    static [int] Continue([uint32]$id,[uint32]$thread,[uint32]$status){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='OpenThread',SetLastError=$true)]
+    static [IntPtr] Thread([uint32]$access,[int]$inherit,[uint32]$id){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='GetThreadContext',SetLastError=$true)]
+    static [int] Context([IntPtr]$thread,[IntPtr]$context){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='IsWow64Process2',SetLastError=$true)]
+    static [int] Machine([IntPtr]$process,[IntPtr]$processMachine,[IntPtr]$nativeMachine){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('dbghelp.dll',EntryPoint='MiniDumpWriteDump',SetLastError=$true)]
+    static [int] Dump([IntPtr]$process,[uint32]$id,[IntPtr]$file,[int]$kind,[IntPtr]$exception,[IntPtr]$streams,[IntPtr]$callback){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('advapi32.dll',EntryPoint='ConvertStringSecurityDescriptorToSecurityDescriptorW',StringMarshalling='Utf16',SetLastError=$true)]
+    static [int] Descriptor([string]$sddl,[int]$revision,[IntPtr]$result,[IntPtr]$size){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CreateFileW',StringMarshalling='Utf16',SetLastError=$true)]
+    static [IntPtr] Create([string]$path,[int]$access,[int]$share,[IntPtr]$attributes,[int]$creation,[int]$flags,[IntPtr]$template){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='WriteFile',SetLastError=$true)]
+    static [int] Write([IntPtr]$file,[IntPtr]$buffer,[int]$count,[IntPtr]$written,[IntPtr]$overlapped){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='FlushFileBuffers',SetLastError=$true)]
+    static [int] Flush([IntPtr]$file){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='GetFinalPathNameByHandleW',SetLastError=$true)]
+    static [int] FinalPath([IntPtr]$file,[IntPtr]$buffer,[int]$length,[int]$flags){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='SetFileInformationByHandle',SetLastError=$true)]
+    static [int] Disposition([IntPtr]$file,[int]$kind,[IntPtr]$data,[int]$size){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='LocalFree')]
+    static [IntPtr] FreeLocal([IntPtr]$address){throw 'Native import requires lowering'}
+    static [IntPtr] Zeroed([int]$size){
+        [IntPtr]$p=[Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+        [Runtime.InteropServices.Marshal]::Copy([byte[]]::new($size),0,$p,$size)
+        return $p
+    }
+}
+
+class PscDumpCallback {
+    # Interning shares the lock across separately loaded faculty realizations.
+    static hidden [object] $Gate = [string]::Intern('PSC.DbgHelp.MiniDumpWriteDump.8b5a7b0e')
+    static hidden [PscDumpState] $Current
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] OnDump([IntPtr]$context,[IntPtr]$input,[IntPtr]$output){
+        try{
+            [PscDumpState]$state=[PscDumpCallback]::Current
+            if($null -eq $state){return 0}
+            return [PscDumpCallback]::Apply($state,$input,$output)
+        }catch{
+            if($null -ne [PscDumpCallback]::Current){[PscDumpCallback]::Current.Failure=$_.Exception.Message}
+            return 0
+        }
+    }
+    static [int] Apply([PscDumpState]$state,[IntPtr]$input,[IntPtr]$output){
+            if($null -eq $state -or $input -eq [IntPtr]::Zero -or $output -eq [IntPtr]::Zero){return 0}
+            # minidumpapiset.h uses four-byte packing on x64.
+            [int]$kind=[Runtime.InteropServices.Marshal]::ReadInt32($input,12)
+            $state.Calls++
+            $state.LastKind=$kind
+            if($kind -eq 6){
+                # Request continued cancellation callbacks from DbgHelp.
+                [Runtime.InteropServices.Marshal]::WriteInt32($output,0,1)
+                [Runtime.InteropServices.Marshal]::WriteInt32($output,4,0)
+                if($state.Deadline -gt 0 -and [Diagnostics.Stopwatch]::GetTimestamp() -ge $state.Deadline){[Runtime.InteropServices.Marshal]::WriteInt32($output,4,1)}
+                return 1
+            }
+            if($kind -lt 11 -or $kind -gt 13){return 1}
+            [Threading.Monitor]::Enter($state.Sync)
+            try{
+                if($kind -eq 11){
+                    $state.Started=$true
+                    [Runtime.InteropServices.Marshal]::WriteInt32($output,1)
+                }elseif($kind -eq 12){
+                    [long]$offset=[Runtime.InteropServices.Marshal]::ReadInt64($input,24)
+                    [int]$count=[Runtime.InteropServices.Marshal]::ReadInt32($input,40)
+                    [IntPtr]$buffer=[Runtime.InteropServices.Marshal]::ReadIntPtr($input,32)
+                    if($state.Deadline -gt 0 -and [Diagnostics.Stopwatch]::GetTimestamp() -ge $state.Deadline){
+                        $state.Failure='Minidump write exceeded its time bound'
+                        [Runtime.InteropServices.Marshal]::WriteInt32($output,-2147467259)
+                        return 0
+                    }
+                    if(!$state.Started -or $state.Finished -or $offset -lt 0 -or $count -lt 0 -or $count -gt $state.Limit -or $offset -gt $state.Limit-$count -or ($count -gt 0 -and $buffer -eq [IntPtr]::Zero)){
+                        $state.Failure='Minidump write exceeded its bound or had invalid input'
+                        [Runtime.InteropServices.Marshal]::WriteInt32($output,-2147467259)
+                        return 0
+                    }
+                    $state.Stream.Position=$offset
+                    [byte[]]$chunk=[byte[]]::new([Math]::Min(65536,$count))
+                    for([int]$at=0;$at -lt $count;){
+                        [int]$n=[Math]::Min($chunk.Length,$count-$at)
+                        [Runtime.InteropServices.Marshal]::Copy([IntPtr]::Add($buffer,$at),$chunk,0,$n)
+                        $state.Stream.Write($chunk,0,$n)
+                        $at+=$n
+                    }
+                    $state.Writes++
+                    [Runtime.InteropServices.Marshal]::WriteInt32($output,0)
+                }else{
+                    $state.Finished=$true
+                    [Runtime.InteropServices.Marshal]::WriteInt32($output,0)
+                }
+                return 1
+            }finally{[Threading.Monitor]::Exit($state.Sync)}
+    }
+    static [void] Capture([IntPtr]$process,[uint32]$id,[PscDumpState]$state,[IntPtr]$exception){
+        [Threading.Monitor]::Enter([PscDumpCallback]::Gate)
+        [IntPtr]$info=[IntPtr]::Zero
+        [IntPtr]$sink=[IntPtr]::new(-1)
+        [bool]$owned=$false
+        try{
+            if($null -ne [PscDumpCallback]::Current){throw 'A minidump callback is already active'}
+            [PscDumpCallback]::Current=$state
+            $owned=$true
+            $state.Deadline=[Diagnostics.Stopwatch]::GetTimestamp()+60L*[Diagnostics.Stopwatch]::Frequency
+            $info=[PscDumpNative]::Zeroed(16)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($info,0,[PscDumpCallback].GetMethod('OnDump').MethodHandle.GetFunctionPointer())
+            # DbgHelp validates the file handle before requesting callback I/O.
+            # The null device prevents an unbounded file if callback I/O is refused.
+            $sink=[PscDumpNative]::Create('NUL',0x40000000,3,[IntPtr]::Zero,3,0x80,[IntPtr]::Zero)
+            if($sink -eq [IntPtr]::new(-1)){throw [HandleProcessWindows]::Error('CreateFileW(NUL)')}
+            # MiniDumpNormal only. The callback supplies all I/O.
+            if([PscDumpNative]::Dump($process,$id,$sink,0,$exception,[IntPtr]::Zero,$info) -eq 0){
+                [int]$code=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+                throw [InvalidOperationException]::new('MiniDumpWriteDump failed with status '+$code+' '+$state.Failure)
+            }
+            if(!$state.Started -or !$state.Finished -or !$state.Writes -or $state.Failure){throw ('Minidump callback did not complete successfully, calls '+$state.Calls+', last '+$state.LastKind+', started '+$state.Started+', finished '+$state.Finished+', writes '+$state.Writes+' '+$state.Failure)}
+            if($state.Stream.Length -lt 32 -or [BitConverter]::ToUInt32($state.Stream.GetBuffer(),0) -ne 0x504D444D){throw 'Minidump header is invalid'}
+        }finally{
+            [Exception]$cleanup=$null
+            if($sink -ne [IntPtr]::new(-1) -and [HandleProcessWindows]::Close($sink) -eq 0){$cleanup=[HandleProcessWindows]::Error('CloseHandle(NUL)')}
+            if($info -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($info)}
+            if($owned){[PscDumpCallback]::Current=$null}
+            [Threading.Monitor]::Exit([PscDumpCallback]::Gate)
+            if($null -ne $cleanup){throw $cleanup}
+        }
+    }
+}
+
+class PscDumpDebugWork {
+    [IntPtr] $Process
+    [uint32] $Id
+    [int] $Timeout
+    [PscDumpState] $State
+    [Exception] $Failure
+    # The debug API requires attach, wait, continue and detach on one OS thread.
+    hidden [void] CaptureException([IntPtr]$event,[uint32]$threadId){
+        [IntPtr]$thread=[IntPtr]::new(-1)
+        [IntPtr]$raw=[IntPtr]::Zero
+        [IntPtr]$record=[IntPtr]::Zero
+        [IntPtr]$pointers=[IntPtr]::Zero
+        [IntPtr]$info=[IntPtr]::Zero
+        try{
+            [int]$parameters=[Runtime.InteropServices.Marshal]::ReadInt32($event,40)
+            if($parameters -lt 0 -or $parameters -gt 15){throw 'Invalid exception parameter count'}
+            $thread=[PscDumpNative]::Thread([uint32]0x48,0,$threadId)
+            if($thread -eq [IntPtr]::Zero){$thread=[IntPtr]::new(-1);throw [HandleProcessWindows]::Error('OpenThread')}
+            $raw=[PscDumpNative]::Zeroed(1248)
+            [IntPtr]$context=[IntPtr]::new((($raw.ToInt64()+15L) -band (-16L)))
+            # AMD64 CONTEXT is 16-byte aligned and has ContextFlags at 48.
+            [Runtime.InteropServices.Marshal]::WriteInt32($context,48,0x10000B)
+            if([PscDumpNative]::Context($thread,$context) -eq 0){throw [HandleProcessWindows]::Error('GetThreadContext')}
+            $record=[PscDumpNative]::Zeroed(152)
+            [byte[]]$bytes=[byte[]]::new(152)
+            [Runtime.InteropServices.Marshal]::Copy([IntPtr]::Add($event,16),$bytes,0,152)
+            [Runtime.InteropServices.Marshal]::Copy($bytes,0,$record,152)
+            # Nested records belong to the target address space.
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($record,8,[IntPtr]::Zero)
+            $pointers=[PscDumpNative]::Zeroed(16)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($pointers,0,$record)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($pointers,8,$context)
+            $info=[PscDumpNative]::Zeroed(16)
+            [Runtime.InteropServices.Marshal]::WriteInt32($info,0,[int]$threadId)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($info,4,$pointers)
+            # ClientPointers is FALSE because both records are local.
+            $this.State.ExceptionThreadId=$threadId
+            $this.State.ExceptionCode=[BitConverter]::ToUInt32($bytes,0)
+            $this.State.ExceptionAddress=[Runtime.InteropServices.Marshal]::ReadInt64($record,16)
+            $this.State.InstructionPointer=[Runtime.InteropServices.Marshal]::ReadInt64($context,248)
+            $this.State.StackPointer=[Runtime.InteropServices.Marshal]::ReadInt64($context,152)
+            [PscDumpCallback]::Capture($this.Process,$this.Id,$this.State,$info)
+            $this.State.HasException=$true
+        }finally{
+            if($info -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($info)}
+            if($pointers -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($pointers)}
+            if($record -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($record)}
+            if($raw -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($raw)}
+            if($thread -ne [IntPtr]::new(-1) -and [HandleProcessWindows]::Close($thread) -eq 0){throw [HandleProcessWindows]::Error('CloseHandle(thread)')}
+        }
+    }
+    hidden [void] Execute(){
+        [IntPtr]$event=[IntPtr]::Zero
+        [IntPtr]$machines=[IntPtr]::Zero
+        [bool]$attached=$false
+        [bool]$initial=$true
+        try{
+            if([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne [Runtime.InteropServices.Architecture]::X64){throw 'Crash capture requires an x64 host'}
+            $machines=[PscDumpNative]::Zeroed(4)
+            if([PscDumpNative]::Machine($this.Process,$machines,[IntPtr]::Add($machines,2)) -eq 0){throw [HandleProcessWindows]::Error('IsWow64Process2')}
+            if([Runtime.InteropServices.Marshal]::ReadInt16($machines,0) -ne 0 -or ([Runtime.InteropServices.Marshal]::ReadInt16($machines,2) -band 65535) -ne 0x8664){throw 'Crash capture requires a native x64 target'}
+            $event=[PscDumpNative]::Zeroed(176)
+            if([PscDumpNative]::Attach($this.Id) -eq 0){throw [HandleProcessWindows]::Error('DebugActiveProcess')}
+            $attached=$true
+            # This dedicated thread debugs only the owned target.
+            if([PscDumpNative]::KillOnExit(0) -eq 0){throw [HandleProcessWindows]::Error('DebugSetProcessKillOnExit')}
+            $clock=[Diagnostics.Stopwatch]::StartNew()
+            [Diagnostics.Stopwatch]$waitClock=$null
+            for([int]$count=0;$count -lt 16384;$count++){
+                if(($initial -and $clock.ElapsedMilliseconds -ge 10000) -or (!$initial -and $waitClock.ElapsedMilliseconds -ge $this.Timeout)){break}
+                if([PscDumpNative]::Next($event,[uint32]100) -eq 0){
+                    [int]$errorCode=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+                    if($errorCode -eq 121){continue}
+                    throw [HandleProcessWindows]::Error('WaitForDebugEvent')
+                }
+                [int]$kind=[Runtime.InteropServices.Marshal]::ReadInt32($event,0)
+                [uint32]$eventId=[BitConverter]::ToUInt32([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt32($event,4)),0)
+                [uint32]$threadId=[BitConverter]::ToUInt32([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt32($event,8)),0)
+                [uint32]$status=65538
+                try{
+                    if($eventId -ne $this.Id){throw 'Unexpected debug process'}
+                    if($kind -eq 3 -or $kind -eq 6){
+                        [IntPtr]$file=[Runtime.InteropServices.Marshal]::ReadIntPtr($event,16)
+                        if($file -ne [IntPtr]::Zero -and $file -ne [IntPtr]::new(-1) -and [HandleProcessWindows]::Close($file) -eq 0){throw [HandleProcessWindows]::Error('CloseHandle(debug image)')}
+                    }
+                    if($kind -eq 1){
+                        [uint32]$code=[BitConverter]::ToUInt32([BitConverter]::GetBytes([Runtime.InteropServices.Marshal]::ReadInt32($event,16)),0)
+                        [bool]$first=[Runtime.InteropServices.Marshal]::ReadInt32($event,168) -ne 0
+                        if($initial -and $first -and $code -eq [uint32]2147483651){$initial=$false;$waitClock=[Diagnostics.Stopwatch]::StartNew()}
+                        else{
+                            $status=[uint32]2147549185
+                            if(!$first -and !$this.State.HasException){
+                                try{$this.CaptureException($event,$threadId)}finally{
+                                    # The unhandled exception already terminates the owned target.
+                                    # Terminate while stopped to avoid starting an error-reporting UI.
+                                    if([HandleProcessWindows]::Terminate($this.Process,$code) -eq 0){throw [HandleProcessWindows]::Error('TerminateProcess(owned crash)')}
+                                    $status=[uint32]65538
+                                }
+                            }
+                        }
+                    }
+                }finally{
+                    if([PscDumpNative]::Continue($eventId,$threadId,$status) -eq 0){throw [HandleProcessWindows]::Error('ContinueDebugEvent')}
+                    if($kind -eq 5){$attached=$false}
+                }
+                if($kind -eq 5){
+                    if(!$this.State.HasException){throw 'Owned process exited without an unhandled exception'}
+                    return
+                }
+            }
+            throw [TimeoutException]::new('Owned crash capture exceeded its time or event bound')
+        }finally{
+            [Exception]$cleanup=$null
+            if($attached -and [PscDumpNative]::Detach($this.Id) -eq 0){$cleanup=[HandleProcessWindows]::Error('DebugActiveProcessStop')}
+            if($event -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($event)}
+            if($machines -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($machines)}
+            if($null -ne $cleanup){throw $cleanup}
+        }
+    }
+    [void] Run(){
+        try{$this.Execute()}catch{$this.Failure=$_.Exception}
+    }
+    static [void] WaitAndCapture([IntPtr]$process,[uint32]$id,[PscDumpState]$state,[int]$timeout){
+        $work=[PscDumpDebugWork]::new()
+        $work.Process=$process;$work.Id=$id;$work.State=$state;$work.Timeout=$timeout
+        [Threading.ThreadStart]$start=[Threading.ThreadStart][PscDumpDebugWork].GetMethod('Run').CreateDelegate([Threading.ThreadStart],$work)
+        [Threading.Thread]$thread=[Threading.Thread]::new($start)
+        $thread.Start()
+        # Keep the process lease alive even if the waiting thread is interrupted.
+        [Exception]$interruption=$null
+        while($thread.IsAlive){
+            try{$thread.Join()}catch [Threading.ThreadInterruptedException]{$interruption=$_.Exception}
+        }
+        if($null -ne $interruption){throw $interruption}
+        if($null -ne $work.Failure){throw $work.Failure}
+    }
+}
+
+class PscDumpDiagnostics {
+    static hidden [string] OutputPath([string]$path){
+        if([string]::IsNullOrEmpty($path) -or ![IO.Path]::IsPathFullyQualified($path) -or $path.IndexOf([char]0) -ge 0){throw 'An absolute local output path is required'}
+        [string]$full=[IO.Path]::GetFullPath($path)
+        [string]$root=[IO.Path]::GetPathRoot($full)
+        if($root.StartsWith('\\') -or [IO.DriveInfo]::new($root).DriveType -ne [IO.DriveType]::Fixed){throw 'A local fixed drive is required'}
+        if($full.Substring($root.Length).IndexOf([char]':') -ge 0){throw 'Alternate data streams are not admitted'}
+        [IO.DirectoryInfo]$directory=[IO.DirectoryInfo]::new([IO.Path]::GetDirectoryName($full))
+        if(!$directory.Exists){throw 'Output directory does not exist'}
+        while($null -ne $directory){
+            if(([int]$directory.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Reparse directories are not admitted'}
+            $directory=$directory.Parent
+        }
+        return $full
+    }
+    static hidden [void] CloseOutput([IntPtr]$file,[bool]$complete){
+        [IntPtr]$disposition=[IntPtr]::Zero
+        [Exception]$cleanup=$null
+        try{
+            if(!$complete){
+                $disposition=[PscDumpNative]::Zeroed(1)
+                [Runtime.InteropServices.Marshal]::WriteByte($disposition,1)
+                if([PscDumpNative]::Disposition($file,4,$disposition,1) -eq 0){$cleanup=[HandleProcessWindows]::Error('SetFileInformationByHandle(delete partial dump)')}
+            }
+        }finally{
+            if([HandleProcessWindows]::Close($file) -eq 0){$cleanup=[HandleProcessWindows]::Error('CloseHandle(dump)')}
+            if($disposition -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($disposition)}
+        }
+        if($null -ne $cleanup){throw $cleanup}
+    }
+    static hidden [IntPtr] CreateOutput([string]$path){
+        [IntPtr]$slot=[IntPtr]::Zero
+        [IntPtr]$descriptor=[IntPtr]::Zero
+        [IntPtr]$attributes=[IntPtr]::Zero
+        [IntPtr]$scratch=[IntPtr]::Zero
+        [IntPtr]$file=[IntPtr]::new(-1)
+        [bool]$transferred=$false
+        try{
+            $slot=[PscDumpNative]::Zeroed(8)
+            if([PscDumpNative]::Descriptor('D:P(A;;FA;;;SY)(A;;FA;;;OW)',1,$slot,[IntPtr]::Zero) -eq 0){throw [HandleProcessWindows]::Error('ConvertStringSecurityDescriptorToSecurityDescriptorW')}
+            $descriptor=[Runtime.InteropServices.Marshal]::ReadIntPtr($slot)
+            $attributes=[PscDumpNative]::Zeroed(24)
+            [Runtime.InteropServices.Marshal]::WriteInt32($attributes,0,24)
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($attributes,8,$descriptor)
+            # CREATE_NEW, no sharing, protected DACL for the owner and SYSTEM.
+            $file=[PscDumpNative]::Create($path,0x40010000,0,$attributes,1,0x80,[IntPtr]::Zero)
+            if($file -eq [IntPtr]::new(-1)){throw [HandleProcessWindows]::Error('CreateFileW(CREATE_NEW)')}
+            $scratch=[PscDumpNative]::Zeroed(65536+8)
+            [int]$chars=[PscDumpNative]::FinalPath($file,$scratch,32768,0)
+            if($chars -le 0 -or $chars -ge 32768){throw [HandleProcessWindows]::Error('GetFinalPathNameByHandleW')}
+            [string]$resolved=[Runtime.InteropServices.Marshal]::PtrToStringUni($scratch,$chars)
+            if(!$resolved.StartsWith('\\?\',[StringComparison]::Ordinal) -or ![string]::Equals($resolved.Substring(4),$path,[StringComparison]::OrdinalIgnoreCase)){throw 'Resolved dump path differs from the requested local path'}
+            $transferred=$true
+            return $file
+        }finally{
+            try{if($file -ne [IntPtr]::new(-1) -and !$transferred){[PscDumpDiagnostics]::CloseOutput($file,$false)}}
+            finally{
+                if($scratch -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($scratch)}
+                if($attributes -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($attributes)}
+                if($descriptor -ne [IntPtr]::Zero){$null=[PscDumpNative]::FreeLocal($descriptor)}
+                if($slot -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($slot)}
+            }
+        }
+    }
+    static hidden [void] WriteOutput([IntPtr]$file,[IO.MemoryStream]$stream){
+        [IntPtr]$scratch=[PscDumpNative]::Zeroed(65536+8)
+        try{
+            [byte[]]$bytes=$stream.GetBuffer()
+            for([long]$at=0;$at -lt $stream.Length;){
+                [int]$n=[int][Math]::Min(65536L,$stream.Length-$at)
+                [Runtime.InteropServices.Marshal]::Copy($bytes,[int]$at,$scratch,$n)
+                [IntPtr]$written=[IntPtr]::Add($scratch,65536)
+                [Runtime.InteropServices.Marshal]::WriteInt32($written,0)
+                if([PscDumpNative]::Write($file,$scratch,$n,$written,[IntPtr]::Zero) -eq 0 -or [Runtime.InteropServices.Marshal]::ReadInt32($written) -ne $n){throw [HandleProcessWindows]::Error('WriteFile')}
+                $at+=$n
+            }
+            if([PscDumpNative]::Flush($file) -eq 0){throw [HandleProcessWindows]::Error('FlushFileBuffers')}
+        }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($scratch)}
+    }
+    static hidden [PscDumpEvidence] CaptureCore([HandleTable]$table,[uint64]$handle,[string]$path,[int]$limit,[int]$timeout){
+        [HandleProcessWindows]::RequirePlatform()
+        if($limit -lt 65536 -or $limit -gt 67108864){throw [ArgumentOutOfRangeException]::new('limit')}
+        [string]$output=[PscDumpDiagnostics]::OutputPath($path)
+        [HandleTableLease]$lease=[HandleTable]::Open($table,$handle,[HandleProcess])
+        try{
+            [HandleProcess]$resource=[HandleProcess]$lease.Value
+            [Threading.Monitor]::Enter($resource.Gate)
+            try{
+                if(!$resource.Ready -or $resource.Process -eq [IntPtr]::Zero -or [HandleProcessWindows]::Wait($resource.Process,0) -ne 258){throw 'Owned process is not running'}
+                $state=[PscDumpState]::new()
+                $state.Limit=$limit
+                $state.Stream=[IO.MemoryStream]::new($limit)
+                [IntPtr]$file=[IntPtr]::new(-1)
+                [bool]$complete=$false
+                try{
+                    # Reserve the private output before attaching to the target.
+                    $file=[PscDumpDiagnostics]::CreateOutput($output)
+                    if($timeout -eq 0){[PscDumpCallback]::Capture($resource.Process,$resource.Id,$state,[IntPtr]::Zero)}
+                    else{[PscDumpDebugWork]::WaitAndCapture($resource.Process,$resource.Id,$state,$timeout)}
+                    $state.Stream.Position=0
+                    $result=[PscDumpEvidence]::new()
+                    $result.ProcessId=$resource.Id
+                    $result.Bytes=$state.Stream.Length
+                    $result.HasException=$state.HasException
+                    $result.ExceptionThreadId=$state.ExceptionThreadId
+                    $result.ExceptionCode=$state.ExceptionCode
+                    $result.ExceptionAddress=$state.ExceptionAddress
+                    $result.InstructionPointer=$state.InstructionPointer
+                    $result.StackPointer=$state.StackPointer
+                    $result.Sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($state.Stream))
+                    [PscDumpDiagnostics]::WriteOutput($file,$state.Stream)
+                    $complete=$true
+                    $result.Path=$output
+                    return $result
+                }finally{
+                    try{if($file -ne [IntPtr]::new(-1)){[PscDumpDiagnostics]::CloseOutput($file,$complete)}}
+                    finally{$state.Stream.Dispose()}
+                }
+            }finally{[Threading.Monitor]::Exit($resource.Gate)}
+        }finally{[HandleTable]::Close($table,$lease)}
+    }
+    static [PscDumpEvidence] CaptureOwned([HandleTable]$table,[uint64]$handle,[string]$path,[int]$limit){
+        return [PscDumpDiagnostics]::CaptureCore($table,$handle,$path,$limit,0)
+    }
+    static [PscDumpEvidence] CaptureCrashOwned([HandleTable]$table,[uint64]$handle,[string]$path,[int]$limit,[int]$timeout){
+        if($timeout -lt 100 -or $timeout -gt 60000){throw [ArgumentOutOfRangeException]::new('timeout')}
+        return [PscDumpDiagnostics]::CaptureCore($table,$handle,$path,$limit,$timeout)
     }
 }
 
@@ -20175,6 +21610,8 @@ class HexagonEncoder {
     }
     # Encodes steps into Image from At, where the first stands at address Base. Got has the place of each imported function's slot.
     static [void] Encode([HexagonEncoder]$encoder,[HexagonStep[]]$Steps,[HexagonLayout]$Layout,[long]$Base,[Collections.Generic.Dictionary[string,long]]$Got,[byte[]]$Image,[int]$At){
+        # A jump's and a loop's distance counts from the packet that the instruction stands in, not from the instruction.
+        [int]$open=-1
         for([int]$n=0;$n -lt $Steps.Length;$n++){
             [HexagonStep]$step=$Steps[$n];[long]$target=0L
             if(![string]::IsNullOrEmpty($step.Import)){$target=$Got.get_Item($step.Import)}
@@ -20182,7 +21619,11 @@ class HexagonEncoder {
                 if(!$Layout.Labels.TryGetValue($step.Label,[ref]$target)){throw [ArgumentException]::new('Unknown label '+$step.Label)}
                 $target=$target+$Base
             }
-            [HexagonEncoder]::Instruction($encoder,$step,$encoder.Catalog.All.get_Item($step.Op),$Base+$Layout.At[$n],$target,$Image,[int]($At+$Layout.At[$n]))
+            [HexagonInstruction]$one=$encoder.Catalog.All.get_Item($step.Op);if($open -lt 0){$open=$n}
+            # A loop starts in slot 3 alone, and the first instruction of a packet takes the highest slot.
+            if($one.Rule -eq [HexagonRule]::LoopStart -and $open -ne $n){throw [ArgumentException]::new('A loop start must stand first in its packet.')}
+            [HexagonEncoder]::Instruction($encoder,$step,$one,$Base+$Layout.At[$open],$target,$Image,[int]($At+$Layout.At[$n]))
+            if($step.Pack -eq 0){$open=-1}
         }
     }
 }
@@ -23676,6 +25117,9 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('Hexagon','HexagonLibrary',@('HexagonRule','HexagonIssue','HexagonTarget','HexagonOperand','HexagonInstruction','HexagonCatalog','HexagonStep','HexagonPacketOptions','HexagonPackets','HexagonLayout','HexagonEncoder','HexagonLibrary','HexagonEffect','HexagonKernelEffects','HexagonReplayThread','HexagonReplay','HexagonSeries','HexagonStore','HexagonWalk','HexagonTap','HexagonSum','HexagonMatrixKernel','HexagonProgram','HexagonMatrixBuilder'),@('NativeEncoding','ElfEncoding'))
     [PscFacultyUnit]::new('HexagonExecution','StepRunner',@('StepList','ProgramUnit','ProgramSpan','ProgramCall','ProgramEntryKind','ProgramEntry','ProgramPlan','StepPhase','StepRunner','WeaveKind','WeaveStep','Weave','TernaryKernels','ProgramKernels'),@('Hexagon'))
     [PscFacultyUnit]::new('AndroidInterop','PscJniFunctionTable',@('PscJniSlot','PscJniFunctionTable'),@())
+    [PscFacultyUnit]::new('D3D12Diagnostics','PscD3D12Device',@('PscD3D12DiagnosticOptions','PscD3D12Message','PscD3D12DispatchIdentity','PscD3D12BreadcrumbOperation','PscD3D12Breadcrumb','PscD3D12Allocation','PscD3D12Evidence','PscD3D12Native','PscD3D12Device','PscD3D12TimestampResult','PscD3D12BudgetResult','PscD3D12Timing'),@())
+    [PscFacultyUnit]::new('EtwDiagnostics','PscEtwSession',@('PscEtwRecord','PscEtwCapture','PscEtwNative','PscEtwCallback','PscEtwSession'),@())
+    [PscFacultyUnit]::new('DumpDiagnostics','PscDumpDiagnostics',@('PscDumpEvidence','PscDumpState','PscDumpNative','PscDumpCallback','PscDumpDebugWork','PscDumpDiagnostics'),@('HandleTable'))
     [PscFacultyUnit]::new('Surface','SurfaceDrawList',@('SurfaceHitNode','SurfaceHitTree','SurfaceDrawList'),@())
     [PscFacultyUnit]::new('AndroidSurface','AndroidCanvasBridge',@('AndroidCanvasBridge'),@('Surface'))
     [PscFacultyUnit]::new('Terminal','ConsoleParser',@('ConsoleStyle','ConsoleCells','ConsoleWidth','ConsoleActionKind','ConsoleAction','ConsoleParser','ConsoleSgr'),@())
@@ -29807,10 +31251,181 @@ function ConvertTo-IntegralQuotient {
     ConvertTo-PowerShellType -Expression $rounded -Type $Type
 }
 
+class PscValueDifference {
+    [string] $Path
+    [string] $Kind
+    [string] $Expected
+    [string] $Actual
+}
+
+# Retains the exact method identities and independent typed input values for replay.
+class PscDifferentialReproducer {
+    [System.Reflection.MethodInfo] $Lowered
+    [System.Reflection.MethodInfo] $Reference
+    [string] $LoweredIdentity
+    [string] $ReferenceIdentity
+    [string] $InputText
+    hidden [object[]] $Inputs
+    [object[]] Arguments(){return [object[]][PscDifferential]::CopyValue($this.Inputs,0)}
+}
+
+class PscDifferentialEvidence {
+    [PscDifferentialReproducer] $Reproducer
+    [PscOutcome] $Lowered
+    [PscOutcome] $Reference
+    [PscRelation] $Relation
+    [PscValueDifference] $Difference
+    [PscValueDifference] $LoweredMutation
+    [PscValueDifference] $ReferenceMutation
+    [object[]] $LoweredArguments
+    [object[]] $ReferenceArguments
+}
+
 # The differential primitives, as one class so that they survive the script's run: once & Invoke-PSC.ps1 returns, its
 # functions are gone and its classes remain, so the API and the instruments reach them the same way. Lowering goes
 # through PSC's own Compile operation, which is reachable from anywhere.
 class PscDifferential {
+    # Evidence accepts immutable scalars and rectangular-free, zero-based arrays.
+    # Copying at every invocation boundary isolates argument mutations.
+    static [object] CopyValue([object]$value,[int]$depth){
+        $seen=[Collections.Generic.HashSet[object]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)
+        return [PscDifferential]::CopyGraph($value,$depth,$seen)
+    }
+    static hidden [object] CopyGraph([object]$value,[int]$depth,[Collections.Generic.HashSet[object]]$seen){
+        if($depth -gt 32){throw [NotSupportedException]::new('Differential value is cyclic or exceeds 32 levels.')}
+        if($null -eq $value){return $null}
+        [type]$type=$value.GetType()
+        if($value -is [Array]){
+            [Array]$array=$value
+            if(!$seen.Add($array)){throw [NotSupportedException]::new('Aliased or cyclic differential arrays are not supported.')}
+            if($array.Rank -ne 1 -or $array.GetLowerBound(0) -ne 0 -or $array.Length -gt 4096){throw [NotSupportedException]::new('Differential arrays must be zero-based, one-dimensional and at most 4096 elements.')}
+            [Array]$copy=[Array]::CreateInstance($type.GetElementType(),$array.Length)
+            for([int]$i=0;$i -lt $array.Length;$i++){$copy.SetValue([PscDifferential]::CopyGraph($array.GetValue($i),$depth+1,$seen),$i)}
+            return $copy
+        }
+        if($value -is [IntPtr] -or $value -is [UIntPtr]){throw [NotSupportedException]::new('Pointer values cannot be reproduced.')}
+        if($type.IsPrimitive -or $type.IsEnum -or $value -is [string] -or $value -is [decimal]){return $value}
+        throw [NotSupportedException]::new('Differential values must be immutable scalars or arrays: '+$type.FullName)
+    }
+    # A culture-independent, exact representation, including floating-point bits
+    # and UTF-16 code units. It is intended for evidence and identity inspection.
+    static hidden [string] DescribeOwned([object]$value){
+        if($null -eq $value){return 'null'}
+        [type]$type=$value.GetType()
+        [string]$name=$type.AssemblyQualifiedName
+        if($value -is [Array]){
+            $parts=[Collections.Generic.List[string]]::new()
+            foreach($item in [Array]$value){$parts.Add([PscDifferential]::DescribeOwned($item))}
+            return $name+'['+[string]::Join(',',$parts)+']'
+        }
+        if($value -is [double]){return $name+':0x'+[BitConverter]::DoubleToInt64Bits([double]$value).ToString('X16',[Globalization.CultureInfo]::InvariantCulture)}
+        if($value -is [float]){return $name+':0x'+[BitConverter]::SingleToInt32Bits([float]$value).ToString('X8',[Globalization.CultureInfo]::InvariantCulture)}
+        if($value -is [decimal]){
+            $parts=[Collections.Generic.List[string]]::new()
+            foreach($word in [decimal]::GetBits([decimal]$value)){$parts.Add($word.ToString('X8',[Globalization.CultureInfo]::InvariantCulture))}
+            return $name+':0x'+[string]::Join('',$parts)
+        }
+        if($value -is [string]){
+            $text=[Text.StringBuilder]::new()
+            foreach($unit in ([string]$value).ToCharArray()){$null=$text.Append(([int]$unit).ToString('X4',[Globalization.CultureInfo]::InvariantCulture))}
+            return $name+':0x'+$text.ToString()
+        }
+        if($value -is [char]){return $name+':0x'+([int][char]$value).ToString('X4',[Globalization.CultureInfo]::InvariantCulture)}
+        if($type.IsEnum){return $name+':'+[Enum]::Format($type,$value,'D')}
+        return $name+':'+[Convert]::ToString($value,[Globalization.CultureInfo]::InvariantCulture)
+    }
+    static [string] DescribeValue([object]$value){
+        return [PscDifferential]::DescribeOwned([PscDifferential]::CopyValue($value,0))
+    }
+    static hidden [PscValueDifference] Difference([string]$path,[string]$kind,[string]$expected,[string]$actual){
+        $difference=[PscValueDifference]::new()
+        $difference.Path=$path;$difference.Kind=$kind;$difference.Expected=$expected;$difference.Actual=$actual
+        return $difference
+    }
+    static hidden [PscValueDifference] DifferenceAt([object]$expected,[object]$actual,[string]$path){
+        if($null -eq $expected -or $null -eq $actual){
+            if($null -eq $expected -and $null -eq $actual){return $null}
+            return [PscDifferential]::Difference($path,'Null',[PscDifferential]::DescribeOwned($expected),[PscDifferential]::DescribeOwned($actual))
+        }
+        if($expected.GetType() -ne $actual.GetType()){
+            return [PscDifferential]::Difference($path,'Type',$expected.GetType().AssemblyQualifiedName,$actual.GetType().AssemblyQualifiedName)
+        }
+        if($expected -is [Array]){
+            [Array]$left=$expected;[Array]$right=$actual
+            if($left.Length -ne $right.Length){return [PscDifferential]::Difference($path,'Length',[string]$left.Length,[string]$right.Length)}
+            for([int]$i=0;$i -lt $left.Length;$i++){
+                [string]$next=$path+'['+$i.ToString([Globalization.CultureInfo]::InvariantCulture)+']'
+                $difference=[PscDifferential]::DifferenceAt($left.GetValue($i),$right.GetValue($i),$next)
+                if($null -ne $difference){return $difference}
+            }
+            return $null
+        }
+        [string]$a=[PscDifferential]::DescribeOwned($expected)
+        [string]$b=[PscDifferential]::DescribeOwned($actual)
+        if(![string]::Equals($a,$b,[StringComparison]::Ordinal)){return [PscDifferential]::Difference($path,'Value',$a,$b)}
+        return $null
+    }
+    static [PscValueDifference] FirstDifference([object]$expected,[object]$actual,[string]$path){
+        return [PscDifferential]::DifferenceAt([PscDifferential]::CopyValue($expected,0),[PscDifferential]::CopyValue($actual,0),$path)
+    }
+    static hidden [string] MethodIdentity([System.Reflection.MethodInfo]$method){
+        return $method.Module.ModuleVersionId.ToString('D')+':'+$method.MetadataToken.ToString('X8',[Globalization.CultureInfo]::InvariantCulture)+':'+$method.DeclaringType.FullName+'.'+$method.ToString()
+    }
+    static hidden [PscOutcome] InvokeOwned([System.Reflection.MethodInfo]$method,[object[]]$arguments){
+        $outcome=[PscOutcome]::new()
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        $value=$null
+        try{$value=$method.Invoke($null,$arguments)}
+        catch{$outcome.Exception=[PscDifferential]::Unwrap($_.Exception)}
+        $outcome.Milliseconds=$clock.Elapsed.TotalMilliseconds
+        if($null -eq $outcome.Exception){$outcome.Value=[PscDifferential]::CopyValue($value,0)}
+        return $outcome
+    }
+    # A synchronous probe for static methods whose only mutable inputs are arrays.
+    # It does not isolate global state or impose a hard timeout.
+    static [PscDifferentialEvidence] Probe([System.Reflection.MethodInfo]$lowered,[System.Reflection.MethodInfo]$reference,[object[]]$arguments){
+        if($null -eq $lowered -or $null -eq $reference -or !$lowered.IsStatic -or !$reference.IsStatic -or $lowered.ContainsGenericParameters -or $reference.ContainsGenericParameters){throw [ArgumentException]::new('Two closed static methods are required.')}
+        $lp=$lowered.GetParameters();$rp=$reference.GetParameters()
+        if($null -eq $arguments){$arguments=[object[]]@()}
+        if($lp.Length -ne $rp.Length -or $lp.Length -ne $arguments.Length){throw [ArgumentException]::new('Method and argument counts must agree.')}
+        for([int]$i=0;$i -lt $lp.Length;$i++){
+            if($lp[$i].ParameterType -ne $rp[$i].ParameterType){throw [ArgumentException]::new('Method parameter types must agree.')}
+        }
+        $e=[PscDifferentialEvidence]::new()
+        $repro=[PscDifferentialReproducer]::new()
+        $repro.Lowered=$lowered;$repro.Reference=$reference
+        $repro.LoweredIdentity=[PscDifferential]::MethodIdentity($lowered)
+        $repro.ReferenceIdentity=[PscDifferential]::MethodIdentity($reference)
+        $repro.Inputs=[object[]][PscDifferential]::CopyValue($arguments,0)
+        $repro.InputText=[PscDifferential]::DescribeOwned($repro.Inputs)
+        $e.Reproducer=$repro
+        [object[]]$referenceArgs=$repro.Arguments()
+        [object[]]$loweredArgs=$repro.Arguments()
+        $e.Reference=[PscDifferential]::InvokeOwned($reference,$referenceArgs)
+        $e.Lowered=[PscDifferential]::InvokeOwned($lowered,$loweredArgs)
+        $e.ReferenceArguments=[object[]][PscDifferential]::CopyValue($referenceArgs,0)
+        $e.LoweredArguments=[object[]][PscDifferential]::CopyValue($loweredArgs,0)
+        $e.ReferenceMutation=[PscDifferential]::DifferenceAt($repro.Inputs,$e.ReferenceArguments,'arguments')
+        $e.LoweredMutation=[PscDifferential]::DifferenceAt($repro.Inputs,$e.LoweredArguments,'arguments')
+        $e.Relation=[PscDifferential]::Compare($e.Lowered,$e.Reference)
+        $rt=if($null -ne $e.Reference.Exception){$e.Reference.Exception.GetType().AssemblyQualifiedName}else{''}
+        $lt=if($null -ne $e.Lowered.Exception){$e.Lowered.Exception.GetType().AssemblyQualifiedName}else{''}
+        if(![string]::Equals($rt,$lt,[StringComparison]::Ordinal)){$e.Difference=[PscDifferential]::Difference('exception','Type',$rt,$lt)}
+        elseif($rt){
+            if(![string]::Equals($e.Reference.Exception.Message,$e.Lowered.Exception.Message,[StringComparison]::Ordinal)){
+                $e.Difference=[PscDifferential]::Difference('exception','Message',$e.Reference.Exception.Message,$e.Lowered.Exception.Message)
+            }
+        }else{$e.Difference=[PscDifferential]::DifferenceAt($e.Reference.Value,$e.Lowered.Value,'result')}
+        if($null -eq $e.Difference){$e.Difference=[PscDifferential]::DifferenceAt($e.ReferenceArguments,$e.LoweredArguments,'arguments')}
+        return $e
+    }
+    static [PscDifferentialEvidence] Replay([PscDifferentialReproducer]$reproducer){
+        if($null -eq $reproducer){throw [ArgumentNullException]::new('reproducer')}
+        if([PscDifferential]::MethodIdentity($reproducer.Lowered) -cne $reproducer.LoweredIdentity -or
+           [PscDifferential]::MethodIdentity($reproducer.Reference) -cne $reproducer.ReferenceIdentity){throw 'Reproducer method identity changed.'}
+        if(![string]::Equals([PscDifferential]::DescribeValue($reproducer.Arguments()),$reproducer.InputText,[StringComparison]::Ordinal)){throw 'Reproducer input changed.'}
+        return [PscDifferential]::Probe($reproducer.Lowered,$reproducer.Reference,$reproducer.Arguments())
+    }
     # Boundary values of a type: its extremes, zero and its neighbours, and for floating point NaN, infinities and -0.
     static [System.Collections.Generic.List[object]] Values([type] $type) {
         $values = [System.Collections.Generic.List[object]]::new()
@@ -37608,6 +39223,17 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
 
     [PscRelation] Compare([PscOutcome] $lowered, [PscOutcome] $reference) {
         return [PscDifferential]::Compare($lowered, $reference)
+    }
+
+    # Strict evidence supplements Compare without changing its relation semantics.
+    [PscValueDifference] FirstDifference([object]$expected,[object]$actual,[string]$path){
+        return [PscDifferential]::FirstDifference($expected,$actual,$path)
+    }
+    [PscDifferentialEvidence] Probe([System.Reflection.MethodInfo]$lowered,[System.Reflection.MethodInfo]$reference,[object[]]$arguments){
+        return [PscDifferential]::Probe($lowered,$reference,$arguments)
+    }
+    [PscDifferentialEvidence] Replay([PscDifferentialReproducer]$reproducer){
+        return [PscDifferential]::Replay($reproducer)
     }
 
     # Boundary values of a type, and every combination of them for a parameter list, up to a limit.
