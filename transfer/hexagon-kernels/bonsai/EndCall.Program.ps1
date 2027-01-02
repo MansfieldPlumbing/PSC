@@ -31,7 +31,7 @@ class EndCallProgram : AttentionCallProgram {
     }
     [void] Build() {
         $this.EndThread(); $this.EndHand()
-        $this.AddSendPart(); $this.AddDigestParts(); if ($this.Emulate) { $this.AddStandParts(); $this.FewRows() }
+        $this.AddSendPart(); $this.AddSettlePart(); $this.AddDigestParts(); if ($this.Emulate) { $this.AddStandParts(); $this.FewRows() }
         $this.Kernel('row_through', 'Group', [HeadKernels]::RowThrough('row_through')); $this.Kernel('tile_codes', 'Group', [HeadKernels]::TileCodes('tile_codes')); $this.Ask()
         $this.Kernel('mark', 'Group', [EndKernels]::Mark('mark')); $this.Kernel('pick', 'Group', [EndKernels]::Pick('pick')); $this.Kernel('join', 'Group', [EndKernels]::Join('join')); $this.Kernel('fold_four', 'Plain', [OneRowKernels]::FoldFour('fold_four'))
     }
@@ -63,19 +63,16 @@ class EndCallProgram : AttentionCallProgram {
         }
         $this.Opened(); $this.Since(); [string]$to = $this.Look(); $this.Put(1, 23, [int]$this.Words.Descriptors + 64 * 18); $this.Done(2, 1); $this.IfMoreThan(2, 0, $to); $this.Or('over'); $this.Tell(); $this.Imm(1, 1); $this.Keep(1, 23, [int]$this.Words.Given)
         $to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Hands + 4); $this.IfMoreThan(2, 1, $to); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 0); $this.Imm(16, 0)
-        # A place has to be free before the copy is looked at: until then the tile isn't asked for, and its descriptor still says that the copy of 16 tiles ago is done.
-        $this.Label('tile'); $this.Since(); $to = $this.Look(); $this.Least(2, 0); $this.Mov(2, 2, [EndCall]::Ring); $this.IfMore(2, 16, $to); $this.Else(); $this.Call('ask'); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 8); $this.Call('ask')
-        $this.Since(); $to = $this.Look(); $this.Imm(3, 15); $this.K.R3('and', 2, 16, 3); $this.Left(2, 2, 6); $this.Put(1, 23, [int]$this.Words.Descriptors); $this.Sum(1, 1, 2); $this.Done(2, 1); $this.IfMoreThan(2, 0, $to); $this.Else(); $this.Call('ask'); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 4)
-        $this.Since(); $this.Put(10, 18, [int]$this.Fast.Codes); $this.Imm(3, 7); $this.K.R3('and', 9, 16, 3); $this.Times(12, 9, [EndCall]::RingBytes); $this.Sum(12, 12, 18); $this.Times(9, 9, [EndCall]::PlaneBytes); $this.Put(1, 18, [int]$this.Fast.Planes); $this.Sum(9, 9, 1); $this.Imm(7, [EndCall]::Sets)
-        if ($this.Emulate) { $this.Label('set'); $this.Call('stand'); $this.Put(10, 10, 8192); $this.Put(12, 12, 1024); $this.Put(9, 9, 4096); $this.Mov(7, 7, -1); $this.IfMoreThan(7, 0, 'set') }
-        else {
-            # the attention layer's pass: four blocks of 32 inputs add up, then low and high bytes of the sums go out
-            $this.Imm(13, 128); $this.Imm(2, 2048); $this.Imm(3, 256); $this.Imm(4, 4096); $this.Put(8, 18, [int]$this.Fast.Small + [int]$this.Small.Columns); $this.K.Loop(0, 7, 'set'); $this.K.Op('mxclracc')
-            for ([int]$b = 0; $b -lt 4; $b++) { $this.K.Steps.Add(@{ Op = 'imm'; d = 11; i = 31 }); $this.K.Steps.Add(@{ Op = 'mxmpy-w4a8-cm'; s = 10; t = 11; u = 12; v = 13 }); $this.Multiplies += 1; $this.Sum(10, 10, 2); $this.Sum(12, 12, 3) }
-            $this.K.Steps.Add(@{ Op = 'imm'; d = 11; i = 0 }); foreach ($p in [int[]]@(0, 1)) { $this.Mov(6, 8, 256 * $p); $this.K.Steps.Add(@{ Op = 'bias-mxmem2'; s = 6 }); $this.Mov(5, 9, 2048 * $p); $this.K.Steps.Add(@{ Op = 'mxmem-after-retain-ub'; s = 5; t = 11 }) }
-            $this.Sum(9, 9, 4); $this.K.Op('endloop0'); $this.Mov(5, 9, -2048); $this.Get(5, 5, 0)
-        }
-        $this.Tell(); $this.Mov(16, 16, 1); $this.Keep(16, 23, [int]$this.Words.Multiplied); $this.Spent([int]$this.Words.Ticks + 16); $this.IfMoreThan(16, [EndCall]::Tiles - 1, 'last'); $this.Goto('tile'); $this.Label('last'); $this.Since()
+        # A place has to be free before the copy is looked at: until then the tile isn't asked for, and its descriptor still says that the copy of 16 tiles ago is done. r22 is what the hands were through with at the last look, and r19 how many
+        # tiles have come. While both are ahead, nothing is waited for, and StepProgram's Tiles tells that a tile's sums are there while the next one runs; before a wait, settle does.
+        $this.Imm(22, 0); $this.Imm(19, 0); $this.Put(1, 18, [int]$this.Fast.Planes + 4096); $this.Keep(1, 23, [int]$this.Words.Ends)
+        $this.Label('tile'); $this.Call('ask'); $this.Mov(2, 22, [EndCall]::Ring); $this.IfMore(2, 16, 'room')
+        $this.Since(); $this.Call('settle'); $to = $this.Look(); $this.Least(22, 0); $this.Mov(2, 22, [EndCall]::Ring); $this.IfMore(2, 16, $to); $this.Else(); $this.Call('ask'); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 8); $this.Call('ask'); $this.Label('room')
+        # the newest tile first: copies end in the order of asking, so one look can answer for all that are on their way
+        $this.IfMore(19, 16, 'weighty'); $this.Since(); $this.Call('settle'); $to = $this.Look(); $this.Mov(9, 24, -1); $this.Arrived(9); $this.IfMoreThan(2, 0, 'newest'); $this.Mov(9, 16); $this.Arrived(9); $this.IfMoreThan(2, 0, 'newest'); $this.Goto('none_yet')
+        $this.Label('newest'); $this.Mov(19, 9, 1); $this.IfMore(19, 16, $to); $this.Label('none_yet'); $this.Else(); $this.Call('ask'); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 4); $this.Label('weighty')
+        $this.Since(); $this.Put(4, 18, [int]$this.Fast.Codes); $this.Imm(3, 7); $this.K.R3('and', 9, 16, 3); $this.Times(12, 9, [EndCall]::RingBytes); $this.Sum(12, 12, 18); $this.Times(9, 9, [EndCall]::PlaneBytes); $this.Put(1, 18, [int]$this.Fast.Planes); $this.Sum(9, 9, 1); $this.Imm(0, [EndCall]::Sets); $this.Imm(1, 1)
+        $this.Tiles(4, [int]$this.Fast.Small + [int]$this.Small.Columns); $this.Keep(9, 23, [int]$this.Words.Ends); $this.Mov(16, 16, 1); $this.Spent([int]$this.Words.Ticks + 16); $this.IfMoreThan(16, [EndCall]::Tiles - 1, 'last'); $this.Goto('tile'); $this.Label('last'); $this.Since(); $this.Call('settle')
         $this.Label('over')
         if ($this.Emulate) { for ([int]$w = 0; $w -lt 4; $w++) { $this.Label("stay$w"); $this.Breathe(); $this.Get(2, 23, [int]$this.Words.Hands + 128 * $w + 12); $this.IfMoreThan(2, 0, "went$w"); $this.Goto("stay$w"); $this.Label("went$w") }; $this.Imm(2, 1); $this.Keep(2, 23, [int]$this.Words.Finish); $this.Label('engine_wait'); $this.Breathe(); $this.Get(2, 23, [int]$this.Words.Finish); $this.IfMoreThan(2, 1, 'engine_gone'); $this.Goto('engine_wait'); $this.Label('engine_gone') }
         else { for ([int]$w = 0; $w -lt 4; $w++) { $this.Get(0, 23, [int]$this.Words.Threads + 4 * $w); $this.Put(1, 23, 788); $this.Import('qurt_thread_join') }; $this.K.Steps.Add(@{ Op = 'dmwait'; d = 0 }) }
@@ -127,6 +124,8 @@ class EndCallProgram : AttentionCallProgram {
         $this.Label('leave'); $this.Put(1, 19, [int]$this.Room.Limit); $this.Get(29, 1, 4); $this.Lock($false); $this.Tell(); $this.Imm(1, 1); $this.Keep(1, 22, 12)
         if ($this.Emulate) { $this.Imm(0, 0); $this.Imm(6, 93); $this.System(1) } else { $this.Imm(0, 0); $this.Import('qurt_thread_exit') }
     }
+    # r2: whether the copy of tile r{k} is done; r1, r3 and what Done takes are lost
+    hidden [void] Arrived([int]$k) { $this.Imm(3, 15); $this.K.R3('and', 3, $k, 3); $this.Left(3, 3, 6); $this.Put(1, 23, [int]$this.Words.Descriptors); $this.Sum(1, 1, 3); $this.Done(2, 1) }
     # Weights as far ahead as there are places. Takes r24 as it stands and moves it on. Twice as many descriptors as places: with as many, a slow copying thread could find the descriptor that
     # it has just finished already filled in again, without the link to the next one, and wait for ever. It did, in QEMU, on a busy computer.
     hidden [void] Ask() {
