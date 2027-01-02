@@ -434,6 +434,8 @@ Between them, also there, the softmax for 16 rows by a chunk of 128 positions si
 
 A gated recurrence filters each channel over the last four rows before its SiLU. `TapKernels.Tile` does both for a tile of 32 outputs, straight from the matrix unit's three planes of a whole row's sums: what an output's sums are worth, what each row's codes are worth, four weights a channel, SiLU. All rows of the tile go through in one call, so no call waits for another one's rows; only the three rows before the block come in and its last three go out. `Tile` without the filter is the SiLU alone. `Scales` makes the rows' factors and the SiLU's numbers once for a block. Exact: the README's rule is the code's, `Test-Kernels.ps1` holds it to the last bit, and it is 90 dB and more from the same in real numbers.
 
+**A transform on the matrix unit.** `TurnKernels` gives the Walsh-Hadamard transform of 1,024 numbers a row to the unit while it would wait: a hand puts each row into 14 bits by its own root mean square, in two planes of bytes, 149 packets a row where `RowShort` takes about 250 and the way into tiles more; the unit multiplies them by a matrix of ones and sixty-fours, 1,024 passes of 64 outputs for 64 rows, and what it writes is the next matrix' input as it stands. That works because its plain load (`act-ub-single`, Kokoro's) reads the order of bytes that it writes. A code's step is a 32nd of the root mean square, so a code is cut off above four times that. The test holds it to 0.75 of a step against double precision, with the unit worked out byte by byte in PowerShell. No phone has run it.
+
 **Turns that overlap.** `Weave` fills the packets of one turn of a loop and then waits for the last results. A chain of products, a table look-up and more products is long and thin, so most of its packets stay half empty. `LoopWeave` ([Loops.ps1](Loops.ps1)) takes the same steps and starts a new turn every few packets, while the turns before are still under way: it places the steps from the last to the first, each as late as what needs it allows, gives registers to the values of up to four turns at once, and writes the turns that begin and end the loop.
 
 | Four rows of 32 outputs a turn, 128 rows | Packets a row with `Weave` | with `LoopWeave` |
@@ -512,6 +514,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
 | [Heads.ps1](Heads.ps1) | `HeadKernels`: attention for a block of rows, its cache, its gate, and a row's way to the matrix unit |
 | [Unpack.ps1](Unpack.ps1) | `UnpackKernels`: 2-bit codes and a byte of scale for each 128 inputs to 8-bit weights |
+| [Turns.ps1](Turns.ps1) | `TurnKernels`: the transform of 1,024 numbers a row on the matrix unit: two planes of bytes for it, and its tables |
 | [Tight.ps1](Tight.ps1) | `TightKernels`: the same weights from 1.75 bits each, scales included |
 | [Loops.ps1](Loops.ps1) | `LoopWeave`: loops whose turns overlap |
 | [Taps.ps1](Taps.ps1) | `TapKernels`: a filter of four rows and its SiLU, for a tile of long sums |
@@ -532,6 +535,6 @@ Seen while packing these kernels. Nothing here has been changed.
 | [JoinedProgram.ps1](JoinedProgram.ps1) | `JoinedProgram`: several such programs one after the other in one call, each with its own threads and map of fast memory |
 | [ProgramLibrary.ps1](ProgramLibrary.ps1) | `ProgramLibrary`: from such a program to a phone library |
 | [ProgramRunner.ps1](ProgramRunner.ps1) | `ProgramRunner`: runs such a program in QEMU |
-| [bonsai/](bonsai/README.md) | Bonsai 2.5 27B's full attention layers and feed-forward halves as such programs |
+| [bonsai/](bonsai/README.md) | Bonsai 2.5 27B's full attention layers, recurrent layers and feed-forward halves as such programs |
 
 The kernels were written from published mathematics, from Kokoroku's kernels and from `techniques.md`. The other projects' sources were not opened by whoever wrote them.
