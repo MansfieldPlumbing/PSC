@@ -6,6 +6,8 @@ PSC is a proper name. Do not expand it as an acronym.
 
 ## No interpreted builds
 
+**We do NOT compile or build anything interpretively.**
+
 **Scott refuses interpreted builds. Nothing of ours builds or runs through the PowerShell interpreter: not a builder, not a kernel script, not an on-chip program, not a fixture maker. PSC compiles it first.**
 
 - Compile each one once, keep the result by the SHA-256 of its source and of `PSC.ps1`, and compile again only what changed.
