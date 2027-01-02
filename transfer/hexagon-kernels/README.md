@@ -38,6 +38,7 @@ Not run on a phone: [OneRow.ps1](OneRow.ps1), [Ends.ps1](Ends.ps1), and whatever
 | Sound into a convolution or into an FFT, and back? | `StereoIn`, `FramesIn`, `FramesOut`, `PhasesOut`, `Pcm` |
 | A spectrum as an image, and back? | `LinesIn`, `LinesOut` |
 | Rows of a word table by their numbers? | `Gather` |
+| x is too large for fast memory with so many rows. How do I take it in by columns? | [Strips.ps1](Strips.ps1): strips of 64 columns in main memory, each a plain copy, and `StripKernels::Row` where a whole row is needed |
 | How do I write a whole network down as calls? | [A network, layer by layer](#a-network-layer-by-layer) below: `ProgramBuilder` in [Builder.ps1](Builder.ps1) |
 | How do I share a model's calls between the chip's threads? | [Many calls as one program](#many-calls-as-one-program) below: `ProgramPlan` in [PSC's HexagonExecution faculty](../../PSC.ps1) |
 | What stands between FastRPC's call and my job: power, fast memory, locks? | `[PhoneWrapper]::Front` and `[PhoneLibrary]::Create` in [PhoneWrapper.ps1](PhoneWrapper.ps1); compile it, don't run it |
@@ -95,6 +96,7 @@ And around the matrix unit, on made-up data. "Whole model" at the end of this pa
 | `LinesIn`, `LinesOut`: spectrum lines to tiles, and back | a gain for each group of lines; signals, the first of them, and many lines in one call | within half a step | 10.6 and 6.0 a vector |
 | `Pcm`: two branches added, to 16-bit stereo | none | within half a step | 16.3 for 64 numbers |
 | `Fill`, `Zeros`, `BlankLines`, `BlankOdd`, `MoveHalves` | none | exact | 2 to 10 a vector |
+| `StripKernels::Row`: a row of x out of strips of 64 columns, [Strips.ps1](Strips.ps1) | bytes from one strip to the next | exact | 1.3 a vector |
 | `MapRows`: rows from anywhere to anywhere | none, a table in the record | exact | 8.6 a vector with 2 blocks, fewer with more |
 | `SetRows`: some rows set to given numbers | none, a table in the record | exact | 9.9 a vector |
 | `MomentsApart`: `Moments` of tiles that lie apart | none, sizes in the record | exact | 5.8 a vector |
