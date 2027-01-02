@@ -9,5 +9,5 @@ Matrix.ps1 isn't in it yet: its tables of three dimensions don't compile. Ends.p
 $file = ./transfer/hexagon-kernels/New-KernelAssembly.ps1 -Psc ./PSC.ps1 -FacultyDirectory ../faculties -OutputDirectory ../build
 #>
 param([Parameter(Mandatory)][string]$Psc, [Parameter(Mandatory)][string]$FacultyDirectory, [Parameter(Mandatory)][string]$OutputDirectory,
-    [string[]]$Parts = @('Kernels', 'Layouts', 'Norms', 'Rows', 'PlainRows', 'Folds', 'OneRow', 'Heads', 'Pairs', 'Unpack', 'Sums', 'Short', 'Halves', 'Loops', 'Tight', 'Taps', 'Pictures', 'Attend', 'Floats', 'Recurrence'))
+    [string[]]$Parts = @('Kernels', 'Layouts', 'Norms', 'Rows', 'PlainRows', 'Folds', 'OneRow', 'Heads', 'Pairs', 'Unpack', 'Sums', 'Short', 'Halves', 'Loops', 'Tight', 'Taps', 'Pictures', 'Attend', 'Floats', 'Recurrence', 'Recur', 'Strips'))
 & "$PSScriptRoot/New-TypedAssembly.ps1" -Psc $Psc -Name HexagonKernels -Source ($Parts | ForEach-Object { "$PSScriptRoot/$_.ps1" }) -Reference ('NativeEncoding', 'ElfEncoding', 'Hexagon', 'HexagonExecution' | ForEach-Object { Join-Path $FacultyDirectory "$_.dll" }) -OutputDirectory $OutputDirectory
