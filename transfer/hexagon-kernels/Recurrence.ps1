@@ -136,17 +136,15 @@ class RecurrenceKernels {
     # ---- R, three tiles of halves
     # r0 = Record's   r1 = R   r2 = Constants
     static [hashtable[]] Chain([string]$Name){
-        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',8,0,0);$k.I('addi',9,2,[RecurrenceKernels]::Ones+128);$k.I('addi',10,9,-4);$k.I('addi',11,1,0);$k.Imm(14,16);$k.R3('vxor',3,3,3);$k.Loop(0,14,'first')
-        $k.Load('load',3,8,0);$k.Load('load',4,8,4);$k.I('addi',8,8,8);$k.R2('vsplat',30,3);$k.R2('vsplat',31,4);[RecurrenceKernels]::Two($k,3,2,9,10);$k.Store('vstore',4,11,0);$k.I('addi',9,9,-8);$k.I('addi',10,10,-8);$k.I('addi',11,11,128);$k.Op('endloop0')
-        $k.I('addi',9,2,[RecurrenceKernels]::Ones+128);$k.I('addi',10,9,-4);$k.I('addi',12,11,2048);$k.Imm(14,16);$k.R3('vxor',7,7,7);$k.R3('vxor',5,5,5);$k.Loop(0,14,'others')
-        $k.Load('load',3,8,0);$k.Load('load',4,8,4);$k.I('addi',8,8,8);$k.R2('vsplat',30,3);$k.R2('vsplat',31,4);[RecurrenceKernels]::Two($k,7,6,9,10);$k.Store('vstore',4,12,0)
-        # the first 32 columns' rows go on, with no new one in them
-        $k.R3('vmpy-qf32',10,3,30);$k.R3('vmpy-qf32',11,10,31);$k.R3('vor',3,11,11);$k.R2('vconv-qf32-hf',12,10);$k.Store('vstore',12,11,0)
-        $k.I('addi',9,9,-8);$k.I('addi',10,10,-8);$k.I('addi',11,11,128);$k.I('addi',12,12,128);$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
-    }
-    # v{last} R of the row before, qf32, becomes the second of two new rows, v{at} the first; v4 both as halves. r{a}, r{b}: a 1 for each row's diagonal. v30, v31 their keeps. v8 and v9 are lost
-    hidden static [void] Two([StepList]$k,[int]$last,[int]$at,[int]$a,[int]$b){
-        $k.Load('vload-u',8,$a,0);$k.Load('vload-u',9,$b,0);$k.R3('vmpy-qf32',$at,$last,30);$k.R3('vadd-qf32-sf',$at,$at,8);$k.R3('vmpy-qf32',$last,$at,31);$k.R3('vadd-qf32-sf',$last,$last,9);$k.R2('vconv-qf32-hf',4,$at)
+        # the triangles of rows 0 to 31 and of rows 32 to 63 side by side: neither needs the other, and each step of one fills the wait behind the other's. v3 and v7 are R of the rows before, qf32
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',8,0,0);$k.I('addi',9,2,[RecurrenceKernels]::Ones+128);$k.I('addi',10,9,-4);$k.I('addi',11,1,0);$k.I('addi',12,1,4096);$k.Imm(14,16);$k.R3('vxor',3,3,3);$k.R3('vxor',7,7,7);$k.Loop(0,14,'both')
+        $k.Load('load',3,8,0);$k.Load('load',4,8,4);$k.Load('load',5,8,128);$k.Load('load',6,8,132);$k.I('addi',8,8,8);$k.R2('vsplat',30,3);$k.R2('vsplat',31,4);$k.R2('vsplat',28,5);$k.R2('vsplat',29,6);$k.Load('vload-u',8,9,0);$k.Load('vload-u',9,10,0)
+        # two new rows each, v2 and v3, v6 and v7: the row before times its keep, and a 1 on the diagonal; then both as halves
+        $k.R3('vmpy-qf32',2,3,30);$k.R3('vmpy-qf32',6,7,28);$k.R3('vadd-qf32-sf',2,2,8);$k.R3('vadd-qf32-sf',6,6,8);$k.R3('vmpy-qf32',3,2,31);$k.R3('vmpy-qf32',7,6,29);$k.R3('vadd-qf32-sf',3,3,9);$k.R3('vadd-qf32-sf',7,7,9)
+        $k.R2('vconv-qf32-hf',4,2);$k.R2('vconv-qf32-hf',5,6);$k.Store('vstore',4,11,0);$k.Store('vstore',5,12,0);$k.I('addi',9,9,-8);$k.I('addi',10,10,-8);$k.I('addi',11,11,128);$k.I('addi',12,12,128);$k.Op('endloop0')
+        # the first 32 columns' rows go on through rows 32 to 63, with no new one in them
+        $k.I('addi',8,0,128);$k.I('addi',11,1,2048);$k.R3('vor',11,3,3);$k.Imm(14,16);$k.Loop(0,14,'others')
+        $k.Load('load',3,8,0);$k.Load('load',4,8,4);$k.I('addi',8,8,8);$k.R2('vsplat',30,3);$k.R2('vsplat',31,4);$k.R3('vmpy-qf32',10,11,30);$k.R3('vmpy-qf32',11,10,31);$k.R2('vconv-qf32-hf',12,10);$k.Store('vstore',12,11,0);$k.I('addi',11,11,128);$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
     }
     # ---- what the reads and the solve take of K K' and Q K', three tiles each
     # r0 = K K'   r1 = Q K'   r2 = R   r3 = R o Q K', three tiles   r5 = Record's 1,152
@@ -171,9 +169,12 @@ class RecurrenceKernels {
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Imm(3,15);$k.Imm(4,0x7FFF7FFF);$k.R2('vsplat',30,4);$k.Imm(4,0x7FFF);$k.R2('vsplat',29,4);$k.R3('vxor',31,31,31)
         # r8 the two rows' -C, r16 where their own columns stand in it, r17 and r19 where the next go, r18 masks, r20 pairs of rows above
         $k.I('addi',8,0,0);$k.I('addi',16,0,0);$k.I('addi',17,1,0);$k.I('addi',19,1,4096);$k.I('addi',18,2,0);$k.Imm(20,0);$k.Imm(21,16);$k.Label('rows')
-        for([int]$v=0;$v -lt 4;$v++){$k.R3('vxor',$v,$v,$v)};$k.Imm(14,0);$k.R3('eq',0,20,14);$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_none"});$k.I('addi',14,20,0);$k.I('addi',9,1,0);$k.I('addi',10,1,4096);$k.I('addi',11,8,0);$k.Loop(0,14,'above')
-        $k.Load('vload',4,9,0);$k.Load('load',5,11,0);$k.Load('vload',5,10,0);$k.Load('load',6,11,64);$k.Load('load',7,11,128);$k.Load('load',12,11,192);$k.I('addi',9,9,128);$k.I('addi',10,10,128);$k.I('addi',11,11,4)
-        $k.R3('vdmpy-acc-w-h-r-sat',0,4,5);$k.R3('vdmpy-acc-w-h-r-sat',1,4,6);$k.R3('vdmpy-acc-w-h-r-sat',2,5,7);$k.R3('vdmpy-acc-w-h-r-sat',3,5,12);$k.Op('endloop0')
+        for([int]$v=0;$v -lt 4;$v++){$k.R3('vxor',$v,$v,$v)};$k.Imm(14,0);$k.R3('eq',0,20,14);$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_none"});$k.I('addi',14,20,0);$k.I('addi',9,1,0);$k.I('addi',10,1,4096);$k.I('addi',11,8,0)
+        # a turn multiplies by what the turn before it has loaded and loads the next one's, so its steps fill three packets; the last turn's loads are not used
+        $k.Steps.Add(@{Op='vload-post';d=4;s=9;i=1});$k.Load('load',5,11,0);$k.Steps.Add(@{Op='vload-post';d=5;s=10;i=1});$k.Load('load',6,11,64);$k.Load('load',7,11,128);$k.Load('load',12,11,192);$k.I('addi',11,11,4);$k.Loop(0,14,'above')
+        [int]$from=$k.Steps.Count;$k.R3('vdmpy-acc-w-h-r-sat',0,4,5);$k.R3('vdmpy-acc-w-h-r-sat',1,4,6);$k.Steps.Add(@{Op='vload-post';d=4;s=9;i=1});$k.Load('load',5,11,0)
+        $k.R3('vdmpy-acc-w-h-r-sat',2,5,7);$k.R3('vdmpy-acc-w-h-r-sat',3,5,12);$k.Steps.Add(@{Op='vload-post';d=5;s=10;i=1});$k.Load('load',6,11,64)
+        $k.I('addi',11,11,4);$k.Load('load',7,11,128);$k.Load('load',12,11,192);foreach($n in [int[]](0,1,2,4,5,6,8,9)){$k.Steps.get_Item($from+$n).Pack=1};$k.Op('endloop0')
         $k.Label('none');$k.Load('load',6,16,64);$k.Load('load',7,16,192);$k.Load('vload',6,18,0);$k.R3('vand',7,6,29);$k.R3('vand',6,6,30)
         foreach($n in [int[]](0,1)){$k.Look('vasr-h-ww-rnd-sat',(8+$n),31,(2*$n),3)};foreach($n in [int[]](0,1)){$k.R3('vor',(8+$n),(8+$n),7)};foreach($n in [int[]](0,1)){$k.R3('vdmpy-acc-w-h-r-sat',(2*$n+1),(8+$n),(6+$n))}
         foreach($n in [int[]](0,1)){$k.Look('vasr-h-ww-rnd-sat',(10+$n),(2*$n+1),(2*$n),3)};foreach($n in [int[]](0,1)){$k.R3('vor',(10+$n),(10+$n),6)};$k.Store('vstore',10,17,0);$k.Store('vstore',11,19,0)
