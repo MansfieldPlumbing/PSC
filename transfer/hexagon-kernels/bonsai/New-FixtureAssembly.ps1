@@ -23,6 +23,7 @@ $sources = @(
     "$kernels/StepProgram.ps1"
     "$PSScriptRoot/AttentionCall.Program.ps1"
     "$PSScriptRoot/EndCall.Program.ps1"
+    "$PSScriptRoot/TokenCall.Program.ps1"
     "$kernels/LineProgram.ps1"
     "$PSScriptRoot/FeedCall.ps1"
     "$PSScriptRoot/FeedLine.Program.ps1"
@@ -36,6 +37,7 @@ $sources = @(
     "$PSScriptRoot/Fixtures.ps1"
     "$PSScriptRoot/Ends.Arithmetic.ps1"
     "$PSScriptRoot/Ends.Fixtures.ps1"
+    "$PSScriptRoot/Tokens.Fixtures.ps1"
 )
 $made = & "$kernels/New-TypedAssembly.ps1" -Psc $Psc -Name BonsaiFixtures -Source $sources -Reference ($known + $parts) -OutputDirectory $OutputDirectory
 foreach ($one in $known + $parts + $made) { [void][Reflection.Assembly]::LoadFrom($one) }; $made

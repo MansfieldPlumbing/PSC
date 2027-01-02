@@ -22,6 +22,7 @@ $sources = @(
     "$kernels/StepProgram.ps1"
     "$PSScriptRoot/AttentionCall.Program.ps1"
     "$PSScriptRoot/EndCall.Program.ps1"
+    "$PSScriptRoot/TokenCall.Program.ps1"
     "$kernels/LineProgram.ps1"
     "$PSScriptRoot/FeedCall.ps1"
     "$PSScriptRoot/FeedLine.Program.ps1"
