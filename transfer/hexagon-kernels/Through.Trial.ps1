@@ -100,7 +100,7 @@ class ThroughTrial {
                 for([int]$i=0;$i -lt $room.Length;$i++){[int]$at=$i-128-128*$t;[bool]$mine=$at -ge 0 -and $at -lt 262144 -and ($at -band 4095) -lt 128;if(!$mine -and $out[$i] -ne 0xA5){$stray++}}
                 for([int]$r=0;$r -lt 64;$r++){for([int]$o=0;$o -lt 32;$o++){[double]$x=$this.Exact($from+$r,32*$t+$o);[double]$d=$x-[BitConverter]::ToInt32($out,128+128*$t+4096*$r+4*$o);$signal+=$x*$x;$noise+=$d*$d}}
                 # the same steps in their packets, whole numbers in the floats' places: for the count, and against the same steps one behind the other
-                [KernelRun]$like=$this.Kernel([FloatStand]::Like($steps),0,$all,$of,$by);$packets+=$like.Packets;[KernelRun]$loose=$this.Kernel([KernelRun]::Apart([FloatStand]::Like($steps)),0,$all,$of,$by);if(!$like.Data[3].AsSpan().SequenceEqual($loose.Data[3])){$apart++}
+                [KernelRun]$like=$this.Kernel([FloatStand]::Like($steps),0,$all,$of,$by);$packets+=$like.Packets;[KernelRun]$loose=$this.Kernel([KernelRun]::Apart([FloatStand]::Like($steps)),0,$all,$of,$by);if([Convert]::ToHexString($like.Data[3]) -cne [Convert]::ToHexString($loose.Data[3])){$apart++}
                 # today's way: the tile's rows to memory
                 [KernelRun]$tile=$this.Kernel([TapKernels]::Tile('k',$false,$true,512),0,[byte[][]]@($planes_,$this.Given($t),$old,[byte[]]::new(512*$n),[byte[]]::new(384)),[int[]]@(0,1,2,3,4,-1,-1),[long[]]@(0,0,0,0,0,($n -shr 6),(32*$n)))
                 if($from -eq 0){$was+=$tile.Packets};for([int]$r=0;$r -lt 64;$r++){[Buffer]::BlockCopy($tile.Data[3],512*($from+$r),$sides,512*$r+128*$t,128)}
