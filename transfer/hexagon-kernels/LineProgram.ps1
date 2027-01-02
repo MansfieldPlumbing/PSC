@@ -20,6 +20,21 @@ class LineProgram : StepProgram {
         $this.Open('bump', 'Plain'); $this.Label('bump_again'); $this.K.Steps.Add(@{ Op = 'load-locked'; d = 1; s = 0 }); $this.Mov(1, 1, 1); $this.K.Steps.Add(@{ Op = 'store-locked'; d = 0; s = 0; t = 1 }); $this.K.Steps.Add(@{ Op = 'jump-p'; u = 0; Label = 'call_bumped' }); $this.Goto('bump_again'); $this.Label('bumped'); $this.K.Op('return'); $this.Close()
         $this.Open('claim', 'Plain'); $this.K.Steps.Add(@{ Op = 'load-locked'; d = 1; s = 0 }); $this.K.R3('eq', 0, 1, 2); $this.K.Steps.Add(@{ Op = 'jump-p'; u = 0; Label = 'call_free' }); $this.Imm(1, 0); $this.K.Op('return')
             $this.Label('free'); $this.Mov(3, 2, 1); $this.Imm(1, 1); $this.K.Steps.Add(@{ Op = 'store-locked'; d = 0; s = 0; t = 3 }); $this.K.Steps.Add(@{ Op = 'jump-p'; u = 0; Label = 'call_claimed' }); $this.Imm(1, 0); $this.Label('claimed'); $this.K.Op('return'); $this.Close() }
+    # 128 rows of x between main memory, where a strip has 256 rows, and $fast in fast memory, where it has these 128: 80 copies of 32,768 bytes, whose descriptors stand from $at of the record on, 128 bytes each. r20 the first of the rows in main memory.
+    # A word of each strip is read first, so that its page is known before the engine, which has no thread to find it for it, gets there. Loses r3 to r8, r10, r11, r14 and r15
+    static [int] $StripRows = 256
+    [void] SendStrips([string]$name, [long]$fast, [long]$at, [bool]$back) {
+        $this.Mov(7, 20); $this.Put(8, 18, $fast); $this.Put(1, 23, $at); $this.Imm(6, 80); $this.Label($name); $this.Get(5, 7, 0); if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'dcinva'; s = 7 }) }
+        $this.Mov(10, ($back ? 8 : 7)); $this.Mov(11, ($back ? 7 : 8)); $this.Imm(3, 32768); $this.Call('send'); $this.Put(7, 7, 256 * [LineProgram]::StripRows); $this.Put(8, 8, 32768); $this.Mov(1, 1, 128); $this.Mov(6, 6, -1); $this.IfMoreThan(6, 0, $name)
+    }
+    # codes_5120 for rows in strips (Strips.ps1): each row comes into one piece first, at Own.Row. It needs the part strip_row; $shorts as AddCodesParts has it
+    [void] AddStripCodes([long]$shorts) {
+        $this.Open('codes_strips', 'Plain'); $this.K.Enter(); $this.Mov(24, 0); $this.Mov(25, 1); $this.Mov(26, 2); $this.Mov(27, 3); $this.Mov(17, 4); $this.Put(2, 19, [int]$this.Room.Times); $this.K.Float(1, 1e-6); $this.Keep(1, 2, 4); $this.Keep(5, 2, 8); $this.Keep(6, 2, 12); $this.Imm(1, 0); $this.Keep(1, 2, 16); $this.Keep(1, 2, 20); $this.Imm(16, 0)
+            $this.Label('strips_row'); $this.Mov(0, 24); $this.Near(1, [int]$this.Own.Row); $this.Imm(2, 80); $this.Call('strip_row')
+            $this.Get(1, 17, 0); $this.Put(2, 19, [int]$this.Room.Times); $this.Keep(1, 2, 0); $this.Near(0, [int]$this.Own.Row); $this.Mov(1, 25); $this.Near(3, [int]$this.Own.Turned); $this.And(4, 16, 3); $this.Times(4, 4, 5120); $this.Near(6, [int]$this.Own.Codes); $this.Sum(4, 4, 6); $this.Put(5, 18, $shorts); $this.Mov(6, 27); $this.Call('row_norm')
+            $this.And(1, 16, 3); $this.IfIs(1, 3, 'strips_tile'); $this.Goto('strips_on'); $this.Label('strips_tile'); $this.Near(0, [int]$this.Own.Codes); $this.Mov(1, 26); $this.Imm(2, 40); $this.Imm(3, 5120); $this.Call('tile_codes'); $this.Mov(26, 26, 128)
+            $this.Label('strips_on'); $this.Mov(24, 24, 256); $this.Mov(17, 17, 4); $this.Mov(27, 27, 4); $this.Mov(16, 16, 1); $this.IfMoreThan(16, 15, 'strips_done'); $this.Goto('strips_row'); $this.Label('strips_done'); $this.K.Leave(); $this.Close()
+    }
     [void] AddCodesParts([long]$shorts) { $this.AddCodesParts($shorts, $true) }
     [void] AddCodesParts([long]$shorts, [bool]$halves) { # 16 rows of x to the matrix unit's codes, each 128 in the order of ShortKernels::Column, as gate's and up's weights have them. r0 the first of them, int32   r1 gains   r2 where its rows stand in the first tile   r3 steps
         # r4 what 1 is worth in each row   r5 the gains' top   r6 their mean size. A row's guess of its shifts starts from the row before.

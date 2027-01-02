@@ -66,7 +66,8 @@ class StepProgram {
     [void] Closing() { $this.Clock(); $this.Get(13, 23, 500); $this.K.R3('sub', 12, 12, 13); $this.Keep(12, 23, [int]$this.Words.Ticks + 36) }
     # where a label stands, for QuRT; filled in when the library is laid out
     [void] Far([int]$d, [string]$to) { $this.Wired.Add(@{ At = $this.K.Steps.Count; To = "call_$to" }); $this.K.Steps.Add(@{ Op = 'add-pc'; d = $d; i = 0 }); $this.K.Steps.Add(@{ Op = 'lo'; x = 15; i = 0 }); $this.K.Steps.Add(@{ Op = 'hi'; x = 15; i = 0 }); $this.Sum($d, $d, 15) }
-    [void] Lock([bool]$take) { if (!$this.Emulate) { $this.Imm(0, $take ? 1 : 3); $this.Imm(5, 0); $this.System(0x55) } }
+    # What the trap gives back stands in r0 and r1 at least, so nothing that a call may lose can be kept over it: QEMU, which has no such trap, finds useless values there
+    [void] Lock([bool]$take) { if ($this.Emulate) { for ([int]$r = 0; $r -lt 16; $r++) { $this.Imm($r, 0x7E570000L + $r) }; return }; $this.Imm(0, $take ? 1 : 3); $this.Imm(5, 0); $this.System(0x55) }
     [void] Send([int]$descriptor, [int]$bytes) { $this.Imm(3, $bytes); $this.Put(1, 23, [int]$this.Words.Descriptors + $this.Apart * $descriptor); $this.Call('send') }
     # a descriptor's done bit in r{d}; the line is thrown out of the cache first, because the engine writes past it
     [void] Done([int]$d, [int]$a) { if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'dmpoll'; d = 0 }); $this.K.Steps.Add(@{ Op = 'dcinva'; s = $a }); $this.K.Op('syncht') }; $this.Get($d, $a, 4); $this.K.I('lsr-i', $d, $d, 31) }
