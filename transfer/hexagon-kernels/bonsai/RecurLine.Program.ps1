@@ -50,12 +50,10 @@ class RecurCall {
 # out. Stepped, for the simulator: the unit's thread runs the recurrence's jobs by the phone's own steps, and a routine that takes what those left in the registers stands in place of each of the unit's words.
 class RecurLineProgram : LineProgram {
     [int]$Places; [int]$Bytes; [int]$Ring; [int]$Slots; [bool]$Recurrence; [bool]$Stepped; [hashtable]$Fast; [hashtable]$Counters; [hashtable]$Chain; [int]$Tiles_; [int]$Fours; [int]$Rooms; [int]$Share; [int]$Units; [long]$ValuesAt; [long]$HalfAt; [int[]]$Stands
-    # For a call that goes on with the heads (RecurrentLayer.Program.ps1): the copies read memory past the cache, where a hand's rows may still be, so each hand writes its own lines of this many bytes back. 0: the heads leave the call, and the call's end does it
-    [int]$Clean
     # What the processor itself reads number by number stands in ordinary memory, where it has a cache, and not in fast memory: -C, a head's own numbers, the rows' factors, and all keeps and rates. 16,384 bytes a hand, and then 65,536 for the last
     [bool]$Cached; [long]$CachedAt
-    # For the simulator, which has no cache: in place of that the hands copy the same lines so many bytes on, and the next stage reads there. A line that was forgotten is missing in its numbers
-    [long]$Shadow
+    # For a call that goes on with them in fast memory: as halves, 1,024 columns of 64 rows after another, two rows a vector, behind the hands' rooms. Left in ordinary memory for a copy to fetch, they would have to be written back first: copies read past the cache
+    [bool]$Stays
     RecurLineProgram([int]$Groups, [int]$Places, [int]$Bytes, [int]$Ring, [int]$Slots, [long]$VtcmBytes, [bool]$Recurrence, [bool]$Emulate, [bool]$Stall, [bool]$Late, [bool]$Stepped) : base($Emulate, $Stall, $Late, $false, $false) {
         $this.Groups = $Groups; $this.Places = $Places; $this.Bytes = $Bytes; $this.Ring = $Ring; $this.Slots = $Slots; $this.Recurrence = $Recurrence; $this.Stepped = $Stepped
         $this.Fast = [TablesCall]::Map($Groups, $Places, $Bytes, $Ring, $Slots); if ($Recurrence) { [TablesCall]::Align($this.Fast, $Groups) }; if ([int]$this.Fast.End -gt $VtcmBytes) { throw "$Groups times 64 rows, $Places places, $Bytes tiles, $Ring pairs and $Slots blocks take $([int]$this.Fast.End) bytes of fast memory." }
@@ -86,6 +84,11 @@ class RecurLineProgram : LineProgram {
     # one piece of a tile's inputs, $pairs of sets; then the three planes of its sums out, each with its output table
     [void] TileAdds([int]$count, [string]$name) { $this.K.Loop(0, $count, $name); for ([int]$b = 0; $b -le 7; $b++) { $this.With(10, 2048); $this.With(12, 1024); $this.K.Steps.Add(@{ Op = 'mxmpy-w4a8-cm'; s = 10; t = 11; u = 12; v = 13 }); $this.Multiplies += 1 }; $this.K.Op('endloop0') }
     [void] TileRead() { foreach ($table in [int[]]@(15, 8, 7)) { $this.With(9, $table -eq 7 ? 2048 : 2048 * $this.Groups); $this.K.Steps.Add(@{ Op = ($table -eq 7 ? 'mxmem-after-ub' : 'mxmem-after-retain-ub'); s = 9; t = 28 }); $this.K.Steps.Add(@{ Op = 'bias-mxmem2'; s = $table }) } }
+    [void] Stay([long]$VtcmBytes) {
+        $this.Stays = $true; [hashtable]$m = $this.Fast; $m.Heads = [int]$m.X + 4 * [RecurCall]::RoomBytes; $m.Work = [Math]::Max([int]$m.Heads + $this.Groups * [RecurCall]::TableBytes / 2, [int]$m.X + $this.Groups * [TablesCall]::XBytes); $m.End = [int]$m.Work + 4 * [int]$m.WorkBytes
+        for ([int]$w = 0; $w -lt 4; $w++) { $this.Matrix("The recurrence's closer room $w", [int]$m.X + $w * [RecurCall]::RoomBytes, 2048, 152, 4096) }
+        if ([int]$m.End -gt $VtcmBytes) { throw "With the heads' numbers it takes $([int]$m.End) bytes of fast memory." }
+    }
     hidden [void] Thread() {
         # ======== the first thread. r18 fast memory, r20 input, r21 what was given, r23 record, r26 the counters
         $this.K.Steps.Add(@{ Op = 'label'; Name = 'connected_job' }); $this.K.Enter(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 0); $this.Put(26, 23, $this.Share)
@@ -238,7 +241,7 @@ class RecurLineProgram : LineProgram {
             $this.Label('row_on'); $this.Put(24, 24, 20480); $this.Mov(17, 17, 4); $this.Mov(27, 27, 4); $this.Mov(16, 16, 1); $this.IfMoreThan(16, 15, 'rows_done'); $this.Goto('row'); $this.Label('rows_done'); $this.K.Leave(); $this.Close()
     }
     # r{d} = this hand's or hand r{of}'s room
-    [void] HandRoom([int]$d, [int]$of) { $this.Times($d, $of, 327680 * $this.Groups); $this.Put(15, 18, [int]$this.Fast.X); $this.Sum($d, $d, 15) }
+    [void] HandRoom([int]$d, [int]$of) { $this.Times($d, $of, $this.Stays ? [RecurCall]::RoomBytes : 327680 * $this.Groups); $this.Put(15, 18, [int]$this.Fast.X); $this.Sum($d, $d, 15) }
     [void] Sizes() { $this.Sizes(8192) }
     [void] Sizes([int]$down) { $this.Imm(4, 2048); $this.Imm(5, $down) }
     # r{d} = where this head's 64 rows of the block's eighth stand; r17 the block's rows, r25 the 64 rows
@@ -284,16 +287,12 @@ class RecurLineProgram : LineProgram {
             $this.InRoom(2, [RecurCall]::Record + 896 + 124); $this.Get(1, 2, 0); $this.Right(1, 1, 16); $this.Times(1, 1, 65537); $this.Put(0, 24, [RecurCall]::Fade); $this.Put(2, 21, [TablesCall]::Recur); $this.Call('rc_diagonal'); $this.Ask($false)
             $this.Put(0, 24, [RecurCall]::Reads); $this.InRoom(1, [RecurCall]::Sums); $this.Sizes(); $this.Call('rc_squares'); $this.InRoom(0, [RecurCall]::Sums); $this.InRoom(1, [RecurCall]::Roots); $this.K.Float(2, 1.0 / 128); $this.K.Float(3, 65536 * 1.28e-4); $this.K.Float(4, 4096); $this.Call('rc_roots')
             # to where the next matrix wants it: 1,024 columns of all rows after another
-            $this.WhichHead(8); $this.Right(9, 8, 3); $this.Times(9, 9, $this.Groups); $this.Sum(9, 9, 25); $this.Times(9, 9, [RecurCall]::HeadBytes); $this.And(2, 8, 7); $this.Left(2, 2, 9); $this.Sum(2, 2, 9); $this.Put(9, 23, $this.ValuesAt); $this.Sum(2, 2, 9)
-            $this.Left(7, 8, 9); $this.Sum(7, 7, 21); $this.Put(7, 7, [TablesCall]::Recur + [RecurCall]::Gains); $this.BlockRows(1, 5); $this.Times(8, 16, 32768 * $this.Groups); $this.Sum(1, 1, 8); $this.Put(0, 24, [RecurCall]::Reads); $this.Imm(3, 4096); $this.Sizes(); $this.InRoom(6, [RecurCall]::Roots); $this.Call('rc_finish')
-            if ($this.Clean -and (!$this.Emulate -or $this.Shadow)) {
-                $this.WhichHead(8); $this.Right(9, 8, 3); $this.Times(9, 9, $this.Groups); $this.Sum(9, 9, 25); $this.Times(9, 9, [RecurCall]::HeadBytes); $this.And(2, 8, 7); $this.Left(2, 2, 9); $this.Sum(2, 2, 9); $this.Put(9, 23, $this.ValuesAt); $this.Sum(2, 2, 9); $this.Imm(3, 64); $this.K.Loop(0, 3, 'rc_clean')
-                if ($this.Shadow) { $this.Put(3, 2, $this.Shadow); for ([int]$n = 0; $n -lt 4; $n++) { $this.K.Load('vload', 0, 2, 128 * $n); $this.K.Store('vstore', 0, 3, 128 * $n) }; $this.Mov(2, 2, 512) }
-                else { for ([int]$n = 0; $n -lt 512; $n += $this.Clean) { $this.K.Steps.Add(@{ Op = 'dccleana'; s = 2 }); $this.Mov(2, 2, $this.Clean) } }; $this.Mov(2, 2, 4096 - 512); $this.K.Op('endloop0')
-            }
+            if ($this.Stays) { $this.WhichHead(8); $this.Right(9, 8, 3); $this.Times(9, 9, $this.Groups); $this.Sum(9, 9, 25); $this.Left(9, 9, 17); $this.And(2, 8, 7); $this.Left(2, 2, 9); $this.Sum(2, 2, 9); $this.Put(9, 18, [int]$this.Fast.Heads); $this.Sum(2, 2, 9) }
+            else { $this.WhichHead(8); $this.Right(9, 8, 3); $this.Times(9, 9, $this.Groups); $this.Sum(9, 9, 25); $this.Times(9, 9, [RecurCall]::HeadBytes); $this.And(2, 8, 7); $this.Left(2, 2, 9); $this.Sum(2, 2, 9); $this.Put(9, 23, $this.ValuesAt); $this.Sum(2, 2, 9) }
+            $this.Left(7, 8, 9); $this.Sum(7, 7, 21); $this.Put(7, 7, [TablesCall]::Recur + [RecurCall]::Gains); $this.BlockRows(1, 5); $this.Times(8, 16, 32768 * $this.Groups); $this.Sum(1, 1, 8); $this.Put(0, 24, [RecurCall]::Reads); $this.Imm(3, 4096); $this.Sizes(); $this.InRoom(6, [RecurCall]::Roots); $this.Call($this.Stays ? 'rc_stay' : 'rc_finish')
             $this.Mov(16, 16, 1); $this.IfMoreThan(16, 2, 'rc_heads'); $this.Goto('rc_value'); $this.Label('rc_heads'); $this.Mov(25, 25, 1); $this.IfMoreThan(25, $this.Groups - 1, 'rc_all'); $this.Goto('rc_rows'); $this.Label('rc_all')
             $this.Times(0, 27, 3 * [RecurCall]::Table); $this.Put(2, 23, $this.ValuesAt + 6 * $this.Groups * [RecurCall]::HeadBytes); $this.Sum(0, 0, 2); $this.Put(1, 24, $tables_); $this.Imm(2, 3 * [RecurCall]::Table / 128); $this.Call('rc_copy'); $this.Tell(); $this.Bump([int]$this.Counters.Ended); $this.Label('rc_out'); $this.K.Leave(); $this.Close()
-        $this.Kernel('rc_fades', 'Lanes', [RecurrenceKernels]::Fades('rc_fades')); $this.Kernel('rc_halves', 'Lanes', [RecurrenceKernels]::Halves('rc_halves')); $this.Kernel('rc_squares', 'Lanes', [RecurrenceKernels]::Squares('rc_squares')); $this.Kernel('rc_roots', 'Lanes', [RecurrenceKernels]::Roots('rc_roots')); $this.Kernel('rc_scale', 'Lanes', [RecurrenceKernels]::Scale('rc_scale')); $this.Kernel('rc_turn', 'Lanes', [RecurrenceKernels]::Turn('rc_turn')); $this.Kernel('rc_record', 'Lanes', [RecurrenceKernels]::Record('rc_record')); $this.Kernel('rc_chain', 'Lanes', [RecurrenceKernels]::Chain('rc_chain')); $this.Kernel('rc_mix', 'Lanes', [RecurrenceKernels]::Mix('rc_mix')); $this.Kernel('rc_solve', 'Lanes', [RecurrenceKernels]::Solve('rc_solve')); $this.Kernel('rc_weigh', 'Lanes', [RecurrenceKernels]::Weigh('rc_weigh')); $this.Kernel('rc_last', 'Lanes', [RecurrenceKernels]::Last('rc_last')); $this.Kernel('rc_diagonal', 'Lanes', [RecurrenceKernels]::Diagonal('rc_diagonal')); $this.Kernel('rc_finish', 'Lanes', [RecurrenceKernels]::Finish('rc_finish'));
+        $this.Kernel('rc_fades', 'Lanes', [RecurrenceKernels]::Fades('rc_fades')); $this.Kernel('rc_halves', 'Lanes', [RecurrenceKernels]::Halves('rc_halves')); $this.Kernel('rc_squares', 'Lanes', [RecurrenceKernels]::Squares('rc_squares')); $this.Kernel('rc_roots', 'Lanes', [RecurrenceKernels]::Roots('rc_roots')); $this.Kernel('rc_scale', 'Lanes', [RecurrenceKernels]::Scale('rc_scale')); $this.Kernel('rc_turn', 'Lanes', [RecurrenceKernels]::Turn('rc_turn')); $this.Kernel('rc_record', 'Lanes', [RecurrenceKernels]::Record('rc_record')); $this.Kernel('rc_chain', 'Lanes', [RecurrenceKernels]::Chain('rc_chain')); $this.Kernel('rc_mix', 'Lanes', [RecurrenceKernels]::Mix('rc_mix')); $this.Kernel('rc_solve', 'Lanes', [RecurrenceKernels]::Solve('rc_solve')); $this.Kernel('rc_weigh', 'Lanes', [RecurrenceKernels]::Weigh('rc_weigh')); $this.Kernel('rc_last', 'Lanes', [RecurrenceKernels]::Last('rc_last')); $this.Kernel('rc_diagonal', 'Lanes', [RecurrenceKernels]::Diagonal('rc_diagonal')); if ($this.Stays) { $this.Kernel('rc_stay', 'Lanes', [RecurrenceKernels]::FinishHalves('rc_stay')) } else { $this.Kernel('rc_finish', 'Lanes', [RecurrenceKernels]::Finish('rc_finish')) };
     }
     # ---- the matrix unit's side: what the hands have asked for, the first thread's, between two ternary tiles. r17 a hand, r24 its room, r25 the table
     # a tile's place in a triangle, in a matrix of 64 by 128, in one of 128 by 64

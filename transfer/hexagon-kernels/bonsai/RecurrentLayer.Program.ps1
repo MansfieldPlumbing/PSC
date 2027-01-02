@@ -1,5 +1,5 @@
 # A whole recurrent layer of Bonsai 2.5 27B in one call, or its attention half: the tables and the recurrence (RecurLine.Program.ps1), out_proj on what they left (OutLine.Program.ps1), and the feed-forward half behind it
-# (FeedLine.Program.ps1). One after the other, each with its own threads and its own map of fast memory; x1 stays there between the last two. Running them into each other is not done.
+# (FeedLine.Program.ps1). One after the other, each with its own threads and its own map of fast memory; the heads' numbers stay there for out_proj, and x1 for the feed-forward half. Running them into each other is not done.
 # PSC compiles it behind those files and ../JoinedProgram.ps1 (README.md).
 #
 # Buffers: 1: as the recurrence's: x, its words, the filter's three rows, the 48 tables. 2, from 4,096: the recurrence's record, from Given() out_proj's, and from GivenFeed() the arena of the feed-forward half. 4: the recurrence's output (its
@@ -10,22 +10,21 @@ class RecurrentLayer {
     static [int] GivenFeed() { return ([RecurrentLayer]::Given() + [OutCall]::Given() + 4095) -band -4096 }
     static [int] Second([int]$groups, [bool]$emulate) { return ([TablesCall]::Output() + [RecurCall]::TableBytes * ($groups + 1) + 32768 + [RecurCall]::CachedBytes + 4095) -band -4096 }
     static [int] Third([int]$groups, [bool]$emulate) { return ([RecurrentLayer]::Second($groups, $emulate) + [OutCall]::Output($groups) + ($emulate ? 65536 : 0) + 4095) -band -4096 }
+    # x1's place in fast memory: right behind what the feed-forward half keeps below it
+    static [int] XAt([int]$groups) { [hashtable]$m = [LineCall]::MapAround($groups, 4, 8, 4, 4194304); return ([int]$m.Into + 4 * $groups * 24576 + 4095) -band -4096 }
     static [int] InputBytes([int]$groups) { return $groups * [TablesCall]::XBytes + 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes }
 }
 class RecurrentLayerProgram : JoinedProgram {
-    [int]$Groups; [bool]$Whole; [bool]$Stepped; [long]$VtcmBytes; [long]$Written; [long]$Used; [int]$Clean = 32; [bool]$Cached
+    [int]$Groups; [bool]$Whole; [bool]$Stepped; [long]$VtcmBytes; [long]$Written; [long]$Used; [bool]$Cached
     # $Whole: with the feed-forward half; $Deep is that half's (two tiles at once)
     RecurrentLayerProgram([int]$Groups, [bool]$Whole, [bool]$Deep, [long]$VtcmBytes, [bool]$Emulate, [bool]$Stepped) : base($Emulate) { $this.Groups = $Groups; $this.Whole = $Whole; $this.Stepped = $Stepped; $this.Apart = $Deep ? 1 : 0; $this.VtcmBytes = $VtcmBytes }
     [long] OutputBytes() { return $this.Written }
     [void] Build() {
         [int]$second = [RecurrentLayer]::Second($this.Groups, $this.Emulate); [int]$third = [RecurrentLayer]::Third($this.Groups, $this.Emulate)
-        # the simulator's copies of the heads' numbers that the hands write back: behind everything
-        [long]$end = ($third + [LineCall]::Output($this.Groups) + 65536 + 4095) -band -4096; [long]$shadow = $this.Emulate ? $end - [TablesCall]::Output() : 0
-        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Clean = $this.Clean; $a.Shadow = $shadow; $a.Cached = $this.Cached; $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
-        [OutLineProgram]$b = [OutLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, [TablesCall]::Output() + $shadow - $second, $this.Emulate, $false, $false); $b.Onward = $this.Whole; if ($this.Whole -and $this.Groups -eq 2) { $b.Split(2, $this.VtcmBytes) }; $b.Build(); $this.Written = $second + $b.OutputBytes(); if ($this.Whole -and $this.Written -gt $third) { throw "out_proj writes up to $($this.Written), and the feed-forward half begins at $third." }
+        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Cached = $this.Cached; $a.Stay($this.VtcmBytes); $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
+        [OutLineProgram]$b = [OutLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, [TablesCall]::Output() - $second, $this.Emulate, $false, $false); $b.Onward = $this.Whole; $b.Inside([long]$a.Fast.Heads, [RecurrentLayer]::XAt($this.Groups), $this.VtcmBytes); $b.Build(); $this.Written = $second + $b.OutputBytes(); if ($this.Whole -and $this.Written -gt $third) { throw "out_proj writes up to $($this.Written), and the feed-forward half begins at $third." }
         $this.Used = [Math]::Max([long]$a.Fast.End, [long]$b.Fast.End); $this.Take($a, 't_'); $this.Take($b, 'o_')
-        if ($this.Whole) { [FeedLineProgram]$c = [FeedLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, $this.Emulate, $false, $false, $false, $this.Apart -eq 1); $c.Inside([long]$b.Fast.X, $this.VtcmBytes); $c.Build(); $this.Used = [Math]::Max($this.Used, [long]$c.Fast.End); $this.Written = $third + [LineCall]::Output($this.Groups); $this.Take($c, 'f_') }
-        if ($this.Emulate) { $this.Written = $end + $this.Groups * [OutCall]::EBytes + 4096 }
+        if ($this.Whole) { [FeedLineProgram]$c = [FeedLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, $this.Emulate, $false, $false, $false, $this.Apart -eq 1); $c.Inside([long]$b.Fast.X, $this.VtcmBytes); $c.Build(); $this.Used = [Math]::Max($this.Used, [long]$c.Fast.End); $this.Written = $third + [LineCall]::Output($this.Groups) + ($this.Emulate ? 65536 : 0); $this.Take($c, 'f_') }
         # the call itself. r20 the input, r21 what is given, r23 the output
         $this.Begin(); $this.Run('t_'); $this.After(0, 1); $this.IfIs(1, 1, 'second'); $this.K.Leave()
         $this.Label('second'); $this.Put(21, 21, [RecurrentLayer]::Given()); $this.Put(23, 23, $second); $this.Run('o_'); $this.After($second, 2)

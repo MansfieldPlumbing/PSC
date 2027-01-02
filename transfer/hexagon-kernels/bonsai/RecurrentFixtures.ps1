@@ -80,7 +80,7 @@ class RecurrentCheck {
     [void] Near() {
         [int]$g = $this.Groups; if ($this.Part -ceq 'tables') { throw 'The tables alone have digests only.' }; [int]$at = [RecurrentFixture]::From($this.Part, $g, $true); if ($this.Part -ceq 'out') { $at = 8192 }; [int]$rows = 64 * $g
         if ($this.Part -cne 'out') {
-            [double[]]$heads = [RecurrentPlain]::Heads($this.All, [TablesCall]::Output(), $rows, $this.Turn); [double[]]$want = [double[]]::new($heads.Length); for ([int]$n = 0; $n -lt $g; $n++) { [RecurrentFixture]::Block($this.Values, $this.Number, $n + $this.First, 'e').CopyTo($want, 393216 * $n) }; $this.Judge('the heads', $heads, $want, 0.01)
+            if ($this.Part -ceq 'recur') { [double[]]$heads = [RecurrentPlain]::Heads($this.All, [TablesCall]::Output(), $rows, $this.Turn); [double[]]$want = [double[]]::new($heads.Length); for ([int]$n = 0; $n -lt $g; $n++) { [RecurrentFixture]::Block($this.Values, $this.Number, $n + $this.First, 'e').CopyTo($want, 393216 * $n) }; $this.Judge('the heads', $heads, $want, 0.01) }
             $this.Judge('the tables', [RecurrentPlain]::Tables($this.All, [TablesCall]::Output() + [RecurCall]::TableBytes * $g), [RecurrentFixture]::Block($this.Values, $this.Number, $this.First + $g - 1, 'state'), 0.01)
         }
         if ($this.Part -ceq 'recur') { return }; if ($this.Part -ceq 'layer') { $this.Rows('x2', $at, 0.03) } else { $this.Rows('x1', $at, 0.01) }
