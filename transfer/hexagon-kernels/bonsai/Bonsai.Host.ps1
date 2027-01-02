@@ -3,10 +3,35 @@
 #
 # A child process (Arena.ps1) for each stretch of layers, because one process gets about 2.4 GB of the chip's addresses, and one piece of shared memory ends below 2 GiB. The front goes with the first stretch and the end with the last one.
 # x never is copied between them: a stretch leaves it, with the block's words and the angles behind it, at byte 16,384 of its output, and that place is the next one's input.
+
+# A piece of a kept file, and where in shared memory it goes
+class KeptPart { [string]$Path; [long]$From; [int]$Bytes; [IntPtr]$To }
+
+# Reads pieces of the kept files into shared memory on several threads
+class KeptReader {
+    [KeptPart[]]$Parts; [int]$Me; [int]$Of; [string]$Fault
+    [void] Go() {
+        [byte[]]$buffer = [byte[]]::new(4194304)
+        for ([int]$i = $this.Me; $i -lt $this.Parts.Length; $i += $this.Of) {
+            [KeptPart]$p = $this.Parts[$i]; [IO.FileStream]$file = [IO.FileStream]::new($p.Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read, 1)
+            try { $file.Position = $p.From; [int]$had = 0; while ($had -lt $p.Bytes) { [int]$got = $file.Read($buffer, $had, $p.Bytes - $had); if ($got -le 0) { throw "$($p.Path) ended early." }; $had += $got } } finally { $file.Dispose() }
+            [Runtime.InteropServices.Marshal]::Copy($buffer, 0, $p.To, $p.Bytes)
+        }
+    }
+    static [void] Begin([object]$given) { [KeptReader]$one = [KeptReader]$given; try { $one.Go() } catch [Exception] { $one.Fault = $_.Exception.Message } }
+    static [void] Run([int]$threads, [KeptPart[]]$parts) {
+        [Threading.ParameterizedThreadStart]$begin = [KeptReader]::Begin; [KeptReader[]]$each = [KeptReader[]]::new($threads); [Threading.Thread[]]$others = [Threading.Thread[]]::new($threads)
+        for ([int]$n = 0; $n -lt $threads; $n++) { [KeptReader]$one = [KeptReader]::new(); $one.Parts = $parts; $one.Me = $n; $one.Of = $threads; $one.Fault = ''; $each[$n] = $one; $others[$n] = [Threading.Thread]::new($begin); $others[$n].Start($one) }
+        for ([int]$n = 0; $n -lt $threads; $n++) { $others[$n].Join() }; for ([int]$n = 0; $n -lt $threads; $n++) { if ($each[$n].Fault) { throw $each[$n].Fault } }
+    }
+}
+
 class BonsaiHost {
     [int]$Layers = 64; [string]$Folder; [string]$Weights; [int]$Positions = 2048; [int]$Threads = 4; [int]$Stretches = 4; [string]$Kept = ''; [Action[string]]$Say; [HostCalls]$Calls; [Diagnostics.Stopwatch]$Clock = [Diagnostics.Stopwatch]::StartNew()
     # how a child is started: the program, what comes before its file, and its environment; and the libraries where it finds C and FastRPC
     [string]$Program; [string[]]$Before; [string[]]$About; [string]$System = 'libc.so'; [string]$Driver = 'libcdsprpc.so'
+    # kept files: what they have to have been made from, and what is queued to be read
+    [string[]]$Libraries = [string[]]::new(0); [string]$Recipe = ''; [int]$Readers = 6; [Collections.Generic.List[KeptPart]]$Queued; [int]$Found; [long]$FoundBytes; [int]$Built; [TensorModel]$Model; [SharedMemory[]]$Held
     [Arena[]]$Arenas; [ArenaCall]$Front; [ArenaCall[]]$Middle; [ArenaCall]$End; [SharedMemory]$FrontIn; [SharedMemory]$FrontOut; [SharedMemory[]]$Outs; [SharedMemory]$EndIn; [SharedMemory]$EndOut; [SharedMemory]$Nothing
     BonsaiHost([string]$Folder, [string]$Weights, [HostCalls]$Calls, [Action[string]]$Say) { $this.Folder = $Folder; $this.Weights = $Weights; $this.Calls = $Calls; $this.Say = $Say; $this.Arenas = [Arena[]]::new(0) }
     [void] Tell([string]$what) { $this.Say.Invoke([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0,7:0.0} s  {1}', [object[]]@($this.Clock.Elapsed.TotalSeconds, $what))) }
@@ -18,40 +43,54 @@ class BonsaiHost {
     }
     static [string] Kilobytes([string]$line) { [string]$digits = ''; [char[]]$all = $line.ToCharArray(); for ([int]$n = 0; $n -lt $all.Length; $n++) { if ([char]::IsDigit($all[$n])) { $digits += $line.Substring($n, 1) } }; return [string][long]([long]::Parse($digits) / 1024) }
 
-    # ---- The files. Each is made on the phone from the checkpoint, or read if the host kept it the last time
+    # ---- The model in memory. Each part is made on the phone from the checkpoint, or read from a file that the host kept: end, front and layer-0 to layer-63. A kept file holds a part's bytes and nothing of the room behind them
     [int] First([int]$stretch) { return $this.Many() * $stretch }
     [int] Many() { return [int]($this.Layers / $this.Stretches) }
     # the 4,096 bytes in front of what is given: the libraries' wrapper reads them
     hidden [void] Head([SharedMemory]$m) { $m.Write(0, [byte[]]::new(4096), 0, 4096); $m.PutWord(0, 1); $m.PutWord(4, 1) }
-    hidden [bool] Read([SharedMemory]$m, [string]$name, [long]$bytes) {
-        if (!$this.Kept) { return $false }; [string]$path = [IO.Path]::Combine($this.Kept, $name); if (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -ne $bytes) { return $false }; [byte[]]$part = [byte[]]::new(16777216); [IO.FileStream]$file = [IO.File]::OpenRead($path)
-        try { [long]$at = 0; while ($at -lt $bytes) { [int]$got = $file.Read($part, 0, $part.Length); if ($got -le 0) { throw "$name ended early." }; $m.Write(4096 + $at, $part, 0, $got); $at += $got } } finally { $file.Dispose() }; return $true
+    # What kept files have to match: the assembly that makes their bytes, the libraries that read them, and the checkpoint. Any of them new, and the files are made again
+    static [string] RecipeOf([string[]]$made, [string]$weights) {
+        [string]$all = ''; foreach ($one in $made) { [IO.FileStream]$file = [IO.File]::OpenRead($one); try { $all += [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($file)) + ' ' } finally { $file.Dispose() } }
+        [IO.FileInfo]$given = [IO.FileInfo]::new($weights); $all += "$($given.Length) $($given.LastWriteTimeUtc.Ticks)"; return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($all)))
     }
-    hidden [void] Save([SharedMemory]$m, [string]$name, [long]$bytes) {
-        if (!$this.Kept) { return }; $null = [IO.Directory]::CreateDirectory($this.Kept); [string]$path = [IO.Path]::Combine($this.Kept, $name); if ([IO.DriveInfo]::new($this.Kept).AvailableFreeSpace -lt $bytes + 4294967296L) { $this.Tell("no room to keep $name"); return }
-        [byte[]]$part = [byte[]]::new(16777216); [IO.FileStream]$file = [IO.File]::Create("$path.part"); try { for ([long]$at = 0; $at -lt $bytes; $at += $part.Length) { [int]$many_ = [int][Math]::Min([long]$part.Length, $bytes - $at); [Runtime.InteropServices.Marshal]::Copy($m.Place(4096 + $at), $part, 0, $many_); $file.Write($part, 0, $many_) } } finally { $file.Dispose() }; [IO.File]::Move("$path.part", $path, $true)
+    # true: a kept file of this part matches, and its reading is queued. Beside name.bin stands name.bin.for with the recipe and the length
+    hidden [bool] Queue([SharedMemory]$m, [long]$at, [string]$name, [long]$room) {
+        if (!$this.Kept) { return $false }; [string]$path = [IO.Path]::Combine($this.Kept, "$name.bin"); if (![IO.File]::Exists($path) -or ![IO.File]::Exists("$path.for")) { return $false }
+        [string[]]$said = [IO.File]::ReadAllText("$path.for").Split([char]32); if ($said.Length -ne 2 -or $said[0] -cne $this.Recipe) { return $false }; [long]$bytes = [long]::Parse($said[1]); if ($bytes -gt $room -or $at + $bytes -gt $m.Bytes -or [IO.FileInfo]::new($path).Length -ne $bytes) { return $false }
+        for ([long]$from = 0; $from -lt $bytes; $from += 4194304) { [KeptPart]$p = [KeptPart]::new(); $p.Path = $path; $p.From = $from; $p.Bytes = [int][Math]::Min(4194304L, $bytes - $from); $p.To = $m.Place($at + $from); $this.Queued.Add($p) }
+        $this.Found++; $this.FoundBytes += $bytes; return $true
     }
+    # a part that was made: into memory, and into its file where one is to be kept and 4 GB stay free
+    hidden [void] Put([SharedMemory]$m, [long]$at, [string]$name, [byte[]]$part) {
+        $m.Write($at, $part, 0, $part.Length); $this.Built++
+        if (!$this.Kept) { return }; $null = [IO.Directory]::CreateDirectory($this.Kept); [string]$path = [IO.Path]::Combine($this.Kept, "$name.bin"); [IO.File]::Delete("$path.for"); if ([IO.DriveInfo]::new($this.Kept).AvailableFreeSpace -lt $part.Length + 4294967296L) { $this.Tell("no room to keep $name"); return }
+        [IO.File]::WriteAllBytes("$path.part", $part); [IO.File]::Move("$path.part", $path, $true); [IO.File]::WriteAllText("$path.for", "$($this.Recipe) $($part.Length)")
+    }
+    hidden [TensorModel] Checkpoint() { if (!$this.Model) { $this.Model = [Safetensors]::Open($this.Weights) }; return $this.Model }
     # $what is front or end
     hidden [SharedMemory] Ends([string]$what) {
         [long]$bytes = [TokenCall]::GivenBytes(); if ($what -ceq 'end') { $bytes = [EndCall]::GivenBytes() }; [SharedMemory]$m = [SharedMemory]::new($this.Calls, $what, 4096 + $bytes); $this.Head($m)
-        if (!$this.Read($m, "$what.bin", $bytes)) { [TensorModel]$file = [Safetensors]::Open($this.Weights); [byte[]]$made = $null; try { if ($what -ceq 'end') { $made = [EndFixture]::Given($file, $this.Threads) } else { $made = [TokenFixture]::Given($file, $this.Threads) } } finally { $file.Close() }; $m.Write(4096, $made, 0, $made.Length); $made = $null; [GC]::Collect(); $this.Save($m, "$what.bin", $bytes) }
-        $this.Tell("$what is there, $bytes bytes"); return $m
+        if (!$this.Queue($m, 4096, $what, $bytes)) { [byte[]]$part = $null; if ($what -ceq 'end') { $part = [EndFixture]::Given($this.Checkpoint(), $this.Threads) } else { $part = [TokenFixture]::Given($this.Checkpoint(), $this.Threads) }; $this.Put($m, 4096, $what, $part); $part = $null; [GC]::Collect() }
+        $this.Tell("$what has its memory, $bytes bytes"); return $m
     }
     hidden [SharedMemory] Stretch([int]$stretch) {
         [int]$first = $this.First($stretch); [int]$many = $this.Many(); [long]$bytes = [LayersFile]::Bytes($first, $many, $this.Positions); [string]$name = "layers-$first-$many-$($this.Positions)"; [SharedMemory]$m = [SharedMemory]::new($this.Calls, $name, 4096 + $bytes); $this.Head($m)
-        [byte[]]$head = [LayersFile]::Head($first, $many, $this.Positions, 0)
-        if (!$this.Read($m, "$name.bin", $bytes)) {
-            [long]$at = 4096 + $head.Length; [TensorModel]$file = [Safetensors]::Open($this.Weights)
-            try { for ([int]$n = $first; $n -lt $first + $many; $n++) { [byte[]]$its = [LayersFile]::Record($file, $n, $this.Threads); $m.Write($at, $its, 0, $its.Length); $at += [LayersFile]::LayerBytes([LayersCall]::Kind($n), $this.Positions); $its = $null } } finally { $file.Close() }; [GC]::Collect(); $this.Save($m, "$name.bin", $bytes)
+        # the table is the program's business and changes with it, so it isn't kept
+        [byte[]]$head = [LayersFile]::Head($first, $many, $this.Positions, 0); $m.Write(4096, $head, 0, $head.Length); [long]$at = 4096 + $head.Length
+        for ([int]$n = $first; $n -lt $first + $many; $n++) {
+            [int]$kind = [LayersCall]::Kind($n); if (!$this.Queue($m, $at, "layer-$n", [LayersFile]::RecordBytes($kind))) { [byte[]]$its = [LayersFile]::Record($this.Checkpoint(), $n, $this.Threads); $this.Put($m, $at, "layer-$n", $its); $its = $null }
+            $at += [LayersFile]::LayerBytes($kind, $this.Positions)
         }
-        # the table is the program's business and changes with it, so a kept file gets it anew
-        $m.Write(4096, $head, 0, $head.Length); $this.Tell("layers $first to $($first + $many - 1) are there, $bytes bytes"); return $m
+        [GC]::Collect(); $this.Tell("layers $first to $($first + $many - 1) have their memory, $bytes bytes"); return $m
     }
 
     # ---- The children and their calls
     static [string] Uri([string]$name) { return "file:///libbg_${name}_skel.so?bg_${name}_skel_handle_invoke&_modver=1.0&_dom=cdsp" }
     [void] Open() {
-        [SharedMemory]$end_ = $this.Ends('end'); [SharedMemory]$front_ = $this.Ends('front'); [SharedMemory[]]$layers_ = [SharedMemory[]]::new($this.Stretches); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { $layers_[$s] = $this.Stretch($s) }
+        [double]$from_ = $this.Clock.Elapsed.TotalSeconds; if ($this.Kept) { [string[]]$sources = [string[]]::new(1 + $this.Libraries.Length); $sources[0] = [LayersFile].Assembly.Location; $this.Libraries.CopyTo($sources, 1); $this.Recipe = [BonsaiHost]::RecipeOf($sources, $this.Weights) }; $this.Queued = [Collections.Generic.List[KeptPart]]::new(); $this.Found = 0; $this.FoundBytes = 0; $this.Built = 0
+        [SharedMemory]$end_ = $null; [SharedMemory]$front_ = $null; [SharedMemory[]]$layers_ = [SharedMemory[]]::new($this.Stretches); try { $end_ = $this.Ends('end'); $front_ = $this.Ends('front'); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { $layers_[$s] = $this.Stretch($s) } } finally { if ($this.Model) { $this.Model.Close(); $this.Model = $null } }
+        [double]$read_ = $this.Clock.Elapsed.TotalSeconds; if ($this.Queued.Count) { [KeptReader]::Run($this.Readers, $this.Queued.ToArray()) }; [double]$there = $this.Clock.Elapsed.TotalSeconds
+        $this.Held = [SharedMemory[]]::new(2 + $layers_.Length); $this.Held[0] = $end_; $this.Held[1] = $front_; $layers_.CopyTo($this.Held, 2); $this.Tell("the model is in memory after $([BonsaiHost]::Number($there - $from_, '0.0')) s: $($this.Built) parts made from the checkpoint; $($this.Found) kept files, $($this.FoundBytes) bytes, read in $([BonsaiHost]::Number($there - $read_, '0.0')) s on $($this.Readers) threads")
         $this.Nothing = [SharedMemory]::new($this.Calls, 'parameters', 4096); $this.Nothing.Write(0, [byte[]]::new(4096), 0, 4096); $this.FrontIn = [SharedMemory]::new($this.Calls, 'tokens', [TokenCall]::InBytes); $this.FrontOut = [SharedMemory]::new($this.Calls, 'x0', [Math]::Max([TokenCall]::OutBytes(), [TokenCall]::XAt + [LayersCall]::InputBytes))
         $this.EndIn = [SharedMemory]::new($this.Calls, 'last row', [EndCall]::InBytes); $this.EndOut = [SharedMemory]::new($this.Calls, 'words', [EndCall]::OutBytes()); $this.Outs = [SharedMemory[]]::new($this.Stretches); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { $this.Outs[$s] = [SharedMemory]::new($this.Calls, "x$($s + 1)", [LayersFile]::OutputBytes()) }
         $this.Memory('with the model in it'); $this.Arenas = [Arena[]]::new($this.Stretches); $this.Middle = [ArenaCall[]]::new($this.Stretches)
@@ -104,9 +143,9 @@ class BonsaiHost {
         }; return $made
     }
     static [int[]] Tokens([string]$path) { [Collections.Generic.List[int]]$all = [Collections.Generic.List[int]]::new(); foreach ($one in [IO.File]::ReadAllText($path).Split([char[]]@([char]32, [char]10, [char]13), [StringSplitOptions]::RemoveEmptyEntries)) { $all.Add([int]::Parse($one)) }; return $all.ToArray() }
-    # What the runner's script calls. $want: Tokens, files with token numbers, a comma between two files; Passes of each; Keep, where files may stay; Expected, a folder
+    # What the runner's script calls. $want: Tokens, files with token numbers, a comma between two files; Passes of each; Keep, a folder where files stay; Libraries, files with a comma between them that kept files have to match; Readers, threads that read them; Expected, a folder
     static [BonsaiHost] Main([string]$folder, [string]$weights, [Collections.IDictionary]$want, [HostCalls]$calls, [Action[string]]$say, [string]$program, [string[]]$before, [string[]]$about) {
-        [BonsaiHost]$h = [BonsaiHost]::new($folder, $weights, $calls, $say); $h.Program = $program; $h.Before = $before; $h.About = $about; if ($want['System']) { $h.System = [string]$want['System'] }; if ($want['Driver']) { $h.Driver = [string]$want['Driver'] }; if ($want['Threads']) { $h.Threads = [int]$want['Threads'] }; if ($want['Positions']) { $h.Positions = [int]$want['Positions'] }; if ($want['Layers']) { $h.Layers = [int]$want['Layers'] }; if ($want['Stretches']) { $h.Stretches = [int]$want['Stretches'] }; if ($h.Layers % (4 * $h.Stretches)) { throw 'A stretch has whole groups of four layers.' }; if ($want['Keep']) { $h.Kept = [string]$want['Keep'] }
+        [BonsaiHost]$h = [BonsaiHost]::new($folder, $weights, $calls, $say); $h.Program = $program; $h.Before = $before; $h.About = $about; if ($want['System']) { $h.System = [string]$want['System'] }; if ($want['Driver']) { $h.Driver = [string]$want['Driver'] }; if ($want['Threads']) { $h.Threads = [int]$want['Threads'] }; if ($want['Positions']) { $h.Positions = [int]$want['Positions'] }; if ($want['Layers']) { $h.Layers = [int]$want['Layers'] }; if ($want['Stretches']) { $h.Stretches = [int]$want['Stretches'] }; if ($h.Layers % (4 * $h.Stretches)) { throw 'A stretch has whole groups of four layers.' }; if ($want['Keep']) { $h.Kept = [string]$want['Keep'] }; if ($want['Libraries']) { $h.Libraries = ([string]$want['Libraries']).Split(',') }; if ($want['Readers']) { $h.Readers = [int]$want['Readers'] }
         try {
             $h.Memory('at the start'); [string[]]$files = ([string]$want['Tokens']).Split(','); [int[][]]$prompts = [int[][]]::new($files.Length); for ([int]$f = 0; $f -lt $files.Length; $f++) { $prompts[$f] = [BonsaiHost]::Tokens($files[$f]) }; $h.Open(); [int]$passes = 1; if ($want['Passes']) { $passes = [int]$want['Passes'] }
             for ([int]$f = 0; $f -lt $files.Length; $f++) { for ([int]$p = 0; $p -lt $passes; $p++) {
