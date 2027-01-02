@@ -27,11 +27,12 @@ class RecurrentLayerProgram : JoinedProgram {
         if ($this.Whole) { [FeedLineProgram]$c = [FeedLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, $this.Emulate, $false, $false, $false, $this.Apart -eq 1); $c.Pause = $this.Pause; $c.Inside([long]$b.Fast.X, $this.VtcmBytes); $c.Build(); $this.Used = [Math]::Max($this.Used, [long]$c.Fast.End); $this.Written = $third + [LineCall]::Output($this.Groups) + ($this.Emulate ? 65536 : 0); $this.Take($c, 'f_') }
         # the call itself. r20 the input, r21 what is given, r23 the output
         $this.Begin(); $this.Run('t_'); $this.After(0, 1); $this.IfIs(1, 1, 'second'); $this.K.Leave()
-        $this.Label('second'); $this.Put(21, 21, [RecurrentLayer]::Given()); $this.Put(23, 23, $second); $this.Run('o_'); $this.After($second, 2)
+        # words 64 and 68: where the second and the third stage's own records begin, with their ticks
+        $this.Label('second'); $this.Imm(1, $second); $this.Keep(1, 23, 64); $this.Put(21, 21, [RecurrentLayer]::Given()); $this.Put(23, 23, $second); $this.Run('o_'); $this.After($second, 2)
         if ($this.Whole) {
             $this.IfIs(1, 1, 'third'); $this.K.Leave()
             # the words that the feed-forward half looks for behind x: digests, the layer, tiles ahead. They go where out_proj's stacks were
-            [int]$rows = $this.Groups * [TablesCall]::XBytes; $this.Label('third'); $this.Put(21, 21, [RecurrentLayer]::GivenFeed() - [RecurrentLayer]::Given()); $this.Put(2, 20, $rows); $this.Put(20, 23, $second + 8192); $this.Put(3, 20, $rows)
+            [int]$rows = $this.Groups * [TablesCall]::XBytes; $this.Label('third'); $this.Imm(1, $third); $this.Keep(1, 23, 68); $this.Put(21, 21, [RecurrentLayer]::GivenFeed() - [RecurrentLayer]::Given()); $this.Put(2, 20, $rows); $this.Put(20, 23, $second + 8192); $this.Put(3, 20, $rows)
             foreach ($o in [int[]]@(4, 8, 12)) { $this.Get(4, 2, $o); $this.Keep(4, 3, $o) }; $this.Put(23, 23, $third); $this.Run('f_'); $this.After($third, 3)
         }
         $this.Finish()
