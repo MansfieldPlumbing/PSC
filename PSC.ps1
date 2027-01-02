@@ -8662,9 +8662,9 @@ foreach($one in $six){
 # from the catalog: slots, then the pipes it can take. 1 and 2 multiply, 4 shifts, 8 permutes; 3 is both that multiply.
 $any=1,2,4,8;$takes=[Collections.Generic.Dictionary[string,int[]]]::new([StringComparer]::Ordinal)
 foreach($name in 'vand','vor','vxor','vadd-h','vadd-h-sat','vsub-h-sat','vavg-h-rnd','vnavg-h','vadd-w','vsub-h','vsub-w','vmin-h','vmin-w','vmax-h','vmax-w','vabs-h-sat','vabs-w','vcmp-gt-w','vadd-w-q','vadd-w-nq','vsub-w-q','vsub-w-nq','vsat-h-w','vshuffe-b','vshuffo-b','vshuffe-h','vshuffo-h'){$takes.Add($name,[int[]](@(15)+$any))}
-foreach($name in 'vasr-h','vasr-h-ww-rnd-sat','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack','vasr-wv','vlsr-wv','vasl-wv'){$takes.Add($name,[int[]]@(15,4))}
-foreach($name in 'vmpy-ww-h-h','vmpy-acc-ww-h-h','vmpy-acc-ww-h-r','vmpyie-w-uh','vmpye-w-uh','vmpyo-w-h-rnd','vmpyo-acc-w-h-rnd-sat-shift','vdmpy-acc-w-h-h-sat','vmpy-hh-ub-ub'){$takes.Add($name,[int[]]@(12,3))}
-foreach($name in 'vmpy-h-rnd-sat','vsplat','vsplat-h','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub'){$takes.Add($name,[int[]]@(12,1,2))}
+foreach($name in 'vasr-h','vasr-h-ww-rnd-sat','vasl-h','vasr-w','vasl-w','vasr-w-acc','vlsr-uw','vasr-hv','phase-pack','vasr-wv','vlsr-wv','vasl-wv','vadd-sf-qf32','vadd-qf32','vadd-qf32-sf','vconv-qf32-hf','vconv-qf32-sf','vcvt-sf-w','vcvt-w-sf','vcvt-h-hf','vcvt-hf-h'){$takes.Add($name,[int[]]@(15,4))}
+foreach($name in 'vmpy-ww-h-h','vmpy-acc-ww-h-h','vmpy-acc-ww-h-r','vmpyie-w-uh','vmpye-w-uh','vmpyo-w-h-rnd','vmpyo-acc-w-h-rnd-sat-shift','vdmpy-acc-w-h-h-sat','vmpy-hh-ub-ub','vmpy-hf-qf32','vmpy-sf-qf32','vmpy-qf32'){$takes.Add($name,[int[]]@(12,3))}
+foreach($name in 'vmpy-h-rnd-sat','vsplat','vsplat-h','vrmpy-w-ub-b','vrmpy-acc-w-ub-b','vrmpy-acc-uw-ub-ub','vdmpy-acc-w-h-r-sat'){$takes.Add($name,[int[]]@(12,1,2))}
 foreach($name in 'vpacke-b','vlut32','valign','valign-imm','vdeal-h'){$takes.Add($name,[int[]]@(15,8))}
 foreach($name in 'vshuff','vlut16','vlut16-or'){$takes.Add($name,[int[]]@(15,12))}
 $takes.Add('vload',[int[]](@(3)+$any));$takes.Add('vstore',[int[]](@(1)+$any))
@@ -8921,6 +8921,7 @@ class Weave {
         elseif($op.StartsWith('vasl') -or $op.StartsWith('vasr') -or $op.StartsWith('vlsr') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke')){$w.Kind=[WeaveKind]::Shift}
         else{$w.Kind=[WeaveKind]::Any}
         if($this.Lanes){
+            if($op -ceq 'vmpy-hf-qf32'){$w.Pair=$true}elseif($op.Contains('qf32') -and $w.Kind -eq [WeaveKind]::Any -or $op.StartsWith('vcvt')){$w.Kind=[WeaveKind]::Shift}
             if($op -ceq 'vshuff' -or $op.StartsWith('vlut16')){$w.Kind=[WeaveKind]::Shift;$w.Moves=$true;$w.Pipes=2;$w.Pair=$true}
             elseif($op.StartsWith('valign') -or $op.StartsWith('vlut32') -or $op.StartsWith('vpacke') -or $op -ceq 'vdeal-h'){$w.Kind=[WeaveKind]::Permute;$w.Moves=$true}
         }
@@ -11705,6 +11706,173 @@ class HandleProcessWindows {
         # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, 48 bytes, ActiveProcesses at 40.
         if([HandleProcessWindows]::QueryJob($job,1,$scratch,[uint32]48,[IntPtr]::Zero) -eq 0){throw [HandleProcessWindows]::Error('QueryInformationJobObject')}
         return [uint32][Runtime.InteropServices.Marshal]::ReadInt32($scratch,40)
+    }
+}
+
+class PscDefenderEvent {
+    [int] $Id
+    [long] $RecordId
+    [DateTime] $TimeUtc
+    [string] $Computer
+    [long] $ThreatId = -1
+    [string] $ThreatName
+    [string] $DetectionId
+    [string] $ProcessName
+    [string] $Path
+    [string] $ActionName
+    [int] $SeverityId = -1
+    [string] $Status
+
+    static [PscDefenderEvent] FromXml([string] $xml) {
+        if([string]::IsNullOrEmpty($xml) -or $xml.Length -gt 524288){throw 'Invalid Defender event size.'}
+        $settings=[Xml.XmlReaderSettings]::new()
+        $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
+        $settings.XmlResolver=$null
+        $settings.CloseInput=$true
+        $settings.MaxCharactersInDocument=524288
+        $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xml),$settings)
+        $document=[Xml.XmlDocument]::new()
+        $document.XmlResolver=$null
+        try{$document.Load($reader)}finally{$reader.Dispose()}
+        $root=$document.DocumentElement
+        if($null -eq $root -or $root.LocalName -cne 'Event'){throw 'Not a Windows event.'}
+        $system=$root.SelectSingleNode("*[local-name()='System']")
+        if($null -eq $system){throw 'Missing event system data.'}
+        $provider=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='Provider']")
+        $channel=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='Channel']")
+        $number=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='EventID']")
+        $record=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='EventRecordID']")
+        $time=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='TimeCreated']")
+        if($null -eq $provider -or $null -eq $channel -or $null -eq $number -or $null -eq $record -or $null -eq $time){throw 'Incomplete Defender event system data.'}
+        if($provider.GetAttribute('Name') -cne 'Microsoft-Windows-Windows Defender' -or $channel.InnerText -cne 'Microsoft-Windows-Windows Defender/Operational'){throw 'Unexpected Defender event source.'}
+        $event=[PscDefenderEvent]::new()
+        $event.Id=[int]$number.InnerText
+        if($event.Id -notin 1116,1117){throw 'Unexpected Defender event ID.'}
+        $event.RecordId=[long]$record.InnerText
+        $event.TimeUtc=[DateTimeOffset]::Parse($time.GetAttribute('SystemTime'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal).UtcDateTime
+        $computerNode=$system.SelectSingleNode("*[local-name()='Computer']")
+        if($null -ne $computerNode){$event.Computer=$computerNode.InnerText}
+        foreach($node in $root.SelectNodes("*[local-name()='EventData']/*[local-name()='Data']")){
+            [Xml.XmlElement]$field=$node
+            switch -CaseSensitive ($field.GetAttribute('Name')){
+                'Threat ID' {$event.ThreatId=[long]$field.InnerText}
+                'Threat Name' {$event.ThreatName=$field.InnerText}
+                'Detection ID' {$event.DetectionId=$field.InnerText}
+                'Process Name' {$event.ProcessName=$field.InnerText}
+                'Path' {$event.Path=$field.InnerText}
+                'Action Name' {$event.ActionName=$field.InnerText}
+                'Severity ID' {$event.SeverityId=[int]$field.InnerText}
+                'Status Description' {$event.Status=$field.InnerText}
+            }
+        }
+        return $event
+    }
+}
+
+class PscDefenderSubscription {
+    hidden [IntPtr] $Signal
+    hidden [IntPtr] $Subscription
+
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CreateEventW',SetLastError=$true)]
+    static [IntPtr] CreateSignal([IntPtr]$attributes,[int]$manual,[int]$initial,[IntPtr]$name){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='ResetEvent',SetLastError=$true)]
+    static [int] ResetSignal([IntPtr]$signalHandle){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='WaitForSingleObject',SetLastError=$true)]
+    static [uint32] WaitSignal([IntPtr]$signalHandle,[uint32]$milliseconds){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CloseHandle',SetLastError=$true)]
+    static [int] CloseSignal([IntPtr]$signalHandle){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtSubscribe',StringMarshalling=[System.Runtime.InteropServices.StringMarshalling]::Utf16,SetLastError=$true)]
+    static [IntPtr] SubscribeNative([IntPtr]$session,[IntPtr]$signalHandle,[string]$channel,[string]$query,[IntPtr]$bookmark,[IntPtr]$context,[IntPtr]$callback,[uint32]$flags){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtNext',SetLastError=$true)]
+    static [int] NextNative([IntPtr]$subscriptionHandle,[uint32]$capacity,[IntPtr]$events,[uint32]$timeout,[uint32]$flags,[IntPtr]$returned){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtRender',SetLastError=$true)]
+    static [int] RenderNative([IntPtr]$context,[IntPtr]$eventHandle,[uint32]$flags,[uint32]$size,[IntPtr]$buffer,[IntPtr]$used,[IntPtr]$count){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtClose',SetLastError=$true)]
+    static [int] CloseNative([IntPtr]$handle){throw 'Native import requires lowering'}
+
+    static [Exception] Error([string]$operation){
+        [int]$code=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+        return [InvalidOperationException]::new($operation+' failed; Win32 error '+$code.ToString())
+    }
+    static [PscDefenderSubscription] Open([bool]$includeExisting){
+        if(![OperatingSystem]::IsWindows() -or [IntPtr]::Size -ne 8){throw [PlatformNotSupportedException]::new('Windows x64 event subscription required.')}
+        $stream=[PscDefenderSubscription]::new()
+        $stream.Signal=[PscDefenderSubscription]::CreateSignal([IntPtr]::Zero,1,0,[IntPtr]::Zero)
+        if($stream.Signal -eq [IntPtr]::Zero){throw [PscDefenderSubscription]::Error('CreateEventW')}
+        try{
+            [uint32]$flags=1
+            if($includeExisting){$flags=2}
+            $stream.Subscription=[PscDefenderSubscription]::SubscribeNative([IntPtr]::Zero,$stream.Signal,'Microsoft-Windows-Windows Defender/Operational','*[System[(EventID=1116 or EventID=1117)]]',[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero,$flags)
+            if($stream.Subscription -eq [IntPtr]::Zero){throw [PscDefenderSubscription]::Error('EvtSubscribe')}
+            return $stream
+        }catch{
+            [void][PscDefenderSubscription]::CloseSignal($stream.Signal)
+            $stream.Signal=[IntPtr]::Zero
+            throw
+        }
+    }
+    [bool] Wait([uint32]$milliseconds){
+        if($this.Signal -eq [IntPtr]::Zero){throw 'Defender subscription is closed.'}
+        [uint32]$result=[PscDefenderSubscription]::WaitSignal($this.Signal,$milliseconds)
+        if($result -eq 0){return $true}
+        if($result -eq 258){return $false}
+        throw [PscDefenderSubscription]::Error('WaitForSingleObject')
+    }
+    hidden static [PscDefenderEvent] Render([IntPtr]$eventHandle){
+        $numbers=[Runtime.InteropServices.Marshal]::AllocHGlobal(8)
+        $buffer=[IntPtr]::Zero
+        try{
+            $used=$numbers
+            $count=[IntPtr]::Add($numbers,4)
+            $ok=[PscDefenderSubscription]::RenderNative([IntPtr]::Zero,$eventHandle,1,0,[IntPtr]::Zero,$used,$count)
+            [int]$errorCode=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+            if($ok -ne 0 -or $errorCode -ne 122){throw 'EvtRender size discovery failed.'}
+            [int]$size=[Runtime.InteropServices.Marshal]::ReadInt32($used)
+            if($size -le 0 -or $size -gt 1048576 -or ($size % 2) -ne 0){throw 'Invalid EvtRender size.'}
+            $buffer=[Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+            if([PscDefenderSubscription]::RenderNative([IntPtr]::Zero,$eventHandle,1,[uint32]$size,$buffer,$used,$count) -eq 0){throw [PscDefenderSubscription]::Error('EvtRender')}
+            $xml=[Runtime.InteropServices.Marshal]::PtrToStringUni($buffer)
+            return [PscDefenderEvent]::FromXml($xml)
+        }finally{
+            if($buffer -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)}
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($numbers)
+        }
+    }
+    [PscDefenderEvent] Read(){
+        if($this.Subscription -eq [IntPtr]::Zero){throw 'Defender subscription is closed.'}
+        $room=[Runtime.InteropServices.Marshal]::AllocHGlobal(16)
+        $eventHandle=[IntPtr]::Zero
+        try{
+            $returned=[IntPtr]::Add($room,8)
+            for([int]$attempt=0;$attempt -lt 2;$attempt++){
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($room,[IntPtr]::Zero)
+                [Runtime.InteropServices.Marshal]::WriteInt32($returned,0)
+                $ok=[PscDefenderSubscription]::NextNative($this.Subscription,1,$room,0,0,$returned)
+                [int]$code=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+                if($ok -ne 0){
+                    if([Runtime.InteropServices.Marshal]::ReadInt32($returned) -ne 1){throw 'Unexpected EvtNext count.'}
+                    $eventHandle=[Runtime.InteropServices.Marshal]::ReadIntPtr($room)
+                    if($eventHandle -eq [IntPtr]::Zero){throw 'EvtNext returned a null event.'}
+                    return [PscDefenderSubscription]::Render($eventHandle)
+                }
+                if($code -ne 259){throw [InvalidOperationException]::new('EvtNext failed; Win32 error '+$code.ToString())}
+                if($attempt -eq 0 -and [PscDefenderSubscription]::ResetSignal($this.Signal) -eq 0){throw [PscDefenderSubscription]::Error('ResetEvent')}
+            }
+            return $null
+        }finally{
+            if($eventHandle -ne [IntPtr]::Zero){[void][PscDefenderSubscription]::CloseNative($eventHandle)}
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($room)
+        }
+    }
+    [void] Close(){
+        [IntPtr]$subscriptionHandle=$this.Subscription
+        [IntPtr]$signalHandle=$this.Signal
+        $this.Subscription=[IntPtr]::Zero
+        $this.Signal=[IntPtr]::Zero
+        $failure=$null
+        if($subscriptionHandle -ne [IntPtr]::Zero -and [PscDefenderSubscription]::CloseNative($subscriptionHandle) -eq 0){$failure=[PscDefenderSubscription]::Error('EvtClose')}
+        if($signalHandle -ne [IntPtr]::Zero -and [PscDefenderSubscription]::CloseSignal($signalHandle) -eq 0 -and $null -eq $failure){$failure=[PscDefenderSubscription]::Error('CloseHandle')}
+        if($null -ne $failure){throw $failure}
     }
 }
 
@@ -20899,8 +21067,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vadd-sf 00011111100tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vadd(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vsub-sf 00011111100tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vsub(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vmpy-sf 00011111100tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vmpy(v{s}.sf,v{t}.sf)','HVX PRM')
-        $i=[HexagonCatalog]::Add($c,'vmpy-hf-qf32 00011111111tttttPP1sssss111ddddd',[HexagonRule]::Pairs,4,'v{d1}:{d}.qf32 = vmpy(v{s}.hf,v{t}.hf)','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='d';$i.Message='FP32 conversion destination pair must be even and 0..30'
-        $i=[HexagonCatalog]::Add($c,'vconv-qf32-hf 00011110--0--100PP1sssss110ddddd',[HexagonRule]::Pairs,4,'v{d}.hf = v{s1}:{s}.qf32','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='s';$i.Message='QFloat source pair must be even and 0..30'
+        $i=[HexagonCatalog]::Add($c,'vmpy-hf-qf32 00011111111tttttPP1sssss111ddddd',[HexagonRule]::Pairs,4,'v{d1}:{d}.qf32 = vmpy(v{s}.hf,v{t}.hf)','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='d';$i.Message='FP32 conversion destination pair must be even and 0..30';[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32)
+        $i=[HexagonCatalog]::Add($c,'vconv-qf32-hf 00011110--0--100PP1sssss110ddddd',[HexagonRule]::Pairs,4,'v{d}.hf = v{s1}:{s}.qf32','SDK 19.0.04 +hvx-ieee-fp');$i.Pairs='s';$i.Message='QFloat source pair must be even and 0..30';[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
         $i=[HexagonCatalog]::Add($c,'vsat-h-w 00011111011tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vsat(v{s}.w,v{t}.w)','LLVM 19.1.7 V6_vsatwh');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vmpyo-w-h-rnd 00011111010tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmpyo(v{s}.w,v{t}.h):<<1:rnd:sat','LLVM 19.1.7 V6_vmpyowh_rnd');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,1)
         $i=[HexagonCatalog]::Add($c,'vshuffe-b 00011111010tttttPP0sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.b = vshuffe(v{s}.b,v{t}.b)','LLVM 19.1.7 V6_vshuffeb');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
@@ -20908,9 +21076,19 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vmpy-ww-h-h 00011100000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.w = vmpy(v{s}.h,v{t}.h)','LLVM 19.1.7 V6_vmpyhv');$i.EvenDestination=$true;[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,2)
         $i=[HexagonCatalog]::Add($c,'phase-pack 00011011ttttt111PP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = vasr(v{s}.w,v{t}.w,r7)','LLVM 19.1.7 V6_vasrwh / Enc_a30110');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,2)
         $i=[HexagonCatalog]::Add($c,'vshuffe-h 00011111010tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vshuffe(v{s}.h,v{t}.h)','SDK 19.0.04');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,2)
-        $i=[HexagonCatalog]::Add($c,'vmpy-sf-qf32 00011111111tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vmpy(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262')
-        $i=[HexagonCatalog]::Add($c,'vadd-sf-qf32 00011111101tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262')
-        $i=[HexagonCatalog]::Add($c,'vconv-qf32-sf 00011110--0--100PP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.sf = v{s}.qf32','HVX PRM pp.154,250,262')
+        # more of Qualcomm's own floats, qf32, and of the ways to floats and halves and back. Before V79 the vector unit has no others: IEEE's vadd.sf and vmpy.sf give zeros on a V73 phone
+        $i=[HexagonCatalog]::Add($c,'vmpy-qf32 00011111111tttttPP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vmpy(v{s}.qf32,v{t}.qf32)','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32)
+        $i=[HexagonCatalog]::Add($c,'vadd-qf32 00011111101tttttPP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.qf32,v{t}.qf32)','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vadd-qf32-sf 00011111101tttttPP1sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.qf32,v{t}.sf)','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-sf-w 00011110--0--101PP1sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.sf = v{s}.w','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-w-sf 00011110--0--101PP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.w = v{s}.sf','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-h-hf 00011110--0--101PP1sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.h = v{s}.hf','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vcvt-hf-h 00011110--0--101PP1sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.hf = v{s}.h','LLVM 18.1.3 +hvxv73,+hvx-qfloat');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vdmpy-acc-w-h-r-sat 00011001001tttttPP1sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.w += vdmpy(v{s}.h,r{t}.h):sat','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32);$i.MultiplyPipes=1
+        $i=[HexagonCatalog]::Add($c,'vload-u 00101000000sssssPPiiiiii111ddddd',[HexagonRule]::VectorOffset,4,'v{d} = vmemu(r{s}+#{VectorOffset})','LLVM 18.1.3 V6_vL32Ub_ai')
+        $i=[HexagonCatalog]::Add($c,'vmpy-sf-qf32 00011111111tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vmpy(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262');[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,32)
+        $i=[HexagonCatalog]::Add($c,'vadd-sf-qf32 00011111101tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.qf32 = vadd(v{s}.sf,v{t}.sf)','HVX PRM pp.154,250,262');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
+        $i=[HexagonCatalog]::Add($c,'vconv-qf32-sf 00011110--0--100PP1sssss000ddddd',[HexagonRule]::Plain,4,'v{d}.sf = v{s}.qf32','HVX PRM pp.154,250,262');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
         $i=[HexagonCatalog]::Add($c,'vsplat 00011001101sssssPP000000001ddddd',[HexagonRule]::Plain,4,'v{d} = vsplat(r{s})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,12,1);$i.MultiplyPipes=1
         $i=[HexagonCatalog]::Add($c,'vand 00011100001tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d} = vand(v{s},v{t})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vxor 00011100001tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d} = vxor(v{s},v{t})','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
@@ -25130,6 +25308,8 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('Gguf','Gguf',@('GgufCursor','Gguf'),@('HandleTable','ScriptType','Sha256','ByteSource','Tensor'))
     [PscFacultyUnit]::new('Settings','PscSettingsContract',@('PscSettingKind','PscSetting','PscSettingsContract'),@())
     [PscFacultyUnit]::new('SettingsReader','PscSettingsReader',@('PscSettingsReader'),@('Settings'))
+    [PscFacultyUnit]::new('DefenderEvents','PscDefenderSubscription',@('PscDefenderEvent','PscDefenderSubscription'),@())
+    [PscFacultyUnit]::new('D3D12Compute','PscD3D12Compute',@('PscDxbcOperand','PscDxbcHash','PscDxbcRootSignature','PscDxbcCompute','PscD3D12ComputeNative','PscD3D12ComputeBuffer','PscD3D12ComputePipeline','PscD3D12Readback','PscD3D12Compute'),@())
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
     $adb.Kind=[FacultyKind]::Protocol
     $adb
@@ -40020,6 +40200,687 @@ The API retains the acquired source revision. LowerDeclarations(names) compiles 
         }finally{$this.CloseSession()}
     }
 }
+
+# Generic Shader Model 5 compute bytecode. Registers are scalar 32-bit lanes.
+class PscDxbcOperand {
+    [int] $Kind
+    [long] $Index
+    static [PscDxbcOperand] Reg([int]$index){
+        if($index -lt 0 -or $index -ge 4096){throw [ArgumentOutOfRangeException]::new('index')}
+        $v=[PscDxbcOperand]::new();$v.Kind=0;$v.Index=$index;return $v
+    }
+    static [PscDxbcOperand] Thread([int]$axis){
+        if($axis -lt 0 -or $axis -gt 2){throw [ArgumentOutOfRangeException]::new('axis')}
+        $v=[PscDxbcOperand]::new();$v.Kind=1;$v.Index=$axis;return $v
+    }
+    static [PscDxbcOperand] Bits([long]$bits){
+        if($bits -lt 0 -or $bits -gt 4294967295L){throw [ArgumentOutOfRangeException]::new('bits')}
+        $v=[PscDxbcOperand]::new();$v.Kind=2;$v.Index=$bits;return $v
+    }
+    static [PscDxbcOperand] Float([float]$value){
+        return [PscDxbcOperand]::Bits([BitConverter]::SingleToUInt32Bits($value))
+    }
+}
+
+class PscDxbcHash {
+    # DXBC uses the MD5 compression function with its own final-block padding.
+    static hidden [long] Rotate([long]$word,[int]$shift){
+        return (($word -shl $shift) -bor ($word -shr (32-$shift))) -band 4294967295L
+    }
+    static hidden [void] Block([byte[]]$data,[int]$at,[long[]]$state){
+        [long[]]$k=@(
+            0xd76aa478L,0xe8c7b756L,0x242070dbL,0xc1bdceeeL,0xf57c0fafL,0x4787c62aL,0xa8304613L,0xfd469501L,
+            0x698098d8L,0x8b44f7afL,0xffff5bb1L,0x895cd7beL,0x6b901122L,0xfd987193L,0xa679438eL,0x49b40821L,
+            0xf61e2562L,0xc040b340L,0x265e5a51L,0xe9b6c7aaL,0xd62f105dL,0x02441453L,0xd8a1e681L,0xe7d3fbc8L,
+            0x21e1cde6L,0xc33707d6L,0xf4d50d87L,0x455a14edL,0xa9e3e905L,0xfcefa3f8L,0x676f02d9L,0x8d2a4c8aL,
+            0xfffa3942L,0x8771f681L,0x6d9d6122L,0xfde5380cL,0xa4beea44L,0x4bdecfa9L,0xf6bb4b60L,0xbebfbc70L,
+            0x289b7ec6L,0xeaa127faL,0xd4ef3085L,0x04881d05L,0xd9d4d039L,0xe6db99e5L,0x1fa27cf8L,0xc4ac5665L,
+            0xf4292244L,0x432aff97L,0xab9423a7L,0xfc93a039L,0x655b59c3L,0x8f0ccc92L,0xffeff47dL,0x85845dd1L,
+            0x6fa87e4fL,0xfe2ce6e0L,0xa3014314L,0x4e0811a1L,0xf7537e82L,0xbd3af235L,0x2ad7d2bbL,0xeb86d391L
+        )
+        [int[]]$s=@(7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21)
+        [long]$a=$state[0];[long]$b=$state[1];[long]$c=$state[2];[long]$d=$state[3]
+        for([int]$i=0;$i -lt 64;$i++){
+            [long]$f=0;[int]$g=0
+            if($i -lt 16){$f=($b -band $c) -bor ((-bnot $b) -band $d);$g=$i}
+            elseif($i -lt 32){$f=($d -band $b) -bor ((-bnot $d) -band $c);$g=(5*$i+1)%16}
+            elseif($i -lt 48){$f=$b -bxor $c -bxor $d;$g=(3*$i+5)%16}
+            else{$f=$c -bxor ($b -bor (-bnot $d));$g=(7*$i)%16}
+            [long]$m=[BitConverter]::ToUInt32($data,$at+4*$g)
+            [long]$sum=($a+$f+$k[$i]+$m) -band 4294967295L
+            [long]$next=($b+[PscDxbcHash]::Rotate($sum,$s[4*[Math]::Floor($i/16)+($i%4)])) -band 4294967295L
+            $a=$d;$d=$c;$c=$b;$b=$next
+        }
+        $state[0]=($state[0]+$a) -band 4294967295L
+        $state[1]=($state[1]+$b) -band 4294967295L
+        $state[2]=($state[2]+$c) -band 4294967295L
+        $state[3]=($state[3]+$d) -band 4294967295L
+    }
+    static [byte[]] Digest([byte[]]$container){
+        if(![BitConverter]::IsLittleEndian -or $null -eq $container -or $container.Length -lt 32 -or $container.Length -gt 1048576){throw 'Invalid DXBC container length or byte order'}
+        [int]$n=$container.Length-20
+        [int]$full=[int][Math]::Floor($n/64);[int]$rem=$n%64
+        [int]$extra=if($rem -ge 56){2}else{1}
+        [byte[]]$blocks=[byte[]]::new(64*($full+$extra))
+        [Array]::Copy($container,20,$blocks,0,64*$full)
+        [int]$offset=64*$full
+        if($rem -ge 56){
+            [Array]::Copy($container,20+$offset,$blocks,$offset,$rem)
+            $blocks[$offset+$rem]=128;$offset+=64
+        }else{
+            [Array]::Copy($container,20+$offset,$blocks,$offset+4,$rem)
+            $blocks[$offset+4+$rem]=128
+        }
+        [Array]::Copy([BitConverter]::GetBytes([uint32](8*$n)),0,$blocks,$offset,4)
+        [Array]::Copy([BitConverter]::GetBytes([uint32]((2*$n) -bor 1)),0,$blocks,$offset+60,4)
+        [long[]]$state=@(0x67452301L,0xefcdab89L,0x98badcfeL,0x10325476L)
+        for([int]$at=0;$at -lt $blocks.Length;$at+=64){[PscDxbcHash]::Block($blocks,$at,$state)}
+        [byte[]]$digest=[byte[]]::new(16)
+        for([int]$i=0;$i -lt 4;$i++){[Array]::Copy([BitConverter]::GetBytes([uint32]$state[$i]),0,$digest,4*$i,4)}
+        return $digest
+    }
+}
+
+class PscDxbcRootSignature {
+    static [byte[]] Create([int]$srvs,[int]$uavs){
+        if($srvs -lt 0 -or $srvs -gt 24 -or $uavs -lt 0 -or $uavs -gt 8){throw 'Invalid root descriptor counts'}
+        [int]$count=$srvs+$uavs
+        [Collections.Generic.List[byte]]$bytes=[Collections.Generic.List[byte]]::new()
+        # DXBC container containing a version 1.0 RTS0 part.
+        foreach($word in @(0x43425844,0,0,0,0,1,(68+20*$count),1,36,0x30535452,(24+20*$count),1,$count,24,0,(24+20*$count),0)){
+            $bytes.AddRange([BitConverter]::GetBytes([uint32]$word))
+        }
+        for([int]$i=0;$i -lt $count;$i++){
+            [uint32]$kind=$i -lt $srvs ? 3 : 4
+            $bytes.AddRange([BitConverter]::GetBytes($kind))
+            $bytes.AddRange([BitConverter]::GetBytes([uint32]0))
+            $bytes.AddRange([BitConverter]::GetBytes([uint32](24+12*$count+8*$i)))
+        }
+        for([int]$i=0;$i -lt $count;$i++){
+            [uint32]$register=$i -lt $srvs ? $i : ($i-$srvs)
+            $bytes.AddRange([BitConverter]::GetBytes($register))
+            $bytes.AddRange([BitConverter]::GetBytes([uint32]0))
+        }
+        [byte[]]$image=$bytes.ToArray()
+        [PscDxbcHash]::Digest($image).CopyTo($image,4)
+        return $image
+    }
+}
+
+class PscDxbcCompute {
+    hidden [Collections.Generic.List[uint32]] $Code=[Collections.Generic.List[uint32]]::new()
+    hidden [Collections.Generic.List[int]] $Blocks=[Collections.Generic.List[int]]::new()
+    hidden [int] $Registers
+    hidden [int] $Srvs
+    hidden [int] $Uavs
+    hidden [int] $X
+    hidden [int] $Y
+    hidden [int] $Z
+    hidden [bool] $Sealed
+    static [PscDxbcCompute] Create([int]$x,[int]$y,[int]$z,[int]$registers,[int]$srvs,[int]$uavs){
+        if($x -lt 1 -or $x -gt 1024 -or $y -lt 1 -or $y -gt 1024 -or $z -lt 1 -or $z -gt 64 -or
+           ([long]$x*$y*$z) -gt 1024 -or $registers -lt 1 -or $registers -gt 4096 -or
+           $srvs -lt 0 -or $srvs -gt 24 -or $uavs -lt 0 -or $uavs -gt 8){throw 'Invalid compute dimensions or resource counts'}
+        $v=[PscDxbcCompute]::new();$v.X=$x;$v.Y=$y;$v.Z=$z;$v.Registers=$registers;$v.Srvs=$srvs;$v.Uavs=$uavs
+        return $v
+    }
+    hidden [int] Begin(){
+        if($this.Sealed -or $this.Code.Count -gt 250000){throw 'Compute program is sealed or exceeds the bytecode limit'}
+        $this.Code.Add(0);return $this.Code.Count-1
+    }
+    hidden [void] End([int]$at,[int]$opcode){
+        [int]$length=$this.Code.Count-$at
+        if($length -lt 1 -or $length -gt 127){throw 'Invalid instruction length'}
+        $this.Code[$at]=[uint32]($opcode -bor ($length -shl 24))
+    }
+    hidden [void] Operand([PscDxbcOperand]$v,[bool]$destination){
+        if($null -eq $v){throw 'Missing operand'}
+        if($v.Kind -eq 0){
+            if($v.Index -lt 0 -or $v.Index -ge $this.Registers){throw 'Register exceeds declaration'}
+            $this.Code.Add([uint32]($destination ? 0x100012 : 0x10000a));$this.Code.Add([uint32]$v.Index)
+        }elseif($v.Kind -eq 1 -and !$destination -and $v.Index -ge 0 -and $v.Index -le 2){
+            $this.Code.Add([uint32](0x2000a -bor ([int]$v.Index -shl 4)))
+        }elseif($v.Kind -eq 2 -and !$destination -and $v.Index -ge 0 -and $v.Index -le 4294967295L){
+            $this.Code.Add([uint32]0x4001);$this.Code.Add([uint32]$v.Index)
+        }else{throw 'Invalid operand'}
+    }
+    hidden [int] UnaryOpcode([string]$op){
+        switch -CaseSensitive($op){
+            'mov'{return 54};'negint'{return 40};'not'{return 59};'itof'{return 43};'utof'{return 86}
+            'ftoi'{return 27};'ftou'{return 28};'exp2'{return 25};'log2'{return 47}
+            'sqrt'{return 75};'rsqrt'{return 68};'rcp'{return 129};'frac'{return 26}
+            default{throw 'Unsupported unary operation'}
+        }
+        throw 'Unsupported unary operation'
+    }
+    hidden [int] BinaryOpcode([string]$op){
+        switch -CaseSensitive($op){
+            'add'{return 0};'mul'{return 56};'div'{return 14};'minimum'{return 51};'maximum'{return 52}
+            'lt'{return 49};'ge'{return 29};'eq'{return 24};'ne'{return 57}
+            'iadd'{return 30};'ilt'{return 34};'ige'{return 33};'ieq'{return 32};'ine'{return 39}
+            'ult'{return 79};'uge'{return 80};'and'{return 1};'or'{return 60};'xor'{return 87}
+            'shl'{return 41};'shr'{return 85};'sar'{return 42};'imin'{return 37};'imax'{return 36}
+            'umin'{return 84};'umax'{return 83}
+            default{throw 'Unsupported binary operation'}
+        }
+        throw 'Unsupported binary operation'
+    }
+    [void] Unary([string]$op,[PscDxbcOperand]$dst,[PscDxbcOperand]$a){
+        [int]$opcode=$this.UnaryOpcode($op);[int]$at=$this.Begin()
+        $this.Operand($dst,$true);$this.Operand($a,$false);$this.End($at,$opcode)
+    }
+    [void] Binary([string]$op,[PscDxbcOperand]$dst,[PscDxbcOperand]$a,[PscDxbcOperand]$b){
+        [int]$opcode=$this.BinaryOpcode($op);[int]$at=$this.Begin()
+        $this.Operand($dst,$true);$this.Operand($a,$false);$this.Operand($b,$false);$this.End($at,$opcode)
+    }
+    [void] Ternary([string]$op,[PscDxbcOperand]$dst,[PscDxbcOperand]$a,[PscDxbcOperand]$b,[PscDxbcOperand]$c){
+        $opcode=switch -CaseSensitive($op){'mad'{50};'imad'{35};'umad'{82};'movc'{55};default{throw 'Unsupported ternary operation'}}
+        [int]$at=$this.Begin();$this.Operand($dst,$true);$this.Operand($a,$false);$this.Operand($b,$false);$this.Operand($c,$false);$this.End($at,$opcode)
+    }
+    hidden [void] Resource([int]$kind,[int]$slot,[bool]$destination){
+        [int]$mask=if($destination){0x12}else{0xe46}
+        $this.Code.Add([uint32](0x100000 -bor ($kind -shl 12) -bor $mask));$this.Code.Add([uint32]$slot)
+    }
+    [void] Load([PscDxbcOperand]$dst,[int]$slot,[PscDxbcOperand]$byteAddress){
+        if($slot -lt 0 -or $slot -ge $this.Srvs){throw 'SRV slot is not declared'}
+        [int]$at=$this.Begin();$this.Operand($dst,$true);$this.Operand($byteAddress,$false);$this.Resource(7,$slot,$false);$this.End($at,165)
+    }
+    [void] Store([int]$slot,[PscDxbcOperand]$byteAddress,[PscDxbcOperand]$value){
+        if($slot -lt 0 -or $slot -ge $this.Uavs){throw 'UAV slot is not declared'}
+        [int]$at=$this.Begin();$this.Resource(30,$slot,$true);$this.Operand($byteAddress,$false);$this.Operand($value,$false);$this.End($at,166)
+    }
+    [void] IfNonzero([PscDxbcOperand]$condition){
+        [int]$at=$this.Begin();$this.Operand($condition,$false);$this.End($at,31 -bor 0x40000);$this.Blocks.Add(1)
+    }
+    [void] Else(){
+        if($this.Blocks.Count -eq 0 -or $this.Blocks[$this.Blocks.Count-1] -ne 1){throw 'Unmatched else'}
+        [int]$at=$this.Begin();$this.End($at,18);$this.Blocks[$this.Blocks.Count-1]=2
+    }
+    [void] EndIf(){
+        if($this.Blocks.Count -eq 0 -or $this.Blocks[$this.Blocks.Count-1] -notin 1,2){throw 'Unmatched endif'}
+        [int]$at=$this.Begin();$this.End($at,21);$this.Blocks.RemoveAt($this.Blocks.Count-1)
+    }
+    [void] Loop(){
+        [int]$at=$this.Begin();$this.End($at,48);$this.Blocks.Add(3)
+    }
+    [void] BreakIf([PscDxbcOperand]$condition){
+        if(!$this.Blocks.Contains(3)){throw 'Break requires a loop'}
+        [int]$at=$this.Begin();$this.Operand($condition,$false);$this.End($at,3 -bor 0x40000)
+    }
+    [void] EndLoop(){
+        if($this.Blocks.Count -eq 0 -or $this.Blocks[$this.Blocks.Count-1] -ne 3){throw 'Unmatched endloop'}
+        [int]$at=$this.Begin();$this.End($at,22);$this.Blocks.RemoveAt($this.Blocks.Count-1)
+    }
+    hidden static [void] AddWord([Collections.Generic.List[byte]]$bytes,[uint32]$word){
+        $bytes.AddRange([BitConverter]::GetBytes($word))
+    }
+    [byte[]] Build(){
+        if($this.Sealed -or $this.Blocks.Count -ne 0){throw 'Compute program is sealed or has open blocks'}
+        $this.Sealed=$true
+        [Collections.Generic.List[uint32]]$body=[Collections.Generic.List[uint32]]::new()
+        $body.Add([uint32]0x00050050);$body.Add(0)
+        $body.Add([uint32](95 -bor (2 -shl 24)));$body.Add([uint32]0x20072)
+        $body.Add([uint32](104 -bor (2 -shl 24)));$body.Add([uint32]$this.Registers)
+        $body.Add([uint32](155 -bor (4 -shl 24)));$body.Add([uint32]$this.X);$body.Add([uint32]$this.Y);$body.Add([uint32]$this.Z)
+        for([int]$i=0;$i -lt $this.Srvs;$i++){$body.Add([uint32](161 -bor (3 -shl 24)));$body.Add([uint32]0x107000);$body.Add([uint32]$i)}
+        for([int]$i=0;$i -lt $this.Uavs;$i++){$body.Add([uint32](157 -bor (3 -shl 24)));$body.Add([uint32]0x11e000);$body.Add([uint32]$i)}
+        $body.AddRange($this.Code);$body.Add([uint32](62 -bor (1 -shl 24)));$body[1]=[uint32]$body.Count
+        [Collections.Generic.List[byte]]$bytes=[Collections.Generic.List[byte]]::new()
+        [PscDxbcCompute]::AddWord($bytes,0x43425844)
+        $bytes.AddRange([byte[]]::new(16))
+        [PscDxbcCompute]::AddWord($bytes,1)
+        [PscDxbcCompute]::AddWord($bytes,[uint32](84+4*$body.Count))
+        [PscDxbcCompute]::AddWord($bytes,3)
+        [PscDxbcCompute]::AddWord($bytes,44)
+        [PscDxbcCompute]::AddWord($bytes,60)
+        [PscDxbcCompute]::AddWord($bytes,76)
+        # Compute shaders have no ordinary input or output signature registers.
+        [PscDxbcCompute]::AddWord($bytes,0x4E475349)
+        [PscDxbcCompute]::AddWord($bytes,8)
+        [PscDxbcCompute]::AddWord($bytes,0)
+        [PscDxbcCompute]::AddWord($bytes,8)
+        [PscDxbcCompute]::AddWord($bytes,0x4E47534F)
+        [PscDxbcCompute]::AddWord($bytes,8)
+        [PscDxbcCompute]::AddWord($bytes,0)
+        [PscDxbcCompute]::AddWord($bytes,8)
+        [PscDxbcCompute]::AddWord($bytes,0x58454853)
+        [PscDxbcCompute]::AddWord($bytes,[uint32](4*$body.Count))
+        foreach($word in $body){[PscDxbcCompute]::AddWord($bytes,$word)}
+        [byte[]]$image=$bytes.ToArray()
+        [PscDxbcHash]::Digest($image).CopyTo($image,4)
+        return $image
+    }
+}
+
+class PscD3D12ComputeNative {
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [uint32] AddRef([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [uint32] Release([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateDesc([IntPtr]$fn,[IntPtr]$self,[IntPtr]$desc,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateInt([IntPtr]$fn,[IntPtr]$self,[int]$value,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateList([IntPtr]$fn,[IntPtr]$self,[int]$node,[int]$kind,[IntPtr]$allocator,[IntPtr]$pipeline,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateRoot([IntPtr]$fn,[IntPtr]$self,[int]$node,[IntPtr]$bytes,[long]$length,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateResource([IntPtr]$fn,[IntPtr]$self,[IntPtr]$heap,[int]$flags,[IntPtr]$desc,[int]$state,[IntPtr]$clear,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] CreateFence([IntPtr]$fn,[IntPtr]$self,[long]$initial,[int]$flags,[IntPtr]$iid,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Map([IntPtr]$fn,[IntPtr]$self,[int]$sub,[IntPtr]$range,[IntPtr]$result){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Unmap([IntPtr]$fn,[IntPtr]$self,[int]$sub,[IntPtr]$range){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [long] Value([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Status([IntPtr]$fn,[IntPtr]$self){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Reset([IntPtr]$fn,[IntPtr]$self,[IntPtr]$allocator,[IntPtr]$pipeline){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] SetObject([IntPtr]$fn,[IntPtr]$self,[IntPtr]$value){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] SetAddress([IntPtr]$fn,[IntPtr]$self,[int]$index,[long]$address){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Dispatch([IntPtr]$fn,[IntPtr]$self,[int]$x,[int]$y,[int]$z){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Copy([IntPtr]$fn,[IntPtr]$self,[IntPtr]$dst,[long]$dstOffset,[IntPtr]$src,[long]$srcOffset,[long]$length){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Barrier([IntPtr]$fn,[IntPtr]$self,[int]$count,[IntPtr]$barriers){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [void] Execute([IntPtr]$fn,[IntPtr]$self,[int]$count,[IntPtr]$lists){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] Signal([IntPtr]$fn,[IntPtr]$self,[IntPtr]$fence,[long]$value){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.UnmanagedCallConv(CallConvs=[Runtime.CompilerServices.CallConvStdcall])]
+    static [int] EventOnCompletion([IntPtr]$fn,[IntPtr]$self,[long]$value,[IntPtr]$eventHandle){throw 'Native call requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CreateEventW')]
+    static [IntPtr] CreateEvent([IntPtr]$security,[int]$manual,[int]$initial,[IntPtr]$name){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='WaitForSingleObject')]
+    static [uint32] Wait([IntPtr]$handle,[uint32]$milliseconds){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CloseHandle')]
+    static [int] CloseHandle([IntPtr]$handle){throw 'Native import requires lowering'}
+    static [IntPtr] Slot([IntPtr]$self,[int]$slot){
+        if($self -eq [IntPtr]::Zero -or $slot -lt 0){throw 'Invalid COM interface or slot'}
+        return [Runtime.InteropServices.Marshal]::ReadIntPtr([Runtime.InteropServices.Marshal]::ReadIntPtr($self),$slot*[IntPtr]::Size)
+    }
+    static [IntPtr] Memory([int]$size){
+        [IntPtr]$p=[Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+        for([int]$i=0;$i -lt $size;$i++){[Runtime.InteropServices.Marshal]::WriteByte($p,$i,0)}
+        return $p
+    }
+    static [IntPtr] Iid([string]$id){
+        [IntPtr]$p=[Runtime.InteropServices.Marshal]::AllocHGlobal(16)
+        [Runtime.InteropServices.Marshal]::Copy([Guid]::new($id).ToByteArray(),0,$p,16)
+        return $p
+    }
+    static [void] Check([int]$hr,[string]$operation){
+        if($hr -lt 0){throw [InvalidOperationException]::new($operation+' failed: 0x'+[BitConverter]::ToUInt32([BitConverter]::GetBytes($hr),0).ToString('X8'))}
+    }
+    static [void] Drop([IntPtr]$p){
+        if($p -ne [IntPtr]::Zero){$null=[PscD3D12ComputeNative]::Release([PscD3D12ComputeNative]::Slot($p,2),$p)}
+    }
+}
+
+class PscD3D12ComputeBuffer {
+    hidden [object] $Owner
+    hidden [IntPtr] $Resource
+    hidden [int] $State
+    hidden [long] $Address
+    [int] $Length
+}
+
+class PscD3D12ComputePipeline {
+    hidden [object] $Owner
+    hidden [IntPtr] $Root
+    hidden [IntPtr] $State
+    [int] $Srvs
+    [int] $Uavs
+}
+
+class PscD3D12Readback {
+    hidden [object] $Owner
+    hidden [IntPtr] $Resource
+    hidden [long] $Fence
+    [int] $Length
+}
+
+class PscD3D12Compute {
+    hidden [object] $Sync=[object]::new()
+    hidden [IntPtr] $Device
+    hidden [IntPtr] $Queue
+    hidden [IntPtr] $Allocator
+    hidden [IntPtr] $List
+    hidden [IntPtr] $Fence
+    hidden [IntPtr] $Event
+    # 0 idle, 1 recording, 2 submitted, 3 disposed.
+    hidden [int] $Phase
+    hidden [long] $Sequence
+    hidden [long] $Completed
+    hidden [bool] $Signaled
+    hidden [bool] $Registered
+    hidden [Collections.Generic.List[PscD3D12ComputeBuffer]] $Buffers=[Collections.Generic.List[PscD3D12ComputeBuffer]]::new()
+    hidden [Collections.Generic.List[PscD3D12ComputePipeline]] $Pipelines=[Collections.Generic.List[PscD3D12ComputePipeline]]::new()
+    hidden [Collections.Generic.List[PscD3D12Readback]] $Reads=[Collections.Generic.List[PscD3D12Readback]]::new()
+    hidden [Collections.Generic.List[IntPtr]] $Uploads=[Collections.Generic.List[IntPtr]]::new()
+    hidden [IntPtr] Result([int]$hr,[string]$operation,[IntPtr]$result){
+        [PscD3D12ComputeNative]::Check($hr,$operation)
+        [IntPtr]$p=[Runtime.InteropServices.Marshal]::ReadIntPtr($result)
+        if($p -eq [IntPtr]::Zero){throw ($operation+' returned a null interface')}
+        return $p
+    }
+    hidden [void] Idle(){if($this.Phase -ne 0){throw 'Compute context must be idle'}}
+    hidden [void] Recording(){if($this.Phase -ne 1){throw 'Compute context is not recording'}}
+    static [PscD3D12Compute] Open([IntPtr]$device){
+        if([IntPtr]::Size -ne 8 -or $device -eq [IntPtr]::Zero){throw 'A live x64 ID3D12Device is required'}
+        $c=[PscD3D12Compute]::new()
+        [IntPtr]$desc=[IntPtr]::Zero;[IntPtr]$iid=[IntPtr]::Zero;[IntPtr]$out=[IntPtr]::Zero
+        try{
+            $null=[PscD3D12ComputeNative]::AddRef([PscD3D12ComputeNative]::Slot($device,1),$device);$c.Device=$device
+            $desc=[PscD3D12ComputeNative]::Memory(16);$out=[PscD3D12ComputeNative]::Memory(8)
+            $iid=[PscD3D12ComputeNative]::Iid('0ec870a6-5d7e-4c22-8cfc-5baae07616ed')
+            $hr=[PscD3D12ComputeNative]::CreateDesc([PscD3D12ComputeNative]::Slot($device,8),$device,$desc,$iid,$out)
+            $c.Queue=$c.Result($hr,'CreateCommandQueue',$out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[PscD3D12ComputeNative]::Iid('6102dee4-af59-4b09-b999-b44d73f09b24')
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($out,[IntPtr]::Zero)
+            $hr=[PscD3D12ComputeNative]::CreateInt([PscD3D12ComputeNative]::Slot($device,9),$device,0,$iid,$out)
+            $c.Allocator=$c.Result($hr,'CreateCommandAllocator',$out)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[PscD3D12ComputeNative]::Iid('5b160d0f-ac1b-4185-8ba8-b3ae42a5a455')
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($out,[IntPtr]::Zero)
+            $hr=[PscD3D12ComputeNative]::CreateList([PscD3D12ComputeNative]::Slot($device,12),$device,0,0,$c.Allocator,[IntPtr]::Zero,$iid,$out)
+            $c.List=$c.Result($hr,'CreateCommandList',$out)
+            [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::Status([PscD3D12ComputeNative]::Slot($c.List,9),$c.List),'Close initial command list')
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[PscD3D12ComputeNative]::Iid('0a753dcf-c4d8-4b91-adf6-be5a60d95a76')
+            [Runtime.InteropServices.Marshal]::WriteIntPtr($out,[IntPtr]::Zero)
+            $hr=[PscD3D12ComputeNative]::CreateFence([PscD3D12ComputeNative]::Slot($device,36),$device,0,0,$iid,$out)
+            $c.Fence=$c.Result($hr,'CreateFence',$out)
+            $c.Event=[PscD3D12ComputeNative]::CreateEvent([IntPtr]::Zero,0,0,[IntPtr]::Zero)
+            if($c.Event -eq [IntPtr]::Zero){throw 'CreateEvent failed'}
+            return $c
+        }catch{$c.Destroy();throw}finally{
+            if($iid -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($iid)}
+            if($desc -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($desc)}
+            if($out -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($out)}
+        }
+    }
+    hidden [IntPtr] Resource([int]$length,[int]$heapType,[int]$state,[int]$flags){
+        [IntPtr]$heap=[PscD3D12ComputeNative]::Memory(20);[IntPtr]$desc=[PscD3D12ComputeNative]::Memory(56)
+        [IntPtr]$iid=[PscD3D12ComputeNative]::Iid('696442be-a72e-4059-bc79-5b5c98040fad');[IntPtr]$out=[PscD3D12ComputeNative]::Memory(8)
+        try{
+            [Runtime.InteropServices.Marshal]::WriteInt32($heap,0,$heapType)
+            [Runtime.InteropServices.Marshal]::WriteInt32($heap,12,1);[Runtime.InteropServices.Marshal]::WriteInt32($heap,16,1)
+            [Runtime.InteropServices.Marshal]::WriteInt32($desc,0,1)
+            [Runtime.InteropServices.Marshal]::WriteInt64($desc,16,$length)
+            [Runtime.InteropServices.Marshal]::WriteInt32($desc,24,1)
+            [Runtime.InteropServices.Marshal]::WriteInt16($desc,28,1);[Runtime.InteropServices.Marshal]::WriteInt16($desc,30,1)
+            [Runtime.InteropServices.Marshal]::WriteInt32($desc,36,1)
+            [Runtime.InteropServices.Marshal]::WriteInt32($desc,44,1);[Runtime.InteropServices.Marshal]::WriteInt32($desc,48,$flags)
+            $hr=[PscD3D12ComputeNative]::CreateResource([PscD3D12ComputeNative]::Slot($this.Device,27),$this.Device,$heap,0,$desc,$state,[IntPtr]::Zero,$iid,$out)
+            return $this.Result($hr,'CreateCommittedResource',$out)
+        }finally{
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($heap);[Runtime.InteropServices.Marshal]::FreeHGlobal($desc)
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);[Runtime.InteropServices.Marshal]::FreeHGlobal($out)
+        }
+    }
+    hidden [void] Change([PscD3D12ComputeBuffer]$buffer,[int]$state,[bool]$uavBarrier){
+        if($buffer.State -eq $state -and !$uavBarrier){return}
+        [IntPtr]$b=[PscD3D12ComputeNative]::Memory(32)
+        try{
+            if($buffer.State -eq $state){
+                [Runtime.InteropServices.Marshal]::WriteInt32($b,0,2)
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($b,8,$buffer.Resource)
+            }else{
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($b,8,$buffer.Resource)
+                [Runtime.InteropServices.Marshal]::WriteInt32($b,16,-1)
+                [Runtime.InteropServices.Marshal]::WriteInt32($b,20,$buffer.State)
+                [Runtime.InteropServices.Marshal]::WriteInt32($b,24,$state)
+            }
+            [PscD3D12ComputeNative]::Barrier([PscD3D12ComputeNative]::Slot($this.List,26),$this.List,1,$b)
+            $buffer.State=$state
+        }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($b)}
+    }
+    [PscD3D12ComputePipeline] CreatePipeline([byte[]]$shader,[int]$srvs,[int]$uavs){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Idle()
+            if($null -eq $shader -or $shader.Length -lt 44 -or $shader.Length -gt 1048576 -or [BitConverter]::ToUInt32($shader,0) -ne 0x43425844 -or [BitConverter]::ToUInt32($shader,24) -ne $shader.Length){throw 'Invalid DXBC container'}
+            [byte[]]$hash=[PscDxbcHash]::Digest($shader)
+            for([int]$i=0;$i -lt 16;$i++){if($shader[4+$i] -ne $hash[$i]){throw 'Invalid DXBC checksum'}}
+            [byte[]]$rootBytes=[PscDxbcRootSignature]::Create($srvs,$uavs)
+            $p=[PscD3D12ComputePipeline]::new();$p.Owner=$this;$p.Srvs=$srvs;$p.Uavs=$uavs
+            [IntPtr]$iid=[PscD3D12ComputeNative]::Iid('c54a6b66-72df-4ee8-8be5-a946a1429214')
+            [IntPtr]$out=[PscD3D12ComputeNative]::Memory(8);[IntPtr]$desc=[PscD3D12ComputeNative]::Memory(56)
+            $pin=[Runtime.InteropServices.GCHandle]::Alloc($rootBytes,[Runtime.InteropServices.GCHandleType]::Pinned)
+            try{
+                $hr=[PscD3D12ComputeNative]::CreateRoot([PscD3D12ComputeNative]::Slot($this.Device,16),$this.Device,0,$pin.AddrOfPinnedObject(),$rootBytes.Length,$iid,$out)
+                $p.Root=$this.Result($hr,'CreateRootSignature',$out)
+                $pin.Free();$pin=[Runtime.InteropServices.GCHandle]::Alloc($shader,[Runtime.InteropServices.GCHandleType]::Pinned)
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);$iid=[PscD3D12ComputeNative]::Iid('765a30f3-f624-4c6f-a828-ace948622445')
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($out,[IntPtr]::Zero)
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($desc,0,$p.Root)
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($desc,8,$pin.AddrOfPinnedObject())
+                [Runtime.InteropServices.Marshal]::WriteInt64($desc,16,$shader.Length)
+                $hr=[PscD3D12ComputeNative]::CreateDesc([PscD3D12ComputeNative]::Slot($this.Device,11),$this.Device,$desc,$iid,$out)
+                $p.State=$this.Result($hr,'CreateComputePipelineState',$out)
+                $this.Pipelines.Add($p);return $p
+            }catch{[PscD3D12ComputeNative]::Drop($p.State);[PscD3D12ComputeNative]::Drop($p.Root);throw}
+            finally{
+                if($pin.IsAllocated){$pin.Free()}
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($iid);[Runtime.InteropServices.Marshal]::FreeHGlobal($out);[Runtime.InteropServices.Marshal]::FreeHGlobal($desc)
+            }
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] Begin(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Idle()
+            [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::Status([PscD3D12ComputeNative]::Slot($this.Allocator,8),$this.Allocator),'Reset allocator')
+            [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::Reset([PscD3D12ComputeNative]::Slot($this.List,10),$this.List,$this.Allocator,[IntPtr]::Zero),'Reset command list')
+            $this.Phase=1
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    hidden [PscD3D12ComputeBuffer] NewBuffer([int]$length,[int]$state){
+        if($length -lt 4 -or ($length%4) -ne 0){throw 'Raw buffer size must be a positive multiple of four'}
+        $b=[PscD3D12ComputeBuffer]::new();$b.Owner=$this;$b.Length=$length;$b.State=$state
+        $b.Resource=$this.Resource($length,1,$state,4)
+        try{
+            $b.Address=[PscD3D12ComputeNative]::Value([PscD3D12ComputeNative]::Slot($b.Resource,11),$b.Resource)
+            if($b.Address -eq 0){throw 'Resource has no GPU address'}
+            $this.Buffers.Add($b);return $b
+        }catch{[PscD3D12ComputeNative]::Drop($b.Resource);throw}
+    }
+    [PscD3D12ComputeBuffer] Allocate([int]$length){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{$this.Recording();return $this.NewBuffer($length,8)}finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [PscD3D12ComputeBuffer] Upload([byte[]]$data){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Recording()
+            if($null -eq $data -or $data.Length -lt 4 -or ($data.Length%4) -ne 0){throw 'Raw upload size must be a positive multiple of four'}
+            [IntPtr]$upload=$this.Resource($data.Length,2,0xAC3,0)
+            [IntPtr]$out=[PscD3D12ComputeNative]::Memory(8);[IntPtr]$range=[PscD3D12ComputeNative]::Memory(16)
+            try{
+                [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::Map([PscD3D12ComputeNative]::Slot($upload,8),$upload,0,$range,$out),'Map upload')
+                [IntPtr]$mapped=[Runtime.InteropServices.Marshal]::ReadIntPtr($out)
+                try{[Runtime.InteropServices.Marshal]::Copy($data,0,$mapped,$data.Length)}
+                finally{
+                    [Runtime.InteropServices.Marshal]::WriteInt64($range,8,$data.Length)
+                    [PscD3D12ComputeNative]::Unmap([PscD3D12ComputeNative]::Slot($upload,9),$upload,0,$range)
+                }
+                $b=$this.NewBuffer($data.Length,0x400)
+                $this.Uploads.Add($upload);$upload=[IntPtr]::Zero
+                [PscD3D12ComputeNative]::Copy([PscD3D12ComputeNative]::Slot($this.List,15),$this.List,$b.Resource,0,$this.Uploads[$this.Uploads.Count-1],0,$data.Length)
+                $this.Change($b,0x40,$false);return $b
+            }finally{
+                if($upload -ne [IntPtr]::Zero){[PscD3D12ComputeNative]::Drop($upload)}
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($out);[Runtime.InteropServices.Marshal]::FreeHGlobal($range)
+            }
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    hidden [void] BufferOwned([PscD3D12ComputeBuffer]$buffer){
+        if($null -eq $buffer -or !$this.Buffers.Contains($buffer) -or $buffer.Resource -eq [IntPtr]::Zero){throw 'Buffer does not belong to this context'}
+    }
+    [void] Dispatch([PscD3D12ComputePipeline]$pipeline,[PscD3D12ComputeBuffer[]]$srvs,[PscD3D12ComputeBuffer[]]$uavs,[int]$x,[int]$y,[int]$z){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Recording()
+            if($null -eq $pipeline -or !$this.Pipelines.Contains($pipeline) -or $pipeline.State -eq [IntPtr]::Zero){throw 'Pipeline does not belong to this context'}
+            if($null -eq $srvs -or $null -eq $uavs -or $srvs.Length -ne $pipeline.Srvs -or $uavs.Length -ne $pipeline.Uavs){throw 'Root descriptor count mismatch'}
+            if($x -lt 1 -or $x -gt 65535 -or $y -lt 1 -or $y -gt 65535 -or $z -lt 1 -or $z -gt 65535){throw 'Invalid dispatch dimensions'}
+            foreach($b in $srvs){$this.BufferOwned($b)}
+            $writes=[Collections.Generic.HashSet[PscD3D12ComputeBuffer]]::new()
+            foreach($b in $uavs){
+                $this.BufferOwned($b)
+                if(!$writes.Add($b)){throw 'Writable buffers cannot alias other bindings'}
+                foreach($readBuffer in $srvs){if([object]::ReferenceEquals($b,$readBuffer)){throw 'Writable buffers cannot alias other bindings'}}
+            }
+            foreach($b in $srvs){$this.Change($b,0x40,$false)}
+            foreach($b in $uavs){$this.Change($b,8,$true)}
+            [PscD3D12ComputeNative]::SetObject([PscD3D12ComputeNative]::Slot($this.List,25),$this.List,$pipeline.State)
+            [PscD3D12ComputeNative]::SetObject([PscD3D12ComputeNative]::Slot($this.List,29),$this.List,$pipeline.Root)
+            for([int]$i=0;$i -lt $srvs.Length;$i++){
+                [PscD3D12ComputeNative]::SetAddress([PscD3D12ComputeNative]::Slot($this.List,39),$this.List,$i,$srvs[$i].Address)
+            }
+            for([int]$i=0;$i -lt $uavs.Length;$i++){
+                [PscD3D12ComputeNative]::SetAddress([PscD3D12ComputeNative]::Slot($this.List,41),$this.List,($srvs.Length+$i),$uavs[$i].Address)
+            }
+            [PscD3D12ComputeNative]::Dispatch([PscD3D12ComputeNative]::Slot($this.List,14),$this.List,$x,$y,$z)
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [PscD3D12Readback] Readback([PscD3D12ComputeBuffer]$buffer){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Recording();$this.BufferOwned($buffer)
+            $r=[PscD3D12Readback]::new();$r.Owner=$this;$r.Length=$buffer.Length;$r.Fence=$this.Sequence+1
+            $r.Resource=$this.Resource($r.Length,3,0x400,0)
+            $this.Reads.Add($r)
+            [int]$before=$buffer.State
+            $this.Change($buffer,0x800,$false)
+            [PscD3D12ComputeNative]::Copy([PscD3D12ComputeNative]::Slot($this.List,15),$this.List,$r.Resource,0,$buffer.Resource,0,$buffer.Length)
+            $this.Change($buffer,$before,$false)
+            return $r
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] Submit(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Recording()
+            if($this.Sequence -eq [long]::MaxValue){throw 'Compute fence sequence exhausted'}
+            [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::Status([PscD3D12ComputeNative]::Slot($this.List,9),$this.List),'Close command list')
+            [IntPtr]$lists=[PscD3D12ComputeNative]::Memory(8)
+            try{
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($lists,$this.List)
+                $this.Sequence++;$this.Phase=2;$this.Signaled=$false;$this.Registered=$false
+                [PscD3D12ComputeNative]::Execute([PscD3D12ComputeNative]::Slot($this.Queue,10),$this.Queue,1,$lists)
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($lists)}
+            $this.Signal()
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    hidden [void] Signal(){
+        [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::Signal([PscD3D12ComputeNative]::Slot($this.Queue,14),$this.Queue,$this.Fence,$this.Sequence),'Signal queue')
+        $this.Signaled=$true
+    }
+    [bool] Wait([int]$milliseconds){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($milliseconds -lt 0 -or $milliseconds -gt 600000){throw 'Wait must be bounded to 600000 milliseconds'}
+            if($this.Phase -ne 2){throw 'Compute context has no submitted work'}
+            if(!$this.Signaled){$this.Signal()}
+            [long]$observedFence=[PscD3D12ComputeNative]::Value([PscD3D12ComputeNative]::Slot($this.Fence,8),$this.Fence)
+            if($observedFence -eq -1){throw 'D3D12 device removed while waiting'}
+            if(!$this.Registered -and $observedFence -lt $this.Sequence){
+                [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::EventOnCompletion([PscD3D12ComputeNative]::Slot($this.Fence,9),$this.Fence,$this.Sequence,$this.Event),'SetEventOnCompletion')
+                $this.Registered=$true
+            }
+            if($this.Registered){
+                [uint32]$status=[PscD3D12ComputeNative]::Wait($this.Event,[uint32]$milliseconds)
+                if($status -eq 258){return $false}
+                if($status -ne 0){throw 'Fence event wait failed'}
+                $this.Registered=$false
+                $observedFence=[PscD3D12ComputeNative]::Value([PscD3D12ComputeNative]::Slot($this.Fence,8),$this.Fence)
+                if($observedFence -eq -1 -or $observedFence -lt $this.Sequence){throw 'D3D12 fence did not complete'}
+            }
+            $this.Completed=$this.Sequence;$this.Phase=0
+            foreach($uploadPointer in $this.Uploads){[PscD3D12ComputeNative]::Drop($uploadPointer)}
+            $this.Uploads.Clear();return $true
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [byte[]] Read([PscD3D12Readback]$readback){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Idle()
+            if($null -eq $readback -or !$this.Reads.Contains($readback) -or $readback.Fence -gt $this.Completed -or $readback.Resource -eq [IntPtr]::Zero){throw 'Readback is not completed or owned by this context'}
+            [IntPtr]$range=[PscD3D12ComputeNative]::Memory(16);[IntPtr]$out=[PscD3D12ComputeNative]::Memory(8)
+            try{
+                [Runtime.InteropServices.Marshal]::WriteInt64($range,8,$readback.Length)
+                [PscD3D12ComputeNative]::Check([PscD3D12ComputeNative]::Map([PscD3D12ComputeNative]::Slot($readback.Resource,8),$readback.Resource,0,$range,$out),'Map readback')
+                try{
+                    [byte[]]$data=[byte[]]::new($readback.Length)
+                    [Runtime.InteropServices.Marshal]::Copy([Runtime.InteropServices.Marshal]::ReadIntPtr($out),$data,0,$data.Length)
+                    return $data
+                }finally{
+                    [Runtime.InteropServices.Marshal]::WriteInt64($range,8,0)
+                    [PscD3D12ComputeNative]::Unmap([PscD3D12ComputeNative]::Slot($readback.Resource,9),$readback.Resource,0,$range)
+                }
+            }finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($range);[Runtime.InteropServices.Marshal]::FreeHGlobal($out)}
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] ReleaseBuffer([PscD3D12ComputeBuffer]$buffer){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{$this.Idle();$this.BufferOwned($buffer);[PscD3D12ComputeNative]::Drop($buffer.Resource);$buffer.Resource=[IntPtr]::Zero;$buffer.Owner=$null;$null=$this.Buffers.Remove($buffer)}
+        finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] ReleasePipeline([PscD3D12ComputePipeline]$pipeline){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Idle()
+            if($null -eq $pipeline -or !$this.Pipelines.Contains($pipeline)){throw 'Pipeline does not belong to this context'}
+            [PscD3D12ComputeNative]::Drop($pipeline.State);[PscD3D12ComputeNative]::Drop($pipeline.Root)
+            $pipeline.State=[IntPtr]::Zero;$pipeline.Root=[IntPtr]::Zero;$pipeline.Owner=$null;$null=$this.Pipelines.Remove($pipeline)
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    [void] ReleaseReadback([PscD3D12Readback]$readback){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            $this.Idle()
+            if($null -eq $readback -or !$this.Reads.Contains($readback)){throw 'Readback does not belong to this context'}
+            [PscD3D12ComputeNative]::Drop($readback.Resource);$readback.Resource=[IntPtr]::Zero;$readback.Owner=$null;$null=$this.Reads.Remove($readback)
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+    hidden [void] Destroy(){
+        [PscD3D12ComputeNative]::Drop($this.List);$this.List=[IntPtr]::Zero
+        foreach($p in $this.Pipelines){[PscD3D12ComputeNative]::Drop($p.State);[PscD3D12ComputeNative]::Drop($p.Root);$p.State=[IntPtr]::Zero;$p.Root=[IntPtr]::Zero;$p.Owner=$null}
+        foreach($b in $this.Buffers){[PscD3D12ComputeNative]::Drop($b.Resource);$b.Resource=[IntPtr]::Zero;$b.Owner=$null}
+        foreach($r in $this.Reads){[PscD3D12ComputeNative]::Drop($r.Resource);$r.Resource=[IntPtr]::Zero;$r.Owner=$null}
+        foreach($uploadPointer in $this.Uploads){[PscD3D12ComputeNative]::Drop($uploadPointer)}
+        $this.Pipelines.Clear();$this.Buffers.Clear();$this.Reads.Clear();$this.Uploads.Clear()
+        [PscD3D12ComputeNative]::Drop($this.Allocator);[PscD3D12ComputeNative]::Drop($this.Queue)
+        [PscD3D12ComputeNative]::Drop($this.Fence);[PscD3D12ComputeNative]::Drop($this.Device)
+        if($this.Event -ne [IntPtr]::Zero){$null=[PscD3D12ComputeNative]::CloseHandle($this.Event)}
+        $this.Allocator=[IntPtr]::Zero;$this.Queue=[IntPtr]::Zero;$this.Fence=[IntPtr]::Zero;$this.Device=[IntPtr]::Zero;$this.Event=[IntPtr]::Zero;$this.Phase=3
+    }
+    [void] Dispose(){
+        [Threading.Monitor]::Enter($this.Sync)
+        try{
+            if($this.Phase -eq 3){return}
+            if($this.Phase -eq 2){
+                try{
+                    if(!$this.Wait(30000)){throw 'GPU work remains in flight; retry Wait before disposal'}
+                }catch{
+                    # A removed device cannot complete the fence. Otherwise keep
+                    # all resources and the event alive for a later retry.
+                    [int]$reason=[PscD3D12ComputeNative]::Status([PscD3D12ComputeNative]::Slot($this.Device,37),$this.Device)
+                    if($reason -lt 0){$this.Destroy()}
+                    throw
+                }
+            }
+            $this.Destroy()
+        }finally{[Threading.Monitor]::Exit($this.Sync)}
+    }
+}
+
 
 
 function Get-PscApi {
