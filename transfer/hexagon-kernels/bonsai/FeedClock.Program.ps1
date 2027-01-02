@@ -16,7 +16,7 @@ class FeedClockProgram : FeedLineProgram {
         $this.Imm(24, 0); $this.Mov(25, 20)
         if ($name -ceq 'silu') { $this.Put(0, 18, [int]$this.Fast.Planes); $this.Left(1, 20, 9); $this.Sum(0, 0, 1); $this.Scales(1); $this.Put(2, 18, [int]$this.Fast.Small + [int]$this.Small.Silu); $this.Rows(3, [int]$this.Fast.Product + $this.Groups * 262144, 4096); $this.Put(5, 18, [int]$this.Fast.Rests) }
         elseif ($name -ceq 'codes_1024') { $this.Rows(0, [int]$this.Fast.Product, 4096); $this.Coded(2, [int]$this.Fast.Inner, [LineCall]::Rooms * [LineCall]::PieceBytes); $this.Pieces(3); $this.Worth(4, 2) }
-        elseif ($name -ceq 'add_five') { $this.Put(0, 18, [int]$this.Fast.Planes); $this.Left(1, 20, 9); $this.Sum(0, 0, 1); $this.Rows(3, [int]$this.Fast.Product + $this.Groups * 262144, 20480); $this.Put(1, 18, [int]$this.Fast.Into); $this.Times(4, 25, 24576); $this.Sum(1, 1, 4); $this.Imm(6, 0); $this.Put(2, 18, [int]$this.Fast.Rests); $this.Put(7, 18, [int]$this.Fast.Rests + 256) }
+        elseif ($name -ceq 'add_five') { $this.Put(0, 18, [int]$this.Fast.Planes); $this.Left(1, 20, 9); $this.Sum(0, 0, 1); $this.Rows(3, [int]$this.Fast.Product + $this.Groups * 262144, 20480); $this.Into(1, 0); $this.Imm(6, 0); $this.Put(2, 18, [int]$this.Fast.Rests); $this.Put(7, 18, [int]$this.Fast.Rests + 256) }
     }
     # 1,280 vectors stored, 1,280 read, and as many packets that touch no memory: a look-up and an AND, two sums, or scalar steps alone. Then 1,280 numbers that come back from the vector unit through memory, which the row kernels do a few times a
     # row: a vector stored and its first word read, in fast memory or on the stack, and a word read from fast memory with nothing stored
