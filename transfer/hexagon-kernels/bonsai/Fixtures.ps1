@@ -48,7 +48,12 @@ class BonsaiFixture {
         [int]$want = 1; if ($timed) { $want = 0 }; [BonsaiRecord]::PutWord($in, $groups * $x + 4, $want); [BonsaiRecord]::PutWord($in, $groups * $x + 8, $number); [BonsaiRecord]::PutWord($in, $groups * $x + 12, $ahead); [string[]]$names = [string[]]@('one', 'two', 'three', 'four'); [string]$library = "line$($names[$groups - 1])"; if ($deep) { $library = "deep$library" }
         [string]$said = [BonsaiFixture]::Write($out, $in, $all, $library, [LineCall]::Output($groups)); [BonsaiFixture]::Expected($out, $csv, "$number,$groups,", [LineCall]::Digests, $timed); return $said
     }
-
+    # The same for FeedSlices.Program.ps1's line: x1 in strips, and the weights in its own order
+    static [string] Slices([string]$weights, [string]$values, [string]$out, [string]$csv, [int]$number, [int]$groups, [int]$ahead, [bool]$timed, [int]$threads) {
+        $null = [BonsaiFixture]::Feed($weights, $values, $out, '', $number, $groups, $true, $ahead, $timed, $threads); [string]$inAt = [IO.Path]::Combine($out, 'check-in.bin'); [byte[]]$rows = [IO.File]::ReadAllBytes($inAt); [byte[]]$in = [byte[]]$rows.Clone(); [FeedSlices]::Turn($rows, 0, $in, 0, 64 * $groups, $false)
+        [byte[]]$all = [FeedSlices]::Record([IO.File]::ReadAllBytes([IO.Path]::Combine($out, 'check-tables.bin')), 4096); [string[]]$names = [string[]]@('one', 'two', 'three', 'four')
+        [string]$said = [BonsaiFixture]::Write($out, $in, $all, "slices$($names[$groups - 1])", [LineCall]::Output($groups)); [BonsaiFixture]::Expected($out, $csv, "$number,$groups,", [LineCall]::Digests, $timed); return $said
+    }
 }
 
 # A fixture's call in QEMU, and what it is held against
@@ -64,10 +69,13 @@ class BonsaiCheck {
         [StepProgram]$program = $null; $this.Digests = [LineCall]::Digests; $this.Part = ''; $this.Groups = 1; [int]$output = [int]::Parse($about[3])
         if ($this.Library -ceq 'attnline') { $this.Part = 'line'; $this.Groups = 2; [AttentionLineProgram]$heads = [AttentionLineProgram]::new(8388608, $true, $this.Stall, $this.Late, $this.Touch, $this.Deep); $heads.Build(); $program = $heads; $this.First = [AttentionLine]::Stacks(0); $this.Digests = [AttentionLine]::Digests; $output += 16384 }
         elseif ($this.Library.StartsWith('attn')) { $this.Part = 'whole'; if ($this.Library -ceq 'attnhalf') { $this.Part = 'half' } elseif ($this.Library -ceq 'attnfeed') { $this.Part = 'feed' }; [AttentionCallProgram]$layer = [AttentionCallProgram]::new($this.Part, $true, $this.Stall, $this.Late); $layer.Build(); $program = $layer; $this.First = [AttentionCall]::Stacks(0); $this.Digests = [AttentionCall]::Digests }
-        else { if ($this.Library.EndsWith('two')) { $this.Groups = 2 } elseif ($this.Library.EndsWith('three')) { $this.Groups = 3 }; [FeedLineProgram]$feed = [FeedLineProgram]::new($this.Groups, 4, 8, 4, 8388608, $true, $this.Stall, $this.Late, $this.Touch, $this.Deep); $feed.Build(); $program = $feed; $this.First = [LineCall]::Stacks($this.Groups, 0); $output += 16384 }
+        else { if ($this.Library.EndsWith('two')) { $this.Groups = 2 } elseif ($this.Library.EndsWith('three')) { $this.Groups = 3 } elseif ($this.Library.EndsWith('four')) { $this.Groups = 4 }; $output += 16384; $this.First = [LineCall]::Stacks($this.Groups, 0)
+            if ($this.Library.StartsWith('slices')) { [FeedSlicesProgram]$strips = [FeedSlicesProgram]::new($this.Groups, 8388608, $true, $this.Stall, $this.Late, $this.Touch); $strips.Build(); $program = $strips } else { [FeedLineProgram]$feed = [FeedLineProgram]::new($this.Groups, 4, 8, 4, 8388608, $true, $this.Stall, $this.Late, $this.Touch, $this.Deep); $feed.Build(); $program = $feed } }
         $this.CacheAt = $this.Given.Length; if ($this.Part) { $this.CacheAt = 4096 * [BitConverter]::ToInt32($this.In, $this.Groups * [FeedCall]::XBytes + 12) }; if ($cache.Length) { $cache.CopyTo($this.Given, $this.CacheAt) }
         [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); $this.All = $runner.Run($program, $this.In, $this.Given, $output, $this.First, $this.CacheAt); [int]$done = $this.Word(44); [int]$right = 1; if ($this.Stall) { $right = 2 }
         if ($done -ne $right) { throw "$($this.Library): done says $done and not $right, wait $($this.Word(176))." }; $this.Said.Add("$($this.Library), layer $($this.Word(180)): $([int]$runner.Took) s in QEMU, $($runner.CodeBytes) bytes of program"); if ($this.Stall) { $this.Said.Add("the copies stopped, wait $($this.Word(176)) gave up, and all threads left") }
+        # x in strips: to rows, for whoever compares
+        if ($this.Library.StartsWith('slices')) { [int]$x = $this.Groups * [FeedCall]::XBytes; [byte[]]$rows = [byte[]]$this.In.Clone(); [FeedSlices]::Turn($rows, 0, $this.In, 0, 64 * $this.Groups, $true); $rows = [byte[]]$this.All.Clone(); [FeedSlices]::Turn($rows, $this.First - $x, $this.All, $this.First - $x, 64 * $this.Groups, $true) }
     }
     [byte[]] Cache() { [byte[]]$made = [byte[]]::new($this.All.Length - $this.First); [Array]::Copy($this.All, $this.First, $made, 0, $made.Length); return $made }
     # the digests as lines of step, hand and digest, as the committed files have them behind what says which call it was
