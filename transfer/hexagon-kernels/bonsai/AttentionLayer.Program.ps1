@@ -15,6 +15,8 @@ class AttentionLayerProgram : JoinedProgram {
     AttentionLayerProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [int]$Rest) : base($Emulate) { $this.Both($VtcmBytes, $Deep, $Rest, $false) }
     # $Turned: the matrix unit does the feed-forward half's transform too (FeedLineProgram.Transform)
     AttentionLayerProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [int]$Rest, [bool]$Turned) : base($Emulate) { $this.Both($VtcmBytes, $Deep, $Rest, $Turned) }
+    # $Crew: how many threads the call that this layer stands in keeps for all its parts (../JoinedProgram.ps1), 0 for none
+    AttentionLayerProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [int]$Rest, [bool]$Turned, [int]$Crew) : base($Emulate) { $this.CrewMany = $Crew; $this.Both($VtcmBytes, $Deep, $Rest, $Turned) }
     hidden [void] Both([long]$VtcmBytes, [bool]$Deep, [int]$Rest, [bool]$Turned) {
         [AttentionLineProgram]$a = [AttentionLineProgram]::new($VtcmBytes, $this.Emulate, $false, $false, $false, $Deep); $a.Onward = $true; $a.Pause = $Rest; $a.Build(); $this.Take($a, 'a_')
         [FeedLineProgram]$f = [FeedLineProgram]::new(2, 4, 8, 4, $VtcmBytes, $this.Emulate, $false, $false, $false, $Deep); $f.Inside([int]$a.Fast.X, $VtcmBytes); if ($Turned) { $f.Transform($VtcmBytes) }; $f.Pause = $Rest; $f.Build(); $this.Take($f, 'f_'); $this.Used = [Math]::Max([long]$a.Fast.End, [long]$f.Fast.End)
