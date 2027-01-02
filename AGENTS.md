@@ -106,7 +106,7 @@ Use the smallest bootstrap that can describe and operate on its own definitions.
 
 #### First acceptance case for CoreLib independence
 
-Start with the existing signed scalar storage path. This is an implementation target. At revision `10ac031`, `ScriptTypeContract.ScalarStorageWidth` and `ScriptTypeReflection.ExactI32Reference` still recognize scalars through CLR assembly-qualified names.
+Start with the existing signed scalar storage path. This is an implementation target. `ScriptTypeContract.ScalarStorageWidth` and `ScriptTypeReflection.ExactI32Reference` recognize I32 and I64 by `ScriptTypeReferenceKind`, no longer by CLR names. The steps below are not all proven.
 
 1. Represent signed I32 and I64 in STS itself. Acquire them directly and through the CLR adapter. After acquisition, require the same binding, range and layout decisions with CLR name resolution unavailable. Reject unresolved, unsigned and same-spelling impostors. Preserve exact CLR signature checks at the compatibility boundary.
 2. Exercise `SealStorageLayout` and `AllocateInstance` on fields I32, I64, I32 in that order. The existing four-byte slot layout requires offsets 0, 2, 4 and six slots including padding. Verify zero initialization, signed limits, overflow refusal without mutation, and rejection of a different definition with identical layout.
