@@ -1,4 +1,4 @@
-# RowTiles' kernels in QEMU against exact arithmetic, beside the three passes that they replace. Typed, for PSC to compile: Test-RowTiles.ps1 does that and runs it.
+# RowTiles' kernels in QEMU against exact arithmetic, beside the two passes that they replace. Typed, for PSC to compile: Test-RowTiles.ps1 does that and runs it.
 # A program for QEMU calls one kernel with the addresses of its data, writes QEMU's counters and the data back, and ends. QEMU has no qf32, so float steps run as FloatStand's; packets are counted with whole-number steps that take the same places.
 class TrialRun {[byte[][]]$Data;[int]$Packets}
 class TrialRig {
@@ -85,14 +85,14 @@ class RowTilesTrial {
         $part=[Math]::ScaleB($part,$power-25);if($bits -band 32768){$part=-$part};return $part
     }
     # One matrix of 64 or 128 rows by 128: the old way and the new one from the same planes. $size: how large the sums' values are; $tail: one sum in 50 is so many times larger; $unit: what 1 of an int32 row is worth, 2^-24 for queries and keys and 2^-16 for
-    # values, $worth the same in the tiles. Limits are set by the caller before anything runs: $most, times the old way's error; $root, for the lengths.
-    static [string] Matrix([TrialRig]$rig,[string]$name,[int]$times,[double]$size,[double]$tail,[int]$unit,[int]$worth,[int]$seed,[double]$most,[double]$root){
+    # values, $worth the same in the tiles. The limit is set by the caller before anything runs: $most, times the old way's error.
+    static [string] Matrix([TrialRig]$rig,[string]$name,[int]$times,[double]$size,[double]$tail,[int]$unit,[int]$worth,[int]$seed,[double]$most){
         [Random]$random=[Random]::new($seed);[int]$rows=64*$times;[float[]]$row=[float[]]::new($rows);for([int]$r=0;$r -lt $rows;$r++){$row[$r]=[float]($size*(0.3+0.7*$random.NextDouble()))};[float]$one=[float]6e-8;[int]$exponent=1
         [byte[]]$given=[byte[]]::new(768+128*$rows);[GateKernels]::SiluTable().CopyTo($given,0);[int[]]$none=[int[]]@(0,-1,1,-1,-1,-1,-1);[byte[]]$scales=$rig.Code([TapKernels]::Scales('k'),$false)
         [byte[]]$rowBytes=[RowTilesTrial]::Singles($row);[long]$oneBits=[long][BitConverter]::SingleToInt32Bits($one);[byte[]]$oldRecord=$rig.Run($scales,[byte[][]]@($rowBytes,$given),$none,[long[]]@(0,$oneBits,0,$exponent,$unit,$rows,-22)).Data[1]
         [byte[]]$newRecord=$rig.Run($scales,[byte[][]]@($rowBytes,$given),$none,[long[]]@(0,$oneBits,0,$exponent,-26,$rows,-22)).Data[1]
-        [double[]]$exact=[double[]]::new(128*$rows);[byte[]]$whole=[byte[]]::new(512*$rows);[byte[]]$tiles=[byte[]]::new(256*$rows);[byte[]]$sums=[byte[]]::new(4*32*$rows+256)
-        [hashtable[]]$oldTile=[TapKernels]::Tile('k',$true,$true,512);[hashtable[]]$newTile=[RowTiles]::Tile('k',$worth -ne -16);[int]$old=0;[int]$new=0;[byte[]]$oldCode=$rig.Code($oldTile,$true);[bool]$keptSame=$true
+        [double[]]$exact=[double[]]::new(128*$rows);[byte[]]$whole=[byte[]]::new(512*$rows);[byte[]]$tiles=[byte[]]::new(256*$rows)
+        [hashtable[]]$oldTile=[TapKernels]::Tile('k',$true,$true,512);[hashtable[]]$newTile=[RowTiles]::Tile('k');[int]$old=0;[int]$new=0;[byte[]]$oldCode=$rig.Code($oldTile,$true);[bool]$keptSame=$true
         for([int]$tile=0;$tile -lt 4;$tile++){
             [byte[]]$planes=[byte[]]::new(96*$rows);[int[]]$numbers=[int[]]::new(192);[int[]]$before=[int[]]::new(96);[double[]]$w=[double[]]::new(128);[double[]]$m=[double[]]::new(96+32*$rows)
             for([int]$o=0;$o -lt 32;$o++){$numbers[$o]=$random.Next(9000,65536);$numbers[32+$o]=256*$random.Next(-90000,90001);for([int]$q=0;$q -lt 4;$q++){[int]$v=$random.Next(-32767,32768);$w[32*$q+$o]=$v/16384.0;$numbers[64+32*$q+$o]=$v*65536}}
@@ -101,28 +101,22 @@ class RowTilesTrial {
                 [double]$x=140000*[RowTilesTrial]::Normal($random);if($random.Next(50) -eq 0){$x*=$tail};[int]$sum=[int][Math]::Clamp($x,-4000000.0,4000000.0);[int]$at=128*($r -shr 2)+4*$o+($r -band 3);for([int]$b=0;$b -lt 3;$b++){$planes[$at+32*$rows*$b]=[byte](($sum -shr (8*$b)) -band 255)}
                 $m[96+32*$r+$o]=(256.0*$sum+$numbers[32+$o])*$numbers[$o]/65536*$row[$r]*$one;[double]$g=0;for([int]$q=0;$q -lt 4;$q++){$g+=$m[32*($r+$q)+$o]*$w[32*$q+$o]};$exact[128*$r+32*$tile+$o]=[Math]::ScaleB($g/(1+[Math]::Exp(-$g)),$worth-$unit)
             }}
-            [byte[]]$coefs=[RowTilesTrial]::Ints($numbers);[byte[]]$keptBytes=[RowTilesTrial]::Ints($before)
+            [byte[]]$coefs=[RowTilesTrial]::Ints($numbers);[byte[]]$keptBytes=[RowTilesTrial]::Ints($before);[int[]]$ahead=[int[]]::new(96);for([int]$i=0;$i -lt 96;$i++){$ahead[$i]=[int][Math]::Round($before[$i]*65536.0/$numbers[$i -band 31])}
             [TrialRun]$a=$rig.Run($oldCode,[byte[][]]@($planes,$coefs,$oldRecord,$whole,$keptBytes),[int[]]@(0,1,2,3,4,-1,-1),[long[]]@(0,0,0,(128*$tile),0,$times,(32*$rows)));$whole=$a.Data[3];$old+=$a.Packets
-            [byte[]]$room=[byte[]]::new(32*$rows);[TrialRun]$b_=$rig.Floats($newTile,$true,[byte[][]]@($planes,$coefs,$newRecord,$tiles,$keptBytes,$room),[int[]]@(0,1,2,3,4,-1,-1,-1,5),[long[]]@(0,0,0,(64*$rows*$tile),0,$times,(32*$rows),($worth-$unit-26),0));$new+=$b_.Packets
+            [byte[]]$room=[byte[]]::new(512);[TrialRun]$b_=$rig.Floats($newTile,$true,[byte[][]]@($planes,$coefs,$newRecord,$tiles,[RowTilesTrial]::Ints($ahead),$room),[int[]]@(0,1,2,3,4,-1,-1,-1,5),[long[]]@(0,0,0,(64*$rows*$tile),0,$times,(32*$rows),($worth-$unit-26),0));$new+=$b_.Packets
             # a tile writes its own places and no others
-            for([int]$i=0;$i -lt $tiles.Length;$i++){if(($i -lt 64*$rows*$tile -or $i -ge 64*$rows*($tile+1)) -and $tiles[$i] -ne $b_.Data[3][$i]){throw 'A tile wrote where it should not.'}};$tiles=$b_.Data[3];[Buffer]::BlockCopy($b_.Data[5],0,$sums,256*$times*$tile,256*$times)
-            [int]$oldKept=[BitConverter]::ToInt32($oldRecord,404);[int]$newKept=[BitConverter]::ToInt32($newRecord,404);for([int]$i=0;$i -lt 96;$i++){[double]$p=[Math]::ScaleB([BitConverter]::ToInt32($a.Data[4],4*$i),$oldKept-22);[double]$q_=[Math]::ScaleB([BitConverter]::ToInt32($b_.Data[4],4*$i),$newKept-22);[double]$want=$m[32*$rows+$i];if([Math]::Abs($q_-$want) -gt 1e-5*$size+[Math]::Abs($p-$want)){$keptSame=$false}}
+            for([int]$i=0;$i -lt $tiles.Length;$i++){if(($i -lt 64*$rows*$tile -or $i -ge 64*$rows*($tile+1)) -and $tiles[$i] -ne $b_.Data[3][$i]){throw 'A tile wrote where it should not.'}};$tiles=$b_.Data[3]
+            [int]$oldKept=[BitConverter]::ToInt32($oldRecord,404);[int]$newKept=[BitConverter]::ToInt32($newRecord,404);for([int]$i=0;$i -lt 96;$i++){[double]$p=[Math]::ScaleB([BitConverter]::ToInt32($a.Data[4],4*$i),$oldKept-22);[double]$q_=[Math]::ScaleB([BitConverter]::ToInt32($b_.Data[4],4*$i),$newKept-22)*$numbers[$i -band 31]/65536;[double]$want=$m[32*$rows+$i];if([Math]::Abs($q_-$want) -gt 1e-5*$size+[Math]::Abs($p-$want)){$keptSame=$false}}
         }
         # the old passes' second and third
         [byte[]]$oldTiles=[byte[]]::new(256*$rows);[long]$scale=[long][BitConverter]::SingleToInt32Bits([float][Math]::ScaleB(1,$worth));[TrialRun]$h=$rig.Floats([RecurrenceKernels]::Halves('k'),$false,[byte[][]]@($whole,$oldTiles),[int[]]@(0,1,-1,-1,-1,-1),[long[]]@(0,0,$scale,(2*$times),(64*$rows),2048));$oldTiles=$h.Data[1];[int]$halves=$h.Packets
-        [int]$squares=0;[int]$join=0;[double]$worst=0;[double]$worstOld=0
-        if($worth -ne -16){for([int]$g=0;$g -lt $times;$g++){
-            [TrialRun]$s=$rig.Floats([RecurrenceKernels]::Squares('k'),$false,[byte[][]]@($oldTiles,[byte[]]::new(256)),[int[]]@(0,1,-1,-1,-1,-1),[long[]]@((4096*$g),0,0,0,(64*$rows),2048));$squares+=$s.Packets
-            [TrialRun]$j=$rig.Floats([RowTiles]::Join('k'),$false,[byte[][]]@($sums,[byte[]]::new(256)),[int[]]@(0,1,-1,-1,-1),[long[]]@((256*$g),0,0,0,(256*$times)));$join+=$j.Packets
-            for([int]$r=0;$r -lt 64;$r++){[double]$want=0;for([int]$c=0;$c -lt 128;$c++){[double]$x=$exact[128*(64*$g+$r)+$c];$want+=$x*$x};$worst=[Math]::Max($worst,[Math]::Abs([Math]::Sqrt([BitConverter]::ToSingle($j.Data[1],4*$r)/$want)-1));$worstOld=[Math]::Max($worstOld,[Math]::Abs([Math]::Sqrt([BitConverter]::ToSingle($s.Data[1],4*$r)/$want)-1))}
-        }}
         [double]$signal=0;[double]$noise=0;[double]$noiseOld=0;[double]$apart=0;[double]$top=0;[double[]]$rowNoise=[double[]]::new(2)
         for([int]$r=0;$r -lt $rows;$r++){
             [double]$s_=0;[double]$n_=0;[double]$o_=0
             for([int]$c=0;$c -lt 128;$c++){[int]$at=64*$rows*($c -shr 5)+2048*($r -shr 5)+2*(64*(($r -band 31) -shr 1)+2*($c -band 31)+($r -band 1));[double]$want=$exact[128*$r+$c];[double]$got=[RowTilesTrial]::Half($tiles,$at);[double]$was=[RowTilesTrial]::Half($oldTiles,$at);$s_+=$want*$want;$n_+=($got-$want)*($got-$want);$o_+=($was-$want)*($was-$want);$top=[Math]::Max($top,[Math]::Abs($want))}
             $signal+=$s_;$noise+=$n_;$noiseOld+=$o_;$rowNoise[0]=[Math]::Max($rowNoise[0],[Math]::Sqrt($o_/$s_));$rowNoise[1]=[Math]::Max($rowNoise[1],[Math]::Sqrt($n_/$s_))
         }
-        [double]$e=100*[Math]::Sqrt($noise/$signal);[double]$eOld=100*[Math]::Sqrt($noiseOld/$signal);[bool]$right=$e -le $most*$eOld -and $rowNoise[1] -le $most*$rowNoise[0] -and $worst -le $root -and $keptSame;[string]$verdict='FAIL';if($right){$verdict='PASS'}
-        return "$verdict $name, $rows rows: $($e.ToString('0.0000')) % off exact (three passes $($eOld.ToString('0.0000')) %), worst row $((100*$rowNoise[1]).ToString('0.000')) % ($((100*$rowNoise[0]).ToString('0.000')) %), worst length $((1e6*$worst).ToString('0')) millionths ($((1e6*$worstOld).ToString('0'))), largest $($top.ToString('0.0')); kept rows right: $keptSame; packets $($new+$join) for $($old+$halves+$squares) (loop $new, join $join; tile $old, halves $halves, squares $squares)"
+        [double]$e=100*[Math]::Sqrt($noise/$signal);[double]$eOld=100*[Math]::Sqrt($noiseOld/$signal);[bool]$right=$e -le $most*$eOld -and $rowNoise[1] -le $most*$rowNoise[0] -and $keptSame;[string]$verdict='FAIL';if($right){$verdict='PASS'}
+        return "$verdict $name, $rows rows: $($e.ToString('0.0000')) % off exact (two passes $($eOld.ToString('0.0000')) %), worst row $((100*$rowNoise[1]).ToString('0.000')) % ($((100*$rowNoise[0]).ToString('0.000')) %), largest $($top.ToString('0.0')); kept rows right: $keptSame; packets $new for $($old+$halves) ($old and $halves)"
     }
 }
