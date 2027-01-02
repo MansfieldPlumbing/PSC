@@ -17,11 +17,11 @@ class RecurrentPlain {
         for ([int]$o = 0; $o -lt 32; $o++) { [long]$z = 120 - 2048 * $sum[$o]; if ([Math]::Abs($z) -ge 2147483648L) { throw 'A tile''s weights add up to more than 32 bits hold.' }; [RecurrentPlain]::PutWord($made, $coefs + 128 + 4 * $o, [int]$z) }
     }
     # 32 rows of 5,120 numbers from row $first of w as bytes for weight.sm (00 to 7F are 0 to 127, 80 to FF -1 to -128), each in 127 parts of its largest, and their coefficients. Rows that aren't there are 0
-    static [void] Dense([double[]]$w, [int]$rows, [int]$first, [double]$worth, [byte[]]$made, [int]$at, [int]$coefs) {
+    static [void] Dense([double[]]$w, [int]$rows, [int]$first, [double]$worth, [byte[]]$made, [int]$at, [int]$coefs, [bool]$turned) {
         [long[]]$sum = [long[]]::new(32)
         for ([int]$o = 0; $o -lt 32; $o++) {
             [int]$n = $first + $o; if ($n -ge $rows) { [RecurrentPlain]::PutWord($made, $coefs + 4 * $o, 1); continue }; [double]$top = 0.0; for ([int]$i = 0; $i -lt 5120; $i++) { $top = [Math]::Max($top, [Math]::Abs($w[5120 * $n + $i])) }
-            for ([int]$i = 0; $i -lt 5120; $i++) { [int]$v = [int][Math]::Round($w[5120 * $n + $i] * 127.0 / $top); $sum[$o] += $v; [int]$b = $v; if ($v -lt 0) { $b = 127 - $v }; $made[$at + 128 * ($i -shr 2) + 4 * $o + ($i -band 3)] = [byte]$b }
+            for ([int]$i = 0; $i -lt 5120; $i++) { [int]$of = $i; if ($turned) { $of = ($i -band -128) + [ShortKernels]::Column($i -band 127) }; [int]$v = [int][Math]::Round($w[5120 * $n + $of] * 127.0 / $top); $sum[$o] += $v; [int]$b = $v; if ($v -lt 0) { $b = 127 - $v }; $made[$at + 128 * ($i -shr 2) + 4 * $o + ($i -band 3)] = [byte]$b }
             [int]$c = [int][Math]::Round($top * $worth); if ($c -lt 1 -or $c -gt 65535) { throw 'A coefficient does not fit 16 bits.' }; [RecurrentPlain]::PutWord($made, $coefs + 4 * $o, $c)
         }
         [RecurrentPlain]::Zero($sum, $made, $coefs)
@@ -58,18 +58,18 @@ class RecurrentPlain {
 
 # A tile of the matrices before the recurrence on many threads: 2-bit weights in the plain order, with what its codes' 128 comes to taken off, and for queries, keys and values the filter's four weights behind it
 class RecurrentThread {
-    [int]$Me; [int]$Of; [BonsaiMatrix[]]$All; [int[][]]$Work; [double[]]$Taps; [int]$Places; [byte[]]$Given; [string]$Fault
+    [int]$Me; [int]$Of; [BonsaiMatrix[]]$All; [int[][]]$Work; [double[]]$Taps; [int]$Places; [byte[]]$Given; [bool]$Brief; [string]$Fault
     [void] Go() {
         for ([int]$i = $this.Me; $i -lt $this.Work.Length; $i += $this.Of) {
             [int[]]$one = $this.Work[$i]; [BonsaiMatrix]$m = $this.All[$one[0]]; [int]$at = $one[2]; [int]$scales = $at + [TablesCall]::Codes; [int]$coefs = $scales + [TablesCall]::Scales
-            [AttentionCallPlain]::ByteTile($m.T, $m.S, $m.Top, $m.Words, $m.Scales, $m.Across, $one[1], 0, 40, 40, $this.Given, $at, $scales, $coefs, $false, $m.Signs); [RecurrentPlain]::Less($this.Given, $at, $scales, $coefs)
+            [AttentionCallPlain]::ByteTile($m.T, $m.S, $m.Top, $m.Words, $m.Scales, $m.Across, $one[1], 0, 40, 40, $this.Given, $at, $scales, $coefs, $this.Brief, $m.Signs); [RecurrentPlain]::Less($this.Given, $at, $scales, $coefs)
             if ($one[0] -eq 0) { [RecurrentPlain]::Taps($this.Taps, $one[1], $this.Places, $this.Given, $coefs + 256) }
         }
     }
     static [void] Begin([object]$given) { [RecurrentThread]$one = [RecurrentThread]$given; try { $one.Go() } catch [Exception] { $one.Fault = $_.Exception.Message } }
-    static [void] Run([int]$threads, [BonsaiMatrix[]]$all, [int[][]]$work, [double[]]$taps, [int]$places, [byte[]]$given) {
+    static [void] Run([int]$threads, [BonsaiMatrix[]]$all, [int[][]]$work, [double[]]$taps, [int]$places, [byte[]]$given, [bool]$brief) {
         [Threading.ParameterizedThreadStart]$begin = [RecurrentThread]::Begin; [RecurrentThread[]]$each = [RecurrentThread[]]::new($threads); [Threading.Thread[]]$others = [Threading.Thread[]]::new($threads)
-        for ([int]$n = 0; $n -lt $threads; $n++) { [RecurrentThread]$one = [RecurrentThread]::new(); $one.Me = $n; $one.Of = $threads; $one.All = $all; $one.Work = $work; $one.Taps = $taps; $one.Places = $places; $one.Given = $given; $one.Fault = ''; $each[$n] = $one; $others[$n] = [Threading.Thread]::new($begin); $others[$n].Start($one) }
+        for ([int]$n = 0; $n -lt $threads; $n++) { [RecurrentThread]$one = [RecurrentThread]::new(); $one.Me = $n; $one.Of = $threads; $one.All = $all; $one.Work = $work; $one.Taps = $taps; $one.Places = $places; $one.Given = $given; $one.Brief = $brief; $one.Fault = ''; $each[$n] = $one; $others[$n] = [Threading.Thread]::new($begin); $others[$n].Start($one) }
         for ([int]$n = 0; $n -lt $threads; $n++) { $others[$n].Join() }; for ([int]$n = 0; $n -lt $threads; $n++) { if ($each[$n].Fault) { throw $each[$n].Fault } }
     }
 }
@@ -80,9 +80,11 @@ class RecurrentRecord {
     static [int] Bits([double[]]$tops) { [double]$most = 0.0; foreach ($one in $tops) { $most = [Math]::Max($most, $one) }; return [int][Math]::Floor([Math]::Log2(65535.0 / $most)) }
 
     # RecurLine.Program.ps1's, [TablesCall]::Given() bytes: the matrices before the recurrence, and what the recurrence needs
-    static [byte[]] TablesOf([TensorModel]$file, [int]$number, [int]$threads) {
-        [RecurrentRecord]::Check($number); [byte[]]$given = [byte[]]::new([TablesCall]::Given()); [int]$numbers = [TablesCall]::Numbers; [double[]]$none = [double[]]::new(0)
-        [double]$top = [BonsaiRecord]::Gains($file, "model.language_model.layers.$number.input_layernorm.weight", 5120, $true, $given, [TablesCall]::Gains, $none); [BonsaiRecord]::PutFloat($given, $numbers, $top * 32768 / 32767 / 32)
+    static [byte[]] TablesOf([TensorModel]$file, [int]$number, [int]$threads) { return [RecurrentRecord]::TablesOf($file, $number, $threads, $true) }
+    # $brief: for codes that the 16-bit kernel makes (RecurLineProgram.Brief)
+    static [byte[]] TablesOf([TensorModel]$file, [int]$number, [int]$threads, [bool]$brief) {
+        [RecurrentRecord]::Check($number); [double[]]$share_ = [double[]]::new(1); [byte[]]$given = [byte[]]::new([TablesCall]::Given()); [int]$numbers = [TablesCall]::Numbers; [double[]]$none = [double[]]::new(0)
+        [double]$top = [BonsaiRecord]::Gains($file, "model.language_model.layers.$number.input_layernorm.weight", 5120, $true, $given, [TablesCall]::Gains, $share_); [BonsaiRecord]::PutFloat($given, $numbers + [TablesCall]::Share, $share_[0]); if ($brief) { [Array]::Copy([ShortKernels]::Table(), 256, $given, [TablesCall]::Shorts + 256, [TablesCall]::ShortBytes - 256) }; [BonsaiRecord]::PutFloat($given, $numbers, $top * 32768 / 32767 / 32)
         [GateKernels]::SiluTable().CopyTo($given, [TablesCall]::Silu); [UnpackKernels]::Table().CopyTo($given, [TablesCall]::Masks); for ([int]$n = 0; $n -lt 3; $n++) { for ([int]$i = 0; $i -lt 32; $i++) { [BonsaiRecord]::PutWord($given, [TablesCall]::Columns + 256 * $n + 4 * $i, (20 - 8 * $n) -shl 10) } }
         # the recurrence: Fades' numbers for 48 keeps and 48 rates, and for each column of a head what 1 of its side numbers is worth, with its gain and out_proj's sign in it
         [int]$to = [TablesCall]::Recur; [RecurrenceKernels]::Constants().CopyTo($given, $to); [double[]]$speed = [RecurrentRecord]::Numbers($file, $number, 'linear_attn.A', 48); [double[]]$shift = [RecurrentRecord]::Numbers($file, $number, 'linear_attn.dt_bias', 48); [double[]]$gain = [RecurrentRecord]::Numbers($file, $number, 'linear_attn.norm.weight', 128); [byte[]]$turn = $file.Find('signs.6144').Bytes(0, 6144)
@@ -95,7 +97,7 @@ class RecurrentRecord {
         [double[]]$fades = [RecurrentRecord]::Numbers($file, $number, 'linear_attn.in_proj_a.weight', 245760); [double[]]$rates = [RecurrentRecord]::Numbers($file, $number, 'linear_attn.in_proj_b.weight', 245760); [double[]]$dense = [double[]]::new(491520); $fades.CopyTo($dense, 0); $rates.CopyTo($dense, 245760)
         [byte[]]$t = $file.Find('signs.5120').Bytes(0, 5120); [double[]]$signs = [double[]]::new(5120); for ([int]$i = 0; $i -lt 5120; $i++) { $signs[$i] = 1.0; if ($t[$i] -gt 127) { $signs[$i] = -1.0 } }; $dense = [BonsaiPlain]::Spin($dense, $signs)
         [double[]]$tops = [double[]]::new(96); for ([int]$n = 0; $n -lt 96; $n++) { for ([int]$i = 0; $i -lt 5120; $i++) { $tops[$n] = [Math]::Max($tops[$n], [Math]::Abs($dense[5120 * $n + $i])) } }; [int]$b = [RecurrentRecord]::Bits($tops); [BonsaiRecord]::PutFloat($given, $numbers + 12, [Math]::ScaleB(1.0, 12 - $b) / 127)
-        for ([int]$n = 0; $n -lt 3; $n++) { [int]$at = [TablesCall]::Dense + $n * ([TablesCall]::TileBytes + [TablesCall]::Coefs); [RecurrentPlain]::Dense($dense, 96, 32 * $n, [Math]::ScaleB(1.0, $b), $given, $at, $at + [TablesCall]::TileBytes) }
+        for ([int]$n = 0; $n -lt 3; $n++) { [int]$at = [TablesCall]::Dense + $n * ([TablesCall]::TileBytes + [TablesCall]::Coefs); [RecurrentPlain]::Dense($dense, 96, 32 * $n, [Math]::ScaleB(1.0, $b), $given, $at, $at + [TablesCall]::TileBytes, $brief) }
         # the filter's weights: 16 bits under one power of two
         [double[]]$taps = [RecurrentRecord]::Numbers($file, $number, 'linear_attn.conv1d.weight', [int]$file.Find("model.language_model.layers.$number.linear_attn.conv1d.weight").Count()); [double]$most = 0.0; foreach ($v in $taps) { $most = [Math]::Max($most, [Math]::Abs($v)) }; [int]$exponent = [Math]::ILogB($most * 32768 / 32767) + 1
         [BonsaiRecord]::PutWord($given, $numbers + 16, $exponent); foreach ($at in [int[]]@(20, 24, 28)) { [BonsaiRecord]::PutWord($given, $numbers + $at, -24) }; [BonsaiRecord]::PutWord($given, $numbers + 124, [TablesCall]::Magic)
@@ -108,7 +110,7 @@ class RecurrentRecord {
             [int]$m_ = $i + 32; [int]$head = ($m_ -shr 5) - 1; [int]$eighth = ($m_ -band 31) -shr 2; [int]$which = 0; [int]$tile = 4 * $head; if ($eighth -eq 1) { $tile += 64 } elseif ($eighth -gt 4) { $which = 1; $tile = 4 * (3 * $head + $eighth - 5) } elseif ($eighth -gt 1) { $tile = 128 + 4 * (3 * $head + $eighth - 2) }
             $work[$i] = [int[]]@($which, (32 * ($tile + ($m_ -band 3))), ([TablesCall]::Stream + $i * ([TablesCall]::PairBytes -shr 1)))
         }
-        [RecurrentThread]::Run($threads, $all, $work, $taps, 15 - $exponent, $given); return $given
+        [RecurrentThread]::Run($threads, $all, $work, $taps, 15 - $exponent, $given, $brief); return $given
     }
 
     # OutLine.Program.ps1's, [OutCall]::Given() bytes. Outputs, units and offsets are as the feed-forward line has them for its last matrix, whose sums of 1,024 inputs these are like
