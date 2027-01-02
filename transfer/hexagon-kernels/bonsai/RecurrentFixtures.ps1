@@ -80,7 +80,10 @@ class RecurrentCheck {
         }
         [StepProgram]$program = $this.Program(); [int]$output_ = [int]$this.Output; [int]$kept = $output_; if ($this.Part -ceq 'out') { $kept = 8192 + $this.Groups * $x }
         # the float steps that QEMU doesn't know get a routine in their place
-        foreach ($part_ in $program.Parts) { if (([string]$part_.Name).EndsWith('row_tiles')) { $part_.Steps = $this.Spread([hashtable[]]$part_.Steps) } elseif ([string]$part_.Mode -ceq 'Lanes') { [hashtable[]]$own = [hashtable[]]$part_.Steps; $own = [FloatStand]::Lower($own); $part_.Steps = $own; $part_.Mode = 'Group' } }
+        foreach ($part_ in $program.Parts) {
+            [string]$mode = [string]$part_.Mode; [string]$name = [string]$part_.Name; [hashtable[]]$own = [hashtable[]]$part_.Steps
+            if ($name.EndsWith('row_tiles')) { [hashtable[]]$apart = $this.Spread($own); $part_.Steps = $apart } elseif ($mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
+        }
         [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); $this.All = $runner.Run($program, $this.In, $this.Given, $output_, $kept, $this.Given.Length); [int]$done = $this.Word(44); [int]$right = 1; if ($this.Stall) { $right = 2 }
         if ($done -ne $right) { throw "${library}: done says $done and not $right, wait $($this.Word(176)), stage $($this.Word(48))." }; $this.Said.Add("$library, layer $($this.Number): $([int]$runner.Took) s in QEMU, $($runner.CodeBytes) bytes of program"); if ($this.Stall) { $this.Said.Add("the copies stopped, wait $($this.Word(176)) gave up, and all threads left") }
     }
