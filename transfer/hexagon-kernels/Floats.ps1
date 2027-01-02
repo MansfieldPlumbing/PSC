@@ -25,7 +25,7 @@ class FloatStand {
     static [hashtable[]] Like([hashtable[]]$steps){
         [Collections.Generic.List[hashtable]]$made=[Collections.Generic.List[hashtable]]::new()
         foreach($one in $steps){[hashtable]$step=$one.Clone();[string]$op=$step.Op
-            if(![FloatStand]::Is($step)){}elseif($op -ceq 'vmpy-hf-qf32'){$step.Op='vmpy-ww-h-h'}elseif($op.StartsWith('vmpy')){$step.Op='vmpye-w-uh'}elseif($op.StartsWith('vadd')){$step.Op='vasr-wv'}elseif($op -ceq 'vconv-qf32-hf'){$step.Op='vasr-h-ww-rnd-sat';$step.v=$step.s;$step.s=$step.s+1;$step.x=3}else{$step.Op='vasr-w';$step.t=3};$made.Add($step)}
+            if(![FloatStand]::Is($step)){}elseif($op -ceq 'vmpy-hf-qf32'){$step.Op='vmpy-ww-h-h'}elseif($op.StartsWith('vmpy')){$step.Op='vmpye-w-uh'}elseif($op.StartsWith('vadd')){$step.Op='vasr-wv'}elseif($op -ceq 'vconv-qf32-hf'){$step.Op='vasr-h-ww-rnd-sat';$step.v=$step.s;$step.s=[int]$step.s+1;$step.x=3}else{$step.Op='vasr-w';$step.t=3};$made.Add($step)}
         return $made.ToArray()
     }
     hidden static [void] Room([StepList]$k){$k.Imm(1,-128);$k.I('addi',0,29,-1024);$k.R3('and',0,0,1)}
