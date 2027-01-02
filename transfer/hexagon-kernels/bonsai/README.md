@@ -3,6 +3,7 @@
 Typed programs for a phone's Hexagon V73: one call of a library does a whole half of a layer, with six threads and the matrix unit. PSC compiles the sources, and nothing here runs as a script.
 
 - **[AttentionCall.Program.ps1](AttentionCall.Program.ps1)**: any of the 16 full attention layers, 64 rows, with the keys and values that were kept (`AttentionCall`, `AttentionCallProgram`).
+- **[AttentionLine.Program.ps1](AttentionLine.Program.ps1)**: the attention half of the same 16 layers as one line of work, 128 rows (`AttentionLine`, `AttentionLineProgram`).
 - **[FeedLine.Program.ps1](FeedLine.Program.ps1)**: the feed-forward half of any of the 64 layers as one line of work, 64 or 128 rows, with 32 or 64 outputs a pass (`LineCall`, `FeedLineProgram`; sizes in [FeedCall.ps1](FeedCall.ps1)).
 - **[New-ProgramAssembly.ps1](New-ProgramAssembly.ps1)**: compiles them and what they stand on, once for each state of the sources and of PSC.ps1.
 
@@ -25,4 +26,4 @@ $library = [ProgramLibrary]::Make($program, 'deeplinetwo', 2 * [LineCall]::XByte
 
 Those libraries had been built from scripts and repaired by hand. PSC.ps1 F3088FA0 and the compiled sources here give the same four files, byte for byte, in 0.3 s each.
 
-**Not run on a phone:** the attention program as today's PSC.ps1 packs it. Its packing from January 1 is exact there on layer 3 (5.9 ms), and the compiled source gives that file too when PSC.ps1 A41FF567 packs it. Other layers have only run in the simulator. How the fixtures are made and what they compare with is in PowerML, `experiments/bonsai-attention` and `experiments/bonsai-feed`.
+**Not run on a phone:** the attention half as a line; compiled, it gives 64CF90BA, the repaired file again. Nor the attention program as today's PSC.ps1 packs it. Its packing from January 1 is exact there on layer 3 (5.9 ms), and the compiled source gives that file too when PSC.ps1 A41FF567 packs it. Other layers have only run in the simulator. How the fixtures are made and what they compare with is in PowerML, `experiments/bonsai-attention` and `experiments/bonsai-feed`.

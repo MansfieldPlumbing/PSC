@@ -8,6 +8,9 @@ class LineProgram : StepProgram {
     [void] Right([int]$d, [int]$a, [int]$n) { $this.K.I('lsr-i', $d, $a, $n) }
     # a place of this hand's own in fast memory, and a number of the layer's record; r14 and r15 are lost
     [void] Near([int]$d, [long]$offset) { $this.Get(14, 19, [int]$this.Room.Base); $this.Put($d, 14, $offset) }
+    # where things are for 16 rows: r24 the group, r20 which 16 of its 64, r25 both, 4 r24 + r20. r14 and r15 are lost
+    [void] Rows([int]$d, [long]$at, [int]$bytes_) { $this.Times(14, 25, 16 * $bytes_); $this.Put($d, 18, $at); $this.Sum($d, $d, 14) }
+    [void] Coded([int]$d, [long]$at, [int]$group) { $this.Times(14, 24, $group); $this.Put($d, 18, $at); $this.Sum($d, $d, 14); $this.Left(14, 20, 9); $this.Sum($d, $d, 14) }
     [void] Number([int]$d, [string]$name) { $this.Put(15, 21, [int]$this.Numbers[$name]); $this.Get($d, 15, 0) }
     # one piece of a digest from r0 on: $vectors vectors, $times_ times, $apart_ bytes from one to the next
     [void] Piece([int]$vectors, [int]$times_, [int]$apart_) { $this.Imm(1, $vectors); $this.Imm(2, $times_); $this.Imm(3, $apart_); $this.Call('digest') }

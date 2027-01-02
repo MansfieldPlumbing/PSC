@@ -17,6 +17,6 @@ $known = @('NativeEncoding', 'ElfEncoding', 'Hexagon', 'HexagonExecution' | ForE
 foreach ($one in $known) { if (!(Test-Path -LiteralPath $one)) { throw "$one is missing: build the Hexagon faculties of this PSC.ps1 first, with PowerML's experiments/ring-stream/Use-BuiltFaculties.ps1 or PSC.ps1 -Mode BuildFaculty." } }
 $null = New-Item -ItemType Directory -Force -Path $OutputDirectory; $OutputDirectory = (Resolve-Path -LiteralPath $OutputDirectory).Path; $typed = "$kernels/New-TypedAssembly.ps1"
 $parts = @((& "$kernels/New-KernelAssembly.ps1" -Psc $Psc -FacultyDirectory $FacultyDirectory -OutputDirectory $OutputDirectory), (& $typed -Psc $Psc -Name PhoneWrapper -Source "$kernels/PhoneWrapper.ps1" -Reference $known -OutputDirectory $OutputDirectory))
-$sources = @("$kernels/StepProgram.ps1", "$PSScriptRoot/AttentionCall.Program.ps1", "$kernels/LineProgram.ps1", "$PSScriptRoot/FeedCall.ps1", "$PSScriptRoot/FeedLine.Program.ps1", "$kernels/ProgramLibrary.ps1") + $Source
+$sources = @("$kernels/StepProgram.ps1", "$PSScriptRoot/AttentionCall.Program.ps1", "$kernels/LineProgram.ps1", "$PSScriptRoot/FeedCall.ps1", "$PSScriptRoot/FeedLine.Program.ps1", "$PSScriptRoot/AttentionLine.Program.ps1", "$kernels/ProgramLibrary.ps1") + $Source
 $made = & $typed -Psc $Psc -Name $Name -Source $sources -Reference ($known + $parts) -OutputDirectory $OutputDirectory
 foreach ($one in $known + $parts + $made) { [void][Reflection.Assembly]::LoadFrom($one) }; $made

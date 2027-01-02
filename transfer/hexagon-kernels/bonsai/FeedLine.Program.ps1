@@ -45,9 +45,6 @@ class FeedLineProgram : LineProgram {
     [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$ScalesAt; [int]$WorthsAt
     # a counter goes up by one, r1 is what it is then
     [void] Bump([int]$offset) { $this.Put(0, 26, $offset); $this.Call('bump') }
-    # where things are for 16 rows: r24 the group, r20 which 16 of its 64, r25 both, 4 r24 + r20. r14 and r15 are lost
-    [void] Rows([int]$d, [long]$at, [int]$bytes_) { $this.Times(14, 25, 16 * $bytes_); $this.Put($d, 18, $at); $this.Sum($d, $d, 14) }
-    [void] Coded([int]$d, [long]$at, [int]$group) { $this.Times(14, 24, $group); $this.Put($d, 18, $at); $this.Sum($d, $d, 14); $this.Left(14, 20, 9); $this.Sum($d, $d, 14) }
     # as floats, what 1 is worth: 0 of x's codes, 1 of the product, 2 of x
     [void] Worth([int]$d, [int]$which) { $this.Put($d, 23, $this.Units + 1024 * $which); $this.Left(14, 25, 6); $this.Sum($d, $d, 14) }
     [void] Scales([int]$d) { $this.Put($d, 23, $this.ScalesAt); $this.Times(14, 25, 4352); $this.Sum($d, $d, 14) }
