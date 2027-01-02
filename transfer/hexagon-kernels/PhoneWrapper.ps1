@@ -126,6 +126,14 @@ class PhoneWrapper {
         $all.AddRange([PhoneWrapper]::Before($catalog,[long[]]@(4L,$inputBytes,$weightBytes,$parameterBytes,$outputBytes),1,$vtcmBytes,$true));$all.AddRange($job)
         return [PhoneWrapper]::Entry($catalog,$all.ToArray(),$outputBytes)
     }
+    # A front whose core vote asks for the highest clock there is, as Kokoro's live generator does (CoreMax), and not for TURBO: 1,478 MHz on an SM8550 where TURBO gives 1,402. Only the vote's two immediates change.
+    static [void] Highest([hashtable[]]$front){
+        [int]$found=0;for([int]$n=0;$n+1 -lt $front.Length;$n++){
+            [hashtable]$low=$front[$n];[hashtable]$high=$front[$n+1];if([string]$low.Op -cne 'lo' -or [string]$high.Op -cne 'hi' -or [int]$low.x -ne 13 -or [int]$high.x -ne 13 -or [long]$low.i -ne 0x0606 -or [long]$high.i -ne 6){continue}
+            $low.i=65535L;$high.i=255L;$found++
+        }
+        if($found -ne 1){throw [InvalidOperationException]::new('The front has '+$found.ToString()+' votes for the core''s clock, not one.')}
+    }
 }
 # A library of a front, which ends with its job, and the routines behind it.
 class PhoneLibrary {
