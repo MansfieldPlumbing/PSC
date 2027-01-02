@@ -2,7 +2,7 @@
 
 Tables that say what each DirectML call of a model becomes on another chip, a lookup that reads them, and two real graphs to try it on. Write a model once against DirectML, then ask which kernels it needs elsewhere, which of them exist and which are missing.
 
-**A row says that a kernel fits a call's shape and layout. Demucs has run whole in a simulator with these kernels, chained by hand and not by this lookup. Nothing here has run on a phone.**
+**A row says that a kernel fits a call's shape and layout. Demucs has run whole in a simulator with these kernels, chained by hand and not by this lookup. An earlier build of it ran on a OnePlus 11 on December 25, 2026, with the same numbers.**
 
 ## Use it
 
@@ -34,7 +34,7 @@ The kept graphs are Stable Diffusion 1.5 (six graphs, 2,010 calls) and Demucs v4
 
 "Ready" is calls that need no work, calls whose kernels passed a check in the simulator or on a CPU, and calls whose kernels a repository records as running on real hardware. For Hexagon that is 261, 2,458 and 841.
 
-One kernel is left to write for Hexagon: `cpu-gather`, which picks the rows of Stable Diffusion's word table. The matrix unit's part of `matrix-taps` and `live-weights` was checked on a stand-in, not on Qualcomm's simulator or a phone.
+One kernel is left to write for Hexagon: `cpu-gather`, which picks the rows of Stable Diffusion's word table. The matrix unit's part of `matrix-taps` and `live-weights` was checked on a stand-in, not on Qualcomm's simulator, and not one by one on a phone.
 
 On Windows any call can stay with DirectML. The DirectX 12 rows are for replacing it where a shader of our own is faster. A graphics driver may also have kernels of its own, called meta commands, that DirectML uses by itself. They are not in the tables, because which ones exist has to be asked on each card.
 

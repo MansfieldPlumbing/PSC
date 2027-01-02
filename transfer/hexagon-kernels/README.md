@@ -2,13 +2,13 @@
 
 HVX kernels for models that are not speech, written for PSC's Hexagon faculty and checked against the exact answer: transforms, activations, norms, attention, the 16-bit matrix step with everything around it, and the ways from sound and spectra to the matrix unit's tiles and back. With them, recipes for attention and for a convolution too large for VTCM, and a report on what other open source projects do on Hexagon.
 
-**What has run on a phone, as of December 27, 2026.** All on one OnePlus 11 (SM8550), as parts of whole programs:
+**What has run on a phone, as of January 1, 2027.** All on one OnePlus 11 (SM8550), as parts of whole programs. The logs are in PowerML's main.
 
-- Demucs v4 with six stems, and Chatterbox's vocoder, on December 25. Both gave the simulator's numbers exactly, on one thread and on six. Demucs was an earlier build, patched by hand to stay inside pages of fast memory. The results are in PowerML's branch `wip/phone-page-fix`, under `docs/results/phone-page-fix-sm8550-20261225`.
-- `NibbleRow`, in a test of memory speed, on December 26: PowerML's `yue2/phone-test`.
-- YuE2's token writer, made of the row kernels, by Scott's notes. The log of that run isn't in any repository.
+- **Demucs v4 with six stems, and Chatterbox's vocoder**, December 25: the simulator's numbers exactly, on one thread and on six. Demucs was an earlier build, patched by hand to stay inside pages of fast memory (`docs/results/phone-page-fix-sm8550-20261225`).
+- **YuE2's token writer**, made of the row kernels: every token right in 33 jobs, 54 tokens a second (`yue2/phone-test`).
+- **Bonsai's ternary layers**, with `FoldPlanes`, `FoldInto`, `SiluRows`, `Pairs` and `Heads`: exact (`experiments/bonsai-feed` and `experiments/bonsai-attention`, with their times).
 
-No time for a single kernel on a phone is recorded, and neither is any run of the kernels that those programs do not use.
+Not run on a phone: [OneRow.ps1](OneRow.ps1), [Ends.ps1](Ends.ps1), and whatever those programs don't use. Times there are for steps of a program, not for a kernel alone.
 
 **The figures on this page are from the simulator.** The checks ran in QEMU's V73 user mode. It counts packets, not cycles, and has no matrix unit, no VTCM and no DMA. The matrix steps ran on a stand-in, [MatrixUnit.ps1](MatrixUnit.ps1). Packet counts say where work is wasted. They don't say how fast a kernel is.
 
@@ -290,7 +290,7 @@ Numbers of a row are int32 with one scale for the whole row, held as a float. Wh
 
 These need issue set 16, so ask for groups 31: it lets two products of bytes and a load of a register pair share a packet.
 
-**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. That model is YuE2's token writer. It has run on a OnePlus 11 by Scott's notes, but the log isn't in any repository, so no phone figure is given here.
+**On a real model.** A transformer of 1.4 billion weights (28 layers, 2,048 wide, 16 heads on 8, Q4_0) made of these kernels ran in QEMU, 12.5 million packets a token. Shared by four threads with a fifth that copies, it gives the same numbers as on one, bit for bit. Its choices were compared with the same model in 32-bit floating point: in the tests on a PC, bytes in place of 32-bit data cost a KL divergence of 0.005 on top of the 0.022 that the 4-bit weights cost. That model is YuE2's token writer. On a OnePlus 11 it writes 54 tokens a second, every one right (PowerML's `yue2/phone-test`).
 
 Things to know:
 
@@ -330,7 +330,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 - **`SiluTimes`** in the same file is for the feed forward between two passes: SiLU(g) = (g + |g| tanh(|g| / 2)) / 2, where only the tanh is rounded to 16 bits. g is never cut down to a fixed step, so small numbers come out as well as large ones, which `GateBytes` can't do. It wants one unit for all columns of a row: with one power of two for a whole matrix, Bonsai's steps fit int16 in all of its feed forwards.
 - LLVM 18's V73 assembler accepts every packet of both.
 
-Not checked: the matrix unit's side of it. Nothing here has run on a phone.
+On a OnePlus 11 these kernels gave exact numbers with the real matrix unit, in PowerML's `experiments/bonsai-feed` and `experiments/bonsai-attention`.
 
 ### One row at a time
 
