@@ -205,6 +205,7 @@ Use `$psc.Guide()` for the detailed language reference and [AGENTS.md](AGENTS.md
 | Gguf | HandleTable, ScriptType, Sha256, ByteSource, Tensor |
 | Settings | — |
 | SettingsReader | Settings |
+| D3D12Compute | — |
 | Adb | — |
 
 <details>
