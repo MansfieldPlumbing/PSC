@@ -81,15 +81,15 @@ class Arena {
 
 # A call of one of the libraries, ready to be made again and again: its three buffers stand where they stand
 class ArenaCall {
-    [Arena]$Arena; [long]$Handle; [long]$List; [SharedMemory]$Out; [string]$Name; [double]$Milliseconds; [double]$Child; [double]$Chip
+    [Arena]$Arena; [long]$Handle; [long]$List; [SharedMemory]$Out; [string]$Name; [double]$Milliseconds; [double]$Child; [double]$Chip; [double]$Whole
     ArenaCall([Arena]$arena, [string]$name, [long]$handle, [SharedMemory]$weights, [SharedMemory]$parameters, [SharedMemory]$in, [long]$inAt, [long]$inBytes, [SharedMemory]$out, [long]$outBytes) {
         $this.Arena = $arena; $this.Name = $name; $this.Handle = $handle; $this.Out = $out; if ($inAt + $inBytes -gt $in.Bytes -or $outBytes -gt $out.Bytes) { throw "$name's buffers are too short." }
         [byte[]]$about = [byte[]]::new(20); [long[]]$words = [long[]]@(1, $arena.Mapped[$weights.Name], $weights.Bytes, $arena.Mapped[$parameters.Name], 4096); for ([int]$n = 0; $n -lt 5; $n++) { [Array]::Copy([BitConverter]::GetBytes($words[$n]), 0, $about, 4 * $n, 4) }; [long]$first = $arena.Keep($about)
         [byte[]]$list_ = [byte[]]::new(48); [long[]]$all = [long[]]@($first, 20, ($arena.Seen[$in.Name] + $inAt), $inBytes, $arena.Seen[$out.Name], $outBytes); for ([int]$n = 0; $n -lt 6; $n++) { [BitConverter]::GetBytes($all[$n]).CopyTo($list_, 8 * $n) }; $this.List = $arena.Keep($list_)
     }
-    # Once. The three times: as the host saw it, as the child's driver call took, and from the chip's first tick to its last
+    # Once. The four times: as the host saw it, as the child's driver call took, from the program's first tick to its last, and from the call's arrival on the chip to its return (PhoneWrapper.ps1's words 64 and 72)
     [void] Run() {
         $this.Out.PutWord(44, 0); [long]$from = [Diagnostics.Stopwatch]::GetTimestamp(); [int]$rc = [Arena]::Int($this.Arena.Ask($this.Arena.Find('remote_handle64_invoke'), [long[]]@($this.Handle, 0x03020100, $this.List), $null, -1)); $this.Milliseconds = [Diagnostics.Stopwatch]::GetElapsedTime($from).TotalMilliseconds; $this.Child = 1000.0 * $this.Arena.LastTicks / $this.Arena.Rate
-        [byte[]]$record = $this.Out.Read(0, 192); $this.Chip = ([BitConverter]::ToInt64($record, 8) - [BitConverter]::ToInt64($record, 0)) / 19200.0; [int]$done = [BitConverter]::ToInt32($record, 44); if ($rc -or $done -ne 1) { throw "$($this.Name): rc=$rc done=$done quit=$([BitConverter]::ToInt32($record, 176)) part=$([BitConverter]::ToInt32($record, 48))" }
+        [byte[]]$record = $this.Out.Read(0, 192); $this.Chip = ([BitConverter]::ToInt64($record, 8) - [BitConverter]::ToInt64($record, 0)) / 19200.0; $this.Whole = ([BitConverter]::ToInt64($record, 72) - [BitConverter]::ToInt64($record, 64)) / 19200.0; [int]$done = [BitConverter]::ToInt32($record, 44); if ($rc -or $done -ne 1) { throw "$($this.Name): rc=$rc done=$done quit=$([BitConverter]::ToInt32($record, 176)) part=$([BitConverter]::ToInt32($record, 48))" }
     }
 }

@@ -9,14 +9,14 @@
 # one place for the layers' own outputs, each layer's over the one before: records, descriptors, stacks and digests, and nothing that a later layer reads.
 # The table: word 4 how many layers; 12 where x behind every layer goes besides, for a check, or 0; from 256 on 256 bytes a layer: 0 its kind, 1 with attention; 4 where what it is given stands; 12 where its output goes, one place for all; from 128 on the words that
 # its program looks for behind x, of which the call fills in the two above.
-# The record: ../JoinedProgram.ps1's words: 44 the last layer's that ran, 176 which wait gave up in it, 48 how many ran, 0 and 8 the call's ticks; from 4,096 on 64 bytes a layer: at how many ticks since the beginning it ended and its x2
+# The record: ../JoinedProgram.ps1's words: 84 the processor's cycle counter when the call began, and in a layer's 64 bytes, at 16, the same counter when it ended (on the phone only; QEMU leaves them 0); 44 the last layer's that ran, 176 which wait gave up in it, 48 how many ran, 0 and 8 the call's ticks; from 4,096 on 64 bytes a layer: at how many ticks since the beginning it ended and its x2
 # was copied, and then its own three words with the ends of its stages. Word 80: the ticks that emptying the recurrent layers' states took, before the call's own begin (../PhoneWrapper.ps1 writes its own clock into 64 to 79).
 # With no positions before, the recurrent layers' states are emptied first, so that the same call can be made again and a new text needs nothing from outside.
 #
 # THE SAME FOR 256 ROWS, with $groups 4 and LayersProgram.Strips: x stays in its one place in main memory for the whole call, by strips (../Strips.ps1), and every half of a layer reads it there and leaves it there. The input is x by strips, 5,242,880
 # bytes, then the words, and from AttentionLineProgram's AnglesAt on the angles of 256 positions. The table and what the layers are given are as for 128 rows, but the feed-forward halves' records have FeedSlices' order.
 class LayersCall {
-    static [int] $XBytes = 2621440; static [int] $InputBytes = 2654336; static [int] $XAt = 16384; static [int] $OutputsAt = 2670720; static [int] $Most = 64; static [int] $HeadBytes = 20480; static [int] $Table = 256; static [int] $Entry = 256; static [int] $Times = 4096
+    static [int] $XBytes = 2621440; static [int] $InputBytes = 2654336; static [int] $XAt = 16384; static [int] $OutputsAt = 2670720; static [int] $Most = 64; static [int] $HeadBytes = 20480; static [int] $Table = 256; static [int] $Entry = 256; static [int] $Times = 4096; static [int] $CyclesAt = 84
     # x, the input, and where the layers' outputs begin, for 2 or 4 times 64 rows
     static [int] RowsBytes([int]$groups) { return $groups * 1310720 }
     static [int] InputOf([int]$groups) { if ($groups -eq 4) { return [AttentionStripsProgram]::InputBytes }; return [LayersCall]::InputBytes }
@@ -56,7 +56,7 @@ class LayersProgram : JoinedProgram {
             if (!$this.Emulate) { $this.Mov(5, 4); $this.Imm(3, [LayersCall]::StateBytes() / 64); $this.K.Loop(0, 3, 'cleaned'); $this.K.Steps.Add(@{ Op = 'dccleana'; s = 5 }); $this.Mov(5, 5, 64); $this.K.Op('endloop0') }; $this.Tell()
         $this.Label('has_none'); $this.Mov(24, 24, [LayersCall]::Entry); $this.Mov(17, 17, 1); $this.IfMore(25, 17, 'empty')
         $this.Label('goes_on'); $this.Clock(); $this.K.R3('sub', 12, 12, 16); $this.Keep(12, 23, 80)
-        $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
+        $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'upcycle'; d = 2 }); $this.Keep(2, 23, [LayersCall]::CyclesAt) }; $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
         if ($this.CrewMany) { $this.Hire() }; $this.Mov(22, 23); $this.Mov(26, 20); $this.Mov(27, 21); $this.Put(20, 22, [LayersCall]::XAt); $this.Mov(10, 26); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::InputOf($groups)); $this.Call('carry'); $this.Get(1, 23, 44); $this.IfMoreThan(1, 0, 'gone'); $this.Put(24, 27, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Imm(17, 0)
         $this.Label('layer')
             $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Get(1, 24, 12); $this.Sum(23, 22, 1); $this.Put(2, 20, $rows); $this.Put(3, 26, $rows); for ([int]$o = 0; $o -lt 128; $o += 4) { if ($o -in 0, 4, 24) { $this.Get(4, 3, $o) } else { $this.Get(4, 24, 128 + $o) }; $this.Keep(4, 2, $o) }
@@ -67,7 +67,7 @@ class LayersProgram : JoinedProgram {
             # x2 to where the next layer looks for x
             $this.Label('right'); if (!$this.Strips) { $this.Sum(10, 18, 19); $this.Mov(11, 20); $this.Imm(3, $rows); $this.Call('carry') }
             $this.Put(1, 27, 4096); $this.Get(11, 1, 12); $this.IfIs(11, 0, 'timed'); $this.Imm(1, $rows); $this.Mov(2, 17, -1); $this.K.R3('mpyi', 1, 1, 2); $this.Sum(11, 11, 1); $this.Sum(11, 11, 22); if ($this.Strips) { $this.Mov(10, 20) } else { $this.Sum(10, 18, 19) }; $this.Imm(3, $rows); $this.Call('carry')
-            $this.Label('timed'); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 8); $this.Get(4, 23, 0); $this.K.R3('sub', 2, 2, 4); $this.Left(4, 17, 6); $this.Put(4, 4, [LayersCall]::Times - 64); $this.Sum(4, 4, 23); $this.Keep(2, 4, 0)
+            $this.Label('timed'); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 8); $this.Get(4, 23, 0); $this.K.R3('sub', 2, 2, 4); $this.Left(4, 17, 6); $this.Put(4, 4, [LayersCall]::Times - 64); $this.Sum(4, 4, 23); $this.Keep(2, 4, 0); if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'upcycle'; d = 2 }); $this.Keep(2, 4, 16) }
             $this.Mov(24, 24, [LayersCall]::Entry); $this.Get(1, 23, 44); $this.IfIs(1, 1, 'on'); $this.Goto('gone'); $this.Label('on'); $this.IfMore(25, 17, 'layer')
         $this.Label('gone'); if ($this.CrewMany) { $this.Dismiss(); $this.CrewParts() }; $this.Finish()
         # r10 from, r11 to, r3 bytes. The engine writes past the cache, and the stages read x with it too
