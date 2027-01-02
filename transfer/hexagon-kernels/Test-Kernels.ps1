@@ -375,7 +375,10 @@ Write-Worst 'SiLU of one product times another, 16 rows at once' $wrong 0 $run 1
     $scales=[byte[]]::new(32*$sets+128); $numbers=[int[]]::new(32*$sets); for([int]$g=0;$g -lt $sets;$g++){ for([int]$o=0;$o -lt 32;$o++){ $m=1+2*$random.Next(64); $numbers[32*$g+$o]=$m; $scales[128*($g -shr 2)+4*$o+($g -band 3)]=[UnpackKernels]::Scale($m) } }
     $run=Invoke-Kernel ([UnpackKernels]::Unpack('k')) @([byte[]]::new(4096*$sets+256),$codes,$scales,[UnpackKernels]::Table()) @(@(1,0),@(2,0),@(3,0),@(0,128),0,($sets/8)); $made=$run.Data[0]; [int]$wrong=0
     for([int]$i=0;$i -lt $codes.Length;$i++){ for([int]$q=0;$q -lt 4;$q++){ $code=($codes[$i] -shr (2*$q)) -band 3; $ternary=$code -eq 3 ? -1 : $code; [int]$v=$i -shr 7; if([UnpackKernels]::Number($made[128+512*$v+128*$q+($i -band 127)]) -ne $ternary*$numbers[32*($v -shr 3)+(($i -band 127) -shr 2)]){ $wrong++ } } }
-    for([int]$i=0;$i -lt 128;$i++){ if($made[$i] -or $made[4096*$sets+128+$i]){ $wrong++ } }; Write-Worst "scales into the weights, $sets sets" $wrong 0 $run $sets 'set of 128 inputs by 32 outputs' } }
+    for([int]$i=0;$i -lt 128;$i++){ if($made[$i] -or $made[4096*$sets+128+$i]){ $wrong++ } }; Write-Worst "scales into the weights, $sets sets" $wrong 0 $run $sets 'set of 128 inputs by 32 outputs'
+    # the same bytes, a step of 1,024 every 2,048, and nothing in between
+    $run=Invoke-Kernel ([UnpackKernels]::Unpack('k',$true)) @([byte[]]::new(8192*$sets+256),$codes,$scales,[UnpackKernels]::Table()) @(@(1,0),@(2,0),@(3,0),@(0,128),0,($sets/8)); $apart=$run.Data[0]; $wrong=0; for([int]$i=0;$i -lt $apart.Length;$i++){ [int]$n=$i-128; [int]$want=0; if($n -ge 0 -and $n -lt 8192*$sets -and !($n -band 1024)){ $want=$made[128+1024*($n -shr 11)+($n -band 1023)] }; if($apart[$i] -ne $want){ $wrong++ } }
+    Write-Worst "scales into the weights for passes of 64 outputs, $sets sets" $wrong 0 $run $sets 'set of 128 inputs by 32 outputs' } }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
     [int]$n=$Re.Length;[int]$bits=[Math]::Log2($n);$a=[double[]]::new($n);$b=[double[]]::new($n)

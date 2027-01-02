@@ -15,8 +15,12 @@ class UnpackKernels {
     # r0 = codes, 1,024 bytes a set, in the unit's order of weight.c   r1 = scales, 32 bytes a set, four sets a vector: byte 4 o + (set % 4), as Scale makes them   r2 = Table
     # r3 = weights, 4,096 bytes a set: vector v of a set holds inputs 4 v to 4 v + 3, a word for each output   r5 = grains.   All at 128. The 128 bytes behind the scales are read and not used.
     # A pipelined loop: each packet stores a vector and has a look-up, and what is made is used two packets later at the earliest.
-    static [hashtable[]] Unpack([string]$Name){
-        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Load('vload',31,2,0);$k.Load('vload',29,2,128);$k.Imm(4,0x0F0F0F0F);$k.R2('vsplat',30,4);$k.Imm(4,4);$k.Imm(6,0);$k.I('asl-i',5,5,1);$k.I('addi',5,5,-1)
+    # $Pair: a step of 32 inputs, 1,024 bytes, every 2,048 bytes, for passes of 64 outputs: two tiles' steps by turns, each tile by a call of its own, the second's r3 1,024 bytes further.
+    static [hashtable[]] Unpack([string]$Name){return [UnpackKernels]::Unpack($Name,$false)}
+    static [hashtable[]] Unpack([string]$Name,[bool]$Pair){
+        # with $Pair eight addresses, one for each vector of a step
+        [int[]]$to=[int[]]@(3,7,8,9,10,11,12,13);[StepList]$k=[StepList]::new($Name);$k.Enter();if($Pair){$k.Imm(4,2048);$k.Steps.Add(@{Op='set-by';s=4});for([int]$n=1;$n -lt 8;$n++){$k.I('addi',$to[$n],3,128*$n)}}
+        $k.Load('vload',31,2,0);$k.Load('vload',29,2,128);$k.Imm(4,0x0F0F0F0F);$k.R2('vsplat',30,4);$k.Imm(4,4);$k.Imm(6,0);$k.I('asl-i',5,5,1);$k.I('addi',5,5,-1)
         # Packets of four sets: 8 vectors of codes a set, four packets each. Four scales' vectors: v20 to v23.
         [object[]]$body=[object[]]::new(128);for([int]$n=0;$n -lt 128;$n++){$body[$n]=[Collections.Generic.List[hashtable]]::new()}
         for([int]$p=0;$p -lt 32;$p++){
@@ -27,7 +31,7 @@ class UnpackKernels {
                 [int]$from=1;if($q -gt 1){$from=3};[int]$table=31-2*($q -band 1)
                 [UnpackKernels]::Put($body,$at+5+$q,@{Op='vlut32';d=(4+$q);s=$from;v=$table;x=6})
                 [UnpackKernels]::Put($body,$at+7+$q,@{Op='vand';d=(8+$q);s=(4+$q);t=$by})
-                [UnpackKernels]::Put($body,$at+9+$q,@{Op='vstore-post';t=(8+$q);s=3;i=1})
+                [hashtable]$store=@{Op='vstore-post';t=(8+$q);s=3;i=1};if($Pair){$store=@{Op='vstore-by';t=(8+$q);s=$to[($at+$q) -band 7]}};[UnpackKernels]::Put($body,$at+9+$q,$store)
             }
         }
         # The first four sets' scales.
@@ -44,7 +48,7 @@ class UnpackKernels {
         [Collections.Generic.List[hashtable]]$all=[Collections.Generic.List[hashtable]]::new();[Collections.Generic.List[hashtable]]$memory=[Collections.Generic.List[hashtable]]::new()
         foreach($step in $steps){
             [bool]$late=$step.ContainsKey('Late');if(($which -eq 1 -and $late) -or ($which -eq 2 -and !$late)){continue};[hashtable]$one=$step.Clone();$one.Remove('Late')
-            if($one.Op -ceq 'vload-post'){$memory.Insert(0,$one)}elseif($one.Op -ceq 'vstore-post'){$memory.Add($one)}else{$all.Add($one)}
+            if($one.Op -ceq 'vload-post'){$memory.Insert(0,$one)}elseif($one.Op -ceq 'vstore-post' -or $one.Op -ceq 'vstore-by'){$memory.Add($one)}else{$all.Add($one)}
         }
         $all.AddRange($memory);if($all.Count -gt 4){throw 'More than four steps in a packet.'};for([int]$i=0;$i -lt $all.Count-1;$i++){$all[$i].Pack=1};foreach($one in $all){$k.Steps.Add($one)}
     }

@@ -19331,6 +19331,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vstore 00101000001sssssPPiiiiii---ttttt',[HexagonRule]::VectorOffset,4,'vmem(r{s}+#{VectorOffset}) = v{t}','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::VectorStore,1,1)
         $i=[HexagonCatalog]::Add($c,'vstore-u 00101000001sssssPPiiiiii111ttttt',[HexagonRule]::VectorOffset,4,'vmemu(r{s}+#{VectorOffset}) = v{t}','LLVM 19.1.7 V6_vS32Ub_ai')
         $i=[HexagonCatalog]::Add($c,'vstore-post 00101001001sssssPPiiiiii---ttttt',[HexagonRule]::VectorPost,4,'vmem(r{s}++#{VectorPost}) = v{t}','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vstore-by 00101011001sssssPP0-----000ttttt',[HexagonRule]::Plain,4,'vmem(r{s}++m0) = v{t}','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'set-by 01100010001sssssPP---------00110',[HexagonRule]::Plain,4,'m0 = r{s}','LLVM')
         $i=[HexagonCatalog]::Add($c,'vadd-sf 00011111100tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vadd(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vsub-sf 00011111100tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vsub(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vmpy-sf 00011111100tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vmpy(v{s}.sf,v{t}.sf)','HVX PRM')

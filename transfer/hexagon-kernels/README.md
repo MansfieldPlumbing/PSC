@@ -350,6 +350,8 @@ Writing one token after another, a pass has one row, or a few with guessed token
 
 A scale for every 128 inputs means that the matrix unit's sums have to be read every 128 inputs, and the vector unit multiplies each of these readings. `UnpackKernels.Unpack` puts the scale into the weight instead: 2-bit codes and a byte of scale for each output and set go in, 8-bit weights for the unit come out. The unit can then add up a whole row before it is read once. What main memory sends stays small: 1,056 bytes for 32 outputs by 128 inputs, where the weights take 4,096.
 
+With `$Pair` a step of 32 inputs goes to every second 1,024 bytes, so that two tiles of 32 outputs stand side by side for passes of 64 outputs (`weight:deep`). It costs the same.
+
 **One AND makes a weight.** `weight.sm` reads the bytes 80 to FF as -1 to -128. So for an odd number m, 80 or m is a byte from which 7F leaves m, 0 leaves 0 and FE leaves -m. A table makes that mask from the code, and no step needs a predicate or a product. The price: scales are odd numbers from 1 to 127, 64 steps of an output's largest.
 
 | Sets in one call | Packets a set |
