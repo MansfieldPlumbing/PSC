@@ -347,6 +347,7 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 | `Hadamard`: Walsh-Hadamard transform of 1,024 channels, in place | exact | 6.8 a vector of 32 numbers |
 | `[FoldKernels]::FoldPlanes`: as `AddSteps`, for one thread's sets of 16 rows, from the matrix unit's output as it comes | exact, modulo 2^32 | 1.4 for 64 sums at 40 blocks, 1.2 at 136 |
 | `[FoldKernels]::FoldTiles`: the same for several tiles one behind the other | exact, modulo 2^32 | 1.9 for 64 sums, five tiles of 8 blocks |
+| `[FoldKernels]::FoldTilesOn`: the same, going on from the sums that stand there, for a row's sums made in strips of columns | exact, modulo 2^32 | 2.1 for 64 sums, five tiles of 8 blocks |
 | `[FoldKernels]::FoldInto`, with `IntoScales`: the same, times a number of each row and added to rows of int32 | 0.75 of 1, at most 1 | 2.5 for 64 sums, five tiles of 8 blocks |
 | `[FoldKernels]::FoldPieces` with `PieceScales`: one tile over several pieces of 1,024 inputs, each piece worth something else in each row, added to 16 rows | 1 part in 32,768 of the largest piece's | 108 for 32 outputs of 16 rows and a piece, five pieces a call |
 | `[PairKernels]::Quads`: four rows of int16 to the matrix unit's bytes | exact | 62 for four rows of 256 |
@@ -354,6 +355,8 @@ For models whose weights are -1, 0 and 1 with a step size for each 128 inputs of
 | `[PairKernels]::Inputs4`: four rows of int32 times a number each, to panels where a row is an input | 0.75 of 1 | 55 a row of 256 |
 | `[PairKernels]::Product` with `Less` and `Join`: 64 rows by 64 columns, int16 by int16 | exact, modulo 2^32 | 12.9 for 64 sums, and 13 a column once; the matrix unit's part on a stand-in |
 | `[PairKernels]::Quads24`, and `Less`, `Product` and `Join` with a last argument `$true`: rows of 24 bits by columns of int16 | exact, modulo 2^32 | 38 for 4 rows of 64, and 13 to join 64 sums |
+| `[RecurKernels]::Solve`: a gated recurrence's deltas over a block of rows, 128 columns, each row from those before it | exact against its own rounding; 143.8 dB from the same in double | 13,602 for 64 rows, 372 for 8 |
+| `[RecurKernels]::Columns`: a state table of 128 columns of int32 to int16 columns with one scale, as `Columns32` reads them | exact; 88.5 dB back to the table | 2,942 a table |
 | `[GateKernels]::SiluTimes`: SiLU of one row times another, int32 | 93 dB or better, from numbers up to 0.1 to numbers up to 60 | 24 for 64 numbers, and 40 a call |
 | `[GateKernels]::SiluRows` with `SiluScales`: the same for 16 rows at once, 128 columns of gate beside 128 of up | the same bytes as `SiluTimes` | 53 for 128 columns of a row |
 
