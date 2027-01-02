@@ -11708,6 +11708,172 @@ class HandleProcessWindows {
     }
 }
 
+class PscDefenderEvent {
+    [int] $Id
+    [long] $RecordId
+    [DateTime] $TimeUtc
+    [string] $Computer
+    [long] $ThreatId = -1
+    [string] $ThreatName
+    [string] $DetectionId
+    [string] $ProcessName
+    [string] $Path
+    [string] $ActionName
+    [int] $SeverityId = -1
+    [string] $Status
+
+    static [PscDefenderEvent] FromXml([string] $xml) {
+        if([string]::IsNullOrEmpty($xml) -or $xml.Length -gt 524288){throw 'Invalid Defender event size.'}
+        $settings=[Xml.XmlReaderSettings]::new()
+        $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
+        $settings.XmlResolver=$null
+        $settings.CloseInput=$true
+        $settings.MaxCharactersInDocument=524288
+        $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xml),$settings)
+        $document=[Xml.XmlDocument]::new()
+        $document.XmlResolver=$null
+        try{$document.Load($reader)}finally{$reader.Dispose()}
+        $root=$document.DocumentElement
+        if($null -eq $root -or $root.LocalName -cne 'Event'){throw 'Not a Windows event.'}
+        $system=$root.SelectSingleNode("*[local-name()='System']")
+        if($null -eq $system){throw 'Missing event system data.'}
+        $provider=$system.SelectSingleNode("*[local-name()='Provider']")
+        $channel=$system.SelectSingleNode("*[local-name()='Channel']")
+        $number=$system.SelectSingleNode("*[local-name()='EventID']")
+        $record=$system.SelectSingleNode("*[local-name()='EventRecordID']")
+        $time=$system.SelectSingleNode("*[local-name()='TimeCreated']")
+        if($null -eq $provider -or $null -eq $channel -or $null -eq $number -or $null -eq $record -or $null -eq $time){throw 'Incomplete Defender event system data.'}
+        if($provider.GetAttribute('Name') -cne 'Microsoft-Windows-Windows Defender' -or $channel.InnerText -cne 'Microsoft-Windows-Windows Defender/Operational'){throw 'Unexpected Defender event source.'}
+        $event=[PscDefenderEvent]::new()
+        $event.Id=[int]$number.InnerText
+        if($event.Id -notin 1116,1117){throw 'Unexpected Defender event ID.'}
+        $event.RecordId=[long]$record.InnerText
+        $event.TimeUtc=[DateTimeOffset]::Parse($time.GetAttribute('SystemTime'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal).UtcDateTime
+        $computerNode=$system.SelectSingleNode("*[local-name()='Computer']")
+        if($null -ne $computerNode){$event.Computer=$computerNode.InnerText}
+        foreach($field in $root.SelectNodes("*[local-name()='EventData']/*[local-name()='Data']")){
+            switch -CaseSensitive ($field.GetAttribute('Name')){
+                'Threat ID' {$event.ThreatId=[long]$field.InnerText}
+                'Threat Name' {$event.ThreatName=$field.InnerText}
+                'Detection ID' {$event.DetectionId=$field.InnerText}
+                'Process Name' {$event.ProcessName=$field.InnerText}
+                'Path' {$event.Path=$field.InnerText}
+                'Action Name' {$event.ActionName=$field.InnerText}
+                'Severity ID' {$event.SeverityId=[int]$field.InnerText}
+                'Status Description' {$event.Status=$field.InnerText}
+            }
+        }
+        return $event
+    }
+}
+
+class PscDefenderSubscription {
+    hidden [IntPtr] $Signal
+    hidden [IntPtr] $Subscription
+
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CreateEventW',SetLastError=$true)]
+    static [IntPtr] CreateSignal([IntPtr]$attributes,[int]$manual,[int]$initial,[IntPtr]$name){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='ResetEvent',SetLastError=$true)]
+    static [int] ResetSignal([IntPtr]$signalHandle){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='WaitForSingleObject',SetLastError=$true)]
+    static [uint32] WaitSignal([IntPtr]$signalHandle,[uint32]$milliseconds){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('kernel32.dll',EntryPoint='CloseHandle',SetLastError=$true)]
+    static [int] CloseSignal([IntPtr]$signalHandle){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtSubscribe',StringMarshalling=[System.Runtime.InteropServices.StringMarshalling]::Utf16,SetLastError=$true)]
+    static [IntPtr] SubscribeNative([IntPtr]$session,[IntPtr]$signalHandle,[string]$channel,[string]$query,[IntPtr]$bookmark,[IntPtr]$context,[IntPtr]$callback,[uint32]$flags){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtNext',SetLastError=$true)]
+    static [int] NextNative([IntPtr]$subscriptionHandle,[uint32]$capacity,[IntPtr]$events,[uint32]$timeout,[uint32]$flags,[IntPtr]$returned){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtRender',SetLastError=$true)]
+    static [int] RenderNative([IntPtr]$context,[IntPtr]$eventHandle,[uint32]$flags,[uint32]$size,[IntPtr]$buffer,[IntPtr]$used,[IntPtr]$count){throw 'Native import requires lowering'}
+    [System.Runtime.InteropServices.LibraryImport('wevtapi.dll',EntryPoint='EvtClose',SetLastError=$true)]
+    static [int] CloseNative([IntPtr]$handle){throw 'Native import requires lowering'}
+
+    static [Exception] Error([string]$operation){
+        [int]$code=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+        return [InvalidOperationException]::new($operation+' failed; Win32 error '+$code.ToString())
+    }
+    static [PscDefenderSubscription] Open([bool]$includeExisting){
+        if(![OperatingSystem]::IsWindows() -or [IntPtr]::Size -ne 8){throw [PlatformNotSupportedException]::new('Windows x64 event subscription required.')}
+        $stream=[PscDefenderSubscription]::new()
+        $stream.Signal=[PscDefenderSubscription]::CreateSignal([IntPtr]::Zero,1,0,[IntPtr]::Zero)
+        if($stream.Signal -eq [IntPtr]::Zero){throw [PscDefenderSubscription]::Error('CreateEventW')}
+        try{
+            [uint32]$flags=1
+            if($includeExisting){$flags=2}
+            $stream.Subscription=[PscDefenderSubscription]::SubscribeNative([IntPtr]::Zero,$stream.Signal,'Microsoft-Windows-Windows Defender/Operational','*[System[(EventID=1116 or EventID=1117)]]',[IntPtr]::Zero,[IntPtr]::Zero,[IntPtr]::Zero,$flags)
+            if($stream.Subscription -eq [IntPtr]::Zero){throw [PscDefenderSubscription]::Error('EvtSubscribe')}
+            return $stream
+        }catch{
+            [void][PscDefenderSubscription]::CloseSignal($stream.Signal)
+            $stream.Signal=[IntPtr]::Zero
+            throw
+        }
+    }
+    [bool] Wait([uint32]$milliseconds){
+        if($this.Signal -eq [IntPtr]::Zero){throw 'Defender subscription is closed.'}
+        [uint32]$result=[PscDefenderSubscription]::WaitSignal($this.Signal,$milliseconds)
+        if($result -eq 0){return $true}
+        if($result -eq 258){return $false}
+        throw [PscDefenderSubscription]::Error('WaitForSingleObject')
+    }
+    hidden static [PscDefenderEvent] Render([IntPtr]$eventHandle){
+        $numbers=[Runtime.InteropServices.Marshal]::AllocHGlobal(8)
+        $buffer=[IntPtr]::Zero
+        try{
+            $used=$numbers
+            $count=[IntPtr]::Add($numbers,4)
+            $ok=[PscDefenderSubscription]::RenderNative([IntPtr]::Zero,$eventHandle,1,0,[IntPtr]::Zero,$used,$count)
+            [int]$errorCode=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+            if($ok -ne 0 -or $errorCode -ne 122){throw 'EvtRender size discovery failed.'}
+            [int]$size=[Runtime.InteropServices.Marshal]::ReadInt32($used)
+            if($size -le 0 -or $size -gt 1048576 -or ($size % 2) -ne 0){throw 'Invalid EvtRender size.'}
+            $buffer=[Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+            if([PscDefenderSubscription]::RenderNative([IntPtr]::Zero,$eventHandle,1,[uint32]$size,$buffer,$used,$count) -eq 0){throw [PscDefenderSubscription]::Error('EvtRender')}
+            $xml=[Runtime.InteropServices.Marshal]::PtrToStringUni($buffer)
+            return [PscDefenderEvent]::FromXml($xml)
+        }finally{
+            if($buffer -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)}
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($numbers)
+        }
+    }
+    [PscDefenderEvent] Read(){
+        if($this.Subscription -eq [IntPtr]::Zero){throw 'Defender subscription is closed.'}
+        $room=[Runtime.InteropServices.Marshal]::AllocHGlobal(16)
+        $eventHandle=[IntPtr]::Zero
+        try{
+            $returned=[IntPtr]::Add($room,8)
+            for([int]$attempt=0;$attempt -lt 2;$attempt++){
+                [Runtime.InteropServices.Marshal]::WriteIntPtr($room,[IntPtr]::Zero)
+                [Runtime.InteropServices.Marshal]::WriteInt32($returned,0)
+                $ok=[PscDefenderSubscription]::NextNative($this.Subscription,1,$room,0,0,$returned)
+                [int]$code=[Runtime.InteropServices.Marshal]::GetLastPInvokeError()
+                if($ok -ne 0){
+                    if([Runtime.InteropServices.Marshal]::ReadInt32($returned) -ne 1){throw 'Unexpected EvtNext count.'}
+                    $eventHandle=[Runtime.InteropServices.Marshal]::ReadIntPtr($room)
+                    if($eventHandle -eq [IntPtr]::Zero){throw 'EvtNext returned a null event.'}
+                    return [PscDefenderSubscription]::Render($eventHandle)
+                }
+                if($code -ne 259){throw [InvalidOperationException]::new('EvtNext failed; Win32 error '+$code.ToString())}
+                if($attempt -eq 0 -and [PscDefenderSubscription]::ResetSignal($this.Signal) -eq 0){throw [PscDefenderSubscription]::Error('ResetEvent')}
+            }
+            return $null
+        }finally{
+            if($eventHandle -ne [IntPtr]::Zero){[void][PscDefenderSubscription]::CloseNative($eventHandle)}
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($room)
+        }
+    }
+    [void] Close(){
+        [IntPtr]$subscriptionHandle=$this.Subscription
+        [IntPtr]$signalHandle=$this.Signal
+        $this.Subscription=[IntPtr]::Zero
+        $this.Signal=[IntPtr]::Zero
+        $failure=$null
+        if($subscriptionHandle -ne [IntPtr]::Zero -and [PscDefenderSubscription]::CloseNative($subscriptionHandle) -eq 0){$failure=[PscDefenderSubscription]::Error('EvtClose')}
+        if($signalHandle -ne [IntPtr]::Zero -and [PscDefenderSubscription]::CloseSignal($signalHandle) -eq 0 -and $null -eq $failure){$failure=[PscDefenderSubscription]::Error('CloseHandle')}
+        if($null -ne $failure){throw $failure}
+    }
+}
+
 # One cell holds the process realization; existing leases and collector own it.
 class HandleProcess {
     hidden [IntPtr] $Job
