@@ -12,7 +12,7 @@ class LayersFixture {
         $null = [IO.Directory]::CreateDirectory($out); [string]$tables = [IO.Path]::Combine($out, 'check-tables.bin'); [LayersFile]::Write($weights, $tables, $first, $many, 512, $ahead, $threads); [byte[]]$in = [LayersFile]::Input(0, $false); [byte[]]$right = [byte[]]::new([LayersCall]::XBytes); [int]$half = [LayersCall]::XBytes / 2
         for ([int]$g = 0; $g -lt 2; $g++) { $null = [AttentionPlain]::PutNumbers([LayersFixture]::Before($values, $first, $g), 1048576.0, $in, $g * $half); [double[]]$want = [LayersFixture]::Behind($values, $first + $many - 1, $g); if ($want.Length) { $null = [AttentionPlain]::PutNumbers($want, 1048576.0, $right, $g * $half) } }
         [IO.File]::WriteAllBytes([IO.Path]::Combine($out, 'check-in.bin'), $in); [IO.File]::WriteAllBytes([IO.Path]::Combine($out, 'check-expected.bin'), $right); [long]$size = [IO.FileInfo]::new($tables).Length
-        [IO.File]::WriteAllText([IO.Path]::Combine($out, 'check-run.txt'), "layers $($in.Length) $size $([LayersFile]::OutputBytes($first, $many)) $([LayersCall]::XAt)"); [IO.FileStream]$read = [IO.File]::OpenRead($tables); [string]$hash = ''; try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($read)) } finally { $read.Dispose() }
+        [IO.File]::WriteAllText([IO.Path]::Combine($out, 'check-run.txt'), "layers $($in.Length) $size $([LayersFile]::OutputBytes()) $([LayersCall]::XAt)"); [IO.FileStream]$read = [IO.File]::OpenRead($tables); [string]$hash = ''; try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($read)) } finally { $read.Dispose() }
         return "layers; input SHA-256 $([BonsaiFixture]::Hash($in)), given $hash"
     }
 }
@@ -25,7 +25,7 @@ class LayersCheck {
         [byte[]]$in = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-in.bin')); [byte[]]$given = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-tables.bin')); [int]$many = [BitConverter]::ToInt32($given, 4); [int]$first = [BitConverter]::ToInt32($given, 8)
         # x behind every layer stands right behind the place for x
         [int]$kept = [LayersCall]::OutputsAt + $many * [LayersCall]::XBytes; [int]$to = $kept; [BonsaiRecord]::PutWord($given, 12, [LayersCall]::OutputsAt)
-        for ([int]$n = 0; $n -lt $many; $n++) { [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; [BonsaiRecord]::PutWord($given, $e + 12, $to); $to += [LayersCall]::OutputBytes([BitConverter]::ToInt32($given, $e), $true) }
+        for ([int]$n = 0; $n -lt $many; $n++) { [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; [BonsaiRecord]::PutWord($given, $e + 12, $kept) }; $to += [LayersCall]::Room($true)
         # noise in the recurrent layers' states: the call has to empty them itself
         for ([int]$n = 0; $n -lt $many; $n++) { [int]$e = [LayersCall]::Table + [LayersCall]::Entry * $n; if (![BitConverter]::ToInt32($given, $e)) { [byte[]]$noise_ = [byte[]]::new([LayersCall]::StateBytes()); [ProgramRunner]::Fill($noise_, 11); $noise_.CopyTo($given, [BitConverter]::ToInt32($given, $e + 4) + 4096 * [BitConverter]::ToInt32($given, $e + 148)) } }
         [LayersProgram]$program = [LayersProgram]::new(8388608, $true, $this.Deep, $this.Turned); $program.Build()

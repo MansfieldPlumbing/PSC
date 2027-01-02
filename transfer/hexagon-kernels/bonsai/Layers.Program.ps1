@@ -4,12 +4,13 @@
 # x goes from layer to layer by one copy of the engine: from fast memory, where a layer's feed-forward half leaves x2, to one place in main memory where every layer looks for its x. Both kinds load x again once its place in fast memory was needed
 # for something else, so x has to stand in main memory in any case. What a layer keeps from one block of rows to the next, a recurrent one its tables and last rows, the others their keys and values, is read and written in place behind what it is given.
 #
-# Buffers: 1: x, 128 bytes of words (0 how many positions came before, 4 whether digests are wanted) and the positions' angles. 2, from 4,096: 20,480 bytes with the table, and then what the layers are given, each as its program has it with its
-# state behind it. 4: this call's record; from 16,384 on the place for x, where the last layer's x2 stands at the end; and behind it each layer's own output.
-# The table: word 4 how many layers; 12 where x behind every layer goes besides, for a check, or 0; from 256 on 256 bytes a layer: 0 its kind, 1 with attention; 4 where what it is given stands; 12 where its output goes; from 128 on the words that
+# Buffers: 1: x, 128 bytes of words (0 how many positions came before, 4 whether digests are wanted, 24 how many of the rows are text, 0 for all) and the positions' angles. 2, from 4,096: 20,480 bytes with the table, and then what the layers are given, each as its program has it with its
+# state behind it. 4: this call's record; from 16,384 on the place for x, where the last layer's x2 stands at the end; and behind it
+# one place for the layers' own outputs, each layer's over the one before: records, descriptors, stacks and digests, and nothing that a later layer reads.
+# The table: word 4 how many layers; 12 where x behind every layer goes besides, for a check, or 0; from 256 on 256 bytes a layer: 0 its kind, 1 with attention; 4 where what it is given stands; 12 where its output goes, one place for all; from 128 on the words that
 # its program looks for behind x, of which the call fills in the two above.
 # The record: ../JoinedProgram.ps1's words: 44 the last layer's that ran, 176 which wait gave up in it, 48 how many ran, 0 and 8 the call's ticks; from 4,096 on 64 bytes a layer: at how many ticks since the beginning it ended and its x2
-# was copied, and then its own three words with the ends of its stages. Word 64: the ticks that emptying the recurrent layers' states took, before the call's own begin.
+# was copied, and then its own three words with the ends of its stages. Word 80: the ticks that emptying the recurrent layers' states took, before the call's own begin (../PhoneWrapper.ps1 writes its own clock into 64 to 79).
 # With no positions before, the recurrent layers' states are emptied first, so that the same call can be made again and a new text needs nothing from outside.
 class LayersCall {
     static [int] $XBytes = 2621440; static [int] $InputBytes = 2654336; static [int] $XAt = 16384; static [int] $OutputsAt = 2670720; static [int] $Most = 64; static [int] $HeadBytes = 20480; static [int] $Table = 256; static [int] $Entry = 256; static [int] $Times = 4096
@@ -18,6 +19,8 @@ class LayersCall {
     static [int] LeftAt([int]$kind) { if ($kind) { [hashtable]$m = [AttentionLine]::Map(); return [int]$m.X }; return [RecurrentLayer]::XAt(2) }
     # a recurrent layer's state, as RecurLine.Program.ps1 has it in place
     static [int] StateBytes() { return 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes }
+    # the larger of the two kinds' outputs, which is the room for every layer's
+    static [int] Room([bool]$emulate) { return [Math]::Max([LayersCall]::OutputBytes(0, $emulate), [LayersCall]::OutputBytes(1, $emulate)) }
     # with the stand-ins' rooms: in QEMU, 131,072 bytes more for RowTiles' (RecurrentFixtures.ps1, Spread)
     static [int] OutputBytes([int]$kind, [bool]$emulate) { [int]$size = 0; if ($kind) { $size = [AttentionLayer]::Output($emulate) } else { $size = [RecurrentLayer]::Third(2, $emulate) + [LineCall]::Output(2) + ($emulate ? 65536 + 131072 : 0) }; return ($size + 4095) -band -4096 }
 }
@@ -35,11 +38,11 @@ class LayersProgram : JoinedProgram {
             # the engine reads the state past the cache
             if (!$this.Emulate) { $this.Mov(5, 4); $this.Imm(3, [LayersCall]::StateBytes() / 64); $this.K.Loop(0, 3, 'cleaned'); $this.K.Steps.Add(@{ Op = 'dccleana'; s = 5 }); $this.Mov(5, 5, 64); $this.K.Op('endloop0') }; $this.Tell()
         $this.Label('has_none'); $this.Mov(24, 24, [LayersCall]::Entry); $this.Mov(17, 17, 1); $this.IfMore(25, 17, 'empty')
-        $this.Label('goes_on'); $this.Clock(); $this.K.R3('sub', 12, 12, 16); $this.Keep(12, 23, 64)
+        $this.Label('goes_on'); $this.Clock(); $this.K.R3('sub', 12, 12, 16); $this.Keep(12, 23, 80)
         $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
         $this.Mov(22, 23); $this.Mov(26, 20); $this.Mov(27, 21); $this.Put(20, 22, [LayersCall]::XAt); $this.Mov(10, 26); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::InputBytes); $this.Call('carry'); $this.Get(1, 23, 44); $this.IfMoreThan(1, 0, 'gone'); $this.Put(24, 27, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Imm(17, 0)
         $this.Label('layer')
-            $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Get(1, 24, 12); $this.Sum(23, 22, 1); $this.Put(2, 20, [LayersCall]::XBytes); $this.Put(3, 26, [LayersCall]::XBytes); foreach ($o in [int[]]@(0, 4)) { $this.Get(4, 3, $o); $this.Keep(4, 2, $o) }; for ([int]$o = 8; $o -lt 128; $o += 4) { $this.Get(4, 24, 128 + $o); $this.Keep(4, 2, $o) }
+            $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Get(1, 24, 12); $this.Sum(23, 22, 1); $this.Put(2, 20, [LayersCall]::XBytes); $this.Put(3, 26, [LayersCall]::XBytes); for ([int]$o = 0; $o -lt 128; $o += 4) { if ($o -in 0, 4, 24) { $this.Get(4, 3, $o) } else { $this.Get(4, 24, 128 + $o) }; $this.Keep(4, 2, $o) }
             $this.Get(1, 24, 0); $this.IfMoreThan(1, 0, 'attends'); $this.Run('r_'); $this.Imm(19, [LayersCall]::LeftAt(0)); $this.Goto('ran'); $this.Label('attends'); $this.Run('a_'); $this.Imm(19, [LayersCall]::LeftAt(1)); $this.Label('ran')
             # how it ended, and its stages' ends, which its own record has
             $this.Get(16, 23, 44); $this.Get(2, 23, 176); $this.Keep(16, 22, 44); $this.Keep(2, 22, 176); $this.Left(4, 17, 6); $this.Put(4, 4, [LayersCall]::Times); $this.Sum(4, 4, 22); foreach ($n in [int[]]@(1, 2, 3)) { $this.Get(1, 23, [JoinedProgram]::PartAt + 4 * $n); $this.Keep(1, 4, 4 + 4 * $n) }
