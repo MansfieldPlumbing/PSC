@@ -88847,14 +88847,47 @@ class PscCoffImageImport {
 }
 
 # What Write-CoffImage wrote.
+class PscCoffImageSymbol {
+    [string] $Name
+    [long] $Rva
+    [long] $EndRva
+    [bool] $HasUnwindRange
+}
+
+class PscCoffCodeLocation {
+    [PscCoffImageSymbol] $Symbol
+    [long] $Offset
+}
+
 class PscCoffImage {
     [string] $Path
     [long] $Size
     [PscCoffImageSection[]] $Sections
     [PscCoffImageImport[]] $Imports
+    [string] $Sha256
+    [PscCoffImageSymbol[]] $CodeSymbols
     [int] $Kept
     [int] $Discarded
     [int] $BaseRelocations
+    [PscCoffCodeLocation] ResolveCode([string]$imagePath,[long]$rva){
+        [IO.FileStream]$stream=[IO.File]::OpenRead($imagePath)
+        [string]$digest=''
+        try{$digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}finally{$stream.Dispose()}
+        if([string]::IsNullOrEmpty($this.Sha256) -or $digest -cne $this.Sha256){throw 'Image identity differs from the link receipt'}
+        return $this.ResolveCode($rva)
+    }
+    [PscCoffCodeLocation] ResolveCode([long]$rva){
+        if($rva -lt 0){throw [ArgumentOutOfRangeException]::new('rva')}
+        [PscCoffImageSymbol]$best=$null
+        foreach($symbol in $this.CodeSymbols){
+            if($rva -ge $symbol.Rva -and $rva -lt $symbol.EndRva -and ($null -eq $best -or $symbol.Rva -gt $best.Rva -or ($symbol.Rva -eq $best.Rva -and [string]::CompareOrdinal($symbol.Name,$best.Name) -lt 0))){$best=$symbol}
+        }
+        if($null -eq $best){return $null}
+        $location=[PscCoffCodeLocation]::new()
+        $location.Symbol=$best
+        $location.Offset=$rva-$best.Rva
+        return $location
+    }
 }
 
 function Read-CoffName([byte[]] $Bytes, [int] $Offset, [int] $Length) {
@@ -89708,8 +89741,35 @@ function Write-CoffImage {
             foreach ($s in $outputs) { if ($s.RawSize) { $w.Write($s.Data); $w.Write([byte[]]::new($s.RawSize - $s.Data.Length)) } }
             $w.Flush()
             $bytes = $stream.ToArray()
+            # Keep the linker's actual function ranges. A typed leaf without an
+            # unwind entry resolves only at its exact entry address.
+            $unwindEnds=[Collections.Generic.Dictionary[long,long]]::new()
+            if($outputIndex.ContainsKey('.pdata')){
+                $runtimeTable=$outputs[$outputIndex['.pdata']].Data
+                for([int]$at=0;$at+12 -le $runtimeTable.Length;$at+=12){
+                    [long]$begin=[BitConverter]::ToUInt32($runtimeTable,$at)
+                    [long]$end=[BitConverter]::ToUInt32($runtimeTable,$at+4)
+                    if($end -gt $begin){$unwindEnds[$begin]=$end}
+                }
+            }
+            $codeSymbols=[Collections.Generic.List[PscCoffImageSymbol]]::new()
+            foreach($name in $Resolution.DefinedSymbol.Keys){
+                $owner=$Resolution.Defined[$name]; $definition=$Resolution.DefinedSymbol[$name]
+                if($owner -isnot [PscCoffObject] -or $definition.Section -le 0){continue}
+                $part=$contributions[$owner.Id][$definition.Section]
+                if($null -eq $part -or !$part.Live -or !$part.Code -or [long]$definition.Value -ge $part.Size){continue}
+                [long]$begin=$part.Rva+[long]$definition.Value
+                [long]$end=$begin+1
+                $hasUnwind=$unwindEnds.ContainsKey($begin)
+                if($hasUnwind){
+                    $end=$unwindEnds[$begin]
+                    if($end -gt $part.Rva+$part.Size){continue}
+                }elseif(($definition.Type -band 0x30) -ne 0x20){continue}
+                $codeSymbols.Add([PscCoffImageSymbol]@{Name=$name;Rva=$begin;EndRva=$end;HasUnwindRange=$hasUnwind})
+            }
             $receipt = [PscCoffImage]@{
                 Path = $Path; Size = $stream.Length; Sections = @(foreach($section in $outputs){ [PscCoffImageSection]@{ Name = $section.Name; Rva = $section.Rva; VirtualSize = $section.VirtualSize; RawSize = $section.RawSize } })
+                Sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)); CodeSymbols = $codeSymbols.ToArray()
                 Imports = @(foreach($import in $usedImports.Values){ [PscCoffImageImport]@{ Dll = $import.Dll; Name = $import.ImportName; ByOrdinal = $import.ByOrdinal; Hint = $import.OrdinalOrHint } })
                 Kept = $live.Count; Discarded = ($all.Count - $live.Count); BaseRelocations = $sorted.Count
             }
