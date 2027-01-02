@@ -150,6 +150,9 @@ jobs:
       - name: Dump diagnostics host checks
         run: ./scripts/Test-DumpDiagnostics.ps1
 
+      - name: Defender events host checks
+        run: ./scripts/Test-DefenderEvents.ps1
+
       - name: Verify DXBC compute emission
         run: ./scripts/Test-D3D12Compute.ps1
 

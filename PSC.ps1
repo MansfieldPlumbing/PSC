@@ -11737,11 +11737,11 @@ class PscDefenderEvent {
         if($null -eq $root -or $root.LocalName -cne 'Event'){throw 'Not a Windows event.'}
         $system=$root.SelectSingleNode("*[local-name()='System']")
         if($null -eq $system){throw 'Missing event system data.'}
-        $provider=$system.SelectSingleNode("*[local-name()='Provider']")
-        $channel=$system.SelectSingleNode("*[local-name()='Channel']")
-        $number=$system.SelectSingleNode("*[local-name()='EventID']")
-        $record=$system.SelectSingleNode("*[local-name()='EventRecordID']")
-        $time=$system.SelectSingleNode("*[local-name()='TimeCreated']")
+        $provider=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='Provider']")
+        $channel=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='Channel']")
+        $number=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='EventID']")
+        $record=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='EventRecordID']")
+        $time=[Xml.XmlElement]$system.SelectSingleNode("*[local-name()='TimeCreated']")
         if($null -eq $provider -or $null -eq $channel -or $null -eq $number -or $null -eq $record -or $null -eq $time){throw 'Incomplete Defender event system data.'}
         if($provider.GetAttribute('Name') -cne 'Microsoft-Windows-Windows Defender' -or $channel.InnerText -cne 'Microsoft-Windows-Windows Defender/Operational'){throw 'Unexpected Defender event source.'}
         $event=[PscDefenderEvent]::new()
@@ -11751,7 +11751,8 @@ class PscDefenderEvent {
         $event.TimeUtc=[DateTimeOffset]::Parse($time.GetAttribute('SystemTime'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal).UtcDateTime
         $computerNode=$system.SelectSingleNode("*[local-name()='Computer']")
         if($null -ne $computerNode){$event.Computer=$computerNode.InnerText}
-        foreach($field in $root.SelectNodes("*[local-name()='EventData']/*[local-name()='Data']")){
+        foreach($node in $root.SelectNodes("*[local-name()='EventData']/*[local-name()='Data']")){
+            [Xml.XmlElement]$field=$node
             switch -CaseSensitive ($field.GetAttribute('Name')){
                 'Threat ID' {$event.ThreatId=[long]$field.InnerText}
                 'Threat Name' {$event.ThreatName=$field.InnerText}
@@ -25290,6 +25291,7 @@ function Get-PscFacultyUnits {
     [PscFacultyUnit]::new('Gguf','Gguf',@('GgufCursor','Gguf'),@('HandleTable','ScriptType','Sha256','ByteSource','Tensor'))
     [PscFacultyUnit]::new('Settings','PscSettingsContract',@('PscSettingKind','PscSetting','PscSettingsContract'),@())
     [PscFacultyUnit]::new('SettingsReader','PscSettingsReader',@('PscSettingsReader'),@('Settings'))
+    [PscFacultyUnit]::new('DefenderEvents','PscDefenderSubscription',@('PscDefenderEvent','PscDefenderSubscription'),@())
     [PscFacultyUnit]::new('D3D12Compute','PscD3D12Compute',@('PscDxbcOperand','PscDxbcHash','PscDxbcRootSignature','PscDxbcCompute','PscD3D12ComputeNative','PscD3D12ComputeBuffer','PscD3D12ComputePipeline','PscD3D12Readback','PscD3D12Compute'),@())
     $adb=[PscFacultyUnit]::new('Adb','AdbHeader',@('AdbHeader'),@())
     $adb.Kind=[FacultyKind]::Protocol
