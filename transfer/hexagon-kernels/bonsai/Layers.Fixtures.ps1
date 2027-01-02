@@ -29,7 +29,7 @@ class LayersCheck {
         [LayersProgram]$program = [LayersProgram]::new(8388608, $true, $this.Deep, $this.Turned); $program.Strips = $groups -eq 4; $program.Early = $this.Early; $program.Build()
         # the float steps that QEMU doesn't know get a routine in their place, as in RecurrentFixtures.ps1
         [RecurrentCheck]$aside = [RecurrentCheck]::new($this.Weights, $this.Values); $aside.Output = $program.RecurrentBytes; foreach ($part_ in $program.Parts) {
-            [hashtable[]]$own = [hashtable[]]$part_.Steps; if (([string]$part_.Name).EndsWith('row_tiles')) { [hashtable[]]$apart = $aside.Spread($own); $part_.Steps = $apart } elseif ([string]$part_.Mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
+            [hashtable[]]$own = [hashtable[]]$part_.Steps; if (([string]$part_.Name).EndsWith('row_tiles') -or ([string]$part_.Name).EndsWith('tile_gate')) { [hashtable[]]$apart = $aside.Spread($own); $part_.Steps = $apart } elseif ([string]$part_.Mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
         }
         [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); [byte[]]$made = $runner.Run($program, $in, $given, $to, $this.Kept, $state ? 0 : $given.Length)
         [int]$done = [BitConverter]::ToInt32($made, 44); [int]$ran_ = [BitConverter]::ToInt32($made, [JoinedProgram]::PartAt); if ($done -ne 1 -or $ran_ -ne $many) { throw "$ran_ of $many layers ran, done says $done, wait $([BitConverter]::ToInt32($made, 176))." }
