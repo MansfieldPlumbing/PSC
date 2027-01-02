@@ -20,19 +20,22 @@ class RecurrentLayerProgram : StepProgram {
     [long] OutputBytes() { return $this.Written }
     [void] Build() {
         [int]$second = [RecurrentLayer]::Second($this.Groups, $this.Emulate); [int]$third = [RecurrentLayer]::Third($this.Groups, $this.Emulate)
-        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Clean = $this.Clean; $a.Cached = $this.Cached; $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
-        [OutLineProgram]$b = [OutLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, [TablesCall]::Output() - $second, $this.Emulate, $false, $false); if ($this.Whole) { $b.Clean = $this.Clean }; $b.Build(); $this.Written = $second + $b.OutputBytes(); if ($this.Whole -and $this.Written -gt $third) { throw "out_proj writes up to $($this.Written), and the feed-forward half begins at $third." }
+        # the simulator's copies of what the hands write back: behind everything, the heads and then x1
+        [long]$shadow = 0; [long]$shadow1 = 0; if ($this.Emulate) { [long]$end = ($third + [LineCall]::Output($this.Groups) + 65536 + 4095) -band -4096; $shadow = $end - [TablesCall]::Output(); $shadow1 = $end + $this.Groups * [OutCall]::EBytes - $second }
+        [RecurLineProgram]$a = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, $this.VtcmBytes, $true, $this.Emulate, $false, $false, $this.Stepped); $a.Clean = $this.Clean; $a.Shadow = $shadow; $a.Cached = $this.Cached; $a.Build(); if ($a.OutputBytes() -gt $second) { throw "The recurrence writes $($a.OutputBytes()) bytes, and out_proj begins at $second." }
+        [OutLineProgram]$b = [OutLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, [TablesCall]::Output() + $shadow - $second, $this.Emulate, $false, $false); if ($this.Whole) { $b.Clean = $this.Clean; if ($this.Emulate) { $b.Shadow = $shadow1 - 8192 } }; $b.Build(); $this.Written = $second + $b.OutputBytes(); if ($this.Whole -and $this.Written -gt $third) { throw "out_proj writes up to $($this.Written), and the feed-forward half begins at $third." }
         $this.Used = [Math]::Max([long]$a.Fast.End, [long]$b.Fast.End)
         [Collections.Generic.List[hashtable]]$jobs = [Collections.Generic.List[hashtable]]::new(); [Collections.Generic.List[hashtable]]$starts = [Collections.Generic.List[hashtable]]::new()
         $this.Take($a, 't_', $jobs, $starts); $this.Take($b, 'o_', $jobs, $starts)
         if ($this.Whole) { [FeedLineProgram]$c = [FeedLineProgram]::new($this.Groups, 4, 8, 4, $this.VtcmBytes, $this.Emulate, $false, $false, $false, $this.Apart -eq 1); $c.Build(); $this.Used = [Math]::Max($this.Used, [long]$c.Fast.End); $this.Written = $third + [LineCall]::Output($this.Groups) + ($this.Emulate ? 65536 : 0); $this.Take($c, 'f_', $jobs, $starts) }
+        if ($this.Emulate) { $this.Written = $second + $shadow1 + $this.Groups * [OutCall]::XBytes + 4096 }
         # the call itself. r20 the input, r21 what is given, r23 the output; each stage keeps r16 to r27
         $this.K.Steps.Add(@{ Op = 'label'; Name = 'connected_job' }); $this.K.Enter(); $this.K.Steps.Add(@{ Op = 'call-direct'; Label = 't_connected_job' }); $this.Imm(1, 1); $this.Keep(1, 23, [RecurrentLayer]::Stage); $this.Clock(1); $this.Get(1, 23, 44); $this.IfIs(1, 1, 'second'); $this.K.Leave()
         $this.Label('second'); $this.Put(21, 21, [RecurrentLayer]::Given()); $this.Put(23, 23, $second); $this.K.Steps.Add(@{ Op = 'call-direct'; Label = 'o_connected_job' }); $this.After($second, 2)
         if ($this.Whole) {
             $this.IfIs(1, 1, 'third'); $this.K.Leave()
             # x1 stands where out_proj wrote it, and behind it, where that stage's stacks were, go the words that the feed-forward half looks for: digests, the layer, tiles ahead
-            $this.Label('third'); $this.Put(21, 21, [RecurrentLayer]::GivenFeed() - [RecurrentLayer]::Given()); $this.Put(2, 20, $this.Groups * [TablesCall]::XBytes); $this.Put(20, 23, $second + 8192); $this.Put(3, 20, $this.Groups * [TablesCall]::XBytes)
+            $this.Label('third'); $this.Put(21, 21, [RecurrentLayer]::GivenFeed() - [RecurrentLayer]::Given()); $this.Put(2, 20, $this.Groups * [TablesCall]::XBytes); $this.Put(20, 23, $second + ($this.Emulate ? $shadow1 : 8192)); $this.Put(3, 20, $this.Groups * [TablesCall]::XBytes)
             foreach ($o in [int[]]@(4, 8, 12)) { $this.Get(4, 2, $o); $this.Keep(4, 3, $o) }; $this.Put(23, 23, $third); $this.K.Steps.Add(@{ Op = 'call-direct'; Label = 'f_connected_job' }); $this.After($third, 3)
         }
         $this.K.Leave(); [int]$head = $this.K.Steps.Count; foreach ($one in $starts) { $one.At = [int]$one.At + $head; $this.Wired.Add($one) }; $this.K.Steps.AddRange($jobs)
