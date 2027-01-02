@@ -70,6 +70,10 @@ class FeedSlices {
 
 class FeedSlicesProgram : FeedLineProgram {
     [hashtable]$Slice_; [int]$SliceAt
+    # x2 goes to where x1 stood in main memory, for several layers in one call
+    [bool]$InPlace
+    # where x2 begins: r{d}
+    hidden [void] Goes([int]$d) { if ($this.InPlace) { $this.Get($d, 26, [int]$this.Slice_.Input) } else { $this.Put($d, 23, 8192) } }
     # The base is made for 64 rows, which always fit, and everything that hangs on their number is set again here
     FeedSlicesProgram([int]$Groups, [long]$VtcmBytes, [bool]$Emulate, [bool]$Stall, [bool]$Late, [bool]$Touch) : base(1, 4, 8, 4, $VtcmBytes, $Emulate, $Stall, $Late, $Touch, $true) {
         $this.Groups = $Groups; $this.Fast = [FeedSlices]::Map($Groups, $this.Places, $this.Bytes, $this.Ring, $VtcmBytes); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "$Groups times 64 rows take $([int]$this.Fast.End) bytes of fast memory." }
@@ -135,17 +139,12 @@ class FeedSlicesProgram : FeedLineProgram {
             $this.Get(1, 23, [int]$this.Words.Wants); $this.IfMoreThan(1, 0, 'wanted'); $this.K.Leave(); $this.Label('wanted'); $to = $this.Look(); $this.Get(2, 26, [int]$this.Slice_.Gone); $this.IfMoreThan(2, [FeedSlices]::Turns - 1, $to); $this.Or('leave')
             $this.Call('digest_new'); for ([int]$g = 0; $g -lt $this.Groups; $g++) { $this.Slice($g); $this.Coded(0, [int]$this.Fast.Codes, [LineCall]::CodeBytes); $this.Piece(160, 4, 2048) }; $this.Imm(0, 0); $this.Call('digest_out'); $this.Call('digest_new'); for ([int]$g = 0; $g -lt $this.Groups; $g++) { $this.Slice($g); $this.Coded(0, [int]$this.Fast.Inner, [FeedSlices]::Rooms * [LineCall]::PieceBytes); $this.Piece([FeedSlices]::Rooms * 32, 4, 2048) }; $this.Imm(0, 1); $this.Call('digest_out'); $this.Call('digest_new')
             for ([int]$g = 0; $g -lt $this.Groups; $g++) {
-                $this.Slice($g); $this.Left(14, 25, 12); $this.Put(24, 23, 8192); $this.Sum(24, 24, 14)
+                $this.Slice($g); $this.Left(14, 25, 12); $this.Goes(24); $this.Sum(24, 24, 14)
                 # the engine writes past the cache, so what it may hold of these lines goes first
                 if (!$this.Emulate) { $this.Mov(1, 24); $this.Imm(4, [int]$this.Fast.SliceBytes - 4096); $this.Imm(2, 80); $this.K.Loop(1, 2, "stale$g"); $this.Imm(3, 128); $this.K.Loop(0, 3, "stale_line$g"); $this.K.Steps.Add(@{ Op = 'dcinva'; s = 1 }); $this.Mov(1, 1, 32); $this.K.Op('endloop0'); $this.Sum(1, 1, 4); $this.K.Op('endloop1'); $this.Tell() }
                 $this.Mov(0, 24); $this.Piece(32, 80, [int]$this.Fast.SliceBytes)
             }; $this.Imm(0, 2); $this.Call('digest_out'); $this.K.Leave(); $this.Close()
-        # LineProgram's codes_5120 for rows in strips: each row comes into one piece first
-        $this.Open('codes_strips', 'Plain'); $this.K.Enter(); $this.Mov(24, 0); $this.Mov(25, 1); $this.Mov(26, 2); $this.Mov(27, 3); $this.Mov(17, 4); $this.Put(2, 19, [int]$this.Room.Times); $this.K.Float(1, 1e-6); $this.Keep(1, 2, 4); $this.Keep(5, 2, 8); $this.Keep(6, 2, 12); $this.Imm(1, 0); $this.Keep(1, 2, 16); $this.Keep(1, 2, 20); $this.Imm(16, 0)
-            $this.Label('strips_row'); $this.Mov(0, 24); $this.Near(1, [int]$this.Own.Row); $this.Imm(2, [FeedSlices]::Strips); $this.Call('strip_row')
-            $this.Get(1, 17, 0); $this.Put(2, 19, [int]$this.Room.Times); $this.Keep(1, 2, 0); $this.Near(0, [int]$this.Own.Row); $this.Mov(1, 25); $this.Near(3, [int]$this.Own.Turned); $this.And(4, 16, 3); $this.Times(4, 4, 5120); $this.Near(6, [int]$this.Own.Codes); $this.Sum(4, 4, 6); $this.Put(5, 18, [int]$this.Fast.Small + [int]$this.Small.Columns); $this.Mov(6, 27); $this.Call('row_norm')
-            $this.And(1, 16, 3); $this.IfIs(1, 3, 'strips_tile'); $this.Goto('strips_on'); $this.Label('strips_tile'); $this.Near(0, [int]$this.Own.Codes); $this.Mov(1, 26); $this.Imm(2, 40); $this.Imm(3, 5120); $this.Call('tile_codes'); $this.Mov(26, 26, 128)
-            $this.Label('strips_on'); $this.Mov(24, 24, 256); $this.Mov(17, 17, 4); $this.Mov(27, 27, 4); $this.Mov(16, 16, 1); $this.IfMoreThan(16, 15, 'strips_done'); $this.Goto('strips_row'); $this.Label('strips_done'); $this.K.Leave(); $this.Close()
+        $this.AddStripCodes([int]$this.Fast.Small + [int]$this.Small.Columns)
     }
     hidden [void] SliceFeeder() {
         # FeedLineProgram's feeder, with five rooms for down's codes, and the slices looked after in every turn. It ends when the last slice is out
@@ -170,11 +169,11 @@ class FeedSlicesProgram : FeedLineProgram {
             $this.Label('slice_in'); $this.Get(2, 26, [int]$this.Slice_.Ask); $this.Get(3, 26, [int]$this.Slice_.Here); $this.IfMore(2, 3, 'slice_look'); $this.Goto('slice_out'); $this.Label('slice_look'); $this.Descriptor(3, 0); $this.Done(2, 1); $this.IfMoreThan(2, 0, 'slice_here'); $this.Goto('slice_out')
             $this.Label('slice_here'); $this.Tell(); $this.Mov(3, 3, 1); $this.Keep(3, 26, [int]$this.Slice_.Here); $this.Goto('slice_in')
             $this.Label('slice_out'); $this.Get(3, 26, [int]$this.Slice_.Sent); $this.IfMoreThan(3, [FeedSlices]::Turns - 1, 'slice_gone'); $this.And(4, 3, [FeedSlices]::Slots - 1); $this.Left(4, 4, 2); $this.Put(5, 26, [int]$this.Slice_.Slid); $this.Sum(4, 4, 5); $this.Get(4, 4, 0); $this.Mov(4, 4, 1); $this.Right(5, 3, 3); $this.Mov(5, 5, 1); $this.Times(5, 5, $this.Fours); $this.IfMore(4, 5, 'slice_full'); $this.Goto('slice_gone')
-            $this.Label('slice_full'); $this.Tell(); $this.Slot(10, 3); $this.Next(11, [int]$this.Slice_.SentOff, 'sent'); $this.Put(2, 23, 8192); $this.Sum(11, 11, 2); $this.Descriptor(3, [FeedSlices]::Slots); $this.Mov(3, 3, 1); $this.Keep(3, 26, [int]$this.Slice_.Sent); $this.Imm(3, [int]$this.Fast.SliceBytes); $this.Call('send'); $this.Goto('slice_out')
+            $this.Label('slice_full'); $this.Tell(); $this.Slot(10, 3); $this.Next(11, [int]$this.Slice_.SentOff, 'sent'); $this.Goes(2); $this.Sum(11, 11, 2); $this.Descriptor(3, [FeedSlices]::Slots); $this.Mov(3, 3, 1); $this.Keep(3, 26, [int]$this.Slice_.Sent); $this.Imm(3, [int]$this.Fast.SliceBytes); $this.Call('send'); $this.Goto('slice_out')
             $this.Label('slice_gone'); $this.Get(2, 26, [int]$this.Slice_.Sent); $this.Get(3, 26, [int]$this.Slice_.Gone); $this.IfMore(2, 3, 'slice_left'); $this.Goto('slice_ask'); $this.Label('slice_left'); $this.Descriptor(3, [FeedSlices]::Slots); $this.Done(2, 1); $this.IfMoreThan(2, 0, 'slice_free'); $this.Goto('slice_ask')
             $this.Label('slice_free'); $this.Tell(); $this.Mov(3, 3, 1); $this.Keep(3, 26, [int]$this.Slice_.Gone); $this.Goto('slice_gone')
             $this.Label('slice_ask'); $this.Get(3, 26, [int]$this.Slice_.Ask); $this.IfMoreThan(3, [FeedSlices]::Turns - 1, 'slice_done'); $this.Get(4, 26, [int]$this.Slice_.Gone); $this.Mov(4, 4, [FeedSlices]::Slots); $this.IfMore(4, 3, 'slice_room'); $this.Goto('slice_done'); $this.Label('slice_room'); $this.Get(4, 26, [int]$this.Counters.Coded); $this.IfMoreThan(4, $this.Fours - 1, 'slice_go'); $this.Goto('slice_done')
-            $this.Label('slice_go'); $this.Tell(); $this.Next(10, [int]$this.Slice_.AskOff, 'asked'); $this.Put(2, 23, 8192); $this.IfMoreThan(3, [FeedSlices]::Strips - 1, 'slice_again')
+            $this.Label('slice_go'); $this.Tell(); $this.Next(10, [int]$this.Slice_.AskOff, 'asked'); $this.Goes(2); $this.IfMoreThan(3, [FeedSlices]::Strips - 1, 'slice_again')
             # x1's. Where the strip will go out to, a word is read now, so that the page is known before the engine gets there, which has no thread to find it for it; and it doesn't stay in the cache
             $this.Sum(4, 10, 2); $this.Get(5, 4, 0); if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'dcinva'; s = 4 }) }; $this.Get(2, 26, [int]$this.Slice_.Input)
             $this.Label('slice_again'); $this.Sum(10, 10, 2); $this.Slot(11, 3); $this.Descriptor(3, 0); $this.Mov(3, 3, 1); $this.Keep(3, 26, [int]$this.Slice_.Ask); $this.Imm(3, [int]$this.Fast.SliceBytes); $this.Call('send'); $this.Goto('slice_ask')

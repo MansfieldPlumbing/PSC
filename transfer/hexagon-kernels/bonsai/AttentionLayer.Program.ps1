@@ -32,3 +32,26 @@ class AttentionLayerProgram : JoinedProgram {
         $this.After($second, 2); $this.Finish()
     }
 }
+# The same for 256 rows, with x in one place in main memory by strips (../Strips.ps1): the attention half on the first 128 rows, then on the others, and the feed-forward half on all of them (FeedSlices.Program.ps1). Each reads x there and leaves
+# what it made of it there. The second 128 find the first's keys and values where a later block would: in the cache behind what is given.
+# Buffers: 1: x1's place, 80 strips of 65,536 bytes; from WordsAt the words as the attention half's, and room for the second 128 rows' 32,768 bytes on, which this writes; from AnglesAt the angles of 256 positions. 2: as the 128 rows', but the
+# feed-forward half's record in FeedSlices' order. 4: as there. Words 48 to 64 of the record: which part ran last, 1 to 3, and their ends.
+class AttentionStripsProgram : JoinedProgram {
+    static [int] $InputBytes = 5373952; [long]$Used
+    static [int] Output([bool]$emulate) { return [AttentionLayer]::Second($emulate) + [LineCall]::Output(4) + ($emulate ? 65536 : 0) }
+    AttentionStripsProgram([long]$VtcmBytes, [bool]$Emulate, [int]$Rest, [int]$Crew) : base($Emulate) {
+        $this.CrewMany = $Crew; [AttentionLineProgram]$a = [AttentionLineProgram]::new($VtcmBytes, $Emulate, $false, $false, $false, $true); $a.Strips = $true; $a.Pause = $Rest; $a.Build(); $this.Take($a, 'a_')
+        [FeedSlicesProgram]$f = [FeedSlicesProgram]::new(4, $VtcmBytes, $Emulate, $false, $false, $false); $f.InPlace = $true; $f.Pause = $Rest; $f.Build(); $this.Take($f, 'f_'); $this.Used = [Math]::Max([long]$a.Fast.End, [long]$f.Fast.End)
+    }
+    [void] Build() {
+        [int]$second = [AttentionLayer]::Second($this.Emulate); [int]$words_ = [AttentionLineProgram]::WordsAt
+        $this.Begin(); $this.Run('a_'); $this.After(0, 1); $this.IfIs(1, 1, 'more'); $this.K.Leave()
+        $this.Label('more'); $this.Put(2, 20, $words_); $this.Put(3, 20, $words_ + 32768); foreach ($o in [int[]]@(0, 4, 8, 12, 16, 20, 24)) { $this.Get(4, 2, $o); if (!$o) { $this.Mov(4, 4, 128) }; $this.Keep(4, 3, $o) }
+        $this.Get(16, 23, 0); $this.Get(17, 23, 4); $this.Get(19, 23, 52); $this.Put(20, 20, 32768); $this.Run('a_'); $this.Put(20, 20, -32768)
+        # the call began when the first half did
+        $this.Keep(16, 23, 0); $this.Keep(17, 23, 4); $this.Keep(19, 23, 52); $this.After(0, 2); $this.IfIs(1, 1, 'second'); $this.K.Leave()
+        $this.Label('second'); $this.Put(2, 20, $words_); $this.Get(4, 2, 20); $this.Keep(4, 2, 12); $this.Put(21, 21, [AttentionLayer]::Feed()); $this.Put(23, 23, $second); $this.Run('f_')
+        $this.Put(1, 23, 4096); $this.Put(2, 23, 4096 + 512 * [AttentionLine]::Digests - $second); $this.Imm(3, 4 * [LineCall]::Digests); $this.K.Loop(0, 3, 'told'); $this.K.Load('vload', 0, 1, 0); $this.K.Store('vstore', 0, 2, 0); $this.Mov(1, 1, 128); $this.Mov(2, 2, 128); $this.K.Op('endloop0')
+        $this.After($second, 3); $this.Finish()
+    }
+}

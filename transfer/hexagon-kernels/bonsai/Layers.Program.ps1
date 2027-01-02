@@ -12,8 +12,16 @@
 # The record: ../JoinedProgram.ps1's words: 44 the last layer's that ran, 176 which wait gave up in it, 48 how many ran, 0 and 8 the call's ticks; from 4,096 on 64 bytes a layer: at how many ticks since the beginning it ended and its x2
 # was copied, and then its own three words with the ends of its stages. Word 80: the ticks that emptying the recurrent layers' states took, before the call's own begin (../PhoneWrapper.ps1 writes its own clock into 64 to 79).
 # With no positions before, the recurrent layers' states are emptied first, so that the same call can be made again and a new text needs nothing from outside.
+#
+# THE SAME FOR 256 ROWS, with $groups 4 and LayersProgram.Strips: x stays in its one place in main memory for the whole call, by strips (../Strips.ps1), and every half of a layer reads it there and leaves it there. The input is x by strips, 5,242,880
+# bytes, then the words, and from AttentionLineProgram's AnglesAt on the angles of 256 positions. The table and what the layers are given are as for 128 rows, but the feed-forward halves' records have FeedSlices' order.
 class LayersCall {
     static [int] $XBytes = 2621440; static [int] $InputBytes = 2654336; static [int] $XAt = 16384; static [int] $OutputsAt = 2670720; static [int] $Most = 64; static [int] $HeadBytes = 20480; static [int] $Table = 256; static [int] $Entry = 256; static [int] $Times = 4096
+    # x, the input, and where the layers' outputs begin, for 2 or 4 times 64 rows
+    static [int] RowsBytes([int]$groups) { return $groups * 1310720 }
+    static [int] InputOf([int]$groups) { if ($groups -eq 4) { return [AttentionStripsProgram]::InputBytes }; return [LayersCall]::InputBytes }
+    static [int] OutputsOf([int]$groups) { return [LayersCall]::XAt + [LayersCall]::InputOf($groups) }
+    static [int] Room([bool]$emulate, [int]$groups) { if ($groups -eq 4) { return ([AttentionStripsProgram]::Output($emulate) + 4095) -band -4096 }; return [LayersCall]::Room($emulate) }
     static [int] Kind([int]$layer) { if ($layer % 4 -eq 3) { return 1 }; return 0 }
     # where a layer of this kind leaves x2 in fast memory
     static [int] LeftAt([int]$kind) { if ($kind) { [hashtable]$m = [AttentionLine]::Map(); return [int]$m.X }; return [RecurrentLayer]::XAt(2) }
@@ -28,14 +36,20 @@ class LayersProgram : JoinedProgram {
     [bool]$Deep; [bool]$Turned; [long]$VtcmBytes; [long]$Used; [long]$RecurrentBytes
     # one crew of five threads for the whole call (../JoinedProgram.ps1). QEMU's programs make theirs as before, and the crew has its own trial there (../Crew.Trial.ps1)
     [bool]$Crew
+    # 256 rows
+    [bool]$Strips
     LayersProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [bool]$Turned) : base($Emulate) { $this.VtcmBytes = $VtcmBytes; $this.Deep = $Deep; $this.Turned = $Turned; $this.Words = @{ Started = 256; Tail = 260; Head = 264; Descriptors = 2048 } }
     [void] Build() {
-        if ($this.Crew -and !$this.Emulate) { $this.CrewMany = 5; $this.CrewAt = [LayersCall]::OutputsAt + [LayersCall]::Room($false) }
-        [RecurrentLayerProgram]$r = [RecurrentLayerProgram]::new(2, $true, $this.Deep, $this.VtcmBytes, $this.Emulate, $false); $r.CrewMany = $this.CrewMany; $r.Pause = $this.Pause; $r.Turned = $this.Turned; $r.InPlace = $true; $r.Build(); $this.RecurrentBytes = $r.OutputBytes(); $this.Take($r, 'r_')
-        [AttentionLayerProgram]$a = [AttentionLayerProgram]::new($this.VtcmBytes, $this.Emulate, $this.Deep, $this.Pause, $this.Turned, $this.CrewMany); $a.Build(); $this.Take($a, 'a_'); $this.Used = [Math]::Max($r.Used, $a.Used)
-        if ($r.OutputBytes() -gt [LayersCall]::OutputBytes(0, $this.Emulate)) { throw "A recurrent layer writes $($r.OutputBytes()) bytes, and $([LayersCall]::OutputBytes(0, $this.Emulate)) are kept for it." }
+        [int]$groups = $this.Strips ? 4 : 2; [int]$rows = [LayersCall]::RowsBytes($groups)
+        if ($this.Crew -and !$this.Emulate) { $this.CrewMany = 5; $this.CrewAt = [LayersCall]::OutputsOf($groups) + [LayersCall]::Room($false, $groups) }
+        if ($this.Strips) { [AttentionStripsProgram]$four = [AttentionStripsProgram]::new($this.VtcmBytes, $this.Emulate, $this.Pause, $this.CrewMany); $four.Build(); $this.Take($four, 'a_'); $this.Used = $four.Used }
+        else {
+            [RecurrentLayerProgram]$r = [RecurrentLayerProgram]::new(2, $true, $this.Deep, $this.VtcmBytes, $this.Emulate, $false); $r.CrewMany = $this.CrewMany; $r.Pause = $this.Pause; $r.Turned = $this.Turned; $r.InPlace = $true; $r.Build(); $this.RecurrentBytes = $r.OutputBytes(); $this.Take($r, 'r_')
+            [AttentionLayerProgram]$a = [AttentionLayerProgram]::new($this.VtcmBytes, $this.Emulate, $this.Deep, $this.Pause, $this.Turned, $this.CrewMany); $a.Build(); $this.Take($a, 'a_'); $this.Used = [Math]::Max($r.Used, $a.Used)
+            if ($r.OutputBytes() -gt [LayersCall]::OutputBytes(0, $this.Emulate)) { throw "A recurrent layer writes $($r.OutputBytes()) bytes, and $([LayersCall]::OutputBytes(0, $this.Emulate)) are kept for it." }
+        }
         # r20 the place for x, r22 this call's record, r26 its input, r27 what it is given, r24 the layer's entry, r25 how many layers, r17 how many are done
-        $this.Begin(); $this.Put(24, 21, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Clock(); $this.Mov(16, 12); $this.Put(1, 20, [LayersCall]::XBytes); $this.Get(2, 1, 0); $this.IfMoreThan(2, 0, 'goes_on'); $this.Imm(17, 0)
+        $this.Begin(); $this.Put(24, 21, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Clock(); $this.Mov(16, 12); $this.Put(1, 20, $rows); $this.Get(2, 1, 0); $this.IfMoreThan(2, 0, 'goes_on'); $this.Imm(17, 0)
         $this.Label('empty'); $this.Get(1, 24, 0); $this.IfMoreThan(1, 0, 'has_none'); $this.Get(1, 24, 4); $this.Sum(1, 1, 21); $this.Get(2, 24, 148); $this.Left(2, 2, 12); $this.Sum(1, 1, 2); $this.Put(1, 1, 4096); $this.Mov(4, 1); $this.K.R3('vxor', 0, 0, 0)
             $this.Mov(5, 1); $this.Imm(3, [LayersCall]::StateBytes() / 128); $this.K.Loop(0, 3, 'emptied'); $this.K.Store('vstore', 0, 5, 0); $this.Mov(5, 5, 128); $this.K.Op('endloop0'); $this.Imm(2, -24); $this.Keep(2, 4, 16)
             # the engine reads the state past the cache
@@ -43,16 +57,16 @@ class LayersProgram : JoinedProgram {
         $this.Label('has_none'); $this.Mov(24, 24, [LayersCall]::Entry); $this.Mov(17, 17, 1); $this.IfMore(25, 17, 'empty')
         $this.Label('goes_on'); $this.Clock(); $this.K.R3('sub', 12, 12, 16); $this.Keep(12, 23, 80)
         $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 0); $this.K.Store('store-d', 2, 23, 8); $this.Imm(0, 0); foreach ($o in [int[]]@(44, 176, [JoinedProgram]::PartAt)) { $this.Keep(0, 23, $o) }
-        if ($this.CrewMany) { $this.Hire() }; $this.Mov(22, 23); $this.Mov(26, 20); $this.Mov(27, 21); $this.Put(20, 22, [LayersCall]::XAt); $this.Mov(10, 26); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::InputBytes); $this.Call('carry'); $this.Get(1, 23, 44); $this.IfMoreThan(1, 0, 'gone'); $this.Put(24, 27, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Imm(17, 0)
+        if ($this.CrewMany) { $this.Hire() }; $this.Mov(22, 23); $this.Mov(26, 20); $this.Mov(27, 21); $this.Put(20, 22, [LayersCall]::XAt); $this.Mov(10, 26); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::InputOf($groups)); $this.Call('carry'); $this.Get(1, 23, 44); $this.IfMoreThan(1, 0, 'gone'); $this.Put(24, 27, 4096); $this.Get(25, 24, 4); $this.Mov(24, 24, [LayersCall]::Table); $this.Imm(17, 0)
         $this.Label('layer')
-            $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Get(1, 24, 12); $this.Sum(23, 22, 1); $this.Put(2, 20, [LayersCall]::XBytes); $this.Put(3, 26, [LayersCall]::XBytes); for ([int]$o = 0; $o -lt 128; $o += 4) { if ($o -in 0, 4, 24) { $this.Get(4, 3, $o) } else { $this.Get(4, 24, 128 + $o) }; $this.Keep(4, 2, $o) }
-            $this.Get(1, 24, 0); $this.IfMoreThan(1, 0, 'attends'); $this.Run('r_'); $this.Imm(19, [LayersCall]::LeftAt(0)); $this.Goto('ran'); $this.Label('attends'); $this.Run('a_'); $this.Imm(19, [LayersCall]::LeftAt(1)); $this.Label('ran')
+            $this.Get(1, 24, 4); $this.Sum(21, 27, 1); $this.Get(1, 24, 12); $this.Sum(23, 22, 1); $this.Put(2, 20, $rows); $this.Put(3, 26, $rows); for ([int]$o = 0; $o -lt 128; $o += 4) { if ($o -in 0, 4, 24) { $this.Get(4, 3, $o) } else { $this.Get(4, 24, 128 + $o) }; $this.Keep(4, 2, $o) }
+            $this.Get(1, 24, 0); $this.IfMoreThan(1, 0, 'attends'); if ($this.Strips) { $this.Imm(1, 2); $this.Keep(1, 23, 44) } else { $this.Run('r_'); $this.Imm(19, [LayersCall]::LeftAt(0)) }; $this.Goto('ran'); $this.Label('attends'); $this.Run('a_'); $this.Imm(19, [LayersCall]::LeftAt(1)); $this.Label('ran')
             # how it ended, and its stages' ends, which its own record has
             $this.Get(16, 23, 44); $this.Get(2, 23, 176); $this.Keep(16, 22, 44); $this.Keep(2, 22, 176); $this.Left(4, 17, 6); $this.Put(4, 4, [LayersCall]::Times); $this.Sum(4, 4, 22); foreach ($n in [int[]]@(1, 2, 3)) { $this.Get(1, 23, [JoinedProgram]::PartAt + 4 * $n); $this.Keep(1, 4, 4 + 4 * $n) }
             $this.Mov(23, 22); $this.Mov(17, 17, 1); $this.Keep(17, 23, [JoinedProgram]::PartAt); $this.IfIs(16, 1, 'right'); $this.Goto('timed')
             # x2 to where the next layer looks for x
-            $this.Label('right'); $this.Sum(10, 18, 19); $this.Mov(11, 20); $this.Imm(3, [LayersCall]::XBytes); $this.Call('carry')
-            $this.Put(1, 27, 4096); $this.Get(11, 1, 12); $this.IfIs(11, 0, 'timed'); $this.Imm(1, [LayersCall]::XBytes); $this.Mov(2, 17, -1); $this.K.R3('mpyi', 1, 1, 2); $this.Sum(11, 11, 1); $this.Sum(11, 11, 22); $this.Sum(10, 18, 19); $this.Imm(3, [LayersCall]::XBytes); $this.Call('carry')
+            $this.Label('right'); if (!$this.Strips) { $this.Sum(10, 18, 19); $this.Mov(11, 20); $this.Imm(3, $rows); $this.Call('carry') }
+            $this.Put(1, 27, 4096); $this.Get(11, 1, 12); $this.IfIs(11, 0, 'timed'); $this.Imm(1, $rows); $this.Mov(2, 17, -1); $this.K.R3('mpyi', 1, 1, 2); $this.Sum(11, 11, 1); $this.Sum(11, 11, 22); if ($this.Strips) { $this.Mov(10, 20) } else { $this.Sum(10, 18, 19) }; $this.Imm(3, $rows); $this.Call('carry')
             $this.Label('timed'); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 2 }); $this.K.Store('store-d', 2, 23, 8); $this.Get(4, 23, 0); $this.K.R3('sub', 2, 2, 4); $this.Left(4, 17, 6); $this.Put(4, 4, [LayersCall]::Times - 64); $this.Sum(4, 4, 23); $this.Keep(2, 4, 0)
             $this.Mov(24, 24, [LayersCall]::Entry); $this.Get(1, 23, 44); $this.IfIs(1, 1, 'on'); $this.Goto('gone'); $this.Label('on'); $this.IfMore(25, 17, 'layer')
         $this.Label('gone'); if ($this.CrewMany) { $this.Dismiss(); $this.CrewParts() }; $this.Finish()
