@@ -39,6 +39,15 @@ Interactive `EnterProject()` and `RefreshProject()` defer lint. Within the sessi
 
 For an interactive transcript use `$psc.EnterSession($false)`, then `?` for guidance. The host escape runs PowerShell and is subject to the same development restrictions. Full `Investigate` can compile and write artifacts. It is expensive and unsuitable for routine declaration lookup. Contract inspection alone establishes no lowering or execution guarantee.
 
+### Hexagon kernels and phone programs: look here before you write a builder
+
+The fast path exists. **Build the library once and send the work as data.** Do not write a second builder, and do not build a new library for each variant.
+
+- **Kernels** are in `transfer/hexagon-kernels`. Its [README](transfer/hexagon-kernels/README.md) opens with a table of which piece answers which question.
+- **The general form** is compiled, in the `HexagonExecution` faculty. `ProgramPlan` shares a model's calls among the threads and writes them as lists of 32-byte steps. `StepRunner` is the job that walks them. Block size, layer and order are data. Lists pick the work between passes, never inside a kernel.
+- **Load the faculties first.** The kernel scripts need `NativeEncoding`, `ElfEncoding`, `Hexagon` and `HexagonExecution`. Build them once for each version of PSC.ps1 and keep them. The README has the loop.
+- **Whole models that do it** are in PowerML: `chatterbox/hexagon`, `yue2/phone-test` and, for one Bonsai projection that ran on a phone through `StepRunner`, `experiments/bonsai-resident`. `tools/Export-LiveGenerator.ps1 -KernelsOnly` there rebuilds the speech generator after a kernel change in 14 seconds.
+
 ### Evidence and handoff
 
 Record the exact commit, host, PowerShell version, bounded question and reproducible calls. Distinguish observed behavior, hypotheses and verified equivalence. Include counterexamples, refusals and untested cases. Identify which work a timing covers, and separate cold acquisition, refresh and retained lookup. A missing toolchain is a blocked check. Never report it as a pass. Preserve user work and remove your own disposable artifacts.

@@ -19361,6 +19361,8 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vstore 00101000001sssssPPiiiiii---ttttt',[HexagonRule]::VectorOffset,4,'vmem(r{s}+#{VectorOffset}) = v{t}','HVX PRM');[HexagonCatalog]::Issue($i,[HexagonIssue]::VectorStore,1,1)
         $i=[HexagonCatalog]::Add($c,'vstore-u 00101000001sssssPPiiiiii111ttttt',[HexagonRule]::VectorOffset,4,'vmemu(r{s}+#{VectorOffset}) = v{t}','LLVM 19.1.7 V6_vS32Ub_ai')
         $i=[HexagonCatalog]::Add($c,'vstore-post 00101001001sssssPPiiiiii---ttttt',[HexagonRule]::VectorPost,4,'vmem(r{s}++#{VectorPost}) = v{t}','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'vstore-by 00101011001sssssPP0-----000ttttt',[HexagonRule]::Plain,4,'vmem(r{s}++m0) = v{t}','HVX PRM')
+        $i=[HexagonCatalog]::Add($c,'set-by 01100010001sssssPP---------00110',[HexagonRule]::Plain,4,'m0 = r{s}','LLVM')
         $i=[HexagonCatalog]::Add($c,'vadd-sf 00011111100tttttPP1sssss110ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vadd(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vsub-sf 00011111100tttttPP1sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vsub(v{s}.sf,v{t}.sf)','HVX PRM')
         $i=[HexagonCatalog]::Add($c,'vmpy-sf 00011111100tttttPP1sssss001ddddd',[HexagonRule]::Plain,4,'v{d}.sf = vmpy(v{s}.sf,v{t}.sf)','HVX PRM')
@@ -19507,6 +19509,7 @@ class HexagonCatalog {
         # These two take the one pipe that moves bytes across a vector. Counted like a shift, at most one of either is in a packet.
         $i=[HexagonCatalog]::Add($c,'vpacke-b 00011111110tttttPP0sssss010ddddd',[HexagonRule]::Plain,4,'v{d}.b = vpacke(v{s}.h,v{t}.h)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
         $i=[HexagonCatalog]::Add($c,'vlut32 00011011vvvvvxxxPP1sssss001ddddd',[HexagonRule]::Lookup,4,'v{d}.b = vlut32(v{s}.b,v{v}.b,r{x})','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
+        $i=[HexagonCatalog]::Add($c,'vlut32-nm 00011000vvvvvxxxPP0sssss011ddddd',[HexagonRule]::Lookup,4,'v{d}.b = vlut32(v{s}.b,v{v}.b,r{x}):nomatch','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,16)
         $i=[HexagonCatalog]::Add($c,'vmpy-hh-ub-ub 00011001110tttttPP0sssss000ddddd',[HexagonRule]::Plain,4,'v{d1}:{d}.uh = vmpy(v{s}.ub,r{t}.ub)','LLVM 18.1.3 +hvxv73');$i.EvenDestination=$true;[HexagonCatalog]::Issue($i,[HexagonIssue]::Multiply,12,16)
         # A box of memory into the second cache, ahead of its use: rows (0 to 15), bytes a row (16 to 31), bytes from row to row (32 to 47).
         $i=[HexagonCatalog]::Add($c,'l2fetch 10100110100sssssPP0ttttt00000000',[HexagonRule]::Pairs,4,'l2fetch(r{s},r{t1}:{t})','LLVM 18.1.3 +hvxv73');$i.Pairs='t';$i.Message='L2 fetch box register pair must be even and 0..30'
@@ -38563,6 +38566,12 @@ The first line answers 42. The others write a Linux program, a Windows program a
 - **It does not have yet:** script blocks, pipelines, base classes, `catch` for one kind of exception, threads, calls to Windows functions declared in source, and the other modes of PSC.ps1. PowerPad does not compile with it yet.
 
 CI builds psc with psc three times on Linux and three times on Windows. Every one must be the same, byte for byte, and the Windows program written on Linux must equal the one written on Windows.
+
+## Hexagon programs, the fast way
+
+Build the phone library once and send the work as data. `ProgramPlan` shares a model's calls among the chip's threads and writes them as lists of 32-byte steps. `StepRunner` is the job that walks the lists. Both are compiled, in the HexagonExecution faculty, so another input, layer or block size is new data and not a new library.
+
+Look in [transfer/hexagon-kernels](transfer/hexagon-kernels/README.md) before writing a kernel or a builder. It opens with a table of which piece answers which question. [PowerML](https://github.com/MansfieldPlumbing/PowerML) has whole models that run from lists.
 
 ## Compilation paths
 
