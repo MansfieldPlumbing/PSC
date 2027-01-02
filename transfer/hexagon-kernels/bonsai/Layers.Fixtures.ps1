@@ -51,6 +51,20 @@ class LayersCheck {
             [byte[]]$both = [byte[]]::new(2 * $x); [FeedSlices]::Turn($all_, [LayersCall]::OutputsOf(4) + 2 * $x * $n, $both, 0, 256, $true); [int]$at = [LayersCall]::OutputsAt + $n * $x; [Array]::Copy($both, 0, $this.All, $at, $x); $this.Near($first + $n, $at); $this.Same($first, $n, 0, $one, $both); $this.Same($first, $n, 1, $two, $both)
         }
     }
+    # The files of a phone call over 256 rows, from a folder that has the 128 rows' files (LayersFixture's Make): the same rows twice, by strips. x behind the last layer is expected as the call in QEMU leaves it, and where the reference has it, in rows 0 to 127, as the reference has it
+    [void] Fixture256([string]$folder) {
+        [byte[]]$in = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-in.bin')); [byte[]]$given = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-tables.bin')); [byte[]]$right = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-expected.bin')); [int]$many = [BitConverter]::ToInt32($given, 4); [int]$first = [BitConverter]::ToInt32($given, 8); [int]$x = [LayersCall]::XBytes
+        [byte[]]$four = [LayersFile]::Input(0, $false, 4); [byte[]]$rows = [byte[]]::new(2 * $x); [Array]::Copy($in, 0, $rows, 0, $x); [Array]::Copy($in, 0, $rows, $x, $x); [FeedSlices]::Turn($rows, 0, $four, 0, 256, $false); [LayersFile]::Strip($given); [byte[]]$noisy = [byte[]]$given.Clone(); [LayersCheck]::Noisy($noisy)
+        [byte[]]$made = $this.Run($folder, $four, $noisy, 4, $false); $this.Said.Add($this.Ran); [byte[]]$expected = [byte[]]::new(2 * $x); [FeedSlices]::Turn($made, [LayersCall]::XAt, $expected, 0, 256, $true)
+        [int]$last = $first + $many - 1; [double[]]$ones = [double[]]::new(64); for ([int]$i = 0; $i -lt 64; $i++) { $ones[$i] = [Math]::Pow(2, -20) }
+        for ([int]$g = 0; $g -lt 2; $g++) {
+            [double[]]$want = [LayersFixture]::Behind($this.Values, $last, $g); if (!$want.Length) { throw "The reference has nothing behind layer $last." }; [double[]]$got = [AttentionPlain]::Numbers($expected, $g * $x / 2, 64, 5120, 20480, $ones); [double[]]$off = [BonsaiPlain]::Off($want, $got, 5120)
+            [string]$line = "x behind layer $last, rows $(64 * $g) on: $((100 * $off[0]).ToString('0.000')) % off exact, the worst number $((100 * $off[1]).ToString('0.00')) % of its row's largest"; if ($off[0] -gt 0.03 -or $off[1] -gt 0.10) { throw "Too far from exact. $line" }; $this.Said.Add($line)
+        }
+        [Array]::Copy($right, 0, $expected, 0, $x); [byte[]]$strips = [byte[]]::new(2 * $x); [FeedSlices]::Turn($expected, 0, $strips, 0, 256, $false)
+        [IO.File]::WriteAllBytes([IO.Path]::Combine($folder, 'check-in.bin'), $four); [IO.File]::WriteAllBytes([IO.Path]::Combine($folder, 'check-tables.bin'), $given); [IO.File]::WriteAllBytes([IO.Path]::Combine($folder, 'check-expected.bin'), $strips)
+        [IO.File]::WriteAllText([IO.Path]::Combine($folder, 'check-run.txt'), "layers $($four.Length) $($given.Length) $([LayersFile]::OutputBytes(4)) $([LayersCall]::XAt)"); $this.Said.Add("layers, 256 rows; input SHA-256 $([BonsaiFixture]::Hash($four)), given $([BonsaiFixture]::Hash($given)), expected $([BonsaiFixture]::Hash($strips))")
+    }
     hidden [void] Same([int]$first, [int]$n, [int]$half, [byte[]]$from, [byte[]]$both) {
         [int]$x = [LayersCall]::XBytes; [double[]]$ones = [double[]]::new(128); for ([int]$i = 0; $i -lt 128; $i++) { $ones[$i] = [Math]::Pow(2, -20) }
         [double[]]$want = [AttentionPlain]::Numbers($from, [LayersCall]::OutputsAt + $n * $x, 128, 5120, 20480, $ones); [double[]]$got = [AttentionPlain]::Numbers($both, $half * $x, 128, 5120, 20480, $ones); [double[]]$off = [BonsaiPlain]::Off($want, $got, 5120)
