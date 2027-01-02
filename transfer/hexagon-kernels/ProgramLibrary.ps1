@@ -4,7 +4,7 @@ class ProgramLibrary {
     static [PhoneLibrary] Make([StepProgram]$program, [string]$name, [long]$inputBytes, [long]$weightBytes, [long]$outputBytes, [long]$vtcmBytes, [int]$weightByte) { return [ProgramLibrary]::Make($program, $name, $inputBytes, $weightBytes, $outputBytes, $vtcmBytes, $weightByte, 63) }
     # $groups: the packer's sets of rules for the parts of mode Group; 31 leaves out the one for steps that move lanes, as the recurrent layers' first libraries were packed. Parts of mode Lanes always have it
     static [PhoneLibrary] Make([StepProgram]$program, [string]$name, [long]$inputBytes, [long]$weightBytes, [long]$outputBytes, [long]$vtcmBytes, [int]$weightByte, [int]$groups) {
-        [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [hashtable[]]$job = $program.K.Steps.ToArray(); [hashtable[]]$front = [PhoneWrapper]::Front($catalog, $job, $inputBytes, $weightBytes, 4096L, $outputBytes, $vtcmBytes)
+        [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [hashtable[]]$job = $program.K.Steps.ToArray(); [hashtable[]]$front = [PhoneWrapper]::Front($catalog, $job, $inputBytes, $weightBytes, 4096L, $outputBytes, $vtcmBytes); if ($program.Highest) { [PhoneWrapper]::Highest($front) }
         # as PSC's own kernel test packs them
         [Collections.Generic.List[HexagonStep]]$tail = [Collections.Generic.List[HexagonStep]]::new()
         foreach ($part in $program.Parts) {
