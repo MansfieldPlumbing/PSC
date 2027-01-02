@@ -362,7 +362,9 @@ With `$Pair` a step of 32 inputs goes to every second 1,024 bytes, so that two t
 | 40 | 33.9 |
 | 136 | 33.3 |
 
-**The same from 1.75 bits a weight.** `TightKernels` keeps three weights in a byte's lowest five bits, and of every five bytes the three bits above are three more such numbers. 128 weights are 27 bytes, and 28 with the scale, as many as PTQ1_0 takes; 2 bits a weight make 33. A look-up that takes only the lowest five bits gives a weight's mask at once, so there is one look-up, one AND and one store for each vector, as before. A number made of several bytes' upper bits is two shifts and one XOR, because `Codes` has worked the other bits' share into it. 40 sets take 33.4 packets a set, with `$Pair` 33.6.
+**The same from 1.75 bits a weight.** `TightKernels` keeps three weights in a byte's lowest five bits, and of every five bytes the three bits above are three more such numbers. 128 weights are 27 bytes, and 28 with the scale, as many as PTQ1_0 takes; 2 bits a weight make 33. A look-up that takes only the lowest five bits gives a weight's mask at once, so there is one look-up, one AND and one store for each vector, as before. A number made of several bytes' upper bits is two shifts and one XOR, because `Codes` has worked the other bits' share into it. 40 sets take 33.4 packets a set, with `$Pair` 33.6. With `$Tight` off it takes the 2-bit codes instead, at the same 33.4.
+
+**For passes of 64 outputs.** `weight.b:deep` gives 64 outputs a pass, which `weight.sm` doesn't, but it wants two's complement. With `$Signed` the look-up leaves 0, the scale or the lowest number there is, and the larger of that and -scale is the weight: one more step a vector. 40 sets take 38.2 packets a set from 2-bit codes (38.5 with `$Pair`) and 39.8 from 1.75 bits (40.0), exact. All counts are from the simulator.
 
 A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor for any way to do it. QEMU counts packets, not time.
 

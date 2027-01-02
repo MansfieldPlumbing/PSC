@@ -19375,6 +19375,7 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vasl-wv 00011111101tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,v{t}.w)','SDK 6.4.0.2')
         $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
         $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
+        $i=[HexagonCatalog]::Add($c,'vmax-b 00011111001tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.b = vmax(v{s}.b,v{t}.b)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
         $i=[HexagonCatalog]::Add($c,'vmin-w 00011111000tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmin(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vor 00011100001tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d} = vor(v{s},v{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vsub-w 00011100010tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vsub(v{s}.w,v{t}.w)','HVX PRM pp.227-230');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
