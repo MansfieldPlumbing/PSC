@@ -43,6 +43,23 @@ class HeadKernels {
         $k.Loop(1,4,'head');$k.I('addi',9,1,0);$k.Loop(0,8,'word');$k.Load('load',10,0,0);$k.Store('store',10,9,0);$k.I('addi',0,0,4);$k.I('addi',9,9,128);$k.Op('endloop0');$k.R3('add',1,1,5);$k.Op('endloop1');$k.Op('return')
         return $k.Steps.ToArray()
     }
+    # 32 positions' keys into one panel at once, without a scalar: 32 rows of 128 words become 128 vectors of 32, lane p of vector w word w of row p. Each step swaps one bit of the row with one of the lane.
+    # r0 = Queries' numbers of the first position, overwritten   r1 = the panel   r2 = bytes from one position's numbers to the next
+    static [hashtable[]] KeepKeys([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',8,0,0);$k.I('addi',9,1,0);$k.I('addi',10,2,0);for([int]$s=0;$s -lt 5;$s++){$k.Imm((3+$s),(4 -shl $s))};$k.I('asl-i',16,10,4);$k.Imm(11,4);$k.Loop(1,11,'block');$k.I('addi',12,8,0)
+        for([int]$half=0;$half -lt 2;$half++){
+            [int[]]$at=[int[]]::new(16);$k.I('addi',13,12,0);for([int]$n=0;$n -lt 16;$n++){$at[$n]=$n;$k.Load('vload',$n,12,0);$k.R3('add',12,12,10)}
+            for([int]$s=0;$s -lt 4;$s++){
+                [int]$to=16*(1-($s -band 1));[int[]]$made=[int[]]::new(16)
+                for([int]$n=0;$n -lt 16;$n++){if($n -band (1 -shl $s)){continue};[int]$m=$n+(1 -shl $s);$k.Shuffle($to,$at[$m],$at[$n],(3+$s));$made[$n]=$to;$made[$m]=$to+1;$to+=2}
+                $at=$made
+            }
+            for([int]$n=0;$n -lt 16;$n++){$k.Store('vstore',$at[$n],13,0);$k.R3('add',13,13,10)}
+        }
+        $k.I('addi',12,8,0);$k.R3('add',13,8,16);$k.Imm(17,2048);$k.R3('add',17,9,17);$k.Imm(11,16);$k.Loop(0,11,'join')
+        $k.Load('vload',0,12,0);$k.Load('vload',1,13,0);$k.Shuffle(2,1,0,7);$k.Store('vstore',2,9,0);$k.Store('vstore',3,17,0);foreach($r in 12,13){$k.R3('add',$r,$r,10)};foreach($r in 9,17){$k.I('addi',$r,$r,128)};$k.Op('endloop0')
+        $k.I('addi',9,17,0);$k.I('addi',8,8,128);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
+    }
     # One position's values into the cache, int16 in one unit for all: 64 positions are 32 times 1,024 bytes; number i of a vector's 32 has position j in its first half and j + 32 in its second.
     # Positions come in order: the first 32 of a set empty the others' halves.
     # r0 = heads of 256 int32, one behind the other   r1 = the first head's values   r2 = record: 0 heads, 4 bytes from one head's values to the next, 8 the position, 12 float, below 1: the value of 1 in r0's numbers over that in the cache
@@ -59,24 +76,10 @@ class HeadKernels {
         $k.I('addi',0,0,1024);$k.R3('add',1,1,14);$k.Op('endloop0');$k.Leave()
         return $k.Steps.ToArray()
     }
-    # One query by a chunk of 128 positions of its head, added to what the chunks before gave: scores, their largest so far, their powers, the values by them.
-    # r0 = keys, 4 panels   r1 = values, 2 sets   r2 = record: 0 positions there are in this chunk, 1 to 128, 4 what makes a score's 2^-11 parts of an octave, Q25: log2(e) / (sqrt(256) times the value of 1 in query and in key) 2^36;
-    # 128 to 639 scratch; 256 and 384 hold the chunk's shares afterwards, Q15, in the order of halves   r3 = the query, 256 int16
-    # r4 = state: 0 the largest score, 4 float: the sum of powers; 128 the read, 256 int32, in the values' unit over 32,768. Before the first chunk: -2^30, 0 and zeros.
-    # After each chunk the read is the mean over all positions so far, so it never grows past the largest value. Scores must stay below 2^29.
-    static [hashtable[]] Look([string]$Name){
-        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',16,1,0);$k.I('addi',17,4,0);$k.I('addi',18,2,0);$k.I('addi',19,3,0);$k.Load('load',20,2,0);$k.Imm(4,-1073741824);$k.R2('vsplat',31,4)
-        # four panels' scores in v16 to v19; where there is no position yet, 2^30 less
-        for([int]$p=0;$p -lt 4;$p++){
-            $k.R3('vxor',0,0,0);$k.R3('vxor',1,1,1);$k.I('addi',10,19,0);$k.Imm(11,16);$k.Loop(0,11,"panel$p")
-            for([int]$n=0;$n -lt 8;$n+=2){$k.Load('load-d',(6+2*(($n -shr 1) -band 1)),10,4*$n);for([int]$h=0;$h -lt 2;$h++){$k.Load('vload',(2+$n+$h),0,128*($n+$h));$k.R3('vmpy-acc-ww-h-r',0,(2+$n+$h),(6+2*(($n -shr 1) -band 1)+$h))}}
-            $k.I('addi',0,0,1024);$k.I('addi',10,10,32);$k.Op('endloop0')
-            $k.R3('vadd-w',(16+$p),0,1);$k.I('addi',5,20,-32*$p);$k.Imm(6,0);$k.R3('max',5,5,6);$k.Imm(6,32);$k.R3('min',5,5,6);$k.I('asl-i',5,5,2);$k.R2('vsetq2',0,5)
-            # with no position at all vsetq2 would take every lane
-            $k.Steps.Add(@{Op='vadd-w-nq';x=(16+$p);s=31;u=0});$k.I('addi',5,5,-1);$k.I('asr-i',5,5,31);$k.R2('vsplat',30,5);$k.R3('vand',30,30,31);$k.R3('vadd-w',(16+$p),(16+$p),30)
-        }
+    # The middle of Look: from 128 scores in v16 to v19 to their shares, at r{to}. r17 = the state, r18 = the record, r19 = 512 bytes before a cached copy of the state's two numbers. Leaves the share of what was there in v30 and r22, its places in r9.
+    hidden static [void] Share([StepList]$k,[string]$Name,[int]$to,[int]$offset){
         # the largest so far, and how far each is below it, in 2^-11 of an octave; the state's old largest too
-        $k.R3('vmax-w',20,16,17);$k.R3('vmax-w',21,18,19);$k.R3('vmax-w',20,20,21);[RowKernels]::Fold($k,'vmax-w',20,21,4);$k.Store('vstore',20,18,128);$k.Load('load',4,18,128);$k.Load('load',5,17,0);$k.R3('max',21,4,5);$k.Store('store',21,17,0)
+        $k.R3('vmax-w',20,16,17);$k.R3('vmax-w',21,18,19);$k.R3('vmax-w',20,20,21);[RowKernels]::Fold($k,'vmax-w',20,21,4);$k.Store('vstore',20,18,128);$k.Load('load',4,18,128);$k.Load('load',5,19,512);$k.R3('max',21,4,5);$k.Store('store',21,17,0)
         $k.R3('sub',5,5,21);$k.R2('vsplat',22,5);$k.R2('vsplat',23,21);$k.Load('load',6,18,4);$k.R2('vsplat-h',30,6);$k.Imm(7,10)
         for([int]$p=0;$p -lt 4;$p++){$k.R3('vsub-w',(16+$p),(16+$p),23)}
         foreach($v in 16,17,18,19,22){$k.R3('vmpyo-w-h-rnd',$v,$v,30);$k.R3('vasr-w',$v,$v,7)}
@@ -92,16 +95,64 @@ class HeadKernels {
         $k.Imm(3,0x00010001L);$k.R3('vxor',0,0,0);$k.R3('vxor',1,1,1);$k.R3('vmpy-acc-ww-h-r',0,20,3);$k.R3('vmpy-acc-ww-h-r',0,21,3);$k.R3('vadd-w',0,0,1);[RowKernels]::Fold($k,'vadd-w',0,1,4);$k.Store('vstore',0,18,128);$k.Store('vstore',22,18,512)
         $k.Load('load',4,18,128);$k.R2('conv-w2sf',4,4);$k.Load('load',6,18,512);$k.I('asl-i',6,6,16);$k.I('lsr-i',6,6,16);$k.R2('conv-w2sf',6,6);$k.Float(7,0.000030517578125);$k.R3('sfmpy',6,6,7)
         $k.Float(7,1.0);$k.Imm(8,0);$k.Steps.Add(@{Op='eq';d=0;s=5;t=8});$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_same"});$k.Steps.Add(@{Op='addi';d=7;s=6;i=0});$k.Label('same')
-        $k.Load('load',22,17,4);$k.R3('sfmpy',22,22,7);$k.R3('sfadd',23,22,4);$k.Store('store',23,17,4)
+        $k.Load('load',22,19,516);$k.R3('sfmpy',22,22,7);$k.R3('sfadd',23,22,4);$k.Store('store',23,17,4)
         # 1 over the new sum; the share of what was there, at most just under 1
         $k.I('addi',20,23,0);[RowKernels]::Root($k,21,20,15);$k.R3('sfmpy',21,21,21);$k.R3('sfmpy',22,22,21);$k.Imm(4,0x3F7FFFFF);$k.R3('min',22,22,4)
         [RowKernels]::Split($k,22,9,15);$k.Imm(4,31);$k.R3('min',9,9,4);$k.R2('vsplat',30,22)
         # shares u = p / sum in Q15: p times 15 bits of 2^15 / sum, rounded once
         $k.Float(4,16384.0);$k.R3('sfmpy',21,21,4);[RowKernels]::Split($k,21,8,15);$k.I('lsr-i',21,21,16);$k.R2('vsplat-h',29,21);$k.I('addi',8,8,14);$k.Imm(4,31);$k.R3('min',8,8,4);$k.I('addi',6,8,-1);$k.Imm(4,1);$k.R2('vsplat',28,4);$k.R3('vasl-w',28,28,6)
-        for([int]$q=0;$q -lt 2;$q++){$k.R3('vmpy-ww-h-h',0,(20+$q),29);$k.R3('vadd-w',0,0,28);$k.R3('vadd-w',1,1,28);$k.R3('vasr-w',0,0,8);$k.R3('vasr-w',1,1,8);$k.R3('vsat-h-w',2,1,0);$k.Store('vstore',2,18,256+128*$q)}
+        for([int]$q=0;$q -lt 2;$q++){$k.R3('vmpy-ww-h-h',0,(20+$q),29);$k.R3('vadd-w',0,0,28);$k.R3('vadd-w',1,1,28);$k.R3('vasr-w',0,0,8);$k.R3('vasr-w',1,1,8);$k.R3('vsat-h-w',2,1,0);$k.Store('vstore',2,$to,$offset+128*$q)}
+    }
+    # Look without its two products, which the matrix unit makes (PairKernels): the scores are there already, and the shares go to it.
+    # r0 = 128 scores, int32   r1 = 128 shares, Q15, in the order of halves   r2 = Look's record, 640 bytes of it   r3 = state, in cached memory: the largest score, the sum of powers (float), and for Mix the share of what was there and its places. Before the first chunk -2^30, 0
+    static [hashtable[]] Soften([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',17,3,0);$k.I('addi',18,2,0);$k.I('addi',19,3,-512);$k.I('addi',16,1,0);$k.Load('load',20,2,0);$k.Imm(4,-1073741824);$k.R2('vsplat',31,4)
+        for([int]$p=0;$p -lt 4;$p++){$k.Load('vload',(16+$p),0,128*$p);[HeadKernels]::Seen($k,$p)}
+        [HeadKernels]::Share($k,$Name,16,0);$k.Store('store',22,17,8);$k.Store('store',9,17,12)
+        $k.Leave();return $k.Steps.ToArray()
+    }
+    # And its end: the read times its share of all so far, plus the chunk's.
+    # r0 = 256 sums of shares by values, int32   r1 = the read, 256 int32   r2 = Soften's state
+    static [hashtable[]] Mix([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Load('load',4,2,8);$k.Load('load',5,2,12);$k.R2('vsplat',30,4)
+        for([int]$q=0;$q -lt 8;$q++){$k.Load('vload',16,1,128*$q);$k.Multiply(0,16,30);$k.R3('vasr-w',0,0,5);$k.Load('vload',1,0,128*$q);$k.R3('vadd-w',0,0,1);$k.Store('vstore',0,1,128*$q)}
+        $k.Op('return');return $k.Steps.ToArray()
+    }
+    # Where a chunk has no position yet, a panel's scores are 2^30 less. r20 = how many there are, v31 = -2^30
+    hidden static [void] Seen([StepList]$k,[int]$p){
+        $k.I('addi',5,20,-32*$p);$k.Imm(6,0);$k.R3('max',5,5,6);$k.Imm(6,32);$k.R3('min',5,5,6);$k.I('asl-i',5,5,2);$k.R2('vsetq2',0,5)
+        # with no position at all vsetq2 would take every lane
+        $k.Steps.Add(@{Op='vadd-w-nq';x=(16+$p);s=31;u=0});$k.I('addi',5,5,-1);$k.I('asr-i',5,5,31);$k.R2('vsplat',30,5);$k.R3('vand',30,30,31);$k.R3('vadd-w',(16+$p),(16+$p),30)
+    }
+    # One query by a chunk of 128 positions of its head, added to what the chunks before gave: scores, their largest so far, their powers, the values by them.
+    # r0 = keys, 4 panels   r1 = values, 2 sets   r2 = record: 0 positions there are in this chunk, 1 to 128, 4 what makes a score's 2^-11 parts of an octave, Q25: log2(e) / (sqrt(256) times the value of 1 in query and in key) 2^36;
+    # 128 to 1,279 scratch; 256 and 384 hold the chunk's shares afterwards, Q15, in the order of halves   r3 = the query, 256 int16
+    # r4 = state: 0 the largest score, 4 float: the sum of powers; 128 the read, 256 int32, in the values' unit over 32,768. Before the first chunk: -2^30, 0 and zeros.
+    # After each chunk the read is the mean over all positions so far, so it never grows past the largest value. Scores must stay below 2^29.
+    # The record belongs in cached memory and all else in fast memory: a scalar register is loaded 320 times here, and fast memory answers a scalar load slowly. So the query and the state's two
+    # numbers are taken over there first, by vectors. Keys and values are loaded two packets ahead of their multiplies, round the loop, 256 bytes past their ends.
+    static [hashtable[]] Look([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',16,1,0);$k.I('addi',17,4,0);$k.I('addi',18,2,0);$k.I('addi',19,3,0);$k.Load('load',20,2,0);$k.Imm(4,-1073741824);$k.R2('vsplat',31,4)
+        for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',$q,3,128*$q)};$k.Load('vload',4,17,0);$k.I('addi',19,2,640);for([int]$q=0;$q -lt 5;$q++){$k.Store('vstore',$q,19,128*$q)}
+        # four panels' scores in v16 to v19; where there is no position yet, 2^30 less
+        [int[]]$words=[int[]]@(6,7,8,9,12,13,14,15)
+        for([int]$p=0;$p -lt 4;$p++){
+            foreach($v in 0,1,10,11){$k.R3('vxor',$v,$v,$v)};$k.I('addi',10,19,0);$k.Imm(11,16);$k.Load('load-d',6,10,0);$k.Load('load-d',8,10,8);$k.Load('vload',2,0,0);$k.Load('vload',3,0,128);$k.Loop(0,11,"panel$p")
+            for([int]$n=0;$n -lt 8;$n++){
+                $k.R3('vmpy-acc-ww-h-r',(10*($n -band 1)),(2+$n),$words[$n]);[int]$next=$n+2;if($n -gt 5){$next-=8};$k.Load('vload',(2+(($n+2) -band 7)),0,128*$next)
+                if(!($n -band 1)){$k.Load('load-d',$words[(($n+4) -band 7)],10,4*($n+4))};if($n -eq 5){$k.I('addi',0,0,1024)}
+            }
+            $k.I('addi',10,10,32);$k.Op('endloop0');$k.R3('vadd-w',0,0,10);$k.R3('vadd-w',1,1,11)
+            $k.R3('vadd-w',(16+$p),0,1);[HeadKernels]::Seen($k,$p)
+        }
+        [HeadKernels]::Share($k,$Name,18,256)
         # the read: what was there by its share, and 128 positions' values by theirs
         $k.I('addi',17,17,128);for([int]$q=0;$q -lt 8;$q++){$k.Load('vload',16,17,128*$q);$k.Multiply((2*$q),16,30);$k.R3('vasr-w',(2*$q),(2*$q),9);$k.R3('vxor',(2*$q+1),(2*$q+1),(2*$q+1))}
-        $k.I('addi',10,18,256);$k.Imm(11,64);$k.Loop(0,11,'pair');$k.Load('load',6,10,0);for([int]$q=0;$q -lt 8;$q++){$k.Load('vload',(16+$q),16,128*$q);$k.R3('vmpy-acc-ww-h-r',(2*$q),(16+$q),6)};$k.I('addi',16,16,1024);$k.I('addi',10,10,4);$k.Op('endloop0')
+        $k.I('addi',10,18,256);$k.Imm(11,64);$k.Load('load',6,10,0);$k.Load('vload',16,16,0);$k.Load('vload',17,16,128);$k.Loop(0,11,'pair')
+        for([int]$q=0;$q -lt 8;$q++){
+            $k.R3('vmpy-acc-ww-h-r',(2*$q),(16+$q),6);[int]$next=$q+2;if($q -gt 5){$next-=8};$k.Load('vload',(16+(($q+2) -band 7)),16,128*$next);if($q -eq 1){$k.Load('load',7,10,4)};if($q -eq 5){$k.I('addi',16,16,1024)}
+        }
+        $k.I('addi',6,7,0);$k.I('addi',10,10,4);$k.Op('endloop0')
         for([int]$q=0;$q -lt 8;$q++){$k.R3('vadd-w',(2*$q),(2*$q),(2*$q+1));$k.Store('vstore',(2*$q),17,128*$q)}
         $k.Leave();return $k.Steps.ToArray()
     }
@@ -171,6 +222,72 @@ class HeadKernels {
         $k.Load('load',4,2,4);$k.Load('load',4,4,0);$k.R3('sfmpy',4,4,16);$k.Float(5,1.0/127.0);$k.R3('sfmpy',4,4,5);$k.Load('load',5,2,8);$k.Store('store',4,5,0)
         $k.Loop(0,15,'codes');for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',$q,0,128*$q);$k.R3('vasl-w',$q,$q,6);$k.Multiply((4+$q),$q,30);$k.R3('vadd-w',(4+$q),(4+$q),31);$k.R3('vasr-w',(4+$q),(4+$q),9)}
         $k.R3('vsat-h-w',0,5,4);$k.R3('vsat-h-w',1,7,6);$k.R2('vdeal-h',0,0);$k.R2('vdeal-h',1,1);$k.R3('vpacke-b',2,1,0);$k.Store('vstore',2,1,0);$k.I('addi',0,0,512);$k.I('addi',1,1,128);$k.Op('endloop0');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # RowTimes, RowTurn and RowCodes in one: the same bytes in y (left turned), in the codes and in both records, and each loop laid out by Weave.
+    # r0 = x, int32   r1 = w, as in RowTimes   r2 = RowTimes' record; its sets of 64 are a multiple of 16   r3 = y, int32, 4,096 bytes a block   r4 = codes, int8   r5 = RowCodes' record
+    static [hashtable[]] RowThrough([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();foreach($n in 0..5){$k.I('addi',16+$n,$n,0)}
+        # x's largest, four sets a turn
+        $k.Load('load',15,18,0);$k.I('lsr-i',15,15,2);$k.I('addi',10,16,0);$k.R3('vxor',0,0,0);$k.Loop(0,15,'peak')
+        [Weave]$w=[Weave]::new();[int[]]$a=[int[]]::new(8);for([int]$q=0;$q -lt 8;$q++){$a[$q]=$w.R3('vabs-w',$w.Load(10,128*$q-512),0)}
+        for([int]$n=4;$n -gt 0;$n=$n -shr 1){for([int]$q=0;$q -lt $n;$q++){$a[$q]=$w.R3('vmax-w',$a[2*$q],$a[2*$q+1])}}
+        $w.Add(@{Op='vmax-w';d=0;s=0;t=$a[0]},-1,[int[]]@($a[0]));$k.I('addi',10,10,512)
+        [int[]]$free=[int[]]::new(31);for([int]$i=0;$i -lt 31;$i++){$free[$i]=$i+1};$w.Into($k,$free);$k.I('addi',10,10,512);$k.Op('endloop0')
+        [RowKernels]::Fold($k,'vmax-w',0,1,4);$k.Store('vstore',0,18,128);$k.Load('load',4,18,128);[RowKernels]::Places($k,6,4,5)
+        # gains, squares and the transform's first six bits, four sets of 64 a turn; the squares add up in v24 to v31
+        $k.Load('load',15,18,0);$k.I('lsr-i',15,15,2);$k.I('addi',10,16,512);$k.I('addi',11,17,0);$k.I('addi',12,19,512);$k.Imm(7,4);$k.Imm(5,16);$k.Imm(4,11);$k.Imm(1,-4)
+        foreach($v in 24,25,26,27,28,29,30,31){$k.R3('vxor',$v,$v,$v)};$k.I('addi',13,10,512);$k.I('addi',14,12,512);$k.Loop(0,15,'times')
+        $w=[Weave]::new()
+        for([int]$s=0;$s -lt 4;$s++){
+            [int]$from=10;[int]$of=256*$s-512;if($s -gt 1){$from=13;$of-=512}
+            [int[]]$x=[int[]]::new(2);for([int]$q=0;$q -lt 2;$q++){$x[$q]=$w.By('vasl-w',$w.Load($from,$of+128*$q),6)}
+            [int]$h=$w.By('vasr-h',$w.R3('vshuffo-h',$x[1],$x[0]),7)
+            $w.Add(@{Op='vmpy-acc-ww-h-h';d=(24+2*$s);s=$h;t=$h},-1,[int[]]@($h))
+            [int]$gain=$w.Load(11,128*$s);[int[]]$g=[int[]]@($w.R3('vshuffe-h',$gain,$gain),$gain)
+            [int[]]$y=[int[]]::new(2);for([int]$q=0;$q -lt 2;$q++){$y[$q]=$w.By('vasr-w',$w.R3('vmpyo-w-h-rnd',$x[$q],$g[$q]),4)}
+            [int]$low=$y[0];[int]$high=$y[1]
+            for([int]$n=0;$n -lt 6;$n++){
+                [int]$p=$w.New();$w.Add(@{Op='vshuff';d=$p;s=$high;t=$low;r=1},$p,[int[]]@($high,$low))
+                [WeaveStep]$one=$w.Steps.get_Item($w.Steps.Count-1);$one.Pair=$true;$one.Pipes=2;$one.Kind=[WeaveKind]::Shift
+                $low=$w.R3('vadd-w',$p,$p+1);$high=$w.R3('vsub-w',$p,$p+1)
+            }
+            [int]$to=12;if($s -gt 1){$to=14};$w.Store($low,$to,$of);$w.Store($high,$to,$of+128)
+        }
+        [int[]]$free=[int[]]::new(24);for([int]$i=0;$i -lt 24;$i++){$free[$i]=$i};$w.Into($k,$free)
+        foreach($r in 10,12,13,14){$k.I('addi',$r,$r,1024)};$k.I('addi',11,11,512);$k.Op('endloop0')
+        foreach($v in 24,25){foreach($n in 2,4,6){$k.R3('vadd-w',$v,$v,$v+$n)}};$k.Imm(7,6);$k.R3('vasr-w',24,24,7);$k.R3('vasr-w',25,25,7);$k.R3('vadd-w',20,24,25);[RowKernels]::Fold($k,'vadd-w',20,21,4);$k.Store('vstore',20,18,128)
+        # the value of 1 in y, as RowTimes makes it
+        $k.Load('load',22,18,4);$k.Imm(4,138);$k.R3('sub',4,4,6);$k.I('asl-i',4,4,23);$k.R3('sfmpy',23,22,4);$k.Load('load',5,18,16);$k.R3('sfmpy',23,23,5);$k.Load('load',5,18,20);$k.Imm(8,0);$k.Steps.Add(@{Op='eq';d=0;s=5;t=8});$k.Steps.Add(@{Op='jump-p';u=0;Label="$($Name)_plain"})
+        $k.Imm(4,150);$k.R3('sub',4,4,6);$k.I('asl-i',4,4,23);$k.R3('sfmpy',4,4,22);$k.R3('sfmpy',4,4,4);$k.Load('load',5,18,128);$k.R2('conv-w2sf',5,5);$k.R3('sfmpy',4,4,5);$k.Load('load',5,18,12);$k.R3('sfmpy',4,4,5);$k.Load('load',5,18,8);$k.R3('sfadd',26,4,5)
+        [RowKernels]::Root($k,27,26,9);$k.R3('sfmpy',23,23,27);$k.Label('plain');$k.Store('store',23,18,24)
+        # the transform's other four bits, and the turned row's largest in v31
+        $k.Load('load',1,18,0);$k.I('lsr-i',1,1,4);$k.I('addi',0,19,0);$k.Imm(5,2);$k.R3('vxor',31,31,31);$k.Loop(1,1,'block');$k.I('addi',10,0,1024);$k.I('addi',11,0,3072);$k.Loop(0,5,'far')
+        $w=[Weave]::new();[int[]]$x=[int[]]::new(16)
+        for([int]$n=0;$n -lt 16;$n++){[int]$base=10;if($n -ge 8){$base=11};$x[$n]=$w.Load($base,256*($n -band 7)-1024)}
+        for([int]$d=1;$d -lt 16;$d*=2){for([int]$n=0;$n -lt 16;$n++){if($n -band $d){continue};[int]$u=$x[$n];[int]$v=$x[$n+$d];$x[$n]=$w.R3('vadd-w',$u,$v);$x[$n+$d]=$w.R3('vsub-w',$u,$v)}}
+        [int[]]$m=[int[]]::new(16);for([int]$n=0;$n -lt 16;$n++){[int]$base=10;if($n -ge 8){$base=11};$w.Store($x[$n],$base,256*($n -band 7)-1024);$m[$n]=$w.R3('vabs-w',$x[$n],0)}
+        for([int]$n=8;$n -gt 0;$n=$n -shr 1){for([int]$q=0;$q -lt $n;$q++){$m[$q]=$w.R3('vmax-w',$m[2*$q],$m[2*$q+1])}}
+        $w.Add(@{Op='vmax-w';d=31;s=31;t=$m[0]},-1,[int[]]@($m[0]))
+        [int[]]$free=[int[]]::new(31);for([int]$i=0;$i -lt 31;$i++){$free[$i]=$i};$w.Into($k,$free)
+        $k.I('addi',10,10,128);$k.I('addi',11,11,128);$k.Op('endloop0');$k.Imm(4,4096);$k.R3('add',0,0,4);$k.Op('endloop1')
+        # codes, as RowCodes makes them
+        [RowKernels]::Fold($k,'vmax-w',31,0,4);$k.Store('vstore',31,21,128);$k.Load('load',4,21,128);$k.Imm(5,1);$k.R3('max',22,4,5);$k.I('addi',4,22,0);[RowKernels]::Places($k,6,4,5)
+        $k.R2('conv-w2sf',22,22);$k.I('addi',23,22,0);[RowKernels]::Root($k,26,23,27);$k.R3('sfmpy',26,26,26);$k.Float(4,127.0);$k.R3('sfmpy',26,26,4);$k.Imm(4,127);$k.R3('sub',4,4,6);$k.I('asl-i',4,4,23);$k.R3('sfmpy',26,26,4);[RowKernels]::Split($k,26,9,27);$k.R2('vsplat',30,26)
+        $k.Imm(5,1);$k.I('addi',7,9,-1);$k.R2('vsplat',31,5);$k.R3('vasl-w',31,31,7)
+        $k.Load('load',4,21,4);$k.Load('load',4,4,0);$k.R3('sfmpy',4,4,22);$k.Float(5,1.0/127.0);$k.R3('sfmpy',4,4,5);$k.Load('load',5,21,8);$k.Store('store',4,5,0)
+        $k.Load('load',15,21,0);$k.I('lsr-i',15,15,2);$k.I('addi',0,19,512);$k.I('addi',2,19,1536);$k.I('addi',1,20,0);$k.Loop(0,15,'codes')
+        $w=[Weave]::new()
+        for([int]$s=0;$s -lt 4;$s++){
+            [int]$from=0;[int]$of=512*$s;if($s -gt 1){$from=2;$of-=1024}
+            [int[]]$c=[int[]]::new(4)
+            for([int]$q=0;$q -lt 4;$q++){[int]$v=$w.By('vasl-w',$w.Load($from,$of+128*$q-512),6);[int]$t=$w.R3('vmpye-w-uh',$v,30);$w.More('vmpyo-acc-w-h-rnd-sat-shift',$t,$v,30);$c[$q]=$w.By('vasr-w',$w.R3('vadd-w',$t,31),9)}
+            [int]$low=$w.R3('vsat-h-w',$c[1],$c[0]);[int]$high=$w.R3('vsat-h-w',$c[3],$c[2])
+            [int]$l=$w.New();$w.Add(@{Op='vdeal-h';d=$l;s=$low},$l,[int[]]@($low));[int]$h=$w.New();$w.Add(@{Op='vdeal-h';d=$h;s=$high},$h,[int[]]@($high))
+            $w.Store($w.R3('vpacke-b',$h,$l),1,128*$s)
+        }
+        [int[]]$free=[int[]]::new(30);for([int]$i=0;$i -lt 30;$i++){$free[$i]=$i};$w.Into($k,$free)
+        $k.I('addi',0,0,2048);$k.I('addi',2,2,2048);$k.I('addi',1,1,512);$k.Op('endloop0');$k.Leave()
         return $k.Steps.ToArray()
     }
     # Four rows' codes into the matrix unit's tiles of 64 rows by 32 inputs, plus 128. r0 = the first row   r1 = its place in the first tile, 32 bytes a row   r2 = sets of 128 inputs   r3 = bytes from row to row

@@ -13,10 +13,25 @@ class FoldKernels {
     # The 128 bytes behind c are read and not used.
     # Every address at 128. A thread that takes some of the rows gets r0 + 32 row and r3 + 128 row.
     # Apart: N's rows stand r6 bytes apart and not 128, so that a row of all outputs can lie in one piece, as GateKernels wants it.
-    static [hashtable[]] FoldPlanes([string]$Name){return [FoldKernels]::FoldPlanes($Name,$false)}
-    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){
+    static [hashtable[]] FoldPlanes([string]$Name){return [FoldKernels]::FoldPlanes($Name,$false,$false,$false)}
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){return [FoldKernels]::FoldPlanes($Name,$Apart,$false,$false)}
+    # One set of 16 rows of r5 tiles one behind the other, 32 outputs further each: p 4,096 r4 bytes apart, and behind a tile's c its seed, then the next tile's c, so 64 r4 + 128 bytes apart. r2 is not needed.
+    static [hashtable[]] FoldTiles([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true,$false)}
+    # The same sums, not stored but added:  x[row, o] += (4 N S[row] / 2^31 + half) >> shift,  x int32 at r3, its rows r6 bytes apart.  r7 = what IntoScales made, r8 = its shift.
+    static [hashtable[]] FoldInto([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true,$true)}
+    # r0 = what 1 in N is worth in x for each of 16 rows, positive floats   r1 = one float that goes with all of them   r2 = 17 vectors at 128: each row's S, and half.  r0 back: the shift, one for all 16 rows.
+    # N to 2^29. Products up to 2 fit, a larger one counts as 2.
+    static [hashtable[]] IntoScales([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Float(3,0.25);$k.R3('sfmpy',1,1,3);$k.Imm(4,0)
+        for([int]$r=0;$r -lt 16;$r++){$k.Load('load',5,0,4*$r);$k.R3('sfmpy',5,5,1);$k.R3('max',4,4,5)}
+        $k.I('lsr-i',4,4,23);$k.Imm(5,126);$k.R3('sub',4,5,4);$k.Imm(5,1);$k.R3('max',4,4,5);$k.Imm(5,30);$k.R3('min',4,4,5);$k.I('addi',6,4,31);$k.I('asl-i',6,6,23);$k.Imm(5,0x3F800000);$k.R3('add',6,6,5)
+        for([int]$r=0;$r -lt 16;$r++){$k.Load('load',5,0,4*$r);$k.R3('sfmpy',5,5,1);$k.R3('sfmpy',5,5,6);$k.R2('conv-sf2w-chop',5,5);$k.R2('vsplat',0,5);$k.Store('vstore',0,2,0);$k.I('addi',2,2,128)}
+        $k.Imm(5,1);$k.I('addi',6,4,-1);$k.R2('vsplat',0,5);$k.R3('vasl-w',0,0,6);$k.Store('vstore',0,2,0);$k.I('addi',0,4,0);$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles,[bool]$Into){
         [StepList]$k=[StepList]::new($Name)
-        $k.Enter();$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
+        $k.Enter();if($Into){$k.I('addi',16,7,1024);$k.I('addi',17,8,0);$k.I('addi',8,7,2048);$k.Load('vload',28,8,0)};if($Tiles){$k.I('asl-i',12,4,12);$k.I('asl-i',13,4,6);$k.R3('add',2,1,13);$k.I('addi',13,13,128)};$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
         if($Apart){$k.I('addi',11,6,0);$k.I('addi',8,3,0)}else{$k.I('addi',8,3,1024)}
         $k.Imm(9,4096)
         $k.Loop(1,5,'rows');$k.Load('vload',27,2,0)
@@ -58,11 +73,21 @@ class FoldKernels {
             if($one.Count){[FoldKernels]::Packet($k,$one)}
         }
         [int[]]$order=[int[]]@(0,2,1,3)
-        for([int]$v=0;$v -lt 16;$v++){
+        # Three packets a row, seven rows' steps under way at most: S, N times 4, both halves of the product, half, x, the sum, and back.
+        if($Into){
+            [object[]]$tail=[object[]]::new(55);for([int]$n=0;$n -lt 55;$n++){$tail[$n]=[Collections.Generic.List[hashtable]]::new()};$k.I('addi',14,3,0);$k.I('addi',15,3,0);$k.Imm(8,2)
+            for([int]$v=0;$v -lt 16;$v++){
+                [int]$t=3*$v;[int]$from=4*($v -shr 2)+$order[$v -band 3];[int]$by=16+($v -band 1);[int]$p=18+($v -band 1)
+                $tail[$t].Add(@{Op='vload';d=$by;s=16;Offset=128*$v-1024});$tail[$t+1].Add(@{Op='vasl-w';d=$from;s=$from;t=8})
+                $tail[$t+3].Add(@{Op='vmpye-w-uh';d=$p;s=$from;t=$by});$tail[$t+4].Insert(0,@{Op='vmpyo-acc-w-h-rnd-sat-shift';d=$p;s=$from;t=$by});$tail[$t+5].Add(@{Op='vadd-w';d=$p;s=$p;t=28})
+                $tail[$t+7].Add(@{Op='vload';d=20;s=14;Offset=0});$tail[$t+7].Add(@{Op='add';d=14;s=14;t=11});$tail[$t+8].Insert(0,@{Op='vasr-w-acc';d=20;s=$p;t=17});$tail[$t+9].Add(@{Op='vstore';t=20;s=15;Offset=0});$tail[$t+9].Add(@{Op='add';d=15;s=15;t=11})
+            }
+            for([int]$n=0;$n -lt 55;$n++){if($tail[$n].Count){[FoldKernels]::Packet($k,$tail[$n])}}
+        } else {for([int]$v=0;$v -lt 16;$v++){
             [int]$from=4*($v -shr 2)+$order[$v -band 3]
             if($Apart){$k.Steps.Add(@{Op='add';d=8;s=8;t=11;Pack=1});$k.Store('vstore',$from,8,0)}else{$k.Store('vstore',$from,8,128*$v-1024)}
-        }
-        $k.I('addi',0,0,512);if(!$Apart){$k.I('addi',8,8,2048)};$k.Op('endloop1');$k.Leave()
+        }}
+        if($Tiles){$k.R3('add',0,0,12);$k.R3('add',1,1,13);$k.R3('add',2,2,13);$k.I('addi',3,3,128);$k.I('addi',8,3,0)}else{$k.I('addi',0,0,512);if(!$Apart){$k.I('addi',8,8,2048)}};$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
     # A step into a packet of the loop. After packet 17 it belongs to the pair before: Late.
@@ -70,10 +95,10 @@ class FoldKernels {
         if($at -ge 18){$at-=18;$step.Late=$true}
         if($first){$body[$at].Insert(0,$step)}else{$body[$at].Add($step)}
     }
-    # The steps in one packet: multiplies first and loads last, as the four slots want them.
+    # The steps in one packet: multiplies first, then what goes anywhere, a load, a store, as the four slots want them.
     static [void] Packet([StepList]$k,[Collections.Generic.List[hashtable]]$steps){
         [Collections.Generic.List[hashtable]]$loads=[Collections.Generic.List[hashtable]]::new();[Collections.Generic.List[hashtable]]$all=[Collections.Generic.List[hashtable]]::new()
-        foreach($step in $steps){[hashtable]$one=$step.Clone();$one.Remove('Late');if($one.Op -ceq 'vload'){$loads.Add($one)}else{$all.Add($one)}}
+        foreach($step in $steps){[hashtable]$one=$step.Clone();$one.Remove('Late');if($one.Op -ceq 'vload'){$loads.Insert(0,$one)}elseif($one.Op -ceq 'vstore'){$loads.Add($one)}else{$all.Add($one)}}
         $all.AddRange($loads);if($all.Count -gt 4){throw 'More than four steps in a packet.'}
         for([int]$i=0;$i -lt $all.Count-1;$i++){$all[$i].Pack=1}
         foreach($one in $all){$k.Steps.Add($one)}
@@ -99,24 +124,13 @@ class GateKernels {
         }
         return $made
     }
-    # h = SiLU(g) u,  one row, 128 columns at a time. g and u are whole numbers of up to 30 bits with a sign: the fold's N, each with one unit for all its columns.
-    # With T = tanh(|g| / 2), SiLU(g) = (g + |g| T) / 2. Only T is rounded to 16 bits, never g, so small g come out as well as large ones.
-    # r0 = g   r1 = u   r2 = record: 0 sets of 128 columns, 4 the value of 1 in g, float; 128 gets the 32 lanes' largest |h|; 256 SiluTable   r3 = h, int32: SiLU(g) u / 2^30 of their units
-    static [hashtable[]] SiluTimes([string]$Name){
-        [StepList]$k=[StepList]::new($Name)
-        $k.Enter();$k.Load('load',15,2,0);$k.Load('load',4,2,4)
-        # |g| 2^27 = |N| M 2^-15 2^p, M the mantissa in 15 bits. r5 = p - 1, 0 or more; what is missing below that comes off M.
-        $k.I('lsr-i',5,4,23);$k.I('addi',5,5,-100);$k.Imm(6,8388607);$k.R3('and',4,4,6);$k.Imm(6,8388864);$k.R3('add',4,4,6);$k.I('lsr-i',4,4,9);$k.Imm(6,32767);$k.R3('min',4,4,6)
-        $k.I('asl-i',4,4,16);$k.Imm(6,0);$k.R3('sub',7,6,5);$k.R3('max',7,7,6);$k.R3('max',5,5,6);$k.R2('vsplat',31,4);$k.R3('vasr-w',31,31,7)
-        $k.Imm(6,1073741823);$k.R2('vsplat',30,6);$k.R3('vlsr-uw',30,30,5);$k.Imm(6,32767);$k.R2('vsplat-h',29,6);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',26+$q,2,256+128*$q)}
-        $k.R3('vxor',25,25,25);$k.I('addi',6,5,7);$k.I('addi',12,0,0);$k.I('addi',13,1,0);$k.I('addi',9,3,0)
-        [int[]]$part4=[int[]]@(0,1,3,4);for([int]$q=0;$q -lt 4;$q++){$k.Imm($part4[$q],$q)}                       # a lookup takes r0 to r7
-        $k.Loop(0,15,'set')
-        [Weave]$w=[Weave]::new();[int[]]$n=[int[]]::new(4);[int[]]$size=[int[]]::new(4);[int[]]$high=[int[]]::new(4);[int[]]$low=[int[]]::new(4)
+    # 128 columns of a row: g at r12, u at r13, h to r9. v31 and v30 what g is multiplied by and its limit, v29 32,767, v26 to v28 the table, r{five} and the next the shifts. Returns the 32 lanes' largest |h|, if it is asked for.
+    hidden static [int] SiluSet([Weave]$w,[int[]]$part4,[int]$five,[bool]$peak){
+        [int[]]$n=[int[]]::new(4);[int[]]$size=[int[]]::new(4);[int[]]$high=[int[]]::new(4);[int[]]$low=[int[]]::new(4)
         for([int]$i=0;$i -lt 4;$i++){
             $n[$i]=$w.Load(12,128*$i);$size[$i]=$w.R3('vabs-w',$n[$i],0)
             [int]$t=$w.R3('vmin-w',$w.R3('vmpyo-w-h-rnd',$size[$i],31),30)
-            $high[$i]=$w.By('vasl-w',$t,5);$low[$i]=$w.By('vasl-w',$t,6)
+            $high[$i]=$w.By('vasl-w',$t,$five);$low[$i]=$w.By('vasl-w',$t,($five+1))
         }
         [int]$top=$w.R3('vshuffo-h',$high[1],$high[0]);[int]$piece=$w.R3('vshuffo-b',$w.R3('vshuffo-h',$high[3],$high[2]),$top)
         [int[]]$look=[int[]]::new(3)
@@ -139,9 +153,44 @@ class GateKernels {
                 if($i -band 1){$part=$w.R3('vmpyo-w-h-rnd',$size[$i],$reach)}else{[int]$half=$w.R3('vmpye-w-uh',$size[$i],$reach);$part=$w.R3('vadd-w',$half,$half)}
                 [int]$twice=$w.R3('vadd-w',$n[$i],$part);[int]$u=$w.Load(13,128*$i)
                 [int]$h=$w.R3('vmpye-w-uh',$twice,$u);$w.More('vmpyo-acc-w-h-rnd-sat-shift',$h,$twice,$u)
-                $w.Store($h,9,128*$i);[int]$a=$w.R3('vabs-w',$h,0);if($most -lt 0){$most=$a}else{$most=$w.R3('vmax-w',$most,$a)}
+                $w.Store($h,9,128*$i);if(!$peak){continue};[int]$a=$w.R3('vabs-w',$h,0);if($most -lt 0){$most=$a}else{$most=$w.R3('vmax-w',$most,$a)}
             }
         }
+        return $most
+    }
+    # What SiluTimes works out for each row before it starts, for 16 rows at once, because a feed forward comes back to the same rows with new columns.
+    # r0 = 16 floats, one for each row   r1 = a float that goes with all of them: together the value of 1 in g   r2 = 16 times 256 bytes at 128, and 128 bytes behind them
+    static [hashtable[]] SiluScales([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',8,2,4096);$k.Imm(9,16);$k.Loop(0,9,'row');$k.Load('load',4,0,0);$k.R3('sfmpy',4,4,1)
+        $k.I('lsr-i',5,4,23);$k.I('addi',5,5,-100);$k.Imm(6,8388607);$k.R3('and',4,4,6);$k.Imm(6,8388864);$k.R3('add',4,4,6);$k.I('lsr-i',4,4,9);$k.Imm(6,32767);$k.R3('min',4,4,6)
+        $k.I('asl-i',4,4,16);$k.Imm(6,0);$k.R3('sub',7,6,5);$k.R3('max',7,7,6);$k.R3('max',5,5,6);$k.R2('vsplat',31,4);$k.R3('vasr-w',31,31,7);$k.Imm(6,1073741823);$k.R2('vsplat',30,6);$k.R3('vlsr-uw',30,30,5)
+        $k.Store('vstore',31,2,0);$k.Store('vstore',30,2,128);$k.Store('store',5,8,0);$k.I('addi',6,5,7);$k.Store('store',6,8,4);$k.I('addi',0,0,4);$k.I('addi',2,2,256);$k.I('addi',8,8,8);$k.Op('endloop0');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # h = SiLU(g) u as SiluTimes, the same bytes, for 128 columns of 16 rows: a product's sums are taken up as soon as there are enough for a set.
+    # r0 = the first row's g, 512 bytes, and its u behind it   r1 = bytes from row to row there   r2 = SiluScales'   r3 = h   r4 = bytes from row to row of h   r5 = SiluTable
+    static [hashtable[]] SiluRows([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',12,0,0);$k.I('addi',13,0,512);$k.I('addi',9,3,0);$k.I('addi',16,1,0);$k.I('addi',17,4,0);$k.I('addi',18,2,0);$k.I('addi',19,2,4096)
+        for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(26+$q),5,128*$q)};$k.Imm(6,32767);$k.R2('vsplat-h',29,6);[int[]]$part4=[int[]]@(0,1,3,4);for([int]$q=0;$q -lt 4;$q++){$k.Imm($part4[$q],$q)};$k.Imm(7,16);$k.Loop(0,7,'row');$k.Load('load-d',6,19,0)
+        $k.Load('vload',31,18,0);$k.Load('vload',30,18,128)
+        [Weave]$w=[Weave]::new();$null=[GateKernels]::SiluSet($w,$part4,6,$false);[int[]]$free=[int[]]::new(26);for([int]$i=0;$i -lt 26;$i++){$free[$i]=$i};$w.Into($k,$free)
+        $k.R3('add',12,12,16);$k.R3('add',13,13,16);$k.R3('add',9,9,17);$k.I('addi',18,18,256);$k.I('addi',19,19,8);$k.Op('endloop0');$k.Leave()
+        return $k.Steps.ToArray()
+    }
+    # h = SiLU(g) u,  one row, 128 columns at a time. g and u are whole numbers of up to 30 bits with a sign: the fold's N, each with one unit for all its columns.
+    # With T = tanh(|g| / 2), SiLU(g) = (g + |g| T) / 2. Only T is rounded to 16 bits, never g, so small g come out as well as large ones.
+    # r0 = g   r1 = u   r2 = record: 0 sets of 128 columns, 4 the value of 1 in g, float; 128 gets the 32 lanes' largest |h|; 256 SiluTable   r3 = h, int32: SiLU(g) u / 2^30 of their units
+    static [hashtable[]] SiluTimes([string]$Name){
+        [StepList]$k=[StepList]::new($Name)
+        $k.Enter();$k.Load('load',15,2,0);$k.Load('load',4,2,4)
+        # |g| 2^27 = |N| M 2^-15 2^p, M the mantissa in 15 bits. r5 = p - 1, 0 or more; what is missing below that comes off M.
+        $k.I('lsr-i',5,4,23);$k.I('addi',5,5,-100);$k.Imm(6,8388607);$k.R3('and',4,4,6);$k.Imm(6,8388864);$k.R3('add',4,4,6);$k.I('lsr-i',4,4,9);$k.Imm(6,32767);$k.R3('min',4,4,6)
+        $k.I('asl-i',4,4,16);$k.Imm(6,0);$k.R3('sub',7,6,5);$k.R3('max',7,7,6);$k.R3('max',5,5,6);$k.R2('vsplat',31,4);$k.R3('vasr-w',31,31,7)
+        $k.Imm(6,1073741823);$k.R2('vsplat',30,6);$k.R3('vlsr-uw',30,30,5);$k.Imm(6,32767);$k.R2('vsplat-h',29,6);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',26+$q,2,256+128*$q)}
+        $k.R3('vxor',25,25,25);$k.I('addi',6,5,7);$k.I('addi',12,0,0);$k.I('addi',13,1,0);$k.I('addi',9,3,0)
+        [int[]]$part4=[int[]]@(0,1,3,4);for([int]$q=0;$q -lt 4;$q++){$k.Imm($part4[$q],$q)}                       # a lookup takes r0 to r7
+        $k.Loop(0,15,'set')
+        [Weave]$w=[Weave]::new();[int]$most=[GateKernels]::SiluSet($w,$part4,5,$true)
         $w.Add(@{Op='vmax-w';d=25;s=25;t=$most},-1,[int[]]@($most))
         [int[]]$free=[int[]]::new(25);for([int]$i=0;$i -lt 25;$i++){$free[$i]=$i}
         $w.Into($k,$free)
