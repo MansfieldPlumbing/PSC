@@ -107,7 +107,7 @@ class BonsaiHost {
 
     # ---- A prompt. Gives the lines of the 20 likeliest next words, and the times: a row for each call, block by block
     [int[]]$Likeliest; [double[]]$Logits; [Collections.Generic.List[double[]]]$Times
-    # With ByBlock: the chip's milliseconds of every layer, a row for each block. Every call's record has at 4,096 on, 64 bytes a layer, the ticks since the call began at which that layer ended (Layers.Program.ps1)
+    # With ByBlock: every layer's milliseconds and then its millions of the processor's cycles, a row for each block. Every call's record has at 4,096 on, 64 bytes a layer, the ticks since the call began at which that layer ended, and at 16 the cycle counter then; word 84 has the counter at the beginning (Layers.Program.ps1)
     [bool]$ByBlock; [Collections.Generic.List[double[]]]$Per
     [double] Read([int[]]$tokens, [string]$expected) {
         [int]$blocks = [int][Math]::Ceiling($tokens.Length / 128.0); [int]$rest = $tokens.Length - 128 * ($blocks - 1); if (!$tokens.Length -or $tokens.Length -gt $this.Positions) { throw "A prompt has 1 to $($this.Positions) tokens." }; if ($rest -lt 3) { throw 'A last block of one or two tokens is not possible yet.' }
@@ -127,15 +127,15 @@ class BonsaiHost {
     }
     hidden [void] Note([ArenaCall]$one) { $this.Times.Add([double[]]@($one.Milliseconds, $one.Child, $one.Chip, $one.Whole)) }
     hidden [void] NoteLayers() {
-        [double[]]$row = [double[]]::new($this.Layers); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { [byte[]]$ends = $this.Outs[$s].Read(4096, 64 * $this.Many()); [double]$ended = 0.0; for ([int]$i = 0; $i -lt $this.Many(); $i++) { [double]$at = [BitConverter]::ToUInt32($ends, 64 * $i) / 19200.0; $row[$this.First($s) + $i] = $at - $ended; $ended = $at } }; $this.Per.Add($row)
+        [double[]]$row = [double[]]::new(2 * $this.Layers); for ([int]$s = 0; $s -lt $this.Stretches; $s++) { [byte[]]$ends = $this.Outs[$s].Read(4096, 64 * $this.Many()); [double]$ended = 0.0; [uint32]$count = [BitConverter]::ToUInt32($this.Outs[$s].Read([LayersCall]::CyclesAt, 4), 0); for ([int]$i = 0; $i -lt $this.Many(); $i++) { [double]$at = [BitConverter]::ToUInt32($ends, 64 * $i) / 19200.0; $row[$this.First($s) + $i] = $at - $ended; $ended = $at; [uint32]$now = [BitConverter]::ToUInt32($ends, 64 * $i + 16); $row[$this.Layers + $this.First($s) + $i] = (([long]$now - [long]$count) -band 0xFFFFFFFFL) / 1000000.0; $count = $now } }; $this.Per.Add($row)
     }
-    # A line for each block: the tokens before it; its calls as the host saw them and as the chip's ticks have them, front and layers; the recurrent layers' sum and the attention layers'; and then every layer
+    # A line for each block: the tokens before it; its calls as the host saw them and as the chip's ticks have them, front and layers; the recurrent layers' sum and the attention layers', each in milliseconds and millions of cycles; and then every layer's milliseconds and every layer's cycles. Cycles over milliseconds is the clock
     [string] Blocks() {
         [int]$apiece = $this.Stretches + 1; [Text.StringBuilder]$made = [Text.StringBuilder]::new()
         for ([int]$b = 0; $b -lt $this.Per.Count; $b++) {
             [double]$host_ = 0.0; [double]$chip = 0.0; [double]$whole = 0.0; for ([int]$k = 0; $k -lt $apiece; $k++) { $host_ += $this.Times[$apiece * $b + $k][0]; $chip += $this.Times[$apiece * $b + $k][2]; $whole += $this.Times[$apiece * $b + $k][3] }
-            [double]$recurrent = 0.0; [double]$attention = 0.0; [Text.StringBuilder]$each_ = [Text.StringBuilder]::new(); for ([int]$n = 0; $n -lt $this.Layers; $n++) { [double]$ms = $this.Per[$b][$n]; if ([LayersCall]::Kind($n)) { $attention += $ms } else { $recurrent += $ms }; $null = $each_.Append(' ').Append([BonsaiHost]::Number($ms, '0.00')) }
-            $null = $made.Append("`n  block $b, $(128 * $b) before: calls $([BonsaiHost]::Number($host_, '0.0')) ms, on the chip $([BonsaiHost]::Number($chip, '0.0')), with the wrapper $([BonsaiHost]::Number($whole, '0.0')), recurrent $([BonsaiHost]::Number($recurrent, '0.0')), attention $([BonsaiHost]::Number($attention, '0.0')); layers").Append($each_.ToString())
+            [double]$recurrent = 0.0; [double]$attention = 0.0; [double]$recurrent_ = 0.0; [double]$attention_ = 0.0; [Text.StringBuilder]$each_ = [Text.StringBuilder]::new(); [Text.StringBuilder]$counted = [Text.StringBuilder]::new(); for ([int]$n = 0; $n -lt $this.Layers; $n++) { [double]$ms = $this.Per[$b][$n]; [double]$cycles = $this.Per[$b][$this.Layers + $n]; if ([LayersCall]::Kind($n)) { $attention += $ms; $attention_ += $cycles } else { $recurrent += $ms; $recurrent_ += $cycles }; $null = $each_.Append(' ').Append([BonsaiHost]::Number($ms, '0.00')); $null = $counted.Append(' ').Append([BonsaiHost]::Number($cycles, '0.00')) }
+            $null = $made.Append("`n  block $b, $(128 * $b) before: calls $([BonsaiHost]::Number($host_, '0.0')) ms, on the chip $([BonsaiHost]::Number($chip, '0.0')), with the wrapper $([BonsaiHost]::Number($whole, '0.0')), recurrent $([BonsaiHost]::Number($recurrent, '0.0')) ms $([BonsaiHost]::Number($recurrent_, '0.0')) Mcycles, attention $([BonsaiHost]::Number($attention, '0.0')) ms $([BonsaiHost]::Number($attention_, '0.0')) Mcycles; layers").Append($each_.ToString()).Append('; Mcycles').Append($counted.ToString())
         }
         return $made.ToString()
     }
