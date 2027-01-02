@@ -75,7 +75,7 @@ class LoopWeave {
             for([int]$j=0;$j -lt $w.Reads.Length;$j++){[int]$v=$w.Reads[$j];[int]$to=$t;if($v -ge [LoopWeave]::Earlier){$v-=[LoopWeave]::Earlier;$to+=$this.Every};if($v -ge 100){$v=$v -band -2;$last[$v]=[Math]::Max($last[$v],$to)}}
             if($w.Writes -ge 100){if($first[$w.Writes] -lt 0){$first[$w.Writes]=$t};$first[$w.Writes]=[Math]::Min($first[$w.Writes],$t);$wide[$w.Writes]=$wide[$w.Writes] -or $w.Pair}
         }
-        $this.Copies=$copies_;$this.Room=[int[]]::new($size*$copies_);[bool[,]]$taken=[bool[,]]::new(33,$round);[bool[]]$open=[bool[]]::new(33);for([int]$i=0;$i -lt $free.Length;$i++){$open[$free[$i]]=$true}
+        $this.Copies=$copies_;$this.Room=[int[]]::new($size*$copies_);[bool[]]$taken=[bool[]]::new(33*$round);[bool[]]$open=[bool[]]::new(33);for([int]$i=0;$i -lt $free.Length;$i++){$open[$free[$i]]=$true}
         # pairs first, then the longest lives
         for([int]$pass=0;$pass -lt 2;$pass++){for([int]$long_=$round;$long_ -gt 0;$long_--){for([int]$v=100;$v -lt $size;$v++){
             if($first[$v] -lt 0 -or $wide[$v] -ne ($pass -eq 0)){continue};[int]$lives=$last[$v]-$first[$v];if($lives -gt $round){return $false};if($lives -ne $long_){continue}
@@ -83,11 +83,11 @@ class LoopWeave {
                 [int]$found=-1
                 for([int]$r=0;$r -lt 32 -and $found -lt 0;$r++){
                     if(!$open[$r] -or ($wide[$v] -and (($r -band 1) -or !$open[$r+1]))){continue};[bool]$fits=$true
-                    for([int]$t=1;$t -le $lives -and $fits;$t++){[int]$p=($first[$v]+$c*$this.Every+$t)%$round;$fits=!$taken[$r,$p] -and !($wide[$v] -and $taken[($r+1),$p])}
+                    for([int]$t=1;$t -le $lives -and $fits;$t++){[int]$p=($first[$v]+$c*$this.Every+$t)%$round;$fits=!$taken[$r*$round+$p] -and !($wide[$v] -and $taken[($r+1)*$round+$p])}
                     if($fits){$found=$r}
                 }
                 if($found -lt 0){return $false};$this.Room[$size*$c+$v]=$found
-                for([int]$t=1;$t -le $lives;$t++){[int]$p=($first[$v]+$c*$this.Every+$t)%$round;$taken[$found,$p]=$true;if($wide[$v]){$taken[($found+1),$p]=$true}}
+                for([int]$t=1;$t -le $lives;$t++){[int]$p=($first[$v]+$c*$this.Every+$t)%$round;$taken[$found*$round+$p]=$true;if($wide[$v]){$taken[($found+1)*$round+$p]=$true}}
             }
         }}}
         return $true

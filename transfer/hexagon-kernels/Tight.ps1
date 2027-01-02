@@ -48,7 +48,7 @@ class TightKernels {
     # as late as what needs it allows. The look-ups stand one in a packet, with so many packets without one in between that there is room enough.
     static [hashtable[]] Unpack([string]$Name,[bool]$Tight,[bool]$Pair,[bool]$Signed){
         [int[]]$to=[int[]]@(3,7,8,9,10,11,12,13);[StepList]$k=[StepList]::new($Name);$k.Enter();if($Pair){$k.Imm(4,2048);$k.Steps.Add(@{Op='set-by';s=4});for([int]$n=1;$n -lt 8;$n++){$k.I('addi',$to[$n],3,128*$n)}}
-        for([int]$n=0;$n -lt 3;$n++){$k.Load('vload',(29+$n),2,128*$n)};$k.Imm(6,0);for([int]$n=2;$n -le 5;$n++){$k.Imm(13+$n,$n)};$k.I('asl-i',5,5,1);[int[]]$free=[int[]](0..28);if($Signed){$k.Imm(4,0x7E7E7E7E);$k.R2('vsplat',28,4);$free=[int[]](0..27)}
+        for([int]$n=0;$n -lt 3;$n++){$k.Load('vload',(29+$n),2,128*$n)};$k.Imm(6,0);for([int]$n=2;$n -le 5;$n++){$k.Imm(13+$n,$n)};$k.I('asl-i',5,5,1);[int[]]$free=[VectorKernels]::Range(0,28);if($Signed){$k.Imm(4,0x7E7E7E7E);$k.R2('vsplat',28,4);$free=[VectorKernels]::Range(0,27)}
         [int]$vectors=32;if($Tight){$vectors=27};[int]$others=$vectors+7;if($Tight){$others+=58}else{$others+=32};[int]$steps=3;if($Signed){$steps=4;$others+=4}
         for([int]$every=[Math]::Max(128,[int][Math]::Ceiling((128*$steps+$others)/4.0));$every -lt 200;$every++){
             for([int]$early=0;$early -lt 16;$early++){

@@ -22,7 +22,7 @@ class UnpackKernels {
         [int[]]$to=[int[]]@(3,7,8,9,10,11,12,13);[StepList]$k=[StepList]::new($Name);$k.Enter();if($Pair){$k.Imm(4,2048);$k.Steps.Add(@{Op='set-by';s=4});for([int]$n=1;$n -lt 8;$n++){$k.I('addi',$to[$n],3,128*$n)}}
         $k.Load('vload',31,2,0);$k.Load('vload',29,2,128);$k.Imm(4,0x0F0F0F0F);$k.R2('vsplat',30,4);$k.Imm(4,4);$k.Imm(6,0);$k.I('asl-i',5,5,1);$k.I('addi',5,5,-1)
         # Packets of four sets: 8 vectors of codes a set, four packets each. Four scales' vectors: v20 to v23.
-        [object[]]$body=[object[]]::new(128);for([int]$n=0;$n -lt 128;$n++){$body[$n]=[Collections.Generic.List[hashtable]]::new()}
+        [Collections.Generic.List[hashtable][]]$body=[Collections.Generic.List[hashtable][]]::new(128);for([int]$n=0;$n -lt 128;$n++){$body[$n]=[Collections.Generic.List[hashtable]]::new()}
         for([int]$p=0;$p -lt 32;$p++){
             [int]$at=4*$p;[int]$by=20+($p -shr 3)
             [UnpackKernels]::Put($body,$at,@{Op='vload-post';d=0;s=0;i=1})
@@ -42,18 +42,18 @@ class UnpackKernels {
     }
     hidden static [void] Halves([StepList]$k){$k.Steps.Add(@{Op='vshuffe-b';d=25;s=24;t=24;Pack=1});$k.Steps.Add(@{Op='vshuffo-b';d=26;s=24;t=24})}
     hidden static [void] First([StepList]$k){$k.Steps.Add(@{Op='vshuffe-h';d=20;s=25;t=25;Pack=1});$k.Steps.Add(@{Op='vshuffo-h';d=22;s=25;t=25;Pack=1});$k.Steps.Add(@{Op='vshuffe-h';d=21;s=26;t=26})}
-    hidden static [void] Put([object[]]$body,[int]$at,[hashtable]$step){if($at -ge 128){$at-=128;$step.Late=$true};$body[$at].Add($step)}
+    hidden static [void] Put([Collections.Generic.List[hashtable][]]$body,[int]$at,[hashtable]$step){if($at -ge 128){$at-=128;$step.Late=$true};$body[$at].Add($step)}
     # A packet's steps: all of them, 1 without what belongs to the four sets before, or 2 only that.
     hidden static [void] Packet([StepList]$k,[Collections.Generic.List[hashtable]]$steps,[int]$which){
         [Collections.Generic.List[hashtable]]$all=[Collections.Generic.List[hashtable]]::new();[Collections.Generic.List[hashtable]]$memory=[Collections.Generic.List[hashtable]]::new()
         foreach($step in $steps){
             [bool]$late=$step.ContainsKey('Late');if(($which -eq 1 -and $late) -or ($which -eq 2 -and !$late)){continue};[hashtable]$one=$step.Clone();$one.Remove('Late')
-            if($one.Op -ceq 'vload-post'){$memory.Insert(0,$one)}elseif($one.Op -ceq 'vstore-post' -or $one.Op -ceq 'vstore-by'){$memory.Add($one)}else{$all.Add($one)}
+            if([string]$one.Op -ceq 'vload-post'){$memory.Insert(0,$one)}elseif([string]$one.Op -ceq 'vstore-post' -or [string]$one.Op -ceq 'vstore-by'){$memory.Add($one)}else{$all.Add($one)}
         }
         $all.AddRange($memory);if($all.Count -gt 4){throw 'More than four steps in a packet.'};for([int]$i=0;$i -lt $all.Count-1;$i++){$all[$i].Pack=1};foreach($one in $all){$k.Steps.Add($one)}
     }
     # The four sets, with two packets in between that make the last one's scales and the next four's.
-    hidden static [void] Emit([StepList]$k,[object[]]$body,[bool]$first){
+    hidden static [void] Emit([StepList]$k,[Collections.Generic.List[hashtable][]]$body,[bool]$first){
         [int]$which=0;if($first){$which=1}
         for([int]$n=0;$n -lt 128;$n++){
             [UnpackKernels]::Packet($k,$body[$n],$which)

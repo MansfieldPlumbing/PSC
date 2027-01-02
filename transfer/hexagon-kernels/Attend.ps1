@@ -22,8 +22,8 @@ class AttendKernels {
         # a 64th of the squares' sums of rows 0, 2, 1 and 3, side by side
         [int[]]$part=[int[]]::new(4);for([int]$h=0;$h -lt 2;$h++){for([int]$i=0;$i -lt 2;$i++){$part[$h+2*$i]=$w.By('vlsr-uw',($sum[$h]+$i),19)}}
         [int[]]$both=[int[]]::new(2);for([int]$h=0;$h -lt 2;$h++){$both[$h]=[AttendKernels]::Beside($w,$part[$h+2],$part[$h],6)};[int]$all=[AttendKernels]::Beside($w,$both[1],$both[0],7)
-        foreach($r in 1,3,2){[int]$t=$w.New();$w.Add(@{Op='valign';d=$t;s=$all;t=$all;r=$r},$t,[int[]]@($all));$all=$w.R3('vadd-w',$all,$t)};$w.Store($all,13,128)
-        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..26));[SumKernels]::Reach($k,$made,@{8=0;9=0})
+        foreach($r in [int[]]@(1,3,2)){[int]$t=$w.New();$w.Add(@{Op='valign';d=$t;s=$all;t=$all;r=$r},$t,[int[]]@($all));$all=$w.R3('vadd-w',$all,$t)};$w.Store($all,13,128)
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[VectorKernels]::Range(0,26));[SumKernels]::Reach($k,$made,@{8=0;9=0})
         # what each row is multiplied by: 15 bits m and places to the left, 0 or more. x = a 64th of the sum, so 2 / sqrt(x) is one over the root mean square. Four rows by turns
         [int[]]$x=[int[]]@(6,8,10,2);[int[]]$y=[int[]]@(7,9,11,1);[int[]]$t_=[int[]]@(24,25,26,27);$k.Imm(3,1);for([int]$n=0;$n -lt 4;$n++){$k.Load('load',$x[$n],13,128+4*$n)};for([int]$n=0;$n -lt 4;$n++){$k.R3('max',$x[$n],$x[$n],3)};for([int]$n=0;$n -lt 4;$n++){$k.R2('conv-w2sf',$x[$n],$x[$n])}
         for([int]$n=0;$n -lt 4;$n++){$k.Steps.Add(@{Op='sfinvsqrta';d=$y[$n];e=1;s=$x[$n]})};$k.Float(3,0.5);for([int]$n=0;$n -lt 4;$n++){$k.R3('sfmpy',$x[$n],$x[$n],3)};$k.Float(3,1.5)
@@ -41,7 +41,7 @@ class AttendKernels {
                 $w.Store($v,$row[$r],128*$q)
             }
         }
-        $w.Into($k,[int[]](0..22))
+        $w.Into($k,[VectorKernels]::Range(0,22))
         $k.R3('add',0,0,14);$k.R3('add',5,5,15);$k.R3('add',20,20,16);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
     # Words of a and b by turns, or pairs of words, each vector's two halves added up: r{by} = -4 or -8
@@ -58,7 +58,7 @@ class AttendKernels {
             for([int]$h=0;$h -lt 2;$h++){[int]$wide=$w.R3('vmpy-ww-h-h',$two[$h],(29-$h));[int]$d=$w.New();$w.Add(@{Op='vasr-h-ww-rnd-sat';d=$d;s=($wide+1);v=$wide;x=7},$d,[int[]]@(($wide+1),$wide));$two[$h]=$w.R3('vxor',$w.R3('vadd-h',$w.R3('vmin-h',$d,27),30),30)}
             [int]$to=4096*($t -shr 1)+1024*($t -band 1);$w.Store($w.R3('vshuffe-b',$two[1],$two[0]),11,$to);$w.Store($w.R3('vshuffo-b',$two[1],$two[0]),12,$to)
         }
-        [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..26));[SumKernels]::Reach($k,$made,@{9=0;10=0;11=0;12=0})
+        [StepList]$made=[StepList]::new($Name);$w.Into($made,[VectorKernels]::Range(0,26));[SumKernels]::Reach($k,$made,@{9=0;10=0;11=0;12=0})
         $k.R3('add',0,0,15);$k.R3('add',0,0,15);$k.I('addi',5,5,1024);$k.R3('add',1,1,14);$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
     # HalfKernels.SiluTable with another last piece: from 8 on tanh(t / 2) is taken as the middle between what it is there and 1, so that a share of all is never off by more than 1.7 / 10,000
@@ -92,7 +92,7 @@ class AttendKernels {
                     $w.Store($w.R3('vmpyo-w-h-rnd',$w.Load($from[$h],128*$t),$w.By('vasl-w',$share,19)),$to[$h],128*$t);$w.Store($w.R3('vmpyo-w-h-rnd',$w.Load($from[$h+2],128*$t),$share),$to[$h+2],128*$t)
                 }
             }
-            [StepList]$made=[StepList]::new($Name);$w.Into($made,[int[]](0..24));[SumKernels]::Reach($k,$made,$stands)
+            [StepList]$made=[StepList]::new($Name);$w.Into($made,[VectorKernels]::Range(0,24));[SumKernels]::Reach($k,$made,$stands)
         }
         $k.Leave();return $k.Steps.ToArray()
     }
@@ -134,13 +134,13 @@ class AttendKernels {
             }
             $tops[$r]=$w.R3('vmax-w',$w.R3('vmax-w',$s[0],$s[1]),$w.R3('vmax-w',$s[2],$s[3]))
         }
-        $w.Store([AttendKernels]::Four($w,'vmax-w',$tops),17,0);$w.Into($k,[int[]](0..19+28..31));if($Seen){for([int]$p=0;$p -lt 4;$p++){$k.R3('vadd-w',(20+$p),(20+$p),27)}}
+        $w.Store([AttendKernels]::Four($w,'vmax-w',$tops),17,0);$w.Into($k,[int[]]@(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,28,29,30,31));if($Seen){for([int]$p=0;$p -lt 4;$p++){$k.R3('vadd-w',(20+$p),(20+$p),27)}}
         $k.I('addi',16,16,2048);$k.I('addi',17,17,128);$k.Op('endloop0')
         # with what was there: the new largest, each byte twice for look-ups, and what the old sums are worth now
         [AttendKernels]::Curve($k);$k.R2('vsplat-h',31,11);$k.Imm(6,-16);$k.Imm(14,2);$k.R2('vsplat-h',23,14);$w=[Weave]::WithLanes()
         [int]$old=$w.Load(26,0);[int]$top=$w.R3('vmax-w',$old,[AttendKernels]::Sixteen($w,'vmax-w',[int[]]@($w.Load(25,640),$w.Load(25,768),$w.Load(25,896),$w.Load(17,-128))));$w.Store($top,26,0);$w.Store([AttendKernels]::Turn($w,$top,$top,1)[0],25,128)
         # what is as large as before must stay so, chunk after chunk
-        [int]$left=[AttendKernels]::Power($w,[AttendKernels]::Less($w,$old,$top,$old,$top));$w.Store($w.R3('vmpyo-w-h-rnd',$w.Load(26,128),$w.R3('vadd-h-sat',$left,$w.R3('vmpy-h-rnd-sat',$left,23))),26,128);$w.Into($k,[int[]](0..22))
+        [int]$left=[AttendKernels]::Power($w,[AttendKernels]::Less($w,$old,$top,$old,$top));$w.Store($w.R3('vmpyo-w-h-rnd',$w.Load(26,128),$w.R3('vadd-h-sat',$left,$w.R3('vmpy-h-rnd-sat',$left,23))),26,128);$w.Into($k,[VectorKernels]::Range(0,22))
         # powers and their sums, four rows at a time. v19 to v22 say which of 16 words a look-up takes, r2 in which half of them
         $k.Load('vload',23,25,128);$k.R3('vxor',18,18,18);$k.Imm(20,0x03020100);$k.Imm(21,0x04040404);for([int]$r=0;$r -lt 4;$r++){$k.R2('vsplat',(19+$r),20);$k.R3('add',20,20,21)}
         $k.I('addi',16,27,0);$k.I('addi',17,25,640);$k.I('addi',19,24,0);$k.Imm(20,0);$k.Imm(21,0x10101010);$k.Imm(14,4);$k.Loop(0,14,'power');$k.I('addi',18,16,1024);$k.I('lsr-i',2,20,1)
@@ -150,7 +150,7 @@ class AttendKernels {
             for([int]$h=0;$h -lt 2;$h++){$q[$h]=[AttendKernels]::Power($w,[AttendKernels]::Less($w,$w.Load($at,$on+256*$h),$m,$w.Load($at,$on+256*$h+128),$m));$w.Store($q[$h],19,256*$r+128*$h)}
             [int]$two=$w.R3('vadd-h',$q[0],$q[1]);$sums[$r]=$w.R3('vadd-w',$w.R3('vshuffe-h',18,$two),$w.R3('vshuffo-h',18,$two))
         }
-        $w.Store([AttendKernels]::Four($w,'vadd-w',$sums),17,0);$w.Into($k,[int[]](0..17));$k.R2('vsplat',0,21);for([int]$r=0;$r -lt 4;$r++){$k.R3('vadd-w',(19+$r),(19+$r),0)}
+        $w.Store([AttendKernels]::Four($w,'vadd-w',$sums),17,0);$w.Into($k,[VectorKernels]::Range(0,17));$k.R2('vsplat',0,21);for([int]$r=0;$r -lt 4;$r++){$k.R3('vadd-w',(19+$r),(19+$r),0)}
         $k.I('addi',16,16,2048);$k.I('addi',17,17,128);$k.I('addi',19,19,1024);$k.I('addi',20,20,1);$k.Op('endloop0')
         # 1 over the sums, for all 16 rows at once: places z that bring a sum to 2^30 and more, then q = 2^61 / (sum 2^z) in Q31, by Newton from a straight line. A share is a power times q / 2^16 times 2^z / 2^15
         $k.Imm(12,1);$k.R2('vsplat',31,12);$k.Imm(12,32768);$k.R2('vsplat',30,12);$k.Imm(12,0x7FFFFFFF);$k.R2('vsplat',29,12);$k.Imm(12,-1165834500);$k.R2('vsplat',28,12);$k.Imm(12,0x3FFFFFFF);$k.R2('vsplat',27,12);$k.Imm(12,32767);$k.R2('vsplat',26,12);$k.Imm(20,16)
@@ -160,14 +160,14 @@ class AttendKernels {
             [int]$free=$w.R3('vsub-w',31,$w.R3('vmin-w',$w.By('vasr-w',$sum,(9+$n)),31));if($n -lt 3){$free=$w.By('vasl-w',$free,(21+$n))}
             $sum=$w.R3('vasl-wv',$sum,$free);if($n){$z=$w.R3('vadd-w',$z,$free)}else{$z=$free}
         }
-        [int]$q=$w.R3('vsub-w',28,$sum);for([int]$n=0;$n -lt 2;$n++){$q=$w.R3('vmpyo-w-h-rnd',$w.R3('vsub-w',29,$w.R3('vmpyo-w-h-rnd',$sum,$q)),$q);$q=$w.R3('vadd-w',$q,$q)}
-        [int]$share=$w.R3('vmin-w',$w.R3('vmpyo-w-h-rnd',$w.R3('vasl-wv',$was,$z),$q),27);$w.Store($w.R3('vadd-w',$share,$share),26,256)
-        [int]$by=$w.R3('vshuffo-h',$w.By('vasl-w',$w.R3('vmin-w',$w.R3('vasl-wv',31,$z),26),20),$q);$w.Store([AttendKernels]::Turn($w,$by,$by,1)[0],25,128);$w.Into($k,[int[]](0..25))
+        [int]$over=$w.R3('vsub-w',28,$sum);for([int]$n=0;$n -lt 2;$n++){$over=$w.R3('vmpyo-w-h-rnd',$w.R3('vsub-w',29,$w.R3('vmpyo-w-h-rnd',$sum,$over)),$over);$over=$w.R3('vadd-w',$over,$over)}
+        [int]$share=$w.R3('vmin-w',$w.R3('vmpyo-w-h-rnd',$w.R3('vasl-wv',$was,$z),$over),27);$w.Store($w.R3('vadd-w',$share,$share),26,256)
+        [int]$by=$w.R3('vshuffo-h',$w.By('vasl-w',$w.R3('vmin-w',$w.R3('vasl-wv',31,$z),26),20),$over);$w.Store([AttendKernels]::Turn($w,$by,$by,1)[0],25,128);$w.Into($k,[VectorKernels]::Range(0,25))
         # powers to shares. v24 to v27 look up q, v28 to v31 the rest
         $k.Load('vload',23,25,128);$k.Imm(20,0x01000100);$k.Imm(21,0x02020202);for([int]$r=0;$r -lt 8;$r++){$k.R2('vsplat',(24+($r -shr 1)+4*($r -band 1)),20);$k.R3('add',20,20,21)}
         $k.I('addi',19,24,0);$k.Imm(20,0);$k.Imm(21,0x10101010);$k.Imm(14,4);$k.Loop(0,14,'share');$k.I('lsr-i',2,20,1);$w=[Weave]::WithLanes()
         for([int]$r=0;$r -lt 4;$r++){[int]$one=$w.Look((24+$r),23,2);[int]$rest=$w.Look((28+$r),23,2);for([int]$h=0;$h -lt 2;$h++){$w.Store($w.R3('vmpy-h-rnd-sat',$w.R3('vmpy-h-rnd-sat',$w.Load(19,256*$r+128*$h),$one),$rest),19,256*$r+128*$h)}}
-        $w.Into($k,[int[]](0..22));$k.R2('vsplat',0,21);for([int]$r=24;$r -lt 32;$r++){$k.R3('vadd-w',$r,$r,0)};$k.I('addi',19,19,1024);$k.I('addi',20,20,1);$k.Op('endloop0')
+        $w.Into($k,[VectorKernels]::Range(0,22));$k.R2('vsplat',0,21);for([int]$r=24;$r -lt 32;$r++){$k.R3('vadd-w',$r,$r,0)};$k.I('addi',19,19,1024);$k.I('addi',20,20,1);$k.Op('endloop0')
         $k.Leave();return $k.Steps.ToArray()
     }
     # What the shares read: PairKernels.Join's sums, and the reads of the chunks before times what Soften left of them. Four rows at a time.
@@ -187,7 +187,7 @@ class AttendKernels {
             }
         }
         for([int]$n=0;$n -lt 8;$n++){$k.I('addi',(18+$n),16,2048*$n)};
-        $w.Into($k,[int[]](0..26));for([int]$r=12;$r -lt 16;$r++){$k.I('addi',$r,$r,128)};$k.I('addi',16,16,16384);$k.R3('add',17,17,6);$k.Op('endloop0');$k.I('addi',0,0,128);$k.I('addi',7,7,16);$k.Op('endloop1');$k.Leave()
+        $w.Into($k,[VectorKernels]::Range(0,26));for([int]$r=12;$r -lt 16;$r++){$k.I('addi',$r,$r,128)};$k.I('addi',16,16,16384);$k.R3('add',17,17,6);$k.Op('endloop0');$k.I('addi',0,0,128);$k.I('addi',7,7,16);$k.Op('endloop1');$k.Leave()
         return $k.Steps.ToArray()
     }
     # y for Power: how far scores a and b are below their rows' largest, in 1,024ths of an octave. r3 = 11, v31 = the record's word
