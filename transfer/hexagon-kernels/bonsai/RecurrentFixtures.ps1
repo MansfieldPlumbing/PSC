@@ -78,7 +78,7 @@ class RecurrentCheck {
         # the float steps that QEMU doesn't know get a routine in their place
         foreach ($part_ in $program.Parts) {
             [string]$mode = [string]$part_.Mode; [string]$name = [string]$part_.Name; [hashtable[]]$own = [hashtable[]]$part_.Steps
-            if ($name.EndsWith('row_tiles')) { [hashtable[]]$apart = $this.Spread($own); $part_.Steps = $apart } elseif ($mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
+            if ($name.EndsWith('row_tiles') -or $name.EndsWith('tile_gate')) { [hashtable[]]$apart = $this.Spread($own); $part_.Steps = $apart } elseif ($mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
         }
         [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); [byte[]]$in_ = $this.In; [byte[]]$given_ = $this.Given; [int]$state = [int]$this.Given.Length
         # x stands in fast memory and the input has noise in its place

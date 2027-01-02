@@ -232,6 +232,22 @@ class RecurrenceKernels {
         }
         $w.Into($k,[RecurrenceKernels]::Up(0,25));$k.I('addi',6,6,4);$k.I('addi',12,12,1024);$k.R3('add',13,13,17);for([int]$c=0;$c -lt 4;$c++){$k.I('addi',(8+$c),(8+$c),128)};$k.Op('endloop0');for([int]$c=0;$c -lt 4;$c++){$k.R3('add',(8+$c),(8+$c),18)};$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
+    # The same two from gates that stand as halves (RowTiles without taps), in tiles as the reads do: everything stays two rows a vector, and nothing goes through floats but the columns' gains, once.
+    # r0 to r7 as above, but r1 = the gates' tiles, r8 bytes from 32 columns to the next, their rows one tile behind the other   r9 = a float that the gains are multiplied by.   Gated to halves; GatedWholes to int32 rows, 2^23 times the numbers
+    static [hashtable[]] Gated([string]$Name){return [RecurrenceKernels]::Gates($Name,$true)}
+    static [hashtable[]] GatedWholes([string]$Name){return [RecurrenceKernels]::Gates($Name,$false)}
+    hidden static [hashtable[]] Gates([string]$Name,[bool]$Halves){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.I('addi',20,8,0);$k.R2('vsplat',31,9);[RecurrenceKernels]::Columns($k,8,0,4);[RecurrenceKernels]::Columns($k,24,1,20);$k.I('addi',13,2,0)
+        for([int]$c=0;$c -lt 4;$c++){$k.Load('vload',0,7,128*$c);$k.R3('vmpy-sf-qf32',2,0,31);$k.R3('vmpy-sf-qf32',3,0,31);$k.R2('vconv-qf32-hf',(26+$c),2)}
+        $k.I('addi',18,5,-2048);$k.Imm(14,2);if($Halves){$k.I('addi',17,3,0)}else{$k.R3('add',16,2,3);$k.I('asl-i',17,3,1);$k.Float(15,8388608);$k.R2('vsplat',31,15)};$k.Loop(1,14,'tile');$k.Imm(14,16);$k.Loop(0,14,'rows')
+        $k.Load('load',22,6,0);$k.R2('vsplat',30,22);[Weave]$w=[Weave]::WithLanes()
+        for([int]$c=0;$c -lt 4;$c++){
+            [int]$read=[RecurrenceKernels]::Times($w,$w.Load((8+$c),0),30);[int]$gate=[RecurrenceKernels]::Times($w,$w.Load((24+$c),0),(26+$c))
+            if($Halves){$w.Store([RecurrenceKernels]::Times($w,$read,$gate),13,128*$c);continue}
+            [int]$p=$w.R3('vmpy-hf-qf32',$read,$gate);for([int]$n=0;$n -lt 2;$n++){$w.Store([RecurrenceKernels]::One($w,'vcvt-w-sf',[RecurrenceKernels]::One($w,'vconv-qf32-sf',$w.R3('vmpy-sf-qf32',[RecurrenceKernels]::One($w,'vconv-qf32-sf',($p+$n)),31))),(13+3*$n),128*$c)}
+        }
+        $w.Into($k,[RecurrenceKernels]::Up(0,25));$k.I('addi',6,6,4);$k.R3('add',13,13,17);if(!$Halves){$k.R3('add',16,16,17)};for([int]$c=0;$c -lt 4;$c++){$k.I('addi',(8+$c),(8+$c),128);$k.I('addi',(24+$c),(24+$c),128)};$k.Op('endloop0');for([int]$c=0;$c -lt 4;$c++){$k.R3('add',(8+$c),(8+$c),18)};$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
+    }
     # Two rows of 1,024 such halves, 32 vectors, as whole numbers of 2^-23. r0 the halves   r1 where the first row goes, the second 4,096 bytes on
     static [hashtable[]] Wholes([string]$Name){
         [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Imm(4,0x7800);$k.R2('vsplat-h',30,4);$k.Float(4,256);$k.R2('vsplat',31,4);$k.Imm(5,4096);$k.R3('add',2,1,5);$k.Imm(4,8);$k.Loop(0,4,'four')
