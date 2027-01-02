@@ -8,8 +8,10 @@ class RecurrentFixture {
     static [int] From([string]$part, [int]$groups, [bool]$emulate) {
         if ($part -ceq 'recur') { return [TablesCall]::Output() }; if ($part -ceq 'half') { return [RecurrentLayer]::Second($groups, $emulate) + 8192 }; if ($part -ceq 'layer') { return [RecurrentLayer]::Third($groups, $emulate) + 8192 }; return 0
     }
+    # a library takes an output that is larger than it asks for, so one fixture serves it with and without a crew of threads
+    static [long] WithCrew([long]$bytes) { return (($bytes + 4095) -band -4096) + [JoinedProgram]::CrewRoom(5) }
     static [long] OutputBytes([string]$part, [int]$groups) {
-        if ($part -ceq 'out') { return [OutCall]::Output($groups) }; if ($part -ceq 'half') { return [RecurrentLayer]::Second($groups, $false) + [OutCall]::Output($groups) }; if ($part -ceq 'layer') { return [RecurrentLayer]::Third($groups, $false) + [LineCall]::Output($groups) }
+        if ($part -ceq 'out') { return [OutCall]::Output($groups) }; if ($part -ceq 'half') { return [RecurrentFixture]::WithCrew([RecurrentLayer]::Second($groups, $false) + [OutCall]::Output($groups)) }; if ($part -ceq 'layer') { return [RecurrentFixture]::WithCrew([RecurrentLayer]::Third($groups, $false) + [LineCall]::Output($groups)) }
         if ($part -ceq 'recur') { return [TablesCall]::Output() + [RecurCall]::TableBytes * ($groups + 1) + 32768 + [RecurCall]::CachedBytes }; return [TablesCall]::Output() + [TablesCall]::Blocks * [TablesCall]::BlockBytes * $groups
     }
     static [byte[]] Given([TensorModel]$file, [int]$number, [string]$part, [int]$threads) {
@@ -52,14 +54,14 @@ class RecurrentFixture {
 
 # A recurrent fixture's call in QEMU
 class RecurrentCheck {
-    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Held; [bool]$InPlace; [long]$XFrom; [int]$Begin; [int]$Count; [bool]$Laps; [string]$Values; [byte[]]$Turn
+    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Held; [bool]$InPlace; [bool]$Early; [long]$XFrom; [int]$Begin; [int]$Count; [bool]$Laps; [string]$Values; [byte[]]$Turn
     [string]$Part; [int]$Groups; [int]$Number; [int]$First; [long]$Output; [byte[]]$In; [byte[]]$Given; [byte[]]$All; [Collections.Generic.List[string]]$Said
     # $weights only for the signs that out_proj's inputs have; $values is the reference's folder
     RecurrentCheck([string]$weights, [string]$Values) { [TensorModel]$file = [Safetensors]::Open($weights); $this.Turn = $file.Find('signs.6144').Bytes(0, 6144); $file.Close(); $this.Values = $Values; $this.Said = [Collections.Generic.List[string]]::new() }
     [int] Word([int]$at) { return [BitConverter]::ToInt32($this.All, $at) }
     [StepProgram] Program() {
         if ($this.Part -ceq 'out') { [OutLineProgram]$a = [OutLineProgram]::new($this.Groups, 4, 8, 4, 8388608, 0, $true, $this.Stall, $this.Late); $a.Build(); $this.Output = $a.OutputBytes(); return $a }
-        if ($this.Part -ceq 'half' -or $this.Part -ceq 'layer') { [RecurrentLayerProgram]$b = [RecurrentLayerProgram]::new($this.Groups, ($this.Part -ceq 'layer'), $this.Deep, 8388608, $true, $this.Stepped); $b.Laps = $this.Laps; $b.Turned = $this.Turned; $b.Held = $this.Held; $b.InPlace = $this.InPlace; $b.Build(); $this.XFrom = $b.XFrom; $this.Output = $b.OutputBytes(); return $b }
+        if ($this.Part -ceq 'half' -or $this.Part -ceq 'layer') { [RecurrentLayerProgram]$b = [RecurrentLayerProgram]::new($this.Groups, ($this.Part -ceq 'layer'), $this.Deep, 8388608, $true, $this.Stepped); $b.Laps = $this.Laps; $b.Turned = $this.Turned; $b.Held = $this.Held; $b.InPlace = $this.InPlace; $b.Early = $this.Early; $b.Build(); $this.XFrom = $b.XFrom; $this.Output = $b.OutputBytes(); return $b }
         [RecurLineProgram]$c = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, 8388608, ($this.Part -ceq 'recur'), $true, $this.Stall, $this.Late, $this.Stepped); $c.Laps = $this.Laps; $c.Held = $this.Held; $c.InPlace = $this.InPlace; $c.Build(); $this.XFrom = [long]$c.Fast.X; $this.Output = $c.OutputBytes(); return $c
     }
     # $before is an earlier call's output, whose tables and kept rows this call goes on from, with the reference's other block; or empty
@@ -78,7 +80,7 @@ class RecurrentCheck {
         # the float steps that QEMU doesn't know get a routine in their place
         foreach ($part_ in $program.Parts) {
             [string]$mode = [string]$part_.Mode; [string]$name = [string]$part_.Name; [hashtable[]]$own = [hashtable[]]$part_.Steps
-            if ($name.EndsWith('row_tiles')) { [hashtable[]]$apart = $this.Spread($own); $part_.Steps = $apart } elseif ($mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
+            if ($name.EndsWith('row_tiles') -or $name.EndsWith('tile_gate')) { [hashtable[]]$apart = $this.Spread($own); $part_.Steps = $apart } elseif ($mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
         }
         [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); [byte[]]$in_ = $this.In; [byte[]]$given_ = $this.Given; [int]$state = [int]$this.Given.Length
         # x stands in fast memory and the input has noise in its place

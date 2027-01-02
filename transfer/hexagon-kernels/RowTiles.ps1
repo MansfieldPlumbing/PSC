@@ -19,19 +19,25 @@ class RowTiles {
     # r0 = the planes, r6 bytes apart   r1 = C, Z and the four taps W   r2 = TapKernels::Scales' record, with SiluTable in the first 384 bytes, made with r4 = -26 there; the unit of its g, 2^(r0 + r3) in what it gives back and was given, is 2^-10 at most
     # r3 = the tiles: 2,048 bytes for 32 rows, one behind the other; number (r, c) is half 64 (r >> 1) + 2 c + (r & 1).   r4 = m of the three rows before, in a unit of their own, and back come the last three's: this m, without C, so not TapKernels' rows
     # r5 = times 64 rows   r7 = log2 of what 2^-26 of SiLU(g) is to be worth in the halves: -26 as it is, -18 for 256 times that   r8 = 512 bytes of room at 128
-    static [hashtable[]] Tile([string]$Name){
+    static [hashtable[]] Tile([string]$Name){return [RowTiles]::Tile($Name,$true)}
+    # without $Taps for a gate: g[r] = m[r] C >> 16, and r1's taps, r4 and r8 aren't looked at
+    static [hashtable[]] Tile([string]$Name,[bool]$Taps){
         [StepList]$k=[StepList]::new($Name);$k.Enter();for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(26+$q),2,128*$q)}
         $k.I('addi',9,0,0);$k.R3('add',12,0,6);$k.R3('add',13,12,6);$k.I('addi',15,8,0);$k.I('addi',8,2,[TapKernels]::Rows);$k.I('addi',14,4,0);$k.I('asl-i',25,5,4);$k.I('addi',10,3,0)
         $k.Load('load',17,2,392);$k.Load('load',18,2,400);$k.Load('load',19,2,404);$k.Imm(20,17);$k.R3('sub',6,20,17);$k.R3('add',18,18,7);$k.I('addi',18,18,127);$k.I('asl-i',18,18,23);$k.R2('vsplat',31,18)
         $k.Imm(7,0x3FFF3FFF);$k.R2('vsplat',30,7);$k.Imm(7,0x7FFF7FFF);$k.R2('vsplat',29,7);$k.R3('vxor',25,25,25);$k.Load('vload',24,1,0);$k.Load('vload',23,1,128)
+        if($Taps){
         $k.Imm(7,32768);$k.R2('vsplat',5,7);for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',(1+$q),1,256+128*$q);$k.R3('vmpye-w-uh',(1+$q),(1+$q),24);$k.R3('vadd-w',(1+$q),(1+$q),5);$k.Store('vstore',(1+$q),15,128*$q)}
         $k.R2('vsplat',0,19);for([int]$q=0;$q -lt 3;$q++){$k.Load('vload',(1+$q),14,128*$q);$k.R3('vasr-wv',(1+$q),(1+$q),0);$k.Store('vstore',(1+$q),14,128*$q)}
+        }
         [int[]]$part4=[int[]]@(0,1,3,4);for([int]$q=0;$q -lt 4;$q++){$k.Imm($part4[$q],$q)};$k.Imm(7,7)                                       # look-ups take r0 to r7
         # four rows a turn
         [LoopWeave]$loop=[LoopWeave]::new();$loop.Turn.Lanes=$true;$loop.Stream(9,128);$loop.Stream(12,128);$loop.Stream(13,128);$loop.Stream(8,512);$loop.Stream(10,256);[Weave]$w=$loop.Turn;[int[]]$m=[int[]]::new(7);[int[]]$g=[int[]]::new(4)
         [int[]]$four=[SumKernels]::Four($w,$w.Load(9,0),$w.Load(12,0),$w.Load(13,0),25);for([int]$r=0;$r -lt 4;$r++){$m[3+$r]=$w.R3('vmpye-w-uh',$w.R3('vadd-w',$four[$r],23),$w.Load(8,128*$r))}
+        if(!$Taps){for([int]$r=0;$r -lt 4;$r++){$g[$r]=$w.R3('vmpye-w-uh',$m[3+$r],24)}}else{
         for([int]$q=0;$q -lt 3;$q++){$m[$q]=$loop.Before($m[4+$q],14,128*$q);$w.Store($m[4+$q],14,128*$q)}
         for([int]$q=0;$q -lt 4;$q++){[int]$by=$w.Load(15,128*$q);for([int]$r=0;$r -lt 4;$r++){[int]$one=$w.R3('vmpyo-w-h-rnd',$m[$r+$q],$by);if($q){$one=$w.R3('vadd-w',$g[$r],$one)};$g[$r]=$one}}
+        }
         [int[]]$bent=[RowTiles]::Bent($w,$g,$part4)
         for([int]$q=0;$q -lt 2;$q++){
             [int]$a=[RowTiles]::One($w,'vcvt-sf-w',$bent[2*$q]);[int]$b=[RowTiles]::One($w,'vcvt-sf-w',$bent[2*$q+1]);[int]$wide=$w.New()
