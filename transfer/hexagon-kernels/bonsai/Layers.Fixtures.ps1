@@ -6,6 +6,8 @@ class LayersFixture {
     static [double[]] Behind([string]$values, [int]$number, [int]$block) {
         foreach ($name in [string[]]@("layer$number/block$block/exact/x2.f32", "layer$($number + 1)/block$block/exact/x.f32")) { [string]$path = [IO.Path]::Combine($values, $name); if ([IO.File]::Exists($path)) { return [BonsaiFixture]::Numbers($path) } }; return [double[]]::new(0)
     }
+    # and x in front of it: its own, or x2 of the layer before
+    static [double[]] Before([string]$values, [int]$number, [int]$block) { [string]$path = [IO.Path]::Combine($values, "layer$number/block$block/exact/x.f32"); if (![IO.File]::Exists($path)) { $path = [IO.Path]::Combine($values, "layer$($number - 1)/block$block/exact/x2.f32") }; return [BonsaiFixture]::Numbers($path) }
     static [string] Make([string]$weights, [string]$values, [string]$out, [int]$first, [int]$many, [int]$ahead, [int]$threads) {
         [Collections.Generic.List[byte[]]]$given = [Collections.Generic.List[byte[]]]::new(); [string]$aside = [IO.Path]::Combine($out, 'aside'); [byte[]]$head = [byte[]]::new([LayersCall]::HeadBytes); [byte[]]$in = [byte[]]::new([LayersCall]::InputBytes); [long]$size = $head.Length; [long]$to = [LayersCall]::OutputsAt
         [BonsaiRecord]::PutWord($head, 0, 0x5259414C); [BonsaiRecord]::PutWord($head, 4, $many); [BonsaiRecord]::PutWord($head, 8, $first)
@@ -23,7 +25,7 @@ class LayersFixture {
         }
         [byte[]]$all = [byte[]]::new($size); $head.CopyTo($all, 0); for ([int]$n = 0; $n -lt $many; $n++) { $given[$n].CopyTo($all, [BitConverter]::ToInt32($head, [LayersCall]::Table + [LayersCall]::Entry * $n + 4)) }
         [byte[]]$right = [byte[]]::new([LayersCall]::XBytes)
-        for ([int]$g = 0; $g -lt 2; $g++) { [int]$half = [LayersCall]::XBytes / 2; $null = [AttentionPlain]::PutNumbers([BonsaiFixture]::Numbers([IO.Path]::Combine($values, "layer$first/block$g/exact/x.f32")), 1048576.0, $in, $g * $half); [double[]]$want = [LayersFixture]::Behind($values, $first + $many - 1, $g); if ($want.Length) { $null = [AttentionPlain]::PutNumbers($want, 1048576.0, $right, $g * $half) } }
+        for ([int]$g = 0; $g -lt 2; $g++) { [int]$half = [LayersCall]::XBytes / 2; $null = [AttentionPlain]::PutNumbers([LayersFixture]::Before($values, $first, $g), 1048576.0, $in, $g * $half); [double[]]$want = [LayersFixture]::Behind($values, $first + $many - 1, $g); if ($want.Length) { $null = [AttentionPlain]::PutNumbers($want, 1048576.0, $right, $g * $half) } }
         [string]$said = [BonsaiFixture]::Write($out, $in, $all, 'layers', $to); [IO.File]::AppendAllText([IO.Path]::Combine($out, 'check-run.txt'), " $([LayersCall]::XAt)"); [IO.File]::WriteAllBytes([IO.Path]::Combine($out, 'check-expected.bin'), $right); return $said
     }
 }
