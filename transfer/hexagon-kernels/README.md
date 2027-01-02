@@ -529,6 +529,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Test-Kernels.ps1](Test-Kernels.ps1) | Builds the kernels with PSC, writes a small Hexagon program around each, runs it and compares |
 | [techniques.md](techniques.md) | What eight open source projects and a paper do, with their commits and licences. Says what was read, what was calculated and what is a guess |
 | [StepProgram.ps1](StepProgram.ps1), [LineProgram.ps1](LineProgram.ps1) | `StepProgram`, `LineProgram`: what a program of one call is written with |
+| [JoinedProgram.ps1](JoinedProgram.ps1) | `JoinedProgram`: several such programs one after the other in one call, each with its own threads and map of fast memory |
 | [ProgramLibrary.ps1](ProgramLibrary.ps1) | `ProgramLibrary`: from such a program to a phone library |
 | [ProgramRunner.ps1](ProgramRunner.ps1) | `ProgramRunner`: runs such a program in QEMU |
 | [bonsai/](bonsai/README.md) | Bonsai 2.5 27B's full attention layers and feed-forward halves as such programs |

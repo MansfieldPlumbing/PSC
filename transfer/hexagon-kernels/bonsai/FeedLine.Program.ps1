@@ -18,6 +18,12 @@ class LineCall {
         # what down's sums are worth in each row, for 16 rows and two blocks; then a hand's own: rows on their way to codes
         $m.Into = $at; $at += 4 * $groups * 24576; $m.Work = $at; $m.WorkBytes = 40960; $at += 4 * [int]$m.WorkBytes; $m.End = $at; return $m
     }
+    # The same with x at $x: what fits below it below, the codes for down, the products and the hands' own behind it
+    static [hashtable] MapAround([int] $groups, [int] $places, [int] $bytes, [int] $ring, [long] $x) {
+        [hashtable] $m = @{ Ring = 0; RingBytes = 87040; PlaceBytes = 40960 * $groups }; [int] $at = $ring * [int]$m.RingBytes; $m.Bytes = $at; $at += $bytes * [LineCall]::TileBytes; $m.Planes = $at; $at += $places * [int]$m.PlaceBytes; $m.Codes = $at; $at += $groups * [LineCall]::CodeBytes
+        $m.Small = $at; $at += [LineCall]::SmallBytes; $m.Tables = $at; $at += $bytes * [LineCall]::Tables; $m.Rests = $at; $at += 16384; $m.Into = $at; $at += 4 * $groups * 24576; if ($at -gt $x) { throw "What goes below x takes $at bytes, and x is at $x." }
+        $m.X = $x; $at = $x + $groups * [LineCall]::XBytes; $m.Inner = $at; $at += [LineCall]::Rooms * $groups * [LineCall]::PieceBytes; $m.Product = $at; $at += 2 * $groups * 262144; $m.Work = $at; $m.WorkBytes = 40960; $at += 4 * [int]$m.WorkBytes; $m.End = $at; return $m
+    }
     # a batch is what is finished in one go: a strip of 128 columns of gate and of up, eight tiles, or two tiles of down. 16 bytes each: jobs up to its end; 0 for a strip, or the pieces; what it is of; where the counter stands
     # that must have reached all rows before the unit begins it
     static [int[][]] Batches_() {
@@ -42,7 +48,7 @@ class LineCall {
 
 # The program: $Groups times 64 rows, $Places for batches of sums, $Bytes for tiles as bytes, $Ring for two tiles of 2 bits each. $Clocks also times each of the unit's jobs.
 class FeedLineProgram : LineProgram {
-    [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$ScalesAt; [int]$WorthsAt
+    [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$ScalesAt; [int]$WorthsAt; [bool]$Here
     # a counter goes up by one, r1 is what it is then
     [void] Bump([int]$offset) { $this.Put(0, 26, $offset); $this.Call('bump') }
     # as floats, what 1 is worth: 0 of x's codes, 1 of the product, 2 of x
@@ -63,8 +69,13 @@ class FeedLineProgram : LineProgram {
         $this.Apart = 128
         $this.Chain = @{ Tiles = 2 * $this.Ring; X = 2 * $this.Ring; Small = 2 * $this.Ring + $this.Groups }
         $this.Room = @{ Times = 0; Record = 384; General = 640; Digest = 1920; Limit = 2048; Stack = 2052; Base = 2056; Began = 2060; Look = 2068; Ahead = 2072 }; $this.Own = @{ Turned = 0; Codes = 20480; Turned1 = 0; Codes1 = 20480 }
-        [int]$page = 2048; $this.Matrix('The tiles as bytes', [int]$this.Fast.Bytes, $page, $Bytes * 80, $page); $this.Matrix('The sums', [int]$this.Fast.Planes, $page, [int]($Places * [int]$this.Fast.PlaceBytes / $page), $page); $this.Matrix('The codes', [int]$this.Fast.Codes, $page, $Groups * (160 + [LineCall]::Rooms * 32), $page)
+        $this.Fits()
     }
+    hidden [void] Fits() {
+        [int]$page = 2048; $this.Matrix('The tiles as bytes', [int]$this.Fast.Bytes, $page, $this.Bytes * 80, $page); $this.Matrix('The sums', [int]$this.Fast.Planes, $page, [int]($this.Places * [int]$this.Fast.PlaceBytes / $page), $page); $this.Matrix('The codes', [int]$this.Fast.Codes, $page, $this.Groups * 160, $page); $this.Matrix('The codes for down', [int]$this.Fast.Inner, $page, $this.Groups * [LineCall]::Rooms * 32, $page)
+    }
+    # x already stands in fast memory, $at bytes in, where what ran before in the same call left it: everything else goes around it, and nothing is copied in
+    [void] Inside([long]$at, [long]$VtcmBytes) { $this.Here = $true; $this.Fast = [LineCall]::MapAround($this.Groups, $this.Places, $this.Bytes, $this.Ring, $at); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "The parts around x take $([int]$this.Fast.End) bytes of fast memory." }; $this.Fits() }
     [void] Build() { $this.Thread(); $this.FeederThread(); $this.Hand(); $this.AddSendPart(); $this.AddSettlePart(); $this.Account(); $this.AddClaimParts(); $this.Line(); $this.Unit(); $this.Feeder(); $this.Kernels()
     }
     hidden [void] Thread() {
@@ -97,7 +108,7 @@ class FeedLineProgram : LineProgram {
     hidden [void] FeederThread() {
         # ======== the feeder. r18 fast memory, r20 input, r21 given, r23 record, r26 the counters
         $this.Label('feeder_'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 16 }); $this.Mov(16, 0); $this.Get(18, 16, 0); $this.Get(21, 16, 4); $this.Get(23, 16, 8); $this.Get(20, 16, 12); $this.Put(26, 23, $this.Share)
-        for ([int]$g = 0; $g -le ($this.Groups - 1); $g++) { $this.Put(10, 20, $g * [LineCall]::XBytes); $this.Put(11, 18, [int]$this.Fast.X + $g * [LineCall]::XBytes); $this.Send([int]$this.Chain.X + $g, [LineCall]::XBytes) }
+        if (!$this.Here) { for ([int]$g = 0; $g -le ($this.Groups - 1); $g++) { $this.Put(10, 20, $g * [LineCall]::XBytes); $this.Put(11, 18, [int]$this.Fast.X + $g * [LineCall]::XBytes); $this.Send([int]$this.Chain.X + $g, [LineCall]::XBytes) } }
         $this.Mov(10, 21); $this.Put(11, 18, [int]$this.Fast.Small); $this.Send([int]$this.Chain.Small, [LineCall]::SmallBytes)
         $this.Imm(24, 0); $this.Imm(19, 0); $this.Put(1, 21, [LineCall]::Stream); $this.Keep(1, 23, [int]$this.Words.AskAt); $this.Call('feeder')
         $this.Imm(0, 0); if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'dmwait'; d = 0 }) }; $this.Keep(0, 23, [int]$this.Words.Engine); $this.Tell(); $this.Imm(1, 1); $this.Keep(1, 23, [int]$this.Words.Fed); if ($this.Emulate) { $this.Imm(0, 0); $this.Imm(6, 93); $this.System(1) } else { $this.Imm(0, 0); $this.Import('qurt_thread_exit') }
