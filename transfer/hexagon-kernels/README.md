@@ -520,6 +520,6 @@ Seen while packing these kernels. Nothing here has been changed.
 | [JoinedProgram.ps1](JoinedProgram.ps1) | `JoinedProgram`: several such programs one after the other in one call, each with its own threads and map of fast memory |
 | [ProgramLibrary.ps1](ProgramLibrary.ps1) | `ProgramLibrary`: from such a program to a phone library |
 | [ProgramRunner.ps1](ProgramRunner.ps1) | `ProgramRunner`: runs such a program in QEMU |
-| [bonsai/](bonsai/README.md) | Bonsai 2.5 27B's full attention layers and feed-forward halves as such programs |
+| [bonsai/](bonsai/README.md) | Bonsai 2.5 27B's full attention layers, recurrent layers and feed-forward halves as such programs |
 
 The kernels were written from published mathematics, from Kokoroku's kernels and from `techniques.md`. The other projects' sources were not opened by whoever wrote them.

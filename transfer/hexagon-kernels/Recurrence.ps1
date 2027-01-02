@@ -227,4 +227,21 @@ class RecurrenceKernels {
         }
         $w.Into($k,[RecurrenceKernels]::Up(0,25));$k.I('addi',6,6,4);$k.I('addi',12,12,1024);$k.R3('add',13,13,17);$k.R3('add',16,16,17);for([int]$c=0;$c -lt 4;$c++){$k.I('addi',(8+$c),(8+$c),128)};$k.Op('endloop0');for([int]$c=0;$c -lt 4;$c++){$k.R3('add',(8+$c),(8+$c),18)};$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
     }
+    # The same in halves, the numbers themselves instead of 2^23 times as much, two rows a vector as they are in the reads' tiles. r3 from two rows to the next two
+    static [hashtable[]] FinishHalves([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();[RecurrenceKernels]::Columns($k,8,0,4);$k.I('addi',12,1,0);$k.I('addi',13,2,0);$k.I('addi',19,7,0);for([int]$c=0;$c -lt 4;$c++){$k.Load('vload',(26+$c),19,128*$c)};$k.I('addi',17,3,0);$k.Float(16,[Math]::Pow(2,-23));$k.R2('vsplat',31,16);$k.I('addi',18,5,-2048);$k.Imm(14,2);$k.Loop(1,14,'tile');$k.Imm(14,16);$k.Loop(0,14,'rows')
+        $k.Load('load',22,6,0);$k.R2('vsplat',30,22);[Weave]$w=[Weave]::WithLanes()
+        for([int]$c=0;$c -lt 4;$c++){
+            [int]$a=[RecurrenceKernels]::One($w,'vcvt-sf-w',$w.Load(12,128*$c));[int]$b=[RecurrenceKernels]::One($w,'vcvt-sf-w',$w.Load(12,(512+128*$c)));[int]$side=[RecurrenceKernels]::One($w,'vconv-qf32-hf',[RecurrenceKernels]::Two($w,'vmpy-sf-qf32',$a,(26+$c),$b,(26+$c)))
+            [int]$p=$w.R3('vmpy-hf-qf32',[RecurrenceKernels]::Times($w,$w.Load((8+$c),0),30),$side);[int]$one=[RecurrenceKernels]::One($w,'vconv-qf32-sf',$p);[int]$next=[RecurrenceKernels]::One($w,'vconv-qf32-sf',($p+1))
+            $w.Store([RecurrenceKernels]::One($w,'vconv-qf32-hf',[RecurrenceKernels]::Two($w,'vmpy-sf-qf32',$one,31,$next,31)),13,128*$c)
+        }
+        $w.Into($k,[RecurrenceKernels]::Up(0,25));$k.I('addi',6,6,4);$k.I('addi',12,12,1024);$k.R3('add',13,13,17);for([int]$c=0;$c -lt 4;$c++){$k.I('addi',(8+$c),(8+$c),128)};$k.Op('endloop0');for([int]$c=0;$c -lt 4;$c++){$k.R3('add',(8+$c),(8+$c),18)};$k.Op('endloop1');$k.Leave();return $k.Steps.ToArray()
+    }
+    # Two rows of 1,024 such halves, 32 vectors, as whole numbers of 2^-23. r0 the halves   r1 where the first row goes, the second 4,096 bytes on
+    static [hashtable[]] Wholes([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.Enter();$k.Imm(4,0x7800);$k.R2('vsplat-h',30,4);$k.Float(4,256);$k.R2('vsplat',31,4);$k.Imm(5,4096);$k.R3('add',2,1,5);$k.Imm(4,8);$k.Loop(0,4,'four')
+        [Weave]$w=[Weave]::WithLanes();for([int]$c=0;$c -lt 4;$c++){[int]$p=$w.R3('vmpy-hf-qf32',$w.Load(0,128*$c),30);for([int]$n=0;$n -lt 2;$n++){[int]$whole=$w.R3('vmpy-sf-qf32',[RecurrenceKernels]::One($w,'vconv-qf32-sf',($p+$n)),31);$w.Store([RecurrenceKernels]::One($w,'vcvt-w-sf',[RecurrenceKernels]::One($w,'vconv-qf32-sf',$whole)),(1+$n),128*$c)}}
+        $w.Into($k,[RecurrenceKernels]::Up(0,29));foreach($at in [int[]](0,1,2)){$k.I('addi',$at,$at,512)};$k.Op('endloop0');$k.Leave();return $k.Steps.ToArray()
+    }
 }
