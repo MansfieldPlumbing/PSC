@@ -360,6 +360,8 @@ With `$Pair` a step of 32 inputs goes to every second 1,024 bytes, so that two t
 | 40 | 33.9 |
 | 136 | 33.3 |
 
+**The same from 1.75 bits a weight.** `TightKernels` keeps three weights in a byte's lowest five bits, and of every five bytes the three bits above are three more such numbers. 128 weights are 27 bytes, and 28 with the scale, as many as PTQ1_0 takes; 2 bits a weight make 33. A look-up that takes only the lowest five bits gives a weight's mask at once, so there is one look-up, one AND and one store for each vector, as before. A number made of several bytes' upper bits is two shifts and one XOR, because `Codes` has worked the other bits' share into it. 40 sets take 33.4 packets a set, with `$Pair` 33.6.
+
 A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor for any way to do it. QEMU counts packets, not time.
 
 ## Attention for a block of rows
@@ -429,6 +431,7 @@ Seen while packing these kernels. Nothing here has been changed.
 | [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
 | [Heads.ps1](Heads.ps1) | `HeadKernels`: attention for a block of rows, its cache, its gate, and a row's way to the matrix unit |
 | [Unpack.ps1](Unpack.ps1) | `UnpackKernels`: 2-bit codes and a byte of scale for each 128 inputs to 8-bit weights |
+| [Tight.ps1](Tight.ps1) | `TightKernels`: the same weights from 1.75 bits each, scales included |
 | [Loops.ps1](Loops.ps1) | `LoopWeave`: loops whose turns overlap |
 | [Taps.ps1](Taps.ps1) | `TapKernels`: a filter of four rows and its SiLU, for a tile of long sums |
 | [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |

@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1, Sums.ps1, Short.ps1, Halves.ps1, Loops.ps1 and Taps.ps1 against the exact answer in double precision, and says what it cost.
+# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1, Sums.ps1, Short.ps1, Halves.ps1, Loops.ps1, Tight.ps1 and Taps.ps1 against the exact answer in double precision, and says what it cost.
 #   pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 # The kernels run in QEMU's user mode (qemu-hexagon -cpu v73, version 8.2 or later), in a small Linux program that PSC's own encoder writes. QEMU
 # counts packets, not cycles, and knows no matrix unit, no VTCM and no DMA; the matrix
@@ -18,7 +18,7 @@ foreach($faculty in @('NativeEncoding','ElfEncoding','Hexagon')+@(if(!$Original)
     $loaded=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
     if($faculty -ceq 'Hexagon'){ $library=$loaded }
 }
-foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Pairs','Ends','Unpack','Sums','Short','Halves','Loops','Taps')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
+foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Pairs','Ends','Unpack','Sums','Short','Halves','Loops','Tight','Taps')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
 $script:made=0; if($Digest){ $Digest=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Digest); [IO.File]::WriteAllText($Digest,'') }
 function Write-Digest([string]$Name,[byte[]]$Bytes){ if($Digest){ $script:made++; [IO.File]::AppendAllText($Digest,"$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))) $($Bytes.Length) $($script:made) $Name`n") } }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
@@ -403,6 +403,13 @@ Write-Worst 'SiLU of one product times another, 16 rows at once' $wrong 0 $run 1
     # the same bytes, a step of 1,024 every 2,048, and nothing in between
     $run=Invoke-Kernel ([UnpackKernels]::Unpack('k',$true)) @([byte[]]::new(8192*$sets+256),$codes,$scales,[UnpackKernels]::Table()) @(@(1,0),@(2,0),@(3,0),@(0,128),0,($sets/8)); $apart=$run.Data[0]; $wrong=0; for([int]$i=0;$i -lt $apart.Length;$i++){ [int]$n=$i-128; [int]$want=0; if($n -ge 0 -and $n -lt 8192*$sets -and !($n -band 1024)){ $want=$made[128+1024*($n -shr 11)+($n -band 1023)] }; if($apart[$i] -ne $want){ $wrong++ } }
     Write-Worst "scales into the weights for passes of 64 outputs, $sets sets" $wrong 0 $run $sets 'set of 128 inputs by 32 outputs' } }
+# --- The same from 1.75 bits a weight: every byte as Unpack makes it of the same codes in 2 bits. Exact.
+& { $random=[Random]::new(6); foreach($sets in 8,40){ $codes=[byte[]]::new(1024*$sets); for([int]$i=0;$i -lt $codes.Length;$i++){ [int]$four=0; for([int]$q=0;$q -lt 8;$q+=2){ $four=$four -bor ((0,1,3)[$random.Next(3)] -shl $q) }; $codes[$i]=$four }
+    $scales=[byte[]]::new(32*$sets+128); for([int]$i=0;$i -lt 32*$sets;$i++){ $scales[$i]=[UnpackKernels]::Scale(1+2*$random.Next(64)) }; $tight=[byte[]]::new(864*$sets); for([int]$g=0;$g -lt $sets;$g+=4){ [TightKernels]::Codes($codes,1024*$g).CopyTo($tight,864*$g) }
+    $plain=Invoke-Kernel ([UnpackKernels]::Unpack('k')) @([byte[]]::new(4096*$sets+256),$codes,$scales,[UnpackKernels]::Table()) @(@(1,0),@(2,0),@(3,0),@(0,128),0,($sets/8)); $run=Invoke-Kernel $null @([byte[]]::new(4096*$sets+256),$tight,$scales,[TightKernels]::Table()) @(@(1,0),@(2,0),@(3,0),@(0,128),0,($sets/8)) (Get-Code ([TightKernels]::Unpack('k',$false)) -Plain)
+    [int]$wrong=0; for([int]$i=0;$i -lt $plain.Data[0].Length;$i++){ if($plain.Data[0][$i] -ne $run.Data[0][$i]){ $wrong++ } }; Write-Worst "weights of 1.75 bits, $sets sets" $wrong 0 $run $sets 'set of 128 inputs by 32 outputs'
+    $run=Invoke-Kernel $null @([byte[]]::new(8192*$sets+256),$tight,$scales,[TightKernels]::Table()) @(@(1,0),@(2,0),@(3,0),@(0,128),0,($sets/8)) (Get-Code ([TightKernels]::Unpack('k',$true)) -Plain); $wrong=0
+    for([int]$i=0;$i -lt $run.Data[0].Length;$i++){ [int]$n=$i-128; [int]$want=0; if($n -ge 0 -and $n -lt 8192*$sets -and !($n -band 1024)){ $want=$plain.Data[0][128+1024*($n -shr 11)+($n -band 1023)] }; if($run.Data[0][$i] -ne $want){ $wrong++ } }; Write-Worst "weights of 1.75 bits for passes of 64 outputs, $sets sets" $wrong 0 $run $sets 'set of 128 inputs by 32 outputs' } }
 # --- FFT, sizes 128 to 4,096: 32 random signals, checked in two of them against a plain transform in double precision.
 function Get-Transform([double[]]$Re,[double[]]$Im,[int]$Sign){
     [int]$n=$Re.Length;[int]$bits=[Math]::Log2($n);$a=[double[]]::new($n);$b=[double[]]::new($n)

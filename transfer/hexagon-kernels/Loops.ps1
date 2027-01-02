@@ -8,7 +8,12 @@ class LoopWeave {
     [Collections.Generic.List[int]]$Steps=[Collections.Generic.List[int]]::new()
     [Collections.Generic.List[int[]]]$Starts=[Collections.Generic.List[int[]]]::new()
     [int]$Every;[int]$Copies;[int]$Long;static [int] $Earlier=1048576
-    hidden [int[]]$At;hidden [int[]]$Bump;hidden [int[]]$Room
+    hidden [int[]]$At;hidden [int[]]$Bump;hidden [int[]]$Room;hidden [bool]$Given
+    # The packet of every step, by somebody who knows better: a turn every $every packets. Then the rules are theirs to keep, and addresses go on by themselves.
+    [void] Fixed([int]$every_,[int[]]$at_){
+        [int]$low=$at_[0];for([int]$i=0;$i -lt $at_.Length;$i++){$low=[Math]::Min($low,$at_[$i])};$this.Every=$every_;$this.Given=$true;$this.Bump=[int[]]::new(0);$this.At=[int[]]::new($at_.Length);$this.Long=0
+        for([int]$i=0;$i -lt $at_.Length;$i++){$this.At[$i]=$at_[$i]-$low;$this.Long=[Math]::Max($this.Long,$this.At[$i]+1)}
+    }
     # An address register that goes $by bytes further every turn. Offsets in the turn's loads and stores are as if it stood still in it.
     [void] Stream([int]$register,[int]$by){$this.Streams.Add($register);$this.Steps.Add($by)}
     # Value $v as the turn before left it. For the first turn it comes from memory, r{$at} + $offset.
@@ -91,7 +96,7 @@ class LoopWeave {
     [void] Into([StepList]$k,[int]$times,[int]$of,[int[]]$free,[string]$label){
         [int]$n=$this.Turn.Steps.Count;[int]$sum=0;[int]$shifts=0;[int]$products=0;[int]$memory=0;[int]$pipes=0
         for([int]$i=0;$i -lt $n;$i++){[WeaveStep]$w=$this.Turn.Steps.get_Item($i);$sum++;$pipes+=$w.Pipes;if($w.Kind -eq [WeaveKind]::Shift){$shifts++}elseif($w.Kind -eq [WeaveKind]::Multiply){$products+=$w.Pipes}elseif($w.Kind -eq [WeaveKind]::Memory){$memory++}}
-        [int]$least=[Math]::Max([Math]::Max($shifts,$memory),[Math]::Max([LoopWeave]::Over($products,2),[LoopWeave]::Over($sum+$this.Streams.Count,4)));$least=[Math]::Max($least,[LoopWeave]::Over($pipes,4));[bool]$done=$false
+        [int]$least=[Math]::Max([Math]::Max($shifts,$memory),[Math]::Max([LoopWeave]::Over($products,2),[LoopWeave]::Over($sum+$this.Streams.Count,4)));$least=[Math]::Max($least,[LoopWeave]::Over($pipes,4));[bool]$done=$false;if($this.Given){$done=$this.Registers(1,$free);$least=0}
         for([int]$every_=$least;$every_ -lt 4*$least -and !$done;$every_++){if($this.Place($every_)){for([int]$c=1;$c -le $of -and $c -le 4 -and !$done;$c*=2){$done=$this.Registers($c,$free)}}}
         if(!$done){throw 'No order of the turns fits the registers.'}
         # what is under way when the loop begins: as many turns as overlap, less one, and so many more that the rest is a multiple of the copies
@@ -116,7 +121,7 @@ class LoopWeave {
             [int]$away=$t-$this.At[$i];if($away -lt 0 -or $away%$this.Every){continue};[int]$turn_=[int]($away/$this.Every);if($turn_ -lt $low -or $turn_ -ge $high){continue}
             [WeaveStep]$w=$this.Turn.Steps.get_Item($i);[hashtable]$one=$w.Step.Clone();[int]$copy=$turn_%$this.Copies;[int]$old=($turn_+$this.Copies-1)%$this.Copies;[string[]]$fields=[string[]]@('d','s','t','v')
             for([int]$j=0;$j -lt 4;$j++){[string]$field=$fields[$j];if(!$one.ContainsKey($field) -or ($field -ceq 's' -and $w.Kind -eq [WeaveKind]::Memory)){continue};[int]$v=[int]$one[$field];[int]$c=$copy;if($v -ge [LoopWeave]::Earlier){$v-=[LoopWeave]::Earlier;$c=$old};if($v -ge 100){$one[$field]=$this.Room[$size*$c+($v -band -2)]+($v -band 1)}}
-            if($w.Kind -eq [WeaveKind]::Memory){for([int]$s=0;$s -lt $this.Streams.Count;$s++){if($this.Streams.get_Item($s) -eq $this.Reads($w)){$one['Offset']=$this.Offset($w,$this.At[$i],$s,$this.Bump[$s])}};if($one.Op -ceq 'vload'){$loads.Insert(0,$one)}else{$loads.Add($one)}}
+            if($w.Kind -eq [WeaveKind]::Memory){for([int]$s=0;$s -lt $this.Streams.Count;$s++){if($this.Streams.get_Item($s) -eq $this.Reads($w)){$one['Offset']=$this.Offset($w,$this.At[$i],$s,$this.Bump[$s])}};if(([string]$one.Op).StartsWith('vload')){$loads.Insert(0,$one)}else{$loads.Add($one)}}
             elseif($w.Kind -eq [WeaveKind]::Multiply){$all.Insert(0,$one)}else{$all.Add($one)}
         }
         for([int]$s=0;$s -lt $this.Streams.Count;$s++){[int]$away=$t-$this.Bump[$s];if($away -lt 0 -or $away%$this.Every){continue};[int]$turn_=[int]($away/$this.Every);if($turn_ -ge $low){$all.Add(@{Op='addi';d=$this.Streams.get_Item($s);s=$this.Streams.get_Item($s);i=$this.Steps.get_Item($s)})}}
