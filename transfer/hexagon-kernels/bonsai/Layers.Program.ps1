@@ -16,13 +16,14 @@ class LayersCall {
     static [int] LeftAt([int]$kind) { if ($kind) { [hashtable]$m = [AttentionLine]::Map(); return [int]$m.X }; return [RecurrentLayer]::XAt(2) }
     # what stands behind x in a layer's input
     static [int] StateBytes([int]$kind) { if ($kind) { return 128 + 32768 }; return 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes }
-    static [int] OutputBytes([int]$kind, [bool]$emulate) { [int]$size = 0; if ($kind) { $size = [AttentionLayer]::Output($emulate) } else { $size = [RecurrentLayer]::Third(2, $emulate) + [LineCall]::Output(2) + ($emulate ? 65536 : 0) }; return ($size + 4095) -band -4096 }
+    # with the stand-ins' rooms: in QEMU, 131,072 bytes more for RowTiles' (RecurrentFixtures.ps1, Spread)
+    static [int] OutputBytes([int]$kind, [bool]$emulate) { [int]$size = 0; if ($kind) { $size = [AttentionLayer]::Output($emulate) } else { $size = [RecurrentLayer]::Third(2, $emulate) + [LineCall]::Output(2) + ($emulate ? 65536 + 131072 : 0) }; return ($size + 4095) -band -4096 }
 }
 class LayersProgram : JoinedProgram {
-    [bool]$Deep; [bool]$Turned; [long]$VtcmBytes; [long]$Used
+    [bool]$Deep; [bool]$Turned; [long]$VtcmBytes; [long]$Used; [long]$RecurrentBytes
     LayersProgram([long]$VtcmBytes, [bool]$Emulate, [bool]$Deep, [bool]$Turned) : base($Emulate) { $this.VtcmBytes = $VtcmBytes; $this.Deep = $Deep; $this.Turned = $Turned; $this.Words = @{ Started = 256; Tail = 260; Head = 264; Descriptors = 2048 } }
     [void] Build() {
-        [RecurrentLayerProgram]$r = [RecurrentLayerProgram]::new(2, $true, $this.Deep, $this.VtcmBytes, $this.Emulate, $false); $r.Pause = $this.Pause; $r.Build(); $this.Take($r, 'r_')
+        [RecurrentLayerProgram]$r = [RecurrentLayerProgram]::new(2, $true, $this.Deep, $this.VtcmBytes, $this.Emulate, $false); $r.Pause = $this.Pause; $r.Turned = $this.Turned; $r.Build(); $this.RecurrentBytes = $r.OutputBytes(); $this.Take($r, 'r_')
         [AttentionLayerProgram]$a = [AttentionLayerProgram]::new($this.VtcmBytes, $this.Emulate, $this.Deep, $this.Pause, $this.Turned); $a.Build(); $this.Take($a, 'a_'); $this.Used = [Math]::Max($r.Used, $a.Used)
         if ($r.OutputBytes() -gt [LayersCall]::OutputBytes(0, $this.Emulate)) { throw "A recurrent layer writes $($r.OutputBytes()) bytes, and $([LayersCall]::OutputBytes(0, $this.Emulate)) are kept for it." }
         # r22 this call's record, r26 its input, r27 what it is given, r24 the layer's entry, r25 how many layers, r17 how many are done
