@@ -26,11 +26,44 @@ try {
     $m = [Safetensors]::Open($file)
     Assert (($m.Tensors -join '; ') -ceq "w F32[1,2]; none F32[0,3]; h F16[4]; n$([char] 0xE9) F4[3,2]" -and $m.Faults.Count -eq 0) 'the tensors of a safetensors file, in its order'
     Assert ($m.Entry('format').Text() -ceq 'pt' -and $m.Entry('note').Text() -ceq "a `"b`"`n$([char] 0x732B) $([char]::ConvertFromUtf32(0x1F600))") 'its metadata, with every kind of escape'
-    Assert (($m.Find('w').Floats(0, 2) -join ' ') -ceq '1.5 -2' -and ($m.Find('h').Floats(1, 3) -join ' ') -ceq '-2 Infinity 5.960464E-08' -and $m.Find('none').Count() -eq 0 -and $null -eq $m.Find('W')) 'its numbers'
+    [float[]]$halves = $m.Find('h').Floats(1, 3)
+    Assert ($m.Find('w').Floats(0, 2)[0] -eq [float]1.5 -and $m.Find('w').Floats(0, 2)[1] -eq [float]-2 -and $halves[0] -eq [float]-2 -and [float]::IsPositiveInfinity($halves[1]) -and $halves[2] -eq [float]5.960464477539063e-8 -and $m.Find('none').Count() -eq 0 -and $null -eq $m.Find('W')) 'its numbers'
     Assert ((Test-Same $m.Find("n$([char] 0xE9)").Bytes(1, 2) (2, 3)) -and (Get-Refusal { $m.Find("n$([char] 0xE9)").Floats(0, 1) }).StartsWith('NotSupportedException') -and (Get-Refusal { $m.Find('w').Bytes(5, 4) }).StartsWith('ArgumentOutOfRangeException')) 'bytes of a type that is not unpacked, and nothing past the end'
     $all = [IO.File]::ReadAllBytes($file); $contract = $m.Contract(); $member = $contract.Members[2]
     Assert ($contract.Members.Length -eq 6 -and $contract.Members[0].Static -and $member.Name -ceq 'w' -and !$member.Static -and [Text.Encoding]::UTF8.GetString($all, $member.SourceOffset, 3) -ceq '"w"' -and (Test-Same $member.SourceSha256 ([Security.Cryptography.SHA256]::HashData($all)))) 'it is a contract, and each member says from which byte of which file it is'
     $m.Close()
+    # Streaming writer: arbitrary names and metadata, scalar/empty shapes and a payload spanning the copy boundary.
+    function New-Range([string] $name, [string] $dtype, [long[]] $shape, [byte[]] $bytes) {
+        $tensor = [Tensor]::Create($null, $name, [TensorElement]::Of($dtype), $shape, 0)
+        $tensor.Source = [ByteSource]::Over($bytes); $tensor.Start = 0; $tensor.Length = $bytes.LongLength
+        return $tensor
+    }
+    [byte[]]$large = [byte[]]::new(1048593); [Random]::new(42).NextBytes($large)
+    [Tensor]$w = New-Range "w`"\$([char]0x732B)$([char]::ConvertFromUtf32(0x1F600))`n" 'U8' @($large.Length) $large
+    [Tensor]$scalar = New-Range 'scalar' 'F32' @() ([BitConverter]::GetBytes([float]1.5))
+    [Tensor]$empty = New-Range 'empty' 'F16' @(0, 3) ([byte[]]::new(0))
+    [ModelEntry[]]$meta = @([ModelEntry]::Say('format', 'pt', 0), [ModelEntry]::Say('note', "`"\`n$([char]0x732B)", 0))
+    $output = [IO.MemoryStream]::new()
+    try {
+        [Safetensors]::Write($output, [Tensor[]]@($w, $scalar, $empty), $meta)
+        Assert ($output.CanWrite -and $output.Length -gt $large.Length) 'stream stays open after writing'
+        $read = [Safetensors]::Read([ByteSource]::Over($output.ToArray()))
+        Assert ($read.Faults.Count -eq 0 -and $read.Tensors.Count -eq 3 -and $read.Entry('note').Text() -ceq $meta[1].Text()) 'writer round-trips metadata and escaped names'
+        Assert ((Test-Same $read.Find($w.Name).Bytes(0, $large.Length) $large) -and $read.Find('scalar').Floats(0, 1)[0] -eq 1.5 -and $read.Find('empty').Count() -eq 0) 'writer preserves all bytes across chunks, scalars and empty tensors'
+        $read.Close()
+    } finally { $output.Dispose() }
+    $output = [IO.MemoryStream]::new()
+    try {
+        Assert ((Get-Refusal { [Safetensors]::Write($output, [Tensor[]]@($w, $w)) }).StartsWith('ArgumentException') -and $output.Length -eq 0) 'duplicate names refused before writing'
+        $bad = New-Range 'wrong' 'F32' @(2) ([byte[]]::new(4))
+        Assert ((Get-Refusal { [Safetensors]::Write($output, [Tensor[]]@($bad)) }).StartsWith('ArgumentException') -and $output.Length -eq 0) 'wrong tensor length refused before writing'
+        $reserved = New-Range '__metadata__' 'U8' @(1) ([byte[]]@(1))
+        Assert ((Get-Refusal { [Safetensors]::Write($output, [Tensor[]]@($reserved)) }).StartsWith('ArgumentException') -and $output.Length -eq 0) 'reserved name refused before writing'
+        $partial = New-Range 'partial' 'U4' @(1) ([byte[]]@(0))
+        Assert ((Get-Refusal { [Safetensors]::Write($output, [Tensor[]]@($partial)) }).StartsWith('ArgumentException') -and $output.Length -eq 0) 'partial sub-byte tensor refused before writing'
+        $badName = New-Range ([string][char]0xD800) 'U8' @(1) ([byte[]]@(1))
+        Assert ((Get-Refusal { [Safetensors]::Write($output, [Tensor[]]@($badName)) }).StartsWith('EncoderFallbackException') -and $output.Length -eq 0) 'unpaired surrogate refused before writing'
+    } finally { $output.Dispose() }
     function Get-One([string] $dtype, [string] $shape, [string] $offsets, [int] $size, [string] $more = '') { Get-Safe "{`"a`":{`"dtype`":`"$dtype`",`"shape`":$shape,`"data_offsets`":$offsets$more}}" ([byte[]]::new($size)) }
     $m = Read-Over ([Safetensors]) (Get-One 'F9' '[2]' '[0,5]' 5 ',"why":[1,{"x":null}]')
     Assert ($m.Faults.Count -eq 2 -and $m.Tensors[0].Element.Name -ceq 'F9' -and $m.Tensors[0].Type.Element.Kind -eq [ScriptTypeReferenceKind]::Unresolved -and $m.Tensors[0].Bytes(0, 5).Length -eq 5) 'a type and a word from a later time are named and kept'

@@ -1,6 +1,6 @@
 # DirectML graphs from PowerShell
 
-Describe a graph of DirectML operators, let DirectML compile it, and run it on a graphics card. It needs Windows and nothing installed: no Python, no ONNX Runtime, no C#. It knows no model.
+Describe a graph of DirectML operators, let DirectML compile it, and run it on a graphics card. It needs Windows and nothing installed: no Python, no ONNX Runtime, no C#. It knows no model. Without Windows, [the SPIR-V kernels](../spirv-kernels/README.md) run the same graph.
 
 The runtime under it is the owner's own, out of StableDiffusion.ps1 and Demucs.ps1. Both keep their copies, because each has to work as one file.
 
@@ -49,6 +49,7 @@ Two things are done for you, both explained in [the map](../directml-map/README.
 ```powershell
 pwsh -NoProfile -File transfer/directml-graph/Test-DirectML.ps1              # on your card
 pwsh -NoProfile -File transfer/directml-graph/Test-DirectML.ps1 -Software    # on Microsoft's software renderer
+pwsh -NoProfile -File transfer/directml-graph/Test-DirectML.ps1 -Vulkan      # the same graphs by our own shaders, on any system with Vulkan
 ```
 
 On December 25, 2026 the descriptions passed on Ubuntu 24.04: all 694 different calls of the two kept graphs come out as the scripts recorded them. The answers run on every pull request that touches these folders, on Windows Server 2025 with the software renderer; the numbers are on that run's page.

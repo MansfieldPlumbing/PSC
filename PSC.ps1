@@ -17389,6 +17389,67 @@ class JsonCursor {
 # Safetensors: the length of a header in eight bytes, the header in JSON, and then the numbers with nothing between them
 # and nothing left over. Whatever breaks that is refused, so no byte of a file goes unexplained.
 class Safetensors {
+    # Write a file from named tensor byte ranges. Sources and destination remain owned by the caller.
+    static [void] Write([IO.Stream]$Into,[Tensor[]]$Tensors){[Safetensors]::Write($Into,$Tensors,[ModelEntry[]]::new(0))}
+    static [void] Write([IO.Stream]$Into,[Tensor[]]$Tensors,[ModelEntry[]]$Metadata){
+        if($null -eq $Into -or !$Into.CanWrite -or $null -eq $Tensors -or $null -eq $Metadata){throw [ArgumentException]::new('A writable stream, tensors and metadata are required')}
+        [Collections.Generic.HashSet[string]]$names=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        [Text.StringBuilder]$head=[Text.StringBuilder]::new();$null=$head.Append('{')
+        [bool]$comma=$false
+        if($Metadata.Length -gt 0){
+            $null=$head.Append('"__metadata__":{');[Collections.Generic.HashSet[string]]$keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            for([int]$i=0;$i -lt $Metadata.Length;$i++){
+                [ModelEntry]$entry=$Metadata[$i]
+                if($null -eq $entry -or $null -eq $entry.Name -or !$keys.Add($entry.Name)){throw [ArgumentException]::new('A metadata name is missing or repeated')}
+                if($i -gt 0){$null=$head.Append(',')}
+                [Safetensors]::Quote($head,$entry.Name);$null=$head.Append(':');[Safetensors]::Quote($head,$entry.Text())
+            }
+            $null=$head.Append('}');$comma=$true
+        }
+        [long]$at=0
+        for([int]$i=0;$i -lt $Tensors.Length;$i++){
+            [Tensor]$t=$Tensors[$i]
+            if($null -eq $t -or $null -eq $t.Name -or $t.Name -ceq '__metadata__' -or !$names.Add($t.Name)){throw [ArgumentException]::new('A tensor name is missing, reserved or repeated')}
+            if($null -eq $t.Element -or $null -eq $t.Dimensions -or $null -eq $t.Source){throw [ArgumentException]::new('A tensor needs an element, shape and source')}
+            [TensorElement]$element=[TensorElement]::Of($t.Element.Name)
+            if($element.Block -ne 1 -or $element.Bits -le 0 -or $element.Bits -ne $t.Element.Bits -or $element.Block -ne $t.Element.Block){throw [NotSupportedException]::new('A safetensors element must have a known fixed size: '+$t.Element.Name)}
+            [long]$count=$t.Count()
+            if($count -gt [Math]::DivRem([long]::MaxValue,[long]$element.Bits).Item1 -or (($count -band 7)*$element.Bits -band 7) -ne 0){throw [ArgumentException]::new('A tensor size overflows or ends inside a byte: '+$t.Name)}
+            [long]$size=($count*$element.Bits) -shr 3
+            if($t.Length -ne $size -or $t.Start -lt 0 -or $t.Start -gt $t.Source.Length-$size -or $at -gt [long]::MaxValue-$size){throw [ArgumentException]::new('A tensor byte range has the wrong size: '+$t.Name)}
+            if($comma){$null=$head.Append(',')};$comma=$true
+            [Safetensors]::Quote($head,$t.Name);$null=$head.Append(':{"dtype":');[Safetensors]::Quote($head,$element.Name)
+            $null=$head.Append(',"shape":[')
+            for([int]$j=0;$j -lt $t.Dimensions.Length;$j++){if($j -gt 0){$null=$head.Append(',')};$null=$head.Append([ByteSource]::Figure($t.Dimensions[$j]))}
+            $null=$head.Append('],"data_offsets":[').Append([ByteSource]::Figure($at)).Append(',').Append([ByteSource]::Figure($at+$size)).Append(']}');$at+=$size
+            if($head.Length -gt 99999990){throw [ArgumentException]::new('The safetensors header is too large')}
+        }
+        $null=$head.Append('}')
+        while(($head.Length -band 7) -ne 0){$null=$head.Append(' ')}
+        if($head.Length -gt 100000000){throw [ArgumentException]::new('The safetensors header is too large')}
+        [byte[]]$header=[Text.Encoding]::UTF8.GetBytes($head.ToString());[byte[]]$prefix=[byte[]]::new(8)
+        for([int]$i=0;$i -lt 8;$i++){$prefix[$i]=[byte](([long]$header.Length -shr (8*$i)) -band 255)}
+        $Into.Write($prefix,0,8);$Into.Write($header,0,$header.Length)
+        for([int]$i=0;$i -lt $Tensors.Length;$i++){
+            [Tensor]$t=$Tensors[$i];[long]$copied=0
+            while($copied -lt $t.Length){
+                [int]$n=[int][Math]::Min(1048576L,$t.Length-$copied);[byte[]]$part=$t.Bytes($copied,$n)
+                $Into.Write($part,0,$part.Length);$copied+=$n
+            }
+        }
+    }
+    # JSON strings use ASCII escapes so header padding is measured in bytes, including for Unicode names.
+    hidden static [void] Quote([Text.StringBuilder]$Into,[string]$Value){
+        if($null -eq $Value){throw [ArgumentException]::new('A JSON string is missing')}
+        [Text.UTF8Encoding]$utf=[Text.UTF8Encoding]::new($false,$true);$null=$utf.GetByteCount($Value)
+        $null=$Into.Append('"')
+        for([int]$i=0;$i -lt $Value.Length;$i++){
+            [int]$c=[int]$Value[$i]
+            if($c -ge 32 -and $c -le 126 -and $c -ne 34 -and $c -ne 92){$null=$Into.Append([char]$c)}
+            else{$null=$Into.Append('\u').Append($c.ToString('x4',[Globalization.CultureInfo]::InvariantCulture))}
+        }
+        $null=$Into.Append('"')
+    }
     static [TensorModel] Open([string]$Path){
         [ByteSource]$file=[ByteSource]::Open($Path)
         try{return [Safetensors]::Read($file)}catch{[ByteSource]::Close($file);throw}
@@ -19405,6 +19466,7 @@ class HexagonCatalog {
         $i=[HexagonCatalog]::Add($c,'vasl-wv 00011111101tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vasl(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Shift,15,32)
         $i=[HexagonCatalog]::Add($c,'vmin-h 00011111000tttttPP0sssss011ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmin(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
         $i=[HexagonCatalog]::Add($c,'vmax-h 00011111000tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.h = vmax(v{s}.h,v{t}.h)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
+        $i=[HexagonCatalog]::Add($c,'vmax-b 00011111001tttttPP0sssss101ddddd',[HexagonRule]::Plain,4,'v{d}.b = vmax(v{s}.b,v{t}.b)','LLVM 18.1.3 +hvxv73');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
         $i=[HexagonCatalog]::Add($c,'vmin-w 00011111000tttttPP0sssss100ddddd',[HexagonRule]::Plain,4,'v{d}.w = vmin(v{s}.w,v{t}.w)','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vor 00011100001tttttPP0sssss110ddddd',[HexagonRule]::Plain,4,'v{d} = vor(v{s},v{t})','SDK 6.4.0.2');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,1)
         $i=[HexagonCatalog]::Add($c,'vsub-w 00011100010tttttPP0sssss111ddddd',[HexagonRule]::Plain,4,'v{d}.w = vsub(v{s}.w,v{t}.w)','HVX PRM pp.227-230');[HexagonCatalog]::Issue($i,[HexagonIssue]::Vector,15,8)
@@ -88834,14 +88896,47 @@ class PscCoffImageImport {
 }
 
 # What Write-CoffImage wrote.
+class PscCoffImageSymbol {
+    [string] $Name
+    [long] $Rva
+    [long] $EndRva
+    [bool] $HasUnwindRange
+}
+
+class PscCoffCodeLocation {
+    [PscCoffImageSymbol] $Symbol
+    [long] $Offset
+}
+
 class PscCoffImage {
     [string] $Path
     [long] $Size
     [PscCoffImageSection[]] $Sections
     [PscCoffImageImport[]] $Imports
+    [string] $Sha256
+    [PscCoffImageSymbol[]] $CodeSymbols
     [int] $Kept
     [int] $Discarded
     [int] $BaseRelocations
+    [PscCoffCodeLocation] ResolveCode([string]$imagePath,[long]$rva){
+        [IO.FileStream]$stream=[IO.File]::OpenRead($imagePath)
+        [string]$digest=''
+        try{$digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}finally{$stream.Dispose()}
+        if([string]::IsNullOrEmpty($this.Sha256) -or $digest -cne $this.Sha256){throw 'Image identity differs from the link receipt'}
+        return $this.ResolveCode($rva)
+    }
+    [PscCoffCodeLocation] ResolveCode([long]$rva){
+        if($rva -lt 0){throw [ArgumentOutOfRangeException]::new('rva')}
+        [PscCoffImageSymbol]$best=$null
+        foreach($symbol in $this.CodeSymbols){
+            if($rva -ge $symbol.Rva -and $rva -lt $symbol.EndRva -and ($null -eq $best -or $symbol.Rva -gt $best.Rva -or ($symbol.Rva -eq $best.Rva -and [string]::CompareOrdinal($symbol.Name,$best.Name) -lt 0))){$best=$symbol}
+        }
+        if($null -eq $best){return $null}
+        $location=[PscCoffCodeLocation]::new()
+        $location.Symbol=$best
+        $location.Offset=$rva-$best.Rva
+        return $location
+    }
 }
 
 function Read-CoffName([byte[]] $Bytes, [int] $Offset, [int] $Length) {
@@ -89695,8 +89790,35 @@ function Write-CoffImage {
             foreach ($s in $outputs) { if ($s.RawSize) { $w.Write($s.Data); $w.Write([byte[]]::new($s.RawSize - $s.Data.Length)) } }
             $w.Flush()
             $bytes = $stream.ToArray()
+            # Keep the linker's actual function ranges. A typed leaf without an
+            # unwind entry resolves only at its exact entry address.
+            $unwindEnds=[Collections.Generic.Dictionary[long,long]]::new()
+            if($outputIndex.ContainsKey('.pdata')){
+                $runtimeTable=$outputs[$outputIndex['.pdata']].Data
+                for([int]$at=0;$at+12 -le $runtimeTable.Length;$at+=12){
+                    [long]$begin=[BitConverter]::ToUInt32($runtimeTable,$at)
+                    [long]$end=[BitConverter]::ToUInt32($runtimeTable,$at+4)
+                    if($end -gt $begin){$unwindEnds[$begin]=$end}
+                }
+            }
+            $codeSymbols=[Collections.Generic.List[PscCoffImageSymbol]]::new()
+            foreach($name in $Resolution.DefinedSymbol.Keys){
+                $owner=$Resolution.Defined[$name]; $definition=$Resolution.DefinedSymbol[$name]
+                if($owner -isnot [PscCoffObject] -or $definition.Section -le 0){continue}
+                $part=$contributions[$owner.Id][$definition.Section]
+                if($null -eq $part -or !$part.Live -or !$part.Code -or [long]$definition.Value -ge $part.Size){continue}
+                [long]$begin=$part.Rva+[long]$definition.Value
+                [long]$end=$begin+1
+                $hasUnwind=$unwindEnds.ContainsKey($begin)
+                if($hasUnwind){
+                    $end=$unwindEnds[$begin]
+                    if($end -gt $part.Rva+$part.Size){continue}
+                }elseif(($definition.Type -band 0x30) -ne 0x20){continue}
+                $codeSymbols.Add([PscCoffImageSymbol]@{Name=$name;Rva=$begin;EndRva=$end;HasUnwindRange=$hasUnwind})
+            }
             $receipt = [PscCoffImage]@{
                 Path = $Path; Size = $stream.Length; Sections = @(foreach($section in $outputs){ [PscCoffImageSection]@{ Name = $section.Name; Rva = $section.Rva; VirtualSize = $section.VirtualSize; RawSize = $section.RawSize } })
+                Sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)); CodeSymbols = $codeSymbols.ToArray()
                 Imports = @(foreach($import in $usedImports.Values){ [PscCoffImageImport]@{ Dll = $import.Dll; Name = $import.ImportName; ByOrdinal = $import.ByOrdinal; Hint = $import.OrdinalOrHint } })
                 Kept = $live.Count; Discarded = ($all.Count - $live.Count); BaseRelocations = $sorted.Count
             }
