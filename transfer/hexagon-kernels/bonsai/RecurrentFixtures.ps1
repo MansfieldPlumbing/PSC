@@ -52,15 +52,15 @@ class RecurrentFixture {
 
 # A recurrent fixture's call in QEMU
 class RecurrentCheck {
-    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Laps; [string]$Values; [byte[]]$Turn
+    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Held; [bool]$InPlace; [long]$XFrom; [bool]$Laps; [string]$Values; [byte[]]$Turn
     [string]$Part; [int]$Groups; [int]$Number; [int]$First; [long]$Output; [byte[]]$In; [byte[]]$Given; [byte[]]$All; [Collections.Generic.List[string]]$Said
     # $weights only for the signs that out_proj's inputs have; $values is the reference's folder
     RecurrentCheck([string]$weights, [string]$Values) { [TensorModel]$file = [Safetensors]::Open($weights); $this.Turn = $file.Find('signs.6144').Bytes(0, 6144); $file.Close(); $this.Values = $Values; $this.Said = [Collections.Generic.List[string]]::new() }
     [int] Word([int]$at) { return [BitConverter]::ToInt32($this.All, $at) }
     [StepProgram] Program() {
         if ($this.Part -ceq 'out') { [OutLineProgram]$a = [OutLineProgram]::new($this.Groups, 4, 8, 4, 8388608, 0, $true, $this.Stall, $this.Late); $a.Build(); $this.Output = $a.OutputBytes(); return $a }
-        if ($this.Part -ceq 'half' -or $this.Part -ceq 'layer') { [RecurrentLayerProgram]$b = [RecurrentLayerProgram]::new($this.Groups, ($this.Part -ceq 'layer'), $this.Deep, 8388608, $true, $this.Stepped); $b.Laps = $this.Laps; $b.Turned = $this.Turned; $b.Build(); $this.Output = $b.OutputBytes(); return $b }
-        [RecurLineProgram]$c = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, 8388608, ($this.Part -ceq 'recur'), $true, $this.Stall, $this.Late, $this.Stepped); $c.Laps = $this.Laps; $c.Build(); $this.Output = $c.OutputBytes(); return $c
+        if ($this.Part -ceq 'half' -or $this.Part -ceq 'layer') { [RecurrentLayerProgram]$b = [RecurrentLayerProgram]::new($this.Groups, ($this.Part -ceq 'layer'), $this.Deep, 8388608, $true, $this.Stepped); $b.Laps = $this.Laps; $b.Turned = $this.Turned; $b.Held = $this.Held; $b.InPlace = $this.InPlace; $b.Build(); $this.XFrom = $b.XFrom; $this.Output = $b.OutputBytes(); return $b }
+        [RecurLineProgram]$c = [RecurLineProgram]::new($this.Groups, 32, 8, 4, 4, 8388608, ($this.Part -ceq 'recur'), $true, $this.Stall, $this.Late, $this.Stepped); $c.Laps = $this.Laps; $c.Held = $this.Held; $c.InPlace = $this.InPlace; $c.Build(); $this.XFrom = [long]$c.Fast.X; $this.Output = $c.OutputBytes(); return $c
     }
     # $before is an earlier call's output, whose tables and kept rows this call goes on from, with the reference's other block; or empty
     [void] Call([string]$folder, [byte[]]$before) {
@@ -76,7 +76,12 @@ class RecurrentCheck {
             [string]$mode = [string]$part_.Mode; [string]$name = [string]$part_.Name; [hashtable[]]$own = [hashtable[]]$part_.Steps
             if ($name.EndsWith('row_tiles')) { [hashtable[]]$apart = $this.Spread($own); $part_.Steps = $apart } elseif ($mode -ceq 'Lanes') { [hashtable[]]$lower = [FloatStand]::Lower($own); $part_.Steps = $lower; $part_.Mode = 'Group' }
         }
-        [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); $this.All = $runner.Run($program, $this.In, $this.Given, $output_, $kept, $this.Given.Length); [int]$done = $this.Word(44); [int]$right = 1; if ($this.Stall) { $right = 2 }
+        [ProgramRunner]$runner = [ProgramRunner]::new($folder, $this.Qemu, $this.Seconds, $this.Noise); [byte[]]$in_ = $this.In; [byte[]]$given_ = $this.Given; [int]$state = [int]$this.Given.Length
+        # x stands in fast memory and the input has noise in its place
+        if ($this.Held) { $in_ = [byte[]]$this.In.Clone(); $runner.Standing = [byte[]]::new($words); [Array]::Copy($this.In, $runner.Standing, $words); $runner.StandingAt = [int]$this.XFrom; [byte[]]$noise_ = [byte[]]::new($words); [ProgramRunner]::Fill($noise_, 7); $noise_.CopyTo($in_, 0) }
+        # the state stands behind what was given and comes back from there; the output gets it where the other form writes it, for what follows here
+        [int]$long = 128 + [TablesCall]::KeptBytes + [RecurCall]::TableBytes; if ($this.InPlace) { $state = ($state + 4095) -band -4096; $given_ = [byte[]]::new($state + $long); $this.Given.CopyTo($given_, 0); [Array]::Copy($in_, $words, $given_, $state, $long); if (!$this.Held) { $in_ = [byte[]]$this.In.Clone() }; [byte[]]$gone = [byte[]]::new($long - 20); [ProgramRunner]::Fill($gone, 9); $gone.CopyTo($in_, $words + 20); [ProgramRunner]::Word($in_, $words + 20, $state -shr 12) }
+        $this.All = $runner.Run($program, $in_, $given_, $output_, $kept, $state); if ($this.InPlace) { [Array]::Copy($this.All, $kept + 16, $this.All, 184, 4); [Array]::Copy($this.All, $kept + 128, $this.All, 8192, [TablesCall]::KeptBytes); [Array]::Copy($this.All, $kept + 128 + [TablesCall]::KeptBytes, $this.All, [TablesCall]::Output() + [RecurCall]::TableBytes * $this.Groups, [RecurCall]::TableBytes) }; [int]$done = $this.Word(44); [int]$right = 1; if ($this.Stall) { $right = 2 }
         if ($done -ne $right) { throw "${library}: done says $done and not $right, wait $($this.Word(176)), stage $($this.Word(48))." }; $this.Said.Add("$library, layer $($this.Number): $([int]$runner.Took) s in QEMU, $($runner.CodeBytes) bytes of program"); if ($this.Stall) { $this.Said.Add("the copies stopped, wait $($this.Word(176)) gave up, and all threads left") }
     }
     # RowTiles' loop stands in packets, in which float steps can't be taken apart. ../RowTiles.Trial.ps1 puts its steps one after the other and needs a room of 2,048 bytes for that: here one for each thread, behind the first thread's stack.
