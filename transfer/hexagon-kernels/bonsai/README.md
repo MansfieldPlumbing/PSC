@@ -5,6 +5,8 @@ Typed programs for a phone's Hexagon V73: one call of a library does a whole hal
 - **[AttentionCall.Program.ps1](AttentionCall.Program.ps1)**: any of the 16 full attention layers, 64 rows, with the keys and values that were kept (`AttentionCall`, `AttentionCallProgram`).
 - **[AttentionLine.Program.ps1](AttentionLine.Program.ps1)**: the attention half of the same 16 layers as one line of work, 128 rows (`AttentionLine`, `AttentionLineProgram`).
 - **[FeedLine.Program.ps1](FeedLine.Program.ps1)**: the feed-forward half of any of the 64 layers as one line of work, 64 or 128 rows, with 32 or 64 outputs a pass (`LineCall`, `FeedLineProgram`; sizes in [FeedCall.ps1](FeedCall.ps1)).
+- **[EndCall.Program.ps1](EndCall.Program.ps1)**: what comes behind the last layer, for one to four rows: the final norm, the table of 248,320 words, a penalty on words written before, and the 20 likeliest (`EndCall`, `EndCallProgram`). Its files and its check are [Ends.Fixtures.ps1](Ends.Fixtures.ps1)'s. Not run on a phone yet.
+- **[FeedSlices.Program.ps1](FeedSlices.Program.ps1)**: the same half for 256 rows. x stays in main memory as 80 strips of 64 columns, and only eight of them are in fast memory at a time (`FeedSlices`, `FeedSlicesProgram`).
 - **[RecurLine.Program.ps1](RecurLine.Program.ps1)**: the 48 recurrent layers up to out_proj: the matrices before the recurrence, and the recurrence itself (`TablesCall`, `RecurCall`, `RecurLineProgram`).
 - **[OutLine.Program.ps1](OutLine.Program.ps1)**: out_proj behind it (`OutCall`, `OutLineProgram`).
 - **[RecurrentLayer.Program.ps1](RecurrentLayer.Program.ps1)**: those two in one call, or a whole recurrent layer with the feed-forward half behind them, 64 or 128 rows (`RecurrentLayer`, `RecurrentLayerProgram`, on [JoinedProgram.ps1](../JoinedProgram.ps1)). What one part leaves for the next stays in fast memory: the heads' numbers as half floats, and `x1`.
@@ -38,6 +40,8 @@ $library = [ProgramLibrary]::Make($program, 'deeplinetwo', 2 * [LineCall]::XByte
 Those libraries had been built from scripts and repaired by hand. PSC.ps1 F3088FA0 and the compiled sources here give the same four files, byte for byte, in 0.3 s each.
 
 **Not run on a phone:** the attention half as a line; compiled, it gives 64CF90BA, the repaired file again. Nor the attention program as today's PSC.ps1 packs it. Its packing from January 1 is exact there on layer 3 (5.9 ms), and the compiled source gives that file too when PSC.ps1 A41FF567 packs it. Other layers have only run in the simulator. The committed digests, and the short scripts that make fixtures and run the checks, are in PowerML, `experiments/bonsai-attention` and `experiments/bonsai-feed`.
+
+**256 rows,** the same day and phone: `slicesfour` 3186417F, exact in 11 of 11 calls, 5.919 ms with 6 tiles kept ahead, 3.63 µs a bite. That is 1.81 µs for 128 tokens, 18 % less a token than `deeplinetwo`. The matrix unit works 4.1 of the 5.9 ms, and the vector threads set the pace. In the simulator it is 0.07 to 0.11 % off exact for layers 0 and 3, as the lines for 64 and 128 rows are, and 0.27 to 0.35 % for layers 42 and 63, with copies that come at once or late.
 
 **In the simulator, January 2, 2027**, compiled: ten fixtures are the scripts' byte for byte, and every digest committed for layers 3 and 63 of the feed-forward line, and for layer 3 of the attention programs in eight calls, comes out again. The attention line is 0.10 to 0.15 % off exact with 0 to 1,920 positions before.
 
