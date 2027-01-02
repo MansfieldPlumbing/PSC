@@ -8,7 +8,7 @@ class ProgramRunner {
     static [void] Word([byte[]]$m, [int]$at, [long]$value) { for ([int]$i = 0; $i -lt 4; $i++) { $m[$at + $i] = [byte](($value -shr (8 * $i)) -band 255) } }
     # r18 fast memory, r20 the input, r21 what was given, from a page in, r23 the output of $outBytes. Gives the first $kept bytes of the output, and behind them what was given from $backAt on.
     [byte[]] Run([StepProgram]$program, [byte[]]$in, [byte[]]$given, [int]$outBytes, [int]$kept, [int]$backAt) {
-        [long]$codeAt = 0x100000; [long]$fast = 0x10000000; [long]$inAt = 0x20000000; [long]$givenAt = 0x30000000; [long]$outAt = 0x40000000; [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [StepList]$s = [StepList]::new('start')
+        [long]$codeAt = 0x100000; [long]$fast = 0x10000000; [long]$inAt = 0x20000000; [long]$givenAt = 0x30000000; [long]$outAt = 0x40000000; if ($given.Length -gt 0x0FF00000) { $outAt = 0x80000000L }; [HexagonCatalog]$catalog = [HexagonCatalog]::V73(); [StepList]$s = [StepList]::new('start')
         $s.Imm(29, $outAt + $outBytes + 65536); $s.Imm(18, $fast); $s.Imm(20, $inAt); $s.Imm(21, $givenAt); $s.Imm(23, $outAt); $s.Steps.Add(@{ Op = 'call-direct'; Label = 'connected_job' })
         for ([int]$n = 0; $n -lt 2; $n++) { [long]$at = $outAt; [long]$many = $kept; if ($n) { $at = $givenAt + 4096 + $backAt; $many = $given.Length - $backAt }; $s.Imm(6, 64); $s.Imm(0, 1); $s.Imm(1, $at); $s.Imm(2, $many); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }) }
         $s.Imm(6, 94); $s.Imm(0, 0); $s.Steps.Add(@{ Op = 'trap0'; i = 1 }); $s.Steps.AddRange($program.K.Steps)
