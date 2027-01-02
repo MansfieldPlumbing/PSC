@@ -12,10 +12,12 @@ class OutCall {
     static [int] $TileBytes = 98304; static [int] $Tables = 1536; static [int] $SumBytes = 24576
     static [int] Given() { return [OutCall]::Stream + [OutCall]::Jobs * [OutCall]::JobBytes }
     # Fast memory for $groups of 64 rows; $places for batches of sums, $bytes for jobs as bytes and $ring for two jobs of 2 bits each, all powers of two
-    static [hashtable] Map([int] $groups, [int] $places, [int] $bytes, [int] $ring) {
+    static [hashtable] Map([int] $groups, [int] $places, [int] $bytes, [int] $ring) { return [OutCall]::MapSplit($groups, $places, $bytes, $ring, 6) }
+    # The same with only the first $before times 1,024 of the heads' numbers below x and the others behind it, $Gap bytes further than they would be
+    static [hashtable] MapSplit([int] $groups, [int] $places, [int] $bytes, [int] $ring, [int] $before) {
         [hashtable] $m = @{ Ring = 0; RingBytes = 2 * [OutCall]::JobBytes; PlaceBytes = [OutCall]::SumBytes * $groups; WorkBytes = 40960 }; [int] $at = $ring * [int]$m.RingBytes
         $m.Bytes = $at; $at += $bytes * [OutCall]::TileBytes; $m.Planes = $at; $at += $places * [int]$m.PlaceBytes; $m.Inner = $at; $at += $groups * [OutCall]::CodeBytes; $m.Small = $at; $at += [OutCall]::SmallBytes; $m.Tables = $at; $at += $bytes * [OutCall]::Tables
-        $m.Rests = $at; $at += 16384; $m.Into = $at; $at += 8192 * $groups; $m.E = $at; $at += $groups * [OutCall]::EBytes; $m.X = $at; $at += $groups * [OutCall]::XBytes; $m.Work = $at; $at += 4 * [int]$m.WorkBytes; $m.End = $at; return $m
+        $m.Rests = $at; $at += 16384; $m.Into = $at; $at += 8192 * $groups; $m.E = $at; $m.Near = $before * $groups * 262144; $at += [int]$m.Near; $m.X = $at; $at += $groups * [OutCall]::XBytes; $m.Far = $at; $m.Gap = $groups * [OutCall]::XBytes; $at += $groups * [OutCall]::EBytes - [int]$m.Near; $m.Work = $at; $at += 4 * [int]$m.WorkBytes; $m.End = $at; return $m
     }
     # how far into the output stack $n reaches, 1 to 4 the hands', 5 the engine's for the simulator, 6 the feeder's, 7 the first thread's; and all of the output
     static [int] Stacks([int] $groups, [int] $n) { return 8192 + $groups * [OutCall]::XBytes + 8192 * $n }
@@ -26,8 +28,8 @@ class OutCall {
 # many bytes from the record, in 2^-23, and the input is x and then the words.
 class OutLineProgram : LineProgram {
     [int]$Places; [int]$Bytes; [int]$Ring; [long]$Behind; [hashtable]$Fast; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Log; [int]$Rooms; [int]$Share; [int]$Units; [int]$WorthsAt
-    # As the recurrence's: lines of x1 that the hands write back, for a call that goes on with them
-    [int]$Clean; [long]$Shadow
+    # For a call that goes on with x1: it stays in fast memory, and its place in the output stays empty
+    [bool]$Onward; [int]$Before = 6
     OutLineProgram([int]$Groups, [int]$Places, [int]$Bytes, [int]$Ring, [long]$VtcmBytes, [long]$Behind, [bool]$Emulate, [bool]$Stall, [bool]$Late) : base($Emulate, $Stall, $Late, $false, $false) {
         $this.Groups = $Groups; $this.Places = $Places; $this.Bytes = $Bytes; $this.Ring = $Ring; $this.Behind = $Behind
         $this.Fast = [OutCall]::Map($Groups, $Places, $Bytes, $Ring); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "$Groups times 64 rows, $Places places, $Bytes jobs and $Ring batches take $([int]$this.Fast.End) bytes of fast memory." }
@@ -41,6 +43,8 @@ class OutLineProgram : LineProgram {
         $this.Room = @{ Times = 0; Record = 384; General = 640; Digest = 1920; Limit = 2048; Stack = 2052; Base = 2056; Began = 2060; Look = 2068; Ahead = 2072 }; $this.Own = @{ Turned = 0; Codes = 20480 }
         [int]$line = 2048; $this.Matrix('The jobs as bytes', [int]$this.Fast.Bytes, $line, $Bytes * 48, $line); $this.Matrix('The sums', [int]$this.Fast.Planes, $line, $Places * 12 * $Groups, $line); $this.Matrix('The codes', [int]$this.Fast.Inner, $line, $Groups * 192, $line)
     }
+    # where x must not stand higher than what goes on with it allows, with two times 64 rows: two copies bring the heads' numbers, and the second's go behind x
+    [void] Split([int]$before, [long]$VtcmBytes) { if ($this.Groups -ne 2) { throw 'Two times 64 rows only.' }; $this.Before = $before; $this.Fast = [OutCall]::MapSplit($this.Groups, $this.Places, $this.Bytes, $this.Ring, $before); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "It takes $([int]$this.Fast.End) bytes of fast memory." } }
     [void] Build() {
         $this.Thread(); $this.FeederThread(); $this.Hand(); $this.AddSendPart(); $this.AddSettlePart(); $this.AddClaimParts(); $this.Line(); $this.Unit(); $this.Feeder(); $this.AddDigestParts(); if ($this.Emulate) { $this.AddStandParts(); $this.AddByteStandParts() }; $this.Kernels()
     }
@@ -78,7 +82,10 @@ class OutLineProgram : LineProgram {
         # ======== the feeder. r18 fast memory, r20 input, r21 given, r23 record, r26 the counters
         $this.Label('feeder_'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 16 }); $this.Mov(16, 0); $this.Get(18, 16, 0); $this.Get(21, 16, 4); $this.Get(23, 16, 8); $this.Get(20, 16, 12); $this.Put(26, 23, $this.Share)
         for ([int]$g = 0; $g -le $this.Groups - 1; $g++) { $this.Put(10, 20, $g * [OutCall]::XBytes); $this.Put(11, 18, [int]$this.Fast.X + $g * [OutCall]::XBytes); $this.Send([int]$this.Chain.X + $g, [OutCall]::XBytes) }
-        for ([int]$g = 0; $g -le $this.Groups - 1; $g++) { if ($this.Behind -ne 0) { $this.Put(10, 23, $this.Behind + $g * [OutCall]::EBytes) } else { $this.Put(10, 20, $this.Groups * [OutCall]::XBytes + $g * [OutCall]::EBytes) }; $this.Put(11, 18, [int]$this.Fast.E + $g * [OutCall]::EBytes); $this.Send([int]$this.Chain.E + $g, [OutCall]::EBytes) }
+        [int]$all = [OutCall]::EBytes; for ([int]$g = 0; $g -le $this.Groups - 1; $g++) {
+            [int]$from = $g * $all; [int]$to = [int]$this.Fast.E + $from; [int]$long = $all; if ($this.Before -lt 6) { [int]$near = [int]$this.Fast.Near; $from = $g * $near; if ($g) { $to = [int]$this.Fast.Far; $long = 2 * $all - $near } else { $to = [int]$this.Fast.E; $long = $near } }
+            if ($this.Behind -ne 0) { $this.Put(10, 23, $this.Behind + $from) } else { $this.Put(10, 20, $this.Groups * [OutCall]::XBytes + $from) }; $this.Put(11, 18, $to); $this.Send([int]$this.Chain.E + $g, $long)
+        }
         $this.Mov(10, 21); $this.Put(11, 18, [int]$this.Fast.Small); $this.Send([int]$this.Chain.Small, [OutCall]::SmallBytes)
         $this.Imm(24, 0); $this.Imm(19, 0); $this.Put(1, 21, [OutCall]::Stream); $this.Keep(1, 23, [int]$this.Words.AskAt); $this.Call('feeder')
         if (!$this.Emulate) { $this.K.Steps.Add(@{ Op = 'dmwait'; d = 0 }) }; $this.Tell(); $this.Imm(1, 1); $this.Keep(1, 23, [int]$this.Words.Fed); if ($this.Emulate) { $this.Imm(0, 0); $this.Imm(6, 93); $this.System(1) } else { $this.Imm(0, 0); $this.Import('qurt_thread_exit') }
@@ -103,7 +110,7 @@ class OutLineProgram : LineProgram {
             $this.Label('line_done'); $this.K.Leave(); $this.Close()
         # the next 16 rows of 1,024 to codes: r1 = 1, otherwise 0. r16 the piece, and with the last one of a half what its sums are worth in these rows
         $this.Open('turn_one', 'Group'); $this.K.Enter(); $this.Get(16, 26, [int]$this.Counters.Turn); $this.IfMoreThan(16, 6 * $this.Fours - 1, 'none_turned'); $this.Put(0, 26, [int]$this.Counters.Turn); $this.Mov(2, 16); $this.Call('claim'); $this.IfMoreThan(1, 0, 'turning'); $this.Label('none_turned'); $this.Imm(1, 0); $this.K.Leave()
-            $this.Label('turning'); $this.Clock(); $this.Keep(12, 19, [int]$this.Room.Began); $this.And(25, 16, $this.Fours - 1); $this.Right(16, 16, $this.Log); $this.Whose(); $this.Times(0, 16, 64 * $this.Groups * 4096); $this.Put(1, 18, [int]$this.Fast.E); $this.Sum(0, 0, 1); $this.Left(1, 25, 16); $this.Sum(0, 0, 1); $this.Coded(2, [int]$this.Fast.Inner, [OutCall]::CodeBytes); $this.Left(3, 16, 16); $this.Sum(2, 2, 3); $this.Left(4, 16, 6); $this.Pieces(3); $this.Sum(3, 3, 4); $this.Put(4, 23, $this.Units); $this.Call('codes_1024'); $this.Tell()
+            $this.Label('turning'); $this.Clock(); $this.Keep(12, 19, [int]$this.Room.Began); $this.And(25, 16, $this.Fours - 1); $this.Right(16, 16, $this.Log); $this.Whose(); $this.Times(0, 16, 64 * $this.Groups * 4096); $this.Put(1, 18, [int]$this.Fast.E); if ($this.Before -lt 6) { $this.IfMoreThan(16, $this.Before - 1, 'behind_x'); $this.Goto('before_x'); $this.Label('behind_x'); $this.Put(1, 1, [int]$this.Fast.Gap); $this.Label('before_x') }; $this.Sum(0, 0, 1); $this.Left(1, 25, 16); $this.Sum(0, 0, 1); $this.Coded(2, [int]$this.Fast.Inner, [OutCall]::CodeBytes); $this.Left(3, 16, 16); $this.Sum(2, 2, 3); $this.Left(4, 16, 6); $this.Pieces(3); $this.Sum(3, 3, 4); $this.Put(4, 23, $this.Units); $this.Call('codes_1024'); $this.Tell()
             foreach ($b in [int[]]@(0, 1)) {
                 if (!$b) { $this.IfMoreThan(16, 2, 'other_half') } else { $this.Label('other_half') }
                 $this.Put(0, 26, [int]$this.Counters.InBlock + 64 * $b); $this.Left(1, 25, 2); $this.Sum(0, 0, 1); $this.Call('bump'); $this.IfIs(1, 3, "whole$b"); $this.Goto('turned'); $this.Label("whole$b")
@@ -133,7 +140,7 @@ class OutLineProgram : LineProgram {
         $this.Open('line_end', 'Group'); $this.K.Enter(); [int]$all = $this.Fours * ([OutCall]::Batches / $this.Places); for ([int]$p = 0; $p -lt $this.Places; $p++) { [string]$to = $this.Look(); $this.Get(2, 26, [int]$this.Counters.Places + 4 * $p); $this.IfMoreThan(2, $all - 1, $to); $this.Or('leave') }
             $this.Call('digest_new'); for ([int]$g = 0; $g -lt $this.Groups; $g++) { $this.Slice($g); $this.Coded(0, [int]$this.Fast.Inner, [OutCall]::CodeBytes); $this.Piece(192, 4, 2048) }; $this.Imm(0, 0); $this.Call('digest_out')
             $this.Call('digest_new'); for ([int]$g = 0; $g -lt $this.Groups; $g++) { $this.Slice($g); $this.Rows(0, [int]$this.Fast.X, 20480); $this.Piece(1, 2560, 0) }; $this.Imm(0, 1); $this.Call('digest_out')
-            for ([int]$g = 0; $g -le $this.Groups - 1; $g++) { $this.Put(25, 20, 4 * $g); $this.Rows(0, [int]$this.Fast.X, 20480); $this.Times(14, 25, 16 * 20480); $this.Put(3, 23, 8192); $this.Sum(3, 3, 14); $this.Imm(2, 2560); $this.K.Loop(0, 2, "out$g"); $this.K.Load('vload', 0, 0, 0); $this.K.Store('vstore', 0, 3, 0); $this.Mov(0, 0, 128); if ($this.Clean -and !$this.Emulate) { for ([int]$n = 0; $n -lt 128; $n += $this.Clean) { $this.K.Steps.Add(@{ Op = 'dccleana'; s = 3 }); $this.Mov(3, 3, $this.Clean) } } else { if ($this.Shadow) { $this.Put(4, 3, $this.Shadow); $this.K.Store('vstore', 0, 4, 0) }; $this.Mov(3, 3, 128) }; $this.K.Op('endloop0') }
+            if (!$this.Onward) { for ([int]$g = 0; $g -le $this.Groups - 1; $g++) { $this.Put(25, 20, 4 * $g); $this.Rows(0, [int]$this.Fast.X, 20480); $this.Times(14, 25, 16 * 20480); $this.Put(3, 23, 8192); $this.Sum(3, 3, 14); $this.Imm(2, 2560); $this.K.Loop(0, 2, "out$g"); $this.K.Load('vload', 0, 0, 0); $this.K.Store('vstore', 0, 3, 0); $this.Mov(0, 0, 128); $this.Mov(3, 3, 128); $this.K.Op('endloop0') } }
             $this.K.Leave(); $this.Close()
     }
     # r12 a job's weights, r9 its place for sums, r27 the codes, r14 the output tables; for each 64 rows the sums of three times 1,024 inputs go out as two planes of bytes each, with the output's scale in them

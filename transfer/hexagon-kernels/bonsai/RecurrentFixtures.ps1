@@ -83,7 +83,7 @@ class RecurrentCheck {
             [double[]]$heads = [RecurrentPlain]::Heads($this.All, [TablesCall]::Output(), $rows, $this.Turn); [double[]]$want = [double[]]::new($heads.Length); for ([int]$n = 0; $n -lt $g; $n++) { [RecurrentFixture]::Block($this.Values, $this.Number, $n + $this.First, 'e').CopyTo($want, 393216 * $n) }; $this.Judge('the heads', $heads, $want, 0.01)
             $this.Judge('the tables', [RecurrentPlain]::Tables($this.All, [TablesCall]::Output() + [RecurCall]::TableBytes * $g), [RecurrentFixture]::Block($this.Values, $this.Number, $this.First + $g - 1, 'state'), 0.01)
         }
-        if ($this.Part -ceq 'recur') { return }; if ($this.Part -ceq 'layer') { $this.Rows('x1', [RecurrentLayer]::Second($g, $true) + 8192, 0.01); $this.Rows('x2', $at, 0.03) } else { $this.Rows('x1', $at, 0.01) }
+        if ($this.Part -ceq 'recur') { return }; if ($this.Part -ceq 'layer') { $this.Rows('x2', $at, 0.03) } else { $this.Rows('x1', $at, 0.01) }
     }
     [void] Rows([string]$name, [int]$at, [double]$limit) {
         [int]$many = 327680 * $this.Groups; [double[]]$got = [double[]]::new($many); [double[]]$want = [double[]]::new($many); [double[]]$adds = [double[]]::new($many); [double[]]$wanted = [double[]]::new($many)
