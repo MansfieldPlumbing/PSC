@@ -48,7 +48,7 @@ class LineCall {
 
 # The program: $Groups times 64 rows, $Places for batches of sums, $Bytes for tiles as bytes, $Ring for two tiles of 2 bits each. $Clocks also times each of the unit's jobs.
 class FeedLineProgram : LineProgram {
-    [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$ScalesAt; [int]$WorthsAt; [bool]$Here
+    [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$ScalesAt; [int]$WorthsAt; [bool]$Here; [bool]$Turned
     # a counter goes up by one, r1 is what it is then
     [void] Bump([int]$offset) { $this.Put(0, 26, $offset); $this.Call('bump') }
     # as floats, what 1 is worth: 0 of x's codes, 1 of the product, 2 of x
@@ -62,7 +62,7 @@ class FeedLineProgram : LineProgram {
         $this.Fast = [LineCall]::Map($Groups, $Places, $Bytes, $Ring); $this.Small = [FeedCall]::Small(); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "$Groups times 64 rows, $Places places, $Bytes tiles and $Ring batches take $([int]$this.Fast.End) bytes of fast memory." }
         $this.Jobs = [LineCall]::Jobs; $this.Fours = 4 * $Groups; $this.Items = [LineCall]::Batches * $this.Fours; $this.Also = $Deep ? 1 : 0; $this.Numbers = @{}; for ([int]$n = 0; $n -lt [FeedCall]::Numbers.Length; $n++) { $this.Numbers[[FeedCall]::Numbers[$n]] = [int]$this.Small.Numbers + 4 * $n }
         $this.Rooms = [LineCall]::Stacks($this.Groups, 7); $this.Share = $this.Rooms + 16384; $this.Units = $this.Share + 4096; $this.ScalesAt = $this.Rooms + 32768; $this.WorthsAt = $this.ScalesAt + $this.Fours * 4352; $this.StandAt = [LineCall]::Stacks($this.Groups, 6); $this.LongAt = [LineCall]::Output($this.Groups)
-        $this.Words = @{ Ticks = 1024; Quit = 176; Layer = 180; Started = 256; Tail = 260; Head = 264; Finish = 268; Wants = 392; AskAt = 424; Ends = 440; Stood = 444; Multiplied = 512; Given = 640; Threads = 768; About = 832; Hands = 1280; Mine = 1792; Fed = 1984; Engine = 1988; Why = 448; Ahead = 272; Cleared = 704; Descriptors = 2048 }
+        $this.Words = @{ Ticks = 1024; Quit = 176; Layer = 180; Started = 256; Tail = 260; Head = 264; Finish = 268; Wants = 392; AskAt = 424; Ready = 576; Turned = 580; Ends = 440; Stood = 444; Multiplied = 512; Given = 640; Threads = 768; About = 832; Hands = 1280; Mine = 1792; Fed = 1984; Engine = 1988; Why = 448; Ahead = 272; Cleared = 704; Descriptors = 2048 }
         # counters that several threads raise, and from Next on what the unit needs for 16 jobs, 32 bytes each, $share bytes into the output: tickets for the first codes, tiles to make and answers to finish; batches that are here; sets of 16 rows with first codes; and for each place, piece or block
         $this.Counters = @{ First = 0; Make = 128; Finish = 256; Arrived = 512; Coded = 640; Made = 768; Places = 896; Turned = 1024; Blocks = 1152; Strips = 1280; InBlock = 2432; Next = 3072 }
         # descriptors stand 128 bytes apart, a line of the second cache each: writing one must not write its neighbour back while the engine is about to mark that one done
@@ -76,12 +76,18 @@ class FeedLineProgram : LineProgram {
     }
     # x already stands in fast memory, $at bytes in, where what ran before in the same call left it: everything else goes around it, and nothing is copied in
     [void] Inside([long]$at, [long]$VtcmBytes) { $this.Here = $true; $this.Fast = [LineCall]::MapAround($this.Groups, $this.Places, $this.Bytes, $this.Ring, $at); if ([int]$this.Fast.End -gt $VtcmBytes) { throw "The parts around x take $([int]$this.Fast.End) bytes of fast memory." }; $this.Fits() }
+    # The transform of each piece of gate times up on the matrix unit, between two tiles (../Turns.ps1): hands only make planes of it. For each 64 rows 131,072 bytes of planes, and the unit's tables where there is room for them. Comes after Inside.
+    [void] Turn([long]$VtcmBytes) {
+        $this.Turned = $true; $this.Mixed = $true; [int]$to = ([int]$this.Fast.End + 2047) -band -2048; [int]$below = ([int]$this.Fast.Into + 4 * $this.Groups * 24576 + 2047) -band -2048
+        if ($this.Here -and $below + 18432 -le [int]$this.Fast.X) { $this.Fast.Turn = $below } else { $this.Fast.Turn = $to; $to += 18432 }; $this.Fast.Halves = $to; $this.Fast.End = $to + $this.Groups * 131072
+        if ([int]$this.Fast.End -gt $VtcmBytes) { throw "With the transform on the matrix unit the line takes $([int]$this.Fast.End) bytes of fast memory." }; $this.Matrix('The tables of the transform', [int]$this.Fast.Turn, 2048, 9, 2048); $this.Matrix('The planes for the transform', [int]$this.Fast.Halves, 2048, 64 * $this.Groups, 2048)
+    }
     [void] Build() { $this.Thread(); $this.FeederThread(); $this.Hand(); $this.AddSendPart(); $this.AddSettlePart(); $this.Account(); $this.AddClaimParts(); $this.Line(); $this.Unit(); $this.Feeder(); $this.Kernels()
     }
     hidden [void] Thread() {
         # ======== the first thread. r18 fast memory, r20 input, r21 the layer's record, r23 record, r24 next batch to ask for, r26 the counters
         $this.K.Steps.Add(@{ Op = 'label'; Name = 'connected_job' }); $this.K.Enter(); $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 0); $this.Put(26, 23, $this.Share)
-        $this.Imm(0, 0); $this.Keep(0, 23, 44); for ([int]$n = 0; $n -le 9; $n++) { $this.Keep(0, 23, [int]$this.Words.Ticks + 4 * $n) }; foreach ($name in [string[]]@('Quit', 'Started', 'Tail', 'Head', 'Finish', 'Multiplied', 'Given', 'Fed', 'Why', 'Cleared')) { $this.Keep(0, 23, [int]$this.Words[$name]) }; for ([int]$hand = 0; $hand -le 3; $hand++) { foreach ($o in [int[]]@(12, 16, 20, 24)) { $this.Keep(0, 23, [int]$this.Words.Hands + 128 * $hand + $o) } }
+        $this.Imm(0, 0); $this.Keep(0, 23, 44); for ([int]$n = 0; $n -le 9; $n++) { $this.Keep(0, 23, [int]$this.Words.Ticks + 4 * $n) }; foreach ($name in [string[]]@('Quit', 'Started', 'Tail', 'Head', 'Finish', 'Multiplied', 'Given', 'Fed', 'Why', 'Cleared', 'Ready', 'Turned')) { $this.Keep(0, 23, [int]$this.Words[$name]) }; for ([int]$hand = 0; $hand -le 3; $hand++) { foreach ($o in [int[]]@(12, 16, 20, 24)) { $this.Keep(0, 23, [int]$this.Words.Hands + 128 * $hand + $o) } }
         $this.Mov(1, 26); $this.Imm(2, 1024); $this.K.Loop(0, 2, 'wipe'); $this.Keep(0, 1, 0); $this.Mov(1, 1, 4); $this.K.Op('endloop0')
         $this.Put(1, 20, $this.Groups * [LineCall]::XBytes); $this.Get(3, 1, 4); $this.Keep(3, 23, [int]$this.Words.Wants); $this.Get(4, 1, 8); $this.Keep(4, 23, [int]$this.Words.Layer); $this.Get(5, 1, 12); $this.IfMoreThan(5, 0, 'told'); $this.Imm(5, 4); $this.Label('told'); $this.Keep(5, 23, [int]$this.Words.Ahead); $this.Put(21, 21, 4096); $this.Get(5, 21, 0); $this.IfIs(5, [FeedCall]::Arena, 'arena'); $this.Goto('other')
         $this.Label('arena'); $this.Get(6, 21, 12); $this.Mov(7, 21, 128); $this.Label('seek'); $this.IfMoreThan(6, 0, 'entry'); $this.Goto('other'); $this.Label('entry'); $this.Get(5, 7, 0); $this.K.R3('eq', 0, 5, 4); $this.K.Steps.Add(@{ Op = 'jump-p'; u = 0; Label = 'call_found' }); $this.Mov(7, 7, 32); $this.Mov(6, 6, -1); $this.Goto('seek')
@@ -135,6 +141,8 @@ class FeedLineProgram : LineProgram {
     hidden [void] Line() {
         # x to the norm's codes, and what a code is worth in the products of gate and up
         $this.Open('line_start', 'Group'); $this.K.Enter(); $this.Label('starting'); $this.Bump([int]$this.Counters.First); $this.Mov(25, 1, -1); $this.IfMoreThan(25, $this.Fours - 1, 'started'); $this.Whose()
+            # the transform's tables, before anything can be counted as coded, so before the unit's first tile
+            if ($this.Turned) { $this.IfMoreThan(25, 0, 'has_tables'); $this.Put(0, 18, [int]$this.Fast.Turn); $this.Near(1, [int]$this.Own.Turned); $this.Call('turn_tables'); $this.Label('has_tables') }
             $this.Imm(2, [BitConverter]::SingleToInt32Bits([float][Math]::Pow(2, -20))); $this.Worth(1, 2); for ([int]$i = 0; $i -le 15; $i++) { $this.Keep(2, 1, 4 * $i) }
             $this.Rows(0, [int]$this.Fast.X, 20480); $this.Put(1, 18, [int]$this.Fast.Small + [int]$this.Small.Gains); $this.Coded(2, [int]$this.Fast.Codes, [LineCall]::CodeBytes); $this.Worth(3, 0); $this.Worth(4, 2); $this.Number(5, 'Gains'); $this.Number(6, 'Share'); $this.Call('codes_5120'); $this.Worth(0, 0); $this.Number(1, 'GateUnit'); $this.Scales(2); $this.Call('units')
             $this.Worth(1, 0); $this.Worth(2, 1); $this.Number(3, 'InnerUnit'); for ([int]$i = 0; $i -le 15; $i++) { $this.Get(4, 1, 4 * $i); $this.K.R3('sfmpy', 4, 4, 4); $this.K.R3('sfmpy', 4, 4, 3); $this.Keep(4, 2, 4 * $i) }
@@ -171,8 +179,10 @@ class FeedLineProgram : LineProgram {
             $this.Times(1, 24, 8 * [LineCall]::Planes); $this.Sum(0, 22, 1); $this.Scales(1); $this.Put(2, 18, [int]$this.Fast.Small + [int]$this.Small.Silu); $this.Rows(3, [int]$this.Fast.Product, 4096); $this.Right(4, 27, 8); $this.Left(4, 4, 9); $this.Sum(3, 3, 4); $this.And(4, 27, 1); $this.Times(4, 4, $this.Groups * 262144); $this.Sum(3, 3, 4); $this.And(5, 17, 15); $this.Left(5, 5, 10); $this.Put(4, 18, [int]$this.Fast.Rests); $this.Sum(5, 5, 4); $this.Call('silu')
             $this.Tell(); $this.And(1, 17, $this.Places - 1); $this.Left(1, 1, 2); $this.Put(0, 26, [int]$this.Counters.Places); $this.Sum(0, 0, 1); $this.Call('bump'); $this.And(16, 27, 255); $this.Left(1, 16, 6); $this.Put(0, 26, [int]$this.Counters.Strips); $this.Sum(0, 0, 1); $this.Left(1, 25, 2); $this.Sum(0, 0, 1); $this.Call('bump'); $this.IfIs(1, 8, 'turn'); $this.Goto('finished')
             # the last strip of a piece: 16 rows of 1,024 to codes, piece r16 in place r17
-            $this.Label('turn'); $this.Mov(17, 16); $this.IfMoreThan(17, 8, 'past_eight'); $this.Goto('placed'); $this.Label('past_eight'); $this.Mov(17, 17, -9); $this.Label('placed'); $this.Rows(0, [int]$this.Fast.Product, 4096); $this.And(1, 16, 1); $this.Times(1, 1, $this.Groups * 262144); $this.Sum(0, 0, 1)
-            $this.Coded(2, [int]$this.Fast.Inner, [LineCall]::Rooms * [LineCall]::PieceBytes); $this.Left(3, 17, 16); $this.Sum(2, 2, 3); $this.Left(4, 17, 6); $this.Pieces(3); $this.Sum(3, 3, 4); $this.Worth(4, 1); $this.Call('codes_1024'); $this.Tell(); $this.Left(1, 16, 2); $this.Put(0, 26, [int]$this.Counters.Turned); $this.Sum(0, 0, 1); $this.Call('bump')
+            $this.Label('turn'); $this.Mov(17, 16); $this.IfMoreThan(17, 8, 'past_eight'); $this.Goto('placed'); $this.Label('past_eight'); $this.Mov(17, 17, -9); $this.Label('placed'); if ($this.Turned) { $this.Halve() } else {
+            $this.Rows(0, [int]$this.Fast.Product, 4096); $this.And(1, 16, 1); $this.Times(1, 1, $this.Groups * 262144); $this.Sum(0, 0, 1)
+            $this.Coded(2, [int]$this.Fast.Inner, [LineCall]::Rooms * [LineCall]::PieceBytes); $this.Left(3, 17, 16); $this.Sum(2, 2, 3); $this.Left(4, 17, 6); $this.Pieces(3); $this.Sum(3, 3, 4); $this.Worth(4, 1); $this.Call('codes_1024'); }
+            $this.Tell(); $this.Left(1, 16, 2); $this.Put(0, 26, [int]$this.Counters.Turned); $this.Sum(0, 0, 1); $this.Call('bump'); if ($this.Turned) { $this.IfIs(1, $this.Fours, 'piece_whole'); $this.Goto('piece_part'); $this.Label('piece_whole'); $this.Mov(1, 16, 1); $this.Keep(1, 23, [int]$this.Words.Ready); $this.Label('piece_part') }
             for ([int]$b = 0; $b -le 3; $b++) {
                 [int[]]$block = [FeedCall]::Blocks()[$b]; [int]$from = $block[0]; [int]$many = $block[1]; if ($b -lt 3) { $this.IfMoreThan(16, $from + $many - 1, "behind$b") }
                 $this.Put(0, 26, [int]$this.Counters.InBlock + 64 * $b); $this.Left(1, 25, 2); $this.Sum(0, 0, 1); $this.Call('bump'); $this.IfIs(1, $many, "whole$b"); $this.Goto('finished'); $this.Label("whole$b")
@@ -191,15 +201,48 @@ class FeedLineProgram : LineProgram {
             for ([int]$g = 0; $g -le ($this.Groups - 1); $g++) { $this.Put(25, 20, 4 * $g); $this.Rows(0, [int]$this.Fast.X, 20480); $this.Times(14, 25, 16 * 20480); $this.Put(3, 23, 8192); $this.Sum(3, 3, 14); $this.Imm(2, 2560); $this.K.Loop(0, 2, "out$g"); $this.K.Load('vload', 0, 0, 0); $this.K.Store('vstore', 0, 3, 0); $this.Mov(0, 0, 128); $this.Mov(3, 3, 128); $this.K.Op('endloop0') }
             $this.K.Leave(); $this.Close()
     }
+    # 16 rows of piece r16, whose place is r17, into planes for the matrix unit, once it is through with the piece before. Four rows at a time
+    hidden [void] Halve() {
+        [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Turned); $this.Mov(3, 16, -1); $this.IfMore(2, 3, $to); $this.Or('leave')
+        for ([int]$n = 0; $n -lt 4; $n++) {
+            $this.Rows(0, [int]$this.Fast.Product + 16384 * $n, 4096); $this.And(1, 16, 1); $this.Times(1, 1, $this.Groups * 262144); $this.Sum(0, 0, 1); $this.Coded(1, [int]$this.Fast.Halves + 128 * $n, 131072); $this.Near(2, [int]$this.Own.Turned1)
+            $this.Worth(3, 1); $this.Mov(3, 3, 16 * $n); $this.Left(6, 17, 6); $this.Pieces(4); $this.Sum(4, 4, 6); $this.Mov(4, 4, 16 * $n); $this.Call('turn_split')
+        }
+    }
+    # The unit's part: piece r24 of all rows to the codes that down takes, 32 by 1,024 multiplies for each 64 rows, 64 outputs at a time. The first pass also tells that the sums of the job before are there. r17 where the codes go, r25 planes, r27 tables
+    hidden [void] Turning() {
+        $this.Open('turning', 'Group'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 8 }); $this.Mov(17, 24); $this.IfMoreThan(17, 8, 'turn_past'); $this.Goto('turn_placed'); $this.Label('turn_past'); $this.Mov(17, 17, -9); $this.Label('turn_placed')
+            $this.Left(17, 17, 16); $this.Put(1, 18, [int]$this.Fast.Inner); $this.Sum(17, 17, 1); $this.Put(25, 18, [int]$this.Fast.Halves); $this.Put(27, 18, [int]$this.Fast.Turn); $this.Imm(20, $this.Groups); [bool]$stand = $this.Emulate -and !$this.Touch
+            if ($stand) { $this.Call('settle') } else { $this.Constants(); $this.Imm(22, 8192) }; $this.Label('turn_rows'); $this.Mov(9, 17)
+            for ([int]$a = 0; $a -lt 16; $a++) {
+                # which of the 16 pairs of input tiles take the other sign
+                [long]$signs = 0; for ([int]$m = 0; $m -lt 16; $m++) { if ([TurnKernels]::Ones($a -band $m) -band 1) { $signs += 1L -shl $m } }; if ($stand) { $this.StandTurn($a, $signs); continue }
+                $this.Imm(5, $signs -shl 12); $this.Mov(12, 27); $this.Mov(10, 25); $this.Put(7, 27, $a ? 16640 : 16384); $this.Take(7); $this.Imm(3, 16); $this.K.Loop(0, 3, "turn_adds$a")
+                for ([int]$b = 0; $b -lt 4; $b++) { if ($this.Touch) { foreach ($r in [int[]]@(10, 12)) { $this.K.Load('vload', 0, $r, 0); $this.Mov($r, $r, 2048) } } else { $this.With(10, 2048); $this.With(12, 2048); $this.K.Steps.Add(@{ Op = 'hmx-pair'; Act = 'act-ub-single'; s = 10; t = 11; Wt = 'wt-b-deep'; u = 12; v = 13 }) } }
+                $this.K.R3('and', 6, 5, 22); $this.Right(5, 5, 1); $this.Sum(12, 27, 6); $this.K.Op('endloop0')
+                if ($a -eq 0) { $this.Get(1, 23, [int]$this.Words.Ends); $this.Get(0, 1, -2048); $this.Get(0, 1, -4096); $this.Tell(); $this.Keep(16, 23, [int]$this.Words.Multiplied) }
+                foreach ($half in [int[]]@(0, 1)) { if ($half) { $this.Put(7, 27, 16640); $this.Take(7) }; if ($this.Touch) { $this.K.Store('vstore', 0, 9, 0); $this.Mov(9, 9, 2048) } else { $this.With(9, 2048); $this.K.Steps.Add(@{ Op = 'mxmem-after-sat-ub'; s = 9; t = 28 }) } }
+            }
+            $this.Put(25, 25, 131072); $this.Put(17, 17, [LineCall]::Rooms * [LineCall]::PieceBytes); $this.Mov(20, 20, -1); $this.IfMoreThan(20, 0, 'turn_rows'); $this.Get(0, 9, -2048); $this.Tell(); $this.Mov(24, 24, 1); $this.Keep(24, 23, [int]$this.Words.Turned); $this.K.Op('dealloc-return'); $this.Close()
+    }
+    # the same by the stand-in for the matrix unit: output tiles 2 $a and 2 $a + 1. Keeps r9, r17, r20, r25 and r27
+    hidden [void] StandTurn([int]$a, [long]$signs) {
+        for ([int]$half = 0; $half -lt 2; $half++) {
+            [string]$n = "$a$($half ? 'b' : 'a')"; $this.Call('byte_zero'); $this.Mov(21, 25); $this.Imm(22, $signs); $this.Label("turn_set$n"); $this.Mov(10, 21); $this.And(6, 22, 1); $this.Left(6, 6, 13); $this.Sum(12, 27, 6); $this.Put(12, 12, 1024 * $half); $this.Call('byte_set')
+            $this.Right(22, 22, 1); $this.Put(21, 21, 8192); $this.Put(1, 25, 131071); $this.IfMore(1, 21, "turn_set$n")
+            $this.Put(7, 23, $this.LongAt); $this.Put(1, 17, 2048 * (2 * $a + $half)); $this.Keep(1, 7, 28); $this.Put(1, 27, ($a + $half) ? 16640 : 16384); $this.Keep(1, 7, 40); $this.Imm(1, 1); $this.Keep(1, 7, 52); $this.Call('byte_out'); $this.Put(7, 23, $this.LongAt); $this.Imm(1, 0); $this.Keep(1, 7, 52)
+        }; if ($a -eq 15) { $this.Put(9, 17, 65536) }
+    }
     hidden [void] Unit() {
         # The matrix unit's jobs, a tile at a time for all rows. r16 jobs done, r19 jobs that the feeder has cleared, as last seen. Nothing else is looked up or worked out here: the unit stands still meanwhile.
         # That a job's sums are there is told while the next job runs, because the unit would stand still until then; before the thread waits, it tells. Waits are timed by what was missing; with $Clocks also each job.
         # With $Deep a turn is two jobs, two tiles side by side.
-        $this.Open('matrix', 'Group'); $this.K.Enter(); $this.Imm(16, 0); $this.Imm(19, 0); $this.Put(1, 18, [int]$this.Fast.Planes + 4096); $this.Keep(1, 23, [int]$this.Words.Ends); $this.Constants(); if (!$this.Emulate) { $this.K.Op('mxclracc') }
-            $this.Label('job'); $this.Mov(15, 16, $this.Also); $this.IfMore(19, 15, 'cleared'); $this.Get(19, 23, [int]$this.Words.Cleared); $this.IfMore(19, 15, 'cleared')
-            $this.Since(); $this.Call('settle'); $this.Get(17, 23, [int]$this.Words.Why); [string]$to = $this.Look(); $this.Get(19, 23, [int]$this.Words.Cleared); $this.Mov(15, 16, $this.Also); $this.IfMore(19, 15, $to); $this.Or('stopped'); $this.Clock(); $this.Keep(12, 23, 500); $this.Get(13, 23, 412); $this.K.R3('sub', 12, 12, 13); $this.Sum(14, 17, 23); $this.Get(13, 14, [int]$this.Words.Ticks); $this.Sum(12, 12, 13); $this.Keep(12, 14, [int]$this.Words.Ticks); $this.Constants()
+        $this.Open('matrix', 'Group'); $this.K.Enter(); $this.Imm(16, 0); $this.Imm(19, 0); $this.Imm(24, 0); $this.Put(1, 18, [int]$this.Fast.Planes + 4096); $this.Keep(1, 23, [int]$this.Words.Ends); $this.Constants(); if (!$this.Emulate) { $this.K.Op('mxclracc') }
+            $this.Label('job'); if ($this.Turned) { $this.Get(0, 23, [int]$this.Words.Ready); $this.IfMore(0, 24, 'turn_now') }; $this.Mov(15, 16, $this.Also); $this.IfMore(19, 15, 'cleared'); $this.Get(19, 23, [int]$this.Words.Cleared); $this.IfMore(19, 15, 'cleared')
+            $this.Since(); $this.Call('settle'); $this.Get(17, 23, [int]$this.Words.Why); [string]$to = $this.Look(); if ($this.Turned) { $this.Get(0, 23, [int]$this.Words.Ready); $this.IfMore(0, 24, 'turn_now') }; $this.Get(19, 23, [int]$this.Words.Cleared); $this.Mov(15, 16, $this.Also); $this.IfMore(19, 15, $to); $this.Or('stopped'); $this.Clock(); $this.Keep(12, 23, 500); $this.Get(13, 23, 412); $this.K.R3('sub', 12, 12, 13); $this.Sum(14, 17, 23); $this.Get(13, 14, [int]$this.Words.Ticks); $this.Sum(12, 12, 13); $this.Keep(12, 14, [int]$this.Words.Ticks); $this.Constants()
             $this.Label('cleared'); if ($this.Clocks) { $this.Since(); $this.Constants() }; $this.And(1, 16, 15); $this.Left(1, 1, 5); $this.Put(2, 26, [int]$this.Counters.Next); $this.Sum(1, 1, 2); foreach ($one in [int[][]]@([int[]]@(12, 0), [int[]]@(9, 4), [int[]]@(27, 8), [int[]]@(25, 12), [int[]]@(5, 16), [int[]]@(2, 20), [int[]]@(0, 24), [int[]]@(8, 28))) { $this.Get($one[0], 1, $one[1]) }; if ($this.Deep) { $this.Get(20, 1, 36) }
-            if ($this.Deep) { $this.DeepTiles([LineCall]::Tables) } else { $this.ByteTiles() }; $this.Keep($this.Deep ? 20 : 9, 23, [int]$this.Words.Ends); $this.Mov(16, 16, 1 + $this.Also); if ($this.Clocks) { $this.Spent([int]$this.Words.Ticks + 16) }; $this.IfMoreThan(16, $this.Jobs - 1, 'last'); $this.Goto('job'); $this.Label('last'); $this.Since(); $this.Call('settle'); $this.Label('stopped'); $this.K.Leave(); $this.Close()
+            if ($this.Deep) { $this.DeepTiles([LineCall]::Tables) } else { $this.ByteTiles() }; $this.Keep($this.Deep ? 20 : 9, 23, [int]$this.Words.Ends); $this.Mov(16, 16, 1 + $this.Also); if ($this.Clocks) { $this.Spent([int]$this.Words.Ticks + 16) }; $this.IfMoreThan(16, $this.Jobs - 1, 'last'); $this.Goto('job'); $this.Label('last'); $this.Since(); $this.Call('settle'); $this.Label('stopped'); $this.K.Leave()
+            if ($this.Turned) { $this.Label('turn_now'); $this.Call('turning'); $this.Constants(); $this.Goto('job') }; $this.Close(); if ($this.Turned) { $this.Turning() }
     }
     hidden [void] Feeder() {
         # Copies, and the jobs that may begin: a job's tile must be bytes, its batch's place free, and its codes there. r24 batches asked for, r19 batches here, r17 jobs cleared, r22 the next one's word, r27 how often nothing moved
@@ -209,7 +252,10 @@ class FeedLineProgram : LineProgram {
             $this.Label('clear_tile'); $this.Imm(7, 8); $this.Get(20, 22, 0); $this.And(16, 20, 65535); $this.And(2, 16, $this.Places - 1); $this.Times(9, 2, [int]$this.Fast.PlaceBytes); $this.Put(3, 18, [int]$this.Fast.Planes); $this.Sum(9, 9, 3); $this.Left(2, 2, 2); $this.Put(3, 26, [int]$this.Counters.Places); $this.Sum(2, 2, 3); $this.Get(2, 2, 0); $this.Right(3, 16, [int][Math]::Log2($this.Places)); $this.Times(3, 3, $this.Fours); $this.IfMore(3, 2, 'not_yet')
             $this.Imm(7, 12); $this.Left(1, 16, 4); $this.Put(2, 21, [LineCall]::BatchesAt); $this.Sum(16, 1, 2); $this.Get(2, 16, 12); $this.Sum(2, 2, 26); $this.Get(2, 2, 0); $this.IfMoreThan(2, $this.Fours - 1, 'clear_codes'); $this.Goto('not_yet')
             # r8 the job's words: weights, sums, codes, from one 64 rows' codes and sums to the next's, readouts a tile, pairs of sets for each, output tables
-            $this.Label('clear_codes'); $this.And(8, 17, 15); $this.Left(8, 8, 5); $this.Put(2, 26, [int]$this.Counters.Next); $this.Sum(8, 8, 2); $this.And(1, 17, $this.Bytes - 1); $this.Times(1, 1, [LineCall]::TileBytes); $this.Put(2, 18, [int]$this.Fast.Bytes); $this.Sum(1, 1, 2); $this.Keep(1, 8, 0); $this.And(1, 17, $this.Bytes - 1); $this.Times(1, 1, [LineCall]::Tables); $this.Put(2, 18, [int]$this.Fast.Tables); $this.Sum(1, 1, 2); $this.Keep(1, 8, 28); $this.Right(3, 20, 16); $this.And(3, 3, 255); $this.Right(2, 20, 24); $this.IfMoreThan(2, 0, 'clear_down')
+            $this.Label('clear_codes')
+            # down's codes also need the unit's transform of the block's last piece: five pieces for the first block, four more for each that follows
+            if ($this.Turned) { $this.Get(2, 16, 12); $this.Mov(2, 2, -1148); $this.IfMoreThan(2, 3, 'clear_turned'); $this.Goto('clear_ready'); $this.Label('clear_turned'); $this.Get(3, 23, [int]$this.Words.Turned); $this.IfMore(3, 2, 'clear_ready'); $this.Goto('not_yet'); $this.Label('clear_ready') }
+            $this.And(8, 17, 15); $this.Left(8, 8, 5); $this.Put(2, 26, [int]$this.Counters.Next); $this.Sum(8, 8, 2); $this.And(1, 17, $this.Bytes - 1); $this.Times(1, 1, [LineCall]::TileBytes); $this.Put(2, 18, [int]$this.Fast.Bytes); $this.Sum(1, 1, 2); $this.Keep(1, 8, 0); $this.And(1, 17, $this.Bytes - 1); $this.Times(1, 1, [LineCall]::Tables); $this.Put(2, 18, [int]$this.Fast.Tables); $this.Sum(1, 1, 2); $this.Keep(1, 8, 28); $this.Right(3, 20, 16); $this.And(3, 3, 255); $this.Right(2, 20, 24); $this.IfMoreThan(2, 0, 'clear_down')
             $this.Imm(2, 1); $this.Imm(0, 20); $this.Put(1, 18, [int]$this.Fast.Codes); $this.Imm(5, 8 * [LineCall]::Planes); $this.Imm(4, [LineCall]::Planes); $this.Imm(6, [LineCall]::CodeBytes); $this.Goto('clear_known')
             $this.Label('clear_down'); $this.Imm(0, 4); $this.Get(1, 16, 8); $this.Right(1, 1, 16); $this.Left(1, 1, 16); $this.Put(4, 18, [int]$this.Fast.Inner); $this.Sum(1, 1, 4); $this.Imm(6, [LineCall]::Rooms * [LineCall]::PieceBytes); $this.Times(4, 2, [LineCall]::Planes); $this.Left(5, 4, 1)
             $this.Label('clear_known'); $this.K.R3('mpyi', 3, 3, 4); $this.Sum(9, 9, 3); foreach ($one in [int[][]]@([int[]]@(9, 4), [int[]]@(1, 8), [int[]]@(6, 12), [int[]]@(5, 16), [int[]]@(2, 20), [int[]]@(0, 24))) { $this.Keep($one[0], 8, $one[1]) }; $this.Tell(); $this.Mov(17, 17, 1); $this.Mov(22, 22, 4); $this.Keep(17, 23, [int]$this.Words.Cleared); $this.Goto('clear')
@@ -227,9 +273,9 @@ class FeedLineProgram : LineProgram {
             $this.Label('weighed'); $this.IfMore(24, 19, 'awaited'); $this.K.Op('dealloc-return'); $this.Label('awaited'); $this.And(5, 19, [int]$this.Chain.Tiles - 1); $this.Left(5, 5, 7); $this.Put(1, 23, [int]$this.Words.Descriptors); $this.Sum(1, 1, 5); $this.Done(2, 1); $this.IfMoreThan(2, 0, 'arrived'); $this.K.Op('dealloc-return'); $this.Label('arrived'); $this.Mov(19, 19, 1); $this.Tell(); $this.Keep(19, 26, [int]$this.Counters.Arrived); $this.Goto('weighed'); $this.Close()
     }
     hidden [void] Kernels() {
-        $this.AddCodesParts([int]$this.Fast.Small + [int]$this.Small.Columns); $this.AddDigestParts(); if ($this.Emulate) { $this.AddStandParts(); $this.AddByteStandParts() }
+        $this.AddCodesParts([int]$this.Fast.Small + [int]$this.Small.Columns, !$this.Turned); $this.AddDigestParts(); if ($this.Emulate) { $this.AddStandParts(); $this.AddByteStandParts() }
         if ($this.Deep) { $this.Kernel('make', 'Group', [TightKernels]::Unpack('make', $false, $true, $true)) } else { $this.Kernel('make', 'Group', [UnpackKernels]::Unpack('make')) }
-        $this.Kernel('row_norm', 'Group', [ShortKernels]::RowNorm('row_norm')); $this.Kernel('row_short', 'Group', [ShortKernels]::RowShort('row_short')); $this.Kernel('tile_codes', 'Group', [HeadKernels]::TileCodes('tile_codes')); $this.Kernel('whole', 'Group', [HalfKernels]::Whole('whole')); $this.Kernel('units', 'Group', [HalfKernels]::Units('units'))
+        $this.Kernel('row_norm', 'Group', [ShortKernels]::RowNorm('row_norm')); if ($this.Turned) { $this.Kernel('turn_tables', 'Group', [TurnKernels]::Tables('turn_tables')); $this.Kernel('turn_split', 'Group', [TurnKernels]::Split('turn_split')) } else { $this.Kernel('row_short', 'Group', [ShortKernels]::RowShort('row_short')) }; $this.Kernel('tile_codes', 'Group', [HeadKernels]::TileCodes('tile_codes', $this.Mixed)); $this.Kernel('whole', 'Group', [HalfKernels]::Whole('whole')); $this.Kernel('units', 'Group', [HalfKernels]::Units('units'))
         $this.Kernel('add_four', 'Group', [HalfKernels]::Add('add_four', 4, 2, 20480)); $this.Kernel('add_five', 'Group', [HalfKernels]::Add('add_five', 5, 2, 20480)); $this.Kernel('silu', 'Group', [HalfKernels]::Silu('silu', 4096))
     }
 }
