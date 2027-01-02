@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1 and Sums.ps1 against the exact answer in double precision, and says what it cost.
+# Checks every kernel of Kernels.ps1, Layouts.ps1, Norms.ps1, Matrix.ps1, Folds.ps1, OneRow.ps1, Heads.ps1, Pairs.ps1, Ends.ps1, Unpack.ps1, Sums.ps1, Loops.ps1 and Taps.ps1 against the exact answer in double precision, and says what it cost.
 #   pwsh -NoProfile -File transfer/hexagon-kernels/Test-Kernels.ps1
 # The kernels run in QEMU's user mode (qemu-hexagon -cpu v73, version 8.2 or later), in a small Linux program that PSC's own encoder writes. QEMU
 # counts packets, not cycles, and knows no matrix unit, no VTCM and no DMA; the matrix
@@ -18,7 +18,7 @@ foreach($faculty in @('NativeEncoding','ElfEncoding','Hexagon')+@(if(!$Original)
     $loaded=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath "$folder/$faculty.dll").Path)
     if($faculty -ceq 'Hexagon'){ $library=$loaded }
 }
-foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Pairs','Ends','Unpack','Sums')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
+foreach($part in $Original ? ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Programs','Builder','Rows','PlainRows','Ternary','Runner') : ('Kernels','Layouts','Norms','Matrix','MatrixUnit','Builder','Rows','PlainRows','Folds','OneRow','Heads','Pairs','Ends','Unpack','Sums','Loops','Taps')){ . (Join-Path ($Original ? (Resolve-Path -LiteralPath $Original).Path : $PSScriptRoot) "$part.ps1") }
 $script:made=0; if($Digest){ $Digest=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Digest); [IO.File]::WriteAllText($Digest,'') }
 function Write-Digest([string]$Name,[byte[]]$Bytes){ if($Digest){ $script:made++; [IO.File]::AppendAllText($Digest,"$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes))) $($Bytes.Length) $($script:made) $Name`n") } }
 [type]$step=$library.GetType('HexagonStep',$true);[type]$packets=$library.GetType('HexagonPackets',$true);[type]$option=$library.GetType('HexagonPacketOptions',$true);[type]$layoutOf=$library.GetType('HexagonLayout',$true);[type]$encoder=$library.GetType('HexagonEncoder',$true)
@@ -199,6 +199,27 @@ $table=Invoke-Kernel ([FoldKernels]::PieceScales('k')) @($worthBytes,[byte[]]::n
 $xs=[int[]]::new(2048); for([int]$i=0;$i -lt 2048;$i++){ $xs[$i]=$random.Next(-1000000,1000000) }; $run=Invoke-Kernel ([SumKernels]::Pieces('k',$pieces,512)) @((New-Planes $sums),(Get-Bytes $cs),(Get-Bytes $xs),$table.Data[1]) @(@(0,512),@(1,0),0,@(2,0),0,4,0,@(3,0)); $got=Get-Ints $run.Data[2]; [double]$worst=0
 for([int]$r=0;$r -lt 16;$r++){ [double]$largest=1; for([int]$n=0;$n -lt $pieces;$n++){ $largest=[Math]::Max($largest,3e7*$worth[16*$n+$r]/32768) }; for([int]$t=0;$t -lt 4;$t++){ for([int]$o=0;$o -lt 32;$o++){ [double]$exact=$xs[128*$r+32*$t+$o]; for([int]$n=0;$n -lt $pieces;$n++){ [int]$at=64*($t*$pieces+$n)+$o; $exact+=$worth[16*$n+$r]*([double]$sums[2048*($t*$pieces+$n)+32*($r+16)+$o]*$cs[$at]/256+$cs[$at+32]) }; $worst=[Math]::Max($worst,([Math]::Abs($exact-$got[128*$r+32*$t+$o])-4*$pieces)/$largest) } } }
 Write-Worst "long sums of $pieces pieces, added to rows" $worst 1 $run (4*$pieces) '16 rows by 32 of a piece' }
+# A filter down the rows and its SiLU for a tile's 128 rows of long sums, and the same without the filter, as its own rules say; and how near that is to SiLU of the real numbers
+function New-RowPlanes([int[]]$Sums){ [int]$rows=$Sums.Length/32; $made=[byte[]]::new(96*$rows); for([int]$r=0;$r -lt $rows;$r++){ for([int]$o=0;$o -lt 32;$o++){ [int]$at=128*($r -shr 2)+4*$o+($r -band 3); for([int]$b=0;$b -lt 3;$b++){ $made[$at+32*$rows*$b]=($Sums[32*$r+$o] -shr (8*$b)) -band 255 } } }; ,$made }
+& { $random=[Random]::new(89); foreach($taps in $true,$false){ foreach($size_ in 3.0,0.2){
+$sums=[int[]]::new(4096); for([int]$i=0;$i -lt 4096;$i++){ $sums[$i]=[int](140000*(Get-Normal)) }; $tile=[int[]]::new(192); $before=[int[]]::new(96); $worth=[float[]]::new(128); $w=[double[]]::new(128)
+for([int]$o=0;$o -lt 32;$o++){ $tile[$o]=$random.Next(9000,65536); $tile[32+$o]=256*$random.Next(-90000,90001); foreach($q in 0..3){ [int]$v=$random.Next(-32767,32768); $w[32*$q+$o]=$v/16384.0; $tile[64+32*$q+$o]=$v -shl 16 } }
+for([int]$r=0;$r -lt 128;$r++){ $worth[$r]=[float]($size_*(0.2+0.8*$random.NextDouble())) }; for([int]$i=0;$i -lt 96;$i++){ $before[$i]=$random.Next(-30000000,30000000) }
+$worthBytes=[byte[]]::new(512); [Buffer]::BlockCopy($worth,0,$worthBytes,0,512); $given=[byte[]]::new(17152); $silu=[GateKernels]::SiluTable(); $silu.CopyTo($given,0); [float]$one=[float]6e-8; [int]$exponent=$taps ? 1 : 0
+$table=Invoke-Kernel ([TapKernels]::Scales('k')) @($worthBytes,$given) @(@(0,0),[BitConverter]::SingleToInt32Bits($one),@(1,0),$exponent,-24,128,-22); $record=$table.Data[1]; $factors=[int[]]::new(4096); [Buffer]::BlockCopy($record,768,$factors,0,16384)
+$top=($worth|Measure-Object -Maximum).Maximum*[double]$one; $unit=[Math]::Max(1+[Math]::Floor([Math]::Log2($top)),-23-$exponent); [double]$gOne=[Math]::ScaleB(1,$unit+$exponent)
+$run=Invoke-Kernel $null @((New-RowPlanes $sums),(Get-Bytes $tile),$record,[byte[]]::new(65536),((Get-Bytes $before)+[byte[]]::new(384))) @(@(0,0),@(1,0),@(2,0),@(3,0),@(4,0),2,4096) (Get-Code ([TapKernels]::Tile('k',$taps,512)) -Plain); $got=Get-Ints $run.Data[3]; $last=Get-Ints $run.Data[4]
+[int]$kept=$unit+22; $m=[long[]]::new(4192); $real=[double[]]::new(4192); for([int]$i=0;$i -lt 96;$i++){ $m[$i]=$kept -lt 0 ? [long]$before[$i] -shl -$kept : $before[$i] -shr $kept; $real[$i]=[Math]::ScaleB($before[$i],-22) }
+for([int]$r=0;$r -lt 128;$r++){ for([int]$o=0;$o -lt 32;$o++){ [long]$v=256L*$sums[32*$r+$o]+$tile[32+$o]; $m[96+32*$r+$o]=((($v*$tile[$o]) -shr 16)*$factors[32*$r]) -shr 16; $real[96+32*$r+$o]=$v*[double]$tile[$o]/65536*$worth[$r]*$one } }
+[double]$worst=0;[double]$signal=0;[double]$noise=0; $f0,$limit,$p,$null,$up=@(512,640,392,396,400).ForEach({ [BitConverter]::ToInt32($record,$_) })
+for([int]$r=0;$r -lt 128;$r++){ for([int]$o=0;$o -lt 32;$o++){
+    [long]$g=0;[double]$x=0; if($taps){ for([int]$q=0;$q -lt 4;$q++){ $g+=(($m[32*($r+$q)+$o]*($tile[64+32*$q+$o] -shr 16)) + 16384) -shr 15; $x+=$real[32*($r+$q)+$o]*$w[32*$q+$o] } }else{ $g=$m[96+32*$r+$o]; $x=$real[96+32*$r+$o] }
+    [long]$size=[Math]::Abs($g); [long]$t=[Math]::Min(($size*($f0 -shr 16)+16384) -shr 15,$limit); [int]$piece=(($t -shl $p) -shr 24) -band 255; [int]$f=(($t -shl ($p+7)) -shr 16) -band 32767
+    $at=$piece -lt 32 ? 4*$piece : 4*($piece-32)+2; $a,$b,$c=@(0,128,256).ForEach({ [int][BitConverter]::ToInt16($silu,$_+$at) }); $rise=$b+(($f*$c+16384) -shr 15); $reach=[Math]::Min(32767,$a+(($f*$rise+16384) -shr 15))
+    [long]$part=($r -band 1) ? ($size*$reach+16384) -shr 15 : 2*(($size*$reach) -shr 16); $worst=[Math]::Max($worst,[Math]::Abs((($g+$part) -shl $up)-$got[128*$r+$o]))
+    [double]$exact=$x/(1+[Math]::Exp(-$x)); $signal+=$exact*$exact; $noise+=[Math]::Pow($exact-[Math]::ScaleB($got[128*$r+$o],-24),2)
+} }; if($taps){ for([int]$i=0;$i -lt 96;$i++){ $worst=[Math]::Max($worst,[Math]::Abs($m[4096+$i]-$last[96+$i])) } }; $worst=[Math]::Max($worst,[Math]::Abs($unit+$exponent+23-$up))
+Write-Worst "a tile's rows$($taps ? ', filtered,' : '') and SiLU" $worst 0 $run 128 '32 numbers'; Write-Result '  against the real numbers' $signal $noise 65 $run 128 '32 numbers' }} }
 # Rows of int16 by columns of int16 on the matrix unit's stand-in: 64 queries of 256 by 64 keys, as scores; 64 rows of shares by 64 positions' values, as reads. Exact, modulo 2^32.
 $pairRandom=[Random]::new(7); function New-Halves([int]$count,[int]$least,[int]$most){ $made=[int16[]]::new($count); for([int]$i=0;$i -lt $count;$i++){ $made[$i]=$pairRandom.Next($least,$most+1) }; if($count -gt 300){ for([int]$i=0;$i -lt 256;$i++){ $made[$i]=$i -band 1 ? $least : $most } }; ,$made }
 function Invoke-Product([byte[]]$Rows,[byte[]]$By,[int[]]$From,[int[]]$At,[int]$RowPlane,[int]$ByPlane,[bool]$Long){ $memory=[byte[]]::new(2097152); $Rows.CopyTo($memory,0); $By.CopyTo($memory,524288); [PairKernels]::Columns().CopyTo($memory,1048576); $unit=[MatrixUnit]::new($memory); $null=$unit.Call($catalog,$step::FromTables($catalog,[object[]][PairKernels]::Product('p',$From,$At,$RowPlane,$ByPlane,$Long)),[long[]]@(0,524288,1572864,1048576)); ,$memory[1572864..1609727] }

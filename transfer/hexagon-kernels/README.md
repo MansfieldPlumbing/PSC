@@ -378,6 +378,19 @@ A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor
 - **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
 - **Nothing is summed across a vector in `Look`.** Keys lie with 32 positions to a vector and values with 32 numbers to a vector, so each step is a multiply by one scalar register.
 
+## A filter down the rows
+
+A gated recurrence filters each channel over the last four rows before its SiLU. `TapKernels.Tile` does both for a tile of 32 outputs, straight from the matrix unit's three planes of a whole row's sums: what an output's sums are worth, what each row's codes are worth, four weights a channel, SiLU. All rows of the tile go through in one call, so no call waits for another one's rows; only the three rows before the block come in and its last three go out. `Tile` without the filter is the SiLU alone. `Scales` makes the rows' factors and the SiLU's numbers once for a block. Exact: the README's rule is the code's, `Test-Kernels.ps1` holds it to the last bit, and it is 90 dB and more from the same in real numbers.
+
+**Turns that overlap.** `Weave` fills the packets of one turn of a loop and then waits for the last results. A chain of products, a table look-up and more products is long and thin, so most of its packets stay half empty. `LoopWeave` ([Loops.ps1](Loops.ps1)) takes the same steps and starts a new turn every few packets, while the turns before are still under way: it places the steps from the last to the first, each as late as what needs it allows, gives registers to the values of up to four turns at once, and writes the turns that begin and end the loop.
+
+| Four rows of 32 outputs a turn, 128 rows | Packets a row with `Weave` | with `LoopWeave` |
+|---|---|---|
+| filter and SiLU | 19.2 | 13.1 |
+| SiLU alone | 14.4 | 9.3 |
+
+LLVM 18 takes every packet. QEMU counts packets, not time; none of this has run on a phone. Code from `LoopWeave` is grouped as it stands (`-Plain` in the test): the packer must not join its packets with others.
+
 ## The two ends of a language model
 
 [Ends.ps1](Ends.ps1) has what stands before the first layer and after the output table, for ternary tables whose rows are turned by a Walsh-Hadamard transform. Packets are QEMU's, for 32 numbers; nothing here has been timed on a phone.
@@ -414,6 +427,8 @@ Seen while packing these kernels. Nothing here has been changed.
 | [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
 | [Heads.ps1](Heads.ps1) | `HeadKernels`: attention for a block of rows, its cache, its gate, and a row's way to the matrix unit |
 | [Unpack.ps1](Unpack.ps1) | `UnpackKernels`: 2-bit codes and a byte of scale for each 128 inputs to 8-bit weights |
+| [Loops.ps1](Loops.ps1) | `LoopWeave`: loops whose turns overlap |
+| [Taps.ps1](Taps.ps1) | `TapKernels`: a filter of four rows and its SiLU, for a tile of long sums |
 | [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
