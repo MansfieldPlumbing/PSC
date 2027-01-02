@@ -27670,6 +27670,8 @@ function Resolve-AstType {
     throw "Type '$nameString' could not be resolved to a loaded CLR Type."
 }
 
+# The source that Test-AstAdmitted last searched for $OFS, and whether it uses it.
+$script:PscSeparatorRoot = $null; $script:PscSeparatorUsed = $false
 function Test-AstAdmitted {
     <#
     .SYNOPSIS
@@ -27713,7 +27715,12 @@ function Test-AstAdmitted {
 
     # An expandable string joins a collection with $OFS; a source that uses $OFS decides that separator at run time.
     $sourceRoot = Resolve-PscDeclarationRoot $Ast
-    $usesSeparator = $null -ne $sourceRoot.Find([PscAstPredicateBinding]::VariableNamed('OFS'), $true)
+    # Every member of a unit asks, and the answer is the whole source's, whose tree does not change: one search for each source.
+    if (![object]::ReferenceEquals($script:PscSeparatorRoot, $sourceRoot)) {
+        $script:PscSeparatorUsed = $null -ne $sourceRoot.Find([PscAstPredicateBinding]::VariableNamed('OFS'), $true)
+        $script:PscSeparatorRoot = $sourceRoot
+    }
+    $usesSeparator = $script:PscSeparatorUsed
     # Disallowed AST node types in compiled methods
     $disallowed = foreach($node in $Ast.FindAll(([Func[System.Management.Automation.Language.Ast,bool]][PscAstPredicate]::Any),$true)){
         if($node -is [System.Management.Automation.Language.CommandAst]){
