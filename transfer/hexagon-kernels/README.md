@@ -346,6 +346,20 @@ Writing one token after another, a pass has one row, or a few with guessed token
 - **Four rows cost `FoldFour` what one does,** since it loads the same vectors. `RowTile` costs four times as much for four rows.
 - LLVM 18's V73 assembler accepts every packet of the three. QEMU counts packets, not time; nothing here has run on a phone.
 
+### Scales inside the weights
+
+A scale for every 128 inputs means that the matrix unit's sums have to be read every 128 inputs, and the vector unit multiplies each of these readings. `UnpackKernels.Unpack` puts the scale into the weight instead: 2-bit codes and a byte of scale for each output and set go in, 8-bit weights for the unit come out. The unit can then add up a whole row before it is read once. What main memory sends stays small: 1,056 bytes for 32 outputs by 128 inputs, where the weights take 4,096.
+
+**One AND makes a weight.** `weight.sm` reads the bytes 80 to FF as -1 to -128. So for an odd number m, 80 or m is a byte from which 7F leaves m, 0 leaves 0 and FE leaves -m. A table makes that mask from the code, and no step needs a predicate or a product. The price: scales are odd numbers from 1 to 127, 64 steps of an output's largest.
+
+| Sets in one call | Packets a set |
+|---|---|
+| 8 | 37.4 |
+| 40 | 33.9 |
+| 136 | 33.3 |
+
+A set is 32 vectors, and a thread stores one vector a packet, so 32 is the floor for any way to do it. QEMU counts packets, not time.
+
 ## Attention for a block of rows
 
 [Heads.ps1](Heads.ps1) takes a block of rows through attention with heads of 256 numbers, several query heads to one head of keys and values, and a turn by position of the first 64 numbers only. Whole numbers throughout; a float only for what 1 is worth in a head or a row. Packets as QEMU counts them, no times.
@@ -363,6 +377,22 @@ Writing one token after another, a pass has one row, or a few with guessed token
 
 - **Only one chunk of the cache needs to be in fast memory.** Between chunks a query keeps its largest score, the sum of the powers and its read. A larger score scales both down by the same power. The read is a mean at every moment, so 32 bits always hold it.
 - **Nothing is summed across a vector in `Look`.** Keys lie with 32 positions to a vector and values with 32 numbers to a vector, so each step is a multiply by one scalar register.
+
+## The two ends of a language model
+
+[Ends.ps1](Ends.ps1) has what stands before the first layer and after the output table, for ternary tables whose rows are turned by a Walsh-Hadamard transform. Packets are QEMU's, for 32 numbers; nothing here has been timed on a phone.
+
+| Kernel | Exactness | Packets |
+|---|---|---:|
+| `TokenRow`: a packed row of 5,120 weights times its 40 steps | exact | 3.4 |
+| `TokenEnd`: after `RowTurn`, signs and one rounding | exact | 5.7 |
+| `Mark`: a penalty on what was written before, and a mark on what reaches the K-th so far | exact | 6.0 |
+| `Pick`: puts the marked ones into the list of the K likeliest, equal ones by their place | exact | 36 a marked one |
+| `Join`: one thread's list into another's | exact | 10 to 63 a token |
+
+- **A packed row** is 1,152 bytes: five weights a byte, 1,024 bytes for 5,120 of them, and a vector with the steps and the row's shift. A byte is a fraction of 256, and each multiplication by 3 brings out the next weight, so there is no table to look up in.
+- **The likeliest tokens** come depth first: each 1,024 sums go against the list so far as soon as they are there, so the sums of the whole table are never kept. After a few sets hardly any sum reaches the list.
+- **One bit a number** serves signs, tokens already written and marks alike: bit 31 - n of a lane is vector n's, so a shift makes a mask.
 
 ## What PSC could still gain
 
@@ -383,6 +413,8 @@ Seen while packing these kernels. Nothing here has been changed.
 | [Folds.ps1](Folds.ps1) | `FoldKernels`: the sums of a ternary layer times its steps, 128 inputs a step. `GateKernels`: SiLU of one row times another |
 | [OneRow.ps1](OneRow.ps1) | `OneRowKernels`: one row times a ternary matrix, by vectors alone or behind the matrix unit |
 | [Heads.ps1](Heads.ps1) | `HeadKernels`: attention for a block of rows, its cache, its gate, and a row's way to the matrix unit |
+| [Unpack.ps1](Unpack.ps1) | `UnpackKernels`: 2-bit codes and a byte of scale for each 128 inputs to 8-bit weights |
+| [Ends.ps1](Ends.ps1) | `EndKernels`: a token's row of a ternary table, and the likeliest tokens of an output table's sums |
 | [Layouts.ps1](Layouts.ps1) | `LayoutKernels`: sound, spectra, phases, blanks |
 | [Rows.ps1](Rows.ps1) | `RowKernels`: one row at a time, for a language model |
 | [PlainRows.ps1](PlainRows.ps1) | `PlainRowKernels`: LayerNorm, GELU and heads of 64 for one row, after `Rows.ps1` |

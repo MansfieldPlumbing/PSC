@@ -244,7 +244,7 @@ class RowKernels {
         $k.Shuffle(4,30,2,6); $k.Shuffle(6,30,4,7); $k.R3('vsub-w',6,6,29); $k.R3('vxor',6,6,28); $k.R3('vsub-w',6,6,28); $k.R3('vmpyie-w-uh',6,6,27); $k.R3('vasl-w',6,6,12); $k.R3('vasr-w',6,6,9); $k.Store('vstore',6,0,0)
         $k.I('addi',0,0,128); $k.I('addi',1,1,18); $k.Op('endloop0'); $k.Op('return'); return $k.Steps.ToArray()
     }
-    # The same from a table of half precision floats.      r0 = x, r1 = table, r2 = address of the row's number, r3 = sets of 64, a row. Numbers below 32.
+    # The same from a table of half precision floats.      r0 = x, r1 = table, r2 = address of the row's number, r3 = sets of 64, a row. Numbers below 32. Anything under 2^-14, 0 too, comes out as 1 part of 16,384, or -1.
     static [hashtable[]] HalfRow([string]$Name){
         $k=[StepList]::new($Name); $k.Load('load',2,2,0); $k.I('asl-i',4,3,7); $k.R3('mpyi',4,4,2); $k.R3('add',1,1,4); $k.R3('vxor',30,30,30); $k.Imm(4,31); $k.R2('vsplat',29,4); $k.Imm(4,1023); $k.R2('vsplat',28,4); $k.Imm(4,1024); $k.R2('vsplat',27,4)
         $k.Imm(4,16); $k.Imm(5,31); $k.Imm(6,10); $k.Imm(7,-2); $k.Imm(8,11); $k.Loop(0,3,'set'); $k.Load('vload',0,1,0); $k.Shuffle(2,30,0,7)
