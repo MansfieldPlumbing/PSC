@@ -8,9 +8,10 @@
 #   mxmem-after-(retain-)(sat-)ub   writes 32 outputs as a tile of bytes: (sum + offset) scale / 2^9, rounded down, cut to 0 .. 255 or its low byte.
 #                         Without retain it goes on to the next 32 outputs.
 # It is a reading of those kernels, not of Qualcomm's documents, and was not compared with their simulator or a phone. Only power of two scales work.
-# It has no cycles, no packets and no fast memory: matrix reads must stay inside one page of it, which nothing here checks.
+# It has no cycles, no packets and no fast memory. On a phone a matrix read that goes from one page of fast memory into another can stop the program,
+# so Multiply refuses it. Memory[0] stands for the start of a page of Page bytes, 4 MiB; 0 turns the check off.
 class MatrixUnit {
-    [byte[]]$Memory; [long[]]$R=[long[]]::new(32); [int]$Multiplies; [int]$Stores
+    [byte[]]$Memory; [long[]]$R=[long[]]::new(32); [int]$Multiplies; [int]$Stores; [long]$Page=4194304
     hidden [int[]]$Sum=[int[]]::new(4096); hidden [int[]]$Places=[int[]]::new(32); hidden [int[]]$Offsets=[int[]]::new(32); hidden [int]$Half; hidden [bool]$P0
     MatrixUnit([byte[]]$Memory){ $this.Memory=$Memory }
     # Calls a kernel: r0 to r5 are Arguments, addresses are places in Memory.
@@ -33,6 +34,7 @@ class MatrixUnit {
     }
     hidden [void] Multiply([long]$Rows,[long]$Next,[long]$Panel){
         [int]$first=$Rows -band -2048L; [int]$row=2*(($Rows -shr 7) -band 15)+(($Rows -shr 1) -band 1); [int]$tile=$Next -band -2048L; [int]$from=$Panel -band -2048L; [byte[]]$m=$this.Memory; [int[]]$a=$this.Sum
+        if($this.Page -and $row -and [Math]::Floor($first/$this.Page) -ne [Math]::Floor(($first+$tile)/$this.Page)){ throw "A matrix read goes over a page boundary: from the tile at $first, row $row, into the one at $($first+$tile). Pages have $($this.Page) bytes." }
         [int[]]$w=[int[]]::new(2048); for([int]$i=0;$i -lt 32;$i++){ for([int]$o=0;$o -lt 64;$o++){ [int]$v=$m[$from+1024*($o -shr 5)+128*($i -shr 2)+4*($o -band 31)+($i -band 3)]; if($v -gt 127){ $v-=256 }; $w[64*$i+$o]=$v } }
         for([int]$y=0;$y -lt 32;$y++){ [int]$q=$y+$row; [int]$base=$first+($q -shr 5)*$tile+128*(($q -band 31) -shr 1)+2*($q -band 1)
             for([int]$b=0;$b -lt 2;$b++){ [int]$to=64*(2*$y+$b)

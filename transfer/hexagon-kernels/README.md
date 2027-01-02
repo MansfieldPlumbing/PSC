@@ -176,7 +176,7 @@ The unit multiplies unsigned by signed bytes, and works on all 64 bytes of a cha
 - **Add the fourth product where it fits.** `JoinPlanes` does with `Fourth`, and `[MatrixNumbers]::FourthFits` says whether it may. It matters where rows are quiet or results have fine steps: 46.1 dB in the test and not 34.6. A whole model went from 36.0 to 39.0 dB on one input and from 39.2 to 42.4 on another. **It must be rounded:** cut off instead, it left half a step in every result, and that took back more than half of the gain.
 - **Joining is dear.** In a whole model it is 30% of the vector packets. Whatever reads the tiles next could take the planes itself; that is not done here.
 
-`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. On December 25, 2026 two whole models gave the same numbers on a OnePlus 11 as with a C copy of it. **It was not compared with Qualcomm's simulator**, and scales outside the ones that Kokoroku uses are an untested reading.
+`MatrixUnit.ps1` stands in for the unit. It takes the steps that `HexagonMatrixBuilder` writes and does what Kokoroku's kernels rely on, which did run on a phone. On December 25, 2026 two whole models gave the same numbers on a OnePlus 11 as with a C copy of it. It refuses a read that goes from one 4 MiB page of fast memory into another, where a phone can stop; for that, `Memory[0]` has to stand for the start of a page. **It was not compared with Qualcomm's simulator**, and scales outside the ones that Kokoroku uses are an untested reading.
 
 ## Many calls as one program
 
