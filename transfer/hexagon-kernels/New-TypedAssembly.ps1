@@ -6,7 +6,7 @@ Compiles files of typed PowerShell classes into one assembly with PSC, and gives
 The pattern is PowerML's experiments/bonsai-resident/New-BonsaiGateNativeAssembly.ps1. The assembly is kept in -OutputDirectory as <Name>-<key>.dll; the key is the SHA-256 of the sources, the references and PSC.ps1, so only what changed
 compiles again.
 PSC.ps1 has classes of its own with the names of its faculties' (StepList, Weave, HexagonStep), and a source that just says [StepList] would be bound to those. So every type of a reference gets its assembly's name here before PSC
-reads it: [StepList, HexagonExecution]. The sources stay as they are.
+reads it: [StepList, HexagonExecution]. The sources stay as they are. A base class keeps its bare name, because its place in the class line takes no other.
 -Reference: assemblies that the sources use, each after those that it uses itself. A caller that has loaded one already must have loaded that same file.
 .EXAMPLE
 ./transfer/hexagon-kernels/New-TypedAssembly.ps1 -Psc ./PSC.ps1 -Name Lines -Source ./Steps.ps1, ./Line.ps1 -Reference (Get-Item ../faculties/*.dll) -OutputDirectory ../build
@@ -28,7 +28,7 @@ function Add-Name($type, [bool]$inside) {
     if ($type -is [Management.Automation.Language.ArrayTypeName] -and $type.ElementType -is [Management.Automation.Language.GenericTypeName]) { Add-Name $type.ElementType $inside; return }
     $leaf = Get-Leaf $type; $where = $null; if (!$leaf -or $type.AssemblyName -or !$home_.TryGetValue($leaf, [ref]$where)) { return }; $edits[$type.Extent.StartOffset] = @($type.Extent.EndOffset, ($inside ? "[$($type.Extent.Text), $where]" : "$($type.Extent.Text), $where"))
 }
-foreach ($node in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.TypeExpressionAst] -or $n -is [Management.Automation.Language.TypeConstraintAst] }, $true)) { Add-Name $node.TypeName $false }
+foreach ($node in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.TypeExpressionAst] -or ($n -is [Management.Automation.Language.TypeConstraintAst] -and $n.Parent -isnot [Management.Automation.Language.TypeDefinitionAst]) }, $true)) { Add-Name $node.TypeName $false }
 $made = [Text.StringBuilder]::new(); $at = 0; foreach ($one in $edits.GetEnumerator()) { $null = $made.Append($text, $at, $one.Key - $at).Append($one.Value[1]); $at = $one.Value[0] }; $null = $made.Append($text, $at, $text.Length - $at)
 # in a folder of its own first: a build that stops halfway, or two at once, leave nothing half made behind
 $making = (New-Item -ItemType Directory -Force -Path (Join-Path $OutputDirectory "making-$key-$PID")).FullName; $file = Join-Path $making "$Name.ps1"; [IO.File]::WriteAllText($file, $made.ToString())
