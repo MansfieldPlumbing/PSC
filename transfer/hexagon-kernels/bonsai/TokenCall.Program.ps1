@@ -21,6 +21,8 @@ class TokenCallProgram : StepProgram {
     TokenCallProgram([bool]$Emulate, [bool]$Slow) : base($Emulate, $false, $false) {
         $this.Slow = $Slow; $this.Fast = @{ Rooms = 0; End = 4 * [TokenCall]::RoomBytes }; $this.Words = @{ Quit = 176; Threads = 768; About = 832; Ticks = 1024; Hands = 1280; Mine = 1792 }
     }
+    # QuRT gives r0 and more back changed, and in QEMU there is no QuRT: there the registers that a call may change are filled with what can't be used. The first phone run died of one that the program kept over it (r1, in a hand's last steps)
+    [void] Lock([bool]$take) { ([StepProgram]$this).Lock($take); if ($this.Emulate) { for ([int]$r = 0; $r -lt 16; $r++) { $this.Imm($r, 0x7E570000L + $r) } } }
     [void] Build() {
         $this.First(); $this.Hand()
         $this.Kernel('token_row', 'Group', [EndKernels]::TokenRow('token_row')); $this.Kernel('row_turn', 'Group', [HeadKernels]::RowTurn('row_turn')); $this.Kernel('token_end', 'Group', [EndKernels]::TokenEnd('token_end'))
@@ -57,8 +59,8 @@ class TokenCallProgram : StepProgram {
         $this.Label('fetch'); $this.Row(4); $this.Imm(2, (128 -shl 16) -bor 9); $this.Imm(3, 128); $this.K.Steps.Add(@{ Op = 'l2fetch'; s = 4; t = 2 }); $this.Label('alone')
         $this.Mov(0, 17); $this.Mov(1, 19); $this.Call('token_row'); $this.Mov(0, 19); $this.Imm(1, 5); $this.Call('row_turn')
         $this.Mov(0, 19); $this.Mov(1, 24); $this.Mov(2, 17); $this.Times(3, 16, 20480); $this.Put(15, 23, [TokenCall]::XAt); $this.Sum(3, 3, 15); $this.Call('token_end'); $this.Mov(16, 16, 4); $this.Goto('row')
-        $this.Label('leave'); $this.Mov(29, 22); $this.Clock(); $this.K.R3('sub', 12, 12, 26); $this.Left(1, 20, 2); $this.Sum(1, 1, 23); $this.Keep(12, 1, [int]$this.Words.Ticks + 4); $this.Left(1, 20, 7); $this.Put(2, 23, [int]$this.Words.Hands); $this.Sum(1, 1, 2)
-        $this.Lock($false); $this.Tell(); $this.Imm(2, 1); $this.Keep(2, 1, 0); $this.Imm(0, 0); if ($this.Emulate) { $this.Imm(6, 93); $this.System(1) } else { $this.Import('qurt_thread_exit') }
+        $this.Label('leave'); $this.Mov(29, 22); $this.Clock(); $this.K.R3('sub', 12, 12, 26); $this.Left(1, 20, 2); $this.Sum(1, 1, 23); $this.Keep(12, 1, [int]$this.Words.Ticks + 4)
+        $this.Lock($false); $this.Tell(); $this.Left(1, 20, 7); $this.Put(2, 23, [int]$this.Words.Hands); $this.Sum(1, 1, 2); $this.Imm(2, 1); $this.Keep(2, 1, 0); $this.Imm(0, 0); if ($this.Emulate) { $this.Imm(6, 93); $this.System(1) } else { $this.Import('qurt_thread_exit') }
     }
     # r{d} the token of row r{row}; then where its row of the table stands
     hidden [void] Token([int]$d, [int]$row, [int]$more) { $this.Left(15, $row, 2); $this.Sum(15, 15, 21); $this.Get($d, 15, $more) }

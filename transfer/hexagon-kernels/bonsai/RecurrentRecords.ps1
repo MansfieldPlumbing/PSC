@@ -116,7 +116,7 @@ class RecurrentRecord {
         [RecurrentRecord]::Check($number); [byte[]]$given = [byte[]]::new([OutCall]::Given()); [ShortKernels]::Table().CopyTo($given, [OutCall]::Short); [UnpackKernels]::Table().CopyTo($given, [OutCall]::Masks)
         [BonsaiMatrix]$m = [BonsaiRecord]::Matrix($file, $number, 'linear_attn.out_proj', $threads); if ($m.Outputs -ne 5120 -or $m.Across -ne 48) { throw 'out_proj has another shape.' }; [BonsaiRecord]::Halves($m, 8, $m.Outputs, [double[]]@(45.0), $true, $threads)
         [BonsaiRecord]::PutFloat($given, [OutCall]::Numbers, $m.One[0] * 1048576); [BonsaiRecord]::PutWord($given, [OutCall]::Numbers + 124, [OutCall]::Magic); [int[][]]$work = [int[][]]::new([OutCall]::Jobs)
-        for ([int]$i = 0; $i -lt $work.Length; $i++) { [int]$from = 0; if ($i -ge 160) { $from = 24 }; [int]$at = [OutCall]::Stream + $i * [OutCall]::JobBytes; $work[$i] = [int[]]@(0, (32 * ($i % 160)), $from, 24, 8, $at, ($at + [OutCall]::Codes), ($at + [OutCall]::Codes + [OutCall]::Scales)) }
+        for ([int]$i = 0; $i -lt $work.Length; $i++) { [int]$from = 12 * ($i -band 2); [int]$at = [OutCall]::Stream + $i * [OutCall]::JobBytes; $work[$i] = [int[]]@(0, (32 * (2 * ($i -shr 2) + ($i -band 1))), $from, 24, 8, $at, ($at + [OutCall]::Codes), ($at + [OutCall]::Codes + [OutCall]::Scales)) }
         [RecordThread]::Run(2, $threads, $null, [BonsaiMatrix[]]@($m), $work, $given); return $given
     }
 }
