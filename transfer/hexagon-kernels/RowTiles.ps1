@@ -39,6 +39,15 @@ class RowTiles {
         }
         $loop.Into($k,25,16,[RowTiles]::Up(0,22),'turn');$k.Leave();return $k.Steps.ToArray()
     }
+    # For a block whose last rows don't count: m of the three rows that end with row r8 - 1, as Tile would leave it if they were its last. r8 at least 3.
+    # r0, r1, r2, r6 as Tile's, and r0 to r7 stay as they are   r9 = three vectors
+    static [hashtable[]] Three([string]$Name){
+        [StepList]$k=[StepList]::new($Name);$k.I('addi',8,8,-3);$k.Load('vload',23,1,128);$k.Imm(10,255);$k.R2('vsplat',22,10);$k.Imm(14,3);$k.Loop(0,14,'row')
+        $k.I('lsr-i',10,8,2);$k.I('asl-i',10,10,7);$k.R3('add',10,10,0);$k.Imm(11,3);$k.R3('and',11,11,8);$k.I('asl-i',11,11,3)
+        for([int]$q=0;$q -lt 3;$q++){if($q){$k.R3('add',10,10,6)};$k.Load('vload',(1+$q),10,0);$k.R3('vlsr-uw',(1+$q),(1+$q),11);$k.R3('vand',(1+$q),(1+$q),22);$k.Imm(12,8*($q+1));$k.R3('vasl-w',(1+$q),(1+$q),12)}
+        $k.R3('vor',1,1,2);$k.R3('vor',1,1,3);$k.R3('vadd-w',1,1,23);$k.I('asl-i',12,8,7);$k.R3('add',12,12,2);$k.I('addi',12,12,[TapKernels]::Rows);$k.Load('vload',4,12,0);$k.R3('vmpye-w-uh',1,1,4);$k.Store('vstore',1,9,0)
+        $k.I('addi',9,9,128);$k.I('addi',8,8,1);$k.Op('endloop0');$k.Op('return');return $k.Steps.ToArray()
+    }
     hidden static [int[]] Up([int]$from,[int]$to){[int[]]$made=[int[]]::new($to-$from+1);for([int]$i=0;$i -lt $made.Length;$i++){$made[$i]=$from+$i};return $made}
     hidden static [int] One([Weave]$w,[string]$op,[int]$a){[int]$d=$w.New();$w.Add(@{Op=$op;d=$d;s=$a},$d,[int[]]@($a));return $d}
     # g + |g| T for four vectors. v30 16,383 and v29 32,767 in halves, v26 to v28 the table, r6 the shift that makes |g| steps of 2^-10, r7 seven.

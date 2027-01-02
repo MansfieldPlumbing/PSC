@@ -52,7 +52,7 @@ class RecurrentFixture {
 
 # A recurrent fixture's call in QEMU
 class RecurrentCheck {
-    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Held; [bool]$InPlace; [long]$XFrom; [bool]$Laps; [string]$Values; [byte[]]$Turn
+    [string]$Qemu = 'qemu-hexagon'; [int]$Seconds = 280; [uint32]$Noise = 88675124; [bool]$Stepped; [bool]$Stall; [bool]$Late; [bool]$Deep = $true; [bool]$Turned; [bool]$Held; [bool]$InPlace; [long]$XFrom; [int]$Begin; [int]$Count; [bool]$Laps; [string]$Values; [byte[]]$Turn
     [string]$Part; [int]$Groups; [int]$Number; [int]$First; [long]$Output; [byte[]]$In; [byte[]]$Given; [byte[]]$All; [Collections.Generic.List[string]]$Said
     # $weights only for the signs that out_proj's inputs have; $values is the reference's folder
     RecurrentCheck([string]$weights, [string]$Values) { [TensorModel]$file = [Safetensors]::Open($weights); $this.Turn = $file.Find('signs.6144').Bytes(0, 6144); $file.Close(); $this.Values = $Values; $this.Said = [Collections.Generic.List[string]]::new() }
@@ -66,7 +66,11 @@ class RecurrentCheck {
     [void] Call([string]$folder, [byte[]]$before) {
         [string[]]$about = [IO.File]::ReadAllText([IO.Path]::Combine($folder, 'check-run.txt')).Split(' '); [string]$library = $about[0]; foreach ($one in [string[]]@('tables', 'recur', 'out', 'half', 'layer')) { if ($library.StartsWith($one)) { $this.Part = $one } }; $this.Groups = 1; if ($library.EndsWith('two')) { $this.Groups = 2 } elseif ($library.EndsWith('three')) { $this.Groups = 3 }
         $this.In = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-in.bin')); $this.Given = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-tables.bin')); [int]$x = [TablesCall]::XBytes; [int]$words = $this.Groups * $x; if ($this.Part -ceq 'out') { $words += $this.Groups * [OutCall]::EBytes }; $this.Number = [BitConverter]::ToInt32($this.In, $words + 8); $this.First = 0
-        if ($before.Length) {
+        # $Count rows from $Begin on and then rows that don't count, which are the block's own in another order. An earlier call's state, if there is one, as it stands
+        if ($this.Count) {
+            [byte[]]$all_ = [byte[]]$this.In.Clone(); for ([int]$r = 0; $r -lt 64 * $this.Groups; $r++) { [int]$of = $this.Begin + $r; if ($r -ge $this.Count) { $of = (64 * $this.Groups + 7 - $r) % (64 * $this.Groups) }; [Array]::Copy($all_, 20480 * $of, $this.In, 20480 * $r, 20480) }; [ProgramRunner]::Word($this.In, $words + 24, $this.Count)
+            if ($before.Length) { [Array]::Copy($before, 184, $this.In, $words + 16, 4); [Array]::Copy($before, 8192, $this.In, $words + 128, [TablesCall]::KeptBytes); [Array]::Copy($before, [TablesCall]::Output() + [RecurCall]::TableBytes * $this.Groups, $this.In, $words + 128 + [TablesCall]::KeptBytes, [RecurCall]::TableBytes) }
+        } elseif ($before.Length) {
             $this.First = 1; $null = [AttentionPlain]::PutNumbers([RecurrentFixture]::Block($this.Values, $this.Number, 1, 'x'), 1048576.0, $this.In, 0); [Array]::Copy($before, 184, $this.In, $words + 16, 4); [Array]::Copy($before, 8192, $this.In, $words + 128, [TablesCall]::KeptBytes)
             [Array]::Copy($before, [TablesCall]::Output() + [RecurCall]::TableBytes * $this.Groups, $this.In, $words + 128 + [TablesCall]::KeptBytes, [RecurCall]::TableBytes)
         }
@@ -91,6 +95,13 @@ class RecurrentCheck {
             if (!$begun -and [string]$one.Op -ceq 'vload') { $begun = $true; $k.R3('sub', 22, 19, 23); $k.Imm(27, [TablesCall]::Stacks(7)); $k.R3('sub', 22, 22, 27); $k.I('lsr-i', 22, 22, 1); $k.Imm(27, (($this.Output + 127) -band -128) + 81920); $k.R3('add', 22, 22, 27); $k.R3('add', 22, 22, 23) }
             [string]$op = [string]$one.Op; if ($op -ceq 'lo' -and [int]$one.x -eq 27) { $low = [long]$one.i } elseif ($op -ceq 'hi' -and [int]$one.x -eq 27) { $k.I('addi', 27, 22, [int](65536 * [long]$one.i + $low - [TrialRig]::Room)) } else { $k.Steps.Add($one) }
         }; return $k.Steps.ToArray()
+    }
+    # 128 rows in two calls of a program for 128: $many rows and then the others, each call filled up with rows that don't count. The tables have to be the reference's after all 128, and the heads' rows that count its rows
+    [void] Apart([string]$folder, [int]$many) {
+        [byte[]]$none = [byte[]]::new(0); $this.Begin = 0; $this.Count = $many; $this.Call($folder, $none); [byte[]]$left_ = $this.All; [double[]]$one = [RecurrentPlain]::Heads($left_, [TablesCall]::Output(), 128, $this.Turn)
+        $this.Begin = $many; $this.Count = 128 - $many; $this.Call($folder, $left_); [double[]]$two = [RecurrentPlain]::Heads($this.All, [TablesCall]::Output(), 128, $this.Turn); [double[]]$got = [double[]]::new(128 * 6144); [double[]]$want = [double[]]::new(128 * 6144)
+        [Array]::Copy($one, $got, 6144 * $many); [Array]::Copy($two, 0, $got, 6144 * $many, 6144 * (128 - $many)); for ([int]$n = 0; $n -lt 2; $n++) { [RecurrentFixture]::Block($this.Values, $this.Number, $n, 'e').CopyTo($want, 393216 * $n) }; $this.First = 0
+        $this.Judge("the heads of $many rows and $(128 - $many)", $got, $want, $this.Limit('e', $false, 0, 2, 0.01)); $this.Judge('the tables after both', [RecurrentPlain]::Tables($this.All, [TablesCall]::Output() + 2 * [RecurCall]::TableBytes), [RecurrentFixture]::Block($this.Values, $this.Number, 1, 'state'), $this.Limit('state', $false, 1, 1, 0.01))
     }
     # relative RMS of what the call made against exact arithmetic on the reference's numbers, all its rows. Limits, set before the first program ran: 1 %, and for what a whole layer adds 3 %. In layers behind the first, codes of 8 bits alone
     # cost up to 1.4 %, which is the reference's coded set; so the limit is one and a half times that where that is more. This was set after the first look at those layers
