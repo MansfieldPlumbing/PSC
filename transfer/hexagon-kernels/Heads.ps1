@@ -291,10 +291,12 @@ class HeadKernels {
         return $k.Steps.ToArray()
     }
     # Four rows' codes into the matrix unit's tiles of 64 rows by 32 inputs, plus 128. r0 = the first row   r1 = its place in the first tile, 32 bytes a row   r2 = sets of 128 inputs   r3 = bytes from row to row
-    static [hashtable[]] TileCodes([string]$Name){
-        [StepList]$k=[StepList]::new($Name);$k.R3('add',8,0,3);$k.R3('add',9,8,3);$k.R3('add',10,9,3);$k.Imm(4,0x80808080L);$k.R2('vsplat',31,4);$k.Imm(5,-32);$k.Imm(7,2048);$k.Loop(0,2,'set')
+    static [hashtable[]] TileCodes([string]$Name){return [HeadKernels]::TileCodes($Name,$false)}
+    # $Mixed: each of a tile's 32 inputs with its four rows side by side, as the unit writes its outputs and as its other load of bytes takes them
+    static [hashtable[]] TileCodes([string]$Name,[bool]$Mixed){
+        [StepList]$k=[StepList]::new($Name);$k.R3('add',8,0,3);$k.R3('add',9,8,3);$k.R3('add',10,9,3);$k.Imm(4,0x80808080L);$k.R2('vsplat',31,4);$k.Imm(5,($Mixed ? -1 : -32));if($Mixed){$k.Imm(6,-2)};$k.Imm(7,2048);$k.Loop(0,2,'set')
         [int[]]$from=[int[]]@(0,8,9,10);for([int]$q=0;$q -lt 4;$q++){$k.Load('vload',$q,$from[$q],0);$k.R3('vxor',$q,$q,31);$k.I('addi',$from[$q],$from[$q],128)}
-        $k.Shuffle(4,2,0,5);$k.Shuffle(6,3,1,5);$k.Shuffle(8,6,4,5);$k.Shuffle(10,7,5,5);for([int]$q=0;$q -lt 4;$q++){$k.Store('vstore',(8+$q),1,0);$k.R3('add',1,1,7)};$k.Op('endloop0');$k.Op('return')
+        if($Mixed){$k.Shuffle(4,1,0,5);$k.Shuffle(6,3,2,5);$k.Shuffle(8,6,4,6);$k.Shuffle(10,7,5,6)}else{$k.Shuffle(4,2,0,5);$k.Shuffle(6,3,1,5);$k.Shuffle(8,6,4,5);$k.Shuffle(10,7,5,5)};for([int]$q=0;$q -lt 4;$q++){$k.Store('vstore',(8+$q),1,0);$k.R3('add',1,1,7)};$k.Op('endloop0');$k.Op('return')
         return $k.Steps.ToArray()
     }
     # x += N f for one row, rounded once: what a matrix gave, back to the row it came from. N, after Align, may have up to 31 bits with its sign; f turns its unit into x's, and no number of N f may reach 2^30.
