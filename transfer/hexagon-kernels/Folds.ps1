@@ -17,6 +17,8 @@ class FoldKernels {
     static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart){return [FoldKernels]::FoldPlanes($Name,$Apart,$false,$false)}
     # One set of 16 rows of r5 tiles one behind the other, 32 outputs further each: p 4,096 r4 bytes apart, and behind a tile's c its seed, then the next tile's c, so 64 r4 + 128 bytes apart. r2 is not needed.
     static [hashtable[]] FoldTiles([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true,$false)}
+    # FoldTiles that goes on: what stands at r3 is taken up as the sums' start, with each tile's seed on top, and stored back. For a row's sums that are made in strips of columns, one call a strip after the first.
+    static [hashtable[]] FoldTilesOn([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true,$false,$true)}
     # The same sums, not stored but added:  x[row, o] += (4 N S[row] / 2^31 + half) >> shift,  x int32 at r3, its rows r6 bytes apart.  r7 = what IntoScales made, r8 = its shift.
     static [hashtable[]] FoldInto([string]$Name){return [FoldKernels]::FoldPlanes($Name,$true,$true,$true)}
     # r0 = what 1 in N is worth in x for each of 16 rows, positive floats   r1 = one float that goes with all of them   r2 = 17 vectors at 128: each row's S, and half.  r0 back: the shift, one for all 16 rows.
@@ -29,7 +31,8 @@ class FoldKernels {
         $k.Imm(5,1);$k.I('addi',6,4,-1);$k.R2('vsplat',0,5);$k.R3('vasl-w',0,0,6);$k.Store('vstore',0,2,0);$k.I('addi',0,4,0);$k.Leave()
         return $k.Steps.ToArray()
     }
-    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles,[bool]$Into){
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles,[bool]$Into){return [FoldKernels]::FoldPlanes($Name,$Apart,$Tiles,$Into,$false)}
+    static [hashtable[]] FoldPlanes([string]$Name,[bool]$Apart,[bool]$Tiles,[bool]$Into,[bool]$On){
         [StepList]$k=[StepList]::new($Name)
         $k.Enter();if($Into){$k.I('addi',16,7,1024);$k.I('addi',17,8,0);$k.I('addi',8,7,2048);$k.Load('vload',28,8,0)};if($Tiles){$k.I('asl-i',12,4,12);$k.I('asl-i',13,4,6);$k.R3('add',2,1,13);$k.I('addi',13,13,128)};$k.I('lsr-i',4,4,1);$k.I('addi',4,4,-1)
         if($Apart){$k.I('addi',11,6,0);$k.I('addi',8,3,0)}else{$k.I('addi',8,3,1024)}
@@ -56,7 +59,19 @@ class FoldKernels {
         # Before the first pair: its steps, and the seed in all 16 sums.
         $k.I('addi',6,0,0);$k.I('addi',7,0,2048);$k.I('addi',10,1,128)
         [int]$sum=0
-        for([int]$n=0;$n -lt 5;$n++){
+        # Going on: a row's sums a packet, each with the seed added in the packet after it.
+        if($On){
+            $k.I('addi',14,3,0);[int[]]$rows16=[int[]]@(0,2,1,3)
+            for([int]$n=0;$n -lt 18;$n++){
+                [Collections.Generic.List[hashtable]]$one=[Collections.Generic.List[hashtable]]::new()
+                if($n -eq 0){$one.Add(@{Op='vload';d=26;s=1;Offset=0})}
+                if($n -eq 3){$one.Add(@{Op='vshuffe-h';d=24;s=26;t=26})}
+                if($n -ge 1 -and $n -le 16){[int]$v=$n-1;$one.Add(@{Op='vload';d=(4*($v -shr 2)+$rows16[$v -band 3]);s=14;Offset=0});$one.Add(@{Op='add';d=14;s=14;t=11})}
+                if($n -ge 2){[int]$v=$n-2;[int]$at=4*($v -shr 2)+$rows16[$v -band 3];$one.Add(@{Op='vadd-w';d=$at;s=$at;t=27})}
+                [FoldKernels]::Packet($k,$one)
+            }
+        }
+        for([int]$n=0;$n -lt 5 -and !$On;$n++){
             [Collections.Generic.List[hashtable]]$one=[Collections.Generic.List[hashtable]]::new()
             if($n -eq 0){$one.Add(@{Op='vload';d=26;s=1;Offset=0})}
             if($n -eq 2){$one.Add(@{Op='vshuffe-h';d=24;s=26;t=26})}
