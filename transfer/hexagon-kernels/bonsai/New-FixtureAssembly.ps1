@@ -18,6 +18,24 @@ $known = @('NativeEncoding', 'ElfEncoding', 'Hexagon', 'HexagonExecution', 'Hand
 foreach ($one in $known) { if (!(Test-Path -LiteralPath $one)) { throw "$one is missing: build the faculties of this PSC.ps1 first, with PowerML's experiments/ring-stream/Use-BuiltFaculties.ps1 or PSC.ps1 -Mode BuildFaculty." } }
 $null = New-Item -ItemType Directory -Force -Path $OutputDirectory; $OutputDirectory = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $parts = @(& "$kernels/New-KernelAssembly.ps1" -Psc $Psc -FacultyDirectory $FacultyDirectory -OutputDirectory $OutputDirectory)
-$sources = @("$kernels/StepProgram.ps1", "$PSScriptRoot/AttentionCall.Program.ps1", "$kernels/LineProgram.ps1", "$PSScriptRoot/FeedCall.ps1", "$PSScriptRoot/FeedLine.Program.ps1", "$PSScriptRoot/AttentionLine.Program.ps1", "$kernels/JoinedProgram.ps1", "$PSScriptRoot/AttentionLayer.Program.ps1", "$kernels/ProgramRunner.ps1") + $Plain + @("$PSScriptRoot/Records.ps1", "$PSScriptRoot/Fixtures.ps1")
+# One a line, so that two branches that each add a program merge
+$sources = @(
+    "$kernels/StepProgram.ps1"
+    "$PSScriptRoot/AttentionCall.Program.ps1"
+    "$PSScriptRoot/EndCall.Program.ps1"
+    "$kernels/LineProgram.ps1"
+    "$PSScriptRoot/FeedCall.ps1"
+    "$PSScriptRoot/FeedLine.Program.ps1"
+    "$PSScriptRoot/FeedSlices.Program.ps1"
+    "$PSScriptRoot/AttentionLine.Program.ps1"
+    "$kernels/JoinedProgram.ps1"
+    "$PSScriptRoot/AttentionLayer.Program.ps1"
+    "$kernels/ProgramRunner.ps1"
+) + $Plain + @(
+    "$PSScriptRoot/Records.ps1"
+    "$PSScriptRoot/Fixtures.ps1"
+    "$PSScriptRoot/Ends.Arithmetic.ps1"
+    "$PSScriptRoot/Ends.Fixtures.ps1"
+)
 $made = & "$kernels/New-TypedAssembly.ps1" -Psc $Psc -Name BonsaiFixtures -Source $sources -Reference ($known + $parts) -OutputDirectory $OutputDirectory
 foreach ($one in $known + $parts + $made) { [void][Reflection.Assembly]::LoadFrom($one) }; $made
