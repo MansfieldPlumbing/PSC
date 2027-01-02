@@ -51,6 +51,18 @@ class LayersCheck {
             [byte[]]$both = [byte[]]::new(2 * $x); [FeedSlices]::Turn($all_, [LayersCall]::OutputsOf(4) + 2 * $x * $n, $both, 0, 256, $true); [int]$at = [LayersCall]::OutputsAt + $n * $x; [Array]::Copy($both, 0, $this.All, $at, $x); $this.Near($first + $n, $at); $this.Same($first, $n, 0, $one, $both); $this.Same($first, $n, 1, $two, $both)
         }
     }
+    # A block of which only the first rows are text, which is what writing runs (Bonsai.Writer.ps1): x behind the last layer in those rows against what a full block gives there. At the text's beginning, and behind a full block, from the state that it left. It reports and doesn't judge: in QEMU, layer 0, 127 rows are the same to the byte both times, and two single rows of the other cases differ (0.12 % and 0.0001 %)
+    [void] Partial([string]$folder, [int[]]$counts) {
+        [byte[]]$in = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-in.bin')); [byte[]]$given = [IO.File]::ReadAllBytes([IO.Path]::Combine($folder, 'check-tables.bin')); [LayersCheck]::Noisy($given); [int]$x = [LayersCall]::XBytes
+        [byte[]]$full = $this.Run($folder, $in, $given, 2, $true); $this.Said.Add($this.Ran); [byte[]]$left = [byte[]]::new($given.Length); [Array]::Copy($full, $this.Kept, $left, 0, $left.Length); [byte[]]$next = [LayersFile]::Input(128, $false); [Array]::Copy($in, 0, $next, 0, $x); [byte[]]$behind = $this.Run($folder, $next, [byte[]]$left.Clone(), 2, $false)
+        foreach ($count in $counts) {
+            foreach ($case in 0, 1) {
+                [byte[]]$short = [byte[]]$in.Clone(); [byte[]]$start = $given; [byte[]]$whole = $full; if ($case) { $short = [byte[]]$next.Clone(); $start = $left; $whole = $behind }
+                [BonsaiRecord]::PutWord($short, $x + 24, $count); [byte[]]$made = $this.Run($folder, $short, [byte[]]$start.Clone(), 2, $false); [int]$wrong = 0; for ([int]$i = [LayersCall]::XAt; $i -lt [LayersCall]::XAt + 20480 * $count; $i++) { if ($made[$i] -ne $whole[$i]) { $wrong++ } }
+                [double]$dd = 0.0; [double]$aa = 0.0; [string]$rowsOff = ''; [int]$offRows = 0; for ([int]$r = 0; $r -lt $count; $r++) { [double]$d = 0.0; for ([int]$i = 0; $i -lt 5120; $i++) { [double]$w = [BitConverter]::ToInt32($whole, [LayersCall]::XAt + 20480 * $r + 4 * $i); [double]$e = [BitConverter]::ToInt32($made, [LayersCall]::XAt + 20480 * $r + 4 * $i) - $w; $d += $e * $e; $aa += $w * $w }; $dd += $d; if ($d) { $offRows++; if ($offRows -le 6) { $rowsOff += " $r" } } }; [string]$line = "$count rows of text, $($case ? 'behind a block' : 'at the beginning'): $wrong of $(20480 * $count) bytes differ from the full block's, in $offRows rows (first:$rowsOff), $((100 * [Math]::Sqrt($dd / $aa)).ToString('0.00000')) % relative"; $this.Said.Add($line); [Console]::WriteLine($line)
+            }
+        }
+    }
     hidden [void] Same([int]$first, [int]$n, [int]$half, [byte[]]$from, [byte[]]$both) {
         [int]$x = [LayersCall]::XBytes; [double[]]$ones = [double[]]::new(128); for ([int]$i = 0; $i -lt 128; $i++) { $ones[$i] = [Math]::Pow(2, -20) }
         [double[]]$want = [AttentionPlain]::Numbers($from, [LayersCall]::OutputsAt + $n * $x, 128, 5120, 20480, $ones); [double[]]$got = [AttentionPlain]::Numbers($both, $half * $x, 128, 5120, 20480, $ones); [double[]]$off = [BonsaiPlain]::Off($want, $got, 5120)
