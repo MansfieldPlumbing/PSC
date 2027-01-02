@@ -105,10 +105,10 @@ class AttentionLineProgram : LineProgram {
             }
         }
         $this.Opened(); $this.Since(); [string]$to = $this.Look(); $this.Get(2, 23, [int]$this.Words.Given); $this.IfMoreThan(2, 0, $to); $this.Or('over'); $this.Spent([int]$this.Words.Ticks + 0)
-        $this.Call('matrix'); $this.Since(); $this.Label('over')
+        $this.Next(); $this.Call('matrix'); $this.Since(); $this.Label('over')
         if ($this.Emulate) { for ([int]$w = 0; $w -le 4; $w++) { $this.Label("stay$w"); $this.Breathe(); $this.Get(2, 23, $w -eq 4 ? [int]$this.Words.Fed : [int]$this.Words.Hands + 128 * $w + 12); $this.IfMoreThan(2, 0, "went$w"); $this.Goto("stay$w"); $this.Label("went$w") }; $this.Imm(2, 1); $this.Keep(2, 23, [int]$this.Words.Finish); $this.Label('engine_wait'); $this.Breathe(); $this.Get(2, 23, [int]$this.Words.Finish); $this.IfMoreThan(2, 1, 'engine_gone'); $this.Goto('engine_wait'); $this.Label('engine_gone') }
         else { for ([int]$w = 0; $w -le 4; $w++) { $this.Get(0, 23, [int]$this.Words.Threads + 4 * $w); $this.Put(1, 23, 788); $this.Import('qurt_thread_join') } }
-        if (!$this.Stall) { $this.Spent([int]$this.Words.Ticks + 20) }; $this.Lock($true); $this.Closing()
+        if (!$this.Stall) { $this.Spent([int]$this.Words.Ticks + 20) }; if (!$this.Ahead) { $this.Lock($true) }; $this.Closing()
         $this.K.Steps.Add(@{ Op = 'hwticks'; d = 0 }); $this.K.Store('store-d', 0, 23, 8); $this.Get(1, 23, [int]$this.Words.Quit); $this.Imm(0, 1); $this.Imm(14, 0); $this.K.R3('eq', 0, 1, 14); $this.K.Steps.Add(@{ Op = 'jump-p'; u = 0; Label = 'call_fine' }); $this.Imm(0, 2); $this.Keep(0, 23, 44); $this.K.Leave(); $this.Label('fine'); $this.Imm(0, 1); $this.Keep(0, 23, 44); $this.K.Leave()
     }
     hidden [void] FeederThread() {

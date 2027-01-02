@@ -48,6 +48,8 @@ class LineCall {
 
 # The program: $Groups times 64 rows, $Places for batches of sums, $Bytes for tiles as bytes, $Ring for two tiles of 2 bits each. $Clocks also times each of the unit's jobs.
 class FeedLineProgram : LineProgram {
+    # With Early (LineProgram.ps1): how many counters of emptied places the part in front has; and, with PriorKeeps, that part digests what this one's first copies overwrite, so where digests are wanted nothing is copied until its hands have left
+    [int]$PriorPlaces = 4; [bool]$PriorKeeps
     [int]$Places; [int]$Bytes; [int]$Ring; [bool]$Clocks; [hashtable]$Fast; [hashtable]$Small; [hashtable]$Counters; [hashtable]$Chain; [int]$Jobs; [int]$Fours; [int]$Items; [int]$Also; [int]$Rooms; [int]$Share; [int]$Units; [int]$IntoAt; [int]$ScalesAt; [int]$WorthsAt; [bool]$Here; [bool]$Turned
     # a counter goes up by one, r1 is what it is then
     [void] Bump([int]$offset) { $this.Put(0, 26, $offset); $this.Call('bump') }
@@ -116,6 +118,7 @@ class FeedLineProgram : LineProgram {
     hidden [void] FeederThread() {
         # ======== the feeder. r18 fast memory, r20 input, r21 given, r23 record, r26 the counters
         $this.Label('feeder_'); $this.K.Steps.Add(@{ Op = 'allocframe'; Bytes = 16 }); $this.Mov(16, 0); $this.Get(18, 16, 0); $this.Get(21, 16, 4); $this.Get(23, 16, 8); $this.Get(20, 16, 12); $this.Put(26, 23, $this.Share); $this.Gate()
+        if ($this.Early -and $this.PriorKeeps) { $this.Get(1, 23, [int]$this.Words.Wants); $this.IfIs(1, 0, 'unkept'); [string]$to = $this.Look(); $this.PriorHands(2); $this.IfMoreThan(2, 0, $to); $this.Or('unkept'); $this.Label('unkept') }
         if (!$this.Here) { for ([int]$g = 0; $g -le ($this.Groups - 1); $g++) { $this.Put(10, 20, $g * [LineCall]::XBytes); $this.Put(11, 18, [int]$this.Fast.X + $g * [LineCall]::XBytes); $this.Send([int]$this.Chain.X + $g, [LineCall]::XBytes) } }
         $this.Mov(10, 21); $this.Put(11, 18, [int]$this.Fast.Small); $this.Send([int]$this.Chain.Small, [LineCall]::SmallBytes)
         $this.Imm(24, 0); $this.Imm(19, 0); $this.Put(1, 21, [LineCall]::Stream); $this.Keep(1, 23, [int]$this.Words.AskAt); $this.Call('feeder')
@@ -133,7 +136,7 @@ class FeedLineProgram : LineProgram {
     }
     # x1 isn't whole yet: until it is, tiles to bytes, as many as there are places. Where digests are wanted, nobody begins before the part in front is left by all
     hidden [void] Meantime() {
-        [string]$to = $this.Look(); $this.Get(1, 23, [int]$this.Words.Wants); $this.IfMoreThan(1, 0, 'by_hands'); $this.Put(1, 23, $this.PriorSums); $this.Get(2, 1, 0); foreach ($o in [int[]]@(4, 8, 12)) { $this.Get(14, 1, $o); $this.K.R3('min', 2, 2, 14) }; $this.IfMoreThan(2, $this.PriorAll - 1, $to)
+        [string]$to = $this.Look(); $this.Get(1, 23, [int]$this.Words.Wants); $this.IfMoreThan(1, 0, 'by_hands'); $this.Put(1, 23, $this.PriorSums); $this.Get(2, 1, 0); for ([int]$o = 4; $o -lt 4 * $this.PriorPlaces; $o += 4) { $this.Get(14, 1, $o); $this.K.R3('min', 2, 2, 14) }; $this.IfMoreThan(2, $this.PriorAll - 1, $to)
         $this.WaitBy = 19; $this.WaitAt = [int]$this.Room.Look; $this.Keep(8, 19, $this.WaitAt); $this.Call('make_one'); $this.Goto('went_on'); $this.Label('by_hands'); $this.Keep(8, 19, $this.WaitAt); $this.PriorHands(2); $this.IfMoreThan(2, 0, $to); $this.Label('went_on'); $this.Or('leave')
     }
     hidden [void] Work() { $this.Call('line_start'); $this.Call('line'); $this.Call('line_end') }
