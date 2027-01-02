@@ -4,13 +4,10 @@
 # more row of text. The attention layers write their chunk of keys and values anew each time. The recurrent layers' states advance with a call, so they are kept from where the block began and put back before each step. A block that is full stays.
 # One token costs a whole block (and the front and the end). Every part of a layer looks only backwards, so a short block's rows are a full block's, or within 0.12 % of them (Layers.Fixtures.ps1, Partial).
 class BonsaiWriter : BonsaiHost {
-    [SharedMemory[]]$Layered; [byte[][]]$Saved; [int]$Committed; [bool]$Held_
+    [byte[][]]$Saved; [int]$Committed; [bool]$Held_
     [double]$Ahead; [Collections.Generic.List[int]]$Written
     static [int[]] $Stops = [int[]]@(248044, 248046)
     BonsaiWriter([string]$Folder, [string]$Weights, [HostCalls]$Calls, [Action[string]]$Say) : base($Folder, $Weights, $Calls, $Say) { }
-    # the stretches' memory, which the states stand in, is the host's; this keeps hold of each
-    [SharedMemory] Stretch([int]$stretch) { [SharedMemory]$m = ([BonsaiHost]$this).Stretch($stretch); if (!$this.Layered) { $this.Layered = [SharedMemory[]]::new($this.Stretches) }; $this.Layered[$stretch] = $m; return $m }
-
     # the recurrent layers' states, from or to the stretches' memory
     hidden [void] States([bool]$keep) {
         if (!$this.Saved) { $this.Saved = [byte[][]]::new($this.Layers) }
@@ -18,7 +15,7 @@ class BonsaiWriter : BonsaiHost {
             [long]$at = 4096 + [LayersCall]::HeadBytes
             for ([int]$n = $this.First($s); $n -lt $this.First($s) + $this.Many(); $n++) {
                 [int]$kind = [LayersCall]::Kind($n)
-                if (!$kind) { [IntPtr]$place = $this.Layered[$s].Place($at + [LayersFile]::RecordBytes(0)); if ($keep) { if (!$this.Saved[$n]) { $this.Saved[$n] = [byte[]]::new([LayersCall]::StateBytes()) }; [Runtime.InteropServices.Marshal]::Copy($place, $this.Saved[$n], 0, $this.Saved[$n].Length) } else { [Runtime.InteropServices.Marshal]::Copy($this.Saved[$n], 0, $place, $this.Saved[$n].Length) } }
+                if (!$kind) { [IntPtr]$place = $this.Held[2 + $s].Place($at + [LayersFile]::RecordBytes(0)); if ($keep) { if (!$this.Saved[$n]) { $this.Saved[$n] = [byte[]]::new([LayersCall]::StateBytes()) }; [Runtime.InteropServices.Marshal]::Copy($place, $this.Saved[$n], 0, $this.Saved[$n].Length) } else { [Runtime.InteropServices.Marshal]::Copy($this.Saved[$n], 0, $place, $this.Saved[$n].Length) } }
                 $at += [LayersFile]::LayerBytes($kind, $this.Positions)
             }
         }
@@ -62,7 +59,7 @@ class BonsaiWriter : BonsaiHost {
     }
     # $want as BonsaiHost.Main's, and Write: how many tokens at most
     static [BonsaiWriter] Main([string]$folder, [string]$weights, [Collections.IDictionary]$want, [HostCalls]$calls, [Action[string]]$say, [string]$program, [string[]]$before, [string[]]$about) {
-        [BonsaiWriter]$h = [BonsaiWriter]::new($folder, $weights, $calls, $say); $h.Program = $program; $h.Before = $before; $h.About = $about; if ($want['System']) { $h.System = [string]$want['System'] }; if ($want['Driver']) { $h.Driver = [string]$want['Driver'] }; if ($want['Threads']) { $h.Threads = [int]$want['Threads'] }; if ($want['Positions']) { $h.Positions = [int]$want['Positions'] }; if ($want['Layers']) { $h.Layers = [int]$want['Layers'] }; if ($want['Stretches']) { $h.Stretches = [int]$want['Stretches'] }; if ($h.Layers % (4 * $h.Stretches)) { throw 'A stretch has whole groups of four layers.' }; if ($want['Keep']) { $h.Kept = [string]$want['Keep'] }
+        [BonsaiWriter]$h = [BonsaiWriter]::new($folder, $weights, $calls, $say); $h.Program = $program; $h.Before = $before; $h.About = $about; if ($want['System']) { $h.System = [string]$want['System'] }; if ($want['Driver']) { $h.Driver = [string]$want['Driver'] }; if ($want['Threads']) { $h.Threads = [int]$want['Threads'] }; if ($want['Positions']) { $h.Positions = [int]$want['Positions'] }; if ($want['Layers']) { $h.Layers = [int]$want['Layers'] }; if ($want['Stretches']) { $h.Stretches = [int]$want['Stretches'] }; if ($h.Layers % (4 * $h.Stretches)) { throw 'A stretch has whole groups of four layers.' }; if ($want['Keep']) { $h.Kept = [string]$want['Keep'] }; if ($want['Libraries']) { $h.Libraries = ([string]$want['Libraries']).Split(',') }; if ($want['Readers']) { $h.Readers = [int]$want['Readers'] }
         try {
             $h.Memory('at the start'); [string[]]$files = ([string]$want['Tokens']).Split(','); $h.Open()
             foreach ($file in $files) { $null = $h.Write([BonsaiHost]::Tokens($file), [int]$want['Write']) }; $h.Tell('finished=bonsai')
