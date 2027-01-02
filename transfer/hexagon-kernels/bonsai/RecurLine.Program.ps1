@@ -52,6 +52,8 @@ class RecurLineProgram : LineProgram {
     [int]$Places; [int]$Bytes; [int]$Ring; [int]$Slots; [bool]$Recurrence; [bool]$Stepped; [hashtable]$Fast; [hashtable]$Counters; [hashtable]$Chain; [int]$Tiles_; [int]$Fours; [int]$Rooms; [int]$Share; [int]$Units; [long]$ValuesAt; [long]$HalfAt; [int[]]$Stands
     # For a call that goes on with the heads (RecurrentLayer.Program.ps1): the copies read memory past the cache, where a hand's rows may still be, so each hand writes its own lines of this many bytes back. 0: the heads leave the call, and the call's end does it
     [int]$Clean
+    # For the simulator, which has no cache: in place of that the hands copy the same lines so many bytes on, and the next stage reads there. A line that was forgotten is missing in its numbers
+    [long]$Shadow
     RecurLineProgram([int]$Groups, [int]$Places, [int]$Bytes, [int]$Ring, [int]$Slots, [long]$VtcmBytes, [bool]$Recurrence, [bool]$Emulate, [bool]$Stall, [bool]$Late, [bool]$Stepped) : base($Emulate, $Stall, $Late, $false, $false) {
         $this.Groups = $Groups; $this.Places = $Places; $this.Bytes = $Bytes; $this.Ring = $Ring; $this.Slots = $Slots; $this.Recurrence = $Recurrence; $this.Stepped = $Stepped
         $this.Fast = [TablesCall]::Map($Groups, $Places, $Bytes, $Ring, $Slots); if ($Recurrence) { [TablesCall]::Align($this.Fast, $Groups) }; if ([int]$this.Fast.End -gt $VtcmBytes) { throw "$Groups times 64 rows, $Places places, $Bytes tiles, $Ring pairs and $Slots blocks take $([int]$this.Fast.End) bytes of fast memory." }
@@ -277,9 +279,10 @@ class RecurLineProgram : LineProgram {
             # to where the next matrix wants it: 1,024 columns of all rows after another
             $this.WhichHead(8); $this.Right(9, 8, 3); $this.Times(9, 9, $this.Groups); $this.Sum(9, 9, 25); $this.Times(9, 9, [RecurCall]::HeadBytes); $this.And(2, 8, 7); $this.Left(2, 2, 9); $this.Sum(2, 2, 9); $this.Put(9, 23, $this.ValuesAt); $this.Sum(2, 2, 9)
             $this.Left(7, 8, 9); $this.Sum(7, 7, 21); $this.Put(7, 7, [TablesCall]::Recur + [RecurCall]::Gains); $this.BlockRows(1, 5); $this.Times(8, 16, 32768 * $this.Groups); $this.Sum(1, 1, 8); $this.Put(0, 24, [RecurCall]::Reads); $this.Imm(3, 4096); $this.Sizes(); $this.Put(6, 24, [RecurCall]::Roots); $this.Call('rc_finish')
-            if ($this.Clean -and !$this.Emulate) {
-                $this.WhichHead(8); $this.Right(9, 8, 3); $this.Times(9, 9, $this.Groups); $this.Sum(9, 9, 25); $this.Times(9, 9, [RecurCall]::HeadBytes); $this.And(2, 8, 7); $this.Left(2, 2, 9); $this.Sum(2, 2, 9); $this.Put(9, 23, $this.ValuesAt); $this.Sum(2, 2, 9); $this.Imm(3, 32); $this.K.Loop(0, 3, 'rc_clean')
-                for ([int]$n = 0; $n -lt 512; $n += $this.Clean) { $this.K.Steps.Add(@{ Op = 'dccleana'; s = 2 }); $this.Mov(2, 2, $this.Clean) }; $this.Mov(2, 2, 4096 - 512); $this.K.Op('endloop0')
+            if ($this.Clean -and (!$this.Emulate -or $this.Shadow)) {
+                $this.WhichHead(8); $this.Right(9, 8, 3); $this.Times(9, 9, $this.Groups); $this.Sum(9, 9, 25); $this.Times(9, 9, [RecurCall]::HeadBytes); $this.And(2, 8, 7); $this.Left(2, 2, 9); $this.Sum(2, 2, 9); $this.Put(9, 23, $this.ValuesAt); $this.Sum(2, 2, 9); $this.Imm(3, 64); $this.K.Loop(0, 3, 'rc_clean')
+                if ($this.Shadow) { $this.Put(3, 2, $this.Shadow); for ([int]$n = 0; $n -lt 4; $n++) { $this.K.Load('vload', 0, 2, 128 * $n); $this.K.Store('vstore', 0, 3, 128 * $n) }; $this.Mov(2, 2, 512) }
+                else { for ([int]$n = 0; $n -lt 512; $n += $this.Clean) { $this.K.Steps.Add(@{ Op = 'dccleana'; s = 2 }); $this.Mov(2, 2, $this.Clean) } }; $this.Mov(2, 2, 4096 - 512); $this.K.Op('endloop0')
             }
             $this.Mov(16, 16, 1); $this.IfMoreThan(16, 2, 'rc_heads'); $this.Goto('rc_value'); $this.Label('rc_heads'); $this.Mov(25, 25, 1); $this.IfMoreThan(25, $this.Groups - 1, 'rc_all'); $this.Goto('rc_rows'); $this.Label('rc_all')
             $this.Times(0, 27, 3 * [RecurCall]::Table); $this.Put(2, 23, $this.ValuesAt + 6 * $this.Groups * [RecurCall]::HeadBytes); $this.Sum(0, 0, 2); $this.Put(1, 24, $tables_); $this.Imm(2, 3 * [RecurCall]::Table / 128); $this.Call('rc_copy'); $this.Tell(); $this.Bump([int]$this.Counters.Ended); $this.Label('rc_out'); $this.K.Leave(); $this.Close()

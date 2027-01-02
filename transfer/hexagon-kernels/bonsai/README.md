@@ -53,4 +53,4 @@ Those libraries had been built from scripts and repaired by hand. PSC.ps1 F3088F
 | the whole layer | 64 | 0.243 % | 0.319 % | 0.487 % | 0.392 % |
 | the whole layer | 128 | 0.245 % | 0.318 % | 0.474 % | 0.384 % |
 
-**Not run on a phone:** the joined half and the whole layer. In one call the next stage's DMA reads what the hands have just written, past the cache, so the hands write those lines back first (`Clean`). The simulator has no cache and can't show whether that is enough.
+**In one call, the cache matters.** The next stage's DMA reads past the cache what the hands have just written, so the hands write those lines back first (`Clean`). The first joined half on the phone, January 2, wrote back 32 of 64 rows of each head: x1 was 4.1 to 4.5 % off and differed from call to call. All 64 are written back now. The simulator has no cache, so there the hands copy those same lines elsewhere (`Shadow`) and the next stage reads the copies: a forgotten line is missing in the numbers, and that first version is 70 % off there. Not run on a phone yet: this version, and the whole layer.
