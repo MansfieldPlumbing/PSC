@@ -32,6 +32,6 @@ Those libraries had been built from scripts and repaired by hand. PSC.ps1 F3088F
 
 **Not run on a phone:** the attention half as a line; compiled, it gives 64CF90BA, the repaired file again. Nor the attention program as today's PSC.ps1 packs it. Its packing from January 1 is exact there on layer 3 (5.9 ms), and the compiled source gives that file too when PSC.ps1 A41FF567 packs it. Other layers have only run in the simulator. The committed digests, and the short scripts that make fixtures and run the checks, are in PowerML, `experiments/bonsai-attention` and `experiments/bonsai-feed`.
 
-**256 rows, not run on a phone yet:** `slicesfour` 3186417F, 41,204 bytes. In the simulator it is 0.07 to 0.11 % off exact for layers 0 and 3, as the lines for 64 and 128 rows are, with copies that come at once or late. Nothing is known about its time but a count: 4.7 to 5.3 ms a call.
+**256 rows, not run on a phone yet:** `slicesfour` 3186417F, 41,204 bytes. In the simulator it is 0.07 to 0.11 % off exact for layers 0 and 3, as the lines for 64 and 128 rows are, and 0.27 to 0.35 % for layers 42 and 63, with copies that come at once or late. Nothing is known about its time but a count: 4.7 to 5.3 ms a call.
 
 **In the simulator, January 2, 2027**, compiled: ten fixtures are the scripts' byte for byte, and every digest committed for layers 3 and 63 of the feed-forward line, and for layer 3 of the attention programs in eight calls, comes out again. The attention line is 0.10 to 0.15 % off exact with 0 to 1,920 positions before.
